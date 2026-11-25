@@ -9549,6 +9549,7 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
 // Q32 / V2-B1B: the web adapter uses B1A's two commands unchanged.
 // Force a failure AFTER the audit append as well as the business insert, in the same transaction.
 const b1bRollbackPool = pool => ({
+  query: (...args) => pool.query(...args),
   async connect() {
     const client = await pool.connect();
     const query = client.query.bind(client);
