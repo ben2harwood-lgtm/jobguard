@@ -249,8 +249,12 @@ export { assertPilotConnection } from "./pilot-connection.js";
 export { PilotJobRepository } from "./pilot-job-repository.js";
 export * from "./snag-repository.js";
 
+// Q06 V2-K9 RAMS draft (separate registration block).
+export { RamsRepository } from "./v2-rams-repository.js";
+export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
+export * from "./v2-work-plan-templates.js";
 
 // V2-SQ-A practice Sent list (read only).
 export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";
