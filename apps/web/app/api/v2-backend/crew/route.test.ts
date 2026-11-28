@@ -7,10 +7,9 @@ const { cookie, session, pair, workspace, list, record } = vi.hoisted(() => ({
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("../../../lib/synthetic-server", async () => {
-  const { NextResponse } = await import("next/server");
   return { hasSyntheticSession: session, syntheticPool: () => ({}),
     practiceFailure: (error: unknown) => error instanceof PracticeAccessError
-      ? NextResponse.json({ code: error.code }, { status: error.code === "UNAUTHENTICATED" ? 401 : 403 }) : null };
+      ? Response.json({ code: error.code }, { status: error.code === "UNAUTHENTICATED" ? 401 : 403 }) : null };
 });
 vi.mock("../../../lib/linked-practice-entry", () => ({ enforcePracticePair: pair }));
 vi.mock("../../../lib/workspace-server", () => ({ workspaceApplication: workspace }));
@@ -63,7 +62,7 @@ describe("V2-C3C-UI crew route", () => {
 
   it("refuses a linked session without its exact pairing before any read or write", async () => {
     for (const [error, status, code] of [[new PracticeAccessError("UNAUTHENTICATED"), 401, "UNAUTHENTICATED"],
-      [new AuthError("UNAUTHENTICATED"), 401, "UNAUTHENTICATED"], [new AuthError("FORBIDDEN"), 403, "FORBIDDEN"]] as const) {
+      [new AuthError("UNAUTHENTICATED"), 401, "UNAUTHENTICATED"], [new AuthError("TENANT_FORBIDDEN"), 403, "FORBIDDEN"]] as const) {
       pair.mockRejectedValue(error);
       for (const response of [await GET(), await POST(post(command))]) {
         expect(response.status).toBe(status);
