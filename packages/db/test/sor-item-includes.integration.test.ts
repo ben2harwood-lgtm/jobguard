@@ -8,13 +8,15 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SOR_ITEM_INCLUDES_MAX, referenceApprovalRulesV1 } from "@jobguard/core";
 import { requireContractorRequestContext,
-  ContractorRepository, MIGRATION_URLS, SorRepository, WorkOrderRepository, demoFile, demoRow, migrate, prepareWorkOrderDemo, readSorItemIncludes, sorIncludesHash, withTenant,
+  ContractorRepository, MIGRATION_URLS, SorIncludesRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, migrate, prepareWorkOrderDemo, readSorItemIncludes, sorIncludesHash, withTenant,
   type AuthenticatedMembership, type WorkOrderDemo,
 } from "../src/index.js";
 import { closeTestPools, freePort } from "./pool-test-utils.js";
 
 // CC-I1 (Enterprise R1, F1): rate-list import v2 with optional per-item "includes" text. Real PostgreSQL. Made-up data only.
-let postgres: EmbeddedPostgres, admin: Pool, runtime: Pool, dir: string, contractors: ContractorRepository, orders: WorkOrderRepository, rates: SorRepository;
+let postgres: EmbeddedPostgres, admin: Pool, runtime: Pool, dir: string, contractors: ContractorRepository, orders: WorkOrderRepository, rates: SorRepository, ratesV2: SorIncludesRepository;
+// The application routes by `version` (WorkOrderApplication.importSorVersion); this mirrors it.
+const importRates = (p: AuthenticatedMembership, body: { version: string }) => body.version === "sor-version-import.v2" ? ratesV2.importVersion(p, body) : rates.importVersion(p, body);
 const ctx = (p: AuthenticatedMembership) => requireContractorRequestContext(p);
 const view = (p: AuthenticatedMembership) => contractors.query(p, { version: "contractor-query.v1", tenantId: p.tenantId, resource: "organisation" });
 const command = async (p: AuthenticatedMembership, fields: Record<string, unknown>) => contractors.command(p, { version: "contractor-command.v1", environment: "synthetic_demo", commandId: randomUUID(), id: randomUUID(), expectedRevision: (await view(p)).revision, ...fields });
@@ -23,7 +25,7 @@ type Item = { code: string; description: string; unit: string; rate: { pence: nu
 const item = (code: string, pence: number, includes?: string): Item => ({ code, description: `Fictional item ${code}`, unit: "each", rate: { pence, currency: "GBP" }, ...(includes === undefined ? {} : { includes }) });
 const v2Body = (scheduleId: string, effectiveFrom: string, items: Item[]) => ({ version: "sor-version-import.v2", environment: "synthetic_demo", commandId: randomUUID(), scheduleId, reference: `Fictional rates ${effectiveFrom}`, effectiveFrom, items });
 const v1Body = (scheduleId: string, effectiveFrom: string, items: Item[]) => ({ ...v2Body(scheduleId, effectiveFrom, items), version: "sor-version-import.v1" });
-const includesOf = (p: AuthenticatedMembership, versionId: string, code: string) => rates.itemIncludes(p, versionId, code);
+const includesOf = (p: AuthenticatedMembership, versionId: string, code: string) => ratesV2.itemIncludes(p, versionId, code);
 const auditText = async (versionId: string) => (await admin.query("SELECT payload::text p FROM app.audit_event WHERE id=$1 AND event_type='contractor.sor_version.imported'", [versionId])).rows.map(r => r.p as string);
 const contractDocument = (sorVersionIds: string[]) => ({ version: "client-contract.v1", reference: "FICTIONAL-INCLUDES", startsOn: "2026-01-01", endsOn: null, sorVersionIds, tenderedAdjustment: { numerator: "-35", denominator: "1000" }, photoRule: "required", vatCode: "synthetic-unreviewed", exportedNotBilledAlertDays: 30 });
 
@@ -41,10 +43,10 @@ beforeAll(async () => {
   for (const url of MIGRATION_URLS.slice(0, own)) { await admin.query(await readFile(url, "utf8")); await admin.query("INSERT INTO public.jobguard_schema_migration(migration_name) VALUES($1)", [url.pathname.split("/").at(-1)]); }
   await admin.query("CREATE ROLE cc_i1_login LOGIN PASSWORD 'synthetic' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; GRANT jobguard_runtime TO cc_i1_login");
   runtime = new Pool({ host: "127.0.0.1", port, user: "cc_i1_login", password: "synthetic", database: "jobguard_synthetic_demo", max: 6 });
-  contractors = new ContractorRepository(runtime); orders = new WorkOrderRepository(runtime); rates = new SorRepository(runtime);
+  contractors = new ContractorRepository(runtime); orders = new WorkOrderRepository(runtime); rates = new SorRepository(runtime); ratesV2 = new SorIncludesRepository(runtime);
   // Before 0785: a v1 import is the only import there is.
   const { p } = await org();
-  const result = await rates.importVersion(p, v1Body(randomUUID(), "2026-01-15", [item("LEGACY-A", 1000), item("LEGACY-B", 2500)]));
+  const result = await importRates(p, v1Body(randomUUID(), "2026-01-15", [item("LEGACY-A", 1000), item("LEGACY-B", 2500)]));
   expect(await admin.query("SELECT to_regclass('app.sor_item_includes') r").then(r => r.rows[0].r)).toBeNull();
   legacy = { p, versionId: result.versionId, items: (await admin.query("SELECT to_jsonb(i) j FROM app.sor_item i WHERE version_id=$1 ORDER BY code", [result.versionId])).rows.map(r => r.j) };
   await migrate(admin);
@@ -74,7 +76,7 @@ describe("CC-I1 rate-list import v2", () => {
   it("imports with includes text on some items and none on others; the audit payload carries only the hash", async () => {
     const { p } = await org(); const text = "Fictional: includes making good to plaster\nand removal of debris from site";
     const body = v2Body(randomUUID(), "2026-03-01", [item("INC-A", 10000, `  ${text}  `), item("INC-B", 5000)]);
-    const result = await rates.importVersion(p, body);
+    const result = await importRates(p, body);
     expect(result).toEqual({ version: "sor-version-result.v2", environment: "synthetic_demo", versionId: expect.any(String), scheduleId: body.scheduleId, itemCount: 2, includesCount: 1, effectiveFrom: "2026-03-01", replayed: false, realExternalActions: 0 });
     expect(await includesOf(p, result.versionId, "INC-A")).toMatchObject({ code: "INC-A", includes: text });
     expect(await includesOf(p, result.versionId, "INC-B")).toMatchObject({ code: "INC-B", includes: null });
@@ -90,25 +92,25 @@ describe("CC-I1 rate-list import v2", () => {
   });
   it("imports without any includes text", async () => {
     const { p } = await org();
-    const result = await rates.importVersion(p, v2Body(randomUUID(), "2026-03-02", [item("PLAIN-A", 100), item("PLAIN-B", 200)]));
+    const result = await importRates(p, v2Body(randomUUID(), "2026-03-02", [item("PLAIN-A", 100), item("PLAIN-B", 200)]));
     expect(result).toMatchObject({ version: "sor-version-result.v2", itemCount: 2, includesCount: 0, replayed: false });
     for (const code of ["PLAIN-A", "PLAIN-B"]) expect((await includesOf(p, result.versionId, code)).includes).toBeNull();
     expect(JSON.parse((await auditText(result.versionId))[0]!).hashes.includes).toMatch(/^[0-9a-f]{64}$/u);
   });
   it("v1 still imports exactly as before, reads with no text, and refuses an includes field", async () => {
     const { p } = await org();
-    const result = await rates.importVersion(p, v1Body(randomUUID(), "2026-03-03", [item("V1-A", 100)]));
+    const result = await importRates(p, v1Body(randomUUID(), "2026-03-03", [item("V1-A", 100)]));
     expect(result).toEqual({ version: "sor-version-result.v1", environment: "synthetic_demo", versionId: expect.any(String), scheduleId: expect.any(String), itemCount: 1, effectiveFrom: "2026-03-03", replayed: false, realExternalActions: 0 });
     expect((await includesOf(p, result.versionId, "V1-A")).includes).toBeNull();
     expect(Object.keys(JSON.parse((await auditText(result.versionId))[0]!).hashes)).toEqual(["document"]);
-    await expect(rates.importVersion(p, v1Body(randomUUID(), "2026-03-04", [item("V1-B", 100, "Fictional")]))).rejects.toMatchObject({ code: "INVALID_COMMAND" });
+    await expect(importRates(p, v1Body(randomUUID(), "2026-03-04", [item("V1-B", 100, "Fictional")]))).rejects.toMatchObject({ code: "INVALID_COMMAND" });
   });
   it("shows the text only for the rate-list version it was imported with", async () => {
     const { p } = await org(); const schedule = randomUUID();
-    const a = await rates.importVersion(p, v2Body(schedule, "2026-01-01", [item("SAME-CODE", 1000, "Fictional January wording")]));
-    const b = await rates.importVersion(p, v2Body(schedule, "2026-06-01", [item("SAME-CODE", 1100, "Fictional June wording")]));
-    const c = await rates.importVersion(p, v2Body(schedule, "2026-09-01", [item("SAME-CODE", 1200)]));
-    const d = await rates.importVersion(p, v1Body(schedule, "2026-10-01", [item("SAME-CODE", 1300)]));
+    const a = await importRates(p, v2Body(schedule, "2026-01-01", [item("SAME-CODE", 1000, "Fictional January wording")]));
+    const b = await importRates(p, v2Body(schedule, "2026-06-01", [item("SAME-CODE", 1100, "Fictional June wording")]));
+    const c = await importRates(p, v2Body(schedule, "2026-09-01", [item("SAME-CODE", 1200)]));
+    const d = await importRates(p, v1Body(schedule, "2026-10-01", [item("SAME-CODE", 1300)]));
     expect((await includesOf(p, a.versionId, "SAME-CODE")).includes).toBe("Fictional January wording");
     expect((await includesOf(p, b.versionId, "SAME-CODE")).includes).toBe("Fictional June wording");
     expect((await includesOf(p, c.versionId, "SAME-CODE")).includes).toBeNull();
@@ -126,21 +128,21 @@ describe("CC-I1 rate-list import v2", () => {
   });
   it("replays the same command, and refuses a changed payload or a command id first used by v1", async () => {
     const { p } = await org(); const body = v2Body(randomUUID(), "2026-04-01", [item("RE-A", 100, "Fictional replay wording")]);
-    const first = await rates.importVersion(p, body);
-    expect(await rates.importVersion(p, body)).toEqual({ ...first, replayed: true });
-    await expect(rates.importVersion(p, { ...body, items: [item("RE-A", 100, "Fictional changed wording")] })).rejects.toMatchObject({ code: "COMMAND_CONFLICT" });
-    const v1 = v1Body(randomUUID(), "2026-04-02", [item("RE-B", 100)]); await rates.importVersion(p, v1);
-    await expect(rates.importVersion(p, { ...v1, version: "sor-version-import.v2" })).rejects.toMatchObject({ code: "COMMAND_CONFLICT" });
+    const first = await importRates(p, body);
+    expect(await importRates(p, body)).toEqual({ ...first, replayed: true });
+    await expect(importRates(p, { ...body, items: [item("RE-A", 100, "Fictional changed wording")] })).rejects.toMatchObject({ code: "COMMAND_CONFLICT" });
+    const v1 = v1Body(randomUUID(), "2026-04-02", [item("RE-B", 100)]); await importRates(p, v1);
+    await expect(importRates(p, { ...v1, version: "sor-version-import.v2" })).rejects.toMatchObject({ code: "COMMAND_CONFLICT" });
     expect((await admin.query("SELECT count(*)::int n FROM app.audit_event WHERE id=$1", [first.versionId])).rows[0].n).toBe(1);
   });
   it(`bounds the text at ${SOR_ITEM_INCLUDES_MAX} characters, in the schema and in the database`, async () => {
     const { p } = await org(); const longest = "x".repeat(SOR_ITEM_INCLUDES_MAX);
-    const ok = await rates.importVersion(p, v2Body(randomUUID(), "2026-05-01", [item("MAX", 100, longest)]));
+    const ok = await importRates(p, v2Body(randomUUID(), "2026-05-01", [item("MAX", 100, longest)]));
     expect((await includesOf(p, ok.versionId, "MAX")).includes).toBe(longest);
     for (const includes of ["x".repeat(SOR_ITEM_INCLUDES_MAX + 1), "", "   ", "bell\u0007"]) {
-      await expect(rates.importVersion(p, v2Body(randomUUID(), "2026-05-02", [item("BAD", 100, includes)]))).rejects.toMatchObject({ code: "INVALID_COMMAND" });
+      await expect(importRates(p, v2Body(randomUUID(), "2026-05-02", [item("BAD", 100, includes)]))).rejects.toMatchObject({ code: "INVALID_COMMAND" });
     }
-    await expect(rates.importVersion(p, { ...v2Body(randomUUID(), "2026-05-02", [item("BAD", 100)]), items: [{ ...item("BAD", 100), includes: null }] })).rejects.toMatchObject({ code: "INVALID_COMMAND" });
+    await expect(importRates(p, { ...v2Body(randomUUID(), "2026-05-02", [item("BAD", 100)]), items: [{ ...item("BAD", 100), includes: null }] })).rejects.toMatchObject({ code: "INVALID_COMMAND" });
     // The routine itself refuses what the schema would: an over-long text, a non-string value.
     const raw = (items: unknown[]) => withTenant(runtime, ctx(p), db => db.$client.query("SELECT app.import_sor_version_v2($1,$2::jsonb)", [p.membershipId, JSON.stringify({ version: "sor-version-record.v2", environment: "synthetic_demo", commandId: randomUUID(), versionId: randomUUID(), scheduleId: randomUUID(), scheduleReference: "Raw", reference: "Raw", effectiveFrom: "2026-05-03", contentHash: "b".repeat(64), requestHash: "c".repeat(64), items })]));
     await expect(raw([{ code: "R", description: "r", unit: "each", ratePence: 1, standardMinutes: null, includes: "x".repeat(SOR_ITEM_INCLUDES_MAX + 1) }])).rejects.toMatchObject({ code: "23514", constraint: "sor_item_includes_includes_text_check" });
@@ -151,7 +153,7 @@ describe("CC-I1 rate-list import v2", () => {
   });
   it("runtime cannot write the text directly, and stored text is immutable", async () => {
     const { p } = await org();
-    const v = await rates.importVersion(p, v2Body(randomUUID(), "2026-07-01", [item("IMM", 100, "Fictional immutable wording")]));
+    const v = await importRates(p, v2Body(randomUUID(), "2026-07-01", [item("IMM", 100, "Fictional immutable wording")]));
     await expect(withTenant(runtime, ctx(p), db => db.$client.query("INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256) VALUES($1,$2,'IMM','x',$3)", [p.tenantId, v.versionId, "a".repeat(64)]))).rejects.toMatchObject({ code: "42501" });
     await expect(withTenant(runtime, ctx(p), db => db.$client.query("UPDATE app.sor_item_includes SET includes_text='y' WHERE version_id=$1", [v.versionId]))).rejects.toMatchObject({ code: "42501" });
     await expect(admin.query("UPDATE app.sor_item_includes SET includes_text='Fictional rewritten' WHERE version_id=$1", [v.versionId])).rejects.toThrow();
@@ -160,7 +162,7 @@ describe("CC-I1 rate-list import v2", () => {
   });
   it("a v2 rate list prices work orders exactly as v1 does (£100.00 at -35/1000 is £96.50)", async () => {
     const { p, demo } = await org();
-    const v = await rates.importVersion(p, v2Body(randomUUID(), "2026-01-01", [item("REPAIR-DOOR", 10000, "Fictional: includes ironmongery")]));
+    const v = await importRates(p, v2Body(randomUUID(), "2026-01-01", [item("REPAIR-DOOR", 10000, "Fictional: includes ironmongery")]));
     const contractId = randomUUID();
     await command(p, { kind: "contract.revise", clientId: demo.clientId, contractId, document: contractDocument([v.versionId]), rules: referenceApprovalRulesV1 });
     const result = await orders.importCsv(p, { commandId: randomUUID(), name: "includes.csv", kind: "csv", csv: demoFile([demoRow(demo as WorkOrderDemo, 1, { contractId, workOrderReference: "INC-0001", lines: [{ clientLineReference: "L1", sorCode: "REPAIR-DOOR", quantity: "1" }] })]) });

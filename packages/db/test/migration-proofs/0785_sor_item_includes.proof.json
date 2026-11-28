@@ -18,7 +18,7 @@
         },
         "sources": [
           "packages/db/migrations/0785_sor_item_includes.sql",
-          "packages/db/src/sor-repository.ts"
+          "packages/db/src/sor-includes-repository.ts"
         ],
         "tests": [
           "packages/db/test/sor-item-includes.integration.test.ts",
@@ -51,7 +51,7 @@
         "path": "ap-sor-item-includes",
         "sources": [
           "packages/db/migrations/0785_sor_item_includes.sql",
-          "packages/db/src/sor-repository.ts"
+          "packages/db/src/sor-includes-repository.ts"
         ],
         "tests": [
           "packages/db/test/sor-item-includes.integration.test.ts",

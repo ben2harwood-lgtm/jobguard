@@ -82,6 +82,7 @@ export * from "./identity-repository.js";
 export * from "./practice-feed-repository.js";
 export * from "./work-order-repository.js";
 export * from "./sor-repository.js";
+export * from "./sor-includes-repository.js";
 export * from "./job-scheduling-repository.js";
 export * from "./work-order-fixtures.js";
 
