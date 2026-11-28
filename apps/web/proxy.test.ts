@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+const gate = vi.hoisted(() => vi.fn());
+vi.mock("@jobguard/api/identity", () => ({ linkedPracticeRequestRefusal: gate }));
 import { config, proxy } from "./proxy";
 
 const portalActions = ["issue", "revoke", "signin", "signout", "read", "messages", "quote", "quote-accept", "stages", "stage-acknowledge", "variations/read", "variation-approvals", "extra-approvals", "practice-pay-now"];
@@ -19,8 +21,8 @@ describe("Next 16 proxy retains the customer-cookie API boundary", () => {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url: path })).toBe(false);
   });
 
-  it.each(portalActions)("preserves the exact portal exception %s", action => {
-    const response = proxy(request(`/api/customer-portal/${action}`, "jobguard_customer=fictional"));
+  it.each(portalActions)("preserves the exact portal exception %s", async action => {
+    const response = await proxy(request(`/api/customer-portal/${action}`, "jobguard_customer=fictional"));
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(response.headers.has("set-cookie")).toBe(false);
   });
@@ -36,7 +38,7 @@ describe("Next 16 proxy retains the customer-cookie API boundary", () => {
   ])("denies customer access to %s even alongside builder cookies", async path => {
     for (const cookie of ["jobguard_customer=fictional", "jobguard_customer=", "jobguard_customer=fictional; jg_session=legacy; jobguard_session=builder"]) {
       for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
-        const response = proxy(request(path, cookie, method));
+        const response = await proxy(request(path, cookie, method));
         expect(response.status).toBe(401);
         expect(await response.json()).toEqual({ code: "UNAUTHENTICATED" });
         expect(response.headers.get("cache-control")).toBe("no-store");
@@ -46,7 +48,38 @@ describe("Next 16 proxy retains the customer-cookie API boundary", () => {
     }
   });
 
-  it.each([undefined, "jg_session=legacy", "jobguard_session=builder"])("leaves builder authentication to the route for %s", cookie => {
-    expect(proxy(request("/api/jobs", cookie)).headers.get("x-middleware-next")).toBe("1");
+  it.each([undefined, "jg_session=legacy", "jobguard_session=builder"])("leaves builder authentication to the route for %s", async cookie => {
+    expect((await proxy(request("/api/jobs", cookie))).headers.get("x-middleware-next")).toBe("1");
+  });
+});
+
+describe("V2-PAIR-1: the local V2 practice gate", () => {
+  const practice = "jg_session=11111111-1111-4111-8111-111111111111";
+  const at = (path: string, method: string, headers: Record<string, string>) => new NextRequest(`http://127.0.0.1:3400${path}`, { method, headers });
+  beforeEach(() => { gate.mockReset(); gate.mockResolvedValue(null); vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ALLOWED_ORIGINS", "https://v2.jobguard.invalid"); });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("refuses a practice save from a missing or foreign origin before any route, and never asks the gate", async () => {
+    for (const headers of [{ cookie: practice }, { cookie: practice, origin: "https://attacker.invalid" }, { cookie: practice, origin: "null" }]) {
+      const response = await proxy(at("/api/jobs/x/discard", "POST", headers));
+      expect(response.status).toBe(403); expect(await response.json()).toEqual({ code: "ORIGIN_FORBIDDEN" });
+    }
+    expect(gate).not.toHaveBeenCalled();
+  });
+
+  it("asks the gate on reads and configured-origin saves, and refuses with 401 when it does", async () => {
+    gate.mockResolvedValueOnce("UNAUTHENTICATED");
+    const read = await proxy(at("/api/jobs/x/supplier-lines", "GET", { cookie: practice }));
+    expect(read.status).toBe(401); expect(gate).toHaveBeenCalledWith(practice, process.env);
+    const save = await proxy(at("/api/v2-backend/jobs/x/quotes", "POST", { cookie: practice, origin: "https://v2.jobguard.invalid" }));
+    expect(save.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("leaves sign-in, requests with no practice cookie and other builds alone", async () => {
+    expect((await proxy(at("/api/auth/practice", "POST", { cookie: practice }))).headers.get("x-middleware-next")).toBe("1");
+    expect((await proxy(at("/api/jobs", "POST", {}))).headers.get("x-middleware-next")).toBe("1");
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "");
+    expect((await proxy(at("/api/jobs/x/discard", "POST", { cookie: practice }))).headers.get("x-middleware-next")).toBe("1");
+    expect(gate).not.toHaveBeenCalled();
   });
 });

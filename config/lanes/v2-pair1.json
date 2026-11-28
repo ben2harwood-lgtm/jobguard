@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-trp08u-pair1"
       ],
-      "note": "Security repair from the desktop Codex review of #1060 (P1 and P2 #2). Every route that builds the workspace checks a linked practice session's exact browser pairing first (workspace-server.ts); practice-sent pairs too; every v2-backend POST (work-plan, attendance, switch live) needs a configured origin. Main-owned shared libs: apps/web/app/lib/workspace-server.ts. Desktop P1: the API guard applies the same pairing check (apps/api/src/auth/linked-practice-pair.ts, shared with the web) to every forwarded or direct API call; app.module provides it (main-owned: apps/api/src/app.module.ts, one provider). Desktop P2: the original switch-live handler checks the configured origin, so both URLs do.",
+      "note": "Security repair from the desktop Codex review of #1060 (P1 and P2 #2). Every route that builds the workspace checks a linked practice session's exact browser pairing first (workspace-server.ts); practice-sent pairs too; every v2-backend POST (work-plan, attendance, switch live) needs a configured origin. Main-owned shared libs: apps/web/app/lib/workspace-server.ts. Desktop P1: the API guard applies the same pairing check (apps/api/src/auth/linked-practice-pair.ts, shared with the web) to every forwarded or direct API call; app.module provides it (main-owned: apps/api/src/app.module.ts, one provider). Desktop P2: the original switch-live handler checks the configured origin, so both URLs do. Round 3: on the local V2 stack the web proxy is one gate for every /api request with a practice cookie (configured origin for saves, exact pairing for a linked session), and the API guard requires the configured origin for saves.",
       "allow": [
         "apps/api/src/app.module.ts",
         "apps/api/src/auth/application-auth.guard.ts",
@@ -23,6 +23,8 @@
         "apps/web/app/lib/route-error-code.test.ts",
         "apps/web/app/lib/workspace-server.test.ts",
         "apps/web/app/lib/workspace-server.ts",
+        "apps/web/proxy.test.ts",
+        "apps/web/proxy.ts",
         "tools/v2/seed.integration.test.mjs"
       ]
     }

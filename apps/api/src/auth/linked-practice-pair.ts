@@ -1,9 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { Pool } from "pg";
+import { Pool } from "pg";
 import { PracticeAccessError } from "@jobguard/db";
 import { AuthError } from "./auth-provider.js";
-import type { IdentityApplication } from "./identity.application.js";
+import { createIdentityApplication, type IdentityApplication } from "./identity.application.js";
 
 /** V2-PAIR-1: a linked practice session is valid only in the exact browser that linked it. */
 export const pairingCookie = "jg_practice_pair";
@@ -47,4 +47,24 @@ export function linkedPracticePairCheck(pool: Pool, application: () => IdentityA
     if (!secret || secret.length < 32 || !verifyPracticePair(cookieValue(cookie, pairingCookie), identity, practice, secret)) throw new AuthError("UNAUTHENTICATED");
     await linkedOwnerSession(application(), identity);
   };
+}
+
+const gateRegistry = globalThis as typeof globalThis & { __jobguardV2GatePool?: Pool; __jobguardV2GateIdentity?: IdentityApplication };
+/**
+ * V2-PAIR-1, for the local V2 stack's web proxy: one gate in front of every /api route, so a route that builds its
+ * application directly (rather than through the workspace helper) still can't be used with a copied linked
+ * practice cookie. Answers "UNAUTHENTICATED" to refuse, or null when the request carries no linked practice
+ * cookie or carries it with its exact browser pairing. Any failure refuses.
+ */
+export async function linkedPracticeRequestRefusal(cookie: string | undefined,
+  env: Record<string, string | undefined>): Promise<"UNAUTHENTICATED" | null> {
+  const practice = cookieValue(cookie, "jg_session");
+  if (!practice || !z.string().uuid().safeParse(practice).success) return null;
+  try {
+    if (!env.DATABASE_URL) throw new AuthError("UNAUTHENTICATED");
+    const pool = gateRegistry.__jobguardV2GatePool ??= new Pool({ connectionString: env.DATABASE_URL, max: 2, application_name: "jobguard-v2-practice-gate" });
+    const identity = gateRegistry.__jobguardV2GateIdentity ??= createIdentityApplication(env);
+    await linkedPracticePairCheck(pool, () => identity, env)(cookie, practice);
+    return null;
+  } catch { return "UNAUTHENTICATED"; }
 }

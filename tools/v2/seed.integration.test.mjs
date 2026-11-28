@@ -1973,6 +1973,13 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     }
     const save = await api(`/jobs/${draftJob}/quotes`, { cookies: bad, body: {} });
     assert.equal(save.status, 401, `${label}: api quote save`);
+    // Routes that build their application directly, not through the workspace helper, are behind the same gate.
+    for (const path of [`/api/jobs/${draftJob}/supplier-lines`, `/api/jobs/${draftJob}/commercial-integrity`]) {
+      const response = await request(path, { cookies: bad });
+      assert.equal(response.status, 401, `${label}: ${path}`);
+    }
+    const discard = await request(`/api/jobs/${draftJob}/discard`, { cookies: bad, body: { version: "draft_discard_v1", revision: 1 } });
+    assert.equal(discard.status, 401, `${label}: discard`);
     const apiLive = await api(`/jobs/${draftJob}/quotes/activation`, { cookies: bad,
       body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
     assert.equal(apiLive.status, 401, `${label}: api switch live`);
@@ -1982,6 +1989,14 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     [`/api/v2-backend/jobs/${draftJob}/attendance`, tapCommand(day)],
     [`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }],
     [`/api/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }]];
+  // Quote saves too, on the original web route and on the API directly.
+  posts.push([`/api/jobs/${draftJob}/quotes`, {}]);
+  for (const headers of [{ origin: "https://other.example.invalid" }, {}]) {
+    const response = await fetch(`${settings.NEXT_PUBLIC_API_URL}/jobs/${draftJob}/quotes`, { method: "POST",
+      headers: { "content-type": "application/json", cookie: cookies, ...headers }, body: "{}" });
+    assert.equal(response.status, 403, "api quote save");
+    assert.equal((await response.json()).code, "ORIGIN_FORBIDDEN", "api quote save");
+  }
   for (const [path, body] of posts) {
     for (const headers of [{ origin: "https://other.example.invalid" }, {}]) {
       const response = await fetch(`${origin}${path}`, { method: "POST",

@@ -32,6 +32,9 @@ export class ApplicationAuthGuard implements CanActivate {
       // called directly, so a linked practice session needs its exact browser pairing here too. app.module
       // provides the check; without it, fail closed.
       if(process.env.JOBGUARD_LOCAL_V2==="1"){
+        // Rule 21 on V2: every practice save needs the configured browser origin, here as on the web.
+        const reads=request.method===undefined||request.method==="GET"||request.method==="HEAD";
+        if(!reads&&(!process.env.AUTH_ALLOWED_ORIGIN||request.headers.origin!==process.env.AUTH_ALLOWED_ORIGIN))throw new ForbiddenException({code:"ORIGIN_FORBIDDEN"});
         if(!this.linkedPair)throw new UnauthorizedException({code:"UNAUTHENTICATED"});
         try{await this.linkedPair(request.headers.cookie,syntheticCookie!);}
         catch{throw new UnauthorizedException({code:"UNAUTHENTICATED"});}
