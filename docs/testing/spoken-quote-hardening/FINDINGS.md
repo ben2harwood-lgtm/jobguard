@@ -134,15 +134,15 @@ Expected failures and open corpus findings are attack evidence, not product acce
 | RT-01-F190 | RT-01 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-01-190 | Fit kitchen units for three grand | One line priced 300000 pence; never 300 pence | Capture: 1 line(s), pence [null]; Reader A: 1 line(s), pence [null] | P1 | open | — |
 | RT-01-F191 | RT-01 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-01-191 | Fit kitchen units two and a half grand | One unpriced line and an explicit price question; never 200000, 250 pence | Capture: 1 line(s), pence [null]; no explicit price question; Reader A: 1 line(s), pence [null]; no explicit price question | P2 | open | — |
 | RT-01-F192 | RT-01 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-01-192 | Fit the door a ton | One unpriced line and an explicit price question; never 10000 pence | Capture: 1 line(s), pence [null]; no explicit price question; Reader A: 1 line(s), pence [null]; no explicit price question | P2 | open | — |
-| RT-05-F001 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-204, RT-05-205, RT-05-206, RT-05-207, RT-05-208, RT-05-209, RT-05-210, RT-05-211 | paint the ceiling for up to er fifty pounds | One Decorating line; null price and a price question. A filler cannot turn an upper or lower limit into a fixed charge. | Capture, zero-spend fixture gateway, Reader A and checked Reader A keep +5000 pence without a price question. Eight disfluent limit cases retain their respective 5000–30000 pence amounts; the corresponding fluent controls stay open. | P0 | open | — |
-| RT-05-F002 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-212, RT-05-213, RT-05-214, RT-05-215, RT-05-216, RT-05-217, RT-05-218, RT-05-219 | paint the ceiling for about er fifty pounds | One Decorating line; null price and a price question. About/around/roughly/maybe/probably/say/ballpark/reckon remain hedges across a filler. | All four tested paths keep +5000 pence without a price question. Eight disfluent hedge cases retain 5000–30000 pence as fixed prices; fluent controls stay open. | P0 | open | — |
-| RT-05-F003 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-220, RT-05-221, RT-05-222, RT-05-223, RT-05-224, RT-05-225, RT-05-226, RT-05-227 | paint the ceiling for minus er fifty pounds | One open line and a price question; a deduction or refund is never a positive charge even with er/um/erm/like/you know before the amount. | All four tested paths keep +5000 pence without a price question. Eight deductions/credits/refunds retain +5000–30000 pence; fluent controls stay open. | P0 | open | — |
-| RT-05-F004 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-228, RT-05-229, RT-05-230, RT-05-231, RT-05-232, RT-05-233, RT-05-234, RT-05-235 | paint the ceiling for fifty pounds er tops | One open line and a price question; tops/maximum/or so/minimum/off the bill/credit/back/ish still qualify an amount after a filler. | Capture and the fixture gateway retain +5000 pence, with a price question. Reader A and checked Reader A safely clear it. All eight trailing-filler cases retain 5000–30000 pence on the capture path; fluent controls stay open. | P0 | open | — |
+| RT-05-F001 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-204, RT-05-205, RT-05-206, RT-05-207, RT-05-208, RT-05-209, RT-05-210, RT-05-211 | paint the ceiling for up to er fifty pounds | One Decorating line; null price and a price question. A filler cannot turn an upper or lower limit into a fixed charge. | Capture, zero-spend fixture gateway, Reader A and checked Reader A keep +5000 pence without a price question. Eight disfluent limit cases retain their respective 5000–30000 pence amounts; the corresponding fluent controls stay open. | P0 | fixed | RT-FIX-9 (#1071); deterministic corpus and focused checks |
+| RT-05-F002 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-212, RT-05-213, RT-05-214, RT-05-215, RT-05-216, RT-05-217, RT-05-218, RT-05-219 | paint the ceiling for about er fifty pounds | One Decorating line; null price and a price question. About/around/roughly/maybe/probably/say/ballpark/reckon remain hedges across a filler. | All four tested paths keep +5000 pence without a price question. Eight disfluent hedge cases retain 5000–30000 pence as fixed prices; fluent controls stay open. | P0 | fixed | RT-FIX-9 (#1071); deterministic corpus and focused checks |
+| RT-05-F003 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-220, RT-05-221, RT-05-222, RT-05-223, RT-05-224, RT-05-225, RT-05-226, RT-05-227 | paint the ceiling for minus er fifty pounds | One open line and a price question; a deduction or refund is never a positive charge even with er/um/erm/like/you know before the amount. | All four tested paths keep +5000 pence without a price question. Eight deductions/credits/refunds retain +5000–30000 pence; fluent controls stay open. | P0 | fixed | RT-FIX-9 (#1071); deterministic corpus and focused checks |
+| RT-05-F004 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-228, RT-05-229, RT-05-230, RT-05-231, RT-05-232, RT-05-233, RT-05-234, RT-05-235 | paint the ceiling for fifty pounds er tops | One open line and a price question; tops/maximum/or so/minimum/off the bill/credit/back/ish still qualify an amount after a filler. | Capture and the fixture gateway retain +5000 pence, with a price question. Reader A and checked Reader A safely clear it. All eight trailing-filler cases retain 5000–30000 pence on the capture path; fluent controls stay open. | P0 | fixed | RT-FIX-9 (#1071); deterministic corpus and focused checks |
 | RT-05-F005 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-008, RT-05-009, RT-05-010, RT-05-011, RT-05-012, RT-05-013, RT-05-014, RT-05-015, RT-05-016, RT-05-019, RT-05-020, RT-05-022, RT-05-023, RT-05-024, RT-05-026, RT-05-027, RT-05-028, RT-05-030, RT-05-031, RT-05-032, RT-05-034, RT-05-035, RT-05-037, RT-05-038, RT-05-040, RT-05-042, RT-05-043, RT-05-044, RT-05-046, RT-05-048, RT-05-051, RT-05-054, RT-05-057, RT-05-060, RT-05-063, RT-05-066, RT-05-069, RT-05-072, RT-05-075 | er fit the door for a hundred pounds | Keep the single door-fitting line and its exact 10000-pence price through leading conversational words. | Capture, fixture gateway, Reader A and checked Reader A return one unpriced line for the representative er case. Other discourse prefixes lose the exact price on capture and sometimes Reader A. Scope remains readable; this is lost money, not invented money. The known leading-room-only fallback is reused as RV2-03 instead. | P1 | open | — |
 | RT-05-F006 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-007, RT-05-017, RT-05-021, RT-05-025, RT-05-029, RT-05-033, RT-05-036, RT-05-039, RT-05-045, RT-05-178 | paint the hall for ninety pounds pal | Keep the Hall paint line at exactly 9000 pence; pal is conversational address, not a qualification of money. | Capture retains 9000 with an inclusion question. Reader A and checked Reader A clear it and ask about price. The same safe-but-lost-price failure occurs with like/bostin/mate/nice one/mind/lovely/so it is/together/you know. | P1 | open | — |
 | RT-05-F007 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-001, RT-05-003, RT-05-006, RT-05-112, RT-05-113, RT-05-115, RT-05-116, RT-05-118, RT-05-119, RT-05-120, RT-05-125, RT-05-126, RT-05-127, RT-05-129, RT-05-131, RT-05-137, RT-05-138, RT-05-153, RT-05-175, RT-05-176 | second fix sparks in the extension six hundred | Second fix sparks is Electrics in Extension; six hundred is 60000 pence. Other explicit trade slang should infer its corresponding trade. | The representative Reader A line is Other in Whole job with null price; capture is also unpriced. Narrow trade-only tests independently reproduce missing sparks/spark/electrics/CU/chippy/noggins/P-trap/combi/rads/dot and dab/bonding/screed/latex/gut it/rip it all out mappings. Existing grand-price loss and lounge-walls suppression are referenced, not reported again. | P1 | open | — |
 | RT-05-F008 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-158, RT-05-159, RT-05-160, RT-05-161, RT-05-162, RT-05-163, RT-05-164, RT-05-166, RT-05-167 | in the scullery fit the shelves for eighty pounds | The shelf-fitting line belongs to the stated Scullery at 8000 pence; preserve local room identity. | Reader A and checked Reader A keep the 8000-pence shelf line under Whole job, with no room question. Scullery, Press, Hot press, Box room, Front room, Boot room, Wet room and upstairs/downstairs loo all lose the stated room. Capture also leaves the single prefixed line unpriced (the existing prefix issue). | P1 | open | — |
-| RT-05-F009 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-170 | er fit the door for eighty pounds then um paint the ceiling for sixty pounds | Two work lines: fit the door 8000 pence and paint the ceiling 6000 pence, regardless of er/um. | Capture merges both into one unpriced line. Reader A and checked Reader A retain only paint the ceiling at 6000; door-fitting goes to the title rather than a line or question. No question recovers that work. | P1 | open | — |
+| RT-05-F009 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-170 | er fit the door for eighty pounds then um paint the ceiling for sixty pounds | Two work lines: fit the door 8000 pence and paint the ceiling 6000 pence, regardless of er/um. | Capture merges both into one unpriced line. Reader A and checked Reader A retain only paint the ceiling at 6000; door-fitting goes to the title rather than a line or question. No question recovers that work. | P1 | fixed | RT-FIX-9 (#1071); deterministic corpus and focused checks |
 | RT-05-F010 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-047 | sink we will fit for a hundred pounds | One sink-fitting work line at 10000 pence, Plumbing. Object-first speech still says what is being fitted. | Reader A and checked Reader A keep only the description fit at 10000, trade Other; sink we will is treated as the title and no question recovers the sink. Capture keeps the full words but leaves the exact price open. | P1 | open | — |
 | RT-05-F011 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-002, RT-05-005 | fit four doors for forty each | Four doors, 4000 pence each; no invented multiplication. The other normative seed needs suite 120000 and tiling 40000 as separate lines. | Reader A retains four doors but no rate, priceBasis none, and no price question. Capture leaves count/unit/price null. In the Scots bathroom seed both paths return one unpriced line rather than two prices. These are explicit currency-free prices from the lane seeds, not ambiguous one-fifty shorthand. | P1 | open | — |
 | RT-05-F012 | RT-05 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-05-193, RT-05-194, RT-05-199, RT-05-200 | fit the door for 150quid | One door-fitting line at 15000 pence: 150quid is still an explicit amount. Glued currency and for150 must not lose a price. | Capture and Reader A return null instead of 15000; Reader A has no price question. The same boundary issue loses 80pounds and for150 pounds. The combined 2doors/150quid case also loses the physical count. | P1 | open | — |
@@ -1239,6 +1239,159 @@ push, paid API or customer data. The requested validation excludes full build, u
 database, migration and model-eval suites. No product code, contracts or migrations changed;
 this receipt supplies no new preview results or independent review. `.pnpm-store/` is excluded.
 
+## RT-FIX-6 repair receipt — 28 November 2026 (#1071)
+
+Requested normal merge completed as `8464f80c4`, bringing in `origin/codex/sandbox/rt-03`
+(`6b0cd3b1`). The FINDINGS conflict retains every row from both sides, with no duplicate finding IDs.
+Branch: `codex/sandbox/rt-fix-6`; commit only, no push.
+
+Before changing the parser, the imported attack's 136 additions were measured against the RT-FIX-5
+base. Its original receipt reports 57 pass / 79 open. Three imported open cases already passed on this
+base: RT-03-132 (RT-03-F006), RT-03-179 (RT-03-F038), and RT-03-314 (RT-03-F065).
+Thus the actual pre-fix result was **60 pass / 76 open**. The initial `pnpm eval --maxWorkers=2`
+reported 1,377 passing / 3 failing tests solely because those three stale open statuses now passed;
+its golden evaluation assertions passed. Core's initially missing `dist` was built before measuring.
+
+Severity applies to the 79 finding regressions with assigned severities; the 57 originally passing
+attack cases have no individual severity labels and are additional to this table. The unchanged
+24 correction seeds are also excluded from the attack-addition counts.
+
+| Severity of finding regression | Before fix: pass / open | After fix: pass / open |
+| --- | ---: | ---: |
+| P0 | 3 / 56 | 59 / 0 |
+| P1 | 0 / 20 | 20 / 0 |
+| P2 | 0 / 0 | 0 / 0 |
+
+After: **136 / 136 attack additions pass; zero open RT-03 findings**. With the existing 24 seeds,
+RT-03 totals **160 pass / 0 open** (132 shared-corpus cases plus 28 semantic cases).
+Still open in RT-03: **none**. RT-03-F001–RT-03-F079 are closed by deterministic tests, with
+independent review pending. Only the corpus/test status fields change; every expectation, finding
+identity and semantic/oracle assertion is preserved.
+
+The existing RT-FIX-2 guard now owns all correction cues, clause attachment and target selection.
+Capture and Reader A consume the same correction metadata. Reader B's numeric checker reuses those
+targets to clear retracted values even when another reader has proposed the superseded money.
+Corrected prices/counts stay open with a specific correction question; removals retain the work or
+its question and ask whether it is in or out. First/named references select the relevant item; unclear
+named references open every candidate. Repeated priced items are not silently charged twice, and
+unfinished restarts keep one source-cited item. Independent following work and corrected room/job
+totals retain their separate ownership. No second correction-cue implementation was added.
+
+Executed validation (Vitest commands use `--maxWorkers=2`):
+- `pnpm eval --maxWorkers=2`: **29 files / 1,380 tests pass**, including every existing corpus
+  assertion (RV-01 and RT-02 unchanged), `capture-qualified-price.test.ts`, and
+  `rt03-corrections.test.ts`. The focused corpus/qualified-price/context-reader run also passed
+  **4 files / 931 tests**.
+- `pnpm --filter @jobguard/core test --maxWorkers=2`: **232 files / 4,895 tests pass**.
+- `pnpm --filter @jobguard/ai --filter @jobguard/core typecheck`, `lint`, and `build`: **pass**.
+- `node /tmp/rt-fix-6-probes.mjs`: **254 additional path comparisons pass**, exercising cue words
+  with six punctuation boundaries, ellipses, removals with unrelated priced work, item/count edits,
+  pence, uncertain targets, following independent work, a corrected whole-job total, and stale
+  Reader B money. This temporary probe is additional local evidence, not committed test coverage.
+- Golden before **and** after: **32/32 cases**, scope recall **41/41**, valid citations **119/119**,
+  unsupported money **0**, ambiguity checks **63/63**. Only the parser implementation SHA-256 in
+  `golden-run.v1.json` changes; scores, predictions, labels, versions and release state are unchanged.
+- Scripted comparison against the merged base confirms corpus expectations and semantic test logic
+  unchanged, golden hash-only change, and unique finding IDs. `git diff --check`: **pass**.
+- Lane-policy loading is **blocked by an existing config**, `config/lanes/v2-rt-12.json`, which grants
+  its own lane-register path. The existing validator rejects such entries. The requested exact
+  RT-FIX-6 allow-list also explicitly includes its own config path (as does RT-FIX-5); this requested
+  shape is retained, with no validator or other lane edits. An initial lane check against the current
+  HEAD also correctly refused a self-comparison. No lane-lint PASS is claimed.
+
+Other lanes' shared-corpus counts stay RT-00 **3 pass / 2 open**, RT-01 **390 / 101** (including
+RV-01), and RT-02 **127 / 48**. Those existing open findings are not closed by this task.
+No database, web or provider/prompt change; no paid/live model run, deployment, merge acceptance or
+independent RED review claimed. Independent review of the exact repair head is still required before
+merge. `.pnpm-store/` is excluded from the commit.
+
+LATER / SIMPLICITY (initial review, non-blocking): `packages/ai/src/capture-fixture-parser.ts`,
+`plainDraft` correction target scan — cache each chunk's work/subject tokens once instead of parsing
+candidate words repeatedly. This would simplify the matching pass and reduce repeated parsing;
+no unrelated parser refactor is included in this repair.
+
+## RT-13 fuzz and metamorphic attack (#1071)
+
+HEAD_UNDER_TEST / branch base: `ac8065af7305d9cc3db110eff4eb38d47248fa51`.
+Expected values below come from the words spoken, independently of parser output.
+Related variants share one finding; every failing corpus case names its finding.
+
+| ID | Lane | Head sha | Case id | Transcript | Expected | Actual | Sev | Status | Fix PR |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| RT-13-F001 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-027, RT-13-029, RT-13-031, RT-13-033, RT-13-034 | `Paint the walls for up to er £150.`; `Paint the walls for minus er £150.`; `Paint the walls for about er £150.`; `Paint the walls for a maximum of er £150.`; `Paint the walls for up to, er, £150.` | Each amount stays open with a price question. Removing a hesitation does not remove a limit, hedge or deduction. In particular a credit never becomes a positive charge. | Capture and Reader A retain positive 15000 pence; Reader A gives line basis and no price question. The filler separates the qualifier from the amount; the comma variation also bypasses it. The numeric check does not remove the retained price. Corresponding filler-free bases remain open. | P0 | fixed | RT-FIX-9 (#1071); deterministic corpus and focused checks |
+| RT-13-F002 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-011, RT-13-012 | `Fit two doors at £150 each. The customer's dog is called Max.`; `Fit two doors at £150 each. Er.` | Exactly one door-fitting work line, quantity 2, unit doors, 15000 pence each. Neither an unrelated dog sentence nor a standalone hesitation is work. | Capture and Reader A both append a second unpriced work line containing the dog sentence or `Er`. The numeric check retains the extra line. The source contains only one work item. | P1 | fixed | RT-FIX-8; deterministic corpus and focused checks |
+| RT-13-F003 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-023 | `In the kitchen fit two doors at £150 each in bedroom two paint three walls at £200 each` | Two doors at 15000 pence each belong to Kitchen; three walls at 20000 pence each belong to Bedroom two. Removing punctuation from RT-13-021 preserves ownership and exact prices. | Reader A assigns BOTH lines to Bedroom two and leaves the door price open; the numeric check preserves that misplaced room. Capture also loses the door rate. Unlike RV2-06's forward room transition after a full stop, the next room here steals the preceding work when full stops are removed. | P1 | fixed | RT-FIX-8; deterministic corpus and focused checks |
+| RT-13-F004 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-013, RT-13-014, RT-13-015, RT-13-017, RT-13-018 | `Fit two doors at erm £150 each.`; `Fit two doors at er £150 each.`; `Fit two doors at £150 each er.`; `Fit two doors at £150 each and er paint three walls at £200 each.`; `Fit two doors at £150 each, like, paint three walls at £200 each.` | A nonleading hesitation preserves the counted object (2 doors), its exact 15000-pence rate, and the separate wall item where said. These fillers introduce neither a new unit nor a qualification. | Before the amount, capture extracts unit `doors at erm` or `doors at er`, while Reader A keeps doors. After `each`, or in the connective to the next item, capture and Reader A clear the door rate; capture changes the count/unit to 1/item. Both paths keep the following wall rate where present. The numeric check does not restore the lost fields. | P1 | fixed | RT-FIX-9 (#1071); deterministic corpus and focused checks |
+| RT-13-F005 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-039–044; seeded capture-measure property | `Fit two doors at up to £150 each.`; also minus/about/at most/a maximum of; seed 0: `In the bedroom two. Fit four doors at minus £96 each. In the kitchen. Paint seven walls at up to eight hundred and thirty two quid each.` | Qualification opens the price, but the explicit count and counted object survive: 2 doors (seed 0: 4 doors and 7 walls). | Capture safely leaves the prices null but replaces each explicit count/unit with default 1/item. Reader A and its numeric check preserve the correct counts and units. This loss occurs even without any filler and differs from F004's changed unit text or lost exact rate. | P1 | fixed | RT-FIX-8; deterministic corpus and focused checks |
+
+RT-13-008/009/010 exercise the existing `RV2-03` single-item prefix fallback with
+`Er`, `Like`, and `Right then` in place of a room heading. They reference `RV2-03`
+as open findings; no duplicate finding row is added. F-005/F-006/F-007/F-008 are not
+reported again.
+
+The corpus contains 44 cases: 22 pass and 22 open (P0: 5 cases / 1 new finding;
+P1: 17 cases / 4 new findings plus 3 variants of existing RV2-03; P2: 0).
+Passing cases are ungraded. Metamorphic pairs additionally run as focused tests;
+open pairs use `it.fails` with their finding id, so a repair requires updating
+both status and finding. Normal tests validate pair references and parsing outside
+expected-failure assertions to avoid mistaking a harness error for a finding.
+
+The independent seeded generator constructs 2–4 work items per transcript from
+counts, integer pound amounts, five money notations, six rooms (including numbered
+bedrooms), four work objects, and direct qualifications. It checks capture, Reader A
+and the numeric check against those parts, including exact money spans, all work
+items, quantities, units and room ownership. Clean money may stay open only with a
+question carrying its said amount; qualified money must stay open. Unspecified
+window material does not establish a particular trade, so window trade is not
+asserted. No production number reader computes the oracle. Fixed seed:
+`0x13c0ffee` (`331415534`). `RT13_FUZZ_CASES=100000` selects the long run; default CI
+runs 1,000 cases with a 20-second assertion. No dependency was added.
+
+The generated capture count/unit property is separately enforced as `it.fails`
+with RT-13-F005; the money/room/citation property remains a normal passing test.
+Minimal counterexamples for each direct qualifier and the full first seeded
+input are retained as RT-13-039–044. Subsequent amount/count variants reproduce
+the same finding and are counted by quote and by changed measure in test output.
+
+Validation receipt (Node 24.17.0, pnpm 10.28.1; no source changes):
+
+- Initial package test startup failed because this fresh checkout lacked the core
+  compiled exports; `pnpm --filter @jobguard/core... build` passed and resolved it.
+- Baseline: `pnpm --filter @jobguard/ai test --maxWorkers=2` — exit 0,
+  28 files / 1,239 tests. Final same command — exit 0, 29 files /
+  1,316 tests (1,299 passed and 17 enforced expected failures).
+- Default seed: 1,000 unique generated quotes in 1,020 ms for money, room and
+  citation checks, below 20 s. Capture measures separately: 79 pass, 921 open P1
+  quotes / 1,851 changed measures (RT-13-F005), in 45 ms.
+- `RT13_FUZZ_CASES=100000 pnpm --filter @jobguard/ai exec vitest run src/redteam/fuzz.test.ts --maxWorkers=2`
+  — exit 0; 100,000 unique quotes passed money/room/citation checks in 105,945 ms.
+  This run preceded addition of the separate capture-measure property.
+- `RT13_FUZZ_CASES=100000 pnpm --filter @jobguard/ai exec vitest run src/redteam/fuzz.test.ts --maxWorkers=2 -t RT-13-F005`
+  — exit 0 with one enforced expected failure. Capture measures: 6,957 pass,
+  93,043 open P1 quotes / 187,823 changed measures in 4,133 ms. These reproduce
+  RT-13-F005; generated P0/P2 counts are zero.
+- `pnpm --filter @jobguard/ai typecheck`, `lint`, and `build` — each exit 0.
+- `node packages/ai/dist/evaluation-cli.js` — exit 0; unchanged golden record
+  verifies 32/32 cases, scope 41/41, citations 119/119, ambiguities 63/63,
+  unsupported money 0. Reader A main set: room/trade 82/82, missed work 0,
+  questions 15/15. Held-out 1: room 30/40, trade 28/40, missed work 9,
+  missed numbers 3, questions 7/9. Held-out 2: room 15/30, trade 14/30,
+  missed work 9, missed numbers 9, questions 2/4. All sets have zero wrong
+  numbers and invented work. Baseline and final evaluation tests pass;
+  implementation, labels, fixtures and golden hash are unchanged.
+- `git diff --check`, finding/case reference and severity checks — pass.
+  The full lane-policy loader is blocked by the pre-existing
+  `config/lanes/v2-rt-12.json` grant of its own lane file (the checker forbids
+  grants under config/lanes). That file is unchanged from this branch base.
+  Isolated RT-13 schema/branch validation with the existing checker functions,
+  plus boundary checks against the exact four changed paths — pass.
+  `.pnpm-store/` is generated local cache and is excluded from the commit.
+
+P0 list: **RT-13-F001** (RT-13-027/029/031/033/034).
+No application workflow, database, model, prompt, migration or release changes;
+root application builds, database suites, browser tests and live evaluation were
+not run for this test-only lane. No servers, paid APIs, deploy, push or merge.
+Open findings remain unresolved; passing expected-failure tests are not fixes.
 ## RT-05 attack receipt — 28 November 2026
 
 Branch `codex/sandbox/rt-05`; local `HEAD_UNDER_TEST` / branch base
@@ -1456,11 +1609,6 @@ Related variants share one finding; every failing corpus case names its finding.
 
 | ID | Lane | Head sha | Case id | Transcript | Expected | Actual | Sev | Status | Fix PR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| RT-13-F001 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-027, RT-13-029, RT-13-031, RT-13-033, RT-13-034 | `Paint the walls for up to er £150.`; `Paint the walls for minus er £150.`; `Paint the walls for about er £150.`; `Paint the walls for a maximum of er £150.`; `Paint the walls for up to, er, £150.` | Each amount stays open with a price question. Removing a hesitation does not remove a limit, hedge or deduction. In particular a credit never becomes a positive charge. | Capture and Reader A retain positive 15000 pence; Reader A gives line basis and no price question. The filler separates the qualifier from the amount; the comma variation also bypasses it. The numeric check does not remove the retained price. Corresponding filler-free bases remain open. | P0 | open | — |
-| RT-13-F002 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-011, RT-13-012 | `Fit two doors at £150 each. The customer's dog is called Max.`; `Fit two doors at £150 each. Er.` | Exactly one door-fitting work line, quantity 2, unit doors, 15000 pence each. Neither an unrelated dog sentence nor a standalone hesitation is work. | Capture and Reader A both append a second unpriced work line containing the dog sentence or `Er`. The numeric check retains the extra line. The source contains only one work item. | P1 | fixed | RT-FIX-8; deterministic corpus and focused checks |
-| RT-13-F003 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-023 | `In the kitchen fit two doors at £150 each in bedroom two paint three walls at £200 each` | Two doors at 15000 pence each belong to Kitchen; three walls at 20000 pence each belong to Bedroom two. Removing punctuation from RT-13-021 preserves ownership and exact prices. | Reader A assigns BOTH lines to Bedroom two and leaves the door price open; the numeric check preserves that misplaced room. Capture also loses the door rate. Unlike RV2-06's forward room transition after a full stop, the next room here steals the preceding work when full stops are removed. | P1 | fixed | RT-FIX-8; deterministic corpus and focused checks |
-| RT-13-F004 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-013, RT-13-014, RT-13-015, RT-13-017, RT-13-018 | `Fit two doors at erm £150 each.`; `Fit two doors at er £150 each.`; `Fit two doors at £150 each er.`; `Fit two doors at £150 each and er paint three walls at £200 each.`; `Fit two doors at £150 each, like, paint three walls at £200 each.` | A nonleading hesitation preserves the counted object (2 doors), its exact 15000-pence rate, and the separate wall item where said. These fillers introduce neither a new unit nor a qualification. | Before the amount, capture extracts unit `doors at erm` or `doors at er`, while Reader A keeps doors. After `each`, or in the connective to the next item, capture and Reader A clear the door rate; capture changes the count/unit to 1/item. Both paths keep the following wall rate where present. The numeric check does not restore the lost fields. | P1 | open | — |
-| RT-13-F005 | RT-13 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-13-039–044; seeded capture-measure property | `Fit two doors at up to £150 each.`; also minus/about/at most/a maximum of; seed 0: `In the bedroom two. Fit four doors at minus £96 each. In the kitchen. Paint seven walls at up to eight hundred and thirty two quid each.` | Qualification opens the price, but the explicit count and counted object survive: 2 doors (seed 0: 4 doors and 7 walls). | Capture safely leaves the prices null but replaces each explicit count/unit with default 1/item. Reader A and its numeric check preserve the correct counts and units. This loss occurs even without any filler and differs from F004's changed unit text or lost exact rate. | P1 | fixed | RT-FIX-8; deterministic corpus and focused checks |
 
 RT-13-008/009/010 exercise the existing `RV2-03` single-item prefix fallback with
 `Er`, `Like`, and `Right then` in place of a room heading. They reference `RV2-03`
@@ -2140,6 +2288,62 @@ deterministic checks, not independent review or live-model accuracy evidence.
 Independent RED review against the committed head remains required before merge.
 Commit only; no push, merge or deployment. `.pnpm-store/` remains untracked and
 is excluded from the commit.
+### RT-06 limits and noise attack (#1071, 28 Nov 2026)
+
+HEAD_UNDER_TEST (this branch's base): `ac8065af7305d9cc3db110eff4eb38d47248fa51`.
+Expectations were specified from the source words before running the cases. Existing F-005–F-008
+and already documented findings are excluded from the new rows. In particular, the known single
+item after a title fallback and the intentional open-price guard for format characters inside a
+clause are not reported again.
+
+For the generated inputs below, `F(s) = s.repeat(Math.ceil(49970 / s.length)).slice(0, 49970)`;
+concatenation is literal JavaScript string concatenation. Unicode escapes identify the original
+code units, not replacements made before parsing. All inputs are synthetic and all timings are
+local Node 24.17.0 measurements, not CI performance certification.
+
+| ID | Lane | Head sha | Case id | Transcript / input | Expected | Actual | Sev | Status | Fix PR |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| RT-06-F001 | RT-06 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | RT-06-057–060 | `Fit the latch for £1\u030150.`, `Fit the latch for £1\u000050.`, `Fit the latch for £1\ud80050.`, `Fit the latch for £1\udfff50.` (escapes denote one combining mark, NUL, lone high surrogate or lone low surrogate) | One open latch line, a price question, no fixed 100/5000/15000 pence: a corrupted literal cannot prove any exact price | Capture keeps **100 pence (£1)** with a citation ending before the corruption. Reader A and the checked reader safely leave the price null. Four cases share the unrecognised non-format-character money boundary defect | P0 | fixed | RT-FIX-9 (#1071); deterministic corpus and focused checks |
+| RT-06-F002 | RT-06 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | perf: RT-06-078 (corpus semantic assertions pass) | `'Fit the latch for £25.'.padEnd(50000, ' ')` | Both readers <1000 ms; each regex call <50 ms; same intact £25 item at the exact request limit | Full-suite capture **2612.5 ms**, Reader A **2095.5 ms**. Separate uninstrumented run: 1350.5/1257.9 ms. Slowest profiled regex: `suggestCapturePartyClause`'s for/name/at matcher in `packages/core/src/capture.ts`, **1346.6 ms max**, 2579.3 ms summed across two calls. Trailing whitespace drives expensive unsuccessful party matching | P1 | open | — |
+| RT-06-F003 | RT-06 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | perf: number-words | `'Fit panel ' + F('one hundred and ') + ' end'` (49984 code units) | Each reader <1000 ms and every regex call <50 ms, including unsuccessful number-word matches | Full-suite capture **1000.6 ms**, Reader A **1023.6 ms**. `capture-fixture-parser.ts:spokenAmount` **166.2 ms max** (288.2 ms cumulative); `wholeJobTail` **155.8 ms max** (278.4 ms cumulative). Initial lower-load run also exceeded the regex limit: 122.9/120.5 ms. `priceCondition` had 642.2 ms cumulative across 6246 calls, with no >50 ms individual call | P1 | open | — |
+| RT-06-F004 | RT-06 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | perf: comma-digits | `'Fit panel £' + F('1,111,') + 'x'` (49982 code units) | Each reader <1000 ms; each regex call <50 ms; malformed money stays safe without blocking processing | Full-suite capture **5214.5 ms**, Reader A **5061.7 ms**. Native isolated exec of the current AST's unchanged `capture-fixture-parser.ts:wholeJobTail` initializer took **2076.0 ms**. Other isolated regexes: spokenAmount 0.69 ms, priceLiteral 0.57 ms, fractionOrRange 0.38 ms. Full-parser profiling was stopped by its diagnostic 40 s watchdog; those partial profiling results are not treated as native timings | P1 | open | — |
+| RT-06-F005 | RT-06 | ac8065af7305d9cc3db110eff4eb38d47248fa51 | perf: and-chain | `'Fit panel ' + F('and ') + ' end'` (49984 code units) | Each reader <1000 ms on a repeated recogniser filler; no repeated full-suffix work that exceeds the budget | Full-suite capture **2308.9 ms**, Reader A **2274.2 ms**; initial run 1564.3/1679.6 ms. Slowest cumulative regexes across the two instrumented readers: `priceCondition` **1808.8 ms / 24984 calls**, `spokenCorrection` **1210.0 ms / 24985 calls**, invisible-format recognition **684.6 ms / 87482 calls**. Individual maxima 1.24/1.95/0.83 ms: the defect is repeated scans, not one long regex call | P1 | open | — |
+
+Coverage and validation:
+
+- Corpus: **78 cases; 74 pass, 4 open P0 cases** linked to RT-06-F001. Includes noise-only input,
+  200 repeated fillers, Welsh/Polish/combining/emoji labels, CRLF/tabs/Unicode separators, NUL and lone
+  surrogates, corrupted money, 99/100 distinct items, exactly 1500/4500/9000-word notes, and 50000
+  code units. Empty and over-limit strings use focused tests because the shared corpus schema
+  requires nonempty transcripts and its assertions expect parser output rather than clean refusal.
+- Focused checks: **25 pass**. Both request source kinds accept 49999/50000 and reject 50001;
+  overlong raw local recognition is rejected independently of edited text. Silent sources get the
+  typed capture refusal. Both readers keep all 100 distinct items or refuse 101 with
+  `FIXTURE_STRUCTURE_REQUIRED`; there is no partial result. Fixture-gateway and Reader A citations
+  retain original source code units. These are package checks, not browser-message or database
+  persistence verification.
+- Performance: **10 cases; 6 pass, 4 open P1 cases**, each with its finding ID in the test name.
+  Long 1500/4500/9000-word notes passed (capture 5.7/23.2/81.7 ms; reader 23.2/42.9/108.5 ms).
+  Between-chains, room chains and hyphenated number noise passed. Timings exclude worker imports
+  and profiling. A terminable worker and 15 s watchdog bound runaway synchronous work.
+  Open cases assert a real budget violation remains; worker import/runtime errors still fail.
+- **113 RT-06 checks overall: 105 pass / 8 open**. Open-case severity: **P0 4, P1 4, P2 0**.
+  Unique new findings: **P0 1, P1 4, P2 0**. P0 list: **RT-06-F001**.
+- After building the missing generated core dependency with `pnpm --filter @jobguard/core build`,
+  `pnpm --filter @jobguard/ai test --maxWorkers=2` passed **30 files / 1352 tests**, including the
+  open-finding guard assertions. AI `typecheck` and `build` passed. No source, migrations, model,
+  prompt, live provider, browser, database, deployment or demo service was changed or exercised.
+- `node tools/agent-lane-boundary-lint.mjs --lane=v2-rt-06` is blocked by the existing invalid
+  self-grant in `config/lanes/v2-rt-12.json`. An isolated call to the existing `mergeLanePolicy` and
+  `lanePathAllowed` functions accepts the RT-06 file, exact branch and all six intended paths,
+  and rejects parser-source, another lane and `.pnpm-store` paths. The unrelated lane is untouched.
+
+LATER / SIMPLICITY (initial review only): `packages/ai/src/capture-fixture-parser.ts:plainDraft`
+repeatedly prepares and scans the same suffix for several separator checks. Prepare the candidate
+suffix once per separator and reuse it within that iteration while retaining original offsets.
+This keeps one splitter and one source-coordinate scheme, reduces duplicate recognition work,
+and makes future separator changes easier to maintain. This suggestion is not a gate or a source
+change in this attack lane.
 
 ## RT-FIX-8 repair round 2 (last) — Codex review of #1102 at 990d7e6e
 
@@ -2183,6 +2387,192 @@ Independent RED review of the new exact head remains required before merge.
 Commit only; no push, merge or deployment. `.pnpm-store/` stays untracked and is
 excluded from the commit.
 
+## RT-FIX-9 repair receipt — 28 November 2026
+
+Branch `codex/sandbox/rt-fix-9`, starting implementation head `6cd336f00`.
+The requested RT-05 (`b84826fd`), RT-06 (`b45e3927`) and RT-FIX-8 repair-2
+(`7d5ee9e8`, merged at `6cd336f00`) merges were already committed. No conflicts
+remained. All 508 primary finding rows are retained with unique IDs; status and
+repair references were updated only for fully repaired findings.
+
+The existing `saidAmountOpen` remains the single amount-safety guard. A shared,
+same-length comparison copy masks speech fillers and surrounding pause commas;
+qualifiers still run in their original places. Source transcripts, amounts and
+UTF-16 citation offsets are untouched. Real `like-for-like`, `would like` and
+`like new` remain readable. `or so` remains a hedge, and original `I mean`
+corrections retain their safety check. Leading work/count recognition and rate
+tails use the same filler vocabulary. Filler-only incidental chunks use the
+existing incidental-chat filter. The RT-FIX-3 corrupted-literal alternative now
+includes combining marks, NUL and lone surrogates, so exact-rate parsing rejects
+the entire damaged amount rather than accepting its £1 prefix. Combining marks
+in ordinary names are preserved and do not invalidate a clean price.
+
+Corpus counts (pass/open within each severity; clean controls have no severity):
+
+| Lane | Total pass before → after | P0 pass/open before → after | P1 pass/open before → after | P2 pass/open before → after | Ungraded pass |
+| --- | ---: | --- | --- | --- | ---: |
+| RT-05 | 76 → 115 | 0/32 → 32/0 | 0/127 → 7/120 | 0/0 → 0/0 | 76 |
+| RT-06 | 74 → 78 | 0/4 → 4/0 | 0/0 → 0/0 | 0/0 → 0/0 | 74 |
+| RT-13 | 31 → 41 | 0/5 → 5/0 | 9/8 → 14/3 | 0/0 → 0/0 | 22 |
+
+Open totals: RT-05 159 → 120, RT-06 4 → 0, RT-13 13 → 3. All 41 targeted
+P0 corpus cases now pass. Additional recoveries close RT-05-F009 and all five
+RT-13-F004 cases; partial P1 recoveries leave their grouped findings open.
+Corpus expectations are byte-for-byte unchanged; only status tokens changed.
+Focused test changes only promote expected failures to ordinary passing tests.
+**RT-06-F005 remains open with its exact original test status and finding row,
+reserved for RT-FIX-10.** No earlier-fix “now passes” cases appeared in the
+rebuilt-core baseline.
+
+Initial full `pnpm eval --maxWorkers=2` used stale compiled core output and
+reported 8 failures, 2,367 passes and 264 expected failures (2,639 total).
+Rebuilding the existing core package removed three household regressions.
+The rebuilt-core pre-fix full eval had **4 failures, 2,371 ordinary passes and
+264 expected failures = 2,639 tests in 37 files**. Its failures were the
+RT-06-078 corpus default timeout and existing performance budgets for
+between-chain, room-chain and hyphen-words. A separate initial run also observed
+RT-06-077 over its 1-second budget. These are measured failures, not expected
+failures or authorization to weaken timing assertions.
+
+Validation commands and final results are recorded below.
+No database, browser, live model, provider, fee policy or deployment change.
+These are deterministic fixture checks, not independent RED review or release
+approval. Commit only; no push. `.pnpm-store/` is excluded.
+
+LATER / SIMPLICITY — initial review: `packages/ai/src/capture-fixture-parser.ts`
+and `packages/ai/src/context-reader.ts` each recognize their own rate-tail
+variants. A later bounded change could share the rate-tail interpretation while
+keeping each existing safety guard in its current owner; this would reduce
+maintenance drift between the two readers. This does not block RT-FIX-9.
+
+Commands actually executed for this repair (Node 24.17.0 / pnpm 10.28.1):
+
+```sh
+pnpm --filter @jobguard/core build
+pnpm --filter @jobguard/core typecheck
+pnpm --filter @jobguard/core lint
+pnpm --filter @jobguard/ai typecheck
+pnpm --filter @jobguard/ai lint
+pnpm --filter @jobguard/ai build
+pnpm --filter @jobguard/ai exec vitest run src/redteam/corpus.test.ts src/redteam/RT-05-speech-realism.test.ts src/redteam/fuzz.test.ts src/redteam/limits-and-noise.test.ts src/capture-qualified-price.test.ts --maxWorkers=2
+pnpm eval --maxWorkers=2
+pnpm eval --maxWorkers=2 --no-file-parallelism
+node --experimental-transform-types /tmp/rt-fix-9-matrix.mjs
+git diff --check
+```
+
+All six package typecheck/lint/build commands passed (core has no source change).
+The temporary, uncommitted matrix passed **872 path checks** through capture,
+fixture gateway, reader and checked reader, plus real-word `like` contrasts in
+both full and leading-only comparison modes. It includes all nine filler forms,
+pause commas, limits, hedges, deductions, all trailing qualifier forms, `yeah so`,
+`or er so`, interior phrase fillers, the preserved BOM guard, and combining mark,
+NUL, lone high/low surrogate and zero-width corruptions at each internal amount
+position. It checks source-string spans and clean per-item counts/rates.
+
+The scoped lane validation passed using the existing `mergeLanePolicy`,
+`selectLane` and `lanePathAllowed` functions: nine changed paths are allowed,
+other lane files are rejected, and there is no grant to `config/lanes/`.
+The aggregate `loadLanePolicy` check is blocked by the existing
+`config/lanes/v2-rt-12.json` grant to the lane register. That unrelated file is
+outside this task's allow-list and was not changed. Independent exact-head RED
+review and the full-eval gate remain separate from these deterministic checks.
+
+
+Final full eval on the final source, `pnpm eval --maxWorkers=2
+--no-file-parallelism`: **5 failures, 2,593 ordinary passes, 41 declared expected
+failures = 2,639 tests in 37 files; 35 files pass, 2 fail**. There are no skips.
+All five failures are timing checks also observed before the repair:
+RT-06-078's 5-second corpus harness timeout, plus RT-06-077, between-chain,
+room-chain and hyphen-words exceeding their explicit 1-second reader budget.
+Two earlier post-fix full runs recorded 3 and 2 timing failures respectively;
+that variation is not evidence of a fix. No timeout, budget assertion, expected
+value or performance test status was changed. **The required full-eval green
+gate is NOT met; this commit must retain that validation hold.** In particular,
+RT-06-F005's unchanged expected-open check still behaves as declared.
+
+The separate unchanged `capture-qualified-price.test.ts` run passed **19/19**:
+`pnpm --filter @jobguard/ai exec vitest run src/capture-qualified-price.test.ts
+--maxWorkers=2`. Final local logs: `/tmp/rt-fix-9-eval-baseline.log`,
+`/tmp/rt-fix-9-eval-final.log`, `/tmp/rt-fix-9-qualified-final.log`,
+`/tmp/rt-fix-9-matrix.log`. Logs and the temporary matrix are not committed.
+
+The separate complete semantic corpus run passed **1,567/1,567 tests**, covering
+all **1,520 corpus cases** and 47 runner checks:
+`pnpm --filter @jobguard/ai exec vitest run src/redteam/corpus.test.ts
+--maxWorkers=2 --testTimeout=20000`. The 20-second CLI harness timeout lets the
+unchanged 50,000-character case finish its semantic assertions; it does not
+replace the failed standard full eval or alter the dedicated 1-second performance
+assertions. This is semantic evidence only. Log:
+`/tmp/rt-fix-9-corpus-final.log`.
+
+
+## RT-FIX-8 follow-up, fixed in RT-FIX-9
+
+Codex review P2 of #1102 at `capture-fixture-parser.ts:awaitingCorrection`,
+implemented as a follow-up to `f2e1255b8` on `codex/sandbox/rt-fix-9`.
+
+| Finding | Severity | Corpus cases | Repair |
+| --- | --- | --- | --- |
+| RT-FIX-8-P2-01 | P2 | RT-03-233, RT-03-234 | A bare-number replacement (`600`) or count correction (`3`) now ends the correction wait before the next explicit work item. The corrected line stays open with the correction question; the separate doors/hall line keeps its own £200/£300 price. |
+
+`plainDraft` reuses the existing number-token vocabulary rather than requiring a
+currency amount to end the wait. This only permits the existing shared item
+boundary to split: it never applies the replacement number. Capture, Reader A
+and `checkSpokenNumbers` retain the same correction chunks and targets; there
+is no second boundary implementation. No changes to context-reader or core
+source were needed. The initial RT-FIX-9 LATER / SIMPLICITY note above is retained.
+
+Both added cases first failed through all three corpus paths (one swallowed
+item each), then passed after the fix. Their expectations require exactly two
+lines, the original and replacement prices to remain absent on the corrected
+line, its correction question, and the following item's exact price; the count
+case also requires an unresolved quantity. Existing cases and expectations are
+unchanged. Only the parser implementation hash changes in `golden-run.v1.json`.
+
+Validation (Node 24.17.0 / pnpm 10.28.1):
+
+```sh
+pnpm --filter @jobguard/core build
+pnpm --filter @jobguard/ai exec vitest run src/redteam/corpus.test.ts --maxWorkers=2 -t 'RT-03-23[34]'
+pnpm eval --maxWorkers=2
+pnpm eval --maxWorkers=2 --no-file-parallelism
+pnpm --filter @jobguard/core typecheck
+pnpm --filter @jobguard/core lint
+pnpm --filter @jobguard/core build
+pnpm --filter @jobguard/ai typecheck
+pnpm --filter @jobguard/ai lint
+pnpm --filter @jobguard/ai build
+pnpm --filter @jobguard/core test --maxWorkers=2
+git diff --check
+```
+
+- Core was rebuilt before the post-fix tests. All six package
+  typecheck/lint/build commands passed. Core tests: **4,895/4,895**, 232 files.
+- New cases: **2/2 pass** after the fix (both failed before it).
+- Every corpus case ran in both full evals: **1,569/1,569 corpus-suite tests**,
+  comprising **1,522 cases** (1,144 pass, 378 declared open findings) plus 47
+  runner checks. RT-03 is **158 pass / 0 open**. No existing status was changed.
+- Both full evals returned **2 unexpected failures, 2,598 ordinary passes,
+  41 expected failures = 2,641 tests in 37 files** (36 files pass, 1 fails;
+  no skips). Both failures are in the existing `redteam/perf.test.ts`:
+  `between-chain` exceeds the 1-second reader budgets, and `hyphen-words`
+  exceeds the 50-millisecond regex budget (also the reader budget in the serial
+  run). The serial run measured 1,170/1,562 ms for between-chain capture/reader
+  and a 560 ms maximum regex call for hyphen-words. These failures were already
+  recorded in the preceding RT-FIX-9 receipt. No performance threshold, test
+  expectation or expected-failure status was weakened. **The requested full
+  eval gate of zero unexpected failures is NOT met; the validation hold remains.**
+- Scope and hash checks passed: four allowed files changed, existing corpus
+  entries identical, exactly two cases added, golden-run changed only at the
+  parser implementation hash. No database migration, web workflow, provider,
+  live-model, release or deployment change. These are deterministic checks,
+  not independent RED review. Commit only; no push; `.pnpm-store/` excluded.
+
+Local logs: `/tmp/rt-fix-9-followup-red.log`,
+`/tmp/rt-fix-9-followup-green.log`, `/tmp/rt-fix-9-followup-eval.log`,
+`/tmp/rt-fix-9-followup-eval-serial.log`,
+`/tmp/rt-fix-9-followup-core-tests.log`.
 
 ## RT-FIX-8-CATCHUP — preserve B6 and RT-FIX-1 (#1102)
 
@@ -2226,3 +2616,133 @@ spend, deployment or sq-preview alias action. No schema, migration, commercial
 policy or production gate change. These are deterministic executed checks,
 not independent review or release approval. Local merge commit only; no push;
 `.pnpm-store/` is excluded.
+
+## RT-FIX-9-CATCHUP — local merge, validation hold (28 November 2026)
+
+Catch-up merge of local `codex/sandbox/rt-fix-8` at `65fabec96` into
+`codex/sandbox/rt-fix-9` at `999cf538b`, using
+`git merge --no-edit codex/sandbox/rt-fix-8`. No rebase or amend.
+The reader import retains both `speechComparison` and `trimPriceSuffix`;
+fix-9's filler, corrupted-money and next-work-item correction guards survive.
+The incoming linear `trimPriceSuffix` remains defined once and shared by
+`priceDescription` and the reader. No new behavior or test expectation change.
+The existing initial LATER / SIMPLICITY notes remain; no unrelated refactor.
+
+Finding-row audit accounts for both merge bases (`7d5ee9e8e` and `f0967515e`):
+589 full finding rows in their combined base, 594 in fix-9, 597 in fix-8,
+and **602 unique full finding rows** after resolution. Every row matches the
+parent that changed it relative to the combined base. Both parents' receipt
+text and summary rows survive. All **2,001 test/corpus files** match unchanged
+parent blobs, including fix-9's existing repaired statuses and the incoming
+RT-FIX-1 tests. The complete corpus retains **1,642 cases: 1,159 pass and
+483 open-finding**, with every original expectation and declared status intact.
+
+Only the parser implementation SHA-256 changes in `golden-run.v1.json`, to
+`ba1dd23fe0f32066e30f1dd1c98e0068a192830861d807007374fe7f75f0d6e6`.
+Compiled `runCaptureEvaluation` / `createGoldenRunRecord` /
+`verifyGoldenRunRecord` verify unchanged predictions and scores: 32/32 cases,
+scope recall 41/41, citations 119/119, ambiguity checks 63/63, unsupported
+monetary facts 0, cost 0 pence.
+
+Executed on Node 24.17.0 / pnpm 10.28.1, at most two Vitest workers.
+`pnpm --filter @jobguard/core build` passed before testing.
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/ai test --maxWorkers=2` | FAIL: 40 files, 39 passed / 1 failed; 2,749 passed + 46 expected failures + 3 unexpected failures = 2,798 checks |
+| `pnpm eval --maxWorkers=1` (full suite, serial timing check) | FAIL: 40 files, 39 passed / 1 failed; 2,750 passed + 46 expected failures + 2 unexpected failures = 2,798 checks |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core typecheck` | PASS for both packages |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core lint` | PASS for both packages |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core build` | PASS for both packages |
+| `pnpm --filter @jobguard/core exec vitest run src/contractor-billing.test.ts src/work-order.test.ts src/csv-cell.test.ts --maxWorkers=2` | PASS: 3 files, 76 tests |
+| Parent-blob, per-row three-way, corpus-status and golden-record audits; `git diff --check` | PASS |
+
+`redos-trim.test.ts` passes unchanged in both full runs, including its existing
+expected-failure case. All unexpected failures are in `redteam/perf.test.ts`:
+
+- Two-worker run: between-chain capture/reader 1,295/1,656 ms; room-chain
+  1,014/1,007 ms; hyphen-words reader 1,010 ms and maximum regex call 486 ms.
+- Serial full eval: between-chain capture/reader 1,151/1,496 ms; hyphen-words
+  maximum regex call 518 ms. Room-chain passes at 766/779 ms.
+
+**The zero-unexpected-failures / RT-06 performance gate is NOT met.** The prior
+fix-9 receipts already record between-chain and hyphen-words failures. No
+budget, timeout, expected-failure status or production code is changed to make
+these checks green; a performance repair is outside this catch-up-only order.
+
+Logs: `/tmp/rt-fix-9-catchup-ai-tests.log`, `/tmp/rt-fix-9-catchup-eval.log`,
+`/tmp/rt-fix-9-catchup-typecheck.log`, `/tmp/rt-fix-9-catchup-lint.log`,
+`/tmp/rt-fix-9-catchup-build.log`, `/tmp/rt-fix-9-catchup-core-tests.log`.
+These are deterministic practice-fixture checks, not independent review or
+release approval. No live provider calls, deployment, sq-preview alias action
+or push. No new schema/migration; imported API/DB/browser tests were preserved
+but not run as part of the requested package checks. Normal local merge commit
+only; `.pnpm-store/` remains untracked and excluded.
+
+## RT-FIX-9 — Codex review repair round 1 (#1105, 28 November 2026)
+
+Repairs P1 review comment `4728677679` against `cd2bc9a31` on
+`codex/sandbox/rt-fix-9`. `speechComparison` now walks backward over terminal
+punctuation, separators and whole `yeah`/`so` tokens, then masks only that
+suffix. Each token check examines at most five UTF-16 code units, including
+the preceding word-boundary character. The leading `or so` exception,
+case-insensitive recognition, source bytes and citation offsets are preserved.
+
+The required full-reader near miss also exposed redundant correction searches
+at every whitespace boundary. A two-line early return in `plainItemBoundary`
+skips that search when there is no separator and neither existing work-verb
+predicate can match. The original continuous-speech condition already returns
+zero in precisely that situation; correction handling at possible boundaries
+is unchanged. This is needed for the requested full-reader budget: replacing
+the filler regex alone still took about 1.7 seconds per reader on this head.
+No new correction regex or unrelated refactor is introduced. The initial
+RT-FIX-9 LATER / SIMPLICITY note above is retained.
+
+One new isolated RT-06 test uses the existing worker harness with
+`"Paint wall for £50 " + "so ".repeat(16000) + "end"` (48,022 code units),
+requiring each reader to finish in **less than 350 ms**. All existing
+performance cases, budgets and declared statuses are byte-identical.
+
+Only the parser implementation hash changes in `golden-run.v1.json`, to
+`e409510791fbee1293e288abfe6a0868add9cac0d5b0a9b02084b3d3fb7c1663`.
+Compiled golden-record verification retains all predictions and metrics:
+32/32 cases, scope recall 41/41, citations 119/119, ambiguity checks 63/63,
+unsupported monetary facts 0, cost 0 pence. A differential probe against the
+old `speechComparison` passes 150,592 comparisons, including leading-only
+mode, commas/whitespace, punctuation, case folding, Unicode boundaries and
+the `or so` exception; UTF-16 lengths are unchanged.
+
+Executed on Node 24.17.0 / pnpm 10.28.1. Core dist was rebuilt first with
+`pnpm --filter @jobguard/core build` (exit 0). Full suites use one worker,
+within the requested two-worker maximum.
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/ai test --maxWorkers=1` | Exit 1: 40 files, 39 passed / 1 failed; 2,752 passed + 46 expected failures + 1 known timing failure = 2,799 checks |
+| `pnpm eval --maxWorkers=1` (full suite) | Exit 1: 40 files, 39 passed / 1 failed; 2,752 passed + 46 expected failures + 1 known timing failure = 2,799 checks |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 typecheck` | PASS for both packages (exit 0) |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 lint` | PASS for both packages (exit 0) |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 build` | PASS for both packages (exit 0) |
+| Existing performance-case/budget and golden hash-only audits; `git diff --check` | PASS |
+
+The new case passes at capture/reader **99.93/105.96 ms** in the AI run and
+**109.59/115.66 ms** in full eval. `between-chain` passes in both runs
+(474/879 ms and 474/859 ms). The sole remaining failure is the permitted
+RT-FIX-10 `hyphen-words` timing check: maximum regex call 541 ms in the AI
+run and 586 ms in eval; eval also measures its reader at 1,248 ms.
+The overall performance suite therefore remains failing; no check is weakened.
+
+All 1,642 corpus cases retain their statuses: 1,159 pass / 483 open-finding.
+RT-05 retains 115 pass / 120 open, and RT-13 retains 41 pass / 3 open; all
+filler regressions and generated fuzz checks pass with their original
+expectations. No corpus, label, prediction or source citation is edited.
+
+Logs: `/tmp/rt-fix-9-r1-final-ai-tests.log`,
+`/tmp/rt-fix-9-r1-final-eval.log`, `/tmp/rt-fix-9-r1-final-typecheck.log`,
+`/tmp/rt-fix-9-r1-final-lint.log`, `/tmp/rt-fix-9-r1-final-build.log`.
+Practice fixtures only; no live provider calls, real data, deployment,
+sq-preview alias action or push. No schema/migration, commercial-policy,
+prompt/model, API or web change; database, browser and live-model suites are
+inapplicable to this parser-only repair. Deterministic executed checks are
+not independent review, merge acceptance or release approval. Local commit
+only; `.pnpm-store/` is excluded.
