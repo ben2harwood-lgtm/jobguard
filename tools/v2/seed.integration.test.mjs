@@ -1937,6 +1937,12 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
   };
   const reads = [`/api/v2-backend/jobs/${draftJob}/work-plan`, `/api/v2-backend/jobs/${draftJob}/attendance`,
     `/api/v2-backend/jobs/${draftJob}/quote-prompts`, "/api/practice-sent", `/api/jobs/${draftJob}/final-account/lock`];
+  // On a phone, Next forwards the rest of /api/v2-backend/* to the API, so the API's own guard checks the pairing
+  // too. This suite calls the API directly, which is the same guard and also covers a caller that skips Next.
+  const api = (path, { body, cookies: cookie } = {}) => fetch(`${settings.NEXT_PUBLIC_API_URL}${path}`, {
+    headers: { origin, "content-type": "application/json", cookie }, ...(body && { method: "POST", body: JSON.stringify(body) }) });
+  const apiReads = [`/jobs/${draftJob}/quotes`, `/jobs/${draftJob}/quotes/acceptance`, `/jobs/${draftJob}/quotes/activation`];
+  for (const path of apiReads) assert.notEqual((await api(path, { cookies })).status, 401, `api ${path}`);
   // Positive control: the paired builder reads each of them.
   for (const path of reads) assert.notEqual((await request(path, { cookies })).status, 401, path);
   const plan = await read();
@@ -1957,11 +1963,25 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     const live = await request(`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { cookies: bad,
       body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
     assert.equal(live.status, 401, `${label}: switch live`);
+    const original = await request(`/api/jobs/${draftJob}/quotes/activation`, { cookies: bad,
+      body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
+    assert.equal(original.status, 401, `${label}: switch live on the original URL`);
+    for (const path of apiReads) {
+      const response = await api(path, { cookies: bad });
+      assert.equal(response.status, 401, `${label}: api ${path}`);
+      assert.equal((await response.json()).code, "UNAUTHENTICATED", `${label}: api ${path}`);
+    }
+    const save = await api(`/jobs/${draftJob}/quotes`, { cookies: bad, body: {} });
+    assert.equal(save.status, 401, `${label}: api quote save`);
+    const apiLive = await api(`/jobs/${draftJob}/quotes/activation`, { cookies: bad,
+      body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
+    assert.equal(apiLive.status, 401, `${label}: api switch live`);
   }
   // Every V2 save also needs a configured origin (rule 21); a foreign or missing origin writes nothing.
   const posts = [[`/api/v2-backend/jobs/${draftJob}/work-plan`, planEdit(plan, plan.tasks[0], { durationMinutes: 45 })],
     [`/api/v2-backend/jobs/${draftJob}/attendance`, tapCommand(day)],
-    [`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }]];
+    [`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }],
+    [`/api/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }]];
   for (const [path, body] of posts) {
     for (const headers of [{ origin: "https://other.example.invalid" }, {}]) {
       const response = await fetch(`${origin}${path}`, { method: "POST",
