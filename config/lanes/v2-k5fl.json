@@ -12,7 +12,8 @@
         "packages/db/migrations/2046_v2_payment_stage_due.sql",
         "packages/db/migration-notes/2046_v2_payment_stage_due.md",
         "packages/db/migrations/2071_v2_stage_invoice_draft.sql",
-        "packages/db/migration-notes/2071_v2_stage_invoice_draft.md"
+        "packages/db/migration-notes/2071_v2_stage_invoice_draft.md",
+        "tools/v2/seed.integration.test.mjs"
       ]
     }
   }
