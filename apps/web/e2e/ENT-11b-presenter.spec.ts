@@ -52,6 +52,7 @@ test("ENT-11b Northside presenter path", async ({ page, browser }, info) => {
   const extraNet = pricedBody.netPence;
   expect(pricedBody.result).toMatchObject({ netPence: extraNet, basis: { pricingBasis: "server_sor", netPence: extraNet } });
   expect(extraNet).not.toBe(108000); // 6 × £180.00 before the contract's tendered adjustment; the database applied it
+  expect(extraNet).toBe(104220); // 6 × 18000p at -35/1000 = 6 × 17370p (exact)
   await expect(page.getByTestId("extra-state")).toHaveText("Priced - ready to submit");
 
   await switchTo("supervisor");
@@ -121,10 +122,12 @@ test("ENT-11b Northside presenter path", async ({ page, browser }, info) => {
 
   const invoice = page.getByTestId("invoice-NS-INVOICE-1");
   const totals = invoice.locator("tbody tr").last().locator("th");
+  // The practice invoice is the £1,000.00 order plus the extra; the part payment is the lower half of its net, the balance the rest.
+  const invoiceNet = 100000 + extraNet, partNet = Math.floor(invoiceNet / 2);
   for (const [fill, state, column, amount] of [
-    ["Fill practice invoice", "Billed", 1, "£2,080.00"],
-    ["Fill practice part payment", "Part-paid", 3, "£1,040.00"],
-    ["Fill practice balance payment", "Paid", 3, "£2,080.00"],
+    ["Fill practice invoice", "Billed", 1, pounds(invoiceNet)],
+    ["Fill practice part payment", "Part-paid", 3, pounds(partNet)],
+    ["Fill practice balance payment", "Paid", 3, pounds(invoiceNet)],
   ] as const) {
     await button(fill).click();
     await button("Import status").click();
@@ -138,12 +141,15 @@ test("ENT-11b Northside presenter path", async ({ page, browser }, info) => {
   const month = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", timeZone: "Europe/London" }).format(now);
   await page.getByLabel("Statement month").fill(month);
   await button("Derive and prepare statement").click();
-  await expect(page.getByTestId("statement-total")).toHaveText("Statement delta: £108.00");
+  // The practice success fee is 10% of the approved extra net (6 CLEAR-VOID at -35/1000 = £1,042.20, so £104.22), in whole pence here.
+  expect(extraNet % 10).toBe(0);
+  const fee = pounds(extraNet / 10);
+  await expect(page.getByTestId("statement-total")).toHaveText(`Statement delta: ${fee}`);
   await button("Approve exact statement (practice)").click();
   await button("Post approved statement (practice)").click();
-  await expect(page.getByText("accrual: £108.00", { exact: true })).toBeVisible();
+  await expect(page.getByText(`accrual: ${fee}`, { exact: true })).toBeVisible();
   await button("Simulate invoice for approved statement (practice)").click();
-  await expect(page.getByRole("status")).toHaveText("Simulated invoice: £108.00. No payment due.");
+  await expect(page.getByRole("status")).toHaveText(`Simulated invoice: ${fee}. No payment due.`);
 
   await link("Dashboard").click();
   await page.getByLabel("Captured from (UTC)").fill("2026-10-01");

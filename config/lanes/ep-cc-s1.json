@@ -20,6 +20,8 @@
         "apps/web/app/approvals/extras/extra-approvals.test.tsx",
         "apps/web/app/approvals/extras/extra-approvals.tsx",
         "apps/web/app/lib/northside-server.ts",
+        "apps/web/app/ui/contractor-billing.test.tsx",
+        "apps/web/app/ui/contractor-billing.tsx",
         "apps/web/e2e/ENT-11a.spec.ts",
         "apps/web/e2e/ENT-11b-presenter.spec.ts",
         "apps/web/e2e/ENT-11b.spec.ts",
