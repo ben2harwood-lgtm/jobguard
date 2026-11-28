@@ -7,7 +7,7 @@ import { ApplicationAuthGuard } from "./application-auth.guard.js";
 import type { IdentityApplication } from "./identity.application.js";
 import { readFile } from "node:fs/promises";
 import { sourceFixtureUrl } from "../source-fixture-url.js";
-import { linkedPracticePairCheck, pairingCookie, practicePairReceipt, verifyPracticePair } from "./linked-practice-pair.js";
+import { linkedPracticePairCheck, linkedPracticeRequestRefusal, pairingCookie, practicePairReceipt, soleCookie, verifyPracticePair } from "./linked-practice-pair.js";
 
 const secret = "fictional-pairing-secret-over-32-characters";
 const practice = randomUUID(), identityToken = "fictional-identity-session";
@@ -72,4 +72,19 @@ it("app.module gives the guard the check, built on the API pool and the identity
   const module = await readFile(sourceFixtureUrl("../app.module.ts", import.meta.url), "utf8");
   expect(module).toContain("{provide:LINKED_PRACTICE_PAIR,useFactory:(pool:Pool,identity:()=>IdentityApplication)=>linkedPracticePairCheck(pool,identity,process.env),inject:[Pool,IDENTITY_APPLICATION]}");
   expect(module).toContain("{provide:APP_GUARD,useClass:machineRegistrationEnabled(process.env)?MachineApplicationAuthGuard:ApplicationAuthGuard}");
+});
+
+it("reads each cookie as Next does, and refuses a duplicate or undecodable copy instead of picking one", async () => {
+  expect(soleCookie(`a=1; jg_session=${practice}`, "jg_session")).toBe(practice);
+  expect(soleCookie(`jg_session=%${practice.charCodeAt(0).toString(16)}${practice.slice(1)}`, "jg_session")).toBe(practice);
+  expect(soleCookie("a=1", "jg_session")).toBeUndefined();
+  expect(soleCookie(`jg_session=invalid; jg_session=${practice}`, "jg_session")).toBeNull();
+  expect(soleCookie("jg_session=%E0%A4%A", "jg_session")).toBeNull();
+  // The web gate: a decoy copy, or an encoded copy it now decodes, reaches the pairing check and is refused (no pairing).
+  for (const cookie of [`jg_session=invalid; jg_session=${practice}`, `jg_session=%${practice.charCodeAt(0).toString(16)}${practice.slice(1)}`])
+    expect(await linkedPracticeRequestRefusal(cookie, {})).toBe("UNAUTHENTICATED");
+  expect(await linkedPracticeRequestRefusal("jg_session=not-a-session", {})).toBeNull();
+  // The API guard: a paired cookie with a second session copy, or a second pairing copy, is refused.
+  await expect(guardFor().canActivate(contextFor(`${paired()}; jg_session=${randomUUID()}`))).rejects.toMatchObject({ status: 401 });
+  await expect(guardFor().canActivate(contextFor(`${paired()}; ${pairingCookie}=${practicePairReceipt(identityToken, practice, secret)}`))).rejects.toMatchObject({ status: 401 });
 });

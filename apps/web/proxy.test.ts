@@ -56,14 +56,19 @@ describe("Next 16 proxy retains the customer-cookie API boundary", () => {
 describe("V2-PAIR-1: the local V2 practice gate", () => {
   const practice = "jg_session=11111111-1111-4111-8111-111111111111";
   const at = (path: string, method: string, headers: Record<string, string>) => new NextRequest(`http://127.0.0.1:3400${path}`, { method, headers });
-  beforeEach(() => { gate.mockReset(); gate.mockResolvedValue(null); vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ALLOWED_ORIGINS", "https://v2.jobguard.invalid"); });
+  beforeEach(() => { gate.mockReset(); gate.mockResolvedValue(null); vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("AUTH_ALLOWED_ORIGIN", "https://v2.jobguard.invalid"); });
   afterEach(() => vi.unstubAllEnvs());
 
   it("refuses a practice save from a missing or foreign origin before any route, and never asks the gate", async () => {
-    for (const headers of [{ cookie: practice }, { cookie: practice, origin: "https://attacker.invalid" }, { cookie: practice, origin: "null" }]) {
+    vi.stubEnv("NODE_ENV", "development");
+    for (const headers of [{ cookie: practice }, { cookie: practice, origin: "https://attacker.invalid" }, { cookie: practice, origin: "null" },
+      { cookie: practice, origin: "http://localhost:3400" }, { cookie: practice, origin: "http://127.0.0.1:3400" }]) {
       const response = await proxy(at("/api/jobs/x/discard", "POST", headers));
       expect(response.status).toBe(403); expect(await response.json()).toEqual({ code: "ORIGIN_FORBIDDEN" });
     }
+    // With no configured origin, every save is refused.
+    vi.stubEnv("AUTH_ALLOWED_ORIGIN", "");
+    expect((await proxy(at("/api/jobs/x/discard", "POST", { cookie: practice, origin: "https://v2.jobguard.invalid" }))).status).toBe(403);
     expect(gate).not.toHaveBeenCalled();
   });
 

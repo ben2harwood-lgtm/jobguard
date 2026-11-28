@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isTrustedBrowserOrigin } from "./app/api/contractor/origin";
 const refused = (code: string, status: number) => NextResponse.json({ code }, { status, headers: { "Cache-Control": "no-store" } });
 /** Customer cookies never authorize any builder API, even alongside a legacy practice cookie. */
 export function proxy(request: NextRequest) {
@@ -20,7 +19,9 @@ export function proxy(request: NextRequest) {
 const localV2GateModule = ["@jobguard", "api", "identity"];
 async function localV2PracticeGate(request: NextRequest) {
   if (!request.cookies.has("jg_session") || request.nextUrl.pathname.startsWith("/api/auth/")) return null;
-  if (request.method !== "GET" && request.method !== "HEAD" && !isTrustedBrowserOrigin(request)) return refused("ORIGIN_FORBIDDEN", 403);
+  // Exactly the configured origin, as the API guard checks it: no development loopback fallback on V2.
+  const origin = process.env.AUTH_ALLOWED_ORIGIN;
+  if (request.method !== "GET" && request.method !== "HEAD" && (!origin || request.headers.get("origin") !== origin)) return refused("ORIGIN_FORBIDDEN", 403);
   const gate: { linkedPracticeRequestRefusal: (cookie: string | undefined, env: Record<string, string | undefined>) => Promise<string | null> } =
     await import(/* turbopackIgnore: true */ /* webpackIgnore: true */ localV2GateModule.join("/"));
   const code = await gate.linkedPracticeRequestRefusal(request.headers.get("cookie") ?? undefined, process.env);

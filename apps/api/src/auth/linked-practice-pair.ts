@@ -30,8 +30,19 @@ export async function isLinkedPracticeSession(pool: Pool, practice: string): Pro
     [createHash("sha256").update(practice).digest("hex")]);
   return z.boolean().parse(row?.linked);
 }
-const cookieValue = (header: string | undefined, name: string) =>
-  header?.split(";").map(part => part.trim()).find(part => part.startsWith(`${name}=`))?.slice(name.length + 1);
+/**
+ * One cookie read the way Next's route parser reads it (value URI-decoded), so the gate checks the exact value a
+ * route will use. Answers null when the header names the cookie more than once or its value won't decode: Next
+ * would pick a different copy, so the caller refuses instead of guessing.
+ */
+export function soleCookie(header: string | undefined, name: string): string | undefined | null {
+  const values = (header ?? "").split(";").map(part => part.trim())
+    .filter(part => part.slice(0, part.includes("=") ? part.indexOf("=") : part.length) === name)
+    .map(part => part.slice(name.length + 1));
+  if (values.length === 0) return undefined;
+  if (values.length > 1) return null;
+  try { return decodeURIComponent(values[0]!); } catch { return null; }
+}
 /** The Nest guard's copy of the web check (enforcePracticePair); app.module provides it under this token. */
 export const LINKED_PRACTICE_PAIR = Symbol("LINKED_PRACTICE_PAIR");
 export type LinkedPracticePairCheck = (cookie: string | undefined, practice: string) => Promise<void>;
@@ -43,8 +54,9 @@ export function linkedPracticePairCheck(pool: Pool, application: () => IdentityA
   env: Record<string, string | undefined>): LinkedPracticePairCheck {
   return async (cookie, practice) => {
     if (!await isLinkedPracticeSession(pool, practice)) return;
-    const identity = cookieValue(cookie, "jobguard_session"), secret = env.AUTH_CODE_SECRET;
-    if (!secret || secret.length < 32 || !verifyPracticePair(cookieValue(cookie, pairingCookie), identity, practice, secret)) throw new AuthError("UNAUTHENTICATED");
+    const identity = soleCookie(cookie, "jobguard_session"), pair = soleCookie(cookie, pairingCookie), secret = env.AUTH_CODE_SECRET;
+    if (identity === null || pair === null || soleCookie(cookie, "jg_session") !== practice) throw new AuthError("UNAUTHENTICATED");
+    if (!secret || secret.length < 32 || !verifyPracticePair(pair, identity, practice, secret)) throw new AuthError("UNAUTHENTICATED");
     await linkedOwnerSession(application(), identity);
   };
 }
@@ -58,7 +70,8 @@ const gateRegistry = globalThis as typeof globalThis & { __jobguardV2GatePool?: 
  */
 export async function linkedPracticeRequestRefusal(cookie: string | undefined,
   env: Record<string, string | undefined>): Promise<"UNAUTHENTICATED" | null> {
-  const practice = cookieValue(cookie, "jg_session");
+  const practice = soleCookie(cookie, "jg_session");
+  if (practice === null) return "UNAUTHENTICATED";
   if (!practice || !z.string().uuid().safeParse(practice).success) return null;
   try {
     if (!env.DATABASE_URL) throw new AuthError("UNAUTHENTICATED");

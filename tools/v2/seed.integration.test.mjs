@@ -1934,6 +1934,9 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     "another firm's receipt": join({ ...mine, jg_practice_pair: theirs.jg_practice_pair }),
     "another firm's identity": join({ ...mine, jobguard_session: theirs.jobguard_session }),
     "a stale or altered receipt": join({ ...mine, jg_practice_pair: tampered }),
+    // Next reads the last copy of a cookie and decodes it, so the gate must check that same value.
+    "a copied session behind a decoy copy": `jg_session=invalid; ${join({ jg_session: mine.jg_session })}`,
+    "a percent-encoded copied session": join({ jg_session: `%${mine.jg_session.charCodeAt(0).toString(16)}${mine.jg_session.slice(1)}` }),
   };
   const reads = [`/api/v2-backend/jobs/${draftJob}/work-plan`, `/api/v2-backend/jobs/${draftJob}/attendance`,
     `/api/v2-backend/jobs/${draftJob}/quote-prompts`, "/api/practice-sent", `/api/jobs/${draftJob}/final-account/lock`];
@@ -1997,8 +2000,10 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     assert.equal(response.status, 403, "api quote save");
     assert.equal((await response.json()).code, "ORIGIN_FORBIDDEN", "api quote save");
   }
+  // An unconfigured loopback name for the same server is foreign too: no development fallback on V2.
+  const loopback = origin.includes("://127.0.0.1:") ? [{ origin: origin.replace("://127.0.0.1:", "://localhost:") }] : [];
   for (const [path, body] of posts) {
-    for (const headers of [{ origin: "https://other.example.invalid" }, {}]) {
+    for (const headers of [{ origin: "https://other.example.invalid" }, {}, ...loopback]) {
       const response = await fetch(`${origin}${path}`, { method: "POST",
         headers: { "content-type": "application/json", cookie: cookies, ...headers }, body: JSON.stringify(body) });
       assert.equal(response.status, 403, path);
