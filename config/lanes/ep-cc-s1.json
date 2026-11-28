@@ -29,6 +29,7 @@
         "docs/contracts/extra-approval-v1.md",
         "docs/contracts/extra-price-rules-v1.md",
         "docs/contracts/extra-price-rules-v2.md",
+        "packages/core/src/watchdog.ts",
         "packages/db/MIGRATIONS.md",
         "packages/db/migrations/0784_extra_price_rules_v2.sql",
         "packages/db/src/extra-approval-chain-repository.test.ts",
