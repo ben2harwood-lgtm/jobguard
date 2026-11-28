@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
-import { CrewAddForm, useCrewContacts } from "../../../crew/crew-contacts";
+import { CrewAddForm, loadCrew, useCrewContacts } from "../../../crew/crew-contacts";
 
 // The work-plan route's JSON, as this card reads it. Client code keeps server packages out.
 type Task = {
@@ -59,19 +59,20 @@ export function editFields(fields: FormData, task: EditableTask): TaskChanges {
 
 // The firm's crew, read once and shared with "Your crew", so someone added here is offered at once.
 export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | null | undefined; disabled: boolean }) {
-  const { crew, failed } = useCrewContacts();
+  const { crew, failed, complete } = useCrewContacts();
   const [selected, setSelected] = useState(assigneeRef ?? "");
   const [adding, setAdding] = useState(false);
-  const unknown = assigneeRef && crew && !crew.some(contact => contact.crewId === assigneeRef);
+  const unknown = assigneeRef && complete && crew && !crew.some(contact => contact.crewId === assigneeRef);
   return <div className="crew-picker form">
-    {/* Disabled until the crew has loaded, so an unloaded list never clears a crew assignment. */}
-    <label>Crew member<select name="assigneeRef" value={selected} disabled={disabled || !crew}
+    {/* Disabled until the full crew has loaded, so a partial list never clears a crew assignment. */}
+    <label>Crew member<select name="assigneeRef" value={selected} disabled={disabled || !complete}
       onChange={event => setSelected(event.currentTarget.value)}>
       <option value="">No crew member (type a name below)</option>
       {crew?.map(contact => <option key={contact.crewId} value={contact.crewId}>{contact.displayName} · {contact.trade}</option>)}
       {unknown && <option value={assigneeRef}>Crew member assigned</option>}
     </select></label>
-    {failed && !crew && <p role="status">Your crew could not load. The task keeps its crew member.</p>}
+    {failed && <p role="status">Your crew could not load. The task keeps its crew member.{" "}
+      <button type="button" className="btn small" onClick={() => void loadCrew()}>Try again</button></p>}
     {adding
       ? <CrewAddForm onSaved={contact => { setSelected(contact.crewId); setAdding(false); }} onCancel={() => setAdding(false)}/>
       : <div className="form-actions"><button type="button" className="btn small" disabled={disabled} onClick={() => setAdding(true)}>Add someone</button></div>}

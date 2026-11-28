@@ -7,15 +7,21 @@ import "./crew.css";
 // V2-C3C-UI: the signed-in firm's crew records, shared by the "Your crew" screen and the work plan's
 // assignee picker, so a contact added in one shows in the other at once. Client code keeps server packages out.
 export type CrewContact = { crewId: string; revision: number; displayName: string; trade: string; phone: string; email: string | null };
-type CrewState = { crew?: CrewContact[]; failed: boolean };
+// complete: a full read of the signed-in firm's crew has landed. Until then the list holds at most the
+// contacts saved since the read started, and the picker stays disabled.
+type CrewState = { crew?: CrewContact[]; failed: boolean; complete: boolean };
 
 export const CREW_PATH = "/api/v2-backend/crew";
 const byName = (a: CrewContact, b: CrewContact) => a.displayName.localeCompare(b.displayName) || a.crewId.localeCompare(b.crewId);
 
-let state: CrewState = { failed: false };
+// Desktop Codex P1 (1b35f053b): the list belongs to whoever is signed in when it is read, and another tab
+// can sign into a different firm. So nothing is kept between screens: every screen that shows crew starts a
+// fresh read, which clears the old list first, and a reply from an earlier read is thrown away.
+let state: CrewState = { failed: false, complete: false };
 let loading: Promise<void> | null = null;
-// True once a full read has landed. A contact saved before then is in the list, but the read still runs.
-let loaded = false;
+let generation = 0;
+// Contacts saved since the current read started, so the read can't drop them.
+let savedSince: CrewContact[] = [];
 const listeners = new Set<() => void>();
 function publish(next: CrewState) {
   state = next;
@@ -27,40 +33,42 @@ function subscribe(listener: () => void) {
 }
 const snapshot = () => state;
 
-// The newest revision of each contact from both lists, so a read that started before a save
-// never drops the contact saved meanwhile, and a stale read never undoes a correction.
+// The newest revision of each contact, so a read that started before a save never drops or undoes it.
 function merged(current: CrewContact[] | undefined, incoming: CrewContact[]) {
   const rows = new Map((current ?? []).map(row => [row.crewId, row]));
   for (const row of incoming) if ((rows.get(row.crewId)?.revision ?? 0) <= row.revision) rows.set(row.crewId, row);
   return [...rows.values()].sort(byName);
 }
 
-/** Reads the firm's crew once; later callers share the same answer. */
-export function loadCrew(force = false) {
-  if (loading && !force) return loading;
-  if (loaded && !force) return Promise.resolve();
+/** Reads the signed-in firm's crew afresh, replacing any earlier list. Callers at the same moment share one read. */
+export function loadCrew() {
+  if (loading) return loading;
+  const mine = ++generation;
+  savedSince = [];
+  publish({ failed: false, complete: false });
   loading = fetch(CREW_PATH, { cache: "no-store" })
     .then(async response => {
       if (!response.ok) throw new Error(String(response.status));
       const { crew } = await response.json() as { crew: CrewContact[] };
-      loaded = true;
-      publish({ crew: merged(state.crew, crew), failed: false });
+      if (mine === generation) publish({ crew: merged(crew, savedSince), failed: false, complete: true });
     })
-    .catch(() => publish({ ...state, failed: true }))
-    .finally(() => { loading = null; });
+    .catch(() => { if (mine === generation) publish({ ...state, failed: true, complete: false }); })
+    .finally(() => { if (mine === generation) loading = null; });
   return loading;
 }
 
 /** A saved contact joins the shared list straight away, so every picker shows it without a reload. */
 export function crewSaved(contact: CrewContact) {
-  publish({ crew: merged(state.crew, [contact]), failed: state.failed });
+  if (!state.complete) savedSince = merged(savedSince, [contact]);
+  publish({ ...state, crew: merged(state.crew, [contact]) });
 }
 
 /** Test seam: forget the shared list. */
 export function resetCrewForTests() {
-  state = { failed: false };
+  state = { failed: false, complete: false };
   loading = null;
-  loaded = false;
+  generation += 1;
+  savedSince = [];
 }
 
 export function useCrewContacts() {

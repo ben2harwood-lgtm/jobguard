@@ -1,15 +1,17 @@
 "use client";
 
 import { Card, Empty, Note, Screen, Shell } from "../designed-ui";
-import { CrewAddForm, useCrewContacts } from "./crew-contacts";
+import { CrewAddForm, loadCrew, useCrewContacts } from "./crew-contacts";
 
 // V2-C3C-UI: "Your crew". The people who fix, check and do the work, so the work plan and snags can name them.
 export function CrewList() {
-  const { crew, failed } = useCrewContacts();
+  const { crew, failed, complete } = useCrewContacts();
   return <Card title="Your crew" sub="The people you can give work to, and who can fix or check a snag." id="crew">
-    {failed && !crew && <div className="card-body" role="alert"><Note tone="warning">Your crew could not load. Reload the page to try again.</Note></div>}
-    {!crew && !failed && <p className="card-body" role="status">Loading your crew…</p>}
-    {crew && !crew.length && <Empty title="No crew yet" text="Add the first person below."/>}
+    {/* A failed read stays visible even after a save, because the list then holds only what was just added. */}
+    {failed && <div className="card-body" role="alert"><Note tone="warning">Your crew could not load{crew?.length ? ", so only the people you just added are shown" : ""}.</Note>
+      <button type="button" className="btn small" onClick={() => void loadCrew()}>Try again</button></div>}
+    {!complete && !failed && <p className="card-body" role="status">Loading your crew…</p>}
+    {complete && crew && !crew.length && <Empty title="No crew yet" text="Add the first person below."/>}
     {!!crew?.length && <div className="card-body crew-panel"><ul className="crew-list" aria-label="Crew">
       {crew.map(contact => <li key={contact.crewId}><strong>{contact.displayName}</strong><span>{contact.trade}</span></li>)}
     </ul></div>}

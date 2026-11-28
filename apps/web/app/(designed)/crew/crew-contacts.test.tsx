@@ -82,9 +82,9 @@ describe("V2-C3C-UI crew contacts", () => {
     const list = renderToStaticMarkup(<CrewList/>);
     expect(list).toContain("<strong>Jordan Fictional</strong><span>Electrician</span>");
     expect(list).toContain("<strong>Sam Fictional</strong>");
-    // Saved before any read: the read is not skipped, and fills in the rest of the crew.
+    // Saved before any read: the read is not skipped, and the server's full list (which holds the save) replaces it.
     resetCrewForTests();
-    request.mockResolvedValueOnce(Response.json(jordan, { status: 201 })).mockResolvedValueOnce(Response.json({ crew: [sam] }));
+    request.mockResolvedValueOnce(Response.json(jordan, { status: 201 })).mockResolvedValueOnce(Response.json({ crew: [sam, jordan] }));
     await saveCrew(draft, { current: null });
     await loadCrew();
     expect(request).toHaveBeenCalledTimes(4);
@@ -92,11 +92,62 @@ describe("V2-C3C-UI crew contacts", () => {
     expect(renderToStaticMarkup(<CrewList/>)).toContain("<strong>Jordan Fictional</strong>");
   });
 
-  it("the picker stays out of the form until the crew loads, so it never clears a crew assignment", () => {
+  it("the picker stays out of the form until the full crew loads, so it never clears a crew assignment", async () => {
     const html = renderToStaticMarkup(<CrewPicker assigneeRef={jordan.crewId} disabled={false}/>);
     expect(html).toMatch(/<select name="assigneeRef" disabled=""/u);
     crewSaved(sam);
+    expect(renderToStaticMarkup(<CrewPicker assigneeRef={jordan.crewId} disabled={false}/>)).toMatch(/<select name="assigneeRef" disabled=""/u);
+    request.mockResolvedValueOnce(Response.json({ crew: [sam] }));
+    await loadCrew();
     const loaded = renderToStaticMarkup(<CrewPicker assigneeRef={jordan.crewId} disabled={false}/>);
+    expect(loaded).not.toMatch(/<select name="assigneeRef" disabled=""/u);
     expect(loaded).toContain(`<option value="${jordan.crewId}" selected="">Crew member assigned</option>`);
+  });
+
+  it("desktop Codex P1: after another tab signs into a different firm, the next screen shows only that firm's crew", async () => {
+    request.mockResolvedValueOnce(Response.json({ crew: [jordan] }));
+    await loadCrew();
+    expect(renderToStaticMarkup(<CrewPicker disabled={false}/>)).toContain("Jordan Fictional");
+    // The next screen's read starts: firm A's list is gone at once, and the picker is disabled until B's arrives.
+    let answer!: (response: Response) => void;
+    request.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    const read = loadCrew();
+    const waiting = renderToStaticMarkup(<CrewPicker disabled={false}/>);
+    expect(waiting).not.toContain("Jordan Fictional");
+    expect(waiting).toMatch(/<select name="assigneeRef" disabled=""/u);
+    answer(Response.json({ crew: [sam] }));
+    await read;
+    const firmB = renderToStaticMarkup(<CrewList/>);
+    expect(firmB).toContain("<strong>Sam Fictional</strong>");
+    expect(firmB).not.toContain("<strong>Jordan Fictional</strong>");
+    // A reply to a read started before the switch is thrown away.
+    let late!: (response: Response) => void;
+    request.mockImplementationOnce(() => new Promise(resolve => { late = resolve; }));
+    const stale = loadCrew();
+    resetCrewForTests();
+    request.mockResolvedValueOnce(Response.json({ crew: [sam] }));
+    await loadCrew();
+    late(Response.json({ crew: [jordan] }));
+    await stale;
+    expect(renderToStaticMarkup(<CrewList/>)).not.toContain("<strong>Jordan Fictional</strong>");
+  });
+
+  it("desktop Codex P2: a failed read stays shown after a save, with a retry that fills in the rest", async () => {
+    request.mockResolvedValueOnce(Response.json({ code: "UNAVAILABLE" }, { status: 503 }));
+    await loadCrew();
+    request.mockResolvedValueOnce(Response.json(jordan, { status: 201 }));
+    await saveCrew(draft, { current: null });
+    const partial = renderToStaticMarkup(<CrewList/>);
+    expect(partial).toContain("Your crew could not load, so only the people you just added are shown.");
+    expect(partial).toContain(">Try again</button>");
+    expect(partial).toContain("<strong>Jordan Fictional</strong>");
+    const picker = renderToStaticMarkup(<CrewPicker disabled={false}/>);
+    expect(picker).toMatch(/<select name="assigneeRef" disabled=""/u);
+    expect(picker).toContain("Your crew could not load. The task keeps its crew member.");
+    request.mockResolvedValueOnce(Response.json({ crew: [sam, jordan] }));
+    await loadCrew();
+    const full = renderToStaticMarkup(<CrewList/>);
+    expect(full).not.toContain("could not load");
+    expect(full).toContain("<strong>Sam Fictional</strong>");
   });
 });
