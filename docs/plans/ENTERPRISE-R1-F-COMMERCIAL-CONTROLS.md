@@ -2,7 +2,7 @@
 
 28 November 2026. Written by Claude Fable for checking by Astra, then building by Claude Code on Opus 5.5. Parent plan: `docs/plans/ENTERPRISE-R1-PLAN.md` (branch `enterprise/r1-plan`), workstream F. Facts were read from `origin/main` `daaa927c`.
 
-**Status: revision 2, after Astra's first check (NOT READY, eight amendments, all applied here). No builder starts until Astra's re-check passes.**
+**Status: checked. Astra's first check was NOT READY with eight amendments; its re-check of revision 2 was READY WITH CHANGES with five clarifications, all applied here (revision 3). Builders may start.** Astra's replies are in `reports/astra-replies/ep-f-plan-check-1.md` and `-2.md`.
 
 ## 1. What these pieces are for
 
@@ -41,6 +41,8 @@ An extra must never become money owed just because work happened. Someone with a
 
 **A versioned contract amendment.** Q01 today allows one net amount and excludes quantity and adjustment inputs. CC-S1 delivers `docs/contracts/extra-price-rules-v2.md` and new command versions `price-extra.v2` and `revise-extra.v2`. The v1 commands are not redefined: a completed v1 command still replays to its stored result; a new v1 submission is refused with `BASIS_REQUIRED`. Piece A3 reconciles the older "held" wording against this amendment.
 
+**Ruling for made-up-data construction (planner, 28 November 2026).** The Q01 amendment in this section is adopted, and A3 takes it as settled; it does not wait for Q14 or Q15. It follows the repository's amendment rule: the contract, the plan text that cites it and the affected tests change in the same PR. The interface is final once that PR's contract text has passed Astra's code check.
+
 **One shared price and revise implementation,** with the basis as a validated choice:
 
 - **`server_sor`.** The surveyor gives a rate code and the **total claimed quantity**, in the same validated quantity type as work-order lines. The database takes the rate from the rate-list version bound to the job's work order and the tendered adjustment from its contract version, exactly as first-revision pricing does. Where the code matches an order line, it derives the excess over the instructed quantity and prices only the excess; a claimed quantity at or below the instructed quantity is refused (`ALREADY_ON_ORDER`). It stores code, rate-list version, unit, rate, adjustment, instructed, claimed and priced quantity. No route computes money.
@@ -48,7 +50,7 @@ An extra must never become money owed just because work happened. Someone with a
 
 **Storage.** One basis row per binding. Preferred: extend `extra_pricing_basis` and its guard to accept later revisions and both kinds under `PriceExtra` and `ReviseExtra` receipts, and lift the first-revision-only rule on `extra_sor_revision`. If that cannot be done as a forward-only change, add one new append-only table keyed by binding and say so in the PR.
 
-**Existing prices.** A binding priced before this change shows "basis not recorded". Nothing is back-filled or invented.
+**Existing prices.** Show any existing recorded basis (first-revision server-priced extras already have one); show "basis not recorded" only where none exists. Nothing is back-filled or invented.
 
 **Practice routes** call the same v2 commands; their JavaScript multiplication is removed. Capture is unchanged: an operative can still log with no code and no price.
 
@@ -79,13 +81,15 @@ Duplicate candidates are not an entitlement flag. They are shown in the context 
 **Enforcement, on every approval path.** A flagged request with no valid `additional` decision:
 
 - cannot receive a contractor step (`xa_approve`) or a client decision of approve (`xa_client_decide`): refused with `ENTITLEMENT_UNDECIDED`, alongside the existing `UNPRICED` refusal;
-- is **not** auto-approved inside `xa_open_request`. The request opens and is held. When a valid `additional` decision is recorded, the same transaction completes the automatic approval that was held.
+- is **not** auto-approved inside `xa_open_request`. The request opens and its contract-rule step is held.
 
-Submission is never blocked: an extra can be submitted before it is priced or decided. Rejection and withdrawal stay available throughout as the way out.
+**Continuation of a held automatic step.** A valid `additional` decision resumes only the current, still-pending request, under the existing transaction locks and state checks. It records only the held contract-rule step. Final approval follows only if no human step remains; a required client step stays pending. A withdrawn, rejected, superseded or duplicate request is never revived.
 
-`included_in_order`, `included_in_rate` and `unclear` never unblock approval. After an "included" decision the extra is withdrawn, with `included_in_rate` added to the withdrawal reasons.
+Submission is never blocked: an extra can be submitted before it is priced or decided. Existing authorised rejection and withdrawal paths remain available where their current state and step rules permit. A held contract-rule step has no human rejection slot; withdrawal is its way out.
 
-**After approval.** Once a request has an approved outcome, no entitlement decision can be recorded against its binding (`REQUEST_DECIDED`). Correction after approval uses only what exists: the duplicate link before export, and billing rejection, credit or reversal afterwards. A new "un-approve before export" transition would be new policy and belongs to A3.
+`included_in_order`, `included_in_rate` and `unclear` never unblock approval. After an "included" decision the extra is withdrawn where it is `logged` or `awaiting_approval`, with `included_in_rate` added to the withdrawal reasons.
+
+**After approval.** Once a request has an approved outcome, no entitlement decision can be recorded against its binding (`REQUEST_DECIDED`). Included work that was approved in error has no correction path before export today; that transition is new policy and belongs to A3. Duplicate linking applies only to genuine duplicates with a canonical extra and is not a remedy for included work. After export, the existing billing rejection, credit and reversal facts apply.
 
 **Evidence in front of the approver.** When a request opens, the server stores an immutable list of the evidence items and hashes then current for the extra (origin evidence and any basis evidence), keyed by the request. The request hash is not changed.
 
@@ -123,6 +127,8 @@ A pure function gives each open extra exactly one state, owner role and next act
 | Billed, not paid | Finance | Chase payment |
 | Part paid | Finance | Chase the balance |
 
+Definitions. "Waiting for entitlement decision" means a flagged, still-pending request, or a flagged priced item not yet submitted, with no decision valid for its current binding and order revision. A valid `unclear` decision maps to "Held". A valid "included" decision maps to the withdrawal action where withdrawal is permitted. A rejected item stays "Revise". An approved binding is never sent to an entitlement action.
+
 A list read returns these with age, scoped by the caller's grants, filterable by state, order reference, rate code, client contract, team and date range. Contractor members only. It never searches or returns resident contact.
 
 ### 4.5 The claim record (F5)
@@ -154,7 +160,7 @@ All leaves: made-up data only; activation gate for real use is Gate G1.
 - Rate-code prices with a tendered adjustment equal the database function, including the worked example (£100 at −35/1000 gives £96.50), at the bounds, and with fractional and excess quantities. Repricing never bills the instructed quantity again.
 - A price or revision without a basis is refused. Basis evidence from another job is refused.
 - A completed v1 command replays to its stored result after the upgrade; the same command id with a changed basis or evidence is refused.
-- A binding priced before the change reads "basis not recorded".
+- A legacy server-priced extra shows its recorded basis; a legacy manually priced one reads "basis not recorded".
 - A revision records its reason and the request it answers; the earlier request, outcome and price are unchanged.
 - The Northside journeys (ENT-11a and ENT-11b specs) still pass, with no money computed outside the database.
 
@@ -166,7 +172,8 @@ All leaves: made-up data only; activation gate for real use is Gate G1.
 - No decision can be recorded once the request is approved.
 - A decision does not dismiss a duplicate candidate and does not unblock export.
 - A decision changes nothing in origin, fee eligibility, export or billing.
-- Decision replay; a member who has lost the pricing grant; another company; another contract: all refused.
+- An authorised identical replay of a decision returns the stored result with no second decision or approval. Reuse of the command with a changed payload is refused. A member who has lost the pricing grant, another company and another contract are refused.
+- Held automatic step: a rules-only contract completes on the decision; a rules-plus-client contract records the rule step and leaves the client step pending; a withdrawal that wins the race is not revived.
 - The client can give a reason code and note and cannot give an amount.
 - Each request's evidence list matches the evidence current when it opened and never changes.
 
@@ -176,7 +183,7 @@ All leaves: made-up data only; activation gate for real use is Gate G1.
 **CC-R1**
 - Acceptance families 1, 2 and 3 of the parent plan read end to end: included work held; an unknown rate priced on a recorded basis; a £500 request rejected as `price_too_high`, revised to £300 as `response_to_rejection` and approved, with both figures and both reasons.
 - Old and unpriced records; pending against approved amounts; credits and reversals; part-payment balances.
-- Every work-list state and transition, with one state per open extra and the stated precedence.
+- Every work-list state and transition, with one state per open extra and the stated precedence, including: `unclear` reads as Held, an "included" decision reads as withdraw where permitted, a rejected item reads as Revise, and an approved binding never reads as an entitlement action.
 - Wrong company, contract or team is refused on every read.
 - A client user cannot obtain the claim record, fees, statements, the work list, another client's records, the internal rationale or the basis note through any of these routes.
 
