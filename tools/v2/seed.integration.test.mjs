@@ -2192,6 +2192,74 @@ test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't re
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE job_id = $1", [jobId])).rows[0].n, 1);
 });
 
+// V2-AUTH-2 (Q90): a linked builder builds the final account on a V2 job (H1 B9). Main's final-account service runs
+// unchanged; only its proof requirement read goes through 2089's V2 reader, inside main's transaction.
+const auth2Build = (jobId, session, extra = {}) => request(`/api/jobs/${jobId}/final-account`, { cookies: session.cookies,
+  body: { version: "final-account.assemble.v1", commandId: randomUUID(), ...extra } });
+async function auth2ProvenJob() {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  return { jobId, scopeItemId, builder, evidenceId: verified.upload.evidenceId };
+}
+const auth2Revisions = async jobId => (await admin.query("SELECT count(*)::int AS n FROM app.final_account_revision WHERE job_id = $1", [jobId])).rows[0].n;
+
+test("AUTH-2 the linked builder builds the final account on a V2 job, with main's totals, and main's own path still refuses", async () => {
+  const { jobId, scopeItemId, builder, evidenceId } = await auth2ProvenJob();
+  const built = await json(await auth2Build(jobId, builder));
+  assert.equal(built.account.revision, 1);
+  assert.deepEqual(built.account.proof.map(row => [row.evidenceId, row.scopeItemId]), [[evidenceId, scopeItemId]], "the verified photo is the account's proof");
+  const lines = built.account.lines;
+  assert.ok(lines.length > 0 && lines.every(line => line.kind === "baseline"));
+  const net = lines.reduce((sum, line) => sum + line.netPence, 0);
+  assert.equal(built.account.totals.net.pence, net);
+  assert.equal(built.account.totals.total.pence, net + built.account.totals.tax.pence);
+  // Main's twin: the accepted quote's own priced lines and totals, as main evaluated them when the quote was saved.
+  const { rows: [quote] } = await admin.query(`SELECT r.net_pence FROM app.job j JOIN app.quote_document_version d
+    ON (d.tenant_id, d.id) = (j.tenant_id, j.accepted_quote_version_id) JOIN app.quote_revision r ON (r.tenant_id, r.id) = (d.tenant_id, d.quote_revision_id)
+    WHERE j.id = $1`, [jobId]);
+  assert.equal(net, Number(quote.net_pence), "the account's net is the accepted quote's net");
+  // The GET answers the same account, and a rebuild with nothing changed keeps it, as main's build does.
+  assert.deepEqual(await json(await request(`/api/jobs/${jobId}/final-account`, { cookies: builder.cookies })), built);
+  assert.deepEqual(await json(await auth2Build(jobId, builder, { expectedRevision: 1 })), built);
+  // Main's lock screen opens and reads the same account (H1 step 15 stops here, at main's lock).
+  const lock = await json(await request(`/api/jobs/${jobId}/final-account/lock`, { cookies: builder.cookies }));
+  assert.equal(lock.version, "final-account-lock.view.v1");
+  assert.deepEqual(lock.account, built.account);
+  assert.equal(lock.lock, null);
+  // Main's own service is unchanged: it still refuses the linked builder (0734 through lp6).
+  const main = createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).finalAccount;
+  await assert.rejects(main.build(jobId, { version: "final-account.assemble.v1", commandId: randomUUID(), expectedRevision: 1 }),
+    error => /REQUEST_BINDING_REFUSED/u.test(`${error.code} ${error.message}`));
+  assert.equal(await auth2Revisions(jobId), 1);
+});
+
+test("AUTH-2 the other firm gets 404, and a revoked or expired link is refused with nothing written", async () => {
+  const { jobId, builder } = await auth2ProvenJob();
+  const outsider = await signIn("second-builder");
+  assert.equal((await auth2Build(jobId, outsider)).status, 404);
+  assert.equal((await request(`/api/jobs/${jobId}/final-account`, { cookies: outsider.cookies })).status, 404);
+  await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).v2FinalAccount.build(jobId,
+    { version: "final-account.assemble.v1", commandId: randomUUID() }), { code: "NOT_FOUND" });
+  assert.equal(await auth2Revisions(jobId), 0);
+  const digest = auth1Digest(builder.sessionId);
+  for (const [column, broken] of [["revoked_at", () => new Date()], ["expires_at", () => new Date(Date.now() - 60_000)]]) {
+    const { rows: [credential] } = await admin.query(`SELECT ${column} AS value FROM control_plane.practice_session WHERE token_digest = $1`, [digest]);
+    const set = value => auth1Fixture(`UPDATE control_plane.practice_session SET ${column} = $2 WHERE token_digest = $1`, [digest, value]);
+    await set(broken());
+    try {
+      assert.ok([401, 403].includes((await auth2Build(jobId, builder)).status), `${column}: the build is refused`);
+      assert.ok([401, 403].includes((await request(`/api/jobs/${jobId}/final-account`, { cookies: builder.cookies })).status), `${column}: the read is refused`);
+      await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).v2FinalAccount.build(jobId,
+        { version: "final-account.assemble.v1", commandId: randomUUID() }), error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code));
+      assert.equal(await auth2Revisions(jobId), 0, `${column}: nothing written`);
+    } finally { await set(credential.value); }
+  }
+  assert.equal((await auth2Build(jobId, builder)).status, 200, "restored, the build goes through");
+});
+
 test("AUTH-1 the 2089 migration is safe to run twice", async () => {
   const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation FROM pg_policy WHERE polname = 'v2_practice_firm'
     AND polrelid = ANY('{app.stage_completion,app.stage_review_event}'::regclass[]) ORDER BY 1`)).rows;
