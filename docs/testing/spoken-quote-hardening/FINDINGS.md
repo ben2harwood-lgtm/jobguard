@@ -2678,3 +2678,71 @@ release approval. No live provider calls, deployment, sq-preview alias action
 or push. No new schema/migration; imported API/DB/browser tests were preserved
 but not run as part of the requested package checks. Normal local merge commit
 only; `.pnpm-store/` remains untracked and excluded.
+
+## RT-FIX-9 — Codex review repair round 1 (#1105, 28 November 2026)
+
+Repairs P1 review comment `4728677679` against `cd2bc9a31` on
+`codex/sandbox/rt-fix-9`. `speechComparison` now walks backward over terminal
+punctuation, separators and whole `yeah`/`so` tokens, then masks only that
+suffix. Each token check examines at most five UTF-16 code units, including
+the preceding word-boundary character. The leading `or so` exception,
+case-insensitive recognition, source bytes and citation offsets are preserved.
+
+The required full-reader near miss also exposed redundant correction searches
+at every whitespace boundary. A two-line early return in `plainItemBoundary`
+skips that search when there is no separator and neither existing work-verb
+predicate can match. The original continuous-speech condition already returns
+zero in precisely that situation; correction handling at possible boundaries
+is unchanged. This is needed for the requested full-reader budget: replacing
+the filler regex alone still took about 1.7 seconds per reader on this head.
+No new correction regex or unrelated refactor is introduced. The initial
+RT-FIX-9 LATER / SIMPLICITY note above is retained.
+
+One new isolated RT-06 test uses the existing worker harness with
+`"Paint wall for £50 " + "so ".repeat(16000) + "end"` (48,022 code units),
+requiring each reader to finish in **less than 350 ms**. All existing
+performance cases, budgets and declared statuses are byte-identical.
+
+Only the parser implementation hash changes in `golden-run.v1.json`, to
+`e409510791fbee1293e288abfe6a0868add9cac0d5b0a9b02084b3d3fb7c1663`.
+Compiled golden-record verification retains all predictions and metrics:
+32/32 cases, scope recall 41/41, citations 119/119, ambiguity checks 63/63,
+unsupported monetary facts 0, cost 0 pence. A differential probe against the
+old `speechComparison` passes 150,592 comparisons, including leading-only
+mode, commas/whitespace, punctuation, case folding, Unicode boundaries and
+the `or so` exception; UTF-16 lengths are unchanged.
+
+Executed on Node 24.17.0 / pnpm 10.28.1. Core dist was rebuilt first with
+`pnpm --filter @jobguard/core build` (exit 0). Full suites use one worker,
+within the requested two-worker maximum.
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/ai test --maxWorkers=1` | Exit 1: 40 files, 39 passed / 1 failed; 2,752 passed + 46 expected failures + 1 known timing failure = 2,799 checks |
+| `pnpm eval --maxWorkers=1` (full suite) | Exit 1: 40 files, 39 passed / 1 failed; 2,752 passed + 46 expected failures + 1 known timing failure = 2,799 checks |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 typecheck` | PASS for both packages (exit 0) |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 lint` | PASS for both packages (exit 0) |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 build` | PASS for both packages (exit 0) |
+| Existing performance-case/budget and golden hash-only audits; `git diff --check` | PASS |
+
+The new case passes at capture/reader **99.93/105.96 ms** in the AI run and
+**109.59/115.66 ms** in full eval. `between-chain` passes in both runs
+(474/879 ms and 474/859 ms). The sole remaining failure is the permitted
+RT-FIX-10 `hyphen-words` timing check: maximum regex call 541 ms in the AI
+run and 586 ms in eval; eval also measures its reader at 1,248 ms.
+The overall performance suite therefore remains failing; no check is weakened.
+
+All 1,642 corpus cases retain their statuses: 1,159 pass / 483 open-finding.
+RT-05 retains 115 pass / 120 open, and RT-13 retains 41 pass / 3 open; all
+filler regressions and generated fuzz checks pass with their original
+expectations. No corpus, label, prediction or source citation is edited.
+
+Logs: `/tmp/rt-fix-9-r1-final-ai-tests.log`,
+`/tmp/rt-fix-9-r1-final-eval.log`, `/tmp/rt-fix-9-r1-final-typecheck.log`,
+`/tmp/rt-fix-9-r1-final-lint.log`, `/tmp/rt-fix-9-r1-final-build.log`.
+Practice fixtures only; no live provider calls, real data, deployment,
+sq-preview alias action or push. No schema/migration, commercial-policy,
+prompt/model, API or web change; database, browser and live-model suites are
+inapplicable to this parser-only repair. Deterministic executed checks are
+not independent review, merge acceptance or release approval. Local commit
+only; `.pnpm-store/` is excluded.

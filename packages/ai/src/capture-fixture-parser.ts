@@ -57,8 +57,24 @@ export function speechComparison(value: string, leadingOnly = false): string {
     return mask(match);
   });
   if (leadingOnly) return comparison + value.slice(input.length);
-  return comparison.replace(/\b(?:yeah|so)(?:[\s,]+(?:yeah|so))*[\s,]*(?=[.!?;]*$)/giu, (words: string, at: number) =>
-    /^so\b/iu.test(words) && /\bor\s+$/iu.test(comparison.slice(0, at)) ? words.slice(0, 2) + mask(words.slice(2)) : mask(words));
+  // Walk the suffix once; an unanchored chain regex retries every filler on a near miss.
+  let end = comparison.length;
+  while (end > 0 && /[.!?;]/u.test(comparison[end - 1]!)) end--;
+  let cursor = end;
+  while (cursor > 0 && /[\s,]/u.test(comparison[cursor - 1]!)) cursor--;
+  let start = end;
+  while (cursor > 0) {
+    // Four token characters plus the preceding character preserve the original \b boundary.
+    const token = /\b(?:yeah|so)$/iu.exec(comparison.slice(Math.max(0, cursor - 5), cursor));
+    if (!token) break;
+    start = cursor - token[0].length;
+    cursor = start;
+    while (cursor > 0 && /[\s,]/u.test(comparison[cursor - 1]!)) cursor--;
+    if (cursor === start) break;
+  }
+  if (start === end) return comparison;
+  if (/^so\b/iu.test(comparison.slice(start, end)) && /\bor\s+$/iu.test(comparison.slice(0, start))) start += 2;
+  return comparison.slice(0, start) + mask(comparison.slice(start, end)) + comparison.slice(end);
 }
 export const workClause = (value: string) => {
   const visible = speechComparison(visibleWorkText(value), true).trimStart();
@@ -229,6 +245,8 @@ export function plainItemBoundary(text: string, i: number, start: number,
   const separator = char === "," ? "," : /^(?: and | then )/iu.exec(text.slice(i, i + 6))?.[0];
   if (!separator && !/\s/u.test(char)) return 0;
   const next = visibleWorkText(text.slice(i + (separator?.length ?? 1)));
+  // Continuous speech can split only at a work verb; avoid searching every other suffix for corrections.
+  if (!separator && !spokenVerb.test(next) && !workWord.test(next)) return 0;
   // Price revisions qualify the original item, even when "new" or "make" is also a work word.
   // Keep this guard here so draft readers and numeric checks use the same clause.
   if (spokenCorrection.exec(next)?.index === 0) return 0;
