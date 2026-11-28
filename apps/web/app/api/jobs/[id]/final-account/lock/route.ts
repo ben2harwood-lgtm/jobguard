@@ -1,16 +1,15 @@
 import { routeErrorCode } from "../../../../../lib/route-error-code";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { hasSyntheticSession, practiceFailure, syntheticPool } from "../../../../../lib/synthetic-server";
+import { enforcePracticePair, hasSyntheticSession, practiceFailure, syntheticPool } from "../../../../../lib/synthetic-server";
 import { workspaceApplication } from "../../../../../lib/workspace-server";
 
 const authenticated = async () => hasSyntheticSession((await cookies()).get("jg_session")?.value);
 // V2-AUTH-2 (Q90): on the local V2 stack a linked builder's lock screen reads the account through the V2 proof
-// path, after the exact browser pairing check every V2 route makes (loaded only there). Main is unchanged elsewhere.
+// path, after the exact browser pairing check every V2 route makes. Main is unchanged elsewhere.
 async function lockApplication() {
   const workspace = await workspaceApplication();
   if (process.env.JOBGUARD_LOCAL_V2 !== "1") return workspace.finalAccountLock;
-  const { enforcePracticePair } = await import("../../../../../lib/linked-practice-entry.js");
   await enforcePracticePair(syntheticPool(), (await cookies()).get("jg_session")?.value);
   return workspace.v2FinalAccountLock;
 }
