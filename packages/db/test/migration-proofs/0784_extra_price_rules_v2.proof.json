@@ -54,6 +54,43 @@
     },
     {
       "section": "routines",
+      "before": {
+        "identity": "function:app.extra_duplicate_groups(uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [],
+        "staticCalls": [
+          "app.xa_latest_kind"
+        ]
+      },
+      "after": {
+        "identity": "function:app.extra_duplicate_groups(uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "d93c3eceb324b3fea44fb1c9197fda72acad47789357ea434de48157030b4b27",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.xa_latest_kind"
+        ]
+      }
+    },
+    {
+      "section": "routines",
       "before": null,
       "after": {
         "identity": "function:app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid)",

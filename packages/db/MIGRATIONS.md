@@ -1354,7 +1354,12 @@ an ordinary revision binding cannot commit without its v2 basis row, so the unch
 `app.xa_price` can no longer price (`BASIS_REQUIRED`). The one new writer
 `app.xa_price_v2(...)` is SECURITY DEFINER with the LP-6d prefix, owned by
 `jobguard_migration`, EXECUTE for `jobguard_runtime` only. `app.extra_sor_revision` is not
-widened. Contract: `docs/contracts/extra-price-rules-v2.md`. Forward fix only: keep every
+widened. It also replaces the body of `app.extra_duplicate_groups(uuid,uuid)` (owner and
+ungranted ACL unchanged): beside the captured `variation.sor_code`, an extra matches on the
+rate code of its current binding's v2 `server_sor` basis, so the candidate list, the
+disposition writers and the export refusal (`app.cb_unresolved`) flag free-text captures
+priced to the same code; every 0623 edge is still drawn and the snapshot shape is unchanged.
+Contract: `docs/contracts/extra-price-rules-v2.md`. Forward fix only: keep every
 price, binding, basis and receipt; if rollback is needed, refuse v2 at the repository and
 apply a separately reviewed corrective migration. Upgrade proof:
 `test/extra-price-rules-v2-upgrade.integration.test.ts`.

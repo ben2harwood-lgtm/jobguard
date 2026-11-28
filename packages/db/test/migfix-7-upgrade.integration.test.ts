@@ -431,6 +431,8 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   // EP-CC-S1 (0784) succeeds the ENT-3c pricing-basis guard body (legacy branch unchanged, v2 branch added); catalogue metadata is still checked above.
   const priceRulesV2Sql = await readFile(new URL("../migrations/0784_extra_price_rules_v2.sql", import.meta.url), "utf8");
   lp6dBodies.set("app.ent3c_pricing_basis_guard()", priceRulesV2Sql.split("CREATE OR REPLACE FUNCTION app.ent3c_pricing_basis_guard(")[1]!.split("AS $$")[1]!.split("$$;")[0]!);
+  // 0784 also succeeds the 0623 duplicate grouping body (the current binding's v2 rate code joins the captured code); catalogue metadata is still checked above.
+  lp6dBodies.set("app.extra_duplicate_groups(p_tenant,p_job)", priceRulesV2Sql.split("CREATE OR REPLACE FUNCTION app.extra_duplicate_groups(")[1]!.split("AS $$")[1]!.split("$$;")[0]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.
   const variationPhotoSql = await readFile(new URL("../migrations/0781_variation_revision_photo.sql", import.meta.url), "utf8");
   lp6dBodies.set("identity.customer_variation(t,j,c,digest,command)", variationPhotoSql.split("CREATE OR REPLACE FUNCTION identity.customer_variation(")[1]!.split("AS $$")[1]!.split("$$;")[0]!);

@@ -163,3 +163,88 @@ it("foreign step sources cannot replace a bound fact, and missing required facts
     throw sentinel;
   })).rejects.toBe(sentinel);
 });
+
+// EP-CC-S1 (0784): a free-text extra priced under pricing contract v2 carries the basis of its selected binding, with the binding, the priced revision and
+// any basis evidence, through the loaded sources and the assembled pack.
+const basisRows = async (extraId: string) => (await c.admin.query("SELECT id,binding_id,basis_hash,revision FROM app.extra_pricing_basis WHERE variation_id=$1 ORDER BY revision", [extraId])).rows;
+const ids = (loaded: { sources: Array<{ sourceId: string }> }) => loaded.sources.map(s => s.sourceId);
+it("a first quoted price with evidence on a free-text capture packs its basis, binding, revision and evidence bytes", async () => {
+  const f = await approvalFixture(c), context: VerifiedTenantContext = await f.ctx, repo = new ExtraApprovalRepository(c.runtime);
+  const { photo } = await import("./site-extra-evidence-fixtures.js");
+  const unpriced = await loadPackSources(context, f.jobId, f.captured.variationId);
+  expect(unpriced.omissions).toContain("Confirmed price absent; no commercial approval authority");
+  const upload = await photo(c, { ctx: f.ctx, jobId: f.jobId });
+  const evidenceId = (await c.admin.query("SELECT id FROM app.evidence_object WHERE upload_id=$1", [upload.id])).rows[0]!.id as string;
+  const surveyor = f.members.surveyor.member;
+  const priced = await repo.priceExtra(await testActorContext(c.admin, context, surveyor), surveyor, { version: "price-extra.v2", commandId: randomUUID(), jobId: f.jobId, extraId: f.captured.variationId,
+    basis: { kind: "surveyor_quoted", netPence: 4200, method: "quotation", note: "Fictional supplier quotation", evidenceId } });
+  const [basis] = await basisRows(f.captured.variationId);
+  const loaded = await loadPackSources(context, f.jobId, f.captured.variationId);
+  expect(loaded.omissions.join(" ")).not.toContain("Confirmed price absent");
+  expect(ids(loaded)).toEqual(expect.arrayContaining([`extra_approval_revision_binding:${priced.bindingId}`, `variation_revision:${priced.revisionId}`, `extra_pricing_basis:${basis.id}`, `evidence_object:${evidenceId}`]));
+  const row = JSON.parse(loaded.sources.find(s => s.sourceId === `extra_pricing_basis:${basis.id}`)!.content);
+  expect(row).toMatchObject({ binding_id: priced.bindingId, basis_hash: basis.basis_hash, pricing_basis: "surveyor_quoted", command_version: "price-extra.v2", net_pence: "4200",
+    quote_method: "quotation", basis_note: "Fictional supplier quotation", basis_evidence_id: evidenceId });
+  expect(loaded.originalObjects.map(o => o.sourceId)).toContain(`evidence_object:${evidenceId}`);
+  const pack = await assembleExtraSourcePack(loaded, storage);
+  const evidence = pack.integrity.sources.find(s => s.sourceId === `evidence_object:${evidenceId}`)!;
+  expect(Buffer.from(JSON.parse(evidence.content).originalBytesBase64, "base64").length).toBeGreaterThan(0);
+  // Omissions (approval absent, holds) always report a missing source; the basis itself verifies, and editing or dropping it is detected.
+  const verified = verifyExtraSourcePack(JSON.stringify(pack)).findings;
+  expect(verified).not.toContain("Content hash mismatch"); expect(verified).not.toContain("Wrong source version");
+  expect(inspectExtraSourcePack(pack, loaded.sources.map(x => x.sourceId === `extra_pricing_basis:${basis.id}` ? { ...x, content: x.content.replace("Fictional supplier quotation", "Edited quotation") } : x)).findings).toContain("Content hash mismatch");
+  expect(inspectExtraSourcePack(pack, loaded.sources.filter(x => x.sourceId !== `extra_pricing_basis:${basis.id}`)).findings).toContain("Missing original source");
+  // An invalidated basis evidence item, a basis whose stored hash no longer matches its columns, and a binding whose revision changed all refuse.
+  const sentinel = new Error("rollback specimen");
+  for (const sql of ["UPDATE app.extra_pricing_basis SET basis_note='Edited after pricing' WHERE tenant_id=$1 AND id=$2", "UPDATE app.extra_pricing_basis SET net_pence=4201 WHERE tenant_id=$1 AND id=$2",
+    "UPDATE app.variation_revision SET signed_delta_pence=4201 WHERE tenant_id=$1 AND id=(SELECT b.variation_revision_id FROM app.extra_approval_revision_binding b JOIN app.extra_pricing_basis p ON(p.tenant_id,p.binding_id)=(b.tenant_id,b.id) WHERE p.tenant_id=$1 AND p.id=$2)"]) {
+    await expect(withTenant(c.admin, context, async db => {
+      await db.$client.query("SET LOCAL session_replication_role=replica");
+      await db.$client.query(sql, [f.p.tenantId, basis.id]);
+      await loadExtraEvidenceSources(db, { version: "extra-source-query.v1", jobId: f.jobId, extraId: f.captured.variationId });
+      throw sentinel;
+    }), sql).rejects.toMatchObject({ code: "EXTRA_SOURCE_INVALID" });
+  }
+  await invalidate(c, f, evidenceId);
+  await expect(loadPackSources(context, f.jobId, f.captured.variationId)).rejects.toMatchObject({ code: "EXTRA_SOURCE_INVALID" });
+});
+it("a first rate-code price on a free-text capture packs the rate, quantities and adjustment of its basis", async () => {
+  const { chainWorld, newJob, raiseOn } = await import("./extra-approval-chain-fixtures.js");
+  const w = await chainWorld(c), ctx = await w.ctx, repo = new ExtraApprovalRepository(c.runtime), surveyor = w.members.surveyor.member;
+  const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
+  const priced = await repo.priceExtra(await testActorContext(c.admin, ctx, surveyor), surveyor, { version: "price-extra.v2", commandId: randomUUID(), jobId, extraId, basis: { kind: "server_sor", sorCode: "REPAIR-DOOR", claimedQuantity: "2" } });
+  const [basis] = await basisRows(extraId);
+  const loaded = await loadPackSources(ctx, jobId, extraId);
+  expect(loaded.omissions.join(" ")).not.toContain("Confirmed price absent");
+  expect(loaded.omissions.join(" ")).toContain("Approval request absent");
+  expect(JSON.parse(loaded.sources.find(s => s.sourceId === `extra_pricing_basis:${basis.id}`)!.content)).toMatchObject({ binding_id: priced.bindingId, basis_hash: basis.basis_hash,
+    pricing_basis: "server_sor", sor_code: "REPAIR-DOOR", rate_pence: "10000", adjustment_numerator: "-35", adjustment_denominator: "1000", coverage: "excess",
+    instructed_quantity: "1", claimed_quantity: "2", priced_quantity: "1", net_pence: "9650", basis_evidence_id: null });
+  expect(JSON.parse(loaded.sources.find(s => s.sourceId === `variation_revision:${priced.revisionId}`)!.content)).toMatchObject({ signed_delta_pence: "9650" });
+  expect(loaded.sources.some(s => s.sourceId.startsWith("extra_sor_revision:"))).toBe(false);
+  const pack = await assembleExtraSourcePack(loaded, storage);
+  expect(pack.integrity.sources.map(s => s.sourceId)).toContain(`extra_pricing_basis:${basis.id}`);
+});
+it("a revision packs the revised binding's basis and its answered request, not the first price's basis", async () => {
+  const { chainWorld, submitted, approveInput } = await import("./extra-approval-chain-fixtures.js");
+  const w = await chainWorld(c), ctx = await w.ctx, repo = new ExtraApprovalRepository(c.runtime), surveyor = w.members.surveyor.member;
+  const s = await submitted(c, w, 40000);
+  const firstLoaded = await loadPackSources(ctx, s.jobId, s.extraId), [first] = await basisRows(s.extraId);
+  expect(ids(firstLoaded)).toContain(`extra_pricing_basis:${first.id}`);
+  const firstPack = buildExtraSourcePack(s.jobId, s.extraId, firstLoaded.sources, firstLoaded.omissions);
+  await repo.rejectExtra(await testActorContext(c.admin, ctx, w.supervisor2.member), w.supervisor2.member, { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "not_done" });
+  const revised = await repo.reviseExtra(await testActorContext(c.admin, ctx, surveyor), surveyor, { version: "revise-extra.v2", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId,
+    basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "2" }, reason: "response_to_rejection", answersRequestId: s.requestId });
+  const [, second] = await basisRows(s.extraId);
+  expect(second.binding_id).toBe(revised.bindingId);
+  const loaded = await loadPackSources(ctx, s.jobId, s.extraId);
+  expect(ids(loaded)).toEqual(expect.arrayContaining([`extra_pricing_basis:${second.id}`, `extra_approval_revision_binding:${revised.bindingId}`, `extra_approval_request:${revised.requestId}`]));
+  expect(ids(loaded)).not.toContain(`extra_pricing_basis:${first.id}`);
+  expect(JSON.parse(loaded.sources.find(s => s.sourceId === `extra_pricing_basis:${second.id}`)!.content)).toMatchObject({ command_version: "revise-extra.v2", revision: 2, sor_code: "CLEAR-GUTTER",
+    net_pence: "676", revision_reason: "response_to_rejection", answers_request_id: s.requestId, basis_hash: second.basis_hash });
+  expect(JSON.parse(loaded.sources.find(s => s.sourceId === `extra_approval_request:${revised.requestId}`)!.content)).toMatchObject({ binding_id: revised.bindingId, net_pence: 676 });
+  // The earlier pack's basis cannot satisfy the revised sources.
+  expect(inspectExtraSourcePack(firstPack, loaded.sources).findings).toContain("Missing original source");
+  const pack = await assembleExtraSourcePack(loaded, storage);
+  expect(pack.integrity.sources.map(s => s.sourceId)).toContain(`extra_pricing_basis:${second.id}`);
+});

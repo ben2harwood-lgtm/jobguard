@@ -40,3 +40,15 @@ it("the list and export share the exact unresolved groups and preserve the origi
  expect(clean(added)).toContain(clean(`JOIN members b ${predicate})`));
  expect(added).not.toMatch(/ALTER TABLE app\.(variation|extra_origin|extra_approval_revision_binding)\b|SET app\./);
 });
+it("0784 widens the shared grouping with the current binding's v2 rate code and keeps every 0623 edge, member and snapshot", () => {
+ const body = (name: string, marker: string) => sql(name).split(marker)[1]!.split("AS $$")[1]!.split("$$;")[0]!;
+ const before = body("0623_extra_duplicate_disposition", "CREATE FUNCTION app.extra_duplicate_groups(p_tenant uuid,p_job uuid)");
+ const after = body("0784_extra_price_rules_v2", "CREATE OR REPLACE FUNCTION app.extra_duplicate_groups(p_tenant uuid,p_job uuid)");
+ const edge = before.split("edges AS")[1]!.split(" AND(a.site_visit_id")[0]!.trim().slice(0, -1);
+ expect(clean(after)).toContain(clean(edge));
+ for (const part of [before.split("members AS(")[0]!, before.slice(before.indexOf(" AND(a.site_visit_id")), before.split("JOIN app.extra_origin o")[1]!.split("edges AS")[0]!])
+  expect(clean(after)).toContain(clean(part));
+ expect(clean(after)).toContain(clean("ORDER BY b.logical_revision DESC LIMIT 1) cur"));
+ expect(clean(after)).toContain(clean("p.binding_id=cur.id WHERE p.basis_version='extra-pricing-basis.v2' AND p.pricing_basis='server_sor'"));
+ expect(sql("0784_extra_price_rules_v2")).not.toMatch(/ALTER TABLE app\.(variation|extra_origin|extra_approval_revision_binding)\b|UPDATE app\.variation\b/);
+});

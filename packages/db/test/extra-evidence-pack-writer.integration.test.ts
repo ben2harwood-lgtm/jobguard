@@ -186,3 +186,19 @@ it("mutation: removing only the new validation breaks the duplicate-entry refusa
   expect((await c.admin.query("SELECT count(*)::int n FROM app.command_receipt WHERE tenant_id=$1 AND command_id=$2", [w.p.tenantId, commandId])).rows[0]!.n).toBe(0);
   await assertInvalidPack(f, artifact);
 });
+it("EP-CC-S1: a rate-code revision's basis is in the stored pack the writer creates", async () => {
+  const s = await submitted(c, w, 40000), context = await bound(w.members.surveyor.member), repo = new ExtraApprovalRepository(c.runtime), ctx = await w.ctx;
+  const { testActorContext: actorCtx } = await import("./tenant-context-test-utils.js");
+  await repo.rejectExtra(await actorCtx(c.admin, ctx, w.supervisor2.member), w.supervisor2.member, { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "not_done" });
+  const revised = await repo.reviseExtra(await actorCtx(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { version: "revise-extra.v2", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId,
+    basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "2" }, reason: "response_to_rejection", answersRequestId: s.requestId });
+  const basis = (await c.admin.query("SELECT id,basis_hash FROM app.extra_pricing_basis WHERE binding_id=$1", [revised.bindingId])).rows[0]!;
+  const query = { version: "extra-source-query.v1", jobId: s.jobId, extraId: s.extraId };
+  const pack = await assembleExtraSourcePack(await withTenant(c.runtime, context, db => loadExtraEvidenceSources(db, query)), storage);
+  const created = await new ExtraEvidencePackWriter(c.runtime, storage).create(context, { version: "create-extra-evidence-pack.v1", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, expectedManifestDigest: manifestDigest(pack.integrity.manifest) });
+  const row = (await c.admin.query("SELECT artifact,manifest_digest FROM app.extra_pack_artifact WHERE tenant_id=$1 AND pack_id=$2", [w.p.tenantId, created.packId])).rows[0]!;
+  const stored = row.artifact.integrity.sources.find((x: { sourceId: string }) => x.sourceId === `extra_pricing_basis:${basis.id}`);
+  expect(JSON.parse(stored.content)).toMatchObject({ basis_hash: basis.basis_hash, binding_id: revised.bindingId, sor_code: "CLEAR-GUTTER", net_pence: "676", revision_reason: "response_to_rejection" });
+  expect(row.artifact.integrity.sources.map((x: { sourceId: string }) => x.sourceId)).toContain(`extra_approval_revision_binding:${revised.bindingId}`);
+  expect(verifyExtraSourcePack(JSON.stringify(row.artifact), { trustedManifestDigest: row.manifest_digest }).findings).not.toContain("Content hash mismatch");
+});

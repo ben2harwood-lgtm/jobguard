@@ -32,6 +32,51 @@ async function pair(w: World, sameCode = true) {
  }
  return result as [string, string];
 }
+// EP-CC-S1 (0784): a v2 rate-code price records its code on the basis row only. Each plan raises one extra (captured with a code or free text) and prices,
+// submits and approves it with the given v2 basis.
+type Plan = { captured?: string; basis: Record<string, unknown> };
+async function pricedPair(w: World, plans: [Plan, Plan]) {
+ const second = await invite(c, w.w, "operative", { kind: "team", id: w.w.demo.teamId });
+ const approvals = new ExtraApprovalRepository(c.runtime), surveyor = w.w.members.surveyor.member, supervisor = w.w.members.supervisor.member;
+ const result: string[] = [];
+ for (const [i, actor] of [w.w.members.operative, second].entries()) {
+  const plan = plans[i]!;
+  const raised = await new ExtraRepository(c.runtime).raiseExtra(await testActorContext(c.admin, w.ctx, actor.member), direct(w.w, actor, { jobId: w.s.jobId, ...(plan.captured ? { sorItem: { versionId: w.w.demo.sorVersionId, code: plan.captured } } : {}) }));
+  const priced = await approvals.priceExtra(await testActorContext(c.admin, w.ctx, surveyor), surveyor, { version: "price-extra.v2", commandId: randomUUID(), jobId: w.s.jobId, extraId: raised.variationId, basis: plan.basis });
+  const submitted = await approvals.submitExtra(await testActorContext(c.admin, w.ctx, supervisor), supervisor, { version: "submit-extra.v1", commandId: randomUUID(), jobId: w.s.jobId, extraId: raised.variationId });
+  await approvals.approveExtraStep(await testActorContext(c.admin, w.ctx, supervisor), supervisor, approveInput({ jobId: w.s.jobId, requestId: String(submitted.requestId), hash: String(submitted.revisionHash), net: Number(priced.netPence) }, 0));
+  result.push(raised.variationId);
+ }
+ return result as [string, string];
+}
+const rateCode = (sorCode: string, claimedQuantity = "2") => ({ kind: "server_sor", sorCode, claimedQuantity });
+const quotedAt = (netPence: number) => ({ kind: "surveyor_quoted", netPence, method: "quotation", note: "Fictional quotation" });
+it("two free-text captures priced to the same rate code are one duplicate group and block export; the captured code stays NULL", async () => {
+ const w = await world(c), [a, b] = await pricedPair(w, [{ basis: rateCode("CLEAR-GUTTER") }, { basis: rateCode("CLEAR-GUTTER") }]);
+ expect((await c.admin.query("SELECT sor_code FROM app.variation WHERE id=ANY($1::uuid[])", [[a, b]])).rows).toEqual([{ sor_code: null }, { sor_code: null }]);
+ expect((await c.admin.query("SELECT sor_code FROM app.extra_pricing_basis WHERE variation_id=ANY($1::uuid[])", [[a, b]])).rows).toEqual([{ sor_code: "CLEAR-GUTTER" }, { sor_code: "CLEAR-GUTTER" }]);
+ const first = await agreement(w); expect(first.groups).toHaveLength(1); expect(first.groups[0]!.extras.map(x => x.extraId).sort()).toEqual([a, b].sort());
+ expect(await code(w.exported())).toBe("BILLING_DUPLICATES_UNRESOLVED");
+ // Linking resolves it exactly as for captured codes.
+ await new ExtraApprovalRepository(c.runtime).markDuplicate(await testActorContext(c.admin, w.ctx, w.w.members.supervisor.member), w.w.members.supervisor.member, { version: "mark-duplicate.v1", commandId: randomUUID(), jobId: w.s.jobId, duplicateId: a, canonicalId: b });
+ expect((await agreement(w)).groups).toEqual([]);
+ const lines = (await w.repo.read(w.ctx, w.session, w.s.jobId)).exports.flatMap(x => x.artifact.lines);
+ await w.exported();
+ const after = (await w.repo.read(w.ctx, w.session, w.s.jobId)).exports.flatMap(x => x.artifact.lines);
+ expect(lines.some(x => x.extraId === a)).toBe(false);
+ expect(after.filter(x => x.extraId === b)).toHaveLength(1); expect(after.some(x => x.extraId === a)).toBe(false);
+}, 120000);
+it("a captured code and a free-text capture priced to that code match in either order; different codes and quoted prices do not", async () => {
+ for (const plans of [[{ captured: "CLEAR-GUTTER", basis: quotedAt(338) }, { basis: rateCode("CLEAR-GUTTER") }], [{ basis: rateCode("CLEAR-GUTTER") }, { captured: "CLEAR-GUTTER", basis: quotedAt(338) }]] as Array<[Plan, Plan]>) {
+  const w = await world(c), [a, b] = await pricedPair(w, plans);
+  const found = await agreement(w); expect(found.groups).toHaveLength(1); expect(found.groups[0]!.extras.map(x => x.extraId).sort()).toEqual([a, b].sort());
+  expect(await code(w.exported())).toBe("BILLING_DUPLICATES_UNRESOLVED");
+ }
+ const different = await world(c); await pricedPair(different, [{ basis: rateCode("CLEAR-GUTTER") }, { basis: rateCode("REPAIR-DOOR") }]);
+ expect((await agreement(different)).groups).toEqual([]);
+ const quoted = await world(c); await pricedPair(quoted, [{ basis: quotedAt(338) }, { basis: quotedAt(338) }]);
+ expect((await agreement(quoted)).groups).toEqual([]);
+}, 240000);
 it("two operatives remain separate and priced; linking and unlinking agree with the export blocker, including replays", async () => {
  const w = await world(c), [a, b] = await pair(w), approvals = new ExtraApprovalRepository(c.runtime);
  const first = await agreement(w); expect(first.groups).toHaveLength(1); expect(first.groups[0]!.extras.map(x => x.extraId).sort()).toEqual([a, b].sort());
@@ -92,7 +137,7 @@ it("installed routines agree on the UTC day, visit, code, excess-line and canoni
  // origins or server clocks. The stored-job cases above check actual RLS reads.
  const graph = (await c.admin.query("SELECT prosrc FROM pg_proc WHERE oid='app.extra_duplicate_groups(uuid,uuid)'::regprocedure")).rows[0]!.prosrc as string;
  const prior = readFileSync(new URL("../migrations/0243_contractor_billing.sql", import.meta.url), "utf8").split("CREATE FUNCTION app.cb_unresolved")[1]!.split("AS $$")[1]!.split("$$;")[0]!;
- const source = "WITH RECURSIVE members AS(SELECT * FROM jsonb_to_recordset($1::jsonb) AS m(id uuid,canonical uuid,sor_code text,excess_of_scope_item_id uuid,site_visit_id uuid,server_recorded_at timestamptz,description text)) ";
+ const source = "WITH RECURSIVE members AS(SELECT * FROM jsonb_to_recordset($1::jsonb) AS m(id uuid,canonical uuid,sor_code text,priced_sor_code text,excess_of_scope_item_id uuid,site_visit_id uuid,server_recorded_at timestamptz,description text)) ";
  const boolSql = source + prior.slice(prior.indexOf("SELECT EXISTS"));
  const graphSql = source + ", " + graph.slice(graph.indexOf("edges AS"), graph.indexOf("grouped AS")) + " grouped AS(SELECT group_id FROM components GROUP BY group_id) SELECT EXISTS(SELECT 1 FROM grouped) value";
  const a = { id: "40000000-0000-4000-8000-000000000001", canonical: "40000000-0000-4000-8000-000000000001", sor_code: "GUTTER", excess_of_scope_item_id: null, site_visit_id: null, server_recorded_at: "2026-11-01T23:59:59Z", description: "Fictional gutter" };
@@ -117,6 +162,19 @@ it("installed routines agree on the UTC day, visit, code, excess-line and canoni
   const result = (await c.admin.query(graphSql, [args[0]])).rows[0]!.value;
   expect(truth).toBe(expected); expect(result).toBe(truth);
  }
+ // 0784: the current binding's v2 rate code (priced_sor_code) is matched against the captured and priced codes of the other extra, under the same
+ // visit/day and canonical rules. The 0243 boolean has no priced code, so these are checked against the graph alone.
+ const priced: Array<[Record<string, unknown>, Record<string, unknown>, boolean]> = [
+  [{ ...a, sor_code: null, priced_sor_code: "GUTTER" }, { ...b, sor_code: null, priced_sor_code: "GUTTER" }, true],
+  [{ ...a, sor_code: null, priced_sor_code: "GUTTER" }, b, true], [a, { ...b, sor_code: null, priced_sor_code: "GUTTER" }, true],
+  [{ ...a, priced_sor_code: "DOOR" }, { ...b, sor_code: "WINDOW", priced_sor_code: "DOOR" }, true],
+  [{ ...a, sor_code: null, priced_sor_code: "GUTTER" }, { ...b, sor_code: null, priced_sor_code: "DOOR" }, false],
+  [{ ...a, sor_code: null, priced_sor_code: "GUTTER" }, { ...b, sor_code: null }, false],
+  [{ ...a, sor_code: null, priced_sor_code: "GUTTER" }, { ...b, sor_code: null, priced_sor_code: "GUTTER", server_recorded_at: "2026-11-02T00:00:00Z" }, false],
+  [{ ...a, sor_code: null, priced_sor_code: "GUTTER" }, { ...b, sor_code: null, priced_sor_code: "GUTTER", canonical: a.canonical }, false],
+ ];
+ for (const [left, right, expected] of priced)
+  expect((await c.admin.query(graphSql, [JSON.stringify([left, right])])).rows[0]!.value, JSON.stringify([left, right])).toBe(expected);
  await agreement(w);
 }, 120000);
 

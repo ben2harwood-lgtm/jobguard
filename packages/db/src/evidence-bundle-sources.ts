@@ -148,6 +148,17 @@ export async function loadContractorBundleSources(tx: TenantTransaction, actor: 
 export async function hydrateContractorBundleSources(loaded: ContractorBundleSources, storage: PrivateVersionedStorage) {
   const pack = await assembleExtraSourcePack(loaded.ordinary, storage);
   const ordinary = legacy(loaded.owner, pack.integrity.sources).filter(s => !loaded.sources.some(existing => existing.sourceId === s.sourceId));
+  // The pricing-contract-v2 basis of the approved binding is pinned to that binding (and its evidence to the basis); a basis of any other binding is refused.
+  const binding = loaded.sources.find(s => s.sourceId.startsWith('extra_approval_revision_binding:'))!;
+  for (const basis of ordinary.filter(s => s.sourceId.startsWith('extra_pricing_basis:'))) {
+    const row = JSON.parse(basis.content) as { binding_id?: string | null; basis_evidence_id?: string | null };
+    if (row.binding_id == null) continue;
+    if (`extra_approval_revision_binding:${row.binding_id}` !== binding.sourceId) return fail();
+    basis.links = [pin(binding)];
+    const evidence = row.basis_evidence_id == null ? undefined : [...ordinary, ...loaded.sources].find(s => s.sourceId === `evidence_object:${row.basis_evidence_id}`);
+    if (row.basis_evidence_id != null && !evidence) return fail();
+    if (evidence) basis.links.push(pin(evidence));
+  }
   return [...ordinary, ...loaded.sources];
 }
 /** CH-8's envelope owns lock/capture identity. This conversion does not query shadow data or grant disclosure. */

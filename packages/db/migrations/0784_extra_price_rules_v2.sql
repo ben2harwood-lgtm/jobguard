@@ -292,10 +292,45 @@ END;
 END
 $$;
 
+-- 5. Duplicate identity follows the price (BUILD_PLAN 9.1.6). A v2 rate-code price records its code only on its basis row, never on app.variation, so the
+-- shared grouping read by the candidate list, the disposition writers and the export refusal (app.cb_unresolved) also matches on the rate code of each
+-- extra's CURRENT binding (its latest logical revision) when that binding's v2 basis is server_sor. The captured code stays on app.variation as history and
+-- still matches; nothing narrows: every edge the 0623 body draws is still drawn, and the snapshot and extras shapes are unchanged.
+CREATE OR REPLACE FUNCTION app.extra_duplicate_groups(p_tenant uuid,p_job uuid)
+RETURNS TABLE(group_id uuid,snapshot jsonb,extras jsonb)
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ WITH RECURSIVE active AS(SELECT l.duplicate_id,l.canonical_id FROM app.extra_duplicate_link l WHERE l.tenant_id=p_tenant AND l.job_id=p_job AND l.kind='link'
+  AND NOT EXISTS(SELECT 1 FROM app.extra_duplicate_link u WHERE(u.tenant_id,u.reverses_link_id)=(l.tenant_id,l.id))),
+ members AS(SELECT v.*,o.site_visit_id,o.server_recorded_at,coalesce(l.canonical_id,v.id) canonical,
+  (SELECT p.sor_code FROM(SELECT b.id FROM app.extra_approval_revision_binding b WHERE b.tenant_id=p_tenant AND b.job_id=p_job AND b.variation_id=v.id ORDER BY b.logical_revision DESC LIMIT 1) cur
+   JOIN app.extra_pricing_basis p ON p.tenant_id=p_tenant AND p.job_id=p_job AND p.variation_id=v.id AND p.binding_id=cur.id
+   WHERE p.basis_version='extra-pricing-basis.v2' AND p.pricing_basis='server_sor') priced_sor_code FROM app.variation v
+  JOIN app.extra_origin o ON(o.tenant_id,o.job_id,o.variation_id)=(v.tenant_id,v.job_id,v.id) LEFT JOIN active l ON l.duplicate_id=v.id
+  WHERE v.tenant_id=p_tenant AND v.job_id=p_job AND app.xa_latest_kind(p_tenant,p_job,v.id) NOT IN('withdrawn','credited','billing_rejected'))
+,
+ edges AS(SELECT a.canonical AS a,b.canonical AS b FROM members a JOIN members b ON a.id<b.id AND a.canonical<>b.canonical
+ WHERE(a.sor_code IS NOT NULL AND a.sor_code=b.sor_code OR a.excess_of_scope_item_id IS NOT NULL AND a.excess_of_scope_item_id=b.excess_of_scope_item_id
+  OR a.priced_sor_code IS NOT NULL AND a.priced_sor_code IN(b.sor_code,b.priced_sor_code) OR b.priced_sor_code IS NOT NULL AND b.priced_sor_code=a.sor_code)
+ AND(a.site_visit_id IS NOT NULL AND a.site_visit_id=b.site_visit_id OR(a.server_recorded_at AT TIME ZONE 'UTC')::date=(b.server_recorded_at AT TIME ZONE 'UTC')::date)),
+ reach(seed,node) AS(SELECT a,a FROM edges UNION SELECT b,b FROM edges
+  UNION SELECT r.seed, (CASE WHEN e.a=r.node THEN e.b ELSE e.a END) FROM reach r JOIN edges e ON(e.a=r.node OR e.b=r.node)),
+ components AS(SELECT node,min(seed::text) group_id FROM reach GROUP BY node),
+ grouped AS(SELECT c.group_id,
+ jsonb_agg(jsonb_build_object('extraId',m.id,'canonicalId',m.canonical,
+ 'variationRevisions',(SELECT coalesce(jsonb_agg(jsonb_build_array(r.id,r.content_hash) ORDER BY r.revision),'[]'::jsonb) FROM app.variation_revision r WHERE r.tenant_id=p_tenant AND r.job_id=p_job AND r.variation_id=m.id),
+ 'sorRevisions',(SELECT coalesce(jsonb_agg(jsonb_build_array(r.id,r.content_hash) ORDER BY r.revision),'[]'::jsonb) FROM app.extra_sor_revision r WHERE r.tenant_id=p_tenant AND r.job_id=p_job AND r.variation_id=m.id),
+ 'bindings',(SELECT coalesce(jsonb_agg(b.id ORDER BY b.logical_revision),'[]'::jsonb) FROM app.extra_approval_revision_binding b WHERE b.tenant_id=p_tenant AND b.job_id=p_job AND b.variation_id=m.id)) ORDER BY m.id) snapshot,
+ jsonb_agg(jsonb_build_object('extraId',m.id,'canonicalId',m.canonical,'description',m.description) ORDER BY m.id) extras
+  FROM components c JOIN members m ON m.canonical=c.node GROUP BY c.group_id)
+ SELECT group_id::uuid,snapshot,extras FROM grouped
+$$;
+
 ALTER FUNCTION app.ent3c_pricing_basis_guard() OWNER TO jobguard_migration;
+ALTER FUNCTION app.extra_duplicate_groups(uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_require_binding_basis() OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid) OWNER TO jobguard_migration;
 REVOKE ALL ON FUNCTION app.ent3c_pricing_basis_guard(),app.xa_require_binding_basis() FROM PUBLIC,jobguard_runtime,jobguard_infrastructure;
+REVOKE ALL ON FUNCTION app.extra_duplicate_groups(uuid,uuid) FROM PUBLIC,jobguard_runtime,jobguard_identity,jobguard_infrastructure;
 REVOKE ALL ON FUNCTION app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid) FROM PUBLIC,jobguard_infrastructure;
 GRANT EXECUTE ON FUNCTION app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid) TO jobguard_runtime;
 COMMIT;

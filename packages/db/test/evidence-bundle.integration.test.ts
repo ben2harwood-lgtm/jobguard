@@ -179,3 +179,22 @@ it.each(['credited', 'billing_rejected'])('LATER-SAFETY-89 refuses latest %s eve
   expect(result).toMatchObject({ reason: 'APPROVAL_OR_SCOPE_INVALID', report: null, manifestDigest: null });
   expect(result.sections.every(section => section.state === 'not_checked')).toBe(true);
 }, 180_000);
+it('EP-CC-S1: the approved binding\'s pricing-contract-v2 basis is in the bundle, pinned to that binding', async () => {
+  const w = await chainWorld(c), ctx = await w.ctx, repo = new ExtraApprovalRepository(c.runtime);
+  const s = await submitted(c, w, 40000);
+  await repo.approveExtraStep(await testActorContext(c.admin, ctx, w.members.supervisor.member), w.members.supervisor.member, approveInput(s, 0));
+  const actor = w.members.surveyor.member, q = { version: 'contractor-bundle-query.v1', jobId: s.jobId, extraId: s.extraId, requestId: s.requestId };
+  const loaded = await withEvidencePackV3Snapshot(c.runtime, await testActorContext(c.admin, ctx, actor), tx => loadContractorBundleSources(tx, actor, q));
+  const sources = await hydrateContractorBundleSources(loaded, storage);
+  const basis = (await c.admin.query('SELECT id,binding_id,basis_hash FROM app.extra_pricing_basis WHERE variation_id=$1', [s.extraId])).rows;
+  expect(basis).toHaveLength(1);
+  const binding = sources.find(x => x.sourceId === `extra_approval_revision_binding:${basis[0].binding_id}`)!, record = sources.find(x => x.sourceId === `extra_pricing_basis:${basis[0].id}`)!;
+  expect(JSON.parse(record.content)).toMatchObject({ basis_hash: basis[0].basis_hash, net_pence: '40000', pricing_basis: 'surveyor_quoted' });
+  expect(record.links).toEqual([{ sourceId: binding.sourceId, sourceVersion: binding.sourceVersion, objectVersion: binding.objectVersion, sha256: binding.sha256 }]);
+  expect(sources.filter(x => x.sourceId === binding.sourceId)).toHaveLength(1);
+  const pack = assembleEvidenceBundle({ version: 'evidence-bundle-input.v1', subject: { kind: 'extra', ...loaded.owner }, lifecycle: { state: 'ordinary' },
+    recipients: [w.members.supervisor.member.membershipId], checkpoint: null, sources,
+    selected: sources.map(({ sourceId, sourceVersion, objectVersion, sha256 }) => ({ sourceId, sourceVersion, objectVersion, sha256, disclosure: 'metadata' })), absentSections: loaded.absentSections });
+  expect(pack.manifest.entries.map(e => e.sourceId)).toContain(record.sourceId);
+  expect(verifyEvidenceBundle(pack.zip).content).toBe('intact');
+});
