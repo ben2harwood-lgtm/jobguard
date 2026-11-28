@@ -369,6 +369,19 @@ export function plainDraft(text: string, isWork: (value: string) => boolean = wo
   return { chunks: cleaned, corrections: corrected.filter(chunk => !!chunk.correction), notes, title };
 }
 
+/** Remove trailing price words and separators without retrying whitespace partitions. */
+export function trimPriceSuffix(description: string): string {
+  let trimEnd = description.length;
+  // Scan backwards once; a failed suffix must not retry every partition of a whitespace run.
+  while (trimEnd > 0) {
+    if (/[\s,]/u.test(description[trimEnd - 1]!)) { trimEnd--; continue; }
+    const priceWord = /\s(?:for|at)$/iu.exec(description.slice(Math.max(0, trimEnd - 4), trimEnd));
+    if (!priceWord) break;
+    trimEnd -= priceWord[0].length;
+  }
+  return description.slice(0, trimEnd);
+}
+
 /** Cut only a suffix: descriptions always remain a prefix-cited span of the untouched item. */
 export function priceDescription(value: string, at: number): string {
   const shorthand = /(?<![\p{L}\p{N}])\d+(?:\.\d+)?\s*k\b/iu.exec(value);
@@ -381,7 +394,7 @@ export function priceDescription(value: string, at: number): string {
     return !tail.trim() || limitBefore.test(tail) || hedgeBefore.test(tail);
   });
   if (lead) prefix = prefix.slice(0, lead.index);
-  return prefix.replace(/(?:\s+(?:for|at)|[\s,]+)+$/iu, "");
+  return trimPriceSuffix(prefix);
 }
 
 function plainPrice(chunk: Cell): (Cell & { pence: number; at: number }) | null {
