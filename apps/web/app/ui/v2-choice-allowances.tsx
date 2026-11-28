@@ -2,9 +2,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { ChoiceAllowanceView } from "@jobguard/api/workspace";
 
-export type Form = { basis: "per_unit" | "total"; amount: string; quantity: string; unit: string; decideBy: string; item: string; chosen: string };
+/** `baseVersion` is the allowance version this form was filled from; a save sends it, so a stale form is refused. */
+export type Form = { baseVersion: number; basis: "per_unit" | "total"; amount: string; quantity: string; unit: string; decideBy: string; item: string; chosen: string };
 const formFor = (choice: ChoiceAllowanceView): Form => ({
-  basis: choice.allowance?.basis ?? "per_unit", amount: choice.allowance?.amount ?? "",
+  baseVersion: choice.allowance?.version ?? 0, basis: choice.allowance?.basis ?? "per_unit", amount: choice.allowance?.amount ?? "",
   quantity: choice.allowance?.basis === "per_unit" ? choice.allowance.quantity : "", unit: choice.allowance?.basis === "per_unit" ? choice.allowance.unit : "",
   decideBy: choice.allowance?.decideBy ?? choice.neededBy, item: choice.chosen?.item ?? "", chosen: choice.chosen?.amount ?? "",
 });
@@ -46,7 +47,7 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
   const change = (factId: string, patch: Partial<Form>) => setForms(current => ({ ...current, [factId]: { ...current[factId]!, ...patch } }));
   const save = async (choice: ChoiceAllowanceView) => {
     const form = forms[choice.factId]!;
-    const body = { version: "v2-choice-allowance-command.v1", factId: choice.factId, expectedVersion: choice.allowance?.version ?? 0,
+    const body = { version: "v2-choice-allowance-command.v1", factId: choice.factId, expectedVersion: form.baseVersion,
       allowance: form.basis === "per_unit" ? { basis: "per_unit", amount: form.amount, quantity: form.quantity, unit: form.unit }
         : { basis: "total", amount: form.amount },
       decideBy: form.decideBy, chosen: form.item.trim() ? { item: form.item, amount: form.chosen } : null };
