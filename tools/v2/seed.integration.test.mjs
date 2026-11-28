@@ -1979,10 +1979,18 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   }
   assert.deepEqual(leaks, [], "rows the second firm can read");
   assert.deepEqual(await wholeCounts(other), otherBefore, "the second firm sees no new row on any locked table, direct or indirect");
-  for (const sql of ["UPDATE app.job SET revision = revision WHERE id = $1", "DELETE FROM app.job WHERE id = $1"]) {
-    const result = await withTenant(runtime, other, db => db.$client.query(sql, [importedJob])).catch(error => error);
-    assert.ok(result.code === "42501" || result.rowCount === 0, `${sql} must not reach the imported job`);
-  }
+  // Writes (desktop Codex P2 on bd1160808): runtime has no UPDATE or DELETE on app.job, so a write is proved
+  // through a child table runtime may INSERT into, locked through app.job. The owner's write lands; the other
+  // firm's, and a write to the ownerless job, are refused by row-level security itself, not by a missing grant.
+  const today = await londonToday();
+  const tap = (scope, job) => withTenant(runtime, scope, db => db.$client.query(`INSERT INTO app.v2_site_attendance
+    (tenant_id, job_id, day, person_kind, builder_membership_id, revision, expected_version, command_id, on_site, tapped_by_membership_id)
+    VALUES ($1, $2, $3, 'builder', $4, 1, 0, $5, true, $4)`, [scope.tenantId, job, today, randomUUID(), randomUUID()]));
+  const rlsRefused = error => error.code === "42501" && /row-level security/u.test(error.message);
+  assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_site_attendance', 'INSERT') AS ok")).rows[0].ok, true);
+  assert.equal((await tap(owner, importedJob)).rowCount, 1, "the owner writes to its imported job");
+  await assert.rejects(tap(other, importedJob), rlsRefused, "the other firm's write to the imported job");
+  await assert.rejects(tap(owner, orphanJob), rlsRefused, "a write to the ownerless job");
 
   // The owning firm still reads its imported job and every row of it; its session job is unchanged.
   assert.equal(await jobRow(owner, importedJob), 1);
