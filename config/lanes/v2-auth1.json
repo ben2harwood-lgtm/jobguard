@@ -12,6 +12,7 @@
         "apps/api/src/proof/v2-proof.application.ts",
         "apps/api/src/workspace/application.ts",
         "apps/web/app/api/jobs/[id]/proof/route.ts",
+        "apps/web/app/lib/synthetic-server.ts",
         "apps/web/app/ui/proof-stage.tsx",
         "packages/db/migration-notes/2089_v2_job_proof_requirement.md",
         "packages/db/migrations/2089_v2_job_proof_requirement.sql",
