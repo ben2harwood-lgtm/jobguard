@@ -65,4 +65,13 @@ describe("RT-06 bounded readers and regex attacks", () => {
       else expect(failures).toEqual([]);
     }, 20_000);
   }
+  it("trailing-filler near miss: each reader <350ms", async () => {
+    const text = "Paint wall for £50 " + "so ".repeat(16_000) + "end";
+    expect(text.length).toBeLessThanOrEqual(50_000);
+    const result = await measure(text, false);
+    process.stdout.write(JSON.stringify({ attack: "trailing-filler-near-miss", length: text.length, ...result }) + "\n");
+    expect(result.timedOut).toBe(false);
+    expect(result.timings.map(timing => timing.path)).toEqual(["capture", "reader"]);
+    for (const timing of result.timings) expect(timing.ms, timing.path).toBeLessThan(350);
+  }, 20_000);
 });
