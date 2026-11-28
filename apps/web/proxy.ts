@@ -13,13 +13,16 @@ export function proxy(request: NextRequest) {
  * V2-PAIR-1, local V2 stack only: every /api request with a practice cookie, whichever route it reaches (including
  * those Next forwards to the API), needs the configured origin to save and the exact browser pairing for a linked
  * session. Sign-in and sign-out under /api/auth check their own credentials. The gate lives in the API package's
- * built module and is loaded only here, so other builds never bundle it.
+ * built module and is loaded only here, at run time.
  */
+// Built at run time so no bundler or file tracer pulls the API package into the proxy: the Cloudflare build bundles
+// the proxy for Workers, which can't carry it, and never runs this branch.
+const localV2GateModule = ["@jobguard", "api", "identity"];
 async function localV2PracticeGate(request: NextRequest) {
   if (!request.cookies.has("jg_session") || request.nextUrl.pathname.startsWith("/api/auth/")) return null;
   if (request.method !== "GET" && request.method !== "HEAD" && !isTrustedBrowserOrigin(request)) return refused("ORIGIN_FORBIDDEN", 403);
   const gate: { linkedPracticeRequestRefusal: (cookie: string | undefined, env: Record<string, string | undefined>) => Promise<string | null> } =
-    await import(/* turbopackIgnore: true */ /* webpackIgnore: true */ "@jobguard/api/identity");
+    await import(/* turbopackIgnore: true */ /* webpackIgnore: true */ localV2GateModule.join("/"));
   const code = await gate.linkedPracticeRequestRefusal(request.headers.get("cookie") ?? undefined, process.env);
   return code ? refused(code, 401) : null;
 }
