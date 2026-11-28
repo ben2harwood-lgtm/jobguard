@@ -248,3 +248,17 @@ it("a revision packs the revised binding's basis and its answered request, not t
   const pack = await assembleExtraSourcePack(loaded, storage);
   expect(pack.integrity.sources.map(s => s.sourceId)).toContain(`extra_pricing_basis:${second.id}`);
 });
+it("a free-text extra submitted before it is priced still packs its capture with missing-price and incomplete-approval omissions", async () => {
+  const { chainWorld, submitted } = await import("./extra-approval-chain-fixtures.js");
+  const w = await chainWorld(c), ctx = await w.ctx;
+  const s = await submitted(c, w, null);
+  expect((await c.admin.query("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [s.requestId])).rows).toEqual([{ binding_id: null }]);
+  const loaded = await loadPackSources(ctx, s.jobId, s.extraId);
+  expect(loaded.omissions).toContain("Confirmed price absent; no commercial approval authority");
+  expect(loaded.omissions.join(" ")).toContain(`Approval not complete: request ${s.requestId} is pending`);
+  expect(ids(loaded)).toEqual(expect.arrayContaining([`extra_origin:${s.extraId}`, `extra_approval_request:${s.requestId}`]));
+  expect(ids(loaded).some(id => /^(extra_approval_revision_binding|extra_pricing_basis|variation_revision):/u.test(id))).toBe(false);
+  const pack = await assembleExtraSourcePack(loaded, storage);
+  expect(pack.completeApprovalPack).toBe(false);
+  expect(pack.integrity.manifest.omissions).toContain("Confirmed price absent; no commercial approval authority");
+});

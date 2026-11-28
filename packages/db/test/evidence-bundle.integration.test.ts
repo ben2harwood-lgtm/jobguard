@@ -198,3 +198,9 @@ it('EP-CC-S1: the approved binding\'s pricing-contract-v2 basis is in the bundle
   expect(pack.manifest.entries.map(e => e.sourceId)).toContain(record.sourceId);
   expect(verifyEvidenceBundle(pack.zip).content).toBe('intact');
 });
+it('EP-CC-S1: a free-text extra submitted before it is priced has no approved binding, so the contractor bundle refuses it', async () => {
+  const w = await chainWorld(c), ctx = await w.ctx, actor = w.members.surveyor.member;
+  const s = await submitted(c, w, null);
+  const q = { version: 'contractor-bundle-query.v1', jobId: s.jobId, extraId: s.extraId, requestId: s.requestId };
+  await expect(withEvidencePackV3Snapshot(c.runtime, await testActorContext(c.admin, ctx, actor), tx => loadContractorBundleSources(tx, actor, q))).rejects.toBeInstanceOf(EvidenceBundleError);
+});

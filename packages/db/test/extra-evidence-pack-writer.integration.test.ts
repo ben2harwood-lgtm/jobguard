@@ -202,3 +202,13 @@ it("EP-CC-S1: a rate-code revision's basis is in the stored pack the writer crea
   expect(row.artifact.integrity.sources.map((x: { sourceId: string }) => x.sourceId)).toContain(`extra_approval_revision_binding:${revised.bindingId}`);
   expect(verifyExtraSourcePack(JSON.stringify(row.artifact), { trustedManifestDigest: row.manifest_digest }).findings).not.toContain("Content hash mismatch");
 });
+it("EP-CC-S1: the writer stores the incomplete pack of a free-text extra submitted before it is priced", async () => {
+  const s = await submitted(c, w, null), context = await bound(w.members.surveyor.member);
+  const query = { version: "extra-source-query.v1", jobId: s.jobId, extraId: s.extraId };
+  const pack = await assembleExtraSourcePack(await withTenant(c.runtime, context, db => loadExtraEvidenceSources(db, query)), storage);
+  const created = await new ExtraEvidencePackWriter(c.runtime, storage).create(context, { version: "create-extra-evidence-pack.v1", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, expectedManifestDigest: manifestDigest(pack.integrity.manifest) });
+  const row = (await c.admin.query("SELECT artifact FROM app.extra_pack_artifact WHERE tenant_id=$1 AND pack_id=$2", [w.p.tenantId, created.packId])).rows[0]!;
+  expect(row.artifact).toEqual(pack);
+  expect(row.artifact.integrity.manifest.omissions).toContain("Confirmed price absent; no commercial approval authority");
+  expect(row.artifact.integrity.manifest.omissions.join(" ")).toContain(`Approval not complete: request ${s.requestId} is pending`);
+});

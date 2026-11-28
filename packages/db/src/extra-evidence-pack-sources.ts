@@ -137,12 +137,14 @@ export async function loadExtraEvidenceSources(db: TenantTransaction, raw: unkno
   // The price of the selected approval binding: the selected request's binding, or with no request the extra's latest binding. An ordinary binding
   // (a surveyor's PriceExtra/ReviseExtra) carries its pricing-contract-v2 basis row, its variation revision and any basis evidence; each is checked
   // against the binding's source hash, the basis's own stored hash and the request's frozen net before it is added.
+  // A request submitted before any price has no binding (xa_submit leaves binding_id NULL): the pack then states the missing price, as before.
   const selectedRequest = approval ? JSON.parse(approval.request) as Record<string, unknown> : undefined;
-  const binding = await record(db, "extra_approval_revision_binding", bindingColumns, selectedRequest
+  const requestBindingId = selectedRequest ? nullableText(selectedRequest, "binding_id") : undefined;
+  const binding = requestBindingId === null ? undefined : await record(db, "extra_approval_revision_binding", bindingColumns, requestBindingId !== undefined
     ? "tenant_id=$1 AND job_id=$2 AND variation_id=$3 AND id=$4"
     : "tenant_id=$1 AND job_id=$2 AND variation_id=$3 AND logical_revision=(SELECT max(b.logical_revision) FROM app.extra_approval_revision_binding b WHERE b.tenant_id=$1 AND b.job_id=$2 AND b.variation_id=$3)",
-    selectedRequest ? [...values, text(selectedRequest, "binding_id")] : values);
-  if (selectedRequest && !binding) throw new ExtraSourceError("EXTRA_SOURCE_INVALID");
+    requestBindingId !== undefined ? [...values, requestBindingId] : values);
+  if (requestBindingId && !binding) throw new ExtraSourceError("EXTRA_SOURCE_INVALID");
   if (binding && text(binding.record, "source_kind") === "ordinary") {
     const b = binding.record, bindingId = text(b, "id");
     const v2 = await record(db, "extra_pricing_basis", basisV2Columns, "tenant_id=$1 AND job_id=$2 AND variation_id=$3 AND basis_version='extra-pricing-basis.v2' AND binding_id=$4", [...values, bindingId]);
