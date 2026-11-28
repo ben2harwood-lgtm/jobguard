@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, numberWords, plainDraft, plainItemBoundary, plainNextItem, priceDescription, rateAfter, priceCondition, saidAmountOpen, speechComparison, spokenCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
+import { amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, numberWords, plainDraft, plainItemBoundary, plainNextItem, priceDescription, rateAfter, priceCondition, saidAmountOpen, speechComparison, spokenCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimPriceSuffix, trimSourceText, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -333,7 +333,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       priceBasis = "none"; vatSaid = false;
       questions.push(`Confirm price: ${value.slice(0, 450)}`);
       descriptionEnd = value.length;
-      description = value.replace(/(?:\s+(?:for|at)|[\s,]+)+$/iu, "").slice(0, 500);
+      description = trimPriceSuffix(value).slice(0, 500);
     }
     if (priceBasis === "each" && quantity.value === null) questions.push(`Confirm how many: “${label()}” is priced each.`);
   }
