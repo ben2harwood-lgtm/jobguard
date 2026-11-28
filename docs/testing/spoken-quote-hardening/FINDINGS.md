@@ -3239,3 +3239,201 @@ as part of these package checks. No new schema, migration or commercial
 policy; production release remains `NOT_AUTHORIZED`. No live provider
 calls, sq-preview alias action, deployment or push. Normal local merge
 commit only; `.pnpm-store/` remains untracked and excluded.
+## RT-FIX-9 — Codex review repair round 1 (#1105, 28 November 2026)
+
+Repairs P1 review comment `4728677679` against `cd2bc9a31` on
+`codex/sandbox/rt-fix-9`. `speechComparison` now walks backward over terminal
+punctuation, separators and whole `yeah`/`so` tokens, then masks only that
+suffix. Each token check examines at most five UTF-16 code units, including
+the preceding word-boundary character. The leading `or so` exception,
+case-insensitive recognition, source bytes and citation offsets are preserved.
+
+The required full-reader near miss also exposed redundant correction searches
+at every whitespace boundary. A two-line early return in `plainItemBoundary`
+skips that search when there is no separator and neither existing work-verb
+predicate can match. The original continuous-speech condition already returns
+zero in precisely that situation; correction handling at possible boundaries
+is unchanged. This is needed for the requested full-reader budget: replacing
+the filler regex alone still took about 1.7 seconds per reader on this head.
+No new correction regex or unrelated refactor is introduced. The initial
+RT-FIX-9 LATER / SIMPLICITY note above is retained.
+
+One new isolated RT-06 test uses the existing worker harness with
+`"Paint wall for £50 " + "so ".repeat(16000) + "end"` (48,022 code units),
+requiring each reader to finish in **less than 350 ms**. All existing
+performance cases, budgets and declared statuses are byte-identical.
+
+Only the parser implementation hash changes in `golden-run.v1.json`, to
+`e409510791fbee1293e288abfe6a0868add9cac0d5b0a9b02084b3d3fb7c1663`.
+Compiled golden-record verification retains all predictions and metrics:
+32/32 cases, scope recall 41/41, citations 119/119, ambiguity checks 63/63,
+unsupported monetary facts 0, cost 0 pence. A differential probe against the
+old `speechComparison` passes 150,592 comparisons, including leading-only
+mode, commas/whitespace, punctuation, case folding, Unicode boundaries and
+the `or so` exception; UTF-16 lengths are unchanged.
+
+Executed on Node 24.17.0 / pnpm 10.28.1. Core dist was rebuilt first with
+`pnpm --filter @jobguard/core build` (exit 0). Full suites use one worker,
+within the requested two-worker maximum.
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/ai test --maxWorkers=1` | Exit 1: 40 files, 39 passed / 1 failed; 2,752 passed + 46 expected failures + 1 known timing failure = 2,799 checks |
+| `pnpm eval --maxWorkers=1` (full suite) | Exit 1: 40 files, 39 passed / 1 failed; 2,752 passed + 46 expected failures + 1 known timing failure = 2,799 checks |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 typecheck` | PASS for both packages (exit 0) |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 lint` | PASS for both packages (exit 0) |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 build` | PASS for both packages (exit 0) |
+| Existing performance-case/budget and golden hash-only audits; `git diff --check` | PASS |
+
+The new case passes at capture/reader **99.93/105.96 ms** in the AI run and
+**109.59/115.66 ms** in full eval. `between-chain` passes in both runs
+(474/879 ms and 474/859 ms). The sole remaining failure is the permitted
+RT-FIX-10 `hyphen-words` timing check: maximum regex call 541 ms in the AI
+run and 586 ms in eval; eval also measures its reader at 1,248 ms.
+The overall performance suite therefore remains failing; no check is weakened.
+
+All 1,642 corpus cases retain their statuses: 1,159 pass / 483 open-finding.
+RT-05 retains 115 pass / 120 open, and RT-13 retains 41 pass / 3 open; all
+filler regressions and generated fuzz checks pass with their original
+expectations. No corpus, label, prediction or source citation is edited.
+
+Logs: `/tmp/rt-fix-9-r1-final-ai-tests.log`,
+`/tmp/rt-fix-9-r1-final-eval.log`, `/tmp/rt-fix-9-r1-final-typecheck.log`,
+`/tmp/rt-fix-9-r1-final-lint.log`, `/tmp/rt-fix-9-r1-final-build.log`.
+Practice fixtures only; no live provider calls, real data, deployment,
+sq-preview alias action or push. No schema/migration, commercial-policy,
+prompt/model, API or web change; database, browser and live-model suites are
+inapplicable to this parser-only repair. Deterministic executed checks are
+not independent review, merge acceptance or release approval. Local commit
+only; `.pnpm-store/` is excluded.
+
+## RT-FIX-10-CATCHUP round 2 — RT-FIX-9 repair 1 (28 November 2026)
+
+Normal local merge of `codex/sandbox/rt-fix-9` at `c20ddd968` into
+`codex/sandbox/rt-fix-10` at `e7e7e042b`, started with
+`git merge --no-edit codex/sandbox/rt-fix-9`. No rebase or amend.
+Conflict resolution retains fix-10's boundary recognition, interior-whitespace
+and anchored correction guards alongside fix-9's bounded linear backward
+trailing-filler scan and early return for impossible continuous-speech
+boundaries. Each guard occurs once. The shared linear `trimPriceSuffix`
+remains defined once and used by both consumers. No new behavior, expected
+value, performance budget or timeout change. Existing initial
+LATER / SIMPLICITY notes remain; no adjacent refactor.
+
+Three-way audit against the index merge base: both parents and the base have
+602 canonical finding rows; the resolution has **602 unique canonical IDs**.
+Every row matches the parent that changed it relative to base. Every other
+parent findings line, including summary tables and appended receipts, survives.
+All corpus bytes are unchanged: **1,642 cases, 1,159 pass / 483 open-finding**.
+All 1,987 other tracked test/spec files match the pre-merge head. The perf file
+is that head's unchanged content plus the exact incoming near-miss case.
+
+The golden record changes only the parser SHA-256 to
+`c1e41855e30ed20b242b1d0f01e6c32fb6d67ee2a2e9cbfe25ad1382e76e4f14`.
+Compiled `runCaptureEvaluation`, `createGoldenRunRecord` and
+`verifyGoldenRunRecord` pass: **32/32 cases**, exact record equality,
+unchanged predictions and metrics relative to both parents; cost 0 pence.
+
+Executed with Node 24.17.0 and pinned pnpm 10.28.1 using existing dependencies;
+no clean reinstall claimed. Core dist was rebuilt before any testing.
+The two full test runs used two workers and did not overlap one another.
+
+| Command/check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/core build` (before testing) | PASS, exit 0 |
+| `pnpm --filter @jobguard/ai test --maxWorkers=2` | PASS, exit 0: 40 files, 2,753 passed + 46 declared expected failures = 2,799 tests; zero unexpected failures or skips |
+| `pnpm eval --maxWorkers=2` (full suite) | PASS, exit 0: 40 files, 2,753 passed + 46 declared expected failures = 2,799 tests; zero unexpected failures or skips |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 typecheck` | PASS for both packages, exit 0 |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 lint` | PASS for both packages, exit 0 |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 build` | PASS for both packages, exit 0 |
+| Compiled golden regeneration/verification and parser-hash-only comparison to both parents | PASS, exit 0 |
+| Scripted findings, corpus, test and perf-case preservation audits | PASS, exit 0 |
+| `git diff --check` | PASS, exit 0 |
+
+All **11 perf cases** pass their unchanged budgets in both runs.
+The new `trailing-filler near miss: each reader <350ms` measures
+capture/reader **10.818/26.914 ms** in the AI run and **8.658/15.073 ms**
+in full eval. Across all cases, maximum reader timings are 358.780 ms and
+388.847 ms respectively (existing 1,000 ms budget); maximum reported profiled
+regex calls are 20.063 ms and 2.461 ms (50 ms budget).
+
+Logs: `/tmp/rt-fix-10-catchup-r2-ai-tests.log`,
+`/tmp/rt-fix-10-catchup-r2-eval.log`,
+`/tmp/rt-fix-10-catchup-r2-typecheck.log`,
+`/tmp/rt-fix-10-catchup-r2-lint.log`,
+`/tmp/rt-fix-10-catchup-r2-build.log`,
+`/tmp/rt-fix-10-catchup-r2-golden.log`,
+`/tmp/rt-fix-10-catchup-r2-audit.log`.
+Practice fixtures only; deterministic executed checks are not independent
+review or release acceptance. No schema/migration, prompt/model, API or web
+change; database, browser and live-model suites are outside this parser-only
+catch-up. No live provider calls, deployment, sq-preview alias action or push.
+Normal local merge commit only; `.pnpm-store/` remains untracked and excluded.
+
+## RT-FIX-11-CATCHUP round 2 — RT-FIX-9 repair 1 (28 November 2026)
+
+Normal local merge of `codex/sandbox/rt-fix-10` at `23bb13730` into
+`codex/sandbox/rt-fix-11` at `d29302301`, started with the requested
+`git merge --no-edit codex/sandbox/rt-fix-10`. No rebase or amend.
+The parser is exactly the current parent's source plus the incoming bounded
+linear backward scan in `speechComparison` and one early return in
+`plainItemBoundary`. All later instruction, correction/withdrawal, ITEM,
+room-ordinal and compound-number fixes survive. Each guard and the shared
+linear `trimPriceSuffix` remain present once, with both trim consumers intact.
+No new behavior or changed test expectation. Existing initial
+LATER / SIMPLICITY notes are retained; no adjacent refactor.
+
+Per-row three-way audit uses merge base `e7e7e042b`: base/incoming have 602
+canonical findings, current/resolved have **604 unique IDs**. Of the resolved
+rows, 596 agree in both parents; eight take the current parent's changed or
+added row, since the incoming row equals base. There are no rows changed by
+both parents in this merge. Every other parent line, including all summary
+rows and historical receipts, survives. No duplicate ID or unrelated status
+change. All tracked test/spec/corpus artifacts match unchanged parent blobs;
+`perf.test.ts` is exactly the incoming blob, retaining all ten prior cases
+and the new trailing-filler case with unchanged assertions and budgets.
+
+Every corpus entry retains its declared status: **1,665 cases, 1,275 pass /
+390 open-finding**; RT-06 remains 78/78 pass. The golden record changes only
+the parser implementation SHA-256 to
+`7e7a3914b6ea934de78334ac077123b1434f2e9c72beeb04036cee20790f75ec`.
+Compiled regeneration and verification give exact record equality, unchanged
+predictions and metrics relative to both parents: 32/32 cases, recall 41/41,
+citations 119/119, ambiguity checks 63/63, unsupported monetary facts 0,
+cost 0 pence.
+
+Executed using existing dependencies, Node 24.17.0 and pnpm 10.28.1;
+no clean reinstall claimed. Core dist was rebuilt before testing. Full test
+runs used `--maxWorkers=2` and did not overlap. All following checks exited 0.
+
+| Command/check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/core build` (before tests) | PASS |
+| `pnpm --filter @jobguard/ai test --maxWorkers=2` | PASS: 40 files; 2,779 passed + 46 declared expected failures = 2,825 tests; zero unexpected failures or skips |
+| `pnpm eval --maxWorkers=2` (full suite) | PASS: 40 files; 2,779 passed + 46 declared expected failures = 2,825 tests; zero unexpected failures or skips |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 typecheck` | PASS for both packages |
+| `pnpm --filter @jobguard/ai --filter @jobguard/core --workspace-concurrency=1 lint` | PASS for both packages |
+| `pnpm --filter @jobguard/core --filter @jobguard/ai --workspace-concurrency=1 build` | PASS for both packages |
+| Compiled `runCaptureEvaluation`, `createGoldenRunRecord`, `verifyGoldenRunRecord` and comparison to both parents | PASS; exact record equality, hash-only change |
+| Scripted three-way findings, unchanged test/corpus, perf preservation and parser/helper audits | PASS |
+| `git diff --check` | PASS |
+
+All **11 performance cases** pass in each full run. The new
+`trailing-filler near miss: each reader <350ms` takes capture/reader
+**8.672/15.052 ms** in AI tests and **7.605/14.213 ms** in full eval.
+Across all cases, maximum reader timings are 344.485 ms and 313.327 ms
+(existing 1,000 ms budget); maximum reported profiled regex calls are
+0.298 ms and 0.113 ms (50 ms budget). No timeout or expected-failure status
+was changed.
+
+Logs: `/tmp/rt-fix-11-catchup-r2-core-build.log`,
+`/tmp/rt-fix-11-catchup-r2-ai-tests.log`, `/tmp/rt-fix-11-catchup-r2-eval.log`,
+`/tmp/rt-fix-11-catchup-r2-typecheck.log`, `/tmp/rt-fix-11-catchup-r2-lint.log`,
+`/tmp/rt-fix-11-catchup-r2-build.log`, `/tmp/rt-fix-11-catchup-r2-golden.log`,
+`/tmp/rt-fix-11-catchup-r2-audit.log`.
+Practice fixtures only; deterministic executed checks are not independent
+review or release acceptance. No new schema/migration, prompt/model, API,
+web workflow or commercial policy; database, browser and live-model suites
+are outside this parser-only catch-up. Production release remains
+`NOT_AUTHORIZED`. No live provider calls, sq-preview alias action, deploy
+or push. Normal local merge commit only; `.pnpm-store/` remains excluded.
