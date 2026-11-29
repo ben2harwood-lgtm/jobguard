@@ -155,7 +155,9 @@ export class ChoiceAllowanceRepository {
   }
 
   /** Records a new version (the intent) and its one audit event. The API layer then finishes it. */
-  async set(context: VerifiedTenantContext, jobId: string, sessionId: string, input: ChoiceAllowanceCommand): Promise<ChoiceAllowanceReceipt> {
+  /** `agreedOutside`: the caller saw an extra this choice withdrew that was later approved in Extras; treated like kept_agreed. */
+  async set(context: VerifiedTenantContext, jobId: string, sessionId: string, input: ChoiceAllowanceCommand,
+    agreedOutside = false): Promise<ChoiceAllowanceReceipt> {
     const parsed = choiceAllowanceCommandV1.safeParse(input);
     if (!parsed.success) throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_INVALID_COMMAND");
     const command = parsed.data;
@@ -195,7 +197,7 @@ export class ChoiceAllowanceRepository {
         try { calculateNetLine(parseQuantity(row.quantity), money(excess)); }
         catch { throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_INVALID_COMMAND"); }
       }
-      const agreedBefore = versions.some(v => v.steps.some(step => step.outcome === "kept_agreed"));
+      const agreedBefore = agreedOutside || versions.some(v => v.steps.some(step => step.outcome === "kept_agreed"));
       const draft = effectiveDraft(latest);
       let plan: { withdraw: string | null; draftKind: "new" | "carried" | null; proposalId: string | null; revisionId: string | null } =
         { withdraw: null, draftKind: null, proposalId: null, revisionId: null };

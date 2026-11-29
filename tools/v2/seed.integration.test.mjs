@@ -3028,6 +3028,29 @@ test("e9: a withdrawn extra re-priced and approved in Extras is left alone and t
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_rejection WHERE variation_id = $1", [oldId])).rows[0].n, 1);
 });
 
+test("e9: after a withdrawn extra is re-approved in Extras, the next over-allowance save drafts no second charge", async () => {
+  const { jobId, choices, command, app } = await e9Setup();
+  const { choices: [over] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  const { choices: [within] } = await choices.command(jobId, command(1, { chosen: { item: "Fictional plain tile", amount: "20.00" } }));
+  assert.equal(within.draft, null);
+  const old = (await app.variation.get(jobId)).variations.find(item => item.id === over.draft.variationId);
+  assert.equal(old.state, "rejected");
+  const revisionId = randomUUID();
+  await app.variation.command(jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId,
+    expectedRevisionId: old.currentRevisionId, description: old.description,
+    price: { quantity: "6", unit: "m2", unitRatePence: 500, direction: "addition" } });
+  await app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: old.id,
+    revisionId, approvalId: randomUUID(), attestation: e9Attestation });
+  const { choices: [again] } = await choices.command(jobId, command(2, { chosen: { item: "Fictional zellige tile", amount: "40.00" } }));
+  assert.equal(again.draft, null, "no fresh extra beside the approved £30");
+  assert.equal(again.unfinished, null);
+  assert.equal(again.warning, "A withdrawn extra for this choice was re-priced and approved in Extras: check it isn't charged twice");
+  const after = await app.variation.get(jobId);
+  assert.deepEqual(after.variations.map(item => item.id), [old.id], "only the one extra exists for the choice");
+  assert.equal(after.pendingExtrasPence, 0);
+  assert.equal(after.variations[0].revisions.find(revision => revision.id === revisionId).approved, true);
+});
+
 test("e9: the same choice version sent twice at once gives one variation", async () => {
   const { jobId, choices, command } = await e9Setup();
   const set = command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } });

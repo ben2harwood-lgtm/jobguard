@@ -70,7 +70,10 @@ export class ChoiceAllowanceApplication {
     // Another choice that can't be finished never blocks this one; this choice's own failure is reported.
     const target = (command as { factId?: unknown })?.factId;
     await this.reconcile(context, jobId, target);
-    const receipt = await this.choices.set(context, jobId, this.sessionId!, command);
+    // A withdrawn extra the builder re-approved in Extras counts as agreed: never draft a second charge beside it.
+    const fact = typeof target === "string" ? (await this.choices.read(context, jobId)).find(item => item.factId === target.toLowerCase()) : undefined;
+    const agreedOutside = !!fact && revived(fact, await this.variations.get(jobId));
+    const receipt = await this.choices.set(context, jobId, this.sessionId!, command, agreedOutside);
     const unfinished = await this.reconcile(context, jobId, receipt.factId);
     return { receipt, choices: this.view(await this.choices.read(context, jobId), await this.variations.get(jobId), unfinished) };
   }
