@@ -1,6 +1,6 @@
-# 2022 · V2 customer choices and allowances
+# 2092 · V2 customer choices and allowances
 
-The checked V2 bootstrap applies this migration after 2009 (E1 open facts).
+The checked V2 bootstrap applies this migration after E1 open facts (2029, renumbered at merge).
 The shared runner leaves databases without both the V2 name and the firm
 policy untouched. No backfill is needed: a job starts with no allowances.
 
