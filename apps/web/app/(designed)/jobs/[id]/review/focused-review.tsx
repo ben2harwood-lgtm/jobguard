@@ -130,17 +130,22 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     const watch = new MutationObserver(read);
     watch.observe(root, { subtree: true, childList: true, characterData: true });
     // Typing an answer changes an input's value, which no DOM mutation reports.
-    root.addEventListener("input", read);
+    // State set inside a native listener renders before React's own onChange sees the same event, which resets a
+    // controlled input to its old value. So these listeners record now and render on the next task.
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const later = (fn: () => void) => { const timer = setTimeout(() => { timers.delete(timer); fn(); }, 0); timers.add(timer); };
+    const typed = () => later(read);
+    root.addEventListener("input", typed);
     // Any typing, choice or row action in the review is an unsaved edit until the next save lands.
     const edited = (event: Event) => {
       const target = event.target as Element | null;
       if (!target?.closest?.("[data-focused-review-editor]")) return;
       if (event.type === "click" && target.closest("button")?.textContent?.trim() === "Save review") return;
       if (event.type === "click" && !target.closest("button")) return;
-      nav.dirty = true; setUnsaved(true);
+      nav.dirty = true; later(() => { if (nav.dirty) setUnsaved(true); });
     };
     for (const name of ["input", "change", "click"]) root.addEventListener(name, edited);
-    return () => { watch.disconnect(); root.removeEventListener("input", read); for (const name of ["input", "change", "click"]) root.removeEventListener(name, edited); };
+    return () => { watch.disconnect(); timers.forEach(clearTimeout); root.removeEventListener("input", typed); for (const name of ["input", "change", "click"]) root.removeEventListener(name, edited); };
   }, [capture, jobId]);
   const price = !capture || live === null ? null : (live ? summaryFromLabel(live) : null) ?? totalSummary(capture);
   const summary = price && capture ? withChecks(price, checks ?? savedChecks(capture), savedConfirmable(capture), unsaved) : null;

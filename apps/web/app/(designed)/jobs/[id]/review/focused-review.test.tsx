@@ -167,7 +167,14 @@ describe("V2-SQ-N focused review screen", () => {
       await mount();
       hooks.effects = []; hooks.collecting = true; render(); hooks.collecting = false;
       hooks.effects.forEach(effect => effect());
+      const fake = !vi.isFakeTimers();
+      if (fake) vi.useFakeTimers();
       listeners.input!({ type: "input", target: { closest: () => ({}) } });
+      // Nothing renders inside the event itself, so React's own onChange still sees the typed value.
+      const during = nodes(render()).find(node => typeof node.type === "function" && node.type.name === "Summary");
+      expect((during?.props.summary as { unsaved?: boolean } | undefined)?.unsaved).toBe(false);
+      vi.advanceTimersByTime(0);
+      if (fake) vi.useRealTimers();
       const link = nodes(render()).find(node => node.type === "a" && node.props.children === "Open the full job")!;
       const prevent = vi.fn();
       (link.props.onClick as (event: unknown) => void)({ preventDefault: prevent });
