@@ -2,6 +2,8 @@ import { AuthError } from "@jobguard/api/identity";
 import { CrewContactError, type CrewContactCommand } from "@jobguard/db";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { crewScopeHeader } from "../../../lib/crew-request";
+import { crewSessionScope } from "../../../lib/crew-session-scope";
 import { enforcePracticePair } from "../../../lib/linked-practice-entry";
 import { hasSyntheticSession, practiceFailure, syntheticPool } from "../../../lib/synthetic-server";
 import { isTrustedBrowserOrigin } from "../../contractor/origin";
@@ -30,7 +32,7 @@ function refusal(error: unknown) {
 }
 
 // A linked practice session must also carry its exact browser pairing, before any read or write.
-async function signedIn() {
+async function signedIn(request: Request | undefined) {
   if (process.env.JOBGUARD_LOCAL_V2 !== "1") return failure("NOT_FOUND", 404);
   const sessionId = (await cookies()).get("jg_session")?.value;
   if (!hasSyntheticSession(sessionId)) return failure("UNAUTHENTICATED", 401);
@@ -39,13 +41,16 @@ async function signedIn() {
   } catch (error) {
     return refusal(error);
   }
+  // A screen opened under an earlier session must not read or add crew under a replacement cookie.
+  const scope = request?.headers.get(crewScopeHeader);
+  if (scope != null && scope !== crewSessionScope(sessionId)) return failure("FORBIDDEN", 403);
   return null;
 }
 
 // V2-C3C-UI, V2 only. The signed-in firm's crew records (the current revision of each).
 // Row security keeps every other firm's records out of the list.
-export async function GET() {
-  const refused = await signedIn();
+export async function GET(request?: Request) {
+  const refused = await signedIn(request);
   if (refused) return refused;
   try {
     const crew = await (await workspaceApplication()).crewContacts.list({ version: "crew-contact-query.v1" });
@@ -58,7 +63,7 @@ export async function GET() {
 // One crew-contact.v1 command, passed to CrewContactApplication.record unchanged: a commandId
 // replays, expectedRevision guards a correction, and the made-up phone and .invalid email rules apply.
 export async function POST(request: Request) {
-  const refused = await signedIn();
+  const refused = await signedIn(request);
   if (refused) return refused;
   // Rule 21: configured origins only, never the request URL or forwarded headers.
   if (!isTrustedBrowserOrigin(request)) return failure("ORIGIN_FORBIDDEN", 403);
