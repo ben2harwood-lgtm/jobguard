@@ -8,7 +8,7 @@ Severity: **P0** wrong money (invented, wrong sign, qualified kept as fixed) or 
 
 | ID | Lane | Head sha | Case id | Transcript | Expected | Actual | Sev | Status | Fix PR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| CPU-F001 | RT-FIX-14 | bb3dd576 | RT-FIX-14 long captures | 50,000 commas; repeated `fit door, `, `. ` and `make that, ` to 50,000 characters | Each parse under 500 ms; unchanged corpus outputs | Whole-remainder lookahead and growing correction-amount rescans exhausted CPU; bounded recognition and sticky correction checks restore the budget | P1 | fixed in RT-FIX-14 | RT-FIX-14 (commit only) |
+| CPU-F001 | RT-FIX-14 | bb3dd576 | RT-FIX-14 long captures | 50,000 commas; repeated `fit door, `, `. ` and `make that, ` to 50,000 characters | Each parse under 500 ms; unchanged corpus outputs | Repeated whole-remainder lookahead and growing correction-amount rescans exhausted CPU; precomputed recognition and amount spans keep recognition exact over the whole text within the CPU budget | P1 | fixed in RT-FIX-14 | RT-FIX-14 (commit only) |
 | RT-00-F001 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-002 | Fit the door for a hundred and fifty pound | One line priced 15000 pence | Capture and Reader A leave the price null; singular pound is not read as exact money | P1 | open | — |
 | RT-00-F002 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-003 | Paint the kitchen £400, no, make that £450 | One open line with a question (or 45000 with a question); never 40000 | Capture keeps 40000 and adds a second “make that” line priced 45000, with no correction question; Reader A safely opens one line | P0 | fixed (local tests; golden gate held) | RT-FIX-2 / #1071 (commit only) |
 | RT-00-F003 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-005 | Run 15mm pipe to the rad £120 | One line priced 12000; diameter never becomes a count | Capture leaves the price null; Reader A correctly keeps 12000 with quantity null | P1 | open | — |
@@ -1613,19 +1613,19 @@ inapplicable to this deterministic parser-only repair. These are executed checks
 independent exact-head RED review and merge/release approval remain pending.
 Commit only, no push; `.pnpm-store/` is excluded.
 
-## RT-FIX-14 / CPU-F001 — bounded plainDraft lookahead
+## RT-FIX-14 / CPU-F001 — exact whole-text plainDraft recognition
 
 Base `bb3dd5768de3a314e8a8a9c677b74391ba14463b`, branch
 `codex/sandbox/rt-fix-14`. Practice fixtures only; no push, preview-alias change or deployment.
 
-One `nextWindow` helper limits next-item recognition to 400 UTF-16 units. This covers
-`call it` plus its 100-character payload and `instead`, surrounding words and normal
-spoken spacing. Separator, continuous-speech, em-dash and sentence checks use it;
-the approx-decimal check bounds its raw slice to retain its format-character behavior.
-One sticky `iuy` copy of the existing correction expression, reset by one shared
-`startsWithCorrection` helper, serves both draft and context-reader prefix checks.
-The growing correction-amount scan is capped at the same budget. Original source
-text, citations, output limits and existing tests/timeouts are retained.
+Recognition is exact over the whole text. Round 1 (detailed below) replaced the
+initial recognition windows with precomputed visible-text suffixes, whole-clause
+total flags and complete amount spans. Replacement amounts close a correction
+regardless of their distance from its cue. One sticky `iuy` copy of the existing
+correction expression, reset by one shared `startsWithCorrection` helper, serves
+both draft and context-reader prefix checks. Original source text, citations,
+display limits and existing tests/timeouts are retained. The initial measurements
+below are historical; the round-1 receipt records the current implementation.
 
 Initial review — LATER / SIMPLICITY: `packages/ai/src/context-reader.ts`, `isVerb`,
 and `capture-fixture-parser.ts`, `workClause`, normalize already-visible recognition
@@ -1793,3 +1793,41 @@ No migrations, provider/model/prompt, live data, API or web workflow changes.
 DB, browser/native and live-model checks are inapplicable to this deterministic
 parser repair. Evidence is test-executed, not an independent exact-head review
 or merge/release approval. No push, sq-preview alias change or deployment.
+
+### RT-FIX-14 repair 1 — desktop CLEAN follow-up: distant correction amount
+
+Test-only follow-up on `7f50f190`, same round and branch. Recognition remains exact
+over the whole text; no source logic changed. Corrected the stale bounded-recognition
+wording in this note and the pending-correction perf test name.
+
+Executed the exact parser, context reader and room helper from
+`git show bb3dd576:packages/ai/src/...` in `/var/folders/nh/lx6ycbfd1l937f5qhj0cdvhh0000gn/T/rt-fix-14-desktop-baseline-aa9mj94l`,
+after rebuilding core dist and compiling those temporary sources with the repo's
+TypeScript. `node /var/folders/nh/lx6ycbfd1l937f5qhj0cdvhh0000gn/T/rt-fix-14-desktop-baseline-aa9mj94l/probe.mjs` recorded both complete
+`parseCaptureFixture('s', text)` and `readSpokenJob('s', text)` outputs in
+`/var/folders/nh/lx6ycbfd1l937f5qhj0cdvhh0000gn/T/rt-fix-14-desktop-baseline-aa9mj94l/outputs.json`.
+
+| Synthetic input | Length | £250 start after `actually` | Both baseline readers |
+| --- | ---: | ---: | --- |
+| `'Fit door £200, actually ' + 'the door includes '.repeat(30) + '£250, paint wall £300'` | 585 | 549 characters | Open door (price null), separate `paint wall` at 30,000 pence |
+| Same text with `.repeat(60)` | 1,125 | 1,089 characters | Open door (price null), separate `paint wall` at 30,000 pence |
+
+The window-edge test asserts the complete recorded outputs for both readers and
+both inputs, including all provenance, offsets, questions, quantities and trades.
+Long expected strings use exact source slices; wall/price offsets are recorded
+explicitly for each input. Expectations come from `bb3dd576`, not the current head.
+
+Checks actually run (all exit 0):
+
+- `pnpm --filter @jobguard/core build` and temporary baseline TypeScript compilation.
+- `pnpm --filter @jobguard/ai exec vitest run src/redteam/plain-draft-window-edges.test.ts src/redteam/plain-draft-perf.test.ts --maxWorkers=2`: 2 files, 33 tests passed.
+- `pnpm eval --maxWorkers=2 --reporter=json --outputFile=/tmp/rt-fix-14-desktop-eval-tests.json`: 35 files, 2,195 tests, zero unexpected failures. Window edges: 27; perf: 6. All CPU assertions remain under 500 ms.
+- `pnpm --filter @jobguard/ai typecheck`.
+- `node tools/lint.mjs` with the same command-scoped excludes and issued baseline documented above: purity, lane, money, commercial, provider and SQL boundary checks passed.
+- `git diff --check`; AI source comment audit found no stale 400-character lookahead or correction-amount bound.
+
+Only tests and this receipt changed. No migrations, provider/model/prompt, API or
+web workflow changes; DB, browser/native and live-model checks are inapplicable.
+Full workspace build/test suites were not rerun for this test-only addition.
+Practice data only; commit only, no push. `.pnpm-store/` remains untracked and is
+excluded from the commit. The new commit still requires its own review binding.

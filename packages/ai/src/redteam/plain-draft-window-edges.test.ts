@@ -1014,3 +1014,287 @@ describe("RT-FIX-14 exact whole-text recognition (bb3dd576 baseline)", () => {
     });
   });
 });
+
+// Complete outputs recorded from git-show bb3dd576 sources in a temporary compilation.
+// Recognition is exact over the whole text; description/question display limits remain unchanged.
+describe("RT-FIX-14 correction amount far past the cue (bb3dd576 baseline)", () => {
+  it.each([
+    { label: "585 characters, amount more than 400 characters after cue", repetitions: 30, length: 585, wallStart: 570, priceStart: 581, minimumDistance: 400 },
+    { label: "1,125 characters, amount more than 1,000 characters after cue", repetitions: 60, length: 1125, wallStart: 1110, priceStart: 1121, minimumDistance: 1000 },
+  ])("$label closes the correction before the wall in both readers", ({ repetitions, length, wallStart, priceStart, minimumDistance }) => {
+    const text = 'Fit door £200, actually ' + 'the door includes '.repeat(repetitions) + '£250, paint wall £300';
+    expect(text).toHaveLength(length);
+    expect(text.indexOf('£250') - text.indexOf('actually')).toBeGreaterThan(minimumDistance);
+    expect(parseCaptureFixture("s", text)).toEqual({
+      title: {
+        value: text.slice(0, 200),
+        provenance: {
+          kind: "extracted",
+          span: {
+            sourceId: "s",
+            sourceVersion: 1,
+            start: 0,
+            end: 200
+          }
+        }
+      },
+      lines: [
+        {
+          description: {
+            value: text.slice(0, 500),
+            provenance: {
+              kind: "extracted",
+              span: {
+                sourceId: "s",
+                sourceVersion: 1,
+                start: 0,
+                end: 500
+              }
+            }
+          },
+          quantity: {
+            value: null,
+            provenance: {
+              kind: "defaulted",
+              note: "Spoken correction; confirm the quantity"
+            }
+          },
+          unit: {
+            value: "item",
+            provenance: {
+              kind: "defaulted",
+              note: "Draft work item; confirm before quoting"
+            }
+          },
+          unitPricePence: {
+            value: null,
+            provenance: {
+              kind: "defaulted",
+              note: "Rate not stated exactly; never invented"
+            }
+          }
+        },
+        {
+          description: {
+            value: "paint wall",
+            provenance: {
+              kind: "extracted",
+              span: {
+                sourceId: "s",
+                sourceVersion: 1,
+                start: wallStart,
+                end: wallStart + 10
+              }
+            }
+          },
+          quantity: {
+            value: "1",
+            provenance: {
+              kind: "defaulted",
+              note: "One item per draft line; confirm before quoting"
+            }
+          },
+          unit: {
+            value: "item",
+            provenance: {
+              kind: "defaulted",
+              note: "Draft work item; confirm before quoting"
+            }
+          },
+          unitPricePence: {
+            value: 30000,
+            provenance: {
+              kind: "extracted",
+              span: {
+                sourceId: "s",
+                sourceVersion: 1,
+                start: priceStart,
+                end: length
+              }
+            }
+          }
+        }
+      ],
+      materials: [
+        {
+          description: {
+            value: "Review materials required",
+            provenance: {
+              kind: "inferred",
+              note: "Suggestion for human review only"
+            }
+          }
+        }
+      ],
+      questions: [
+        {
+          question: {
+            value: "Confirm disposal and waste allowance",
+            provenance: {
+              kind: "inferred",
+              note: "A human must resolve the source ambiguity"
+            }
+          }
+        },
+        {
+          question: {
+            value: `A spoken correction was made: “${text.slice(0, 380)}”. Check the item, room, quantity and price; is the work in or out?`,
+            provenance: {
+              kind: "inferred",
+              note: "A human must resolve the source ambiguity"
+            }
+          }
+        },
+        {
+          question: {
+            value: `Confirm price: ${text.slice(0, 450)}`,
+            provenance: {
+              kind: "inferred",
+              note: "A human must resolve the source ambiguity"
+            }
+          }
+        },
+        {
+          question: {
+            value: `Confirm the description for ${text.slice(0, 160)}; it is longer than one description and was shortened`,
+            provenance: {
+              kind: "inferred",
+              note: "A human must resolve the source ambiguity"
+            }
+          }
+        }
+      ]
+    });
+    expect(readSpokenJob("s", text)).toEqual({
+      version: "job-understanding.v1",
+      title: {
+        value: "Work described in your words",
+        provenance: {
+          kind: "defaulted",
+          note: "No job title was stated"
+        }
+      },
+      areas: [
+        {
+          key: "whole-job",
+          name: {
+            value: "Whole job",
+            provenance: {
+              kind: "defaulted",
+              note: "No room was named before this work"
+            }
+          },
+          kind: "whole_job"
+        }
+      ],
+      lines: [
+        {
+          description: {
+            value: text.slice(0, 500),
+            provenance: {
+              kind: "extracted",
+              span: {
+                sourceId: "s",
+                sourceVersion: 1,
+                start: 0,
+                end: 500
+              }
+            }
+          },
+          quantity: {
+            value: null,
+            provenance: {
+              kind: "defaulted",
+              note: "Corrected when said; never resolved"
+            }
+          },
+          unit: {
+            value: null,
+            provenance: {
+              kind: "defaulted",
+              note: "Not said; confirm before quoting"
+            }
+          },
+          unitPricePence: {
+            value: null,
+            provenance: {
+              kind: "defaulted",
+              note: "Corrected when said; never resolved"
+            }
+          },
+          areaKey: "whole-job",
+          trade: {
+            value: "Carpentry",
+            provenance: {
+              kind: "inferred",
+              note: "Trade from the word “door”"
+            }
+          },
+          priceBasis: "none"
+        },
+        {
+          description: {
+            value: "paint wall",
+            provenance: {
+              kind: "extracted",
+              span: {
+                sourceId: "s",
+                sourceVersion: 1,
+                start: wallStart,
+                end: wallStart + 10
+              }
+            }
+          },
+          quantity: {
+            value: null,
+            provenance: {
+              kind: "defaulted",
+              note: "Not said; confirm before quoting"
+            }
+          },
+          unit: {
+            value: null,
+            provenance: {
+              kind: "defaulted",
+              note: "Not said; confirm before quoting"
+            }
+          },
+          unitPricePence: {
+            value: 30000,
+            provenance: {
+              kind: "extracted",
+              span: {
+                sourceId: "s",
+                sourceVersion: 1,
+                start: priceStart,
+                end: length
+              }
+            }
+          },
+          areaKey: "whole-job",
+          trade: {
+            value: "Decorating",
+            provenance: {
+              kind: "inferred",
+              note: "Trade from the word “paint”"
+            }
+          },
+          priceBasis: "line"
+        }
+      ],
+      areaPrices: [],
+      wholeJobPrice: null,
+      questions: [
+        {
+          text: `Confirm price: ${text.slice(0, 450)}`,
+          lineIndex: 0
+        },
+        {
+          text: `A spoken correction was made: “${text.slice(0, 380)}”. Check the item, room, quantity and price; is the work in or out?`,
+          lineIndex: 0
+        }
+      ],
+      timeline: []
+    });
+  });
+});

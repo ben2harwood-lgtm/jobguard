@@ -31,7 +31,7 @@ describe("RT-FIX-14 plain draft CPU budget (RT-06)", () => {
     expect(result.questions.some(item => item.question.value.includes("spoken correction"))).toBe(true);
   });
 
-  it("bounds amount recognition while waiting through a long correction", () => {
+  it("keeps whole-text amount recognition within the CPU budget through a long correction", () => {
     const head = "Fit door £200, actually ";
     const text = head + "x".repeat(50_000 - head.length);
     const start = performance.now();
