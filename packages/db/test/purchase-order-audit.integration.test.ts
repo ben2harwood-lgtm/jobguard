@@ -49,7 +49,8 @@ beforeAll(async () => {
         "_v2_open_fact.sql",
         "_v2_choice_allowance.sql",
         // V2-C3C
-        "_v2_crew_contact.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_crew_contact.sql",
+        "_v2_materials_enquiry.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // Q06 V2-K9: V2-only migration is exercised by the dedicated seed suite.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
       && String(values?.[0]).endsWith("_v2_rams_draft.sql")) return { rows: [{}], rowCount: 1 };
@@ -71,6 +72,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_measurement') AS measurement")).rows[0].measurement).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_open_fact') AS fact, to_regclass('app.v2_open_fact_change') AS change")).rows[0]).toEqual({ fact: null, change: null });
   expect((await admin.query("SELECT to_regclass('app.v2_choice_allowance') AS allowance, to_regclass('app.v2_choice_allowance_step') AS step")).rows[0]).toEqual({ allowance: null, step: null });
+  expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();
