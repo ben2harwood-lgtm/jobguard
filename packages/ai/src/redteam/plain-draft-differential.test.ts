@@ -5,6 +5,7 @@ import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, expectHistor
 import { amounts, readInPart, parseCaptureFixture, plainNextItem, plainRecognition, total } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
+// Fix A (review thread 4728675671) preserves the scope; every remaining exception is pinned.
 // Each explicit case/reader ID pins the complete RT-FIX-8 output as literal replacements
 // against bb3dd576. B6 covers description, room and following-work/correction boundaries.
 const exceptions = JSON.parse(readFileSync(new URL("./plain-draft-differential.exceptions.v1.json", import.meta.url), "utf8")) as OracleException[];
@@ -36,9 +37,9 @@ function generatedCases(): string[] {
 
 describe("RT-FIX-14 seeded differential against bb3dd576", () => {
   it("matches both complete outputs on 3,602 correction/item/amount/separator/filler mixes", () => {
-    expect(exceptions).toHaveLength(2126);
+    expect(exceptions).toHaveLength(1768);
     const byId = new Map(exceptions.map(exception => [exception.id, exception]));
-    expect(byId.size).toBe(2126);
+    expect(byId.size).toBe(1768);
     const seen = new Set<string>();
     const mismatches: { index: number; reader: string }[] = [];
     const cases = generatedCases();
@@ -55,7 +56,7 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
       }
     }
     expect([...seen].sort()).toEqual([...byId.keys()].sort());
-    expect(mismatches).toHaveLength(2126);
+    expect(mismatches).toHaveLength(1768);
     console.info("RT_FIX_14_DIFFERENTIAL", JSON.stringify({ cases: 3602, baselineDifferences: mismatches.length, oracleExceptions: exceptions.length, unexpected: 0 }));
   }, 120_000);
 

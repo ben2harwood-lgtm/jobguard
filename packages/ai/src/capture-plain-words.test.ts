@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseCaptureFixture, CaptureFixtureError, spokenPounds } from "./capture-fixture-parser.js";
 
+import { readSpokenJob } from "./context-reader.js";
+
 const walk = "Bathroom refit for Mrs Sample at 4 Madeup Lane. Rip out the old suite and take it away, fit a new bath, basin and toilet, tile the walls and floor, new extractor fan. About 4800 pounds all in, should take two weeks.";
 function citations(text: string) {
   const proposal = parseCaptureFixture("source", text);
@@ -259,8 +261,8 @@ describe("continuous spoken quotes", () => {
       expect(result.questions.some(q => q.question.value.startsWith("Confirm price: paint the walls"))).toBe(true);
     });
   it("reads only an amount as the other end of a range", () => {
-    // B6: strip the amount words; the suffix remains in the explicit price-includes question.
-    expect(rows("paint the walls for £500 to a high standard")).toEqual([["paint the walls", "1", "item", 50000]]);
+    // Fix A, review thread 4728675671: keep “to a high standard” in the cited scope.
+    expect(rows("paint the walls for £500 to a high standard")).toEqual([["paint the walls for £500 to a high standard", "1", "item", 50000]]);
     for (const text of ["paint the walls for fifty pounds or sixty", "paint the walls for £400 to a thousand pounds"]) {
       expect(citations(text).lines[0]!.unitPricePence.value).toBeNull();
     }
@@ -279,10 +281,15 @@ describe("continuous spoken quotes", () => {
       expect(result.questions.map(q => q.question.value)).toContain(`Confirm price: ${text}`);
     });
   // Rate qualifier guard (planner rule 2): "a <counted thing>" is per item even when more words follow; those words are asked about.
-  it.each(["fit six doors at fifty pounds a door including hinges", "fit six doors at fifty pounds a door for the hall"])(
+  it.each([
+    // Fix A, review thread 4728675671: keep “a door including hinges” in the cited scope.
+    "fit six doors at fifty pounds a door including hinges",
+    // Fix A, review thread 4728675671: keep “a door for the hall” in the cited scope.
+    "fit six doors at fifty pounds a door for the hall",
+  ])(
     "keeps a per-item price when more words follow the counted thing, and asks about them: %s", text => {
       const result = citations(text);
-      expect(rows(text)).toEqual([["fit six doors", "6", "doors", 5000]]);
+      expect(rows(text)).toEqual([[text, "6", "doors", 5000]]);
       expect(result.questions.map(q => q.question.value)).toContain(`Check “${text}”: the words after the price were not read into this line.`);
     });
   // Unread number guard (planner rule 1) and rule 2 together: either the exactly said figure on the right basis, or open with a
@@ -326,4 +333,21 @@ describe("continuous spoken quotes", () => {
 it.each([["two hundred pounds", 200], ["sixty quid", 60], ["a thousand pounds", 1000], ["one thousand two hundred and fifty pounds", 1250],
   ["twenty five pounds", 25], ["two two pounds", null], ["hundred pounds", null], ["fifteen hundred pounds", 1500], ["two hundred three hundred pounds", null]])("reads spoken pounds: %s", (words, value) => {
   expect(spokenPounds(words)).toBe(value);
+});
+
+describe("RT-FIX-8 description keeps scope after an embedded price", () => {
+  for (const read of [parseCaptureFixture, readSpokenJob]) {
+    it.each([
+      "Supply £500 worth of tiles and grout",
+      "Fit 6 doors at £50 each including hinges",
+    ])(`${read.name}: retains the complete work and its source span: %s`, text => {
+      const result = read("scope", text);
+      expect(result.lines).toHaveLength(1);
+      expect(result.lines[0]!.description).toEqual({
+        value: text,
+        provenance: { kind: "extracted", span: { sourceId: "scope", sourceVersion: 1, start: 0, end: text.length } },
+      });
+      if (text.startsWith("Fit")) expect(result.lines[0]!.quantity.value).toBe("6");
+    });
+  }
 });

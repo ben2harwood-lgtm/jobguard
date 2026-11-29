@@ -54,10 +54,10 @@ export const outcome = (read: () => unknown) => {
 // No repaired implementation, pattern, predicate or output-derived expectation is used.
 export function expectHistoricalOutcome(actual: unknown, original: unknown, exception?: OracleException) {
   if (!exception) {
-    expect(actual).toEqual(original);
+    expect(actual).toStrictEqual(original);
     return;
   }
-  expect(actual, `${exception.id} (${exception.finding}): stale exception`).not.toEqual(original);
+  expect(actual, `${exception.id} (${exception.finding}): stale exception`).not.toStrictEqual(original);
   const expected = structuredClone(original);
   for (const [path, value] of exception.replacements) {
     let parent = expected as Record<string | number, unknown>;
@@ -66,5 +66,5 @@ export function expectHistoricalOutcome(actual: unknown, original: unknown, exce
     expect(Object.hasOwn(parent, key), `${exception.id}: replacement path exists`).toBe(true);
     parent[key] = value;
   }
-  expect(actual, `${exception.id} (${exception.finding}): exact approved output`).toEqual(expected);
+  expect(actual, `${exception.id} (${exception.finding}): exact approved output`).toStrictEqual(expected);
 }

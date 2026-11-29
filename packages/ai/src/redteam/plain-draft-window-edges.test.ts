@@ -4,6 +4,7 @@ import { parseCaptureFixture, plainDraft } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 import { oldDraft, oldCapture, oldReader, outcome, expectHistoricalOutcome, type OracleException } from "./plain-draft-oracle.js";
 
+// Fix A (review thread 4728675671): scope retention removes six historical exceptions.
 // B6's room/description/following-work boundaries, recorded as exact bb3dd576 replacements.
 const exceptions = JSON.parse(readFileSync(new URL("./plain-draft-window-edges.exceptions.v1.json", import.meta.url), "utf8")) as OracleException[];
 const exceptionsById = new Map(exceptions.map(exception => [exception.id, exception]));
@@ -448,8 +449,8 @@ const expectedDrafts = [
 
 describe("RT-FIX-14 exact whole-text recognition (bb3dd576 baseline)", () => {
   it("pins the explicit exception count and rejects duplicate or missing case IDs", () => {
-    expect(exceptions).toHaveLength(16);
-    expect(new Set(exceptions.map(exception => exception.id)).size).toBe(16);
+    expect(exceptions).toHaveLength(10);
+    expect(new Set(exceptions.map(exception => exception.id)).size).toBe(10);
     const caseIds = new Set(cases.flatMap(([id]) => ["draft", "capture", "reader"].map(reader => `${id}/${reader}`)));
     for (const exception of exceptions) expect(caseIds.has(exception.id), exception.id).toBe(true);
   });

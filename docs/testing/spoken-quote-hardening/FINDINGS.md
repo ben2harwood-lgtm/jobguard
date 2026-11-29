@@ -2939,3 +2939,62 @@ the merge-only golden record. `git diff --check` passes. Logs:
 `/tmp/rt-fix-8-r3-merge-ai-tests.log`, `/tmp/rt-fix-8-r3-merge-oracles.log`,
 `/tmp/rt-fix-8-r3-merge-typecheck.log`, `/tmp/rt-fix-8-r3-merge-build.log`.
 `.pnpm-store/` is untracked and excluded from all staging and commits.
+
+
+## RT-FIX-8 repair 3 — Fix A after merge `ce896f7be`
+
+Step 0 is a normal two-parent merge: `ce896f7be` has parents `65fabec96` and
+`e78e7a95e`. Fix A follows as a separate ordinary commit; no amend or push.
+
+The saved Fix A implementation is restored unchanged: price trimming keeps the
+entire contiguous source span when work follows an embedded amount, and reads
+spoken counts from the pre-price prefix. The two reported examples remain exact
+full descriptions through both capture and Reader A, and six doors stay six.
+Only the three approved existing assertion cases in `capture-plain-words.test.ts`
+change: “to a high standard”, “a door including hinges”, “a door for the hall”.
+Each has a one-line Fix A / review thread `4728675671` comment. Every other existing
+assertion is unchanged, verified against the saved pre-continuation file; the four
+already-prepared Fix A regression cases are retained.
+
+Fix A leaves **1,778 exact individual case/reader oracle exceptions**:
+**1,768** differential + **10** window exceptions. Against Step 0 it restores
+**364** outputs to exact bb3dd576 behavior (358 seeded, six window), changes
+**234** seeded recorded expected outputs to retain scope, and introduces **zero**
+new exception IDs. The remaining entries still name B6 and record literal exact
+path/value replacements, with all other historical fields preserved. Current
+outputs and stale-exception checks use strict complete equality, including key
+presence. Each list's exact cardinality is updated, and every listed ID is still
+required to execute and differ from the historical result. The original generator,
+seed and timeout literals were independently compared to sqpv and are identical.
+
+The golden record changes only the parser implementation SHA-256. No fixture
+labels, scores, targets, expected-failure statuses, model/prompt, providers, API,
+commercial policy, migrations or database behavior change in this commit. The
+large literal exception data is deliberate review evidence, not a new parser or
+snapshot regeneration mechanism. Existing initial LATER / SIMPLICITY remains.
+
+Final executed verification (all Vitest commands use `--maxWorkers=2`):
+
+| Command / audit | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/core build` before oracle comparisons | PASS; core dist rebuilt |
+| `pnpm --filter @jobguard/ai test --maxWorkers=2` on final strict-oracle tree | PASS: 41 files, 2,462 ordinary passes + 269 expected failures = 2,731 checks; **0 unexpected** |
+| `pnpm eval --maxWorkers=2` on final strict-oracle tree | PASS: same 41 files / 2,731 checks; **0 unexpected** |
+| `pnpm --filter @jobguard/ai typecheck`, `lint`, `build` | all PASS on final strict-oracle source |
+| `node packages/ai/dist/evaluation-cli.js` | PASS: 32/32 golden cases, scope recall 41/41, citations 119/119, unsupported monetary facts 0, ambiguity checks 63/63; cost 0 |
+| `pnpm --filter @jobguard/ai exec vitest run src/redteam/plain-draft-perf.test.ts src/redteam/plain-draft-differential.test.ts src/redteam/redos-trim.test.ts --maxWorkers=2` | PASS: 3 files, 26 ordinary passes + 1 existing expected failure; zero unexpected; all 3,602 seeded cases compared |
+| Exact assertion/generator audit | only the three authorized existing assertion cases changed; seed/generator/count/timeouts unchanged; saved Fix A parser and golden bytes restored exactly |
+| Oracle-record audit | 1,778 unique explicit case/reader IDs, every entry linked to B6 with literal replacements; list cardinalities, stale entries, unseen IDs and non-listed differences are asserted by the tests |
+| `git diff --check` | PASS |
+
+Logs: `/tmp/rt-fix-8-r3-fixA-ai-tests.log`, `/tmp/rt-fix-8-r3-fixA-eval.log`,
+`/tmp/rt-fix-8-r3-fixA-typecheck.log`, `/tmp/rt-fix-8-r3-fixA-lint.log`,
+`/tmp/rt-fix-8-r3-fixA-build.log`, `/tmp/rt-fix-8-r3-fixA-golden.json`,
+`/tmp/rt-fix-8-r3-fixA-perf-differential-redos.log`.
+The 269 expected failures remain recorded open findings, not claimed repairs.
+
+These are scoped deterministic practice-data checks, not independent RED review,
+CI, full-workspace/database/browser/native/live-model verification, merge acceptance
+or release authorization. No additional operational alerts, compatibility contract,
+migration or external-data route is introduced. No push, deploy or production-data
+operation. `.pnpm-store/` remains untracked and excluded.

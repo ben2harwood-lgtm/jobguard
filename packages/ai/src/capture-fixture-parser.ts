@@ -455,12 +455,26 @@ export function trimPriceSuffix(description: string): string {
   return description.slice(0, trimEnd);
 }
 
+// Words after a price may still name the work. Only price/rate/tax words form a removable suffix.
+const priceSuffixWords = /^(?:[\s,.;£€$\d+−–—()-]|pounds?\b|quid\b|pence\b|p\b|vat\b|inc(?:luding|lusive)?\b|incl\b|ex(?:cluding|clusive)?\b|excl\b|plus\b|of\b|no\b|minimum\b|maximum\b|min\b|max\b|tops\b|or\b|less\b|more\b|under\b|over\b|below\b|above\b|thereabouts\b|credit(?:ed)?\b|off\b|the\b|bill\b|price\b|total\b|invoice\b|quote\b|discount\b|rebate\b|refund(?:ed)?\b|back\b|and\b)*$/iu;
+const descriptionAmount = new RegExp(amountToken.source, "iuy");
 /** Cut only a suffix: descriptions always remain a prefix-cited span of the untouched item. */
 export function priceDescription(value: string, at: number): string {
   const shorthand = /(?<![\p{L}\p{N}])\d+(?:\.\d+)?\s*k\b/iu.exec(value);
   const bare = new RegExp(`\\s+(?:for|at)\\s+((?:\\d+(?:\\.\\d+)?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand))*))(?=\\s*$|\\s+(?:(?:and|then)\\s+)?in\\s)`, "iu").exec(value);
   if (shorthand) at = Math.min(at, shorthand.index);
   if (bare) at = Math.min(at, bare.index);
+  descriptionAmount.lastIndex = at;
+  const amount = descriptionAmount.exec(value);
+  const priceEnd = amount ? at + amount[0].length
+    : shorthand?.index === at ? at + shorthand[0].length : null;
+  if (priceEnd !== null) {
+    let tail = value.slice(priceEnd);
+    const rate = rateAfter(tail);
+    if (rate) tail = tail.slice(rate[0].length);
+    // Keep a single contiguous source span, including an embedded price, rather than losing scope or stitching citations.
+    if (!priceSuffixWords.test(tail)) return trimPriceSuffix(value);
+  }
   let prefix = value.slice(0, at);
   const lead = [...prefix.matchAll(/\s+(?:for|at)\b/giu)].reverse().find(match => {
     const tail = prefix.slice(match.index + match[0].length);
@@ -587,7 +601,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const kept = description.slice(0, 500);
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
         // A spoken count is kept when no price is stated, or when the price is for one. A price for several is a line price.
-        const counted = chunk.inferred || chunk.correction ? null : spokenQuantity(kept);
+        const countDescription = firstAmount ? priceDescription(chunk.value.slice(0, firstAmount.index), firstAmount.index) : kept;
+        const counted = chunk.inferred || chunk.correction ? null : spokenQuantity(countDescription);
         if (each && !counted) questions.push(question(`Confirm how many: “${kept.slice(0, 200)}” is priced at ${rate!.value} each.`));
         if (counted && rate && !each && counted.count > 1) {
           questions.push(question(`Check “${kept.slice(0, 200)}”: ${rate.value} is kept as the price for the whole line, not for each.`));
