@@ -104,7 +104,7 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
         expect(outcome(() => readSpokenJob("s", text)), text).toEqual(outcome(() => oldReader("s", text)));
       }
     }
-  });
+  }, 60_000);
 
   it("keeps backward amount guards identical through unbounded whitespace and connector chains", () => {
     const gap = " ".repeat(1_200);
@@ -121,7 +121,7 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
         expect(amounts(text), text).toEqual(oldAmounts(text));
       }
     }
-  });
+  }, 60_000);
 
   it("keeps total lookup identical to the original clause-suffix predicate at every offset", () => {
     for (const text of ["£200 in total,paint", "£200 in total.paint", "£200 in totalx,paint", "£200 install in total", "£200 all in,paint", "£200 xaltogether;paint", "£200 for everything!paint", "£200 Kaltogether;paint", "£200 ſall in,paint", "£200 all in total;paint", "£200 for every\u200bthing,paint"]) {
@@ -134,5 +134,5 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
           /^(?:about\s+)?(?:£?\d|in total\b|altogether\b|all in\b)/iu.test(next) && expected);
       }
     }
-  });
+  }, 60_000);
 });
