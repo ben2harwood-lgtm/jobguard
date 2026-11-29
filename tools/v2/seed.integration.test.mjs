@@ -698,7 +698,7 @@ async function effectCounts() {
 test("exact acceptance freezes the issued revision without scheduling, sending, booking, ordering or charging", async () => {
   const { draftJob, lines, save, read, edit } = await draftForPlan();
   const { sessionId, realContext, cookies } = await signIn("builder");
-  const { parties, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const { parties, quote, workPlan, crewBriefs } = createWorkspaceApplication({ pool: runtime, sessionId });
   const partyView = await parties.view({ sessionId }, draftJob);
   const customer = { version: "customer.v1", type: "person", name: "Fictional V2 Customer",
     email: "customer@jobguard-v2.invalid", phone: "+447700900042" };
@@ -758,9 +758,24 @@ test("exact acceptance freezes the issued revision without scheduling, sending, 
   const otherPlan = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).workPlan;
   await assert.rejects(otherPlan.exportInternal(draftJob, planQuery), { code: "NOT_FOUND" });
 
+  // D4 (desktop review P2 on 097eff78): a crew brief made while accepted is kept after cancellation, but reads
+  // as out of date and can't be exported or made again until the job is accepted again.
+  const briefTrade = edited.tasks[0].trade;
+  const briefCommand = expectedVersion => ({ version: "v2-crew-brief-command.v1", commandId: randomUUID(), trade: briefTrade,
+    expectedVersion, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] });
+  const briefBefore = await crewBriefs.generate(draftJob, briefCommand(0));
+  const briefNow = async () => (await crewBriefs.read(draftJob, { version: "v2-crew-brief-query.v1", trade: briefTrade }))[0];
+  assert.equal((await briefNow()).current, true);
+  await crewBriefs.exportInternal(draftJob, briefTrade);
+
   const cancel = await quote.disposition(draftJob, { ...target, version: "quote-disposition-command.v1",
     commandId: randomUUID(), kind: "acceptance_cancelled", occurredAt: new Date().toISOString() });
   assert.equal(cancel.jobStatus, "quoting");
+  const keptBrief = await briefNow();
+  assert.deepEqual({ ...keptBrief, current: true }, { ...briefBefore, current: true }, "the brief itself is kept");
+  assert.equal(keptBrief.current, false, "a brief after cancellation is out of date");
+  await assert.rejects(crewBriefs.exportInternal(draftJob, briefTrade), { code: "CREW_BRIEF_OUT_OF_DATE" });
+  await assert.rejects(crewBriefs.generate(draftJob, briefCommand(briefBefore.version)), { code: "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED" });
   assert.equal(cancel.activeAcceptance, null);
   assert.equal(cancel.events.at(-1).kind, "acceptance_cancelled");
   const { rows: [retained] } = await admin.query("SELECT document_id, document_hash FROM app.quote_acceptance WHERE id=$1",
@@ -1642,7 +1657,7 @@ test("measurement commands remain disabled outside local V2", async () => {
 
 const briefQuery = { version: "v2-crew-brief-query.v1" };
 
-async function plantPhoto(targetJobId, scopeItemId, contentType = "image/jpeg") {
+async function plantPhoto(targetJobId, scopeItemId, contentType = "image/jpeg", evidenceType = "site_photo") {
   const uploadId = randomUUID();
   const evidenceId = randomUUID();
   const sha = randomUUID().replaceAll("-", "").repeat(2);
@@ -1658,8 +1673,8 @@ async function plantPhoto(targetJobId, scopeItemId, contentType = "image/jpeg") 
     [uploadId, DEMO_TENANT_ID, targetJobId, scopeItemId, objectKey, sha, contentType]);
     await admin.query(`INSERT INTO app.evidence_object (id, tenant_id, upload_id, job_id, scope_item_id, kind, evidence_type,
       object_key, object_version_id, sha256, byte_length, content_type, retention_class, server_received_at, server_verified_at)
-      VALUES ($1,$2,$3,$4,$5,'original','photo',$6,'v1',$7,512,$8,'standard_evidence',now(),now())`,
-    [evidenceId, DEMO_TENANT_ID, uploadId, targetJobId, scopeItemId, objectKey, sha, contentType]);
+      VALUES ($1,$2,$3,$4,$5,'original',$9,$6,'v1',$7,512,$8,'standard_evidence',now(),now())`,
+    [evidenceId, DEMO_TENANT_ID, uploadId, targetJobId, scopeItemId, objectKey, sha, contentType, evidenceType]);
     await admin.query("COMMIT");
   } catch (error) {
     await admin.query("ROLLBACK");
@@ -2791,6 +2806,54 @@ test("D4: a revoked or wrong-subject photo can't be picked, and a brief holding 
     { code: "CREW_BRIEF_PHOTO_NOT_FOUND" }, "rebuilding with the invalidated photo is refused");
   await crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [] }));
   assert.equal((await latest()).current, true, "a brief without the photo is current again");
+});
+
+// Desktop review P1 on 097eff78: scope wording is copied into the crew's brief, so money in it is left out there.
+// P2 on the same head: a certificate stored as an image is not a site photo.
+test("D4: crew text leaves prices out and keeps measurements, and only a site photo can be picked", async () => {
+  const { crewBriefs, quoteRevisionId, tilingId, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const lineKey = [DEMO_TENANT_ID, jobId, quoteRevisionId, tilingId];
+  const { rows: [line] } = await admin.query(`SELECT description FROM app.quote_line
+    WHERE (tenant_id, job_id, quote_revision_id, scope_item_id) = ($1, $2, $3, $4)`, lineKey);
+  // The accepted wording is frozen; as plantPhoto does, skip its triggers to stand in for wording saved with a price.
+  const setWording = async description => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      const { rowCount } = await admin.query(`UPDATE app.quote_line SET description = $5
+        WHERE (tenant_id, job_id, quote_revision_id, scope_item_id) = ($1, $2, $3, $4)`, [...lineKey, description]);
+      assert.equal(rowCount, 1);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  };
+  await setWording("Fit tiles at £65/m² along the 2.40 m splashback, 250 quid of adhesive");
+  try {
+    assert.equal((await latest()).current, false, "the wording changed, so the old brief is out of date");
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
+      accessWindow: "Key under the mat, £20 deposit" })), { code: "CREW_BRIEF_INVALID_COMMAND" }, "a price typed in the access window");
+    const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
+      accessWindow: "Weekdays 08:30 to 16:00" }));
+    assert.equal(brief.content.tasks.find(task => task.scopeItemId === tilingId).scope.description,
+      "Fit tiles at (price left out) along the 2.40 m splashback, (price left out) of adhesive");
+    assert.equal((await latest()).current, true);
+    const exported = await crewBriefs.exportInternal(jobId, "tiler");
+    assert.doesNotMatch(exported, /£|quid/u);
+    assert.match(exported, /2\.40 m splashback/u);
+    assert.match(exported, /08:30 to 16:00/u);
+
+    const certificate = await plantPhoto(jobId, tilingId, "image/png", "electrical_certificate");
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [certificate] })),
+      { code: "CREW_BRIEF_PHOTO_NOT_FOUND" }, "a certificate stored as a PNG is not a site photo");
+    const completion = await plantPhoto(jobId, tilingId, "image/jpeg", "completion_photo");
+    const withPhoto = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [completion] }));
+    assert.deepEqual(withPhoto.content.photos.map(photo => photo.evidenceId), [completion]);
+  } finally {
+    await setWording(line.description);
+  }
 });
 
 // V2-F8 (Q10, migration 2061): who was on site today. The builder taps each person; no location is stored.

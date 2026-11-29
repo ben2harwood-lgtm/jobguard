@@ -11,6 +11,13 @@ import type { WorkPlanTemplate } from "./v2-work-plan-repository.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const trade = z.string().trim().min(1).max(100);
+
+// Crew-facing text never carries money. A price, rate or currency word in scope wording is left out of the brief
+// (the accepted wording is frozen, so the brief can't wait for it to change); a measurement such as 2.40 m stays.
+const MONEY = /(?:[£$€]\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:k|p)\b)?|\b\d[\d,]*(?:\.\d+)?\s*(?:pounds?|quid|pence|gbp|p)\b|[£$€]|\b(?:gbp|pounds?|quid|pence)\b)(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?/giu;
+export const PRICE_LEFT_OUT = "(price left out)";
+export const hasPricedWording = (text: string) => new RegExp(MONEY.source, MONEY.flags).test(text);
+export const withoutPrices = (text: string) => text.replace(MONEY, PRICE_LEFT_OUT);
 export const crewBriefQueryV1 = z.strictObject({
   version: z.literal("v2-crew-brief-query.v1"),
   trade: trade.optional(),
@@ -20,7 +27,8 @@ export const crewBriefCommandV1 = z.strictObject({
   commandId: uuid,
   trade,
   expectedVersion: z.number().int().min(0).max(2_147_483_646),
-  accessWindow: z.string().trim().min(1).max(200).refine(text => !text.includes("\0")),
+  // The builder types the access window for the crew, so a price in it is refused rather than rewritten.
+  accessWindow: z.string().trim().min(1).max(200).refine(text => !text.includes("\0") && !hasPricedWording(text)),
   photoIds: z.array(uuid).max(20).refine(ids => new Set(ids).size === ids.length),
 });
 
@@ -211,8 +219,9 @@ export class CrewBriefRepository {
   // The accepted plan's tasks, approved extras included, with every builder edit applied. This reads only
   // identifiers, scope wording, edits and whether an approved change adds work: never an amount.
   private async planTasks(client: PoolClient, tenantId: string, jobId: string) {
-    const { rows: [head] } = await client.query<{ quoteRevisionId: string | null; templateKey: string | null }>(`
-      SELECT q.quote_revision_id AS "quoteRevisionId", p.template_key AS "templateKey"
+    const { rows: [head] } = await client.query<{ quoteRevisionId: string | null; templateKey: string | null; active: boolean }>(`
+      SELECT q.quote_revision_id AS "quoteRevisionId", p.template_key AS "templateKey",
+        (a.id IS NOT NULL OR j.accepted_quote_version_id IS NOT NULL) AS active
       FROM app.job j
       LEFT JOIN app.job_activation a ON (a.tenant_id, a.job_id) = (j.tenant_id, j.id)
       LEFT JOIN app.quote_document_version q ON (q.tenant_id, q.job_id, q.id) = (j.tenant_id, j.id,
@@ -223,7 +232,9 @@ export class CrewBriefRepository {
       LEFT JOIN app.v2_work_plan p ON (p.tenant_id, p.job_id, p.quote_revision_id) = (j.tenant_id, j.id, q.quote_revision_id)
       WHERE (j.tenant_id, j.id) = ($1, $2)
     `, [tenantId, jobId]);
-    if (!head?.quoteRevisionId || !head.templateKey) throw new CrewBriefError("CREW_BRIEF_ACCEPTED_PLAN_REQUIRED");
+    // A cancelled acceptance still anchors the plan, but a crew is only briefed while the job has an active
+    // acceptance or has started: after cancellation the kept brief reads as out of date and can't be exported.
+    if (!head?.quoteRevisionId || !head.templateKey || !head.active) throw new CrewBriefError("CREW_BRIEF_ACCEPTED_PLAN_REQUIRED");
     // V2-SQ-F: a stored plan reads through the template its row names, as the work plan does.
     const template = head.templateKey === this.template.key ? this.template : workPlanTemplates.get(head.templateKey);
     if (!template) throw new CrewBriefError("CREW_BRIEF_TEMPLATE_UNAVAILABLE");
@@ -312,6 +323,8 @@ export class CrewBriefRepository {
       FROM app.evidence_object o JOIN app.job j ON (j.tenant_id, j.id) = (o.tenant_id, o.job_id)
       WHERE o.tenant_id = $1 AND o.job_id = $2 AND o.id = ANY($3::uuid[])
         AND o.kind = 'original' AND o.content_type LIKE 'image/%'
+        -- A site photo only: a certificate or other document stored as an image is not a photo for the crew.
+        AND o.evidence_type = ANY(ARRAY['site_photo', 'pre_cover_photo', 'completion_photo', 'excavation_photo'])
         -- A photo marked wrong subject, revoked or failing verification is no longer evidence: it can't be
         -- picked, and a brief that holds one no longer rebuilds, so it reads as out of date.
         AND NOT EXISTS (SELECT FROM app.evidence_invalidation i WHERE (i.tenant_id, i.evidence_id) = (o.tenant_id, o.id))
@@ -333,8 +346,8 @@ export class CrewBriefRepository {
       version: "v2-crew-brief.v1", trade, quoteRevisionId: plan.quoteRevisionId, accessWindow,
       tasks: tasks.map((task, index) => {
         const source = plan.sources.get(task.scopeItemId)!;
-        return { position: index + 1, scopeItemId: task.scopeItemId, taskKey: task.key, title: task.title,
-          scope: { description: source.description, quantity: source.quantity, unit: source.unit },
+        return { position: index + 1, scopeItemId: task.scopeItemId, taskKey: task.key, title: withoutPrices(task.title),
+          scope: { description: withoutPrices(source.description), quantity: source.quantity, unit: source.unit },
           durationMinutes: task.durationMinutes, visit: task.scheduledDate ?? null, owner: owner(task),
           ...(task.assigneeRef && { ownerRef: task.assigneeRef }),
           ...(task.needsReview && { needsReview: true as const }),
