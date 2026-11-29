@@ -208,6 +208,12 @@ export class CrewBriefRepository {
     return row;
   }
 
+  /** The accepted plan's revision and task identities, as the work plan shows them (open facts name these). */
+  async planTaskIdentities(client: PoolClient, tenantId: string, jobId: string) {
+    const plan = await this.planTasks(client, tenantId, jobId);
+    return { quoteRevisionId: plan.quoteRevisionId, tasks: plan.tasks.map(task => ({ scopeItemId: task.scopeItemId, key: task.key })) };
+  }
+
   // The accepted plan's tasks, approved extras included, with every builder edit applied. This reads only
   // identifiers, scope wording, edits and whether an approved change adds work: never an amount.
   private async planTasks(client: PoolClient, tenantId: string, jobId: string) {

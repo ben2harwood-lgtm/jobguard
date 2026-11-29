@@ -4,6 +4,7 @@ import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
+import { CrewBriefRepository } from "./v2-crew-brief-repository.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const text = (max: number) => z.string().trim().min(1).max(max).refine(value => !value.includes("\0"));
@@ -266,11 +267,14 @@ export class OpenFactRepository {
       if (!rowCount) throw new OpenFactError("OPEN_FACT_REFERENCE_INVALID");
     }
     if (command.planTask !== null) {
-      const { rowCount } = await client.query(`
-        SELECT FROM app.v2_work_plan_task
-        WHERE (tenant_id, job_id, quote_revision_id, scope_item_id, template_task_key) = ($1, $2, $3, $4, $5)
-      `, [tenantId, jobId, command.planTask.quoteRevisionId, command.scopeItemId, command.planTask.taskKey]);
-      if (!rowCount) throw new OpenFactError("OPEN_FACT_REFERENCE_INVALID");
+      // Any task the accepted plan shows: a baseline task, an approved extra's task or one the builder added.
+      // The plan is read in this job's transaction, so another job's or firm's plan never matches.
+      const { quoteRevisionId, taskKey } = command.planTask;
+      const plan = await new CrewBriefRepository(this.pool).planTaskIdentities(client, tenantId, jobId).catch(() => null);
+      if (!plan || plan.quoteRevisionId !== quoteRevisionId
+        || !plan.tasks.some(task => task.scopeItemId === command.scopeItemId && task.key === taskKey)) {
+        throw new OpenFactError("OPEN_FACT_REFERENCE_INVALID");
+      }
     }
     const { detail: d, owner: o } = command;
     // A logged fact takes its log command's id, so an exact retry cannot create a second fact.

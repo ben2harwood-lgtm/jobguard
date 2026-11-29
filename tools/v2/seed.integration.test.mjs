@@ -3466,6 +3466,47 @@ test("D4: a trades.v1 brief keeps the plan's stage order and its approved extras
   }
 });
 
+test("E1: an open fact can name an approved extra's task and a task the builder placed for an extra", async () => {
+  const { jobId: liveJob, sessionId, lines } = await pxLiveJob(["Tiling"], ["Tile the bath panel"]);
+  const [tiling] = lines.map(line => line.scopeItemId);
+  const { workPlan, variation, openFacts } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const vary = (action, fields) => variation.command(liveJob, { version: "variation-command.v1", action, ...fields });
+  const approveExtra = async (fields) => {
+    const proposalId = randomUUID();
+    const proposed = await vary("propose", { proposalId, existingScopeItemId: null, captureText: "Customer asks on site",
+      price: { quantity: "1", unit: "item", unitRatePence: 9000, direction: "addition" }, ...fields });
+    const revisionId = proposed.variations.find(item => item.id === proposalId).currentRevisionId;
+    await vary("approve", { variationId: proposalId, revisionId, approvalId: randomUUID(),
+      attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+    return revisionId;
+  };
+  // An extra under the tiling line takes the template's tiling tasks; one with no parent is a task the builder places.
+  const reveal = randomUUID();
+  await approveExtra({ scopeItemId: reveal, lineageParentScopeItemId: tiling, description: "Tile the window reveal" });
+  const shelf = randomUUID();
+  const shelfRevision = await approveExtra({ scopeItemId: shelf, lineageParentScopeItemId: null, description: "Fit a shelf" });
+  const plan = await workPlan.read(liveJob, planQuery);
+  await workPlan.edit(liveJob, { ...planEdit(plan, { scopeItemId: shelf, key: customTaskKey },
+    { position: plan.tasks.length + 1, trade: "joiner", durationMinutes: 30 }), variationRevisionId: shelfRevision });
+  const placed = await workPlan.read(liveJob, planQuery);
+  const extraTask = placed.tasks.find(task => task.scopeItemId === reveal);
+  assert.ok(extraTask, "the approved extra's task is on the plan");
+  assert.ok(placed.tasks.some(task => task.scopeItemId === shelf && task.key === customTaskKey), "the placed task is on the plan");
+  const { rows: baseline } = await admin.query(`SELECT scope_item_id FROM app.v2_work_plan_task
+    WHERE job_id = $1 AND scope_item_id = ANY($2::uuid[])`, [liveJob, [reveal, shelf]]);
+  assert.deepEqual(baseline, [], "neither task has a baseline plan task row");
+  for (const [scopeItemId, taskKey] of [[reveal, extraTask.key], [shelf, customTaskKey]]) {
+    const logged = await openFacts.command(liveJob, logFact({ owner: { kind: "builder" }, neededBy: "2026-12-07",
+      scopeItemId, planTask: { quoteRevisionId: placed.quoteRevisionId, taskKey },
+      detail: { kind: "merchant_delivery_date", item: "Fictional tile trim" } }));
+    assert.equal(logged.version, 1, `${taskKey} on ${scopeItemId}`);
+  }
+  // A task key the plan does not show for that item is still refused.
+  await assert.rejects(openFacts.command(liveJob, logFact({ owner: { kind: "builder" }, neededBy: "2026-12-07",
+    scopeItemId: shelf, planTask: { quoteRevisionId: placed.quoteRevisionId, taskKey: extraTask.key },
+    detail: { kind: "access", need: "Parking" } })), { code: "OPEN_FACT_REFERENCE_INVALID" });
+});
+
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
 test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {

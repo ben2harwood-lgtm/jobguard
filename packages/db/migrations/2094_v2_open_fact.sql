@@ -39,8 +39,10 @@ BEGIN
     CHECK ((kind = 'access') = (access_need IS NOT NULL)),
     FOREIGN KEY (tenant_id, job_id, scope_item_id)
       REFERENCES app.scope_identity (tenant_id, job_id, id),
-    FOREIGN KEY (tenant_id, job_id, plan_quote_revision_id, scope_item_id, plan_task_key)
-      REFERENCES app.v2_work_plan_task (tenant_id, job_id, quote_revision_id, scope_item_id, template_task_key)
+    -- The task itself is checked by the repository against the plan's full task list (baseline, approved extras and
+    -- builder-added tasks; only the baseline has v2_work_plan_task rows). The database keeps the plan and scope item.
+    FOREIGN KEY (tenant_id, job_id, plan_quote_revision_id)
+      REFERENCES app.v2_work_plan (tenant_id, job_id, quote_revision_id)
   );
 
   -- Append-only changes to a fact. Version 0 logs it; later versions answer,
