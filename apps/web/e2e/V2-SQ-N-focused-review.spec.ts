@@ -142,6 +142,13 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await page.locator(".rr-app button:visible", { hasText: /^Jobs$/u }).first().click();
   await expect(page).toHaveURL(/\/review(#focused-review-words)?$/u);
   await expect(page.getByLabel("Price tile the floor")).toHaveValue("575");
+  // So is the header's bell, which opens Things needing attention.
+  const bell = page.getByRole("button", { name: "Things needing attention", exact: true });
+  if (await bell.isVisible()) {
+    await bell.click();
+    await expect(page).toHaveURL(/\/review(#focused-review-words)?$/u);
+    await expect(page.getByLabel("Price tile the floor")).toHaveValue("575");
+  }
   // A price the review cannot read is never saved as no price.
   await page.getByLabel("Price tile the floor").fill("12,50");
   await page.getByRole("button", { name: "Save review", exact: true }).click();
@@ -159,6 +166,17 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await page.goBack();
   await expect(page.getByTestId("focused-review")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel("Price tile the floor")).toHaveValue("575.00", { timeout: 30_000 });
+
+  // An applied room price, once saved, shows in the room price box again; it is saved, so nothing holds Confirm scope.
+  await page.getByRole("radio", { name: "One price for the room" }).last().check();
+  await page.getByLabel(/^Room price /u).last().fill("900");
+  await page.getByRole("button", { name: /^Set one price/u }).last().click();
+  await page.getByRole("dialog", { name: /^One price for / }).getByRole("button", { name: "Apply one price", exact: true }).click();
+  const roomSaved = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
+  expect((await roomSaved).status()).toBe(200);
+  await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+  await expect(page.getByRole("alert").filter({ hasText: "room price above is not applied" })).toHaveCount(0);
 
   // Confirm scope saves, then hands off to the full job's quote, where the customer and site, pricing and the
   // preview live. Nothing is priced on this screen, so no typed rate can be left behind.

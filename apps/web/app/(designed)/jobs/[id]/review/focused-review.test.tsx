@@ -12,7 +12,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void | (() => void)) => { if (hooks.collecting) hooks.effects.push(effect); },
 }));
-import { editorState, FocusedReview, liveChecks, savedChecks, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
+import { editorState, FocusedReview, leavesReview, liveChecks, pendingRoomChange, savedChecks, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { Legacy, Shell } from "../../../designed-ui";
 
@@ -175,6 +175,15 @@ describe("V2-SQ-N focused review screen", () => {
       expect(changed).not.toBe(saved);
   });
 
+  it("counts the header's bell among the shell controls that leave the review", () => {
+    const control = (inside: string) => ({ tagName: "BUTTON", getAttribute: () => null,
+      closest: (selector: string) => selector.split(", ").includes(inside) ? {} : null }) as unknown as Element;
+    const here = "https://fictional.invalid/jobs/1/review";
+    expect(leavesReview(control(".rr-notify"), here)).toBe(true);
+    expect(leavesReview(control(".rr-navigation"), here)).toBe(true);
+    expect(leavesReview(control(".review"), here)).toBe(false);
+  });
+
   describe("leaving with unsaved edits", () => {
     const listeners: Record<string, Array<(event: unknown) => void>> = {};
     const docListeners: Record<string, Array<(event: unknown) => void>> = {};
@@ -182,7 +191,8 @@ describe("V2-SQ-N focused review screen", () => {
     const field = (label: string, value: string) => ({ type: "text", value, checked: false, getAttribute: (name: string) => name === "aria-label" ? label : null });
     const assign = vi.fn();
     const alerts: Array<{ textContent: string }> = [];
-    const roomPrices: Array<{ value: string }> = [];
+    const roomPrices: ReturnType<typeof field>[] = [];
+    const renames: ReturnType<typeof field>[] = [];
     const windowListeners: Record<string, Array<(event: unknown) => void>> = {};
     const pushState = vi.fn();
     const back = vi.fn();
@@ -197,12 +207,12 @@ describe("V2-SQ-N focused review screen", () => {
       for (const key of Object.keys(listeners)) delete listeners[key];
       for (const key of Object.keys(docListeners)) delete docListeners[key];
       alerts.length = 0; buttons.length = 0; buttons.push({ textContent: "Save review", disabled: false });
-      roomPrices.length = 0; pushState.mockReset(); back.mockReset();
+      roomPrices.length = 0; renames.length = 0; pushState.mockReset(); back.mockReset();
       for (const key of Object.keys(windowListeners)) delete windowListeners[key];
       editor.attributes.clear();
       const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" }
           : selector === "[data-focused-review-editor]" ? editor : null,
-        querySelectorAll: (selector: string) => selector.includes("Room price") ? roomPrices : selector.startsWith("input") ? fields
+        querySelectorAll: (selector: string) => selector.includes("Room price") ? roomPrices : selector.includes("Rename ") ? renames : selector.startsWith("input") ? fields
           : selector === '[role="alert"]' ? alerts : selector.endsWith(" button") ? buttons : [],
         contains: (node: unknown) => node === inside, addEventListener: add(listeners), removeEventListener: () => undefined };
       Object.assign(editor, { querySelectorAll: root.querySelectorAll });
@@ -342,7 +352,7 @@ describe("V2-SQ-N focused review screen", () => {
 
     it("counts a room price typed but not applied as unsaved, and stops Save review until it is applied or cleared", async () => {
       await ready();
-      roomPrices.push({ value: "900" });
+      roomPrices.push(field("Room price Kitchen", "900"));
       fire("input");
       vi.useFakeTimers(); try { fire("input"); vi.advanceTimersByTime(0); } finally { vi.useRealTimers(); }
       const [top] = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
@@ -353,6 +363,27 @@ describe("V2-SQ-N focused review screen", () => {
       openFull();
       expect(assign).not.toHaveBeenCalled();
       roomPrices[0]!.value = "";
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
+    });
+
+    it("keeps an applied room price saved when the box shows it again, but a changed amount or an unrenamed name is unsaved", async () => {
+      await ready();
+      roomPrices.push(field("Room price Kitchen", "900"));
+      // Apply one price, pressed in that room's dialog, records the amount it applied.
+      const dialog = { getAttribute: (name: string) => name === "aria-label" ? "One price for Kitchen" : null };
+      listeners.click?.forEach(fn => fn({ preventDefault: vi.fn(), stopPropagation: vi.fn(), target: {
+        closest: (selector: string) => selector === "button" ? { textContent: "Apply one price" } : selector.startsWith('[role="dialog"]') ? dialog : null } }));
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
+      expect(pendingRoomChange(document.querySelector("x") as unknown as ParentNode, new Map([["Kitchen", "900"]]))).toBeNull();
+      roomPrices[0]!.value = "950";
+      expect(pendingRoomChange(document.querySelector("x") as unknown as ParentNode, new Map([["Kitchen", "900"]]))).toBe("price");
+      roomPrices[0]!.value = "";
+      // A room name typed but not renamed is unsaved, and Save review says to rename it or put it back.
+      renames.push(field("Rename Kitchen", "Kitchen diner"));
+      const event = press("Save review");
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(alert()).toBe("A room name above is not renamed yet. Press Rename, or put the name back, then save.");
+      renames[0]!.value = "Kitchen";
       expect(press("Save review").preventDefault).not.toHaveBeenCalled();
     });
 
