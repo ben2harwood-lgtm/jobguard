@@ -97,7 +97,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     [message,setMessage]=useState(""),
     [busy,setBusy]=useState(false);
   // A capture ID belongs to one session's exact source bytes and provenance.
-  // Retain earlier attempts too: returning to their input must retry the same save.
+  // Retain unknown outcomes only: confirmed saves finish their retry lifecycle.
   const captureIds=useRef(new Map<string,string>()), submitting=useRef(false);
   if(reviewing&&result)return <ReviewProposal result={result} back={()=>setReviewing(false)}/>;
 
@@ -144,6 +144,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
         if(!response.ok)throw new Error(((await response.json())as{code?:string}).code);
       }
       const captured=await response.json() as CaptureResult;
+      sessionStorage.removeItem(key);captureIds.current.delete(key);
       setResult(captured);onCaptured?.(captured);
       setMessage("Your draft is ready. Check it below — nothing has been sent.");
     } catch(error) {
@@ -155,7 +156,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     }
   }
   const draft=<>
-      {!result?<p>{captureIds.current.size?"Make a draft from these work details. Any previously saved drafts stay in Jobs.":"Nothing has happened yet. Check the example, change it if you want, then tap Make my draft."}</p>:<>
+      {!result?<p>Make a draft from these work details. Any previously saved drafts stay in Jobs.</p>:<>
         {designed?<Note>Draft only · check it first · nothing sent</Note>:<p className="pilot-badge">Draft only · check it first · nothing sent</p>}
         <p>Proposal lines: <strong data-testid="proposal-line-count">{result.proposal.lines.length}</strong></p>
         <p>Check every line. You can change, remove or add work on the next screen.</p>

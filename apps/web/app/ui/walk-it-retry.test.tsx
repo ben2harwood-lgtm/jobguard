@@ -76,6 +76,10 @@ function captureServer() {
   vi.stubGlobal("fetch", fetcher);
   return { saved, requests, fetcher, replaceSession };
 }
+function loseNextResponse(server: ReturnType<typeof captureServer>) {
+  const persist = server.fetcher.getMockImplementation()!;
+  server.fetcher.mockImplementationOnce(async (...args) => { await persist(...args); throw new Error("Connection lost after save"); });
+}
 function panel(tenantId = "tenant") {
   const captured = vi.fn();
   const render = () => { hooks.render(); return WalkIt({ tenantId, initialText: firstSource, close: vi.fn(), onCaptured: captured }); };
@@ -92,7 +96,7 @@ beforeEach(() => {
 });
 afterEach(() => { hooks.cleanup(); vi.unstubAllGlobals(); });
 
-it("makes a new draft from edited source, preserves earlier drafts, and reuses each exact submitted snapshot", async () => {
+it("makes new drafts after confirmed saves, including when returning to earlier source", async () => {
   const server = captureServer(), p = panel();
   await p.submit();
   expect(text(p.render())).toContain("Your draft is ready");
@@ -104,12 +108,40 @@ it("makes a new draft from edited source, preserves earlier drafts, and reuses e
   expect(p.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2", source: expect.objectContaining({ text: editedSource }) }));
   expect(server.requests[1]!.captureId).not.toBe(server.requests[0]!.captureId);
   await p.submit();
-  expect(server.requests[2]).toEqual(server.requests[1]);
+  expect(server.requests[2]!.captureId).not.toBe(server.requests[1]!.captureId);
   p.edit(firstSource);
   await p.submit();
-  expect(server.requests[3]).toEqual(server.requests[0]);
-  expect(server.saved.size).toBe(2);
+  expect(new Set(server.requests.map(request => request.captureId)).size).toBe(4);
+  expect(server.saved.size).toBe(4);
   expect(server.saved.get(server.requests[0]!.captureId)!.result.source).toMatchObject({ text: firstSource });
+});
+
+it("confirmed saves of the same words make two requests with fresh capture IDs, including after reload", async () => {
+  const server = captureServer(), p = panel();
+  await p.submit();
+  await p.submit();
+  expect(server.requests).toHaveLength(2);
+  expect(server.requests[1]!.captureId).not.toBe(server.requests[0]!.captureId);
+  expect(server.requests[1]!.source).toEqual(server.requests[0]!.source);
+  expect(server.saved.size).toBe(2);
+  hooks.reset(); await panel().submit();
+  expect(new Set(server.requests.map(request => request.captureId)).size).toBe(3);
+  expect(server.saved.size).toBe(3);
+});
+
+it.each(["non-JSON", "5xx"])("keeps the retry identity after a %s response", async failure => {
+  const server = captureServer(), p = panel();
+  const persist = server.fetcher.getMockImplementation()!;
+  server.fetcher.mockImplementationOnce(async (...args) => {
+    await persist(...args);
+    return failure === "non-JSON" ? new Response("interrupted") : Response.json({ code: "UNAVAILABLE" }, { status: 503 });
+  });
+  await p.submit();
+  expect(p.captured).not.toHaveBeenCalled();
+  await p.submit();
+  expect(server.requests).toHaveLength(2);
+  expect(server.requests[1]).toEqual(server.requests[0]);
+  expect(server.saved.size).toBe(1);
 });
 
 it("reuses the full request after a lost response without making another saved draft", async () => {
@@ -141,6 +173,7 @@ it("RV4-01: reload after a lost capture response retries the original identity a
 
 it("a new example practice session captures the same words with a new identity in the same tab", async () => {
   const server = captureServer(), p = panel();
+  loseNextResponse(server);
   await p.submit();
   hooks.render("session-start");
   const retry = vi.fn();
@@ -148,19 +181,22 @@ it("a new example practice session captures the same words with a new identity i
   all(screen, node => node.type === "button" && text(node.props.children) === "Look around an example firm")[0]!.props.onClick();
   await vi.waitFor(() => expect(retry).toHaveBeenCalledOnce());
   // Even a still-mounted capture form must not retain the earlier session's ID.
+  loseNextResponse(server);
   await p.submit();
   expect(server.requests).toHaveLength(2);
   expect(server.requests[1]!.captureId).not.toBe(server.requests[0]!.captureId);
   expect(server.requests[1]!.source).toEqual(server.requests[0]!.source);
-  expect(p.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
+  expect(p.captured).not.toHaveBeenCalled();
   hooks.reset();
   const reloaded = panel(); await reloaded.submit();
   expect(server.requests[2]).toEqual(server.requests[1]);
+  expect(reloaded.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
   expect(server.saved.size).toBe(2);
 });
 
 it("NOT_FOUND on a stored capture drops that identity and retries once with a fresh reload-safe ID", async () => {
   const server = captureServer();
+  loseNextResponse(server);
   await panel().submit();
   // Credential replacement outside this screen: the old persisted ID is now unavailable.
   server.replaceSession(); hooks.reset();
@@ -170,12 +206,13 @@ it("NOT_FOUND on a stored capture drops that identity and retries once with a fr
   expect(server.requests[2]!.captureId).not.toBe(server.requests[0]!.captureId);
   expect(reloaded.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
   hooks.reset(); await panel().submit();
-  expect(server.requests[3]).toEqual(server.requests[2]);
-  expect(server.saved.size).toBe(2);
+  expect(server.requests[3]!.captureId).not.toBe(server.requests[2]!.captureId);
+  expect(server.saved.size).toBe(3);
 });
 
 it("does not loop when NOT_FOUND also rejects the one fresh retry", async () => {
   const server = captureServer();
+  loseNextResponse(server);
   await panel().submit(); hooks.reset();
   const requests: CaptureBody[] = [];
   server.fetcher.mockImplementation(async (_url, init) => {
@@ -202,6 +239,7 @@ it("does not retry NOT_FOUND for a newly minted capture ID", async () => {
 
 it("a refused example session start preserves the current session's retry identity", async () => {
   const server = captureServer(), p = panel();
+  loseNextResponse(server);
   await p.submit();
   server.fetcher.mockResolvedValueOnce(Response.json({ code: "UNAVAILABLE" }, { status: 503 }));
   hooks.render("session-start");
@@ -218,6 +256,7 @@ it("a refused example session start preserves the current session's retry identi
 
 it("keeps persisted capture identities separate for another business and edited source after reload", async () => {
   const server = captureServer();
+  loseNextResponse(server);
   await panel().submit();
   hooks.reset();
   const edited = panel(); edited.edit(editedSource); await edited.submit();

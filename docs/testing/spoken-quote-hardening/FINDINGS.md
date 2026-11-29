@@ -18,6 +18,8 @@ Severity: **P0** wrong money (invented, wrong sign, qualified kept as fixed) or 
 | RT-FIX-7-R1 | Codex review | f48dfc88 | new-session-same-source | Fictional room. Protect room £200.00. | A new anonymous practice session captures the same words successfully | Shared demo tenant caused reuse of the previous session's capture ID and permanent NOT_FOUND | P1 | fixed | #1088 repair round 1 (commit only) |
 | RT-FIX-7-R2 | Codex review | 554bea9e | cancel-second-dictation-final | Finish Paint walls; start again with FINAL and fit shelves; cancel | Restore the earlier completed transcript and raw provenance | Cancel retained the second recording's final words in review and submission | P2 | fixed | #1088 repair round 2 (commit only) |
 
+| RT-FIX-7-R2-SAVE | Repair 2 (Ben authorised 29 Nov 18:29; final) | 6e03e732 | confirmed-save-same-words | Same work details twice | Each confirmed save clears its retry ID; unknown outcomes retain it | Fixed storage/ref cleanup and hint; regression, RV4-01, session-generation and bounded NOT_FOUND tests pass | P1 | fixed; web unit tests 262 files / 3,796 passed (`pnpm --filter @jobguard/web test --maxWorkers=2`, excluding `**/*.integration.test.ts` and `**/database.test.ts`); web typecheck, lint, build passed; e2e not run | #1088; commit only; exact-head independent review/CI pending |
+
 ## RT-FIX-7 verification — 28 November 2026
 
 Base: `codex/sandbox/rt-fix-4`, `79e7ce836`. Scope: the three screen components,
