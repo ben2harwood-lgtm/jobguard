@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-b8": {
+      "branches": [
+        "codex/v2-c5"
+      ],
+      "note": "T2 H1 B8: per-item site progress on the Q78 G3 base, for the Q87 train. The validator includes this lane file implicitly.",
+      "allow": [
+        "apps/web/app/api/jobs/[id]/handover/scope-progress/route.test.ts",
+        "apps/web/app/api/jobs/[id]/handover/scope-progress/route.ts",
+        "apps/web/app/ui/v2-handover-release.tsx",
+        "apps/web/app/ui/v2-handover-scope-progress.tsx",
+        "tools/v2/handover-scope-progress.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

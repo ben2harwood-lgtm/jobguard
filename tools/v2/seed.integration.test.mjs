@@ -1985,6 +1985,59 @@ test("G3 release is refused while a scope item is still in progress, with no del
   assert.ok((await g3.post(f, g3.release(saved.version))).token);
 });
 
+test("audit-chain: apps/web/app/api/jobs/[id]/handover/scope-progress/route.ts#POST", async () => {
+  const f = await g2.job();
+  const path = `${f.path}/scope-progress`;
+  const read = () => request(path, { cookies: f.owner.cookies }).then(response => json(response));
+  const post = body => request(path, { cookies: f.owner.cookies, csrf: f.owner.csrfToken, body });
+  const start = await read();
+  assert.equal(start.canRecord, true);
+  const proof = start.items.find(item => item.proofRequired);
+  const ordinary = start.items.find(item => item.description === "splashback extended to the end of the worktop");
+  assert.ok(proof && ordinary);
+  assert.equal(ordinary.stage, "not_started");
+  const command = { version: "v2-scope-progress-command.v1", commandId: randomUUID(),
+    scopeItemId: ordinary.scopeItemId, expectedRevision: ordinary.revision };
+  const second = await signIn("second-builder");
+  assert.equal((await request(path)).status, 401);
+  assert.equal((await request(path, { cookies: second.cookies })).status, 404);
+  assert.equal((await request(path, { cookies: second.cookies, csrf: second.csrfToken, body: command })).status, 404);
+  assert.equal((await json(await post({ ...command, scopeItemId: proof.scopeItemId, expectedRevision: proof.revision }), 409)).code, "PROOF_REQUIRED");
+  assert.equal((await json(await post({ ...command, expectedRevision: command.expectedRevision + 1 }), 409)).code, "REVISION_CONFLICT");
+
+  const events = async () => (await admin.query(`SELECT actor_ref, payload FROM app.audit_event
+    WHERE event_type='v2.scope_progress.updated' AND payload->'references'->>'commandId'=$1`, [command.commandId])).rows;
+  // Fail only this synthetic command, during its audit append after both stage transitions.
+  await admin.query(`CREATE FUNCTION app.c5_test_fail_scope_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'forced C5 audit failure'; END $$;
+    CREATE TRIGGER c5_test_fail_scope_audit AFTER INSERT ON app.audit_event FOR EACH ROW
+      WHEN (NEW.event_type = 'v2.scope_progress.updated' AND NEW.payload->'references'->>'commandId' = '${command.commandId}')
+      EXECUTE FUNCTION app.c5_test_fail_scope_audit()`);
+  try {
+    assert.equal((await post(command)).status, 503);
+    assert.deepEqual(await read(), start, "both transitions roll back with the audit event");
+    assert.deepEqual(await events(), [], "audit-chain: rollback");
+  } finally {
+    await admin.query("DROP TRIGGER c5_test_fail_scope_audit ON app.audit_event; DROP FUNCTION app.c5_test_fail_scope_audit()");
+  }
+
+  assert.deepEqual((await Promise.all([post(command), post(command)])).map(response => response.status), [204, 204]);
+  assert.equal((await json(await post({ ...command, expectedRevision: command.expectedRevision + 1 }), 409)).code, "IDEMPOTENCY_CONFLICT");
+  const saved = await read();
+  assert.deepEqual(saved.items.find(item => item.scopeItemId === ordinary.scopeItemId),
+    { ...ordinary, stage: "complete", revision: ordinary.revision + 2 });
+  assert.deepEqual(saved.items.find(item => item.scopeItemId === proof.scopeItemId), proof);
+  assert.equal((await g3.releases(f)).siteComplete, false, "ordinary scope completion cannot clear the proof item");
+  const recorded = await events();
+  assert.equal(recorded.length, 1, "audit-chain: replay");
+  const [event] = recorded;
+  const { rows: [actor] } = await admin.query("SELECT id FROM app.membership WHERE tenant_id=$1 AND role='owner'", [f.owner.realContext.tenantId]);
+  assert.equal(event.actor_ref, `membership:${actor.id}`, "audit-chain: event");
+  assert.equal(event.payload.references.stage, "complete");
+  assert.equal(event.payload.references.revision, String(ordinary.revision + 2));
+  await verifyTenantChain(f.context.tenantId);
+});
+
 test("G3 link refusals: a made-up token, an expired link and an altered link with the second firm signed in are one refusal", async () => {
   const f = await g3.ready();
   const expired = await g3.direct(f, { ...g3.release(1), expiresInDays: 30 }, () => Date.now() - 31 * 86_400_000);
