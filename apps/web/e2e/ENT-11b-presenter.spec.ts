@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { recordAdditional } from "./entitlement-step.js";
 
 test.setTimeout(600_000);
 const pounds = (pence: number) => `£${Math.floor(pence / 100).toLocaleString("en-GB")}.${String(pence % 100).padStart(2, "0")}`;
@@ -54,6 +55,7 @@ test("ENT-11b Northside presenter path", async ({ page, browser }, info) => {
   expect(extraNet).not.toBe(108000); // 6 × £180.00 before the contract's tendered adjustment; the database applied it
   expect(extraNet).toBe(104220); // 6 × 18000p at -35/1000 = 6 × 17370p (exact)
   await expect(page.getByTestId("extra-state")).toHaveText("Priced - ready to submit");
+  await recordAdditional(page);
 
   await switchTo("supervisor");
   await link(approvals).click();

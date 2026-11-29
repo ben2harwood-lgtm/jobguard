@@ -19,7 +19,11 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
     if (action === "send" && role !== "surveyor" && role !== "commercial_manager") throw new DemoError("PERMISSION_DENIED", 403);
     const boundSchema = z.object({ ...common, requestId: z.guid({ error: "Invalid uuid" }), revisionHash: z.string().regex(/^[a-f0-9]{64}$/u), netPence: z.number().int().positive().max(1_000_000_000_000), stepIndex: z.number().int().nonnegative().optional() }).strict();
     const rejectSchema = boundSchema.extend({ stepIndex: z.number().int().min(0).max(20), reasonCode: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/u) });
-    const withdrawSchema = z.object({ ...common, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order"]) }).strict();
+    const withdrawSchema = z.object({ ...common, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order", "included_in_rate"]) }).strict();
+    // EP-CC-S2a: the surveyor says whether the priced binding on screen is really extra (docs/contracts/extra-entitlement-v1.md).
+    const entitlementSchema = z.object({ ...common, bindingId: z.guid({ error: "Invalid uuid" }), outcome: z.enum(["additional", "included_in_order", "included_in_rate", "unclear"]),
+      reasonCode: z.enum(["not_on_order", "quantity_exceeds_order", "different_location", "separate_visit", "ancillary_to_ordered_item", "same_as_ordered_item", "needs_client_instruction"]),
+      rationale: z.string().min(1).max(500).refine(v => v.trim().length > 0) }).strict();
     const priceSchema = z.object({ ...common, quantity: z.number().int().min(1).max(1000), sorCode: z.string().min(1).max(100) }).strict();
     // A revision names the request it answers (the one on screen), so an identical HTTP retry rebuilds the identical command.
     const reviseSchema = priceSchema.extend({ requestId: z.guid({ error: "Invalid uuid" }) }).strict();
@@ -27,6 +31,7 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
       : action === "revise" ? parseDemoBody(reviseSchema, await bodyOf(request))
       : action === "reject" ? parseDemoBody(rejectSchema, await bodyOf(request))
       : action === "withdraw" ? parseDemoBody(withdrawSchema, await bodyOf(request))
+      : action === "entitlement" ? parseDemoBody(entitlementSchema, await bodyOf(request))
       : action === "approve" || action === "send" ? parseDemoBody(boundSchema, await bodyOf(request))
       : parseDemoBody(z.object(common).strict(), await bodyOf(request));
     const jobId = uuid(body.jobId), commandId = body.commandId ?? randomUUID();
@@ -50,6 +55,12 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
       const result = await repo.reviseExtra(tenant, member, { version: "revise-extra.v2", commandId, jobId, extraId, basis: { kind: "server_sor", sorCode: price.sorCode, claimedQuantity: String(price.quantity) },
         reason: answered.kind === "rejected" ? "response_to_rejection" : "quantity_corrected", answersRequestId });
       return json({ version: "northside-revised.v1", environment: "synthetic_demo", realExternalActions: 0, netPence: (result.basis as { netPence: number }).netPence, result });
+    }
+    if (action === "entitlement") {
+      if (role !== "surveyor") throw new DemoError("PERMISSION_DENIED", 403);
+      const d = parseDemoBody(entitlementSchema, body);
+      return json({ version: "northside-entitlement.v1", environment: "synthetic_demo", realExternalActions: 0,
+        result: await repo.decideEntitlement(tenant, member, { version: "decide-extra-entitlement.v1", commandId, jobId, extraId, bindingId: uuid(d.bindingId), outcome: d.outcome, reasonCode: d.reasonCode, rationale: d.rationale }) });
     }
     if (action === "withdraw") {
       if (!["supervisor", "surveyor", "commercial_manager"].includes(role)) throw new DemoError("PERMISSION_DENIED", 403);

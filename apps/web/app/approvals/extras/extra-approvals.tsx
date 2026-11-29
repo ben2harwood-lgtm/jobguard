@@ -8,8 +8,13 @@ import { pounds } from "../../lib/pounds";
 import styles from "../../northside/northside.module.css";
 
 type Extra = { extraId: string; jobId: string; orderReference: string; description: string; note: string; state: string; hasPhoto: boolean; residentConfirmed: boolean; quotedPence: number | null; netPence: number | null; requestId: string | null; revisionHash: string | null;
-  steps: Array<{ index: number; role: string; done: boolean }>; nextStepIndex: number | null; nextStepRole: string | null; clientRequired: boolean; linkIssued: boolean; linkClosed: string | null; outcome: string | null };
+  steps: Array<{ index: number; role: string; done: boolean }>; nextStepIndex: number | null; nextStepRole: string | null; clientRequired: boolean; linkIssued: boolean; linkClosed: string | null; outcome: string | null;
+  bindingId?: string | null; entitlement?: string | null };
 type Rate = { code: string; description: string; unit: string; ratePence: number };
+// EP-CC-S2a (docs/contracts/extra-entitlement-v1.md): the surveyor's answer to "is this really extra?". Only "additional" lets approval go on.
+const entitlementWords: Record<string, string> = { additional: "Additional work", included_in_order: "Included in the order", included_in_rate: "Included in the rate", unclear: "Unclear" };
+const reasonWords: Record<string, string> = { not_on_order: "Not on the order", quantity_exceeds_order: "Quantity exceeds the order", different_location: "Different location", separate_visit: "Separate visit",
+  ancillary_to_ordered_item: "Part of an ordered item", same_as_ordered_item: "Same as an ordered item", needs_client_instruction: "Needs the client's instruction" };
 const words: Record<string, string> = { logged: "Logged", awaiting_approval: "Waiting for approval", approved: "Approved", rejected: "Not approved", withdrawn: "Withdrawn" };
 async function act(extra: Extra, action: string, body: Record<string, unknown>) {
   const r = await fetch(`/api/northside/extras/${extra.extraId}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: "northside-command.v1", jobId: extra.jobId, commandId: crypto.randomUUID(), ...((action === "approve" || action === "send" || action === "reject") ? { requestId: extra.requestId, revisionHash: extra.revisionHash, netPence: extra.netPence, ...(action === "approve" || action === "reject" ? { stepIndex: extra.nextStepIndex } : {}) } : {}), ...body }) });
@@ -41,10 +46,11 @@ export function ExtraApprovals() {
   async function run(extra: Extra, action: string, body: Record<string, unknown> = {}) {
     setBusy(true); setError(""); setOutcome("");
     try {
-      const r = await act(extra, action, body); if (!r.ok) throw new Error(`That step was refused (${r.body.code}).`);
+      const r = await act(extra, action, body);
+      if (!r.ok) throw new Error(r.body.code === "ENTITLEMENT_UNDECIDED" ? "That step was refused: the surveyor must first record that this extra is additional work (ENTITLEMENT_UNDECIDED)." : `That step was refused (${r.body.code}).`);
       if (action === "send") setLinks(previous => ({ ...previous, [extra.extraId]: { extraId: extra.extraId, path: r.body.path, recipient: r.body.recipient } }));
       await load();
-      if (["reject", "withdraw", "revise"].includes(action)) setOutcome(action === "revise" ? "Price revised. A new approval request was created." : action === "reject" ? "Extra rejected." : "Extra withdrawn.");
+      if (["reject", "withdraw", "revise", "entitlement"].includes(action)) setOutcome(action === "revise" ? "Price revised. A new approval request was created." : action === "reject" ? "Extra rejected." : action === "entitlement" ? "Decision recorded." : "Extra withdrawn.");
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   return <main className={styles.page}>
@@ -76,6 +82,13 @@ export function ExtraApprovals() {
           <div className={styles.row}><label htmlFor={`qty-${x.extraId}`}>Quantity measured</label><input id={`qty-${x.extraId}`} inputMode="numeric" value={card.quantity} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, quantity: e.target.value } })} /></div>
           <p>Demo setting, not a real rule. Sent for pricing: <strong data-testid="price-preview">{measured ?? "-"}</strong>. The server prices only the quantity beyond the order, with the contract's tendered adjustment.</p>
           <div className={styles.actions}><button disabled={busy || measured === null} onClick={() => { if (!busy && measured !== null) void run(x, "price", { sorCode: card.code, quantity: qty }); }}>Price this extra</button></div></div>}
+        {role === "surveyor" && ["logged", "awaiting_approval"].includes(x.state) && !x.outcome && x.bindingId && <div data-testid="entitlement">
+          <p>Is this really extra? {x.entitlement ? <>Recorded: <strong data-testid="entitlement-outcome">{entitlementWords[x.entitlement] ?? x.entitlement}</strong>.</> : "Not decided yet."} Approval waits for "Additional work" when the price has a flag (free text, a manual price, more than the order, or a contract that may include it).</p>
+          <div className={styles.row}><label htmlFor={`ent-outcome-${x.extraId}`}>Decision</label><select id={`ent-outcome-${x.extraId}`} value={reason[`ent-outcome-${x.extraId}`] ?? ""} onChange={e => setReason({ ...reason, [`ent-outcome-${x.extraId}`]: e.target.value })}><option value="">Choose a decision</option>{Object.entries(entitlementWords).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          <div className={styles.row}><label htmlFor={`ent-reason-${x.extraId}`}>Reason</label><select id={`ent-reason-${x.extraId}`} value={reason[`ent-reason-${x.extraId}`] ?? ""} onChange={e => setReason({ ...reason, [`ent-reason-${x.extraId}`]: e.target.value })}><option value="">Choose a reason</option>{Object.entries(reasonWords).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          <div className={styles.row}><label htmlFor={`ent-why-${x.extraId}`}>Why (kept with the decision, never shown to the client)</label><input id={`ent-why-${x.extraId}`} maxLength={500} value={reason[`ent-why-${x.extraId}`] ?? ""} onChange={e => setReason({ ...reason, [`ent-why-${x.extraId}`]: e.target.value })} /></div>
+          <button disabled={busy || !reason[`ent-outcome-${x.extraId}`] || !reason[`ent-reason-${x.extraId}`] || !(reason[`ent-why-${x.extraId}`] ?? "").trim()} onClick={() => void run(x, "entitlement", { bindingId: x.bindingId, outcome: reason[`ent-outcome-${x.extraId}`], reasonCode: reason[`ent-reason-${x.extraId}`], rationale: reason[`ent-why-${x.extraId}`] })}>Record decision</button>
+        </div>}
         {role === "supervisor" && x.state === "logged" && x.quotedPence !== null && x.requestId === null && <div className={styles.actions}><button disabled={busy} onClick={() => void run(x, "submit")}>Submit for approval</button></div>}
         {queue.some(q => q.request_id === x.requestId && q.overdue) && <p role="status">Mandatory approval overdue. {queue.some(q => q.request_id === x.requestId && q.escalated) ? "The named backup is now eligible; original approvers remain eligible." : "Waiting for an eligible approver."}</p>}
         {x.state === "awaiting_approval" && queue.some(q => q.variation_id === x.extraId && q.request_id === x.requestId && q.step_index === x.nextStepIndex) && <div className={styles.actions}><button disabled={busy} onClick={() => void run(x, "approve")}>Approve as {role.replace("_", " ")}</button></div>}
@@ -84,7 +97,7 @@ export function ExtraApprovals() {
           <button disabled={busy || !reason[`reject-${x.extraId}`]} onClick={() => void run(x, "reject", { reasonCode: reason[`reject-${x.extraId}`] })}>Reject this extra</button>
         </div>}
         {["supervisor", "surveyor", "commercial_manager"].includes(role) && ["logged", "awaiting_approval"].includes(x.state) && <div>
-          <div className={styles.row}><label htmlFor={`withdraw-${x.extraId}`}>Reason for withdrawal</label><select id={`withdraw-${x.extraId}`} required value={reason[`withdraw-${x.extraId}`] ?? ""} onChange={e => setReason({ ...reason, [`withdraw-${x.extraId}`]: e.target.value })}><option value="">Choose a reason</option><option value="not_done">Not done</option><option value="raised_in_error">Raised in error</option><option value="resident_cancelled">Resident cancelled</option><option value="already_on_order">Already on order</option></select></div>
+          <div className={styles.row}><label htmlFor={`withdraw-${x.extraId}`}>Reason for withdrawal</label><select id={`withdraw-${x.extraId}`} required value={reason[`withdraw-${x.extraId}`] ?? ""} onChange={e => setReason({ ...reason, [`withdraw-${x.extraId}`]: e.target.value })}><option value="">Choose a reason</option><option value="not_done">Not done</option><option value="raised_in_error">Raised in error</option><option value="resident_cancelled">Resident cancelled</option><option value="already_on_order">Already on order</option><option value="included_in_rate">Included in the rate</option></select></div>
           <button disabled={busy || !reason[`withdraw-${x.extraId}`]} onClick={() => void run(x, "withdraw", { reasonCode: reason[`withdraw-${x.extraId}`] })}>Withdraw this extra</button>
         </div>}
         {role === "surveyor" && ["approved", "rejected"].includes(x.outcome ?? x.state) && rates[x.jobId] && <div>

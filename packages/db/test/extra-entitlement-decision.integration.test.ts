@@ -1,0 +1,267 @@
+// EP-CC-S2a: is the extra really extra? (docs/contracts/extra-entitlement-v1.md) on real PostgreSQL 16. Made-up data only.
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ExtraApprovalRepository, SiteExtraRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
+import { approveInput, chainWorld, cluster, command, demoRules, emailOf, newToken, raiseOn, reviseRules, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
+import { ContractorRepository } from "../src/index.js";
+import { decideV1, priceV2, reviseV2 } from "./extra-price-v2-fixtures.js";
+import { testActorContext } from "./tenant-context-test-utils.js";
+
+let c: Cluster, w: ChainWorld, repo: ExtraApprovalRepository;
+const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string; message?: string }) => e.code ?? e.message ?? String(e));
+const as = async (m: AuthenticatedMembership) => testActorContext(c.admin, await w.ctx, m);
+const surveyor = () => w.members.surveyor.member, sup = () => w.members.supervisor.member, sup2 = () => w.supervisor2.member, client = () => w.members.client_approver.member;
+const q = async (sql: string, args: unknown[] = []) => (await c.admin.query(sql, args)).rows;
+const flags = async (jobId: string, extraId: string, bindingId: string) =>
+  (await q("SELECT app.xa_entitlement_flags($1,$2,$3,$4) f", [w.p.tenantId, jobId, extraId, bindingId]))[0].f as string[];
+const outcome = async (requestId: string) => (await q("SELECT kind,actor_kind,by_rule FROM app.extra_approval_outcome WHERE request_id=$1", [requestId]))[0] ?? null;
+const facts = async (requestId: string) => q("SELECT step_index,step_role FROM app.extra_approval_step_fact WHERE request_id=$1 ORDER BY step_index", [requestId]);
+
+/** Revise the contract so new jobs carry this inclusion rule (or none), and these approval rules. */
+async function contract(inclusion: "yes" | "no" | "unknown" | null, rules: unknown = demoRules) {
+  const contracts = await new ContractorRepository(c.runtime).query(w.p, { version: "contractor-query.v1", tenantId: w.p.tenantId, resource: "contracts" });
+  const { inclusionRule: _old, ...document } = contracts.contracts.filter(x => x.client_id === w.demo.clientId).at(-1)!.document as Record<string, unknown>;
+  await command(c, w, { kind: "contract.revise", clientId: w.demo.clientId, contractId: w.demo.contractId, rules,
+    document: { ...document, reference: `S2A ${randomUUID()}`.slice(0, 40), ...(inclusion ? { inclusionRule: { ratesIncludeAncillaries: inclusion, clause: "Fictional clause 4.2" } } : {}) } });
+}
+/** A new job whose order (with two lines) uses the latest contract version. Returns its number so a later import can revise the order. */
+async function job() {
+  const n = w.nextOrder++;
+  await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv", csv: demoFile([demoRow(w.demo, n)]) });
+  const jobId = (await q("SELECT job_id FROM app.work_order WHERE tenant_id=$1 AND reference=$2", [w.p.tenantId, `WO-DEMO-${String(n).padStart(3, "0")}`]))[0]?.job_id as string | undefined
+    ?? (await q("SELECT job_id FROM app.work_order WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 1", [w.p.tenantId]))[0].job_id as string;
+  return { n, jobId };
+}
+async function newOrderRevision(n: number) {
+  await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
+    csv: demoFile([demoRow(w.demo, n, { expectedRevision: 1, dueOn: "2026-10-29" })]) });
+}
+const submit = async (jobId: string, extraId: string) =>
+  repo.submitExtra(await as(sup()), sup(), { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId });
+const decide = async (i: { jobId: string; extraId: string; bindingId: string }, outcome: Parameters<typeof decideV1>[1] = "additional", by = surveyor(), reason = "not_on_order") =>
+  repo.decideEntitlement(await as(by), by, decideV1(i, outcome, reason));
+/** A free-text extra, quoted by the surveyor and submitted: flagged no_rate_code and manual_price. */
+async function quoted(net: number, jobId?: string) {
+  const j = jobId ?? (await job()).jobId, extraId = await raiseOn(c, w, j);
+  const priced = await repo.priceExtra(await as(surveyor()), surveyor(), priceV2({ commandId: randomUUID(), jobId: j, extraId, netPence: net }));
+  const s = await submit(j, extraId);
+  return { jobId: j, extraId, bindingId: String(priced.bindingId), requestId: String(s.requestId), hash: String(s.revisionHash), net, result: s };
+}
+
+beforeAll(async () => {
+  vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+  c = await cluster(); w = await chainWorld(c); repo = new ExtraApprovalRepository(c.runtime);
+}, 300_000);
+afterAll(async () => { await c?.close(); vi.unstubAllEnvs(); });
+
+describe("the contract's inclusion rule", () => {
+  it("is optional, validated by the database and the core schema, and a version without it reads as unknown", async () => {
+    await contract(null);
+    const { jobId } = await job(), extraId = await raiseOn(c, w, jobId);
+    const priced = await repo.priceExtra(await as(surveyor()), surveyor(), priceV2({ commandId: randomUUID(), jobId, extraId, netPence: 1000 }));
+    expect(await flags(jobId, extraId, String(priced.bindingId))).toContain("ancillary_rule");
+    const base = (await q("SELECT document FROM app.client_contract_version WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 1", [w.p.tenantId]))[0].document;
+    const valid = async (d: unknown) => (await q("SELECT app.valid_client_contract($1::jsonb) ok", [JSON.stringify(d)]))[0].ok as boolean;
+    expect(await valid(base)).toBe(true);
+    expect(await valid({ ...base, inclusionRule: { ratesIncludeAncillaries: "no" } })).toBe(true);
+    expect(await valid({ ...base, inclusionRule: { ratesIncludeAncillaries: "yes", clause: "x".repeat(1000) } })).toBe(true);
+    for (const bad of [{ ratesIncludeAncillaries: "maybe" }, { ratesIncludeAncillaries: "no", clause: "" }, { ratesIncludeAncillaries: "no", clause: "   " },
+      { ratesIncludeAncillaries: "no", clause: "x".repeat(1001) }, { ratesIncludeAncillaries: "no", extra: 1 }, {}, "no", null])
+      expect(await valid({ ...base, inclusionRule: bad }), JSON.stringify(bad)).toBe(false);
+    expect(await valid({ ...base, other: 1 })).toBe(false);
+  });
+});
+
+describe("flags", () => {
+  it("raises each flag by its own condition and nothing for a coded new item under a no-ancillaries contract", async () => {
+    await contract("no");
+    // Coded capture of an item not on the order (CLEAR-GUTTER): server_sor binding at submission, coverage new, contract says no.
+    const a = await job(), op = w.members.operative.member;
+    const coded = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: a.jobId, sorCode: "CLEAR-GUTTER", quantity: "2", note: "Fictional gutter" });
+    const codedSubmit = await submit(a.jobId, coded.variationId);
+    const codedBinding = (await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [codedSubmit.requestId]))[0].binding_id as string;
+    expect(await flags(a.jobId, coded.variationId, codedBinding)).toEqual([]);
+    // With no flag the rules apply as before: the first contractor step is accepted without a decision.
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput({ jobId: a.jobId, requestId: String(codedSubmit.requestId), hash: String(codedSubmit.revisionHash), net: Number(codedSubmit.netPence) }, 0));
+    // Coded capture of an item already on the order, claimed above it: excess_over_order only.
+    const b = await job();
+    const door = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: b.jobId, sorCode: "REPAIR-DOOR", quantity: "3", note: "Fictional doors" });
+    const doorSubmit = await submit(b.jobId, door.variationId);
+    const doorBinding = (await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [doorSubmit.requestId]))[0].binding_id as string;
+    expect(await flags(b.jobId, door.variationId, doorBinding)).toEqual(["excess_over_order"]);
+    // Free text, quoted: no_rate_code and manual_price; still no ancillary_rule under "no".
+    const free = await quoted(1000);
+    expect(await flags(free.jobId, free.extraId, free.bindingId)).toEqual(["no_rate_code", "manual_price"]);
+    // Free text priced against a rate code by the surveyor: no_rate_code only (a v2 server_sor basis is not manual).
+    const c2 = await job(), extraId = await raiseOn(c, w, c2.jobId);
+    const sorPriced = await repo.priceExtra(await as(surveyor()), surveyor(), { version: "price-extra.v2", commandId: randomUUID(), jobId: c2.jobId, extraId, basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "1" } });
+    expect(await flags(c2.jobId, extraId, String(sorPriced.bindingId))).toEqual(["no_rate_code"]);
+    // Contract says yes, or says nothing: ancillary_rule once the order has a line.
+    for (const rule of ["yes", "unknown"] as const) {
+      await contract(rule);
+      const x = await quoted(1000);
+      expect(await flags(x.jobId, x.extraId, x.bindingId)).toEqual(["no_rate_code", "manual_price", "ancillary_rule"]);
+    }
+  });
+});
+
+describe("the decision", () => {
+  beforeAll(async () => { await contract("unknown"); }, 120_000);
+
+  it("binds to the exact binding, order revision, contract version and flags; replays and conflicts on its receipt; stores the rationale only in the tenant table", async () => {
+    const s = await quoted(1000), input = decideV1(s, "additional", "not_on_order", "Fictional: new gutter run, not on the order");
+    const d = await repo.decideEntitlement(await as(surveyor()), surveyor(), input);
+    expect(d).toMatchObject({ extraId: s.extraId, bindingId: s.bindingId, outcome: "additional", reasonCode: "not_on_order", decisionNumber: 1,
+      flags: ["no_rate_code", "manual_price", "ancillary_rule"], ruleStepRecorded: false, state: "awaiting_approval" });
+    const [row] = await q("SELECT d.*,w.contract_version_id wo_contract,cur.revision_id wo_current FROM app.extra_entitlement_decision d JOIN app.work_order w ON w.id=d.work_order_id JOIN app.work_order_current cur ON cur.work_order_id=w.id WHERE d.id=$1", [d.decisionId]);
+    expect(row).toMatchObject({ binding_id: s.bindingId, contract_version_id: row.wo_contract, work_order_revision_id: row.wo_current, rationale: input.rationale, actor_membership_id: surveyor().membershipId });
+    const audit = await q("SELECT payload::text p FROM app.audit_event WHERE event_type='contractor.extra.entitlement_decided' AND subject_ref=$1", [s.extraId]);
+    expect(audit).toHaveLength(1); expect(audit[0].p).not.toContain("new gutter run"); expect(audit[0].p).toContain(row.rationale_sha256);
+    const count = async () => (await q("SELECT count(*)::int n FROM app.extra_entitlement_decision WHERE tenant_id=$1", [w.p.tenantId]))[0].n;
+    const before = await count();
+    expect(await repo.decideEntitlement(await as(surveyor()), surveyor(), input)).toEqual(d);
+    for (const changed of [{ rationale: "Fictional: changed" }, { outcome: "unclear" }, { reasonCode: "separate_visit" }])
+      expect(await code(repo.decideEntitlement(await as(surveyor()), surveyor(), { ...input, ...changed }))).toBe("COMMAND_CONFLICT");
+    expect(await count()).toBe(before);
+    // Immutable.
+    expect(await code(c.admin.query("UPDATE app.extra_entitlement_decision SET outcome='unclear' WHERE id=$1", [d.decisionId]))).not.toBe("ok");
+  });
+
+  it("refuses non-surveyors, malformed bodies, unknown and stale bindings, decided requests and other states", async () => {
+    const s = await quoted(1000);
+    expect(await code(decide(s, "additional", sup()))).toBe("PERMISSION_DENIED");
+    expect(await code(decide(s, "additional", client()))).toBe("PERMISSION_DENIED");
+    for (const bad of [{ outcome: "extra" }, { reasonCode: "because" }, { rationale: "" }, { rationale: "   " }, { rationale: "x".repeat(501) }, { bindingId: "nope" }, { flags: [] }])
+      expect(await code(repo.decideEntitlement(await as(surveyor()), surveyor(), { ...decideV1(s), ...bad })), JSON.stringify(bad)).toBe("INVALID_COMMAND");
+    expect(await code(decide({ ...s, bindingId: randomUUID() }))).toBe("NOT_FOUND");
+    // A new price revision makes the old binding stale.
+    await repo.rejectExtra(await as(sup()), sup(), { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_not_agreed" });
+    const revised = await repo.reviseExtra(await as(surveyor()), surveyor(), await reviseV2(c, { commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, netPence: 900 }));
+    expect(await code(decide(s))).toBe("STALE_REVISION");
+    await decide({ ...s, bindingId: String(revised.bindingId) });
+    // Approved: REQUEST_DECIDED. Withdrawn: INVALID_TRANSITION.
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput({ ...s, requestId: String(revised.requestId), hash: String(revised.revisionHash), net: 900 }, 0));
+    expect(await outcome(String(revised.requestId))).toMatchObject({ kind: "approved" });
+    expect(await code(decide({ ...s, bindingId: String(revised.bindingId) }))).toBe("REQUEST_DECIDED");
+    const x = await quoted(1000);
+    await repo.withdrawExtra(await as(sup()), sup(), { version: "withdraw-extra.v1", commandId: randomUUID(), jobId: x.jobId, extraId: x.extraId, reasonCode: "not_done" });
+    expect(await code(decide(x))).toBe("INVALID_TRANSITION");
+  });
+});
+
+describe("the guard on every approval path", () => {
+  beforeAll(async () => { await contract("unknown"); }, 120_000);
+
+  it("refuses a contractor step until a valid additional decision; included and unclear never unblock; submit, reject and withdraw stay open", async () => {
+    const s = await quoted(40000);
+    expect(s.result).toMatchObject({ state: "awaiting_approval" });
+    expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+    for (const o of ["included_in_order", "included_in_rate", "unclear"] as const) {
+      await decide(s, o, surveyor(), o === "unclear" ? "needs_client_instruction" : "same_as_ordered_item");
+      expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0))), o).toBe("ENTITLEMENT_UNDECIDED");
+    }
+    // The latest decision counts: additional after unclear unblocks.
+    await decide(s, "additional");
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+    expect(await outcome(s.requestId)).toMatchObject({ kind: "approved" });
+    // A direct writer is refused by the trigger too.
+    const t = await quoted(40000);
+    const direct = await c.admin.query(`INSERT INTO app.extra_approval_outcome(tenant_id,id,job_id,variation_id,request_id,kind,actor_kind,actor_membership_id,by_rule,command_id)
+      SELECT tenant_id,gen_random_uuid(),job_id,variation_id,id,'approved','member',$2,false,gen_random_uuid() FROM app.extra_approval_request WHERE id=$1`, [t.requestId, sup().membershipId])
+      .then(() => "ok", (e: { code?: string; message?: string }) => `${e.code}:${e.message}`);
+    expect(direct).toBe("23514:ENTITLEMENT_UNDECIDED");
+    // Rejection and withdrawal stay available while undecided; an included decision is followed by withdrawal with its reason.
+    await repo.rejectExtra(await as(sup()), sup(), { ...approveInput(t, 0), version: "reject-extra.v1", reasonCode: "price_not_agreed" });
+    expect(await outcome(t.requestId)).toMatchObject({ kind: "rejected" });
+    const u = await quoted(40000);
+    await decide(u, "included_in_rate", surveyor(), "ancillary_to_ordered_item");
+    await repo.withdrawExtra(await as(sup()), sup(), { version: "withdraw-extra.v1", commandId: randomUUID(), jobId: u.jobId, extraId: u.extraId, reasonCode: "included_in_rate" });
+    expect(await outcome(u.requestId)).toMatchObject({ kind: "withdrawn" });
+  });
+
+  it("needs a fresh decision after a new order revision; a screen may pre-fill, the server never carries it over", async () => {
+    const j = await job(), s = await quoted(40000, j.jobId);
+    await decide(s);
+    await newOrderRevision(j.n);
+    expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+    const again = await decide(s);
+    expect(again.decisionNumber).toBe(2);
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+  });
+
+  it("refuses the client's approval until decided, then the client approves", async () => {
+    const s = await quoted(150000);
+    // The client step is checked on its own: take the company steps under an additional decision, then supersede it with an unclear one.
+    await decide(s, "additional");
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+    await repo.approveExtraStep(await as(sup2()), sup2(), approveInput(s, 1));
+    await decide(s, "unclear", surveyor(), "needs_client_instruction");
+    const token = newToken(), email = await emailOf(c, w, client().membershipId);
+    await repo.issueClientApproval(await as(surveyor()), surveyor(), { version: "issue-client-approval.v1", commandId: randomUUID(), jobId: s.jobId, requestId: s.requestId,
+      approverMembershipId: client().membershipId, recipient: email, linkToken: token, expiresAt: new Date(Date.now() + 3600_000) });
+    const clientDecide = async () => repo.decideClientApproval(await as(client()), client(), { version: "decide-client-approval.v1", commandId: randomUUID(), jobId: s.jobId, requestId: s.requestId,
+      linkToken: token, email, revisionHash: s.hash, netPence: s.net, decision: "approve", fictionalRoleName: "Fictional Housing Approver", actualTesterReference: "tester:practice-ben" });
+    expect(await code(clientDecide())).toBe("ENTITLEMENT_UNDECIDED");
+    await decide(s, "additional");
+    await clientDecide();
+    expect(await outcome(s.requestId)).toMatchObject({ kind: "approved", actor_kind: "client_approver" });
+  });
+});
+
+describe("a rules-only contract", () => {
+  const rulesOnly = (client: unknown) => ({ version: "approval-rules.v1", proceedLimit: { pence: 25000, currency: "GBP" }, bands: [{ upToPence: null, steps: [] }],
+    clientApproval: client, evidence: { photosRequired: true, residentConfirmationRequired: false } });
+
+  it("holds the rule step of a flagged extra; an additional decision records it and approves; included or unclear never do", async () => {
+    await contract("unknown", rulesOnly({ kind: "none" }));
+    const s = await quoted(1000);
+    expect(s.result).toMatchObject({ state: "awaiting_approval", entitlementHeld: true });
+    expect(await facts(s.requestId)).toEqual([]); expect(await outcome(s.requestId)).toBeNull();
+    expect((await decide(s, "unclear", surveyor(), "needs_client_instruction")).ruleStepRecorded).toBe(false);
+    expect(await facts(s.requestId)).toEqual([]);
+    const d = await decide(s);
+    expect(d).toMatchObject({ ruleStepRecorded: true, state: "approved", requestId: s.requestId });
+    expect(await facts(s.requestId)).toEqual([expect.objectContaining({ step_index: 0, step_role: "contract_rule" })]);
+    expect(await outcome(s.requestId)).toMatchObject({ kind: "approved", by_rule: true });
+    // Unflagged: auto-approved as before, with no hold.
+    await contract("no", rulesOnly({ kind: "none" }));
+    const a = await job(), op = w.members.operative.member;
+    const coded = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: a.jobId, sorCode: "CLEAR-GUTTER", quantity: "2", note: "Fictional gutter" });
+    const auto = await submit(a.jobId, coded.variationId);
+    expect(auto).toMatchObject({ state: "approved" }); expect(auto.entitlementHeld).toBeUndefined();
+  });
+
+  it("with a client step: the decision records only the rule step and the client step stays pending", async () => {
+    await contract("unknown", rulesOnly({ kind: "threshold", abovePence: 500, beforeWorkAbovePence: 100000, timeLimitMinutes: 2880 }));
+    const s = await quoted(1000);
+    expect(s.result).toMatchObject({ entitlementHeld: true });
+    expect(await decide(s)).toMatchObject({ ruleStepRecorded: true, state: "awaiting_approval" });
+    expect(await facts(s.requestId)).toHaveLength(1); expect(await outcome(s.requestId)).toBeNull();
+  });
+
+  it("late pricing of a submitted extra is held too, and a withdrawn request is never revived", async () => {
+    await contract("unknown", rulesOnly({ kind: "none" }));
+    const { jobId } = await job(), extraId = await raiseOn(c, w, jobId);
+    await submit(jobId, extraId);
+    const late = await repo.priceExtra(await as(surveyor()), surveyor(), priceV2({ commandId: randomUUID(), jobId, extraId, netPence: 1000 }));
+    expect(late).toMatchObject({ state: "awaiting_approval", entitlementHeld: true });
+    await repo.withdrawExtra(await as(sup()), sup(), { version: "withdraw-extra.v1", commandId: randomUUID(), jobId, extraId, reasonCode: "not_done" });
+    expect(await code(decide({ jobId, extraId, bindingId: String(late.bindingId) }))).toBe("INVALID_TRANSITION");
+    const requestId = String(late.requestId);
+    expect(await facts(requestId)).toEqual([]); expect(await outcome(requestId)).toMatchObject({ kind: "withdrawn" });
+  });
+});
+
+describe("what does not change", () => {
+  it("a decision writes only its own row, receipt and audit event", async () => {
+    await contract("unknown", demoRules);
+    await reviseRules(c, w, demoRules);
+    const s = await quoted(40000);
+    const tables = ["variation", "variation_revision", "extra_origin", "extra_approval_request", "extra_approval_step_fact", "extra_approval_outcome", "extra_event",
+      "extra_duplicate_disposition", "extra_pricing_basis", "extra_approval_revision_binding"];
+    const snap = async () => Object.fromEntries(await Promise.all(tables.map(async t => [t, (await q(`SELECT count(*)::int n FROM app.${t} WHERE tenant_id=$1`, [w.p.tenantId]))[0].n])));
+    const before = await snap();
+    await decide(s);
+    expect(await snap()).toEqual(before);
+  });
+});
