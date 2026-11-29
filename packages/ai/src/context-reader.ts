@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, numberWords, plainDraft, plainItemBoundary, plainNextItem, priceDescription, rateAfter, priceCondition, saidAmountOpen, spokenCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimPriceSuffix, trimSourceText, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
+import { amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceDescription, rateAfter, priceCondition, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimPriceSuffix, trimSourceText, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -26,12 +26,13 @@ function thousands(words: string): number | null {
   return value !== null && value > 0 && value < 1000 ? value * 100_000 : null;
 }
 /** Keep number checks inside the same item boundaries that the context reader passes to plainDraft. */
-const isNextItem = (next: string) => plainNextItem(next, isWork, isTiming);
 function itemClauses(text: string): string[] {
   const clauses: string[] = [];
+  const recognition = plainRecognition(text);
+  const isNextItem = (next: string, from: number) => plainNextItem(next, isWork, isTiming, recognition.totalAt(from));
   let start = 0;
   for (let i = 0; i < text.length; i++) {
-    const separator = plainItemBoundary(text, i, start, isNextItem);
+    const separator = plainItemBoundary(text, i, start, isNextItem, recognition);
     if (separator) {
       clauses.push(text.slice(start, i)); start = i + separator; i = start - 1;
     }
@@ -120,7 +121,7 @@ const roomName = (words: string) => {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 };
 const keyOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/gu, "-").replace(/^-|-$/gu, "").slice(0, 80) || "area";
-function stripLeadingRoom(value: string): { room: string; rest: string; offset: number } | null {
+function stripLeadingRoom(value: string, alreadyVisible = false): { room: string; rest: string; offset: number } | null {
   const leading = leadingContentOffset(value);
   const match = leadingRoom.exec(value.slice(leading));
   if (!match) return null;
@@ -129,13 +130,13 @@ function stripLeadingRoom(value: string): { room: string; rest: string; offset: 
   const rest = value.slice(leading + match[0].length + filler.length);
   // "Kitchen refit", "Loft conversion": a job title, not work in a room.
   if (/^(?:refit|re-fit|refurb(?:ishment)?|job|conversion|renovation|makeover|works?)\b[\s.]*$/iu.test(rest)) return null;
-  return rest && (isVerb(rest) || filler && /^a\s+new\b/iu.test(rest)) ? { room: roomName(match[1]!), rest, offset: leading + match[0].length + filler.length } : null;
+  return rest && (isVerb(rest, alreadyVisible) || filler && /^a\s+new\b/iu.test(rest)) ? { room: roomName(match[1]!), rest, offset: leading + match[0].length + filler.length } : null;
 }
 /** The reader's extra work verbs; "make that eight" or "it's four" are corrections, never work. */
 const extraVerb = /^(?:box(?:ing)? in|add|re-?(?:plaster|paint|tile|wire|skim|point|place|felt|grout|hang|fit)|dig|move|get the|have the|knock|take|swap|put|run|board)\b/iu;
-function isVerb(value: string) {
-  value = visibleWorkText(value);
-  return spokenCorrection.exec(value)?.index !== 0 && (workClause(value) || extraVerb.test(value));
+function isVerb(value: string, alreadyVisible = false) {
+  value = alreadyVisible ? value : visibleWorkText(value);
+  return !startsWithCorrection(value) && (workClause(value, true) || extraVerb.test(value));
 }
 /** "Mrs Patel 14 Orchard Road full rewire of the house five thousand two hundred": the work starts at the verb. */
 function lateWorkAt(value: string): number | null {
@@ -143,9 +144,12 @@ function lateWorkAt(value: string): number | null {
   if (!at || visibleWorkText(value.slice(0, at.index)).trimEnd().split(/\s+/u).length < 2 || isVerb(value)) return null;
   return /\d|\b(?:hundred|thousand|grand|pounds|quid)\b/iu.test(value.slice(at.index)) ? at.index + 1 : null;
 }
-const isWork = (value: string) => isVerb(value) || stripLeadingRoom(value) !== null;
+const isWork = (value: string, alreadyVisible = false) => isVerb(value, alreadyVisible) || stripLeadingRoom(value, alreadyVisible) !== null;
 /** "take down the old fence" is work, not a timing note. */
-const isTiming = (value: string) => timing.test(visibleWorkText(value)) && !/^take\s+(?:down|out|up|off|away)\b/iu.test(visibleWorkText(value));
+const isTiming = (value: string, alreadyVisible = false) => {
+  const visible = alreadyVisible ? value : visibleWorkText(value);
+  return timing.test(visible) && !/^take\s+(?:down|out|up|off|away)\b/iu.test(visible);
+};
 
 // ---- Trades ---------------------------------------------------------------------------------------------------
 /** Checked word list; the first match wins. Strip-out is the verb at the start. */
@@ -363,6 +367,8 @@ const besideAfter = /^[\s,]*(?:(?:all in|in total|altogether|for|for the|the)[\s
 function totals(text: string): TotalPrice[] {
   const found: TotalPrice[] = [];
   const points = amountPoints(text);
+  const recognition = plainRecognition(text);
+  const nextWork = (next: string) => isWork(next, true);
   // A clause ends at punctuation, never at the point or comma inside a number ("4.5k", "1,200").
   const boundary = (at: number) => /[.!?;\n,]/u.test(text[at] ?? "") && !points.has(at)
     && !(text[at] === "," && /\d/u.test(text[at - 1] ?? "") && /\d/u.test(text[at + 1] ?? ""));
@@ -373,11 +379,11 @@ function totals(text: string): TotalPrice[] {
     let clauseStart = phrase.index;
     while (clauseStart > 0 && !boundary(clauseStart - 1)) clauseStart--;
     let clauseEnd = phrase.index;
-    while (clauseEnd < text.length && !boundary(clauseEnd) && !plainItemBoundary(text, clauseEnd, clauseStart, isWork)) clauseEnd++;
+    while (clauseEnd < text.length && !boundary(clauseEnd) && !plainItemBoundary(text, clauseEnd, clauseStart, nextWork, recognition)) clauseEnd++;
     // A comma before a qualifier/correction stays with the total. A new work item still ends it.
-    while (text[clauseEnd] === "," && !plainItemBoundary(text, clauseEnd, clauseStart, isWork)) {
+    while (text[clauseEnd] === "," && !plainItemBoundary(text, clauseEnd, clauseStart, nextWork, recognition)) {
       clauseEnd++;
-      while (clauseEnd < text.length && !boundary(clauseEnd) && !plainItemBoundary(text, clauseEnd, clauseStart, isWork)) clauseEnd++;
+      while (clauseEnd < text.length && !boundary(clauseEnd) && !plainItemBoundary(text, clauseEnd, clauseStart, nextWork, recognition)) clauseEnd++;
     }
     previousEnd = clauseEnd;
     const clause = text.slice(clauseStart, clauseEnd);

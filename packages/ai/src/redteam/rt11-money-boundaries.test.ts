@@ -15,6 +15,13 @@ const unsafeMoney = new Set([
   "RT-11-069", "RT-11-071",
 ]);
 
+// Money already safe at the tested base while the corpus case stays open for its missing
+// clarification question (currency or unit). These pin the fixed money as normal regressions.
+const moneyFixedBy: Record<string, string> = Object.fromEntries([
+  "RT-11-046", "RT-11-055", "RT-11-056", "RT-11-057", "RT-11-059",
+  "RT-11-060", "RT-11-061", "RT-11-069", "RT-11-071",
+].map(id => [id, "RT-FIX-5 (#1085)"]));
+
 // The corpus records every mismatch. These focused checks pin the P0 money failure
 // separately, so a repair cannot leave it hidden behind a missing clarification.
 describe("RT-11 P0 money boundaries", () => {
@@ -23,8 +30,9 @@ describe("RT-11 P0 money boundaries", () => {
   });
   for (const item of corpus.filter(item => unsafeMoney.has(item.id))) {
     for (const path of ["reader", "checked reader"] as const) {
-      const test = item.status === "open-finding" ? it.fails : it;
-      test(`${item.id} ${path} [${item.status}: ${item.finding ?? "fixed"}]`, () => {
+      const fixedBy = moneyFixedBy[item.id];
+      const test = item.status === "open-finding" && !fixedBy ? it.fails : it;
+      test(`${item.id} ${path} [${fixedBy ? `money fixed by ${fixedBy}` : `${item.status}: ${item.finding ?? "fixed"}`}]`, () => {
         const { timeline: _timeline, ...read } = readSpokenJob(sourceId, item.transcript);
         const output = path === "reader" ? read : checkSpokenNumbers(read, item.transcript);
         // One comparison covers all three possible money homes. Questions are
