@@ -436,11 +436,15 @@ export class PaymentScheduleRepository {
 const draftSelect = `SELECT d.stage_index AS "stageIndex", d.draft_no AS "draftNo", d.command_id AS "commandId",
     d.amount_pence AS "amountPence", d.counted_approval_ids::text[] AS "countedApprovalIds", d.request_digest AS "requestDigest",
     d.recorded_at AS "recordedAt", w.recorded_at AS "withdrawnAt", w.reason AS "withdrawReason",
-    (SELECT array_agg(r.description ORDER BY a.created_at, a.id) FROM app.variation_approval a
+    (SELECT array_agg(x.description ORDER BY x.created_at, x.id) FROM (
+      -- One line per extra: its latest approved revision among this draft's counted approvals (desktop Codex P2 on
+      -- f31ff4d), so a superseded revision is never listed and a later approval can't change a saved draft.
+      SELECT DISTINCT ON (a.variation_id) r.description, a.created_at, a.id FROM app.variation_approval a
       JOIN app.variation_revision r ON (r.tenant_id,r.job_id,r.id)=(a.tenant_id,a.job_id,a.revision_id)
       JOIN app.v2_payment_schedule s ON (s.tenant_id,s.job_id,s.quote_revision_id)=(d.tenant_id,d.job_id,d.quote_revision_id)
       -- Only extras approved since the schedule are shared into its stages; earlier ones belong to a later invoice.
-      WHERE (a.tenant_id,a.job_id)=(d.tenant_id,d.job_id) AND a.id = ANY(d.counted_approval_ids) AND a.created_at >= s.recorded_at) AS extras
+      WHERE (a.tenant_id,a.job_id)=(d.tenant_id,d.job_id) AND a.id = ANY(d.counted_approval_ids) AND a.created_at >= s.recorded_at
+      ORDER BY a.variation_id, a.revision DESC, a.created_at DESC, a.id DESC) x) AS extras
   FROM app.v2_stage_invoice_draft d LEFT JOIN app.v2_stage_invoice_draft_withdrawal w
     ON (w.tenant_id,w.job_id,w.quote_revision_id,w.stage_index,w.draft_no)=(d.tenant_id,d.job_id,d.quote_revision_id,d.stage_index,d.draft_no)`;
 const publicDraft = (row: DraftRow) => ({ stageIndex: row.stageIndex, draftNo: row.draftNo, commandId: row.commandId,

@@ -2979,6 +2979,35 @@ test("K5 repair: a read that races an approval commit reads again, so every numb
   await assertScheduleAddsUp(raced);
 });
 
+test("K5 repair: a draft lists each extra once, at its latest counted revision, and a later approval leaves the draft alone", async () => {
+  // Desktop Codex P2 on f31ff4d: two approved revisions of one extra listed both descriptions under the draft's extras.
+  const { app, draftJob, view, custom } = await k5CustomTaskJob();
+  await app.paymentSchedule.set(draftJob, k5Command(view, [{ kind: "acceptance" }, custom, { kind: "date", date: "2099-01-01" }]));
+  const extra = await k5a1Propose(app, draftJob, 10000);
+  await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
+  const revise = async (description, unitRatePence, expectedRevisionId) => {
+    const revisionId = randomUUID();
+    await app.variation.command(draftJob, { version: "variation-command.v1", action: "revise", variationId: extra.variationId,
+      revisionId, expectedRevisionId, description, price: { quantity: "1", unit: "item", unitRatePence, direction: "addition" } });
+    await k5a1Approve(app, draftJob, extra.variationId, revisionId);
+    return revisionId;
+  };
+  const second = await revise("Fictional K5 extra, revised", 15000, extra.revisionId);
+  // The task stage freezes after both approvals, so it counts both; its draft names the extra once, at the latest revision.
+  await app.paymentSchedule.set(draftJob, k5TaskDone(view, custom));
+  const { rows: [{ ids }] } = await admin.query(`SELECT array_agg(id::text) AS ids FROM app.variation_approval
+    WHERE job_id=$1 AND variation_id=$2`, [draftJob, extra.variationId]);
+  assert.equal(ids.length, 2, "two approved revisions of one extra");
+  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  assert.deepEqual([...draft.countedApprovalIds].sort(), [...ids].sort(), "the draft counts both approvals");
+  assert.deepEqual(draft.extras, ["Fictional K5 extra, revised"], "one line, the latest counted revision");
+  await revise("Fictional K5 extra, revised again", 20000, second);
+  const after = await app.paymentSchedule.read(draftJob);
+  assert.deepEqual(after.schedule.stages[1].drafts[0].extras, ["Fictional K5 extra, revised"], "a later approval leaves the draft alone");
+  assert.equal(after.schedule.stages[1].drafts[0].amount, draft.amount);
+  await assertScheduleAddsUp(after);
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
