@@ -44,6 +44,8 @@ export const builderGetRoutes = [
   { path: "/api/v2-backend/jobs/{jobId}/attendance", expect: body => { assert.equal(body.version, "v2-site-attendance.v1"); assert.equal(body.days.length, 7); } },
   // V2-AUTH-1 job proof; the practice V2 view never offers invalidation.
   { path: "/api/jobs/{jobId}/proof", expect: (body, { jobId }) => { assert.equal(body.version, "practice-proof-view.v1"); assert.equal(body.jobId, jobId); assert.equal(body.canInvalidate, false); } },
+  // V2-C5 site work done.
+  { path: "/api/v2-backend/jobs/{jobId}/site-progress", expect: (body, { jobId }) => { assert.equal(body.version, "v2-site-progress.v1"); assert.equal(body.jobId, jobId); assert.ok(Array.isArray(body.items)); } },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {

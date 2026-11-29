@@ -90,7 +90,7 @@ export function SiteProgress({ jobId }: { jobId: string }) {
       <div className="job-caption"><Tag tone={item.stage === "complete" ? "green" : "amber"}>{stageLabels[item.stage]}</Tag></div>
       {item.stage !== "complete" && (item.proofItem
         ? <p>This one is done with its proof photo, in Proof of the work.</p>
-        : <div className="form-actions"><button type="button" className="btn small" disabled={busy}
+        : <div className="form-actions"><button type="button" className="btn small" disabled={busy} style={{ minHeight: 44 }}
             aria-label={`Mark done: ${item.description}`} onClick={() => void markDone(item)}>Mark done</button></div>)}
     </article>)}
   </Card>;
