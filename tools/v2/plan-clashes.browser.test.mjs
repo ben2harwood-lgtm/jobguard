@@ -96,7 +96,8 @@ for (const [width, day, moved] of [[360, "2027-04-06", "2027-04-07"], [1280, "20
       await plan.getByRole("button", { name: /^Edit task /u }).first().click();
       await plan.getByLabel("Day", { exact: true }).fill(moved);
       const [saved] = await Promise.all([
-        page.waitForResponse(response => response.url().endsWith(`/jobs/${bathroom.jobId}/work-plan`) && response.request().method() === "POST"),
+        page.waitForResponse(response => response.url().endsWith(`/jobs/${bathroom.jobId}/work-plan`) && response.request().method() === "POST",
+          { timeout: 60_000 }), // the first save compiles the route on a cold dev server
         plan.getByRole("button", { name: "Save task", exact: true }).click(),
       ]);
       assert.equal(saved.status(), 200, `the edit saves despite the warning: ${await saved.text()}`);
