@@ -164,9 +164,12 @@ export function onePriceForRoom<L extends RoomRow & { origin: "proposal" | "huma
   dismissalReason: string | null; sourceExcerpt: string | null }>(lines: readonly L[], room: string, pence: number, newId: () => string): L[] {
   const absorbed = lines.filter(line => line.room === room && countsTowardTotal(line));
   if (!absorbed.length) return [...lines];
-  const description = absorbed.length > 1 ? onePriceDescription(room, absorbed) : null;
-  if (absorbed.length > 1 && description === null) return [...lines];
-  if (absorbed.length === 1) return lines.map(line => line.id === absorbed[0]!.id
+  // A single plain row takes the price in place. A measured one (12 m²) is combined like several rows, so its
+  // description keeps the measure and the commitment is never lost behind "1 item" (#1132 review 3).
+  const inPlace = absorbed.length === 1 && absorbedText(absorbed[0]!) === absorbed[0]!.description.trim();
+  const description = inPlace ? null : onePriceDescription(room, absorbed);
+  if (!inPlace && description === null) return [...lines];
+  if (inPlace) return lines.map(line => line.id === absorbed[0]!.id
     ? { ...line, quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" } : line);
   const first = absorbed[0]!;
   const child = { ...first, id: newId(), scopeItemId: newId(), origin: "human" as const, description: description!, room,

@@ -512,8 +512,13 @@ it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as o
   expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £1,590.00 · incomplete: 1 row needs a price"]);
   all(p.render(), n => n.type === "input" && n.props.name === "mode-Bathroom" && n.props.checked === false)[0]!.props.onChange();
   all(p.render(), n => n.props["aria-label"] === "Room price Bathroom")[0]!.props.onChange({ target: { value: "900" } });
+  // #1132 review 3: rows ticked for Merge and then absorbed by a room price are unticked, so Merge stays usable.
+  for (const name of ["Tile the floor", "Two sockets"]) all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.onChange({ target: { checked: true } });
+  expect(p.button(p.render(), "Merge selected (2)").props.disabled).toBe(false);
   p.button(p.render(), "Set one price for Bathroom").props.onClick();
   p.button(all(p.render(), n => n.props.className === "room-confirm")[0]!, "Apply one price").props.onClick();
+  expect(p.button(p.render(), "Merge selected (0)").props.disabled).toBe(true);
+  for (const name of ["Tile the floor", "Two sockets"]) expect(all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.checked).toBe(false);
   await p.button(p.render(), "Save review").props.onClick(); await settle();
   const saved = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).review.lines;
   expect(saved.map((l: { room: string; disposition: string; unitPricePence: number | null; parentScopeItemIds: string[] }) => [l.room, l.disposition, l.unitPricePence, l.parentScopeItemIds]))

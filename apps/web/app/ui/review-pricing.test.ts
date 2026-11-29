@@ -149,11 +149,12 @@ describe("V2-SQ-D rooms", () => {
       const counted = after.filter(line => line.room === room && countsTowardTotal(line));
       if (!before.length) { expect(after).toEqual(lines); continue; }
       // #1132: a room whose rows can't all be named in one 500-character row is never turned into one price.
-      if (before.length > 1 && onePriceDescription(room, before) === null) { expect(after).toEqual(lines); continue; }
+      const combined = before.length > 1 || absorbedText(before[0]!) !== before[0]!.description.trim();
+      if (combined && onePriceDescription(room, before) === null) { expect(after).toEqual(lines); continue; }
       expect(counted).toHaveLength(1);
       expect(counted[0]).toMatchObject({ quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" });
       expect(roomTotal(after, room)).toMatchObject({ pence, unpriced: 0, complete: true });
-      if (before.length > 1) {
+      if (combined) {
         expect(counted[0]!.parentScopeItemIds).toEqual(before.map(line => line.scopeItemId));
         expect(before.every(row => after.find(line => line.id === row.id)!.disposition === "merged")).toBe(true);
         // The quote still names each task: the absorbed rows' own words, in order.
@@ -202,6 +203,16 @@ describe("V2-SQ-D one-price scope text", () => {
     expect(absorbedText(r("paint", "2", null))).toBe("paint (× 2)");
     expect(absorbedText(r("move sockets", "2", "item"))).toBe("move sockets (× 2)");
     expect(absorbedText(r("paint", null, null))).toBe("paint");
+  });
+  it("#1132 review 3: one price on a room with a single measured row keeps the 12 m² in the quote", () => {
+    const tile = { id: "a", scopeItemId: "sa", room: "Bathroom", description: "Tile the floor", parentScopeItemIds: [], quantity: "12", unit: "m²",
+      unitPricePence: 4500, disposition: "accepted", origin: "proposal" as const, category: "Tiling", dismissalReason: null, sourceExcerpt: null };
+    const after = onePriceForRoom([tile], "Bathroom", 60000, () => "new");
+    expect(after.find(line => line.id === "a")!.disposition).toBe("merged");
+    expect(after.find(line => line.id === "new")).toMatchObject({ description: "Bathroom: Tile the floor (12 m²)", quantity: "1", unit: "item",
+      unitPricePence: 60000, parentScopeItemIds: ["sa"] });
+    const plain = { ...tile, quantity: "1", unit: "item" };
+    expect(onePriceForRoom([plain], "Bathroom", 60000, () => "new")).toEqual([{ ...plain, unitPricePence: 60000 }]);
   });
   it("never cuts work: too much to name in 500 characters returns null, so the room stays itemised", () => {
     expect(onePriceDescription("Bathroom", Array.from({ length: 40 }, (_, i) => r(`task number ${i + 1} with some words`)))).toBeNull();
