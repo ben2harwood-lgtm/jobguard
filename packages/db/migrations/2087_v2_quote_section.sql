@@ -13,7 +13,7 @@ BEGIN
 
   SET LOCAL ROLE jobguard_migration;
 
-  -- One row per (quote revision, included line), written with the revision. Insert-only.
+  -- One row per (quote revision, included line), written with the revision in its own transaction. Insert-only.
   CREATE TABLE IF NOT EXISTS app.v2_quote_section (
     tenant_id uuid NOT NULL,
     job_id uuid NOT NULL,
@@ -62,6 +62,13 @@ BEGIN
         AND ((s.room_name = NEW.room_name) <> (s.room_order = NEW.room_order)
           OR (s.room_name = NEW.room_name AND s.display_mode <> NEW.display_mode))) THEN
       RAISE EXCEPTION 'V2_QUOTE_SECTION_ROOM_INCONSISTENT' USING ERRCODE = '23514';
+    END IF;
+    -- Sealed with the revision: rooms are written only in the transaction that created the quote revision
+    -- (app.quote_revision is immutable, so its xmin is that transaction). A saved revision, plain or with
+    -- rooms, never gains rooms later, so a preview made from it can never disagree with its stored layout.
+    IF NOT EXISTS (SELECT FROM app.quote_revision r WHERE (r.tenant_id, r.job_id, r.id) = (NEW.tenant_id, NEW.job_id, NEW.quote_revision_id)
+        AND r.xmin::text = (pg_current_xact_id()::text::bigint % 4294967296)::text) THEN
+      RAISE EXCEPTION 'V2_QUOTE_SECTION_SEALED' USING ERRCODE = '23514';
     END IF;
     RETURN NULL;
   END $guard$;

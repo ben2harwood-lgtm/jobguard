@@ -428,6 +428,21 @@ it("a price that is not plain pounds leaves the row unpriced and says why", () =
   expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)).toEqual(["Total so far £0.00 · incomplete: 1 row needs a price"]);
   expect(text(all(tree, n => n.props.role === "alert"))).toContain("Check the price for Protect room");
 });
+it("#1088 finding 4: a lone £ never silently clears a price: it says why and blocks Save and Confirm until fixed", () => {
+  const p = panel();
+  const price = () => all(p.render(), n => n.props["aria-label"] === "Price Protect room")[0]!;
+  price().props.onChange({ target: { value: "120" } });
+  expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
+  price().props.onChange({ target: { value: "£" } });
+  const tree = p.render();
+  expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)[0]).toContain("incomplete");
+  expect(text(all(tree, n => n.props.role === "alert"))).toContain("Check the price for Protect room");
+  expect(p.button(tree, "Save review").props.disabled).toBe(true);
+  expect(p.button(tree, "Confirm scope").props.disabled).toBe(true);
+  expect(all(tree, n => n.props["data-testid"] === "price-fix-first")).toHaveLength(1);
+  price().props.onChange({ target: { value: "" } });
+  expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
+});
 it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as one price with merge lineage", async () => {
   const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));
   vi.stubGlobal("fetch", fetch);
@@ -475,6 +490,13 @@ it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as o
   expect(byTestId(p.render(), "room-total")).toEqual(["£1,200.00", "£900.00", "£300.00"]);
   expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £2,400.00 · complete"]);
   expect(byTestId(p.render(), "row-origin")).toContain("Itemised incomplete · room price £900.00");
+  // #1132 P1: the two absorbed rows stay as history but offer no Accept, Split, Dismiss or Merge, so nothing is charged twice.
+  const replaced = all(p.render(), n => n.props["data-testid"] === "replaced-row");
+  expect(replaced).toHaveLength(2);
+  for (const name of ["Tile the floor", "Two sockets"]) {
+    expect(all(p.render(), n => n.props["aria-label"] === `Split ${name}` || n.props["aria-label"] === `Dismiss ${name}`)).toHaveLength(0);
+    expect(all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.disabled).toBe(true);
+  }
   // Undo before save restores the rows.
   p.button(p.render(), "Undo one price for Bathroom").props.onClick();
   expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £1,590.00 · incomplete: 1 row needs a price"]);
@@ -487,7 +509,7 @@ it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as o
   expect(saved.map((l: { room: string; disposition: string; unitPricePence: number | null; parentScopeItemIds: string[] }) => [l.room, l.disposition, l.unitPricePence, l.parentScopeItemIds]))
     .toEqual([["Kitchen", "proposed", 120000, []], ["Bathroom", "merged", null, []], ["Bathroom", "merged", 4500, []], ["Hall", "proposed", 30000, []],
       ["Bathroom", "accepted", 90000, ["scope-b1", "scope-b2"]]]);
-  expect(saved.at(-1).description).toBe("Bathroom: all work as described");
+  expect(saved.at(-1).description).toBe("Bathroom: Tile the floor; Two sockets");
 });
 it("V2-SQ-D: one price is blocked while a row's inferred room is unchecked, and rooms can be added, renamed and merged", () => {
   const make = (id: string, description: string, room: string) => ({ ...line, id, scopeItemId: `scope-${id}`, description, room, unitPricePence: 1000, disposition: "accepted" });
@@ -529,7 +551,7 @@ it("V2-SQ-D: splitting the one-price row ends its undo, so undo cannot duplicate
   p.button(p.render(), "Set one price for Kitchen").props.onClick();
   p.button(all(p.render(), n => n.props.className === "room-confirm")[0]!, "Apply one price").props.onClick();
   expect(all(p.render(), n => n.props["aria-label"] === "Undo one price for Kitchen" || text(n) === "Undo one price for Kitchen")).not.toHaveLength(0);
-  p.button(p.render(), "Split Kitchen: all work as described").props.onClick();
+  p.button(p.render(), "Split Kitchen: Strip the units; Fit a sink").props.onClick();
   expect(all(p.render(), n => n.type === "button" && text(n) === "Undo one price for Kitchen")).toHaveLength(0);
   expect(all(p.render(), n => n.type === "article")).toHaveLength(5);
 });
