@@ -100,7 +100,7 @@ const counts = async () => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.quote_acceptance) AS acceptances,
   (SELECT count(*)::int FROM app.action_outbox) AS sends`)).rows[0];
 
-let jobId;
+let jobId, firstSession, secondSession;
 before(async () => {
   await verifyDatabaseTarget(admin, systemId, embedded);
   process.env.JOBGUARD_LOCAL_V2 = "1";
@@ -153,7 +153,8 @@ test("SX fixed GET list has working positive controls before checking refusals",
 // End V2-SX positive and refusal block.
 
 test("a fresh owner session reloads the fictional job, both work areas and the exact acceptance", async () => {
-  const { cookies } = await signIn("builder");
+  firstSession = await signIn("builder");
+  const { cookies } = firstSession;
   const first = await json(await request(jobsPath, { cookies }));
   const second = await json(await request(jobsPath, { cookies }));
   assert.deepEqual(second, first);
@@ -203,7 +204,8 @@ test("the checked bootstrap reruns without duplicating or delivering anything", 
 });
 
 test("the second firm's fresh session cannot list or open the job, and forced RLS hides its rows", async () => {
-  const { cookies, realContext, sessionId } = await signIn("second-builder");
+  secondSession = await signIn("second-builder");
+  const { cookies, realContext, sessionId } = secondSession;
   assert.deepEqual((await json(await request(jobsPath, { cookies }))).jobs, []);
   for (const suffix of ["proposal", "quotes", "quotes/acceptance"]) {
     assert.deepEqual(await json(await request(`/api/jobs/${jobId}/${suffix}`, { cookies }), 404),
@@ -1076,7 +1078,7 @@ test("Q06 RAMS: hazards, completion, signing, persistence and plan regeneration 
   assert.match(JSON.stringify(draft.sections), /Occupied home/u);
   assert.doesNotMatch(JSON.stringify(draft), /pence|£|signedDeltaPence|shadow/u);
   await assert.rejects(f.run("sign", { checkedAllSections: true, signerName: "Fictional Builder" }), { code: "RAMS_INCOMPLETE" });
-  const hazard = draft.sections.find(section => section.key.includes("tile-splashback"));
+  const hazard = draft.sections.find(section => section.key.includes(":tiling-tile"));
   draft = await f.run("edit", { sectionKey: hazard.key, text: "Fictional builder checked the protected cutting area." });
   for (const section of draft.sections.filter(section => section.required)) {
     draft = await f.run("edit", { sectionKey: section.key, text: "Fictional site-specific details checked by the builder." });
@@ -1091,7 +1093,7 @@ test("Q06 RAMS: hazards, completion, signing, persistence and plan regeneration 
   assert.deepEqual((await new RamsApplication(runtime, f.sessionId).read(f.draftJob)).drafts.at(-1), signed);
   await assert.rejects(f.run("sign", { checkedAllSections: true, signerName: "Fictional Builder" }), { code: "RAMS_DRAFT_REQUIRED" });
   const plan = await f.read();
-  await f.edit(planEdit(plan, plan.tasks.find(task => task.key === "tile-splashback"), { durationMinutes: 300 }));
+  await f.edit(planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { durationMinutes: 300 }));
   await assert.rejects(f.run("sign", { checkedAllSections: true, signerName: "Fictional Builder" }), { code: "RAMS_PLAN_CHANGED" });
   const regenerated = await f.run("generate");
   assert.equal(regenerated.status, "draft"); assert.equal(regenerated.documentVersion, 2);
@@ -1948,6 +1950,108 @@ test("F8: the attendance route answers the signed-in builder and refuses typed c
   assert.equal((await request(`/jobs/${jobId}/records`, { cookies })).status, 200);
 });
 
+test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
+  const { draftJob, read } = await draftForPlan();
+  const { cookies } = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const jar = value => Object.fromEntries(value.split("; ").map(pair => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]));
+  const mine = jar(cookies);
+  const theirs = jar(outsider.cookies);
+  assert.ok(mine.jobguard_session && mine.jg_session && mine.jg_practice_pair, "the builder is a linked practice session");
+  const join = entries => Object.entries(entries).filter(([, value]) => value !== undefined).map(([name, value]) => `${name}=${value}`).join("; ");
+  const tampered = mine.jg_practice_pair.slice(0, -1) + (mine.jg_practice_pair.endsWith("0") ? "1" : "0");
+  const unpaired = {
+    "session only": join({ jg_session: mine.jg_session }),
+    "no pairing receipt": join({ ...mine, jg_practice_pair: undefined }),
+    "no identity sign-in": join({ ...mine, jobguard_session: undefined }),
+    "another firm's receipt": join({ ...mine, jg_practice_pair: theirs.jg_practice_pair }),
+    "another firm's identity": join({ ...mine, jobguard_session: theirs.jobguard_session }),
+    "a stale or altered receipt": join({ ...mine, jg_practice_pair: tampered }),
+    // Next reads the last copy of a cookie and decodes it, so the gate must check that same value.
+    "a copied session behind a decoy copy": `jg_session=invalid; ${join({ jg_session: mine.jg_session })}`,
+    "a percent-encoded copied session": join({ jg_session: `%${mine.jg_session.charCodeAt(0).toString(16)}${mine.jg_session.slice(1)}` }),
+  };
+  const reads = [`/api/v2-backend/jobs/${draftJob}/work-plan`, `/api/v2-backend/jobs/${draftJob}/attendance`,
+    `/api/v2-backend/jobs/${draftJob}/quote-prompts`, "/api/practice-sent", `/api/jobs/${draftJob}/final-account/lock`];
+  // On a phone, Next forwards the rest of /api/v2-backend/* to the API, so the API's own guard checks the pairing
+  // too. This suite calls the API directly, which is the same guard and also covers a caller that skips Next.
+  const api = (path, { body, cookies: cookie } = {}) => fetch(`${settings.NEXT_PUBLIC_API_URL}${path}`, {
+    headers: { origin, "content-type": "application/json", cookie }, ...(body && { method: "POST", body: JSON.stringify(body) }) });
+  const apiReads = [`/jobs/${draftJob}/quotes`, `/jobs/${draftJob}/quotes/acceptance`, `/jobs/${draftJob}/quotes/activation`];
+  for (const path of apiReads) assert.notEqual((await api(path, { cookies })).status, 401, `api ${path}`);
+  // Positive control: the paired builder reads each of them.
+  for (const path of reads) assert.notEqual((await request(path, { cookies })).status, 401, path);
+  const plan = await read();
+  const day = await londonToday();
+  const edits = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan_edit WHERE job_id = $1", [draftJob])).rows[0].n;
+  const before = { edits: await edits(), effects: await effectCounts() };
+  for (const [label, bad] of Object.entries(unpaired)) {
+    for (const path of reads) {
+      const response = await request(path, { cookies: bad });
+      assert.equal(response.status, 401, `${label}: ${path}`);
+      assert.equal((await response.json()).code, "UNAUTHENTICATED", `${label}: ${path}`);
+    }
+    const edit = await request(`/api/v2-backend/jobs/${draftJob}/work-plan`, { cookies: bad,
+      body: planEdit(plan, plan.tasks[0], { durationMinutes: 45 }) });
+    assert.equal(edit.status, 401, `${label}: work-plan edit`);
+    const tap = await request(`/api/v2-backend/jobs/${draftJob}/attendance`, { cookies: bad, body: tapCommand(day) });
+    assert.equal(tap.status, 401, `${label}: attendance tap`);
+    const live = await request(`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { cookies: bad,
+      body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
+    assert.equal(live.status, 401, `${label}: switch live`);
+    const original = await request(`/api/jobs/${draftJob}/quotes/activation`, { cookies: bad,
+      body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
+    assert.equal(original.status, 401, `${label}: switch live on the original URL`);
+    for (const path of apiReads) {
+      const response = await api(path, { cookies: bad });
+      assert.equal(response.status, 401, `${label}: api ${path}`);
+      assert.equal((await response.json()).code, "UNAUTHENTICATED", `${label}: api ${path}`);
+    }
+    const save = await api(`/jobs/${draftJob}/quotes`, { cookies: bad, body: {} });
+    assert.equal(save.status, 401, `${label}: api quote save`);
+    // Routes that build their application directly, not through the workspace helper, are behind the same gate.
+    for (const path of [`/api/jobs/${draftJob}/supplier-lines`, `/api/jobs/${draftJob}/commercial-integrity`]) {
+      const response = await request(path, { cookies: bad });
+      assert.equal(response.status, 401, `${label}: ${path}`);
+    }
+    const discard = await request(`/api/jobs/${draftJob}/discard`, { cookies: bad, body: { version: "draft_discard_v1", revision: 1 } });
+    assert.equal(discard.status, 401, `${label}: discard`);
+    const apiLive = await api(`/jobs/${draftJob}/quotes/activation`, { cookies: bad,
+      body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
+    assert.equal(apiLive.status, 401, `${label}: api switch live`);
+  }
+  // Every V2 save also needs a configured origin (rule 21); a foreign or missing origin writes nothing.
+  const posts = [[`/api/v2-backend/jobs/${draftJob}/work-plan`, planEdit(plan, plan.tasks[0], { durationMinutes: 45 })],
+    [`/api/v2-backend/jobs/${draftJob}/attendance`, tapCommand(day)],
+    [`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }],
+    [`/api/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }]];
+  // Quote saves too, on the original web route and on the API directly.
+  posts.push([`/api/jobs/${draftJob}/quotes`, {}]);
+  for (const headers of [{ origin: "https://other.example.invalid" }, {}]) {
+    const response = await fetch(`${settings.NEXT_PUBLIC_API_URL}/jobs/${draftJob}/quotes`, { method: "POST",
+      headers: { "content-type": "application/json", cookie: cookies, ...headers }, body: "{}" });
+    assert.equal(response.status, 403, "api quote save");
+    assert.equal((await response.json()).code, "ORIGIN_FORBIDDEN", "api quote save");
+  }
+  // An unconfigured loopback name for the same server is foreign too: no development fallback on V2.
+  const loopback = origin.includes("://127.0.0.1:") ? [{ origin: origin.replace("://127.0.0.1:", "://localhost:") }] : [];
+  for (const [path, body] of posts) {
+    for (const headers of [{ origin: "https://other.example.invalid" }, {}, ...loopback]) {
+      const response = await fetch(`${origin}${path}`, { method: "POST",
+        headers: { "content-type": "application/json", cookie: cookies, ...headers }, body: JSON.stringify(body) });
+      assert.equal(response.status, 403, path);
+      assert.equal((await response.json()).code, "ORIGIN_FORBIDDEN", path);
+    }
+  }
+  assert.deepEqual({ edits: await edits(), effects: await effectCounts() }, before, "nothing written");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_site_attendance WHERE job_id = $1", [draftJob])).rows[0].n, 0,
+    "no attendance tap");
+  assert.notEqual((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "live", "not switched live");
+  // And the paired builder's own save still goes through.
+  await json(await request(`/api/v2-backend/jobs/${draftJob}/work-plan`, { cookies, body: planEdit(plan, plan.tasks[0], { durationMinutes: 45 }) }));
+  assert.equal(await edits(), before.edits + 1);
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
@@ -2020,6 +2124,15 @@ test("FL-1: the core firm lock migration is safe to run twice", async () => {
   const before = await policies();
   await admin.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
+});
+
+// Run last: these synthetic cases add jobs after the seed's exact-count and
+// isolation assertions. They use the two sessions already exercised over HTTP.
+test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
+  Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
+  if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
+  const { runChasingProof } = await import("./chasing.integration.test.mjs");
+  await runChasingProof(t, { admin, runtime, firstSession, secondSession });
 });
 
 // must stay the last test: it signs the cached builder out
