@@ -15,6 +15,18 @@ const blank: HandoverChoice = { sections: ["contacts"], lineIds: [], variationId
 const tick = { display: "flex", flexDirection: "row", gap: 12, alignItems: "center", minHeight: 44 } as const;
 const box = { width: 44, height: 44, flex: "0 0 44px" } as const;
 const toggle = (rows: string[], id: string, on: boolean) => on ? [...rows, id] : rows.filter(row => row !== id);
+
+export function toggleHandoverSection(choice: HandoverChoice, sources: HandoverSources, key: HandoverSectionKey, checked: boolean): HandoverChoice {
+  const next = { ...choice, sections: checked ? [...choice.sections, key] : choice.sections.filter(section => section !== key) };
+  switch (key) {
+    case "done": return { ...next, lineIds: checked ? sources.lines.map(row => row.id) : [] };
+    case "changes": return { ...next, variationIds: checked ? sources.variations.map(row => row.variationId) : [] };
+    case "photos": return { ...next, photoIds: checked ? sources.photos.map(row => row.id) : [] };
+    case "snags": return { ...next, snagIds: checked ? sources.snags.map(row => row.id) : [] };
+    default: return next;
+  }
+}
+
 /** Keep only the chosen ids that the refreshed sources still offer. */
 export function reconcileChoice(choice: HandoverChoice, sources: HandoverSources): HandoverChoice {
   const keep = (rows: string[], offered: string[]) => rows.filter(id => offered.includes(id));
@@ -87,7 +99,7 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
       <div className="card-body form"><p>{handoverIntro}</p>
         {sections.map(section => <fieldset key={section.key} style={{ border: 0, padding: 0, margin: 0 }}>
           <label style={tick}><input type="checkbox" style={box} disabled={busy} checked={on(section.key)}
-            onChange={event => change({ ...choice, sections: event.target.checked ? [...choice.sections, section.key] : choice.sections.filter(key => key !== section.key) })}/>
+            onChange={event => change(toggleHandoverSection(choice, sources, section.key, event.target.checked))}/>
             <strong>{section.title}</strong></label>
           {on(section.key) && <div style={{ paddingLeft: 24 }}>
             {section.key === "done" && sources.lines.map(row => item("lineIds", row.id, row.description))}

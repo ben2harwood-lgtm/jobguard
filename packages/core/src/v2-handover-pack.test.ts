@@ -44,6 +44,28 @@ describe("V2-G2 handover pack composer", () => {
       { section: "certificates", line: "Spare tiles worth £40", reason: "amount" }]);
     expect(unknown).toEqual([id(77)]);
   });
+  it("puts an explicit none entry in each ticked section with zero items", () => {
+    const emptySources = { ...sources, quoteRevisionId: null, lines: [], variations: [], photos: [], snags: [] };
+    const choice: HandoverChoice = { sections: ["done", "changes", "photos", "certificates", "snags"],
+      lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] };
+    const { content, refused, unknown, sources: refs } = composeHandoverPack(emptySources, choice);
+    expect(content).toEqual({ schema: "handover-content.v1", sections: [
+      { key: "done", title: "What was done", lines: ["No work included"] },
+      { key: "changes", title: "Changes", lines: ["No changes included"] },
+      { key: "photos", title: "Photos", lines: ["No photos included"], photos: [] },
+      { key: "certificates", title: "Manuals and certificates", lines: ["No manuals or certificates included"] },
+      { key: "snags", title: "Outstanding snags", lines: ["None outstanding"] },
+    ] });
+    expect(refused).toEqual([]);
+    expect(unknown).toEqual([]);
+    expect(refs).toEqual({ quoteRevisionId: null, lines: [], variations: [], photos: [], snags: [], contact: null });
+    expect(composeHandoverPack(emptySources, { ...choice, sections: [] }).content.sections).toEqual([]);
+  });
+  it("does not say no snags are outstanding when the builder leaves offered snags out", () => {
+    const { content, refused } = composeHandoverPack(sources, { ...all, sections: ["snags"], snagIds: [] });
+    expect(content.sections).toEqual([{ key: "snags", title: "Outstanding snags", lines: ["None included"] }]);
+    expect(refused).toEqual([]);
+  });
   it("copies K3's no-amounts cases", () => {
     for (const bad of ["£12", "$5", "€3", "12 GBP", "USD 4", "12.50", "12,50", "40 pence", "3 pounds", "1 pound",
       "40p each", "40 p", "GBP40", "gbp 40", "40GBP", "40usd", "EUR12", "forty pounds", "fifty quid", "twenty pence", "12.50p"]) expect(noAmounts(bad), bad).toBe(false);

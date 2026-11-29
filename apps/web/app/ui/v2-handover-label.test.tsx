@@ -2,7 +2,8 @@ import React from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HandoverPack, handoverProblemText, handoverRefusalText, handoverTitle, handoverVersionLine } from "./v2-handover-label";
-import { reconcileChoice } from "./v2-handover";
+import type { HandoverChoice, HandoverSources } from "@jobguard/api/workspace";
+import { reconcileChoice, toggleHandoverSection } from "./v2-handover";
 
 describe("V2-G2 handover wording", () => {
   it("renders the stored pack exactly, section by section", () => {
@@ -26,5 +27,30 @@ describe("V2-G2 handover wording", () => {
       certificates: [{ text: "Fictional boiler certificate", status: "included" as const }] };
     const sources = { lines: [{ id: "l1" }], variations: [{ variationId: "v1" }], photos: [{ id: "p2" }], snags: [] } as never;
     expect(reconcileChoice({ ...choice, sections: [...choice.sections] }, sources)).toEqual({ ...choice, sections: [...choice.sections], photoIds: ["p2"], snagIds: [] });
+  });
+});
+
+describe("C10 handover section ticks", () => {
+  const choice: HandoverChoice = { sections: ["contacts", "done", "photos"], lineIds: [], variationIds: [], photoIds: [], snagIds: [],
+    certificates: [{ text: "Boiler certificate", status: "included" }] };
+  const sources: HandoverSources = {
+    quoteRevisionId: null, contact: null,
+    lines: [{ id: "l1", description: "Paint the hall" }, { id: "l2", description: "Fit the door" }],
+    variations: [{ variationId: "v1", revisionId: "r1", description: "Paint the sill" }],
+    photos: [{ id: "p1", sha256: "a".repeat(64), receivedAt: "2026-12-01T10:00:00Z" }],
+    snags: [{ id: "s1", title: "Fix the door stop", owner: null, dueOn: null, state: "open", lastSequence: 0, agreedNote: null }],
+  };
+
+  it.each([
+    ["done", "lineIds", ["l1", "l2"]], ["changes", "variationIds", ["v1"]],
+    ["photos", "photoIds", ["p1"]], ["snags", "snagIds", ["s1"]],
+  ] as const)("ticks and unticks all %s items with the header", (key, field, ids) => {
+    const draft: HandoverChoice = { ...choice, sections: choice.sections.filter(section => section !== key),
+      lineIds: key === "done" ? [] : ["l1"], photoIds: key === "photos" ? [] : ["p1"] };
+    const tick = (current: HandoverChoice, checked: boolean) =>
+      toggleHandoverSection(current, sources, key, checked);
+    const selected = tick(draft, true);
+    expect(selected).toEqual({ ...draft, sections: [...draft.sections, key], [field]: ids });
+    expect(tick({ ...selected, [field]: ids.slice(0, 1) }, false)).toEqual(draft);
   });
 });
