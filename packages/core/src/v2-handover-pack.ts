@@ -78,11 +78,22 @@ export function composeHandoverPack(sources: HandoverSources, choice: HandoverCh
   };
   const refused: HandoverRefusal[] = [];
   const sections: HandoverSection[] = [];
+  // No selection is valid; a selection whose IDs have disappeared still gets the stale-source diagnostic.
+  const none: Record<HandoverSectionKey, string | false> = {
+    done: !choice.lineIds.length && "No work included",
+    changes: !choice.variationIds.length && "No changes included",
+    photos: !choice.photoIds.length && "No photos included",
+    certificates: "No manuals or certificates included",
+    snags: !choice.snagIds.length && (sources.snags.length ? "None included" : "None outstanding"),
+    contacts: false,
+  };
   for (const { key, title } of HANDOVER_SECTIONS) {
     if (!choice.sections.includes(key)) continue;
-    if (!text[key].length) refused.push({ section: key, line: title, reason: "empty" });
-    for (const line of text[key]) if (!noAmounts(line)) refused.push({ section: key, line, reason: "amount" });
-    sections.push({ key, title, lines: text[key], ...(key === "photos" && { photos: photos.map(row => ({ id: row.id, sha256: row.sha256 })) }) });
+    const fallback = none[key];
+    const sectionLines = !text[key].length && fallback ? [fallback] : text[key];
+    if (!sectionLines.length) refused.push({ section: key, line: title, reason: "empty" });
+    for (const line of sectionLines) if (!noAmounts(line)) refused.push({ section: key, line, reason: "amount" });
+    sections.push({ key, title, lines: sectionLines, ...(key === "photos" && { photos: photos.map(row => ({ id: row.id, sha256: row.sha256 })) }) });
   }
   const content: HandoverContent = { schema: "handover-content.v1", sections };
   const refs: HandoverSourceRefs = {

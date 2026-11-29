@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-handover-ticks": {
+      "branches": ["codex/v2-handover-ticks"],
+      "note": "C10 T2, H1 B7 handover checklist ticks and explicit empty sections. Base: claude/project-thread-trp08u-g2 (PR #998).",
+      "allow": [
+        "apps/web/app/ui/v2-handover-label.test.tsx",
+        "apps/web/app/ui/v2-handover.tsx",
+        "packages/core/src/v2-handover-pack.test.ts",
+        "packages/core/src/v2-handover-pack.ts",
+        "tools/v2/handover.browser.test.mjs"
+      ]
+    }
+  }
+}
