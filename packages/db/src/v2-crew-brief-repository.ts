@@ -14,7 +14,10 @@ const trade = z.string().trim().min(1).max(100);
 
 // Crew-facing text never carries money. A price, rate or currency word in scope wording is left out of the brief
 // (the accepted wording is frozen, so the brief can't wait for it to change); a measurement such as 2.40 m stays.
-const MONEY = /(?:[£$€]\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:k|p)\b)?|\b\d[\d,]*(?:\.\d+)?\s*(?:pounds?|quid|pence|gbp|p)\b|[£$€]|\b(?:gbp|pounds?|quid|pence)\b)(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?/giu;
+const AMOUNT = String.raw`\d[\d,]*(?:\.\d+)?`, RANGE = String.raw`\s*(?:-|–|—|to)\s*`;
+const MONEY = new RegExp(String.raw`(?:[£$€]\s*${AMOUNT}(?:${RANGE}[£$€]?\s*${AMOUNT})?(?:\s*(?:k|p)\b(?!\.\s*m\b))?` +
+  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*(?:pounds?|quid|pence|gbp|p(?!\.\s*m\b))\b|[£$€]|\b(?:gbp|pounds?|quid|pence)\b)` +
+  String.raw`(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?`, "giu");
 export const PRICE_LEFT_OUT = "(price left out)";
 export const hasPricedWording = (text: string) => new RegExp(MONEY.source, MONEY.flags).test(text);
 export const withoutPrices = (text: string) => text.replace(MONEY, PRICE_LEFT_OUT);

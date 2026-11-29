@@ -2928,20 +2928,20 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
       throw error;
     }
   };
-  await setWording("Fit tiles at £65/m² along the 2.40 m splashback, 250 quid of adhesive");
+  await setWording("Fit tiles at £65–70/m² along the 2.40 m splashback, 250 quid of adhesive");
   try {
     assert.equal((await latest()).current, false, "the wording changed, so the old brief is out of date");
     await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
       accessWindow: "Key under the mat, £20 deposit" })), { code: "CREW_BRIEF_INVALID_COMMAND" }, "a price typed in the access window");
     const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
-      accessWindow: "Weekdays 08:30 to 16:00" }));
+      accessWindow: "Weekdays 08:30 to 16:00, or 2 p.m. to 4 p.m. on Fridays" }));
     assert.equal(brief.content.tasks.find(task => task.scopeItemId === tilingId).scope.description,
       "Fit tiles at (price left out) along the 2.40 m splashback, (price left out) of adhesive");
     assert.equal((await latest()).current, true);
     const exported = await crewBriefs.exportInternal(jobId, "tiler");
-    assert.doesNotMatch(exported, /£|quid/u);
+    assert.doesNotMatch(exported, /£|quid|70\/m/u, "both ends of a price range are left out");
     assert.match(exported, /2\.40 m splashback/u);
-    assert.match(exported, /08:30 to 16:00/u);
+    assert.match(exported, /08:30 to 16:00, or 2 p\.m\. to 4 p\.m\. on Fridays/u, "a time isn't a price");
 
     const certificate = await plantPhoto(jobId, tilingId, "image/png", "electrical_certificate");
     await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [certificate] })),
