@@ -15,6 +15,7 @@
         "apps/web/app/api/jobs/[id]/calendar-feeds/route.ts",
         "apps/web/app/api/v2/calendar/[file]/route.ts",
         "apps/web/app/ui/v2-calendar-feed.tsx",
+        "apps/web/next.config.mjs",
         "packages/core/src/watchdog.ts",
         "packages/db/migration-notes/2091_v2_calendar_feed.md",
         "packages/db/migrations/2091_v2_calendar_feed.sql",
@@ -28,6 +29,7 @@
         "tools/v2/calendar-feed.browser.test.mjs",
         "tools/v2/seed.integration.test.mjs",
         "tools/v2/test/refusals.mjs",
+        "tools/v2-calendar-feed-logging.test.mjs",
         "tools/v2-refusals.test.mjs"
       ],
       "test": "tools/v2/calendar-feed.browser.test.mjs"
