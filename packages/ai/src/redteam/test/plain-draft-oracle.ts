@@ -6,8 +6,8 @@ import { pathToFileURL } from "node:url";
 import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
 import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, expect } from "vitest";
-import type { amounts, readInPart, parseCaptureFixture, plainDraft } from "../capture-fixture-parser.js";
-import type { readSpokenJob } from "../context-reader.js";
+import type { amounts, readInPart, parseCaptureFixture, plainDraft } from "../../capture-fixture-parser.js";
+import type { readSpokenJob } from "../../context-reader.js";
 
 const baseline = "bb3dd5768de3a314e8a8a9c677b74391ba14463b";
 let oldCapture: typeof parseCaptureFixture;
@@ -30,7 +30,7 @@ export async function loadHistorical(ref: string) {
   const reader = await load(pathToFileURL(join(directory, "context-reader.mjs")).href);
   return { capture: parser.parseCaptureFixture as typeof parseCaptureFixture,
     reader: reader.readSpokenJob as typeof readSpokenJob,
-    checked: reader.checkSpokenNumbers as typeof import("../context-reader.js").checkSpokenNumbers,
+    checked: reader.checkSpokenNumbers as typeof import("../../context-reader.js").checkSpokenNumbers,
     amounts: parser.amounts as typeof amounts, draft: parser.plainDraft as typeof plainDraft,
     readInPart: parser.readInPart as typeof readInPart };
 }

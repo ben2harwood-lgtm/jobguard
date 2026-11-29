@@ -4,7 +4,7 @@ import { evaluateDraftQuote, M1_QUOTE_POLICY, toJobRecordProposal, type QuoteLin
 import { amountAccounting } from "./amount-accounting.js";
 import { checkSpokenNumbers, readSpokenJob } from "../context-reader.js";
 import { beforeAll, describe, expect, it } from "vitest";
-import { loadHistorical, outcome, priceChanges, expectHistoricalOutcome } from "./plain-draft-oracle.js";
+import { loadHistorical, outcome, priceChanges, expectHistoricalOutcome } from "./test/plain-draft-oracle.js";
 import { readers, questionsOf } from "./no-punctuation.js";
 
 let previous: Awaited<ReturnType<typeof loadHistorical>>;

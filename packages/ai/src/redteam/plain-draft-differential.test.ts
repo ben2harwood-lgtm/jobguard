@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { amounts, readInPart, parseCaptureFixture, plainNextItem, plainRecognition, total } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
-import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, priceChanges, expectHistoricalOutcome } from "./plain-draft-oracle.js";
-import { checkRT17Outcome, expectRT17Outcome, finishRT17Oracle } from "./plain-draft-rt17-records.js";
+import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, priceChanges, expectHistoricalOutcome } from "./test/plain-draft-oracle.js";
+import { checkRT17Outcome, expectRT17Outcome, finishRT17Oracle } from "./test/plain-draft-rt17-records.js";
 import { afterAll } from "vitest";
 afterAll(() => finishRT17Oracle("differential/"));
 

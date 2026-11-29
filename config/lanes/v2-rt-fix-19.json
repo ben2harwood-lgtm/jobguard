@@ -5,7 +5,7 @@
       "branches": [
         "codex/sandbox/rt-fix-19"
       ],
-      "note": "RT-FIX-19: ordinary make-that work, named cancellations and one question per corrected amount. Practice data only; commit only, no push or deployment. Repair 1: exact fixed-line/title sum-match with cited non-additive stated totals.",
+      "note": "RT-FIX-19: ordinary make-that work, named cancellations and one question per corrected amount. Practice data only; commit only, no push or deployment. Repair 1: exact fixed-line/title sum-match with cited non-additive stated totals. Mechanical move: the bb3dd576 oracle and RT-17 records live under redteam/test/ so the C-OPS-1 audit excludes test-only dynamic imports.",
       "test": "pnpm eval --maxWorkers=2",
       "allow": [
         "docs/fixtures/ai/golden-run.v1.json",
@@ -19,7 +19,14 @@
         "packages/ai/src/redteam/amount-accounting.test.ts",
         "packages/core/src/capture.ts",
         "packages/core/src/job-understanding.ts",
-        "packages/ai/src/redteam/no-punctuation.ts"
+        "packages/ai/src/redteam/no-punctuation.ts",
+        "packages/ai/src/redteam/plain-draft-rt17-records.ts",
+        "packages/ai/src/redteam/plain-draft-rt17-records.v1.json",
+        "packages/ai/src/redteam/test/plain-draft-oracle.ts",
+        "packages/ai/src/redteam/test/plain-draft-rt17-records.ts",
+        "packages/ai/src/redteam/test/plain-draft-rt17-records.v1.json",
+        "packages/ai/src/redteam/plain-draft-differential.test.ts",
+        "packages/ai/src/redteam/plain-draft-window-edges.test.ts"
       ]
     }
   }
