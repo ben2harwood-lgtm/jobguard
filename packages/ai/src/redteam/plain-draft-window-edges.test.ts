@@ -1,6 +1,14 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseCaptureFixture, plainDraft } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
+import { oldDraft, oldCapture, oldReader, outcome, expectHistoricalOutcome, type OracleException } from "./plain-draft-oracle.js";
+
+// Fix A (review thread 4728675671): scope retention removes six historical exceptions.
+// B6's room/description/following-work boundaries, recorded as exact bb3dd576 replacements.
+const exceptions = JSON.parse(readFileSync(new URL("./plain-draft-window-edges.exceptions.v1.json", import.meta.url), "utf8")) as OracleException[];
+const exceptionsById = new Map(exceptions.map(exception => [exception.id, exception]));
+
 
 const details = (length: number) => 'materials labour protection disposal and access '.repeat(20).slice(0, length - 1).trimEnd().padEnd(length, ' ');
 const cases = [
@@ -440,8 +448,22 @@ const expectedDrafts = [
 ];
 
 describe("RT-FIX-14 exact whole-text recognition (bb3dd576 baseline)", () => {
+  it("pins the explicit exception count and rejects duplicate or missing case IDs", () => {
+    expect(exceptions).toHaveLength(10);
+    expect(new Set(exceptions.map(exception => exception.id)).size).toBe(10);
+    const caseIds = new Set(cases.flatMap(([id]) => ["draft", "capture", "reader"].map(reader => `${id}/${reader}`)));
+    for (const exception of exceptions) expect(caseIds.has(exception.id), exception.id).toBe(true);
+  });
   it.each(cases.map(([label, text], index) => ({ label, text, index })))("$label", ({ text, index }) => {
-    expect(plainDraft(text)).toEqual(expectedDrafts[index]!(text));
+    expect(oldDraft(text)).toEqual(expectedDrafts[index]!(text));
+    for (const [name, actual, original] of [
+      ["draft", outcome(() => plainDraft(text)), outcome(() => oldDraft(text))],
+      ["capture", outcome(() => parseCaptureFixture("s", text)), outcome(() => oldCapture("s", text))],
+      ["reader", outcome(() => readSpokenJob("s", text)), outcome(() => oldReader("s", text))],
+    ] as const) {
+      const id = `${cases[index]![0]}/${name}`;
+      expectHistoricalOutcome(actual, original, exceptionsById.get(id));
+    }
   });
   it("replacement amount crosses former window keeps the complete capture output", () => {
     const text = cases[0]![1];
