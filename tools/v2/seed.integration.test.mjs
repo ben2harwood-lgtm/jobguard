@@ -3022,7 +3022,12 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
       assert.equal((await response.json()).code, "ORIGIN_FORBIDDEN", path);
     }
   }
-  assert.deepEqual({ edits: await edits(), effects: await effectCounts() }, before, "nothing written");
+  // A worker may drain jobs that earlier tests queued (D4's crew briefs) during this long test, so the queue may
+  // only shrink; the edits and every other effect table must be unchanged.
+  const { "graphile_worker._private_jobs": queuedAfter, ...effectsAfter } = await effectCounts();
+  const { "graphile_worker._private_jobs": queuedBefore, ...effectsBefore } = before.effects;
+  assert.deepEqual({ edits: await edits(), effects: effectsAfter }, { edits: before.edits, effects: effectsBefore }, "nothing written");
+  assert.ok(queuedAfter <= queuedBefore, "no refused request queues a worker job");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_site_attendance WHERE job_id = $1", [draftJob])).rows[0].n, 0,
     "no attendance tap");
   assert.notEqual((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "live", "not switched live");
