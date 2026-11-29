@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planCi } from "./ci-plan.mjs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DIFF_ARGS, planCi } from "./ci-plan.mjs";
 
 const ready = { event: "pull_request", draft: false };
 const strip = ({ reason, ...rest }) => rest;
@@ -30,4 +34,22 @@ test("every code, contract or fixture change runs everything, Markdown read by t
 test("plain documentation and lane files skip the heavy suites", () => {
   assert.deepEqual(strip(planCi({ ...ready, files: ["README.md", "reviews/v2/x.md", "docs/guide.md", "config/lanes/v2-x.json"] })),
     { mode: "docs", runDb: false, runWeb: false, runSeed: false });
+});
+
+test("a moved contract lists its old path, so moving it into docs still runs everything", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ci-plan-"));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8" });
+  try {
+    git("init", "-q");
+    mkdirSync(join(dir, "docs/contracts"), { recursive: true });
+    writeFileSync(join(dir, "docs/contracts/pin-v1.md"), "a contract\n".repeat(20));
+    git("add", "."); git("commit", "-q", "-m", "base");
+    git("checkout", "-q", "-b", "move");
+    mkdirSync(join(dir, "docs/archive"), { recursive: true });
+    git("mv", "docs/contracts/pin-v1.md", "docs/archive/pin-v1.md"); git("commit", "-q", "-m", "move");
+    git("checkout", "-q", "-"); git("merge", "-q", "--no-ff", "move", "-m", "merge");
+    const files = git(...DIFF_ARGS).split("\0").filter(Boolean).sort();
+    assert.deepEqual(files, ["docs/archive/pin-v1.md", "docs/contracts/pin-v1.md"]);
+    assert.equal(planCi({ ...ready, files }).mode, "full");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

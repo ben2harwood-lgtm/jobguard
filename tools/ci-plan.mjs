@@ -33,9 +33,12 @@ export function planCi({ event, draft, files }) {
   return code === undefined ? none("docs", "documentation only") : all(`code or contract change: ${code}`);
 }
 
+// pull_request runs check out the merge commit: its first parent is the base tip. Rename
+// detection is off, so a moved file lists both its old and new path and both are classified.
+export const DIFF_ARGS = Object.freeze(["diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"]);
+
 function changedFiles() {
-  // pull_request runs check out the merge commit: its first parent is the base tip.
-  const out = execFileSync("git", ["diff", "--name-only", "-z", "HEAD^1", "HEAD"], { encoding: "utf8" });
+  const out = execFileSync("git", DIFF_ARGS, { encoding: "utf8" });
   return out.split("\0").filter(Boolean);
 }
 
