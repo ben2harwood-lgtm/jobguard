@@ -58,6 +58,30 @@ export function reconciliationSummary(review: ProposalReview) {
   };
 }
 
+/**
+ * A row that a merge, split or one room price replaced must not be confirmed beside the row that replaced it:
+ * the same work would be charged twice. Every ancestor of an accepted row (through parentScopeItemIds) must be
+ * retired (merged, split or dismissed), never accepted or still proposed.
+ */
+export function assertNoReplacedRowCounted(review: ProposalReview): void {
+  const byScope = new Map(review.lines.map((line) => [line.scopeItemId, line] as const));
+  for (const line of review.lines) {
+    if (line.disposition !== "accepted") continue;
+    const seen = new Set<string>(), queue = [...line.parentScopeItemIds];
+    while (queue.length) {
+      const id = queue.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const parent = byScope.get(id);
+      if (!parent) continue;
+      if (parent.disposition === "accepted" || parent.disposition === "proposed") {
+        throw new ReviewIncompleteError("A replaced row cannot be confirmed beside the row that replaced it");
+      }
+      queue.push(...parent.parentScopeItemIds);
+    }
+  }
+}
+
 /** Confirmation readiness is intentionally narrower than quote-issue readiness: pricing remains M1-4. */
 export function assertReviewConfirmable(review: ProposalReview): void {
   proposalReviewV1.parse(review);
@@ -65,6 +89,7 @@ export function assertReviewConfirmable(review: ProposalReview): void {
   if (review.questions.some((question) => question.blocking && question.disposition !== "answered")) throw new ReviewIncompleteError("Blocking questions must be answered");
   if (review.questions.some((question) => !question.blocking && question.disposition === "unresolved")) throw new ReviewIncompleteError("Non-blocking questions require a visible disposition");
   const promoted = review.lines.filter((line) => line.disposition === "accepted");
+  assertNoReplacedRowCounted(review);
   if (!promoted.length) throw new ReviewIncompleteError("At least one scope line must be confirmed");
   for (const line of promoted) {
     if (line.quantity === null || line.unit === null) throw new ReviewIncompleteError("Confirmed scope needs quantity and unit before quoting");

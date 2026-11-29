@@ -3,3 +3,18 @@ import { assertReviewConfirmable, reconciliationSummary, ReviewIncompleteError, 
 const id=(n:number)=>`${String(n).padStart(8,"0")}-0000-4000-8000-000000000000`;
 const base:ProposalReview={version:"proposal_review_v1",reviewId:id(1),proposalId:id(2),jobId:id(3),revision:0,lines:[{id:id(4),scopeItemId:id(5),origin:"proposal",description:"Fit units",room:"Kitchen",category:"Joinery",quantity:"1",unit:"item",unitPricePence:null,disposition:"accepted",dismissalReason:null,parentScopeItemIds:[],sourceExcerpt:"Fit base cabinets"},{id:id(6),scopeItemId:id(7),origin:"proposal",description:"Old line",room:"Kitchen",category:"Other",quantity:null,unit:null,unitPricePence:null,disposition:"dismissed",dismissalReason:"Duplicate",parentScopeItemIds:[],sourceExcerpt:"old line"},{id:id(8),scopeItemId:id(9),origin:"human",description:"Protect floor",room:"Kitchen",category:"Preparation",quantity:"1",unit:"item",unitPricePence:null,disposition:"accepted",dismissalReason:null,parentScopeItemIds:[],sourceExcerpt:null}],questions:[{id:id(10),question:"Confirm disposal",blocking:false,disposition:"carry_to_quote",answer:null}]};
 describe("proposal review",()=>{it("reports distinct reconciliation categories without a completeness claim",()=>expect(reconciliationSummary(base)).toEqual({proposed:2,accepted:2,dismissed:1,splitOrMerged:0,humanAdded:1}));it("requires an explicit disposition for every question",()=>expect(()=>assertReviewConfirmable({...base,questions:[{...base.questions[0]!,disposition:"unresolved"}]})).toThrow(ReviewIncompleteError));it("allows unknown rates for M1-4 but requires scope quantity and unit",()=>{expect(()=>assertReviewConfirmable(base)).not.toThrow();expect(()=>assertReviewConfirmable({...base,lines:[{...base.lines[0]!,quantity:null}]})).toThrow(/quantity/u);});});
+// #1132 desktop review P1: a row a merge, split or one room price replaced can't be confirmed beside its replacement.
+describe("replaced rows are never counted twice",()=>{
+  const tile={...base.lines[0]!,id:id(20),scopeItemId:id(21),description:"Tile the floor",room:"Bathroom",unitPricePence:50000,disposition:"merged" as const};
+  const taps={...base.lines[0]!,id:id(22),scopeItemId:id(23),description:"Replace the taps",room:"Bathroom",unitPricePence:20000,disposition:"merged" as const};
+  const room={...base.lines[0]!,id:id(24),scopeItemId:id(25),origin:"human" as const,description:"Bathroom: Tile the floor; Replace the taps",room:"Bathroom",unitPricePence:90000,disposition:"accepted" as const,parentScopeItemIds:[id(21),id(23)],sourceExcerpt:null};
+  const review=(lines:ProposalReview["lines"])=>({...base,lines:[...base.lines,...lines]});
+  it("confirms the room price row while its absorbed rows stay retired",()=>expect(()=>assertReviewConfirmable(review([tile,taps,room]))).not.toThrow());
+  it("refuses an absorbed row accepted again beside the room price row",()=>expect(()=>assertReviewConfirmable(review([{...tile,disposition:"accepted"},taps,room]))).toThrow(/replaced row/u));
+  it("refuses a split parent accepted beside its part, and follows the chain up",()=>{
+    const part={...tile,id:id(26),scopeItemId:id(27),description:"Tile the floor — part A",disposition:"accepted" as const,parentScopeItemIds:[id(25)]};
+    expect(()=>assertReviewConfirmable(review([tile,taps,{...room,disposition:"split"},part]))).not.toThrow();
+    expect(()=>assertReviewConfirmable(review([{...tile,disposition:"accepted"},taps,{...room,disposition:"split"},part]))).toThrow(/replaced row/u);
+  });
+  it("allows a dismissed parent",()=>expect(()=>assertReviewConfirmable(review([{...tile,disposition:"dismissed",dismissalReason:"Not required"},taps,room]))).not.toThrow());
+});
