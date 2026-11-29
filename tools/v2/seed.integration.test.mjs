@@ -2914,15 +2914,39 @@ test("SQ-E: the room trigger refuses one room with two places or two modes in a 
   await save(0);
   const saved = await save(1);
   const revisionId = saved.draft.currentRevisionId;
-  const insert = (scopeItemId, name, order, mode) => withTenant(runtime, context, db => db.$client.query(
-    "INSERT INTO app.v2_quote_section(tenant_id,job_id,quote_revision_id,scope_item_id,room_name,room_order,display_mode) VALUES ($1,$2,$3,$4,$5,$6,$7)",
-    [context.tenantId, roomsJob, revisionId, scopeItemId, name, order, mode]));
-  await insert(ids[0], "Bathroom", 1, "room_total");
+  const values = [context.tenantId, roomsJob, revisionId];
+  const sql = "INSERT INTO app.v2_quote_section(tenant_id,job_id,quote_revision_id,scope_item_id,room_name,room_order,display_mode) VALUES ($1,$2,$3,$4,$5,$6,$7)";
+  const insert = (scopeItemId, name, order, mode) => withTenant(runtime, context, db => db.$client.query(sql, [...values, scopeItemId, name, order, mode]));
+  // Set-up only: one existing room row, written with triggers off (the seal below would refuse it, as it should).
+  const setup = await admin.connect();
+  try {
+    await setup.query("BEGIN");
+    await setup.query("SET LOCAL session_replication_role = replica");
+    await setup.query(sql, [...values, ids[0], "Bathroom", 1, "room_total"]);
+    await setup.query("COMMIT");
+  } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
   await assert.rejects(insert(ids[1], "Bathroom", 1, "itemised"), { message: "V2_QUOTE_SECTION_ROOM_INCONSISTENT" });
   await assert.rejects(insert(ids[1], "Bathroom", 2, "room_total"), { message: "V2_QUOTE_SECTION_ROOM_INCONSISTENT" });
   await assert.rejects(insert(ids[2], "Kitchen", 1, "itemised"), { message: "V2_QUOTE_SECTION_ROOM_INCONSISTENT" });
-  await insert(ids[1], "Bathroom", 1, "room_total");
-  await insert(ids[2], "Kitchen", 2, "itemised");
+  // Consistent rows are still refused: the revision was committed earlier, so its layout is sealed.
+  await assert.rejects(insert(ids[1], "Bathroom", 1, "room_total"), { message: "V2_QUOTE_SECTION_SEALED" });
+  await assert.rejects(insert(ids[2], "Kitchen", 2, "itemised"), { message: "V2_QUOTE_SECTION_SEALED" });
+});
+
+test("SQ-E: a saved revision never gains rooms later, plain or laid out, before or after a preview (#1132)", async () => {
+  const { context, jobId: roomsJob, ids, save, preview } = await sqeQuote();
+  const plain = await save(0);
+  const plainRevision = plain.draft.currentRevisionId;
+  const sql = "INSERT INTO app.v2_quote_section(tenant_id,job_id,quote_revision_id,scope_item_id,room_name,room_order,display_mode) VALUES ($1,$2,$3,$4,$5,$6,$7)";
+  const insert = (revisionId, scopeItemId) => withTenant(runtime, context, db => db.$client.query(sql,
+    [context.tenantId, roomsJob, revisionId, scopeItemId, "Bathroom", 1, "room_total"]));
+  await assert.rejects(insert(plainRevision, ids[0]), { message: "V2_QUOTE_SECTION_SEALED" });
+  const { document } = await preview();
+  assert.equal("sections" in document, false);
+  await assert.rejects(insert(plainRevision, ids[0]), { message: "V2_QUOTE_SECTION_SEALED" });
+  const laid = await save(1, sqeLayout()(ids));
+  assert.deepEqual(laid.revisions.at(-1).sections, sqeLayout()(ids), "rooms saved with their own revision still work");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.v2_quote_section WHERE quote_revision_id=$1", [plainRevision])).rows[0].n, 0);
 });
 
 test("SQ-E: the room layout migration is safe to run twice", async () => {
