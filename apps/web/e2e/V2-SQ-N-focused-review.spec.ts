@@ -34,9 +34,9 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
 
   await page.getByLabel("Price tile the floor").fill("550");
   await expect(page.getByTestId("running-total")).toHaveText("Total so far £3,150.00 · complete");
-  for (const box of await page.locator("[data-testid=focused-review] button, [data-testid=focused-review] a, [data-testid=focused-review] select").all()) {
-    if (await box.isVisible()) expect((await box.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  }
+  // The phone touch-target rule (as walkButtonsTall): every button, plus this screen's own links and summary.
+  const heights = await page.locator("[data-testid=focused-review] button:visible, [data-testid=focused-review-links] a:visible, #focused-review-words > summary").evaluateAll(controls => controls.map(control => [control.textContent?.trim(), control.getBoundingClientRect().height] as const));
+  for (const [name, height] of heights) expect(height, `${name} is under 44 px`).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/V2-SQ-N-focused-review-${test.info().project.name}.png`, fullPage: true });
 

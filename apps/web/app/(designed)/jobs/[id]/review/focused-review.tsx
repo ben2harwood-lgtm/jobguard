@@ -44,12 +44,13 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   }, [jobId]);
   useEffect(() => { void load(); }, [load]);
   const full = `/jobs/${encodeURIComponent(jobId)}/work`;
-  const links = <p className="focused-review-links" style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
+  const links = <p className="focused-review-links" data-testid="focused-review-links" style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
     <a className="btn ghost" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href="#focused-review-words">See the original words</a>
     <a className="btn" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href={full}>Open the full job</a>
   </p>;
   return <Shell workspace={workspace} title={capture?.proposal.title ?? "Check your quote"} subtitle="Check each line and its price. Nothing is sent." active="jobs">
     <div data-testid="focused-review" data-job-id={jobId} style={{ maxWidth: "100%", overflowWrap: "anywhere" }}>
+      <style>{"[data-testid=focused-review] .review :is(button,select,summary){min-height:44px}"}</style>
       {failed ? <Card title={failed === "forbidden" ? "You cannot open this job" : failed === "missing" ? "This job has no draft to check" : "Your draft could not load"}><div className="card-body">
         <p role="alert">{failed === "forbidden" ? "Use a job available to this practice session." : failed === "missing" ? "Open the full job to see what it has." : "Nothing changed. Try again."}</p>
         {failed === "unavailable" ? <button type="button" className="btn primary" style={{ minHeight: 44 }} onClick={() => void load()}>Try again</button> : <a className="btn" href={full}>Open the full job</a>}
