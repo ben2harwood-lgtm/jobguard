@@ -1571,7 +1571,7 @@ test("K5A task confirmation turns the exact stage due, audits once, and rolls ba
 // V2-K5A: both working tables have the same forced firm boundary and immutable grants.
 test("K5A task-confirmation catalogue and rerunnable migration preserve existing schedules",async()=>{
   const before=(await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule")).rows[0].n;
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2012_v2_payment_schedule.sql",import.meta.url),"utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2070_v2_payment_schedule.sql",import.meta.url),"utf8"));
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule")).rows[0].n,before);
   const {rows:[catalog]}=await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced,
     relowner::regrole::text AS owner,has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS mutable
@@ -1861,7 +1861,7 @@ for (const laterStage of [true, false]) {
   });
 }
 
-test("K5A-2 frozen rows: second firm can't read or write, runtime can't update or delete, 2046 reruns on saved rows", async () => {
+test("K5A-2 frozen rows: second firm can't read or write, runtime can't update or delete, 2071 reruns on saved rows", async () => {
   const { app, draftJob, view } = await k5CustomTaskJob();
   const set = k5Command(view, Array.from({ length: 3 }, () => ({ kind: "acceptance" })));
   await app.paymentSchedule.set(draftJob, set);
@@ -1898,9 +1898,9 @@ test("K5A-2 frozen rows: second firm can't read or write, runtime can't update o
   const first = await catalog();
   assert.deepEqual([first.forced, first.owner, first.mutable], [true, "jobguard_migration", false]);
   assert.equal(first.task_fks, "{app.quote_line,app.v2_payment_schedule}");
-  const sql = readFileSync(new URL("../../packages/db/migrations/2046_v2_payment_stage_due.sql", import.meta.url), "utf8");
-  // Put the task table back in its 2012 shape over the saved K5A rows (NOT VALID keeps rows on custom tasks),
-  // then apply 2046 twice: it drops only that key and adds the quote_line key.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2071_v2_payment_stage_due.sql", import.meta.url), "utf8");
+  // Put the task table back in its 2070 shape over the saved K5A rows (NOT VALID keeps rows on custom tasks),
+  // then apply 2071 twice: it drops only that key and adds the quote_line key.
   await admin.query(`ALTER TABLE app.v2_payment_schedule_task_done DROP CONSTRAINT v2_payment_schedule_task_done_quote_line_fkey;
     ALTER TABLE app.v2_payment_schedule_task_done ADD FOREIGN KEY
       (tenant_id, job_id, quote_revision_id, scope_item_id, template_task_key) REFERENCES
@@ -1908,7 +1908,7 @@ test("K5A-2 frozen rows: second firm can't read or write, runtime can't update o
   assert.equal((await catalog()).task_fks, "{app.v2_payment_schedule,app.v2_work_plan_task}");
   await admin.query(sql);
   await admin.query(sql);
-  assert.deepEqual(await catalog(), first, "2046 reruns without changing saved rows, grants, policies or keys");
+  assert.deepEqual(await catalog(), first, "2071 reruns without changing saved rows, grants, policies or keys");
 });
 
 // V2-K5A-1 (Q51): the schedule counts every approved extra, whatever its origin, the same way job profit does.
@@ -2729,7 +2729,7 @@ test("K5B-1 refusals: a stage not due, the database without a frozen row or with
   }
 });
 
-test("K5B-1 the second firm sees and writes no draft or withdrawal, and 2071 reruns without change", async () => {
+test("K5B-1 the second firm sees and writes no draft or withdrawal, and 2080 reruns without change", async () => {
   const { app, draftJob, view } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
   await app.paymentSchedule.set(draftJob, k5bDraft(0));
   await app.paymentSchedule.set(draftJob, k5bWithdraw(0, 1));
@@ -2753,7 +2753,7 @@ test("K5B-1 the second firm sees and writes no draft or withdrawal, and 2071 rer
   assert.ok(first.every(row => row.forced && !row.mutable));
   const rows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n;
   const count = await rows();
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2071_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2080_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
   assert.deepEqual(await catalog(), first);
   assert.equal(await rows(), count);
   assert.ok(view);
