@@ -21,10 +21,10 @@ export const priceBookRateCommandV1 = z.strictObject({
   pencePerUnit: z.number().int().min(0).max(PRICE_BOOK_MAX_PENCE),
   markupBasisPoints: z.number().int().min(0).max(PRICE_BOOK_MAX_MARKUP_BASIS_POINTS).default(0),
   retired: z.boolean().default(false),
-}).superRefine((command, context) => {
+}).superRefine((command, issues) => {
   // The same rules the pricing reads: only a material has a markup, and labour is a day or hour rate.
   const { version: _version, commandId: _command, expectedRevision: _expected, retired: _retired, ...rate } = command;
-  if (!priceBookRateV1.safeParse({ ...rate, revision: 1 }).success) context.addIssue({ code: "custom", message: "Invalid rate" });
+  if (!priceBookRateV1.safeParse({ ...rate, revision: 1 }).success) issues.addIssue({ code: "custom", message: "Invalid rate" });
 });
 export const priceBookQueryV1 = z.strictObject({ version: z.literal("price-book-query.v1") });
 
