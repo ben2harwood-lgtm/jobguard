@@ -2986,8 +2986,14 @@ async function copyRowOnto(client, table, jobId) {
   const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
       EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
     FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
-  const fresh = columns.filter(c => c.keyed && c.type === "uuid" && !["tenant_id", "job_id"].includes(c.name)).map(c => c.name);
-  const overrides = ["'job_id', $1::uuid", ...fresh.map(name => `'${name}', gen_random_uuid()`)].join(", ");
+  // Keyed columns get fresh values so the copy can't collide with its source; a NULL stays NULL, because
+  // checks such as "predecessor set only for a reopen" depend on it. Keyed text gets a suffix.
+  const keyed = columns.filter(c => c.keyed && !["tenant_id", "job_id"].includes(c.name));
+  const fresh = keyed.filter(c => c.type === "uuid").map(c => c.name);
+  const text = keyed.filter(c => c.type === "text" || c.type.startsWith("character varying")).map(c => c.name);
+  const overrides = ["'job_id', $1::uuid",
+    ...fresh.map(name => `'${name}', CASE WHEN r."${name}" IS NULL THEN NULL ELSE gen_random_uuid() END`),
+    ...text.map(name => `'${name}', r."${name}" || '-q96'`)].join(", ");
   const list = columns.map(c => `"${c.name}"`).join(", ");
   await client.query("SAVEPOINT q96_copy");
   try {
