@@ -35,18 +35,22 @@ describe("V2-Q92 price book", () => {
     expect(priced.map(item => item.unitPricePence)).toEqual([22_000, 3_000, null]);
   });
 
-  it("a material adds its markup once, rounded half up to the penny", () => {
+  it("a material adds its markup once, rounded half-even to the penny", () => {
     const board = rate({ kind: "material", name: "Plasterboard sheet", trade: "Plastering", unit: "sheet", pencePerUnit: 1_099,
       markupBasisPoints: 1_500 });
     expect(sellPencePerUnit(board)).toBe(1_264); // 1,263.85 rounds up
-    expect(sellPencePerUnit({ ...board, pencePerUnit: 10, markupBasisPoints: 500 })).toBe(11); // 10.5 rounds up
+    expect(sellPencePerUnit({ ...board, pencePerUnit: 10, markupBasisPoints: 500 })).toBe(10); // 10.5 ties to even
+    expect(sellPencePerUnit({ ...board, pencePerUnit: 30, markupBasisPoints: 500 })).toBe(32); // 31.5 ties to even
     expect(priceFromBook([line({ description: "12 plasterboard sheets", trade: "Plastering", unit: "sheets" })], [board]))
       .toEqual([expect.objectContaining({ source: "price_book", unitPricePence: 1_264 })]);
   });
 
   it("never guesses: another trade, another unit or a missing word leaves the line needing a price", () => {
     const socket = rate();
-    for (const unpriced of [line({ trade: "Plumbing" }), line({ unit: "m" }), line({ description: "Fit six single sockets" })]) {
+    for (const unpriced of [line({ trade: "Plumbing" }), line({ unit: "m" }), line({ description: "Fit six single sockets" }),
+      // A time or length unit is not the item's noun, even when the line also names the item (Codex P1 on #1129).
+      line({ description: "Fit double sockets over two days", unit: "days" }),
+      line({ description: "Fit double sockets along 5 m of wall", unit: "m" })]) {
       expect(priceFromBook([unpriced], [socket])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
     }
     expect(priceFromBook([line()], [])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);

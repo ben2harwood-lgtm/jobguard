@@ -42,10 +42,10 @@ export type PricedLine =
   | { source: "price_book"; unitPricePence: number; rate: { rateId: string; revision: number; name: string } }
   | { source: "needs_price"; unitPricePence: null; reason: "no_rate" | "two_rates_fit" };
 
-/** The sell price of one unit: a material's cost plus its markup, rounded half up to the penny once. */
+/** The sell price of one unit: a material's cost plus its markup, rounded half-even to the penny once (AGENTS.md §5.5). */
 export function sellPencePerUnit(rate: PriceBookRate): number {
   const parsed = priceBookRateV1.parse(rate);
-  return Number(multiplyRatio(BigInt(parsed.pencePerUnit), 10_000n + BigInt(parsed.markupBasisPoints), 10_000n, "half_up"));
+  return Number(multiplyRatio(BigInt(parsed.pencePerUnit), 10_000n + BigInt(parsed.markupBasisPoints), 10_000n, "half_even"));
 }
 
 const UNIT_ALIASES: Readonly<Record<string, string>> = {
@@ -86,8 +86,9 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>): 
   const nameFits = named.length > 0 && named.every(word => lineWords.has(word));
   if (rate.kind === "labour") return lineUnit === rateUnit ? (nameFits ? named.length : 0) : null;
   if (!nameFits) return null;
-  // "6 sockets" has unit "socket" or none; both meet a "Double socket, each" rate.
-  const unitFits = lineUnit === rateUnit || (rateUnit === "each" && (lineUnit === "" || lineUnit === "each" || lineWords.has(lineUnit)));
+  // "6 sockets" has unit "socket" or none; both meet a "Double socket, each" rate. Only the item's own noun counts:
+  // "days" or "m" is a different unit even when the line also names the item.
+  const unitFits = lineUnit === rateUnit || (rateUnit === "each" && (lineUnit === "" || lineUnit === "each" || named.includes(lineUnit)));
   return unitFits ? named.length : null;
 }
 
