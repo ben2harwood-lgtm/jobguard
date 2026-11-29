@@ -141,8 +141,10 @@ it("includes dictation provenance in capture identity even when the edited text 
   await p.submit();
   expect(server.saved.size).toBe(3);
   expect(new Set(server.requests.map(request => request.captureId)).size).toBe(3);
-  expect(server.requests[1]!.source.acquisition).toMatchObject({ rawFinalText: firstSource, humanEdited: false });
-  expect(server.requests[2]!.source.acquisition).toMatchObject({ rawFinalText: "Original local transcript", humanEdited: true });
+  expect(server.requests[1]!.source.acquisition).toMatchObject({ humanEdited: false });
+  expect(server.requests[2]!.source.acquisition).toMatchObject({ humanEdited: true });
+  for (const request of server.requests.slice(1)) expect(request.source.acquisition).not.toHaveProperty("rawFinalText");
+  expect(JSON.stringify(server.requests)).not.toContain("Original local transcript");
 });
 
 it.each(["Stop listening", "Cancel dictation"])("keeps %s usable during a pending capture without applying different source", async control => {
@@ -268,6 +270,7 @@ it("gives each microphone failure its own message, and says how to allow a refus
 it.each(["downloadable", "installed"] as const)("one press starts listening when the voice model is %s", async availability => {
   const adapter = fakeAdapter(availability), solo = soloDictation(adapter);
   solo.render(); await flush();
+  expect(text(solo.render())).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.");
   expect(solo.button()!.props.disabled).toBe(false);
   solo.button()!.props.onClick(); await flush();
   expect(adapter.install).toHaveBeenCalledTimes(availability === "downloadable" ? 1 : 0);

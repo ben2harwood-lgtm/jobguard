@@ -112,7 +112,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
       requested_tenant_id:tenantId,
       source:dictation?{
         kind:"browser_local_transcript",text:textValue,
-        acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,rawFinalText:dictation.raw,humanEdited:textValue!==dictation.raw}
+        acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,humanEdited:textValue!==dictation.raw}
       }:{kind:"text",text:textValue},
       fixtureId:"deterministic-local-v1"
     };
