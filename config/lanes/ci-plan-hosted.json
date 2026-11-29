@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "ci-plan-hosted": {
+      "branches": [
+        "claude/project-thread-wtoyot"
+      ],
+      "note": "Workflow change 4 (Ben, 29 Nov 2026): every CI job on GitHub-hosted runners, drafts run quick checks only, ready non-train PRs run only the suites their changes affect, Turbo build cache. Folds in #1053 (Cloudflare bundle hosted) and #1058 (V2 seed on every V2 PR). T2.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/cloudflare-build.yml",
+        "tools/ci-plan.mjs",
+        "tools/ci-plan.test.mjs",
+        "tools/ci-workflow.test.mjs"
+      ]
+    }
+  }
+}
