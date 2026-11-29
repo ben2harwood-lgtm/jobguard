@@ -66,7 +66,7 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2003_v2_work_plan_edits.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2004_v2_plan_disposition.sql", import.meta.url), "utf8"));
   // V2-K5A: payment schedule working records only.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2070_v2_payment_schedule.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2096_v2_payment_schedule.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2020_v2_plan_variation_scope.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2076_v2_measurement.sql", import.meta.url), "utf8"));
   // V2-PX photo lock (2025): evidence and photo rows follow the firm's job visibility.
@@ -78,15 +78,16 @@ try {
   // Q06 V2-K9: after the work-plan, photo lock, crew and site attendance migrations.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2068_v2_rams_draft.sql", import.meta.url), "utf8"));
   // V2-K5A-2: custom-task triggers and frozen due amounts.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2071_v2_payment_stage_due.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2097_v2_payment_stage_due.sql", import.meta.url), "utf8"));
   // V2-K5B-1: stage invoice drafts (2080), after their frozen stages.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2080_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2098_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
   // Q81 V2-AUTH-1: the linked builder's proof requirement read, and the firm lock on stage completions (2089).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2089_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
   // V2-FL-1 firm lock on the V2 core tables (2047).
   await client.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
   // V2-D1 measurement firm lock (2059).
   await client.query(readFileSync(new URL("./migrations/2059_v2_measurement_firm_lock.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
   // V2-K4: local-only chasing tables, after the checked V2 boundary.
   await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
   // Q89 V2-FL-JOB: app.job's firm lock closes imported jobs to other firms (2090), after every lock that reaches it.
