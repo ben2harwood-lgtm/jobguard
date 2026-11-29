@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clashesFor, clashText, readClashes } from "./plan-clash-warning";
+import { clashesFor, clashText, pageReturned, readClashes } from "./plan-clash-warning";
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const scopeItemId = "00000000-0000-4000-8000-000000000010";
@@ -41,5 +41,28 @@ describe("V2-E5A plan clash warning", () => {
     expect(await readClashes(jobId, 7)).toBeNull();
     request.mockRejectedValueOnce(new Error("offline"));
     expect(await readClashes(jobId, 8)).toBeNull();
+  });
+
+  it("reads again after the page comes back into view, once for focus and visibility together", async () => {
+    request.mockImplementation(async () => Response.json(view));
+    const first = pageReturned(10_000);
+    expect(pageReturned(10_500)).toBe(first);
+    const second = pageReturned(11_000);
+    expect(second).toBe(first + 1);
+    expect(readClashes(jobId, 11, first)).not.toBe(readClashes(jobId, 11, second));
+    expect(readClashes(jobId, 11, second)).toBe(readClashes(jobId, 11, second));
+    await readClashes(jobId, 11, second);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows nothing when a 200 reply is cut off after a good read", async () => {
+    request.mockImplementationOnce(async () => Response.json(view));
+    expect(await readClashes(jobId, 9)).toEqual(view);
+    const cut = new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"tasks":['));
+      controller.error(new Error("connection reset"));
+    } });
+    request.mockResolvedValueOnce(new Response(cut, { status: 200, headers: { "Content-Type": "application/json" } }));
+    expect(await readClashes(jobId, 10)).toBeNull();
   });
 });

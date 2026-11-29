@@ -2883,6 +2883,63 @@ test("E5A: the second firm's same-named crew on the same day gives no clash and 
     [{ jobTitle: await jobTitle(again.draftJob), scheduledDate: "2027-03-10" }]);
 });
 
+// Issues a booked draft's quote through the app's own commands, as the acceptance test does.
+async function issuedBooking(booked) {
+  const { sessionId, cookies } = await signIn("builder");
+  const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const party = await parties.view({ sessionId }, booked.draftJob);
+  const email = "customer@jobguard-v2.invalid";
+  await parties.command({ sessionId }, booked.draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Clash Customer", email, phone: "+447700900046" },
+    customerRef: null, site: { version: "site.v1", addressLines: ["9 Pretend Row"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId, documentVersion, contentHash } } = await quote.preview(booked.draftJob, {
+    version: "quote-preview-command.v1", recipient: email });
+  await quote.issue(booked.draftJob, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash,
+    recipient: email });
+  await json(await request(`/api/jobs/${booked.draftJob}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId, mode: "success" } }));
+  const target = { documentId, documentVersion, documentHash: contentHash };
+  const dispose = kind => quote.disposition(booked.draftJob, { ...target, version: "quote-disposition-command.v1",
+    commandId: randomUUID(), kind, occurredAt: new Date().toISOString() });
+  const accept = () => quote.accept(booked.draftJob, { ...target, version: "quote-acceptance-command.v1",
+    commandId: randomUUID(), statedCustomerName: "Fictional Clash Customer", statedMethod: "verbal",
+    acceptedAt: new Date().toISOString() });
+  return { dispose, accept };
+}
+
+test("E5A: a lost job and a cancelled acceptance book no one; accepting again books the crew again", async () => {
+  const { sessionId } = await signIn("builder");
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const own = await bookedPlan(tiler.crewId, "2027-03-20");
+  const declined = await bookedPlan(tiler.crewId, "2027-03-20");
+  const accepted = await bookedPlan(tiler.crewId, "2027-03-20");
+  const clashTitles = async () => ((await clashApp(sessionId).read(own.draftJob)).tasks[0]?.clashes ?? [])
+    .map(clash => clash.jobTitle);
+  const [declinedTitle, acceptedTitle] = [await jobTitle(declined.draftJob), await jobTitle(accepted.draftJob)];
+  assert.deepEqual(await clashTitles(), [declinedTitle, acceptedTitle].sort((a, b) => a.localeCompare(b)));
+
+  await (await issuedBooking(declined)).dispose("declined");
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "a lost job books no one");
+
+  const quote = await issuedBooking(accepted);
+  await quote.accept();
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "an accepted job still books its crew");
+  const plans = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan WHERE job_id = $1",
+    [accepted.draftJob])).rows[0].n;
+  const kept = await plans();
+  await quote.dispose("acceptance_cancelled");
+  assert.deepEqual(await clashTitles(), [], "a cancelled acceptance books no one");
+  assert.equal(await plans(), kept, "its plan is kept");
+  assert.equal((await accepted.read()).tasks[0].assigneeRef, tiler.crewId, "and so is its booking");
+  await quote.accept();
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "accepting again books the crew again");
+});
+
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");

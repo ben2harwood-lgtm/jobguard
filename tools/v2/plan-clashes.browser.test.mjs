@@ -52,7 +52,7 @@ async function bookedJob(title, crewId, day) {
   const [task] = (await read()).tasks;
   await edit(task, { assigneeRef: crewId });
   await edit(task, { scheduledDate: day });
-  return { jobId, task };
+  return { jobId, task, move: scheduledDate => edit(task, { scheduledDate }) };
 }
 
 before(async () => {
@@ -66,17 +66,22 @@ before(async () => {
 after(async () => Promise.all([browser?.close(), runtime.end()]));
 
 for (const [width, day, moved] of [[360, "2027-04-06", "2027-04-07"], [1280, "2027-04-13", "2027-04-14"]]) {
-  test(`E5A double-booking warning on the Plan card at ${width}px`, { timeout: 120_000 }, async () => {
+  test(`E5A double-booking warning on the Plan card at ${width}px`, { timeout: 240_000 }, async () => {
     const crew = await workspace.crewContacts.record({ version: "crew-contact.v1", commandId: randomUUID(), crewId: randomUUID(),
       expectedRevision: 0, displayName: "Tia Fictional", trade: "tiler", phone: "07700 900321", email: null });
     const kitchen = await bookedJob(`E5A kitchen ${width}`, crew.crewId, day);
     const bathroom = await bookedJob(`E5A bathroom ${width}`, crew.crewId, day);
     const context = await v2Context(browser, storageState, width);
     try {
-      const page = await context.newPage(), foreign = [];
-      page.on("request", request => { if (new URL(request.url()).origin !== origin) foreign.push(request.url()); });
-      const plan = page.getByRole("main").locator("#work-plan");
-      const warning = plan.getByTestId("plan-clash-warning");
+      const foreign = [];
+      const open = async () => {
+        const tab = await context.newPage();
+        tab.setDefaultNavigationTimeout(60_000); // a cold dev server compiles each page on first use
+        tab.on("request", request => { if (new URL(request.url()).origin !== origin) foreign.push(request.url()); });
+        const card = tab.getByRole("main").locator("#work-plan");
+        return { tab, card, notes: card.getByTestId("plan-clash-warning") };
+      };
+      const { tab: page, card: plan, notes: warning } = await open();
 
       await page.goto(`${origin}/jobs/${kitchen.jobId}/work`);
       // The dev server may compile the route on first use.
@@ -90,20 +95,33 @@ for (const [width, day, moved] of [[360, "2027-04-06", "2027-04-07"], [1280, "20
         await page.screenshot({ path: join(process.env.V2_TEST_SCREENSHOTS, `v2-e5a-warning-${width}.png`) });
       }
 
-      // The warning never blocks the edit: move the bathroom day from its own Plan card.
-      await page.goto(`${origin}/jobs/${bathroom.jobId}/work`);
-      await expect(warning).toContainText(`Also booked that day on E5A kitchen ${width}`, { timeout: 30_000 });
-      await plan.getByRole("button", { name: /^Edit task /u }).first().click();
-      await plan.getByLabel("Day", { exact: true }).fill(moved);
+      // The warning never blocks the edit: move the bathroom day from its own Plan card, in a second tab,
+      // while the kitchen stays open in the first.
+      const other = await open();
+      await other.tab.goto(`${origin}/jobs/${bathroom.jobId}/work`);
+      await expect(other.notes).toContainText(`Also booked that day on E5A kitchen ${width}`, { timeout: 30_000 });
+      await other.card.getByRole("button", { name: /^Edit task /u }).first().click();
+      await other.card.getByLabel("Day", { exact: true }).fill(moved);
       const [saved] = await Promise.all([
-        page.waitForResponse(response => response.url().endsWith(`/jobs/${bathroom.jobId}/work-plan`) && response.request().method() === "POST",
+        other.tab.waitForResponse(response => response.url().endsWith(`/jobs/${bathroom.jobId}/work-plan`) && response.request().method() === "POST",
           { timeout: 60_000 }), // the first save compiles the route on a cold dev server
-        plan.getByRole("button", { name: "Save task", exact: true }).click(),
+        other.card.getByRole("button", { name: "Save task", exact: true }).click(),
       ]);
       assert.equal(saved.status(), 200, `the edit saves despite the warning: ${await saved.text()}`);
-      await expect(plan.getByText("Task saved.", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(other.card.getByText("Task saved.", { exact: true })).toBeVisible({ timeout: 30_000 });
       // The card re-reads the plan and then the check; the dev server can be slow to answer both.
+      await expect(other.notes).toHaveCount(0, { timeout: 30_000 });
+
+      // Back on the kitchen tab, which was open all along: coming back into view reads the check again,
+      // so the warning clears, and appears again when the bathroom is moved back onto the day.
+      const returnToKitchen = async () => { await page.bringToFront(); await page.evaluate(() => window.dispatchEvent(new Event("focus"))); };
+      await returnToKitchen();
       await expect(warning).toHaveCount(0, { timeout: 30_000 });
+      await bathroom.move(day);
+      await page.waitForTimeout(1_100); // returns within a second count once
+      await returnToKitchen();
+      await expect(warning).toContainText(`Also booked that day on E5A bathroom ${width}`, { timeout: 30_000 });
+      await bathroom.move(moved);
 
       // After a reload the kitchen's own check reads no clash, and its card shows no warning.
       const kitchenCheck = page.waitForResponse(response => response.url().endsWith(`/jobs/${kitchen.jobId}/plan-clashes`),

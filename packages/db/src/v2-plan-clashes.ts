@@ -56,15 +56,23 @@ export class PlanClashRepository {
       const empty: PlanClashes = { version: "v2-plan-clashes.v1", jobId, tasks: [] };
       const own = await this.plans.readCurrentIn(client, context.tenantId, jobId);
       if (!own || !own.tasks.some(slot)) return empty;
-      // Only a job with an assigneeRef edit can hold a crew booking, so the rest are not read.
+      // Only a job with an edit naming one of this plan's crew records can book them, so the rest are not
+      // read. Its effective plan is still read below, so a later reassignment or date move is respected.
+      // A lost job, or one whose acceptance was cancelled (its plan is kept, anchored to that acceptance),
+      // books no one. Accepting it again makes it count again.
+      const crew = [...new Set(own.tasks.flatMap(task => slot(task) ? [task.assigneeRef!] : []))];
       const { rows: candidates } = await client.query<{ id: string; title: string }>(`
         SELECT j.id, j.title FROM app.job j
         WHERE j.tenant_id = $1 AND j.id <> $2 AND j.practice_session_digest IS NOT NULL
           AND 'practice:' || j.practice_session_digest = app.current_firm_profile_key()
+          AND j.status <> 'lost'
+          AND (j.accepted_quote_version_id IS NOT NULL
+            OR EXISTS (SELECT FROM app.job_activation a WHERE (a.tenant_id, a.job_id) = (j.tenant_id, j.id))
+            OR NOT EXISTS (SELECT FROM app.quote_acceptance x WHERE (x.tenant_id, x.job_id) = (j.tenant_id, j.id)))
           AND EXISTS (SELECT FROM app.v2_work_plan_edit e
-            WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes ? 'assigneeRef')
+            WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'assigneeRef' = ANY($3::text[]))
         ORDER BY j.id
-      `, [context.tenantId, jobId]);
+      `, [context.tenantId, jobId, crew]);
       const others: OtherPlan[] = [];
       for (const job of candidates) {
         // A plan made from another template is not this screen's plan, so it is left out, not an error.
