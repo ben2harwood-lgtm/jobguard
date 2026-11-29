@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ci-bundle-hosted-sqpv": {
+      "branches": [
+        "codex/sandbox/ci-bundle-hosted-sqpv"
+      ],
+      "note": "CI-BUNDLE-HOSTED for sqpv (T2): ports v2/main #1053 only. The Cloudflare bundle job goes back to GitHub-hosted runners; its Next.js build outgrows the Mac runners. Own lane file is implicitly permitted.",
+      "allow": [
+        ".github/workflows/cloudflare-build.yml"
+      ]
+    }
+  }
+}
