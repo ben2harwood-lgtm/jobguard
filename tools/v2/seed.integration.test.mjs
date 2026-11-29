@@ -1415,11 +1415,6 @@ test("PX: the photo lock migration is safe to run twice", async () => {
 
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
 // ---- C3B-2 (Q48): the builder says whether an approved no-charge extra adds or removes work. ----
 // Runs after the c-chain test above has closed the seeded job, so this job can switch live on its own.
 async function liveJobForDirections() {
@@ -1613,4 +1608,12 @@ test("C3B-2: a no-charge extra marked 'adds work' can be planned, 'removes work'
   await assert.rejects(otherPlan.recordExtraDirection(jobId, directionCommand(reasked, other.revisionId, "adds_work")),
     { code: "NOT_FOUND" });
   assert.equal((await directionEvents(jobId)).length, 2);
+});
+
+// SX sign-out stays the last test in this file.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
 });
