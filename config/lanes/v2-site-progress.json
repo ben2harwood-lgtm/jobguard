@@ -7,14 +7,22 @@
       ],
       "note": "T2 C5 (H1 B8, codex-handoff, taken by the Claude builder): a Site work card and V2 route let the linked builder mark each non-proof scope item done through main's existing app.transition_scope_progress (start then complete), with one audit event per press; the proof item completes only through its proof. Lets the G3 handover release (every scope item complete) go. No SQL, definer or grant change. Stacked on train #1116; retarget to v2/main when it lands.",
       "allow": [
-        "apps/api/src/workspace/v2-site-progress.application.ts",
         "apps/api/src/workspace/application.ts",
         "apps/api/src/workspace/index.ts",
-        "apps/web/app/api/v2-backend/jobs/[id]/site-progress/route.ts",
-        "apps/web/app/(designed)/jobs/[id]/work/site-progress.tsx",
-        "apps/web/app/(designed)/jobs/[id]/work/site-progress.test.tsx",
+        "apps/api/src/workspace/v2-site-progress.application.ts",
         "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
-        "tools/v2/seed.integration.test.mjs"
+        "apps/web/app/(designed)/jobs/[id]/work/site-progress.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/site-progress.tsx",
+        "apps/web/app/api/v2-backend/jobs/[id]/site-progress/route.ts",
+        "apps/web/e2e/artifacts/v2-site-progress/after-reload-1280.png",
+        "apps/web/e2e/artifacts/v2-site-progress/after-reload-360.png",
+        "apps/web/e2e/artifacts/v2-site-progress/before-1280.png",
+        "apps/web/e2e/artifacts/v2-site-progress/before-360.png",
+        "apps/web/e2e/v2-site-progress.spec.mts",
+        "apps/web/playwright.v2-site-progress.config.ts",
+        "tools/v2-refusals.test.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/refusals.mjs"
       ]
     }
   }
