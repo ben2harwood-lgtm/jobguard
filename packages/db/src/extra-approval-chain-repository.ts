@@ -1,4 +1,4 @@
-import { entitlementOutcomesV1, parseSorSiteExtraInput } from "@jobguard/core";
+import { entitlementOutcomesV1, entitlementReasonsV1, parseSorSiteExtraInput } from "@jobguard/core";
 import { SiteExtraRepository } from "./site-extra-repository.js";
 import { beginRepositoryCommand, completeRepositoryCommand } from "./repository-command.js";
 import { readExtraApprovalTiming } from "./extra-approval-timing.js";
@@ -72,7 +72,7 @@ export const withdrawExtraV1 = z.object({ version: z.literal("withdraw-extra.v1"
 /** Entitlement (docs/contracts/extra-entitlement-v1.md): a covered surveyor decides whether the extra's CURRENT priced binding is genuinely additional,
  * against the order revision they saw. The outcome list is core's, so the reads and this command cannot drift. */
 export const entitlementOutcomes = entitlementOutcomesV1;
-export const entitlementReasons = ["not_on_order", "quantity_exceeds_order", "different_location", "separate_visit", "ancillary_to_ordered_item", "same_as_ordered_item", "needs_client_instruction"] as const;
+export const entitlementReasons = entitlementReasonsV1;
 export const decideExtraEntitlementV1 = z.object({ version: z.literal("decide-extra-entitlement.v1"), ...common, extraId: uuid, bindingId: uuid, workOrderRevisionId: uuid,
   outcome: z.enum(entitlementOutcomes), reasonCode: z.enum(entitlementReasons), rationale: basisNote }).strict();
 export type DecideExtraEntitlementV1 = z.infer<typeof decideExtraEntitlementV1>;

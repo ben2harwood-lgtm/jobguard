@@ -230,9 +230,12 @@ describe("the client's narrow projection", () => {
     const project = (input: Record<string, unknown>, who = actor, digest = sd) => identity.query("SELECT identity.extra_customer_entitlement($1,$2,$3,$4,$5::jsonb) r",
       [w.p.tenantId, s.jobId, who, digest, { version: "extra-customer.v1", action: "entitlement", jobId: s.jobId, requestId: s.requestId, ...input }]).then(r => r.rows[0].r);
     const view = await project({});
+    const text0 = (x: unknown) => JSON.stringify(x);
     expect(Object.keys(view).sort()).toEqual(["claimed", "decision", "inclusionRule", "orderLines", "ownDecisions", "rateItem", "requestId", "requestRevision", "version"]);
     expect(view).toMatchObject({ version: "extra-client-entitlement.v1", requestId: s.requestId, ownDecisions: [], inclusionRule: { status: "not_recorded", source: "CC-S2" },
-      decision: { status: "not_recorded", source: "CC-S2" }, claimed: { status: "not_recorded", source: "CC-S1" } });
+      // The fixture price records "additional" (EP-CC-S2a): the client sees its outcome and reason code, never the rationale.
+      decision: { status: "recorded", outcome: "additional", reasonCode: "not_on_order" }, claimed: { status: "not_recorded", source: "CC-S1" } });
+    expect(text0(view)).not.toContain("the work is not on the order");
     expect(view.orderLines.length).toBeGreaterThan(0);
     const text = JSON.stringify(view);
     for (const hidden of ["rationale", "basisNote", "fee", "statement", recipient, "supervisor", "membership", "residentConfirmation"]) expect(text).not.toContain(hidden);

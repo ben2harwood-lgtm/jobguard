@@ -1382,11 +1382,14 @@ points to) so the client path's guard reads what the contractor's reads, the wri
 and `app.xa_entitlement_guard()`. BEFORE INSERT triggers on `app.extra_approval_step_fact`
 and `app.extra_approval_outcome` refuse an approval step or an approved outcome
 (`ENTITLEMENT_UNDECIDED`) while the request's binding has a valid decision other than
-`additional`, or is flagged and has no valid decision; anything the guard cannot see reads as flagged or undecided, so it
+`additional`, has decisions but none still valid (an order revision since), or is flagged and has
+never been decided; anything the guard cannot see reads as flagged or undecided, so it
 fails closed. It replaces `app.xa_open_request` (a flagged rules-only request is held:
 `entitlementHeld`), `app.xa_withdraw` (adds `included_in_rate`),
 `app.lp5b_contractor_permission` and `app.lp5b_contractor_result` (the new command type; its
-completion checks the stored decision against the claimed input);
+completion checks the stored decision against the claimed input) and
+`identity.extra_customer_entitlement` (the client projection names the valid decision's outcome and
+reason code, never the rationale);
 owners and ACLs unchanged. Contract: `docs/contracts/extra-entitlement-v1.md`. Forward fix
 only: keep every decision and receipt; if rollback is needed, a separately reviewed
 corrective migration drops the triggers (approval then behaves as before) and keeps the rows.

@@ -51,13 +51,13 @@ A decision counts for a request only while:
 1. its binding is the request's binding, and
 2. its work-order revision is still the order's current revision.
 
-A stale decision (on an older binding or order revision) counts as no decision.
+A binding whose decisions are all stale (made against an older order revision) stays held whatever its flags: a surveyor must reconsider and record a fresh decision. A new price revision is a new binding, judged by its own flags and decisions.
 
-A new price revision, or a new order revision, needs a fresh decision. A screen may pre-fill the last one, but the server never carries it over. The Northside practice approvals screen gives the surveyor this step.
+A new price revision, or a new order revision, needs a fresh decision. A screen may pre-fill the last one, but the server never carries it over. The Northside practice approvals screen gives the surveyor this step. Only the surveyor's list carries the binding, order revision and recorded outcome. A draft is tied to the binding and order revision shown when it was begun: if a reload brings a newer one, the draft is not sent and the surveyor starts again.
 
 ## 4. The guard on every approval path
 
-A request whose binding has a valid decision other than `additional`, or is flagged and has no valid decision:
+A request whose binding has a valid decision other than `additional`, has decisions but none still valid, or is flagged and has never been decided:
 
 - cannot receive a contractor step (`approve-extra-step.v1`) or a client approval (`decide-client-approval.v1`): both are refused `ENTITLEMENT_UNDECIDED`, after the existing checks (so an unpriced request is still `UNPRICED`);
 - is **not** approved automatically by a rules-only contract. The request opens, and its contract-rule step is held (the submit or price answer carries `entitlementHeld: true`).
@@ -87,7 +87,7 @@ After `included_in_order` or `included_in_rate`, the extra is withdrawn where it
 - An entitlement decision never changes origin, fee eligibility, export or billing, and never makes an extra site-originated or fee-bearing.
 - It never dismisses a duplicate candidate and never unblocks export.
 - The T and Y thresholds, the contract version fixed per request, equality behaviour and unpriced handling are unchanged. Entitlement is neither permission to proceed nor a reading of T or Y.
-- The client never submits an amount. The client's view of the decision (outcome and reason code only, never the rationale) is the client projection of the commercial reads.
+- The client never submits an amount. The client's view of the decision is the client projection of the commercial reads: `decision` is `{ status: "recorded", outcome, reasonCode }` for the valid decision (never the rationale), else `{ status: "none" }`.
 
 ## 7. HTTP
 

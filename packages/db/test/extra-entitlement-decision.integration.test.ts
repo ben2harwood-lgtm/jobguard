@@ -1,5 +1,6 @@
 // EP-CC-S2a: is the extra really extra? (docs/contracts/extra-entitlement-v1.md) on real PostgreSQL 16. Made-up data only.
 import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ExtraApprovalRepository, SiteExtraRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
 import { approveInput, chainWorld, cluster, command, demoRules, emailOf, newToken, raiseOn, reviseRules, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
@@ -7,7 +8,7 @@ import { ContractorRepository } from "../src/index.js";
 import { decideV1, orderRevisionOf, priceV2, reviseV2 } from "./extra-price-v2-fixtures.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 
-let c: Cluster, w: ChainWorld, repo: ExtraApprovalRepository;
+let c: Cluster, w: ChainWorld, repo: ExtraApprovalRepository, identity: Pool;
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string; message?: string }) => e.code ?? e.message ?? String(e));
 const as = async (m: AuthenticatedMembership) => testActorContext(c.admin, await w.ctx, m);
 const surveyor = () => w.members.surveyor.member, sup = () => w.members.supervisor.member, sup2 = () => w.supervisor2.member, client = () => w.members.client_approver.member;
@@ -52,8 +53,26 @@ async function quoted(net: number, jobId?: string) {
 beforeAll(async () => {
   vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
   c = await cluster(); w = await chainWorld(c); repo = new ExtraApprovalRepository(c.runtime);
+  await c.admin.query("ALTER ROLE jobguard_identity LOGIN PASSWORD 'synthetic'");
+  identity = new Pool({ ...c.config, database: c.admin.options.database, user: "jobguard_identity", max: 2 });
 }, 300_000);
-afterAll(async () => { await c?.close(); vi.unstubAllEnvs(); });
+afterAll(async () => { await identity?.end(); await c?.close(); vi.unstubAllEnvs(); });
+
+/** The customer portal path: issue a link with a sign-in digest, redeem it, then approve and read through the identity routines with that link session
+ * (identity.extra_customer_approval / identity.extra_customer_entitlement, exactly what the customer HTTP handler calls). */
+async function clientLink(s: { jobId: string; requestId: string; hash: string; net: number }) {
+  const actor = client().membershipId, recipient = await emailOf(c, w, actor);
+  const signin = randomUUID().replaceAll("-", "").repeat(2), session = randomUUID().replaceAll("-", "").repeat(2);
+  await repo.issueClientApproval(await as(surveyor()), surveyor(), { version: "issue-client-approval.v1", commandId: randomUUID(), jobId: s.jobId, requestId: s.requestId,
+    approverMembershipId: actor, recipient, linkToken: newToken(), signinDigest: signin, expiresAt: new Date(Date.now() + 3600_000) });
+  await identity.query("SELECT identity.extra_customer_use($1,$2,$3,$4,$5,'redeem')", [w.p.tenantId, s.jobId, actor, signin, session]);
+  const call = (fn: string, input: Record<string, unknown>) => identity.query(`SELECT identity.${fn}($1,$2,$3,$4,$5::jsonb) r`,
+    [w.p.tenantId, s.jobId, actor, session, { version: "extra-customer.v1", jobId: s.jobId, requestId: s.requestId, ...input }]).then(r => r.rows[0].r);
+  return {
+    approve: () => call("extra_customer_approval", { action: "decide", commandId: randomUUID(), revisionHash: s.hash, netPence: s.net, decision: "approve" }),
+    entitlement: () => call("extra_customer_entitlement", { action: "entitlement" }),
+  };
+}
 
 describe("the contract's inclusion rule", () => {
   it("is optional, validated by the database and the core schema, and a version without it reads as unknown", async () => {
@@ -114,7 +133,7 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     const r = await submit(a.jobId, x.variationId);
     const bindingId = (await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [r.requestId]))[0].binding_id as string;
     expect(await flags(a.jobId, x.variationId, bindingId)).toEqual([]);
-    return { jobId: a.jobId, extraId: x.variationId, bindingId, requestId: String(r.requestId), hash: String(r.revisionHash), net: Number(r.netPence) };
+    return { n: a.n, jobId: a.jobId, extraId: x.variationId, bindingId, requestId: String(r.requestId), hash: String(r.revisionHash), net: Number(r.netPence) };
   };
 
   it("is blocked by a current included or unclear decision, though it has no flag; additional unblocks it again", async () => {
@@ -130,16 +149,25 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     }
   });
 
+  it("keeps the hold after an order import: a stale decision needs a fresh one, even with no flag", async () => {
+    const s = await coded("2");
+    await decide(s, "included_in_rate", surveyor(), "ancillary_to_ordered_item");
+    // A due-date-only import makes a new order revision; the decision is no longer valid but its hold stays.
+    await newOrderRevision(s.n);
+    expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+    await decide(s, "additional");
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+    expect(await outcome(s.requestId)).toMatchObject({ kind: "approved" });
+  });
+
   it("passes the client's approval with no decision: the client path reads the same contract rule and basis as the contractor's", async () => {
     const s = await coded("300");
     expect(s.net).toBeGreaterThan(100000);
     await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
     await repo.approveExtraStep(await as(sup2()), sup2(), approveInput(s, 1));
-    const token = newToken(), email = await emailOf(c, w, client().membershipId);
-    await repo.issueClientApproval(await as(surveyor()), surveyor(), { version: "issue-client-approval.v1", commandId: randomUUID(), jobId: s.jobId, requestId: s.requestId,
-      approverMembershipId: client().membershipId, recipient: email, linkToken: token, expiresAt: new Date(Date.now() + 3600_000) });
-    await repo.decideClientApproval(await as(client()), client(), { version: "decide-client-approval.v1", commandId: randomUUID(), jobId: s.jobId, requestId: s.requestId,
-      linkToken: token, email, revisionHash: s.hash, netPence: s.net, decision: "approve", fictionalRoleName: "Fictional Housing Approver", actualTesterReference: "tester:practice-ben" });
+    const link = await clientLink(s);
+    expect((await link.entitlement()).decision).toEqual({ status: "none" });
+    await link.approve();
     expect(await outcome(s.requestId)).toMatchObject({ kind: "approved", actor_kind: "client_approver" });
   });
 });
@@ -238,14 +266,17 @@ describe("the guard on every approval path", () => {
     await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
     await repo.approveExtraStep(await as(sup2()), sup2(), approveInput(s, 1));
     await decide(s, "unclear", surveyor(), "needs_client_instruction");
-    const token = newToken(), email = await emailOf(c, w, client().membershipId);
-    await repo.issueClientApproval(await as(surveyor()), surveyor(), { version: "issue-client-approval.v1", commandId: randomUUID(), jobId: s.jobId, requestId: s.requestId,
-      approverMembershipId: client().membershipId, recipient: email, linkToken: token, expiresAt: new Date(Date.now() + 3600_000) });
-    const clientDecide = async () => repo.decideClientApproval(await as(client()), client(), { version: "decide-client-approval.v1", commandId: randomUUID(), jobId: s.jobId, requestId: s.requestId,
-      linkToken: token, email, revisionHash: s.hash, netPence: s.net, decision: "approve", fictionalRoleName: "Fictional Housing Approver", actualTesterReference: "tester:practice-ben" });
-    expect(await code(clientDecide())).toBe("ENTITLEMENT_UNDECIDED");
+    // Through the client's own link session: the projection names the unclear decision (never its rationale), the approval is held,
+    // and the refusal leaves the link usable.
+    const link = await clientLink(s);
+    const view = await link.entitlement();
+    expect(view.decision).toEqual({ status: "recorded", outcome: "unclear", reasonCode: "needs_client_instruction" });
+    expect(JSON.stringify(view)).not.toContain("Fictional: the work is not on the order");
+    expect(await link.approve().then(() => "ok", (e: { code?: string; message?: string }) => `${e.code}:${e.message}`)).toBe("23514:ENTITLEMENT_UNDECIDED");
+    expect(await outcome(s.requestId)).toBeNull();
     await decide(s, "additional");
-    await clientDecide();
+    expect((await link.entitlement()).decision).toEqual({ status: "recorded", outcome: "additional", reasonCode: "not_on_order" });
+    await link.approve();
     expect(await outcome(s.requestId)).toMatchObject({ kind: "approved", actor_kind: "client_approver" });
   });
 });

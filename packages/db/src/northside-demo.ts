@@ -201,7 +201,9 @@ export async function northsideExtras(pool: Pool, member: AuthenticatedMembershi
         hasPhoto: r.has_photo, residentConfirmed: r.confirmed, quotedPence: r.quoted === null || r.quoted === undefined ? null : Number(r.quoted), netPence: r.net === null || r.net === undefined ? null : Number(r.net), requestId: r.request_id ?? null, revisionHash: r.revision_hash ?? null,
         steps, nextStepIndex: next?.index ?? null, nextStepRole: next?.role ?? null, clientRequired: steps.some(s => s.role === "client_approver"),
         linkIssued: !!r.link_issued, linkClosed: r.link_closed ?? null, outcome: r.outcome ?? null, clientApproverMembershipId: r.client_member ?? null, clientApproverEmail: r.client_email ?? null,
-        bindingId: r.binding_id ?? null, workOrderRevisionId: r.order_revision_id ?? null, entitlement: r.entitlement ?? null };
+        // The entitlement step is the covered surveyor's: other roles (operative, client approver, supervisor, ...) never receive its fields.
+        ...(role === "surveyor" ? { bindingId: r.binding_id ?? null, workOrderRevisionId: r.order_revision_id ?? null, entitlement: r.entitlement ?? null }
+          : { bindingId: null, workOrderRevisionId: null, entitlement: null }) };
     });
   });
 }

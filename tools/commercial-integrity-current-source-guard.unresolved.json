@@ -73,7 +73,7 @@
     "code": "UNRESOLVED_COVERED_EDGE",
     "file": "packages/db/src/extra-approval-chain-repository.ts",
     "line": 124,
-    "fingerprint": "0e99ef16efed60d496a87726963135892c074dd68e66a20b15b302f229f7f0e6",
+    "fingerprint": "cb64dc4b4640d92917bd754f24eacb3f54bde6d94048d2b40090c1a9bf5c24f1",
     "reason": "Generic local call helper receives runtime sql/args; all callers pass literal SELECT app.xa_* calls and none reads advisory results. (LP-6d r11, 14 Nov 2026: escalateOverdue now calls app.lp6d_escalate_overdue_worker(); helper unchanged) (EP-CC-S1, 28 Nov 2026: PriceExtra/ReviseExtra now pass literal SELECT app.xa_price_v2 calls; helper unchanged, still nine literal callers) (EP-CC-S2a, 29 Nov 2026: decideEntitlement adds a tenth literal caller, SELECT app.xa_decide_entitlement; helper unchanged)"
   }
 ]

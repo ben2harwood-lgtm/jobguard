@@ -141,7 +141,12 @@ it("ACTION-ATTRIBUTION durably binds every journey command to the persisted test
   const originBefore = (await c.admin.query("SELECT row_to_json(o)::text bytes FROM app.extra_origin o WHERE tenant_id=$1 AND variation_id=$2", [f.p.tenantId, extra.extraId])).rows;
   const sv = await act(seed.surveyorMembershipId), priceId = randomUUID();
   await fixturePrice(c, repo, await ctx(), sv, { commandId: priceId, jobId: extra.jobId, extraId: extra.extraId, netPence: 108000 });
-  expect((await northsideExtras(c.runtime, sv, "surveyor", await ctx())).find(row => row.extraId === extra.extraId)).toMatchObject({ quotedPence: 108000, state: "logged" });
+  const surveyorRow = (await northsideExtras(c.runtime, sv, "surveyor", await ctx())).find(row => row.extraId === extra.extraId)!;
+  expect(surveyorRow).toMatchObject({ quotedPence: 108000, state: "logged", entitlement: "additional" });
+  expect(surveyorRow.bindingId).toMatch(/^[0-9a-f-]{36}$/u); expect(surveyorRow.workOrderRevisionId).toMatch(/^[0-9a-f-]{36}$/u);
+  // EP-CC-S2a: the entitlement fields are the surveyor's only.
+  for (const [member, role] of [[op, "operative"], [await act(seed.supervisorMembershipId), "supervisor"]] as const)
+    expect((await northsideExtras(c.runtime, member, role, await ctx())).find(row => row.extraId === extra.extraId), role).toMatchObject({ bindingId: null, workOrderRevisionId: null, entitlement: null });
   const sup = await act(seed.supervisorMembershipId), submitId = randomUUID();
   const submitted = await repo.submitExtra(await ctx(), sup, { version: "submit-extra.v1", commandId: submitId, jobId: extra.jobId, extraId: extra.extraId });
   const approveId = randomUUID();
@@ -219,7 +224,9 @@ it("CLIENT-ISOLATION permits a second client's own extra and denies cross-client
   await expect(repo.clientApprovalView(await ctx(), wrong, view)).rejects.toMatchObject({ code: "LINK_INVALID" });
   await expect(repo.decideClientApproval(await ctx(), wrong, decision)).rejects.toBeDefined();
   const right = await act(clientId);
-  expect((await northsideExtras(c.runtime, right, "client_approver", await ctx())).map(e => e.extraId)).toEqual([extra.extraId]);
+  const clientRows = await northsideExtras(c.runtime, right, "client_approver", await ctx());
+  expect(clientRows.map(e => e.extraId)).toEqual([extra.extraId]);
+  expect(clientRows[0]).toMatchObject({ bindingId: null, workOrderRevisionId: null, entitlement: null });
   expect(await repo.clientApprovalView(await ctx(), right, view)).toMatchObject({ netPence: 108000, doneWithoutRequiredPreapproval: "not_derived" });
   await repo.decideClientApproval(await ctx(), right, { ...decision, commandId: randomUUID() });
   expect((await northsideExtras(c.runtime, right, "client_approver", await ctx()))).toEqual([]); // no historical-read entitlement from this presentation

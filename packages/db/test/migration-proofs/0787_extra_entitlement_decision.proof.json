@@ -311,7 +311,7 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "693da895d80b2c1c42b0cfd32fdaea019bee985cc29167f2d2287184db8cd1f5",
+        "definitionSha256": "f3ba2a0943b7d13b8416fb8096527077dea43f72fca20e9e1e2c924b3d99836e",
         "staticWrites": [],
         "staticCalls": [
           "app.xa_entitlement_flags",
@@ -492,6 +492,53 @@
       "section": "policies",
       "before": null,
       "after": "app.extra_pricing_basis|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|319de3c9f91ca2d9"
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.extra_customer_entitlement(uuid,uuid,uuid,text,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "5140cbbd7e1bdcdd372a0104f6227432277d443b3acd8cc678beeb3fa28ead2c",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.lp11_close_extra_customer",
+          "app.lp11_open_extra_customer",
+          "app.lp6d_client_view_authority",
+          "identity.extra_customer_use"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.extra_customer_entitlement(uuid,uuid,uuid,text,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "a1e400a0daa67e88027fdbf70bdf6a0bc431727d8bb6cac530876673394089e4",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.lp11_close_extra_customer",
+          "app.lp11_open_extra_customer",
+          "app.lp6d_client_view_authority",
+          "identity.extra_customer_use"
+        ]
+      }
     }
   ],
   "upgrade": [

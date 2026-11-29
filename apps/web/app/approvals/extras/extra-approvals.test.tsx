@@ -124,3 +124,36 @@ it.each(["supervisor", "commercial_manager", "operative"])("keeps pricing and re
     expect(nodes(render()).some(n => n.props["data-testid"] === "revision-price-preview")).toBe(false);
   }
 });
+
+// EP-CC-S2a: a draft belongs to the binding and order revision shown when it was begun. Saving another card reloads the list; if the order
+// changed meanwhile, the first draft is not sent against the new revision.
+it("does not send an entitlement draft against an order revision that arrived after it was begun", async () => {
+  const card = (extraId: string, revision: string) => ({ extraId, jobId: "fictional-job", orderReference: "FICTIONAL-169", description: "Extra fitting", note: "Practice only", state: "awaiting_approval", outcome: null,
+    quotedPence: 1000, netPence: 1000, requestId: `${extraId}-request`, revisionHash: null, steps: [], nextStepIndex: 0, nextStepRole: "supervisor", clientRequired: false, linkIssued: false, linkClosed: null,
+    hasPhoto: false, residentConfirmed: false, bindingId: `${extraId}-binding`, workOrderRevisionId: revision, entitlement: null });
+  let revision = "order-revision-1";
+  const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === "POST") { posts.push({ url, body: JSON.parse(options.body as string) as Record<string, unknown> }); revision = "order-revision-2"; return { ok: true, json: async () => ({}) }; }
+    return { ok: true, json: async () => ({ role: "surveyor", extras: [card("extra-a", revision), card("extra-b", revision)], rates: {} }) };
+  }));
+  render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+  const fill = (id: string) => {
+    for (const [field, value] of [["outcome", "additional"], ["reason", "not_on_order"], ["why", "Fictional: not on the order"]] as const)
+      nodes(render()).find(n => n.props.id === `ent-${field}-${id}`)!.props.onChange!({ target: { value } });
+  };
+  const record = (id: string) => nodes(render()).filter(n => n.type === "button" && text(n) === "Record decision")[id === "extra-a" ? 0 : 1]!;
+  fill("extra-a"); fill("extra-b");
+  record("extra-b").props.onClick!(); await settle();
+  expect(posts).toEqual([{ url: "/api/northside/extras/extra-b/entitlement", body: expect.objectContaining({ bindingId: "extra-b-binding", workOrderRevisionId: "order-revision-1" }) }]);
+  // The list now shows order revision 2: extra A's draft was begun on revision 1, so it is held back with a notice.
+  expect(nodes(render()).some(n => n.props["data-testid"] === "entitlement-changed")).toBe(true);
+  expect(record("extra-a").props.disabled).toBe(true);
+  record("extra-a").props.onClick!(); await settle();
+  expect(posts).toHaveLength(1);
+  // Starting again clears the draft; a fresh one is bound to revision 2.
+  nodes(render()).find(n => n.type === "button" && text(n) === "Start again")!.props.onClick!();
+  expect(nodes(render()).some(n => n.props["data-testid"] === "entitlement-changed")).toBe(false);
+  fill("extra-a"); record("extra-a").props.onClick!(); await settle();
+  expect(posts[1]).toMatchObject({ url: "/api/northside/extras/extra-a/entitlement", body: { bindingId: "extra-a-binding", workOrderRevisionId: "order-revision-2" } });
+});

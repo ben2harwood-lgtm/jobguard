@@ -59,7 +59,7 @@ describe("EP-CC-R1 client entitlement projection", () => {
  const projection = { version: "extra-client-entitlement.v1", requestId, requestRevision: 1,
   orderLines: [{ position: 0, clientLineReference: null, rateCode: "R1", unit: "each", quantity: "1" }],
   claimed: { status: "not_recorded", source: "CC-S1" }, rateItem: { status: "not_recorded", source: "CC-S1" },
-  inclusionRule: { status: "not_recorded", source: "CC-S2" }, decision: { status: "not_recorded", source: "CC-S2" }, ownDecisions: [] };
+  inclusionRule: { status: "not_recorded", source: "CC-S2" }, decision: { status: "none" }, ownDecisions: [] };
  const ask = { version: "extra-customer.v1", action: "entitlement", jobId: job, requestId };
  it("calls identity.extra_customer_entitlement with the cookie-derived binding and returns only the parsed projection", async () => {
   const f = fixture(); f.query.mockReset().mockResolvedValueOnce({ rows: [{ result: { extraApprover: true } }] }).mockResolvedValueOnce({ rows: [{ result: projection }] });
