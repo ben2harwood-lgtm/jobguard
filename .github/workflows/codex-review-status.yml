@@ -1,0 +1,32 @@
+name: Codex review status
+# Codex gives its verdict in a PR comment, which branch protection cannot read. This copies
+# the verdict into a commit status called "codex-review" on the exact commit Codex reviewed,
+# so a required "codex-review" check plus auto-merge lands a PR only after Codex is clean at
+# its head. issue_comment workflows always run from the default branch, so this file must
+# live on main to work for PRs into v2/main.
+on:
+  issue_comment:
+    types: [created, edited]
+permissions:
+  contents: read
+  statuses: write
+concurrency:
+  group: codex-review-status-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  status:
+    if: ${{ github.event.issue.pull_request && github.event.comment.user.login == 'chatgpt-codex-connector[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with: { persist-credentials: false, sparse-checkout: tools }
+      - uses: actions/setup-node@v4.0.3
+        with: { node-version: 24.15.0 }
+      - name: Set codex-review status from the Codex summary
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          PR_URL: ${{ github.event.issue.html_url }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/codex-review-status.mjs
