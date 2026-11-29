@@ -9,7 +9,7 @@ import { captureWorkspaceResponseV1, type CaptureWorkspaceResponse } from "@jobg
 import { Card, Empty, Legacy, Screen, Shell, type Workspace } from "../../../designed-ui";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { draftTotal, reviewRows } from "../../../../ui/draft-rooms";
-import { pounds } from "../../../../ui/review-pricing";
+import { pounds, priceFromText } from "../../../../ui/review-pricing";
 import { assertReviewConfirmable, proposalReviewV1 } from "@jobguard/core";
 import { z } from "zod";
 
@@ -55,10 +55,11 @@ export function savedConfirmable(capture: CaptureWorkspaceResponse) {
   try { assertReviewConfirmable(proposalReviewV1.parse(capture.review)); return true; } catch { return false; }
 }
 
-/** An amount as pence, so "900", "900.00" and "£900" match; anything else is NaN, which matches nothing. */
+/** An amount as pence, read by the editor's own price parser, so "900", "900.00" and "£900" match and "12,50"
+ * (which the editor refuses) matches nothing. Blank or unreadable is NaN, which matches nothing either. */
 export const amountPence = (text: string | undefined) => {
-  const clean = (text ?? "").trim().replace(/^£/u, "").replaceAll(",", "");
-  return /^\d+(?:\.\d{1,2})?$/u.test(clean) ? Math.round(Number(clean) * 100) : Number.NaN;
+  const { pence, error } = priceFromText(text ?? "");
+  return error || pence === null ? Number.NaN : pence;
 };
 
 /** A room change typed but not applied, which Save review would not save, so it counts as unsaved: a one-price
@@ -229,7 +230,21 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         const dialog = (event.target as Element).closest('[role="dialog"][aria-label^="One price for "]');
         const room = dialog?.getAttribute("aria-label")?.slice("One price for ".length);
         const stated = dialog?.querySelector("strong")?.textContent?.match(/^(£[\d,]+(?:\.\d{1,2})?) for /u)?.[1];
+        // The box changed after the dialog opened (desktop P1 on 99b31afc): applying would save the dialog's amount
+        // while the box shows another, and the box is hidden once applied. Nothing is applied.
+        const box = room === undefined ? null : root.querySelector<HTMLInputElement>(`input[aria-label="Room price ${CSS.escape(room)}"]`);
+        if (box && amountPence(box.value) !== amountPence(stated)) {
+          event.preventDefault(); event.stopPropagation();
+          stay("The room price was changed after it was checked. Press Cancel, then press Apply one price for the new amount.");
+          return;
+        }
         if (room !== undefined && stated) nav.applied.set(room, stated);
+        later();
+        return;
+      }
+      if (label?.startsWith("Undo one price")) {
+        // Undo puts the rows back, so the room's price is no longer applied (desktop P1 on 99b31afc).
+        nav.applied.delete(label.slice("Undo one price for ".length));
         later();
         return;
       }
@@ -270,6 +285,12 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       history.back();
     };
     window.addEventListener("popstate", back);
+    // A row's own price typed after a room price was applied: that room price no longer stands.
+    const rowPrice = (event: Event) => {
+      const label = (event.target as Element | null)?.getAttribute?.("aria-label") ?? "";
+      if (label.startsWith("Price ")) nav.applied.clear();
+    };
+    root.addEventListener("input", rowPrice, true);
     root.addEventListener("input", later);
     root.addEventListener("change", later);
     root.addEventListener("click", later);
@@ -278,7 +299,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     window.addEventListener("beforeunload", unload);
     return () => {
       watch.disconnect(); timers.forEach(clearTimeout);
-      root.removeEventListener("input", later); root.removeEventListener("change", later); root.removeEventListener("click", later);
+      root.removeEventListener("input", rowPrice, true); root.removeEventListener("input", later); root.removeEventListener("change", later); root.removeEventListener("click", later);
       root.removeEventListener("click", saving, true); document.removeEventListener("click", elsewhere, true);
       window.removeEventListener("beforeunload", unload); window.removeEventListener("popstate", back);
     };

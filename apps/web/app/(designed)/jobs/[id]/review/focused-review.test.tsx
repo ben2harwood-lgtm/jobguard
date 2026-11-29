@@ -212,7 +212,8 @@ describe("V2-SQ-N focused review screen", () => {
       for (const key of Object.keys(windowListeners)) delete windowListeners[key];
       editor.attributes.clear();
       const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" }
-          : selector === "[data-focused-review-editor]" ? editor : null,
+          : selector === "[data-focused-review-editor]" ? editor
+          : selector.includes("Room price ") ? roomPrices.find(box => selector.includes(`"${box.getAttribute("aria-label")}"`)) ?? null : null,
         querySelectorAll: (selector: string) => selector.includes("Room price") ? roomPrices : selector.includes("Rename ") ? renames : selector.includes("Add a room") ? newRooms : selector.startsWith("input") ? fields
           : selector === '[role="alert"]' ? alerts : selector.endsWith(" button") ? buttons : [],
         contains: (node: unknown) => node === inside, addEventListener: add(listeners), removeEventListener: () => undefined };
@@ -389,23 +390,60 @@ describe("V2-SQ-N focused review screen", () => {
       expect(press("Save review").preventDefault).not.toHaveBeenCalled();
     });
 
-    it("records the amount the editor applied, not a box changed while its dialog was open (desktop P1 on d9c6d85a)", async () => {
+    const kitchenDialog = (amount: string) => ({ getAttribute: (name: string) => name === "aria-label" ? "One price for Kitchen" : null,
+      querySelector: (selector: string) => selector === "strong" ? { textContent: `${amount} for Kitchen` } : null });
+    const pressIn = (label: string, dialog: unknown = null) => {
+      const event = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: {
+        closest: (selector: string) => selector === "button" ? { textContent: label } : selector.startsWith('[role="dialog"]') ? dialog : null } };
+      listeners.click?.forEach(fn => fn(event));
+      return event;
+    };
+
+    it("refuses Apply one price when the box was changed after the dialog opened, so Confirm can't save the old amount (desktop P1 on 99b31afc)", async () => {
       await ready();
       // £900 opened the dialog; the box was then changed to £950 before Apply one price.
       roomPrices.push(field("Room price Kitchen", "950"));
-      const dialog = { getAttribute: (name: string) => name === "aria-label" ? "One price for Kitchen" : null,
-        querySelector: (selector: string) => selector === "strong" ? { textContent: "£900.00 for Kitchen" } : null };
-      listeners.click?.forEach(fn => fn({ preventDefault: vi.fn(), stopPropagation: vi.fn(), target: {
-        closest: (selector: string) => selector === "button" ? { textContent: "Apply one price" } : selector.startsWith('[role="dialog"]') ? dialog : null } }));
-      const event = press("Save review");
-      expect(event.preventDefault).toHaveBeenCalled();
+      const apply = pressIn("Apply one price", kitchenDialog("£900.00"));
+      expect(apply.preventDefault).toHaveBeenCalled();
+      expect(alert()).toBe("The room price was changed after it was checked. Press Cancel, then press Apply one price for the new amount.");
+      // Nothing was recorded as applied, so Confirm scope pressed straight away is stopped too.
+      buttons.push({ textContent: "Confirm scope", disabled: false });
+      const confirm = press("Confirm scope");
+      expect(confirm.preventDefault).toHaveBeenCalled();
       expect(alert()).toBe("A room price above is not applied yet. Press Apply one price, or clear it, then save.");
-      // The box back at the amount applied, in any form, is applied.
+      // The box at the dialog's amount, in any form, applies.
       for (const shown of ["900", "900.00", "£900.00"]) {
         roomPrices[0]!.value = shown;
-        expect(pendingRoomChange(document.querySelector("x") as unknown as ParentNode, new Map([["Kitchen", "£900.00"]]))).toBeNull();
+        expect(pressIn("Apply one price", kitchenDialog("£900.00")).preventDefault).not.toHaveBeenCalled();
       }
       expect(press("Save review").preventDefault).not.toHaveBeenCalled();
+    });
+
+    it("forgets an applied room price on Undo one price and on a row price typed afterwards (desktop P1 on 99b31afc)", async () => {
+      await ready();
+      roomPrices.push(field("Room price Kitchen", "900"));
+      pressIn("Apply one price", kitchenDialog("£900.00"));
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
+      // Undo puts the £100 row back; choosing One price for the room again shows the old £900 in the box.
+      pressIn("Undo one price for Kitchen");
+      const save = press("Save review");
+      expect(save.preventDefault).toHaveBeenCalled();
+      expect(alert()).toBe("A room price above is not applied yet. Press Apply one price, or clear it, then save.");
+      pressIn("Apply one price", kitchenDialog("£900.00"));
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
+      // A row's own price typed after the room price was applied: the room price no longer stands.
+      fire("input", { target: { closest: () => null, getAttribute: (name: string) => name === "aria-label" ? "Price Item 1" : null } });
+      expect(press("Save review").preventDefault).toHaveBeenCalled();
+    });
+
+    it("never matches a spelling the editor refuses: 12,50 is not £1,250 (desktop P1 on 99b31afc)", () => {
+      const at = (value: string, applied: string) => pendingRoomChange({ querySelectorAll: (selector: string) =>
+        selector.includes("Room price") ? [field("Room price Kitchen", value)] : [] } as unknown as ParentNode, new Map([["Kitchen", applied]]));
+      expect(at("12,50", "£1,250.00")).toBe("price");
+      expect(at("1250", "£1,250.00")).toBeNull();
+      expect(at("1,250.00", "£1,250.00")).toBeNull();
+      expect(at("£1,250", "£1,250.00")).toBeNull();
+      expect(at("abc", "abc")).toBe("price");
     });
 
     it("keeps a new room's name typed but not added unsaved, and Save review says to add it (desktop P2 on d9c6d85a)", async () => {

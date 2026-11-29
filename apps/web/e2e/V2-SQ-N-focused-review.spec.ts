@@ -171,43 +171,40 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await page.getByRole("radio", { name: "One price for the room" }).last().check();
   await page.getByLabel(/^Room price /u).last().fill("900");
   await page.getByRole("button", { name: /^Set one price/u }).last().click();
-  // Desktop P1 on d9c6d85a: the box changed while the dialog is open. The editor applies the £900 its dialog
-  // states and saves it. When the review shows the box again it still reads £950, which is not what was applied,
-  // so the screen reads unsaved and Confirm scope is stopped with nothing sent.
-  await page.getByLabel(/^Room price /u).last().fill("950");
-  await page.getByRole("dialog", { name: /^One price for / }).getByRole("button", { name: "Apply one price", exact: true }).click();
-  const firstRoomSave = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
-  await page.getByRole("button", { name: "Save review", exact: true }).click();
-  expect((await firstRoomSave).status()).toBe(200);
-  await expect(page.getByLabel(/^Room price /u).last()).toHaveValue("950", { timeout: 30_000 });
-  await expect(page.getByTestId("focused-review-total-top")).toContainText("unsaved changes");
-  const totalPence = async () => {
-    const pounds = (await page.getByTestId("focused-review-total-top").textContent())?.match(/Total so far £([\d,]+\.\d{2})/u)?.[1];
-    return Math.round(Number(pounds?.replaceAll(",", "")) * 100);
-  };
-  const totalAt900 = await totalPence();
+  // Desktop P1s on d9c6d85a and 99b31afc: the box changed while the dialog is open. Apply one price is refused, so the
+  // dialog's £900 is never applied while the box shows £950, and Confirm scope pressed straight away is stopped too,
+  // with nothing sent.
   let roomPosts = 0;
   const countRoomPost = (r: import("@playwright/test").Request) => { if (r.url().endsWith("/review") && r.method() === "POST") roomPosts++; };
   page.on("request", countRoomPost);
+  await page.getByLabel(/^Room price /u).last().fill("950");
+  await page.getByRole("dialog", { name: /^One price for / }).getByRole("button", { name: "Apply one price", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "The room price was changed after it was checked." })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /^One price for / })).toContainText("£900.00 for");
   await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "A room price above is not applied yet." })).toBeVisible();
   await expect(page).toHaveURL(/\/review$/u);
   expect(roomPosts).toBe(0);
   page.off("request", countRoomPost);
-  // Applying the £950 the box shows, then saving, keeps £950: the box shows it after a reload, with nothing unsaved.
+  const totalPence = async () => {
+    const pounds = (await page.getByTestId("focused-review-total-top").textContent())?.match(/Total so far £([\d,]+\.\d{2})/u)?.[1];
+    return Math.round(Number(pounds?.replaceAll(",", "")) * 100);
+  };
+  // Cancel, then apply the £950 the box shows and save: £950 is kept, after a reload too, with nothing unsaved.
+  await page.getByRole("dialog", { name: /^One price for / }).getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: /^Set one price/u }).last().click();
+  await expect(page.getByRole("dialog", { name: /^One price for / })).toContainText("£950.00 for");
   await page.getByRole("dialog", { name: /^One price for / }).getByRole("button", { name: "Apply one price", exact: true }).click();
   const roomSaved = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Save review", exact: true }).click();
   expect((await roomSaved).status()).toBe(200);
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
   await expect(page.getByRole("alert").filter({ hasText: "room price above is not applied" })).toHaveCount(0);
-  // The saved price is the £950 the box showed: £50 more than the £900, after a reload too.
-  expect(await totalPence()).toBe(totalAt900 + 5000);
+  const totalAt950 = await totalPence();
   await page.reload();
   await expect(page.getByTestId("focused-review")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("focused-review-total-top")).toContainText("Total so far", { timeout: 30_000 });
-  expect(await totalPence()).toBe(totalAt900 + 5000);
+  expect(await totalPence()).toBe(totalAt950);
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
 
   // Confirm scope saves, then hands off to the full job's quote, where the customer and site, pricing and the
