@@ -1,0 +1,120 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import { z } from "zod";
+import { PRICE_BOOK_KINDS, PRICE_BOOK_MAX_MARKUP_BASIS_POINTS, PRICE_BOOK_MAX_PENCE, PRICE_BOOK_TRADES, priceBookRateV1,
+  type PriceBookRate } from "@jobguard/core";
+import { appendAuditBatch } from "./audit.js";
+import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
+
+const uuid = z.uuid().transform(value => value.toLowerCase());
+
+/** V2-Q92: one rate in the practice firm's price book. A new price, or taking a rate out, is the next revision. */
+export const priceBookRateCommandV1 = z.strictObject({
+  version: z.literal("price-book-rate.v1"),
+  commandId: uuid,
+  rateId: uuid,
+  expectedRevision: z.number().int().min(0).max(2_147_483_646),
+  kind: z.enum(PRICE_BOOK_KINDS),
+  name: z.string().trim().min(1).max(100),
+  trade: z.enum(PRICE_BOOK_TRADES),
+  unit: z.string().trim().min(1).max(40),
+  pencePerUnit: z.number().int().min(0).max(PRICE_BOOK_MAX_PENCE),
+  markupBasisPoints: z.number().int().min(0).max(PRICE_BOOK_MAX_MARKUP_BASIS_POINTS).default(0),
+  retired: z.boolean().default(false),
+}).superRefine((command, context) => {
+  // The same rules the pricing reads: only a material has a markup, and labour is a day or hour rate.
+  const { version: _version, commandId: _command, expectedRevision: _expected, retired: _retired, ...rate } = command;
+  if (!priceBookRateV1.safeParse({ ...rate, revision: 1 }).success) context.addIssue({ code: "custom", message: "Invalid rate" });
+});
+export const priceBookQueryV1 = z.strictObject({ version: z.literal("price-book-query.v1") });
+
+export type PriceBookRateCommand = z.input<typeof priceBookRateCommandV1>;
+export type PriceBookEntry = PriceBookRate & { retired: boolean; actorMembershipId: string; recordedAt: Date };
+
+export class PriceBookError extends Error {
+  constructor(readonly code: "PRICE_BOOK_INVALID" | "PRICE_BOOK_VERSION_CONFLICT" | "PRICE_BOOK_COMMAND_CONFLICT" |
+    "PRICE_BOOK_EDITOR_REQUIRED") {
+    super(code);
+  }
+}
+
+const columns = `rate_id AS "rateId", revision, kind, name, trade, unit, pence_per_unit AS "pencePerUnit",
+  markup_basis_points AS "markupBasisPoints", retired, actor_membership_id AS "actorMembershipId", recorded_at AS "recordedAt"`;
+
+export class PriceBookRepository {
+  constructor(private readonly pool: Pool) {}
+
+  /** The current revision of each of the signed-in firm's rates that is still in the book. */
+  async list(context: VerifiedTenantContext): Promise<PriceBookEntry[]> {
+    return withTenant(this.pool, context, async ({ $client }) => (await $client.query<PriceBookEntry>(`
+      SELECT * FROM (SELECT DISTINCT ON (rate_id) ${columns} FROM app.v2_price_book_rate
+        ORDER BY rate_id, revision DESC) current WHERE NOT retired`)).rows
+      .sort((a, b) => a.trade.localeCompare(b.trade) || a.name.localeCompare(b.name) || a.rateId.localeCompare(b.rateId)));
+  }
+
+  async record(context: VerifiedTenantContext, sessionId: string, input: PriceBookRateCommand): Promise<PriceBookEntry> {
+    const parsed = priceBookRateCommandV1.safeParse(input);
+    if (!parsed.success) throw new PriceBookError("PRICE_BOOK_INVALID");
+    const command = parsed.data;
+    return withTenant(this.pool, context, async database => {
+      const { $client: client } = database;
+      const digest = createHash("sha256").update(sessionId).digest("hex");
+      // The signed-in person's membership, resolved from their verified credential and bound firm.
+      const { rows: [editor] } = await client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id", [digest]);
+      if (!editor?.id) throw new PriceBookError("PRICE_BOOK_EDITOR_REQUIRED");
+
+      // Serialise commands for one rate so a race resolves to one revision.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_price_book_rate:' || $1))", [command.rateId]);
+      const receipt = await this.replay(client, editor.id, command);
+      if (receipt) return receipt;
+      const { rows: [head] } = await client.query<{ revision: number }>(
+        "SELECT max(revision) AS revision FROM app.v2_price_book_rate WHERE rate_id = $1", [command.rateId]);
+      if ((head?.revision ?? 0) !== command.expectedRevision) throw new PriceBookError("PRICE_BOOK_VERSION_CONFLICT");
+
+      const saved = await client.query<PriceBookEntry>(`
+        INSERT INTO app.v2_price_book_rate (tenant_id, firm_key, rate_id, revision, previous_revision, command_id,
+          kind, name, trade, unit, pence_per_unit, markup_basis_points, retired, actor_membership_id)
+        VALUES ($1, app.current_firm_profile_key(), $2, $3::int + 1, nullif($3::int, 0), $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        RETURNING ${columns}`, [context.tenantId, command.rateId, command.expectedRevision, command.commandId,
+        command.kind, command.name, command.trade, command.unit, command.pencePerUnit, command.markupBasisPoints,
+        command.retired, editor.id])
+        .catch((error: { code?: string }) => {
+          // A rateId another firm holds is refused as stale, never revealed.
+          if (error.code === "23505") throw new PriceBookError("PRICE_BOOK_VERSION_CONFLICT");
+          throw error;
+        });
+      const entry = saved.rows[0]!;
+      // A replay returned above, so each recorded rate appends exactly one event in this transaction.
+      await this.audit(database, editor.id, command, entry.revision);
+      return entry;
+    });
+  }
+
+  private audit(database: TenantTransaction, actor: string, command: z.output<typeof priceBookRateCommandV1>, revision: number) {
+    const { kind, name, trade, unit, pencePerUnit, markupBasisPoints, retired } = command;
+    return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
+      eventType: "v2.price_book.rate_recorded", subjectType: "price_book_rate", subjectRef: command.rateId,
+      payload: {
+        references: { commandId: command.commandId, rateId: command.rateId,
+          expectedRevision: String(command.expectedRevision), revision: String(revision) },
+        // The firm's own prices stay out of the payload; only their digest is kept.
+        hashes: { rate: createHash("sha256").update(JSON.stringify({ kind, name, trade, unit, pencePerUnit, markupBasisPoints, retired }))
+          .digest("hex") },
+        classifications: { action: "operational" },
+      } }]);
+  }
+
+  private async replay(client: PoolClient, actor: string, command: z.output<typeof priceBookRateCommandV1>) {
+    const { rows: [receipt] } = await client.query<PriceBookEntry & { matches: boolean }>(`
+      SELECT ${columns}, (rate_id, revision - 1, kind, name, trade, unit, pence_per_unit, markup_basis_points, retired,
+        actor_membership_id) IS NOT DISTINCT FROM
+        ($2::uuid, $3::int, $4::text, $5::text, $6::text, $7::text, $8::int, $9::int, $10::boolean, $11::uuid) AS matches
+      FROM app.v2_price_book_rate WHERE command_id = $1
+    `, [command.commandId, command.rateId, command.expectedRevision, command.kind, command.name, command.trade, command.unit,
+      command.pencePerUnit, command.markupBasisPoints, command.retired, actor]);
+    if (!receipt) return null;
+    const { matches, ...saved } = receipt;
+    if (!matches) throw new PriceBookError("PRICE_BOOK_COMMAND_CONFLICT");
+    return saved;
+  }
+}

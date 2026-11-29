@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { priceBookRateV1, priceFromBook, sellPencePerUnit, type PriceBookRate, type PriceableLine } from "./price-book.js";
+
+let next = 0;
+const rate = (changes: Partial<PriceBookRate> = {}): PriceBookRate => ({
+  rateId: `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`, revision: 1, kind: "item", name: "Double socket",
+  trade: "Electrics", unit: "each", pencePerUnit: 6_500, markupBasisPoints: 0, ...changes,
+});
+const line = (changes: Partial<PriceableLine> = {}): PriceableLine => ({
+  description: "Fit six double sockets", unit: "socket", trade: "Electrics", unitPricePence: null, ...changes,
+});
+
+describe("V2-Q92 price book", () => {
+  it("a price the builder said always wins over the book", () => {
+    expect(priceFromBook([line({ unitPricePence: 7_000 })], [rate()])).toEqual([{ source: "said", unitPricePence: 7_000 }]);
+    expect(priceFromBook([line({ unitPricePence: 0 })], [rate()])).toEqual([{ source: "said", unitPricePence: 0 }]);
+  });
+
+  it("an item rate prices a line whose words name it, with or without a unit", () => {
+    const socket = rate();
+    for (const unit of ["socket", "sockets", "each", null]) {
+      expect(priceFromBook([line({ unit })], [socket])).toEqual([{ source: "price_book", unitPricePence: 6_500,
+        rate: { rateId: socket.rateId, revision: 1, name: "Double socket" } }]);
+    }
+  });
+
+  it("labour prices a line of its trade measured in days or hours", () => {
+    const day = rate({ kind: "labour", name: "Plasterer", trade: "Plastering", unit: "day", pencePerUnit: 22_000 });
+    const hour = rate({ kind: "labour", name: "Plasterer", trade: "Plastering", unit: "hour", pencePerUnit: 3_000 });
+    const priced = priceFromBook([
+      line({ description: "Skim the kitchen ceiling", trade: "Plastering", unit: "days" }),
+      line({ description: "Patch the hall", trade: "Plastering", unit: "hrs" }),
+      line({ description: "Skim the kitchen ceiling", trade: "Plastering", unit: "m²" }),
+    ], [day, hour]);
+    expect(priced.map(item => item.unitPricePence)).toEqual([22_000, 3_000, null]);
+  });
+
+  it("a material adds its markup once, rounded half up to the penny", () => {
+    const board = rate({ kind: "material", name: "Plasterboard sheet", trade: "Plastering", unit: "sheet", pencePerUnit: 1_099,
+      markupBasisPoints: 1_500 });
+    expect(sellPencePerUnit(board)).toBe(1_264); // 1,263.85 rounds up
+    expect(sellPencePerUnit({ ...board, pencePerUnit: 10, markupBasisPoints: 500 })).toBe(11); // 10.5 rounds up
+    expect(priceFromBook([line({ description: "12 plasterboard sheets", trade: "Plastering", unit: "sheets" })], [board]))
+      .toEqual([expect.objectContaining({ source: "price_book", unitPricePence: 1_264 })]);
+  });
+
+  it("never guesses: another trade, another unit or a missing word leaves the line needing a price", () => {
+    const socket = rate();
+    for (const unpriced of [line({ trade: "Plumbing" }), line({ unit: "m" }), line({ description: "Fit six single sockets" })]) {
+      expect(priceFromBook([unpriced], [socket])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
+    }
+    expect(priceFromBook([line()], [])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
+  });
+
+  it("the most specific rate wins, and a tie stays open rather than picking one", () => {
+    const plain = rate({ name: "Socket", pencePerUnit: 5_000 });
+    const double = rate({ name: "Double socket", pencePerUnit: 6_500 });
+    expect(priceFromBook([line()], [plain, double])[0]).toEqual(expect.objectContaining({ unitPricePence: 6_500 }));
+    const twin = rate({ name: "Socket double", pencePerUnit: 6_000 });
+    expect(priceFromBook([line()], [double, twin])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "two_rates_fit" }]);
+    const crew = [rate({ kind: "labour", name: "Sparky", unit: "day" }), rate({ kind: "labour", name: "Apprentice", unit: "day" })];
+    expect(priceFromBook([line({ unit: "day" })], crew)[0]).toEqual(expect.objectContaining({ reason: "two_rates_fit" }));
+  });
+
+  it("refuses rates and prices that are not whole, bounded pence", () => {
+    for (const bad of [{ pencePerUnit: -1 }, { pencePerUnit: 1.5 }, { pencePerUnit: 10_000_001 }, { markupBasisPoints: 500 },
+      { kind: "material" as const, markupBasisPoints: 50_001 }, { kind: "labour" as const, unit: "m²" }, { name: " " },
+      { trade: "Gardening" as never }]) {
+      expect(priceBookRateV1.safeParse(rate(bad)).success).toBe(false);
+    }
+    expect(() => priceFromBook([line()], [rate({ pencePerUnit: -5 })])).toThrow();
+    expect(() => priceFromBook([line({ unitPricePence: -1 })], [])).toThrow(RangeError);
+    const once = rate();
+    expect(() => priceFromBook([line()], [once, { ...once, revision: 2 }])).toThrow(RangeError);
+  });
+});
