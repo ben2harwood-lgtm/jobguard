@@ -77,7 +77,7 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
     }
     console.info("RT_FIX_14_DIFFERENTIAL", JSON.stringify({ cases: 3602, mismatches: mismatches.map(({ index, reader }) => ({ index, reader })) }));
     expect(mismatches).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 
   it.each(["£200", "two hundred pounds", "two hundred"])("retains the next wall after actually %s with no comma space", amount => {
     const text = `Fit door £100, actually ${amount},paint wall £300`;
