@@ -65,6 +65,47 @@ export const outcome = (read: () => unknown) => {
   }
 };
 
+// Compare prices independently of the historical strict/open-finding registry.
+// Multiplicity matters: reusing an existing value on an extra line is a gain.
+// Keep a source boundary on the same cited work as well as the exact price
+// span. A room prefix can extend the work's start; trimming a join can shorten
+// its end. Neither moves its price onto a different source work item.
+export function priceFacts(result: unknown) {
+  const output = record(record(result).output ?? {});
+  const facts: { kind: string; pence: number; span: unknown; workStart?: unknown; workEnd?: unknown }[] = [];
+  const add = (kind: string, value: unknown, workSpan?: RecordValue) => {
+    if (!value || typeof value !== "object") return;
+    const field = record(value), pence = field.value ?? field.pence;
+    if (typeof pence !== "number") return;
+    const provenance = field.provenance as RecordValue | undefined;
+    facts.push({ kind, pence, span: provenance?.span, ...(workSpan === undefined ? {} : { workStart: workSpan.start, workEnd: workSpan.end }) });
+  };
+  for (const line of (output.lines ?? []) as RecordValue[]) {
+    const description = record(line.description), provenance = description.provenance as RecordValue | undefined;
+    add("line", line.unitPricePence, provenance?.span ? record(provenance.span) : undefined);
+  }
+  add("whole-job", output.wholeJobPrice);
+  for (const area of (output.areaPrices ?? []) as RecordValue[]) add(`room:${String(area.areaKey)}`, area);
+  return facts;
+}
+
+export function priceChanges(actual: unknown, original: unknown) {
+  const before = priceFacts(original), after = priceFacts(actual);
+  const difference = (a: typeof before, b: typeof before, attributed = false) => {
+    const remaining = [...b];
+    return a.filter(fact => {
+      const index = remaining.findIndex(other => fact.kind === other.kind && fact.pence === other.pence
+        && (!attributed || isDeepStrictEqual(fact.span, other.span)
+          && (fact.workStart === other.workStart || fact.workEnd === other.workEnd)));
+      if (index < 0) return true;
+      remaining.splice(index, 1);
+      return false;
+    });
+  };
+  return { gained: difference(after, before), lost: difference(before, after),
+    newlyAttributed: difference(after, before, true) };
+}
+
 function strictFields(result: unknown): unknown {
   const output = record(result).output;
   if (!output || !Array.isArray(record(output).lines)) return result; // Errors/draft shape remain strict.

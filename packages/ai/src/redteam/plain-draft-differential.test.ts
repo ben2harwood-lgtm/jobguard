@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { amounts, readInPart, parseCaptureFixture, plainNextItem, plainRecognition, total } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
-import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome } from "./plain-draft-oracle.js";
+import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, priceChanges } from "./plain-draft-oracle.js";
 import { checkRT17Outcome, finishRT17Oracle } from "./plain-draft-rt17-records.js";
 import { afterAll } from "vitest";
 afterAll(() => finishRT17Oracle("differential/"));
@@ -33,13 +33,36 @@ function generatedCases(): string[] {
 
 
 describe("RT-FIX-14 seeded differential against bb3dd576", () => {
+  it("detects added, duplicated, reassigned, room and whole-job prices independently of open findings", () => {
+    const original = { output: readSpokenJob("s", "Fit door £200, paint wall £300") };
+    const duplicate = structuredClone(original);
+    duplicate.output.lines.push(structuredClone(duplicate.output.lines[0]!));
+    expect(priceChanges(duplicate, original).gained.map(fact => fact.pence)).toEqual([20000]);
+    const moved = structuredClone(original);
+    [moved.output.lines[0]!.unitPricePence, moved.output.lines[1]!.unitPricePence] =
+      [moved.output.lines[1]!.unitPricePence, moved.output.lines[0]!.unitPricePence];
+    expect(priceChanges(moved, original).gained).toEqual([]);
+    expect(priceChanges(moved, original).newlyAttributed).toHaveLength(2);
+    const provenance = original.output.lines[0]!.unitPricePence.provenance;
+    if (provenance.kind !== "extracted") throw new Error("Expected a cited fixture price");
+    const whole = structuredClone(original);
+    whole.output.wholeJobPrice = { pence: 50000, provenance };
+    expect(priceChanges(whole, original).gained.map(fact => fact.kind)).toEqual(["whole-job"]);
+    const room = structuredClone(original);
+    room.output.areaPrices.push({ areaKey: "kitchen", pence: 50000, provenance });
+    expect(priceChanges(room, original).gained.map(fact => fact.kind)).toEqual(["room:kitchen"]);
+    const lost = structuredClone(original);
+    lost.output.lines[0]!.unitPricePence.value = null;
+    expect(priceChanges(lost, original).lost.map(fact => fact.pence)).toEqual([20000]);
+  });
+
   it("preserves strict fields and B6 on 3,602 correction/item/amount/separator/filler mixes", () => {
 
     for (const [index, text] of generatedCases().entries()) {
       for (const [name, old, current] of [["capture", oldCapture, parseCaptureFixture], ["reader", oldReader, readSpokenJob]] as const) {
         const expected = outcome(() => old("s", text));
         const actual = outcome(() => current("s", text));
-        checkRT17Outcome(`differential/mix/${index}/${name}`, actual, expected);
+        checkRT17Outcome(`differential/mix/${index}/${name}`, actual, expected, text);
       }
     }
 
@@ -47,8 +70,8 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
 
   it.each(["£200", "two hundred pounds", "two hundred"])("retains the next wall after actually %s with no comma space", amount => {
     const text = `Fit door £100, actually ${amount},paint wall £300`;
-    checkRT17Outcome(`differential/no-space/${amount}/capture`, outcome(() => parseCaptureFixture("s", text)), outcome(() => oldCapture("s", text)));
-    checkRT17Outcome(`differential/no-space/${amount}/reader`, outcome(() => readSpokenJob("s", text)), outcome(() => oldReader("s", text)));
+    checkRT17Outcome(`differential/no-space/${amount}/capture`, outcome(() => parseCaptureFixture("s", text)), outcome(() => oldCapture("s", text)), text);
+    checkRT17Outcome(`differential/no-space/${amount}/reader`, outcome(() => readSpokenJob("s", text)), outcome(() => oldReader("s", text)), text);
     for (const read of [parseCaptureFixture, readSpokenJob]) {
       const lines = read("s", text).lines;
       // Bare "two hundred" is not an amount in bb3dd576 either: preserve its open
@@ -66,8 +89,8 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
       `two${" ".repeat(1200)}hundred pounds`, `200${" ".repeat(1200)}pounds`, "£200\u200b", "£200..50", "£1,200,300,400,500", "£200,12345678901234567890"]) {
       for (const separator of [",", ", ", ";", "; ", ".", ". ", " and ", " then "]) {
         const text = `Fit door £100, actually ${amount}${separator}paint wall £300`;
-        checkRT17Outcome(`differential/separator/${amount}/${JSON.stringify(separator)}/capture`, outcome(() => parseCaptureFixture("s", text)), outcome(() => oldCapture("s", text)));
-        checkRT17Outcome(`differential/separator/${amount}/${JSON.stringify(separator)}/reader`, outcome(() => readSpokenJob("s", text)), outcome(() => oldReader("s", text)));
+        checkRT17Outcome(`differential/separator/${amount}/${JSON.stringify(separator)}/capture`, outcome(() => parseCaptureFixture("s", text)), outcome(() => oldCapture("s", text)), text);
+        checkRT17Outcome(`differential/separator/${amount}/${JSON.stringify(separator)}/reader`, outcome(() => readSpokenJob("s", text)), outcome(() => oldReader("s", text)), text);
       }
     }
   }, 60_000);

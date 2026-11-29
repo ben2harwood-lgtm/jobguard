@@ -290,7 +290,7 @@ export function plainItemBoundary(text: string, i: number, start: number,
   if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && recognition?.unpunctuated) {
     const tail = text.slice(i);
     const join = /^(?:\s+(?:and\s+then|then|next|also)\s+)/iu.exec(tail);
-    if (join && (isNext(nextAt(i + join[0].length), i + join[0].length) || captureWorkClause(nextAt(i + join[0].length), true))) return join[0].length;
+    if (join && !startsWithCorrection(nextAt(i + join[0].length)) && (isNext(nextAt(i + join[0].length), i + join[0].length) || captureWorkClause(nextAt(i + join[0].length), true))) return join[0].length;
     const room = spokenRoomJoin.exec(tail);
     if (room && workClause(tail.slice(room[0].length))) return room[1]!.length; // keep "in the <room>" with its new clause
   }
@@ -409,13 +409,19 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     if (/^(?:yeah|yes|okay|ok)[,\s]*$/iu.test(chunk.value)) continue;
     const cue = spokenCorrection.exec(chunk.value);
     if (cue && !isWork(chunk.value.slice(0, cue.index)) && corrected.length) {
-      const candidates = corrected.filter(item => isWork(item.value) || captureWorkClause(item.value) || total.test(item.value) || overallPrice.test(visibleWorkText(item.value)));
+      const originalCandidate = (item: Cell) => isWork(item.value) || total.test(item.value) || overallPrice.test(visibleWorkText(item.value));
+      const candidates = corrected.filter(item => originalCandidate(item) || captureWorkClause(item.value));
       // Include the named noun inside cues such as "revise the fence price" and "leave the lounge out".
       const allNamed = subjectWords(chunk.value);
-      const matches = candidates.filter(item => subjectWords(description(item.value)).some(word => allNamed.includes(word)));
       const explicit = /\bfirst\s+(?:price|item|figure)\b/iu.test(chunk.value);
       const backReference = /\b(?:first|revise|figure was wrong)\b/iu.test(chunk.value);
-      const targets = explicit ? candidates.slice(0, 1) : matches.length ? matches : backReference ? candidates : candidates.slice(-1);
+      const resolve = (choices: Cell[]) => {
+        const matches = choices.filter(item => subjectWords(description(item.value)).some(word => allNamed.includes(word)));
+        return explicit ? choices.slice(0, 1) : matches.length ? matches : backReference ? choices : choices.slice(-1);
+      };
+      // A newly recognised room clause can add a possible correction target,
+      // never free a price that the existing correction boundary kept open.
+      const targets = [...new Set([...resolve(candidates), ...resolve(candidates.filter(originalCandidate))])];
       if (targets.length) {
         for (const target of targets) target.correction = [target.correction, chunk.value].filter(Boolean).join("; ");
         continue;
@@ -448,6 +454,19 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     if (!isWork(chunk.value) && (total.test(chunk.value) || overallPrice.test(visibleWorkText(chunk.value)))) {
       if (vatWords.test(chunk.value)) notes.push(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. VAT is not added or taken off.`);
       notes.push(`You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
+    }
+    // A bare room-prefixed opening used to be a title. Retain it as work only
+    // across a clear following work boundary. A correction/continuation after
+    // its amount cannot establish that boundary or authorize a new fixed price.
+    const bareRoomOpening = index === 0 && !isWork(chunk.value) && captureWorkClause(chunk.value)
+      && !workRoomPrefix.test(chunk.value);
+    const unfinishedPrice = bareRoomOpening && amounts(chunk.value).some(amount => {
+      const tail = chunk.value.slice(amount.index + amount.text.length).trim();
+      return tail && !roomOnly.test(tail);
+    });
+    if (bareRoomOpening && !chunk.correction && (unfinishedPrice || !spokenVerb.test(chunks[index + 1]?.value ?? ""))) {
+      notes.push(`Check the opening work and any spoken correction: “${chunk.value.slice(0, 340)}”. Confirm the item, room, quantity and price before quoting.`);
+      return false;
     }
     return !/^JOB:/u.test(visibleWorkText(chunk.value)) && !(index === 0 && !isWork(chunk.value) && !captureWorkClause(chunk.value) && !amounts(chunk.value).length && (!recognition.unpunctuated || namedClause(chunk.value)) && !(recognition.unpunctuated && roomOnly.test(chunk.value)) && !chunk.correction);
   });

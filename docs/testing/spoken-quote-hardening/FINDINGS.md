@@ -2827,3 +2827,87 @@ Actual validation commands, all with at most two Vitest workers:
 - Lane configuration loaded through the repository's policy parser: exact branch, 19 exact allowed task paths, no lane-register self-grant. Its own configuration file is allowed by the existing self-file rule. `git diff --check` passed. `.pnpm-store/` is excluded from the commit.
 
 This is local deterministic implementation/test evidence. Repo-wide DB/native/browser suites, CI, independent review, live model evaluation and release acceptance are not claimed. No migrations or external provider changes.
+
+
+## RT-FIX-17 repair 1 receipt — 29 November 2026
+
+Practice data only. Repair base: `be6432ed640c7fde2f08f6404ebb07bcb1d70e75`, branch `codex/sandbox/rt-fix-17`. Commit only; no push, deployment or preview change. Existing installed Node 24.17.0 / pnpm 10.28.1 were used; no clean-install claim.
+
+### Correction boundary and money audit
+
+The shared correction resolver now retains its original targets when room recognition adds another possible target. It uses one target-selection function and the existing spoken-correction guard: recognising a room can keep an additional price open, but cannot release a price the earlier boundary kept open. Spoken joins also consult that same guard before splitting. A bare room-prefixed opening is promoted from the historical title interpretation only across a clear following work boundary and a completed amount; an ambiguous continuation instead gets an explicit work/correction question. Explicit spoken room headings, neutral titles, amount-conservation questions and Ben's pinned case remain supported.
+
+`plain-draft-oracle.ts` now independently compares the multiset of non-null line prices, whole-job prices and room prices against separately transpiled `bb3dd5768de3a314e8a8a9c677b74391ba14463b` sources. Multiplicity matters. Exact price citations and a boundary of the cited work are also checked, so exchanging prices between distinct work items fails even when the multiset is unchanged. Extending a work citation with its room prefix or trimming its joining word does not count as moving its price. Adversarial tests exercise duplicate values, swapped price fields, added whole-job/room prices and losses.
+
+| Seeded differential: 3,602 sources / 7,204 complete outputs | be6432ed | Repair 1 |
+| --- | ---: | ---: |
+| Outputs gaining a priced value | 101 | 3 individually listed intended retentions |
+| Unlisted gains | 98 after excluding the three intended retentions | 0 |
+| Outputs losing a priced value | 14 | 18, each explicitly questioned |
+| Lost prices without an explicit correction question and the exact amount in a question | audited below | 0 |
+| Existing prices reassigned to different source work | regression present, including case 1221 | 0 |
+
+The complete differential covers 7,418 outputs, plus 29 window outputs. The same independent money assertions run on every one; the window outputs have zero gains, losses or attribution changes. Strict/open finding records cannot waive a money assertion. Exactly three gain allowances exist, each naming its output, finding, reason, exact pence, price span and work span; stale allowances fail.
+
+| Individually listed gain | Finding | Exact price/source | Written reason |
+| --- | --- | --- | --- |
+| `differential/mix/1271/capture` | RT-FIX-17-R1-001 | 120050 pence; price `[490,499)`, work `[479,489)` | The independent `tile floor £1,200.50` after the semicolon was swallowed by the old one-line fallback. The tile line and its exact stated price are retained; the earlier ambiguous/corrected room work stays open. |
+| `differential/mix/994/capture` | RT-FIX-17-R1-002 | 30000 pence; price `[517,521)`, work `[506,516)` | The final independent `paint wall £300` after corrected room work and a total was swallowed into the old fallback. Only that separate wall gains its stated price; the room and total amounts remain open. |
+| `differential/mix/2898/capture` | RT-FIX-17-R1-003 | 30000 pence; price `[124,128)`, work `[113,123)` | The final independent `paint wall £300` follows the whole-job-total clause. Retaining that separate wall recovers an amount the old fallback never priced; the earlier corrected amounts remain open. |
+
+These are the only price gains, all on separate, explicitly priced work after the ambiguous/corrected work. No allowance applies to a superseded amount, whole-job price, room price or an existing price changing work ownership.
+
+### All 14 reported losses, and four additional safe openings
+
+The original 14 losses are spoken corrections of room-prefixed work, not silent amount loss. Restoring their fixed prices would restore superseded values. They remain open, with both an explicit spoken-correction question and the exact original amount retained in a question. Four more room corrections were found by retaining both possible targets, including the supplied case 1221. The differential individually enumerates all 18 pence losses, rejects any additional loss, and rejects a listed loss if either question condition fails.
+
+All IDs below mean `differential/mix/<case>/capture`; no reader output loses a price.
+
+| Original reported case | Pence kept open |
+| --- | ---: |
+| 199 | 120050 |
+| 505 | 120050 |
+| 1037 | 2050 |
+| 1260 | 2050 |
+| 1651 | 12000 |
+| 1737 | 12000 |
+| 1814 | 2050 |
+| 2157 | 20000 |
+| 2403 | 120050 |
+| 2464 | 20000 |
+| 2778 | 20000 |
+| 2902 | 120050 |
+| 3375 | 20000 |
+| 3560 | 20000 |
+
+Additional questioned openings: case 750 = 12000; case 1221 = 20000; case 2508 = 20000; case 2568 = 20000 pence. Case 1221 keeps the original 2050-pence citation on its original source work, while the later corrected 20000-pence room price stays open; it does not put 20000 pence back onto the earlier paint line.
+
+### Remaining differential findings and no-punctuation lane
+
+No failed contract was added relative to be6432ed's existing finding registry. Only repaired case/check entries were removed; neutral-title exceptions and every corpus expectation are unchanged. The 3,582 existing exact title-only exceptions remain (3,578 differential and four window). Strict/open rows are still holds, not approved values.
+
+| Open failed contract, overlapping outputs | Before | Repair 1 |
+| --- | ---: | ---: |
+| Strict fields | 184 | 62 |
+| B6 price words in description | 298 | 231 |
+| B6 missing work words | 329 | 227 |
+| Distinct open outputs | 405 | 288 |
+
+The 62 remaining strict outputs group by first applicable cause: 22 line-count/retained-opening or split differences; 16 questioned room-price differences; 12 corrected-quantity differences; nine reader timeline differences; three unit differences. Two of the 18 questioned price losses also change the line count and belong to the first group. Money assertions run independently on every group, including the three gain allowances above. All remaining case IDs are enforced in `plain-draft-rt17-records.v1.json`.
+
+The no-punctuation lane is unchanged: 1,607 sources, 4,821 outputs, 4,099 parity passes and 722 individually recorded expected failures across 305 sources; zero unexpected failures. Overlapping causes remain line-count 374, fewer-priced-lines 358, description 335, fields 291 and open-work 97. All 9,642 original/stripped amount observations pass conservation. No no-punctuation finding or corpus expectation was weakened.
+
+Ben's exact NOPUNC-F001 input and assertions are unchanged. Capture, reader and checked reader retain the neutral title and these four lines: `take out the old units` in Kitchen = 40000 pence; `fit six new doors` in Kitchen = open, quantity 6; `tile the floor` in Bathroom = 20000 pence; `paint the hallway` in Hallway = open. Both open prices have explicit work-specific price questions.
+
+### Executed checks
+
+- `pnpm --filter @jobguard/core build` — passed; core dist rebuilt.
+- `pnpm --filter @jobguard/ai typecheck`, `lint`, and `build` — passed.
+- `pnpm eval --maxWorkers=2` — 42 files passed; 12,091 passed, 278 existing expected failures, 12,369 total; zero unexpected. This includes plain-draft-perf, redos-trim, differential, window-edges, the full no-punctuation lane, Ben's case and golden-record verification. Existing CPU budgets and expectations were retained.
+- `node packages/ai/dist/evaluation-cli.js` — golden PASS: 32/32 cases, recall 41/41, citations 119/119, ambiguities 63/63, unsupported monetary facts zero. All 32 prediction hashes are identical to be6432ed; only the parser implementation hash in the record changed.
+- `node tools/lint.mjs`, with `AGENT_LANE=v2-rt-fix-17`, `LANE_BASE_REF=8c4f05a6` and a command-scoped Git excludes file containing only `.pnpm-store/` — passed: core purity, lane, money, commercial/provider boundary and SQL checks. No lane permissions were added.
+- `git diff --check` — passed.
+
+Logs: `/private/tmp/rt17-repair1-full-eval.log`, `/private/tmp/rt17-repair1-golden-report.json`, `/private/tmp/rt17-repair1-root-lint.log`; exact before/audit evidence: `/private/tmp/rt17-head-audit.json`, `/private/tmp/rt17-audit.json`, `/private/tmp/rt17-oracle-current.json`. Temporary audit test removed; the permanent differential enforces the result. `.pnpm-store/` is untracked and excluded from the commit.
+
+No migrations, provider/model/prompt changes or web/API changes. Full workspace, database/native/browser, live-model, CI and independent-review acceptance are not claimed. This is deterministic local repair evidence, not approval to merge or release.
