@@ -193,6 +193,7 @@ describe("V2-SQ-N focused review screen", () => {
     const alerts: Array<{ textContent: string }> = [];
     const roomPrices: ReturnType<typeof field>[] = [];
     const renames: ReturnType<typeof field>[] = [];
+    const newRooms: ReturnType<typeof field>[] = [];
     const windowListeners: Record<string, Array<(event: unknown) => void>> = {};
     const pushState = vi.fn();
     const back = vi.fn();
@@ -207,12 +208,12 @@ describe("V2-SQ-N focused review screen", () => {
       for (const key of Object.keys(listeners)) delete listeners[key];
       for (const key of Object.keys(docListeners)) delete docListeners[key];
       alerts.length = 0; buttons.length = 0; buttons.push({ textContent: "Save review", disabled: false });
-      roomPrices.length = 0; renames.length = 0; pushState.mockReset(); back.mockReset();
+      roomPrices.length = 0; renames.length = 0; newRooms.length = 0; pushState.mockReset(); back.mockReset();
       for (const key of Object.keys(windowListeners)) delete windowListeners[key];
       editor.attributes.clear();
       const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" }
           : selector === "[data-focused-review-editor]" ? editor : null,
-        querySelectorAll: (selector: string) => selector.includes("Room price") ? roomPrices : selector.includes("Rename ") ? renames : selector.startsWith("input") ? fields
+        querySelectorAll: (selector: string) => selector.includes("Room price") ? roomPrices : selector.includes("Rename ") ? renames : selector.includes("Add a room") ? newRooms : selector.startsWith("input") ? fields
           : selector === '[role="alert"]' ? alerts : selector.endsWith(" button") ? buttons : [],
         contains: (node: unknown) => node === inside, addEventListener: add(listeners), removeEventListener: () => undefined };
       Object.assign(editor, { querySelectorAll: root.querySelectorAll });
@@ -369,8 +370,9 @@ describe("V2-SQ-N focused review screen", () => {
     it("keeps an applied room price saved when the box shows it again, but a changed amount or an unrenamed name is unsaved", async () => {
       await ready();
       roomPrices.push(field("Room price Kitchen", "900"));
-      // Apply one price, pressed in that room's dialog, records the amount it applied.
-      const dialog = { getAttribute: (name: string) => name === "aria-label" ? "One price for Kitchen" : null };
+      // Apply one price, pressed in that room's dialog, records the amount it applied: the dialog's own amount.
+      const dialog = { getAttribute: (name: string) => name === "aria-label" ? "One price for Kitchen" : null,
+        querySelector: (selector: string) => selector === "strong" ? { textContent: "£900.00 for Kitchen" } : null };
       listeners.click?.forEach(fn => fn({ preventDefault: vi.fn(), stopPropagation: vi.fn(), target: {
         closest: (selector: string) => selector === "button" ? { textContent: "Apply one price" } : selector.startsWith('[role="dialog"]') ? dialog : null } }));
       expect(press("Save review").preventDefault).not.toHaveBeenCalled();
@@ -384,6 +386,37 @@ describe("V2-SQ-N focused review screen", () => {
       expect(event.preventDefault).toHaveBeenCalled();
       expect(alert()).toBe("A room name above is not renamed yet. Press Rename, or put the name back, then save.");
       renames[0]!.value = "Kitchen";
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
+    });
+
+    it("records the amount the editor applied, not a box changed while its dialog was open (desktop P1 on d9c6d85a)", async () => {
+      await ready();
+      // £900 opened the dialog; the box was then changed to £950 before Apply one price.
+      roomPrices.push(field("Room price Kitchen", "950"));
+      const dialog = { getAttribute: (name: string) => name === "aria-label" ? "One price for Kitchen" : null,
+        querySelector: (selector: string) => selector === "strong" ? { textContent: "£900.00 for Kitchen" } : null };
+      listeners.click?.forEach(fn => fn({ preventDefault: vi.fn(), stopPropagation: vi.fn(), target: {
+        closest: (selector: string) => selector === "button" ? { textContent: "Apply one price" } : selector.startsWith('[role="dialog"]') ? dialog : null } }));
+      const event = press("Save review");
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(alert()).toBe("A room price above is not applied yet. Press Apply one price, or clear it, then save.");
+      // The box back at the amount applied, in any form, is applied.
+      for (const shown of ["900", "900.00", "£900.00"]) {
+        roomPrices[0]!.value = shown;
+        expect(pendingRoomChange(document.querySelector("x") as unknown as ParentNode, new Map([["Kitchen", "£900.00"]]))).toBeNull();
+      }
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
+    });
+
+    it("keeps a new room's name typed but not added unsaved, and Save review says to add it (desktop P2 on d9c6d85a)", async () => {
+      await ready();
+      newRooms.push(field("Add a room", "Utility"));
+      const event = press("Save review");
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(alert()).toBe("A new room above is not added yet. Press Add room, or clear its name, then save.");
+      openFull();
+      expect(assign).not.toHaveBeenCalled();
+      newRooms[0]!.value = " ";
       expect(press("Save review").preventDefault).not.toHaveBeenCalled();
     });
 

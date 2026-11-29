@@ -55,16 +55,24 @@ export function savedConfirmable(capture: CaptureWorkspaceResponse) {
   try { assertReviewConfirmable(proposalReviewV1.parse(capture.review)); return true; } catch { return false; }
 }
 
+/** An amount as pence, so "900", "900.00" and "£900" match; anything else is NaN, which matches nothing. */
+export const amountPence = (text: string | undefined) => {
+  const clean = (text ?? "").trim().replace(/^£/u, "").replaceAll(",", "");
+  return /^\d+(?:\.\d{1,2})?$/u.test(clean) ? Math.round(Number(clean) * 100) : Number.NaN;
+};
+
 /** A room change typed but not applied, which Save review would not save, so it counts as unsaved: a one-price
- * amount not applied (or changed since it was applied), or a room name typed but not renamed. */
-export function pendingRoomChange(root: ParentNode, applied: ReadonlyMap<string, string> = new Map()): "price" | "rename" | null {
+ * amount not applied (or different from the amount applied), a room name typed but not renamed, or a new room's
+ * name typed but not added. */
+export function pendingRoomChange(root: ParentNode, applied: ReadonlyMap<string, string> = new Map()): "price" | "rename" | "room" | null {
   for (const input of root.querySelectorAll<HTMLInputElement>('input[aria-label^="Room price "]')) {
     const value = input.value.trim();
-    if (value && applied.get((input.getAttribute("aria-label") ?? "").slice("Room price ".length)) !== value) return "price";
+    if (value && amountPence(applied.get((input.getAttribute("aria-label") ?? "").slice("Room price ".length))) !== amountPence(value)) return "price";
   }
   for (const input of root.querySelectorAll<HTMLInputElement>('input[aria-label^="Rename "]')) {
     if (input.value.trim() !== (input.getAttribute("aria-label") ?? "").slice("Rename ".length)) return "rename";
   }
+  for (const input of root.querySelectorAll<HTMLInputElement>('input[aria-label="Add a room"]')) if (input.value.trim()) return "room";
   return null;
 }
 const pushReviewCopy = () => history.pushState(history.state, "", location.href);
@@ -216,12 +224,12 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     const saving = (event: Event) => {
       const label = (event.target as Element | null)?.closest?.("button")?.textContent?.trim();
       if (label === "Apply one price") {
-        // The amount applied is now on the rows; once saved, the review shows it in the room price box again.
-        const room = (event.target as Element).closest('[role="dialog"][aria-label^="One price for "]')
-          ?.getAttribute("aria-label")?.slice("One price for ".length);
-        const input = [...root.querySelectorAll<HTMLInputElement>('input[aria-label^="Room price "]')]
-          .find(field => field.getAttribute("aria-label") === `Room price ${room}`);
-        if (room !== undefined && input) nav.applied.set(room, input.value.trim());
+        // Record the amount the editor applies: the one its dialog states ("£900.00 for Kitchen"), fixed when the
+        // dialog opened, not the box, which can be changed while the dialog is open (desktop P1 on d9c6d85a).
+        const dialog = (event.target as Element).closest('[role="dialog"][aria-label^="One price for "]');
+        const room = dialog?.getAttribute("aria-label")?.slice("One price for ".length);
+        const stated = dialog?.querySelector("strong")?.textContent?.match(/^(£[\d,]+(?:\.\d{1,2})?) for /u)?.[1];
+        if (room !== undefined && stated) nav.applied.set(room, stated);
         later();
         return;
       }
@@ -235,6 +243,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       if (room) {
         event.preventDefault(); event.stopPropagation();
         stay(room === "price" ? "A room price above is not applied yet. Press Apply one price, or clear it, then save."
+          : room === "room" ? "A new room above is not added yet. Press Add room, or clear its name, then save."
           : "A room name above is not renamed yet. Press Rename, or put the name back, then save.");
         return;
       }
