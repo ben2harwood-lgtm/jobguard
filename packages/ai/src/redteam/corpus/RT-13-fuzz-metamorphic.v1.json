@@ -631,7 +631,7 @@
       "wholeJobPricePence": null,
       "questionsInclude": []
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-13-F003"
   },
   {

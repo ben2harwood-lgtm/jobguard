@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -68,8 +68,15 @@ export const spokenNumbers: SpokenNumberReader = {
 export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string) => {
   // Reader B must also reject retracted numbers, even when its own proposed output kept them.
   // Reuse the draft's correction targets, including back-references across sentences.
+  const check = (candidate: JobUnderstanding) => {
+    const output = checkUnderstandingNumbers(candidate, sourceText, spokenNumbers);
+    output.questions.push(...unplacedAmountQuestions(sourceText, output.lines.map(line => line.unitPricePence),
+      output.questions.map(question => question.text)).map(text => ({ text })));
+    if (output.questions.length > 200) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
+    return output;
+  };
   const corrections = spokenCorrection.test(sourceText) ? plainDraft(sourceText, isWork, isTiming).corrections : [];
-  if (!corrections.length) return checkUnderstandingNumbers(understanding, sourceText, spokenNumbers);
+  if (!corrections.length) return check(understanding);
   const questions = [...understanding.questions];
   const corrected = (provenance: JobUnderstanding["lines"][number]["description"]["provenance"]) => provenance.kind === "extracted"
     ? corrections.find(chunk => chunk.start < provenance.span.end && chunk.start + chunk.value.length > provenance.span.start) : undefined;
@@ -97,7 +104,7 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
   let wholeJobPrice = understanding.wholeJobPrice;
   const whole = wholeJobPrice && corrected(wholeJobPrice.provenance);
   if (whole) { ask(whole); wholeJobPrice = null; }
-  return checkUnderstandingNumbers({ ...understanding, lines, areaPrices, wholeJobPrice, questions }, sourceText, spokenNumbers);
+  return check({ ...understanding, lines, areaPrices, wholeJobPrice, questions });
 };
 
 // ---- Rooms ---------------------------------------------------------------------------------------------------
@@ -148,7 +155,7 @@ const isWork = (value: string, alreadyVisible = false) => isVerb(value, alreadyV
 /** "take down the old fence" is work, not a timing note. */
 const isTiming = (value: string, alreadyVisible = false) => {
   const visible = alreadyVisible ? value : visibleWorkText(value);
-  return timing.test(visible) && !/^take\s+(?:down|out|up|off|away)\b/iu.test(visible);
+  return timing.test(visible);
 };
 
 // ---- Trades ---------------------------------------------------------------------------------------------------
@@ -543,6 +550,8 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const lineIndex = lines.length - 1;
     questions.push(...built.questions.map(question => ({ text: question.slice(0, 500), lineIndex })));
     if (chunk.correction) questions.push({ text: correctionQuestion(chunk.correction), lineIndex });
+    if (draft.spokenJoins && built.line.unitPricePence.value === null && !built.questions.some(question => /price|rate/iu.test(question)))
+      questions.push({ text: `Confirm price: ${built.line.description.value.slice(0, 450)}`, lineIndex });
     if (reference.test(chunk.value)) questions.push({ text: `You said “${chunk.value.trim().slice(0, 200)}”. Check what this repeats; nothing was copied.`, lineIndex });
   }
   if (!lines.length) {
@@ -592,7 +601,8 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => price.areaKey !== key || keep.includes(price)));
   }
   for (const note of draft.notes) if (/^Confirm timing/u.test(note)) questions.push({ text: note.slice(0, 500) });
-  const title = titleCell && titleCell.value && (titleCell !== draft.title || !isWork(text)) ? titleCell : null;
+  const title = titleCell && titleCell.value && !amounts(titleCell.value).length && (titleCell !== draft.title || !isWork(text))
+    && (!unpunctuatedSpeech(text) || namedClause(titleCell.value)) ? titleCell : null;
   const understanding = jobUnderstandingV1.parse({
     version: JOB_UNDERSTANDING_VERSION,
     title: title ? { value: title.value.slice(0, 200), provenance: { kind: "extracted", span: { sourceId, sourceVersion: 1, start: title.start, end: title.start + Math.min(200, title.value.length) } } }

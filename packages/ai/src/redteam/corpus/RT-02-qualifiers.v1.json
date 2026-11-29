@@ -1991,7 +1991,7 @@
       ],
       "neverPence": []
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-02-F084"
   },
   {
@@ -2014,7 +2014,7 @@
       ],
       "neverPence": []
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-02-F085"
   },
   {

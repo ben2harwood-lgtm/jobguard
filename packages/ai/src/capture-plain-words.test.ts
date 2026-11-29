@@ -62,7 +62,7 @@ describe("plain words draft helper", () => {
     const result = citations("Bathroom at fictional site! Fit bath, basin and toilet? Paint walls; seal floor\nclean site");
     expect(result.title.value).toBe("Bathroom");
     expect(result.lines.map(line => line.description.value)).toEqual(["Fit bath, basin and toilet", "Paint walls", "seal floor", "clean site"]);
-    expect(citations(`${"x".repeat(201)}. Fit bath; paint walls`).title.value).toHaveLength(200);
+    expect(citations(`Project name: ${"x".repeat(201)}. Fit bath; paint walls`).title.value).toHaveLength(200);
   });
   it("keeps the old single line and question if fewer than two work lines are found", () => {
     const text = "Bathroom. Fit bath £450. Should take two weeks";
@@ -70,14 +70,16 @@ describe("plain words draft helper", () => {
     expect(result.lines).toHaveLength(1);
     expect(result.lines[0]?.description.value).toBe(text);
     expect(result.lines[0]?.unitPricePence.value).toBeNull();
-    expect(result.questions.map(q => q.question.value)).toEqual(["Check this line. Use Split to make separate work items, then edit and accept each one."]);
+    expect(result.questions.map(q => q.question.value)).toEqual(["Check this line. Use Split to make separate work items, then edit and accept each one.",
+      "You said “£450” (source characters 20-23). Which work is this price for? Confirm it before quoting."]);
   });
   it("never routes any ITEM: record through the plain splitter (generated prefixes and suffixes)", () => {
     const structured = "JOB: Fixed title\nITEM: Fit bath | £450.00\nITEM: Paint walls | £200.00";
     const expected = parseCaptureFixture("source", structured);
     for (const prefix of ["", walk, ",".repeat(1000), "<script>throw Error()</script>", Array(101).fill("Fit bath").join("; ")]) {
       for (const suffix of ["", walk, "\nFit boiler £700. Remove door"]) {
-        const actual = parseCaptureFixture("source", `${prefix}\n${structured}\n${suffix}`);
+        const text = `${prefix}\n${structured}\n${suffix}`;
+        const actual = parseCaptureFixture("source", text);
         // Compare every field and provenance byte, allowing only the source shift.
         const shifted = JSON.parse(JSON.stringify(actual), (_key, value: unknown) => {
           if (value && typeof value === "object" && "sourceId" in value && "start" in value && "end" in value) {
@@ -86,7 +88,11 @@ describe("plain words draft helper", () => {
           }
           return value;
         });
-        expect(shifted).toEqual(expected);
+        const extra = [...text.matchAll(/4800 pounds|£700/gu)].map(match => ({ question: {
+          value: `You said “${match[0]}” (source characters ${match.index + 1}-${match.index + match[0].length}). Which work is this price for? Confirm it before quoting.`,
+          provenance: { kind: "inferred", note: "A human must resolve the source ambiguity" },
+        } }));
+        expect(shifted).toEqual({ ...expected, questions: [...expected.questions, ...extra] });
       }
     }
   });
@@ -104,7 +110,7 @@ describe("plain words draft helper", () => {
 it.each(["900 quid", "900 pounds", "£900"])("walk 2 decorating separates work, parties and overall details: %s", amount => {
   const text = `Paint the hall, stairs and landing for Mr Example at 9 Notreal Road, two coats, woodwork in gloss, should be about ${amount}, four days.`;
   const result = citations(text);
-  expect(result.title.value).toBe("Paint the hall, stairs and landing");
+  expect(result.title.value).toBe("Work described in your words");
   expect(result.lines.map(line => line.description.value)).toEqual(["Paint the hall, stairs and landing, two coats", "woodwork in gloss"]);
   expect(result.lines[0]?.description.provenance.kind).toBe("inferred");
   expect(result.lines.map(line => line.unitPricePence.value)).toEqual([null, null]);

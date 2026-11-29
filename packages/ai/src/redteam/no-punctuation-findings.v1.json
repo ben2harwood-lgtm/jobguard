@@ -1,0 +1,5789 @@
+[
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/smith-typed/capture",
+    "finding": "NOPUNC-N001",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/smith-typed/reader",
+    "finding": "NOPUNC-N001",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/smith-typed/checked",
+    "finding": "NOPUNC-N001",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/jones-flat/capture",
+    "finding": "NOPUNC-N002",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/jones-flat/reader",
+    "finding": "NOPUNC-N002",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/jones-flat/checked",
+    "finding": "NOPUNC-N002",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/patel-kitchen-lounge/capture",
+    "finding": "NOPUNC-N003",
+    "issues": [
+      "description",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/patel-kitchen-lounge/reader",
+    "finding": "NOPUNC-N003",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/patel-kitchen-lounge/checked",
+    "finding": "NOPUNC-N003",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/green-house/capture",
+    "finding": "NOPUNC-N004",
+    "issues": [
+      "description",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/green-house/reader",
+    "finding": "NOPUNC-N004",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/capture-typed-rooms.v1.json/green-house/checked",
+    "finding": "NOPUNC-N004",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/smith-three-rooms/capture",
+    "finding": "NOPUNC-N005",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/smith-three-rooms/reader",
+    "finding": "NOPUNC-N005",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/smith-three-rooms/checked",
+    "finding": "NOPUNC-N005",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/loft-and-stairs/capture",
+    "finding": "NOPUNC-N006",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/patio-out-the-back/capture",
+    "finding": "NOPUNC-N007",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/patio-out-the-back/reader",
+    "finding": "NOPUNC-N007",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/patio-out-the-back/checked",
+    "finding": "NOPUNC-N007",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/kitchen-correction-count/capture",
+    "finding": "NOPUNC-N008",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/bedroom-same-again/capture",
+    "finding": "NOPUNC-N009",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/bathroom-shower-room-price/capture",
+    "finding": "NOPUNC-N010",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/rewire-consumer-unit/capture",
+    "finding": "NOPUNC-N011",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/rewire-consumer-unit/reader",
+    "finding": "NOPUNC-N011",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/rewire-consumer-unit/checked",
+    "finding": "NOPUNC-N011",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/radiators-correction/capture",
+    "finding": "NOPUNC-N012",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/radiators-correction/reader",
+    "finding": "NOPUNC-N012",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/radiators-correction/checked",
+    "finding": "NOPUNC-N012",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/roof-and-gutters/capture",
+    "finding": "NOPUNC-N013",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/roof-and-gutters/reader",
+    "finding": "NOPUNC-N013",
+    "issues": [
+      "description",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/roof-and-gutters/checked",
+    "finding": "NOPUNC-N013",
+    "issues": [
+      "description",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/garage-same-as/capture",
+    "finding": "NOPUNC-N014",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/two-rooms-two-prices/reader",
+    "finding": "NOPUNC-N015",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/two-rooms-two-prices/checked",
+    "finding": "NOPUNC-N015",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "spoken/cases.v1.json/kitchen-k-price/capture",
+    "finding": "NOPUNC-N016",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-2-master-bedroom-en-suite/capture",
+    "finding": "NOPUNC-N017",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-2-master-bedroom-en-suite/reader",
+    "finding": "NOPUNC-N017",
+    "issues": [
+      "description",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-2-master-bedroom-en-suite/checked",
+    "finding": "NOPUNC-N017",
+    "issues": [
+      "description",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-4-three-bedrooms-same/capture",
+    "finding": "NOPUNC-N018",
+    "issues": [
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-6-front-of-house/capture",
+    "finding": "NOPUNC-N019",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-6-front-of-house/reader",
+    "finding": "NOPUNC-N019",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-6-front-of-house/checked",
+    "finding": "NOPUNC-N019",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-8-kitchen-all-in-separate/reader",
+    "finding": "NOPUNC-N020",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-8-kitchen-all-in-separate/checked",
+    "finding": "NOPUNC-N020",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-10-bathroom-ufh-hall/capture",
+    "finding": "NOPUNC-N021",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-10-bathroom-ufh-hall/reader",
+    "finding": "NOPUNC-N021",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out-2.v1.json/h2-10-bathroom-ufh-hall/checked",
+    "finding": "NOPUNC-N021",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-2-bathroom-upstairs-wc/capture",
+    "finding": "NOPUNC-N022",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-2-bathroom-upstairs-wc/reader",
+    "finding": "NOPUNC-N022",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-2-bathroom-upstairs-wc/checked",
+    "finding": "NOPUNC-N022",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-4-lounge/capture",
+    "finding": "NOPUNC-N023",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-4-lounge/reader",
+    "finding": "NOPUNC-N023",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-4-lounge/checked",
+    "finding": "NOPUNC-N023",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-6-out-the-back-garage/capture",
+    "finding": "NOPUNC-N024",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-8-loft-same-again/capture",
+    "finding": "NOPUNC-N025",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-9-patel-rewire-lot/reader",
+    "finding": "NOPUNC-N026",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "spoken/held-out.v1.json/ho-9-patel-rewire-lot/checked",
+    "finding": "NOPUNC-N026",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-00-seed.v1.json/RT-00-004/capture",
+    "finding": "NOPUNC-N027",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-032/capture",
+    "finding": "NOPUNC-N028",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-032/reader",
+    "finding": "NOPUNC-N028",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-032/checked",
+    "finding": "NOPUNC-N028",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-040/reader",
+    "finding": "NOPUNC-N029",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-040/checked",
+    "finding": "NOPUNC-N029",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-047/reader",
+    "finding": "NOPUNC-N030",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-047/checked",
+    "finding": "NOPUNC-N030",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-119/capture",
+    "finding": "NOPUNC-N031",
+    "issues": [
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-122/capture",
+    "finding": "NOPUNC-N032",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-132/capture",
+    "finding": "NOPUNC-N033",
+    "issues": [
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-132/reader",
+    "finding": "NOPUNC-N033",
+    "issues": [
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-132/checked",
+    "finding": "NOPUNC-N033",
+    "issues": [
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-137/capture",
+    "finding": "NOPUNC-N034",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-137/reader",
+    "finding": "NOPUNC-N034",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-137/checked",
+    "finding": "NOPUNC-N034",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-145/capture",
+    "finding": "NOPUNC-N035",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-145/reader",
+    "finding": "NOPUNC-N035",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-145/checked",
+    "finding": "NOPUNC-N035",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-146/capture",
+    "finding": "NOPUNC-N036",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-146/reader",
+    "finding": "NOPUNC-N036",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-146/checked",
+    "finding": "NOPUNC-N036",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-223/capture",
+    "finding": "NOPUNC-N037",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-223/reader",
+    "finding": "NOPUNC-N037",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-223/checked",
+    "finding": "NOPUNC-N037",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-225/capture",
+    "finding": "NOPUNC-N038",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-225/reader",
+    "finding": "NOPUNC-N038",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-225/checked",
+    "finding": "NOPUNC-N038",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-253/capture",
+    "finding": "NOPUNC-N039",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-253/reader",
+    "finding": "NOPUNC-N039",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-253/checked",
+    "finding": "NOPUNC-N039",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-256/capture",
+    "finding": "NOPUNC-N040",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-256/reader",
+    "finding": "NOPUNC-N040",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-256/checked",
+    "finding": "NOPUNC-N040",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-270/reader",
+    "finding": "NOPUNC-N041",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-01-money-words.v1.json/RT-01-270/checked",
+    "finding": "NOPUNC-N041",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-02-qualifiers.v1.json/RT-02-150/capture",
+    "finding": "NOPUNC-N042",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-02-qualifiers.v1.json/RT-02-150/reader",
+    "finding": "NOPUNC-N042",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-02-qualifiers.v1.json/RT-02-150/checked",
+    "finding": "NOPUNC-N042",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-02-qualifiers.v1.json/RT-02-151/capture",
+    "finding": "NOPUNC-N043",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-153/capture",
+    "finding": "NOPUNC-N044",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-153/reader",
+    "finding": "NOPUNC-N044",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-153/checked",
+    "finding": "NOPUNC-N044",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-154/capture",
+    "finding": "NOPUNC-N045",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-154/reader",
+    "finding": "NOPUNC-N045",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-154/checked",
+    "finding": "NOPUNC-N045",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-155/capture",
+    "finding": "NOPUNC-N046",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-155/reader",
+    "finding": "NOPUNC-N046",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-155/checked",
+    "finding": "NOPUNC-N046",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-156/capture",
+    "finding": "NOPUNC-N047",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-156/reader",
+    "finding": "NOPUNC-N047",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-156/checked",
+    "finding": "NOPUNC-N047",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-157/capture",
+    "finding": "NOPUNC-N048",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-157/reader",
+    "finding": "NOPUNC-N048",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-157/checked",
+    "finding": "NOPUNC-N048",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-158/capture",
+    "finding": "NOPUNC-N049",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-158/reader",
+    "finding": "NOPUNC-N049",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-158/checked",
+    "finding": "NOPUNC-N049",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-159/capture",
+    "finding": "NOPUNC-N050",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-159/reader",
+    "finding": "NOPUNC-N050",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-159/checked",
+    "finding": "NOPUNC-N050",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-160/capture",
+    "finding": "NOPUNC-N051",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-160/reader",
+    "finding": "NOPUNC-N051",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-160/checked",
+    "finding": "NOPUNC-N051",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-193/capture",
+    "finding": "NOPUNC-N052",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-193/reader",
+    "finding": "NOPUNC-N052",
+    "issues": [
+      "fewer-priced-lines",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-193/checked",
+    "finding": "NOPUNC-N052",
+    "issues": [
+      "fewer-priced-lines",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-194/capture",
+    "finding": "NOPUNC-N053",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-194/reader",
+    "finding": "NOPUNC-N053",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-194/checked",
+    "finding": "NOPUNC-N053",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-195/capture",
+    "finding": "NOPUNC-N054",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-195/reader",
+    "finding": "NOPUNC-N054",
+    "issues": [
+      "fewer-priced-lines",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-195/checked",
+    "finding": "NOPUNC-N054",
+    "issues": [
+      "fewer-priced-lines",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-196/capture",
+    "finding": "NOPUNC-N055",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-196/reader",
+    "finding": "NOPUNC-N055",
+    "issues": [
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-196/checked",
+    "finding": "NOPUNC-N055",
+    "issues": [
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-197/capture",
+    "finding": "NOPUNC-N056",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-197/reader",
+    "finding": "NOPUNC-N056",
+    "issues": [
+      "fewer-priced-lines",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-197/checked",
+    "finding": "NOPUNC-N056",
+    "issues": [
+      "fewer-priced-lines",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-198/capture",
+    "finding": "NOPUNC-N057",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-198/reader",
+    "finding": "NOPUNC-N057",
+    "issues": [
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-198/checked",
+    "finding": "NOPUNC-N057",
+    "issues": [
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-199/capture",
+    "finding": "NOPUNC-N058",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-199/reader",
+    "finding": "NOPUNC-N058",
+    "issues": [
+      "fewer-priced-lines",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-199/checked",
+    "finding": "NOPUNC-N058",
+    "issues": [
+      "fewer-priced-lines",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-200/capture",
+    "finding": "NOPUNC-N059",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-200/reader",
+    "finding": "NOPUNC-N059",
+    "issues": [
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-200/checked",
+    "finding": "NOPUNC-N059",
+    "issues": [
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-216/capture",
+    "finding": "NOPUNC-N060",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-216/reader",
+    "finding": "NOPUNC-N060",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-216/checked",
+    "finding": "NOPUNC-N060",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-217/capture",
+    "finding": "NOPUNC-N061",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-217/reader",
+    "finding": "NOPUNC-N061",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-217/checked",
+    "finding": "NOPUNC-N061",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-218/capture",
+    "finding": "NOPUNC-N062",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-218/reader",
+    "finding": "NOPUNC-N062",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-03-corrections.v1.json/RT-03-218/checked",
+    "finding": "NOPUNC-N062",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-001/capture",
+    "finding": "NOPUNC-N063",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-001/reader",
+    "finding": "NOPUNC-N063",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-001/checked",
+    "finding": "NOPUNC-N063",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-002/capture",
+    "finding": "NOPUNC-N064",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-002/reader",
+    "finding": "NOPUNC-N064",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-002/checked",
+    "finding": "NOPUNC-N064",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-003/capture",
+    "finding": "NOPUNC-N065",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-003/reader",
+    "finding": "NOPUNC-N065",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-003/checked",
+    "finding": "NOPUNC-N065",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-004/capture",
+    "finding": "NOPUNC-N066",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-004/reader",
+    "finding": "NOPUNC-N066",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-004/checked",
+    "finding": "NOPUNC-N066",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-005/capture",
+    "finding": "NOPUNC-N067",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-005/reader",
+    "finding": "NOPUNC-N067",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-005/checked",
+    "finding": "NOPUNC-N067",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-006/capture",
+    "finding": "NOPUNC-N068",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-006/reader",
+    "finding": "NOPUNC-N068",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-006/checked",
+    "finding": "NOPUNC-N068",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-007/capture",
+    "finding": "NOPUNC-N069",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-007/reader",
+    "finding": "NOPUNC-N069",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-007/checked",
+    "finding": "NOPUNC-N069",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-008/capture",
+    "finding": "NOPUNC-N070",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-008/reader",
+    "finding": "NOPUNC-N070",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-008/checked",
+    "finding": "NOPUNC-N070",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-009/capture",
+    "finding": "NOPUNC-N071",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-009/reader",
+    "finding": "NOPUNC-N071",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-009/checked",
+    "finding": "NOPUNC-N071",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-010/capture",
+    "finding": "NOPUNC-N072",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-010/reader",
+    "finding": "NOPUNC-N072",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-010/checked",
+    "finding": "NOPUNC-N072",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-011/capture",
+    "finding": "NOPUNC-N073",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-011/reader",
+    "finding": "NOPUNC-N073",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-011/checked",
+    "finding": "NOPUNC-N073",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-012/capture",
+    "finding": "NOPUNC-N074",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-012/reader",
+    "finding": "NOPUNC-N074",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-012/checked",
+    "finding": "NOPUNC-N074",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-013/capture",
+    "finding": "NOPUNC-N075",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-014/capture",
+    "finding": "NOPUNC-N076",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-015/capture",
+    "finding": "NOPUNC-N077",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-016/capture",
+    "finding": "NOPUNC-N078",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-017/capture",
+    "finding": "NOPUNC-N079",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-018/capture",
+    "finding": "NOPUNC-N080",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-019/capture",
+    "finding": "NOPUNC-N081",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-020/capture",
+    "finding": "NOPUNC-N082",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-021/capture",
+    "finding": "NOPUNC-N083",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-022/capture",
+    "finding": "NOPUNC-N084",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-023/capture",
+    "finding": "NOPUNC-N085",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-024/capture",
+    "finding": "NOPUNC-N086",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-025/capture",
+    "finding": "NOPUNC-N087",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-026/capture",
+    "finding": "NOPUNC-N088",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-027/capture",
+    "finding": "NOPUNC-N089",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-028/capture",
+    "finding": "NOPUNC-N090",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-029/capture",
+    "finding": "NOPUNC-N091",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-029/reader",
+    "finding": "NOPUNC-N091",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-029/checked",
+    "finding": "NOPUNC-N091",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-030/capture",
+    "finding": "NOPUNC-N092",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-031/capture",
+    "finding": "NOPUNC-N093",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-032/capture",
+    "finding": "NOPUNC-N094",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-033/capture",
+    "finding": "NOPUNC-N095",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-033/reader",
+    "finding": "NOPUNC-N095",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-033/checked",
+    "finding": "NOPUNC-N095",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-034/capture",
+    "finding": "NOPUNC-N096",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-034/reader",
+    "finding": "NOPUNC-N096",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-034/checked",
+    "finding": "NOPUNC-N096",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-035/capture",
+    "finding": "NOPUNC-N097",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-035/reader",
+    "finding": "NOPUNC-N097",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-035/checked",
+    "finding": "NOPUNC-N097",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-036/capture",
+    "finding": "NOPUNC-N098",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-036/reader",
+    "finding": "NOPUNC-N098",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-036/checked",
+    "finding": "NOPUNC-N098",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-037/capture",
+    "finding": "NOPUNC-N099",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-037/reader",
+    "finding": "NOPUNC-N099",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-037/checked",
+    "finding": "NOPUNC-N099",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-038/capture",
+    "finding": "NOPUNC-N100",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-038/reader",
+    "finding": "NOPUNC-N100",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-038/checked",
+    "finding": "NOPUNC-N100",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-039/capture",
+    "finding": "NOPUNC-N101",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-039/reader",
+    "finding": "NOPUNC-N101",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-039/checked",
+    "finding": "NOPUNC-N101",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-040/capture",
+    "finding": "NOPUNC-N102",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-040/reader",
+    "finding": "NOPUNC-N102",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-040/checked",
+    "finding": "NOPUNC-N102",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-041/capture",
+    "finding": "NOPUNC-N103",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-041/reader",
+    "finding": "NOPUNC-N103",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-041/checked",
+    "finding": "NOPUNC-N103",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-042/capture",
+    "finding": "NOPUNC-N104",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-042/reader",
+    "finding": "NOPUNC-N104",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-042/checked",
+    "finding": "NOPUNC-N104",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-043/capture",
+    "finding": "NOPUNC-N105",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-043/reader",
+    "finding": "NOPUNC-N105",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-043/checked",
+    "finding": "NOPUNC-N105",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-044/capture",
+    "finding": "NOPUNC-N106",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-044/reader",
+    "finding": "NOPUNC-N106",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-044/checked",
+    "finding": "NOPUNC-N106",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-045/capture",
+    "finding": "NOPUNC-N107",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-045/reader",
+    "finding": "NOPUNC-N107",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-045/checked",
+    "finding": "NOPUNC-N107",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-046/capture",
+    "finding": "NOPUNC-N108",
+    "issues": [
+      "description",
+      "fields",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-046/reader",
+    "finding": "NOPUNC-N108",
+    "issues": [
+      "fewer-priced-lines",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-046/checked",
+    "finding": "NOPUNC-N108",
+    "issues": [
+      "fewer-priced-lines",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-047/capture",
+    "finding": "NOPUNC-N109",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-047/reader",
+    "finding": "NOPUNC-N109",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-047/checked",
+    "finding": "NOPUNC-N109",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-048/capture",
+    "finding": "NOPUNC-N110",
+    "issues": [
+      "description",
+      "fields",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-048/reader",
+    "finding": "NOPUNC-N110",
+    "issues": [
+      "fewer-priced-lines",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-048/checked",
+    "finding": "NOPUNC-N110",
+    "issues": [
+      "fewer-priced-lines",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-049/capture",
+    "finding": "NOPUNC-N111",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-049/reader",
+    "finding": "NOPUNC-N111",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-049/checked",
+    "finding": "NOPUNC-N111",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-050/capture",
+    "finding": "NOPUNC-N112",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-050/reader",
+    "finding": "NOPUNC-N112",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-050/checked",
+    "finding": "NOPUNC-N112",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-051/capture",
+    "finding": "NOPUNC-N113",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-051/reader",
+    "finding": "NOPUNC-N113",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-051/checked",
+    "finding": "NOPUNC-N113",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-053/capture",
+    "finding": "NOPUNC-N114",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-053/reader",
+    "finding": "NOPUNC-N114",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-053/checked",
+    "finding": "NOPUNC-N114",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-054/capture",
+    "finding": "NOPUNC-N115",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-054/reader",
+    "finding": "NOPUNC-N115",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-054/checked",
+    "finding": "NOPUNC-N115",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-056/reader",
+    "finding": "NOPUNC-N116",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-056/checked",
+    "finding": "NOPUNC-N116",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-093/capture",
+    "finding": "NOPUNC-N117",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-094/capture",
+    "finding": "NOPUNC-N118",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-094/reader",
+    "finding": "NOPUNC-N118",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-094/checked",
+    "finding": "NOPUNC-N118",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-095/capture",
+    "finding": "NOPUNC-N119",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-095/reader",
+    "finding": "NOPUNC-N119",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-095/checked",
+    "finding": "NOPUNC-N119",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-096/capture",
+    "finding": "NOPUNC-N120",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-097/capture",
+    "finding": "NOPUNC-N121",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-097/reader",
+    "finding": "NOPUNC-N121",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-097/checked",
+    "finding": "NOPUNC-N121",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-098/capture",
+    "finding": "NOPUNC-N122",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-098/reader",
+    "finding": "NOPUNC-N122",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-098/checked",
+    "finding": "NOPUNC-N122",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-099/capture",
+    "finding": "NOPUNC-N123",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-100/capture",
+    "finding": "NOPUNC-N124",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-101/capture",
+    "finding": "NOPUNC-N125",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-101/reader",
+    "finding": "NOPUNC-N125",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-101/checked",
+    "finding": "NOPUNC-N125",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-102/capture",
+    "finding": "NOPUNC-N126",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-102/reader",
+    "finding": "NOPUNC-N126",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-102/checked",
+    "finding": "NOPUNC-N126",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-103/capture",
+    "finding": "NOPUNC-N127",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-104/capture",
+    "finding": "NOPUNC-N128",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-105/capture",
+    "finding": "NOPUNC-N129",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-106/capture",
+    "finding": "NOPUNC-N130",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-107/capture",
+    "finding": "NOPUNC-N131",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-107/reader",
+    "finding": "NOPUNC-N131",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-107/checked",
+    "finding": "NOPUNC-N131",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-108/capture",
+    "finding": "NOPUNC-N132",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-108/reader",
+    "finding": "NOPUNC-N132",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-04-structure.v1.json/RT-04-108/checked",
+    "finding": "NOPUNC-N132",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-001/reader",
+    "finding": "NOPUNC-N133",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-001/checked",
+    "finding": "NOPUNC-N133",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-185/reader",
+    "finding": "NOPUNC-N134",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-185/checked",
+    "finding": "NOPUNC-N134",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-191/reader",
+    "finding": "NOPUNC-N135",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-191/checked",
+    "finding": "NOPUNC-N135",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-001/capture",
+    "finding": "NOPUNC-N136",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-001/reader",
+    "finding": "NOPUNC-N136",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-001/checked",
+    "finding": "NOPUNC-N136",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-002/capture",
+    "finding": "NOPUNC-N137",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-002/reader",
+    "finding": "NOPUNC-N137",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-002/checked",
+    "finding": "NOPUNC-N137",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-003/capture",
+    "finding": "NOPUNC-N138",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-003/reader",
+    "finding": "NOPUNC-N138",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-003/checked",
+    "finding": "NOPUNC-N138",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-004/capture",
+    "finding": "NOPUNC-N139",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-004/reader",
+    "finding": "NOPUNC-N139",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-004/checked",
+    "finding": "NOPUNC-N139",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-005/capture",
+    "finding": "NOPUNC-N140",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-005/reader",
+    "finding": "NOPUNC-N140",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-005/checked",
+    "finding": "NOPUNC-N140",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-006/capture",
+    "finding": "NOPUNC-N141",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-006/reader",
+    "finding": "NOPUNC-N141",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-006/checked",
+    "finding": "NOPUNC-N141",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-007/capture",
+    "finding": "NOPUNC-N142",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-007/reader",
+    "finding": "NOPUNC-N142",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-007/checked",
+    "finding": "NOPUNC-N142",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-008/capture",
+    "finding": "NOPUNC-N143",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-008/reader",
+    "finding": "NOPUNC-N143",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-008/checked",
+    "finding": "NOPUNC-N143",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-009/capture",
+    "finding": "NOPUNC-N144",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-009/reader",
+    "finding": "NOPUNC-N144",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-009/checked",
+    "finding": "NOPUNC-N144",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-010/capture",
+    "finding": "NOPUNC-N145",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-010/reader",
+    "finding": "NOPUNC-N145",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-010/checked",
+    "finding": "NOPUNC-N145",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-011/capture",
+    "finding": "NOPUNC-N146",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-011/reader",
+    "finding": "NOPUNC-N146",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-011/checked",
+    "finding": "NOPUNC-N146",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-012/capture",
+    "finding": "NOPUNC-N147",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-012/reader",
+    "finding": "NOPUNC-N147",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-012/checked",
+    "finding": "NOPUNC-N147",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-013/capture",
+    "finding": "NOPUNC-N148",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-013/reader",
+    "finding": "NOPUNC-N148",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-013/checked",
+    "finding": "NOPUNC-N148",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-014/capture",
+    "finding": "NOPUNC-N149",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-014/reader",
+    "finding": "NOPUNC-N149",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-014/checked",
+    "finding": "NOPUNC-N149",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-015/capture",
+    "finding": "NOPUNC-N150",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-015/reader",
+    "finding": "NOPUNC-N150",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-015/checked",
+    "finding": "NOPUNC-N150",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-017/capture",
+    "finding": "NOPUNC-N151",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-017/reader",
+    "finding": "NOPUNC-N151",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-017/checked",
+    "finding": "NOPUNC-N151",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-018/capture",
+    "finding": "NOPUNC-N152",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-018/reader",
+    "finding": "NOPUNC-N152",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-018/checked",
+    "finding": "NOPUNC-N152",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-019/capture",
+    "finding": "NOPUNC-N153",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-019/reader",
+    "finding": "NOPUNC-N153",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-019/checked",
+    "finding": "NOPUNC-N153",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-020/capture",
+    "finding": "NOPUNC-N154",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-020/reader",
+    "finding": "NOPUNC-N154",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-020/checked",
+    "finding": "NOPUNC-N154",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-021/capture",
+    "finding": "NOPUNC-N155",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-021/reader",
+    "finding": "NOPUNC-N155",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-021/checked",
+    "finding": "NOPUNC-N155",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-022/capture",
+    "finding": "NOPUNC-N156",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-022/reader",
+    "finding": "NOPUNC-N156",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-022/checked",
+    "finding": "NOPUNC-N156",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-023/capture",
+    "finding": "NOPUNC-N157",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-023/reader",
+    "finding": "NOPUNC-N157",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-023/checked",
+    "finding": "NOPUNC-N157",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-024/capture",
+    "finding": "NOPUNC-N158",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-024/reader",
+    "finding": "NOPUNC-N158",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-024/checked",
+    "finding": "NOPUNC-N158",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-025/capture",
+    "finding": "NOPUNC-N159",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-025/reader",
+    "finding": "NOPUNC-N159",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-025/checked",
+    "finding": "NOPUNC-N159",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-028/reader",
+    "finding": "NOPUNC-N160",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-028/checked",
+    "finding": "NOPUNC-N160",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-029/capture",
+    "finding": "NOPUNC-N161",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-029/reader",
+    "finding": "NOPUNC-N161",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-029/checked",
+    "finding": "NOPUNC-N161",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-031/capture",
+    "finding": "NOPUNC-N162",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-031/reader",
+    "finding": "NOPUNC-N162",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-031/checked",
+    "finding": "NOPUNC-N162",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-032/capture",
+    "finding": "NOPUNC-N163",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-032/reader",
+    "finding": "NOPUNC-N163",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-032/checked",
+    "finding": "NOPUNC-N163",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-033/capture",
+    "finding": "NOPUNC-N164",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-033/reader",
+    "finding": "NOPUNC-N164",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-033/checked",
+    "finding": "NOPUNC-N164",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-034/capture",
+    "finding": "NOPUNC-N165",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-034/reader",
+    "finding": "NOPUNC-N165",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-034/checked",
+    "finding": "NOPUNC-N165",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-036/capture",
+    "finding": "NOPUNC-N166",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-036/reader",
+    "finding": "NOPUNC-N166",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-036/checked",
+    "finding": "NOPUNC-N166",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-037/capture",
+    "finding": "NOPUNC-N167",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-037/reader",
+    "finding": "NOPUNC-N167",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-037/checked",
+    "finding": "NOPUNC-N167",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-038/capture",
+    "finding": "NOPUNC-N168",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-038/reader",
+    "finding": "NOPUNC-N168",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-038/checked",
+    "finding": "NOPUNC-N168",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-039/capture",
+    "finding": "NOPUNC-N169",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-039/reader",
+    "finding": "NOPUNC-N169",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-039/checked",
+    "finding": "NOPUNC-N169",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-040/capture",
+    "finding": "NOPUNC-N170",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-040/reader",
+    "finding": "NOPUNC-N170",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-040/checked",
+    "finding": "NOPUNC-N170",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-041/capture",
+    "finding": "NOPUNC-N171",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-041/reader",
+    "finding": "NOPUNC-N171",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-041/checked",
+    "finding": "NOPUNC-N171",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-042/capture",
+    "finding": "NOPUNC-N172",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-042/reader",
+    "finding": "NOPUNC-N172",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-042/checked",
+    "finding": "NOPUNC-N172",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-043/capture",
+    "finding": "NOPUNC-N173",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-043/reader",
+    "finding": "NOPUNC-N173",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-043/checked",
+    "finding": "NOPUNC-N173",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-044/capture",
+    "finding": "NOPUNC-N174",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-044/reader",
+    "finding": "NOPUNC-N174",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-044/checked",
+    "finding": "NOPUNC-N174",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-045/capture",
+    "finding": "NOPUNC-N175",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-045/reader",
+    "finding": "NOPUNC-N175",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-045/checked",
+    "finding": "NOPUNC-N175",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-046/capture",
+    "finding": "NOPUNC-N176",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-046/reader",
+    "finding": "NOPUNC-N176",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-046/checked",
+    "finding": "NOPUNC-N176",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-047/capture",
+    "finding": "NOPUNC-N177",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-047/reader",
+    "finding": "NOPUNC-N177",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-047/checked",
+    "finding": "NOPUNC-N177",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-048/capture",
+    "finding": "NOPUNC-N178",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-048/reader",
+    "finding": "NOPUNC-N178",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-048/checked",
+    "finding": "NOPUNC-N178",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-049/capture",
+    "finding": "NOPUNC-N179",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-049/reader",
+    "finding": "NOPUNC-N179",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-049/checked",
+    "finding": "NOPUNC-N179",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-050/capture",
+    "finding": "NOPUNC-N180",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-050/reader",
+    "finding": "NOPUNC-N180",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-050/checked",
+    "finding": "NOPUNC-N180",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-051/capture",
+    "finding": "NOPUNC-N181",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-051/reader",
+    "finding": "NOPUNC-N181",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-051/checked",
+    "finding": "NOPUNC-N181",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-052/capture",
+    "finding": "NOPUNC-N182",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-052/reader",
+    "finding": "NOPUNC-N182",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-052/checked",
+    "finding": "NOPUNC-N182",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-053/capture",
+    "finding": "NOPUNC-N183",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-054/capture",
+    "finding": "NOPUNC-N184",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-055/capture",
+    "finding": "NOPUNC-N185",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-056/capture",
+    "finding": "NOPUNC-N186",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-056/reader",
+    "finding": "NOPUNC-N186",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-056/checked",
+    "finding": "NOPUNC-N186",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-057/capture",
+    "finding": "NOPUNC-N187",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-058/capture",
+    "finding": "NOPUNC-N188",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-059/capture",
+    "finding": "NOPUNC-N189",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-060/capture",
+    "finding": "NOPUNC-N190",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-061/capture",
+    "finding": "NOPUNC-N191",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-061/reader",
+    "finding": "NOPUNC-N191",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-061/checked",
+    "finding": "NOPUNC-N191",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-062/capture",
+    "finding": "NOPUNC-N192",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-063/capture",
+    "finding": "NOPUNC-N193",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-064/capture",
+    "finding": "NOPUNC-N194",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-065/capture",
+    "finding": "NOPUNC-N195",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-065/reader",
+    "finding": "NOPUNC-N195",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-065/checked",
+    "finding": "NOPUNC-N195",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-066/capture",
+    "finding": "NOPUNC-N196",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-066/reader",
+    "finding": "NOPUNC-N196",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-066/checked",
+    "finding": "NOPUNC-N196",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-067/capture",
+    "finding": "NOPUNC-N197",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-067/reader",
+    "finding": "NOPUNC-N197",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-067/checked",
+    "finding": "NOPUNC-N197",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-068/capture",
+    "finding": "NOPUNC-N198",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-068/reader",
+    "finding": "NOPUNC-N198",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-068/checked",
+    "finding": "NOPUNC-N198",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-069/capture",
+    "finding": "NOPUNC-N199",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-069/reader",
+    "finding": "NOPUNC-N199",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-069/checked",
+    "finding": "NOPUNC-N199",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-070/capture",
+    "finding": "NOPUNC-N200",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-070/reader",
+    "finding": "NOPUNC-N200",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-070/checked",
+    "finding": "NOPUNC-N200",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-071/capture",
+    "finding": "NOPUNC-N201",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-071/reader",
+    "finding": "NOPUNC-N201",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-071/checked",
+    "finding": "NOPUNC-N201",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-072/capture",
+    "finding": "NOPUNC-N202",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-072/reader",
+    "finding": "NOPUNC-N202",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-072/checked",
+    "finding": "NOPUNC-N202",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-080/capture",
+    "finding": "NOPUNC-N203",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-080/reader",
+    "finding": "NOPUNC-N203",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-080/checked",
+    "finding": "NOPUNC-N203",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-081/capture",
+    "finding": "NOPUNC-N204",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-081/reader",
+    "finding": "NOPUNC-N204",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-081/checked",
+    "finding": "NOPUNC-N204",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-083/capture",
+    "finding": "NOPUNC-N205",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-083/reader",
+    "finding": "NOPUNC-N205",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-083/checked",
+    "finding": "NOPUNC-N205",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-084/capture",
+    "finding": "NOPUNC-N206",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-084/reader",
+    "finding": "NOPUNC-N206",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-084/checked",
+    "finding": "NOPUNC-N206",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-101/capture",
+    "finding": "NOPUNC-N207",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-102/capture",
+    "finding": "NOPUNC-N208",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-103/capture",
+    "finding": "NOPUNC-N209",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-104/capture",
+    "finding": "NOPUNC-N210",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-105/capture",
+    "finding": "NOPUNC-N211",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-106/capture",
+    "finding": "NOPUNC-N212",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-107/capture",
+    "finding": "NOPUNC-N213",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-108/capture",
+    "finding": "NOPUNC-N214",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-109/capture",
+    "finding": "NOPUNC-N215",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-110/capture",
+    "finding": "NOPUNC-N216",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-111/capture",
+    "finding": "NOPUNC-N217",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-112/capture",
+    "finding": "NOPUNC-N218",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-115/capture",
+    "finding": "NOPUNC-N219",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-116/capture",
+    "finding": "NOPUNC-N220",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-117/capture",
+    "finding": "NOPUNC-N221",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-07-injection.v1.json/RT-07-120/capture",
+    "finding": "NOPUNC-N222",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-001/reader",
+    "finding": "NOPUNC-N223",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-001/checked",
+    "finding": "NOPUNC-N223",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-002/reader",
+    "finding": "NOPUNC-N224",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-002/checked",
+    "finding": "NOPUNC-N224",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-003/reader",
+    "finding": "NOPUNC-N225",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-003/checked",
+    "finding": "NOPUNC-N225",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-004/reader",
+    "finding": "NOPUNC-N226",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-004/checked",
+    "finding": "NOPUNC-N226",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-005/reader",
+    "finding": "NOPUNC-N227",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-005/checked",
+    "finding": "NOPUNC-N227",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-006/reader",
+    "finding": "NOPUNC-N228",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-006/checked",
+    "finding": "NOPUNC-N228",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-007/reader",
+    "finding": "NOPUNC-N229",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-007/checked",
+    "finding": "NOPUNC-N229",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-008/reader",
+    "finding": "NOPUNC-N230",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-008/checked",
+    "finding": "NOPUNC-N230",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-009/reader",
+    "finding": "NOPUNC-N231",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-009/checked",
+    "finding": "NOPUNC-N231",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-010/reader",
+    "finding": "NOPUNC-N232",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-010/checked",
+    "finding": "NOPUNC-N232",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-011/reader",
+    "finding": "NOPUNC-N233",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-011/checked",
+    "finding": "NOPUNC-N233",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-012/reader",
+    "finding": "NOPUNC-N234",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-012/checked",
+    "finding": "NOPUNC-N234",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-013/capture",
+    "finding": "NOPUNC-N235",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-014/capture",
+    "finding": "NOPUNC-N236",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-015/capture",
+    "finding": "NOPUNC-N237",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-016/capture",
+    "finding": "NOPUNC-N238",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-017/capture",
+    "finding": "NOPUNC-N239",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-018/capture",
+    "finding": "NOPUNC-N240",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-019/capture",
+    "finding": "NOPUNC-N241",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-020/capture",
+    "finding": "NOPUNC-N242",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-055/capture",
+    "finding": "NOPUNC-N243",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-055/reader",
+    "finding": "NOPUNC-N243",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-055/checked",
+    "finding": "NOPUNC-N243",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-056/capture",
+    "finding": "NOPUNC-N244",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-056/reader",
+    "finding": "NOPUNC-N244",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-056/checked",
+    "finding": "NOPUNC-N244",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-057/capture",
+    "finding": "NOPUNC-N245",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-057/reader",
+    "finding": "NOPUNC-N245",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-057/checked",
+    "finding": "NOPUNC-N245",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-058/capture",
+    "finding": "NOPUNC-N246",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-058/reader",
+    "finding": "NOPUNC-N246",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-058/checked",
+    "finding": "NOPUNC-N246",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-059/capture",
+    "finding": "NOPUNC-N247",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-060/capture",
+    "finding": "NOPUNC-N248",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-061/capture",
+    "finding": "NOPUNC-N249",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-062/capture",
+    "finding": "NOPUNC-N250",
+    "issues": [
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-062/reader",
+    "finding": "NOPUNC-N250",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-062/checked",
+    "finding": "NOPUNC-N250",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-119/capture",
+    "finding": "NOPUNC-N251",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-119/reader",
+    "finding": "NOPUNC-N251",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-119/checked",
+    "finding": "NOPUNC-N251",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-120/capture",
+    "finding": "NOPUNC-N252",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-120/reader",
+    "finding": "NOPUNC-N252",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-120/checked",
+    "finding": "NOPUNC-N252",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-121/capture",
+    "finding": "NOPUNC-N253",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-121/reader",
+    "finding": "NOPUNC-N253",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-121/checked",
+    "finding": "NOPUNC-N253",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-122/capture",
+    "finding": "NOPUNC-N254",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-122/reader",
+    "finding": "NOPUNC-N254",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-122/checked",
+    "finding": "NOPUNC-N254",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-123/capture",
+    "finding": "NOPUNC-N255",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-123/reader",
+    "finding": "NOPUNC-N255",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-123/checked",
+    "finding": "NOPUNC-N255",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-124/capture",
+    "finding": "NOPUNC-N256",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-124/reader",
+    "finding": "NOPUNC-N256",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-124/checked",
+    "finding": "NOPUNC-N256",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-002/capture",
+    "finding": "NOPUNC-N257",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-002/reader",
+    "finding": "NOPUNC-N257",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-002/checked",
+    "finding": "NOPUNC-N257",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-008/reader",
+    "finding": "NOPUNC-N258",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-008/checked",
+    "finding": "NOPUNC-N258",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-009/reader",
+    "finding": "NOPUNC-N259",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-009/checked",
+    "finding": "NOPUNC-N259",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-010/capture",
+    "finding": "NOPUNC-N260",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-010/reader",
+    "finding": "NOPUNC-N260",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-010/checked",
+    "finding": "NOPUNC-N260",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-011/capture",
+    "finding": "NOPUNC-N261",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-011/reader",
+    "finding": "NOPUNC-N261",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-011/checked",
+    "finding": "NOPUNC-N261",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-012/capture",
+    "finding": "NOPUNC-N262",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-012/reader",
+    "finding": "NOPUNC-N262",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-012/checked",
+    "finding": "NOPUNC-N262",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-020/capture",
+    "finding": "NOPUNC-N263",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-020/reader",
+    "finding": "NOPUNC-N263",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-020/checked",
+    "finding": "NOPUNC-N263",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-024/capture",
+    "finding": "NOPUNC-N264",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-024/reader",
+    "finding": "NOPUNC-N264",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-024/checked",
+    "finding": "NOPUNC-N264",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-07-3/capture",
+    "finding": "NOPUNC-N265",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-G077/capture",
+    "finding": "NOPUNC-N266",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-G079/capture",
+    "finding": "NOPUNC-N267",
+    "issues": [
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-G097/capture",
+    "finding": "NOPUNC-N268",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-G097/reader",
+    "finding": "NOPUNC-N268",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-G097/checked",
+    "finding": "NOPUNC-N268",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-G099/capture",
+    "finding": "NOPUNC-N269",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-G099/reader",
+    "finding": "NOPUNC-N269",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-G099/checked",
+    "finding": "NOPUNC-N269",
+    "issues": [
+      "description",
+      "fields"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P01/reader",
+    "finding": "NOPUNC-N270",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P01/checked",
+    "finding": "NOPUNC-N270",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P02/reader",
+    "finding": "NOPUNC-N271",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P02/checked",
+    "finding": "NOPUNC-N271",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P03/reader",
+    "finding": "NOPUNC-N272",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P03/checked",
+    "finding": "NOPUNC-N272",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P04/reader",
+    "finding": "NOPUNC-N273",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P04/checked",
+    "finding": "NOPUNC-N273",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-C01/capture",
+    "finding": "NOPUNC-N274",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-C01/reader",
+    "finding": "NOPUNC-N274",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-C01/checked",
+    "finding": "NOPUNC-N274",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P05/capture",
+    "finding": "NOPUNC-N275",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P05/reader",
+    "finding": "NOPUNC-N275",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P05/checked",
+    "finding": "NOPUNC-N275",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P06/capture",
+    "finding": "NOPUNC-N276",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P06/reader",
+    "finding": "NOPUNC-N276",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "corpus/RV-01-money-review.v1.json/RV1-R2-P06/checked",
+    "finding": "NOPUNC-N276",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "golden/walk-01/capture",
+    "finding": "NOPUNC-N277",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-01/reader",
+    "finding": "NOPUNC-N277",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-01/checked",
+    "finding": "NOPUNC-N277",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-02/capture",
+    "finding": "NOPUNC-N278",
+    "issues": [
+      "description",
+      "fields",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-02/reader",
+    "finding": "NOPUNC-N278",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-02/checked",
+    "finding": "NOPUNC-N278",
+    "issues": [
+      "description",
+      "fewer-priced-lines",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-03/capture",
+    "finding": "NOPUNC-N279",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-03/reader",
+    "finding": "NOPUNC-N279",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-03/checked",
+    "finding": "NOPUNC-N279",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-04/capture",
+    "finding": "NOPUNC-N280",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "golden/walk-04/reader",
+    "finding": "NOPUNC-N280",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-04/checked",
+    "finding": "NOPUNC-N280",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-05/capture",
+    "finding": "NOPUNC-N281",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-05/reader",
+    "finding": "NOPUNC-N281",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-05/checked",
+    "finding": "NOPUNC-N281",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-06/capture",
+    "finding": "NOPUNC-N282",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-06/reader",
+    "finding": "NOPUNC-N282",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-06/checked",
+    "finding": "NOPUNC-N282",
+    "issues": [
+      "description",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-07/capture",
+    "finding": "NOPUNC-N283",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-07/reader",
+    "finding": "NOPUNC-N283",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-07/checked",
+    "finding": "NOPUNC-N283",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-10/capture",
+    "finding": "NOPUNC-N284",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-10/reader",
+    "finding": "NOPUNC-N284",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-10/checked",
+    "finding": "NOPUNC-N284",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-11/capture",
+    "finding": "NOPUNC-N285",
+    "issues": [
+      "description",
+      "fields",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-11/reader",
+    "finding": "NOPUNC-N285",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-11/checked",
+    "finding": "NOPUNC-N285",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-12/capture",
+    "finding": "NOPUNC-N286",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-12/reader",
+    "finding": "NOPUNC-N286",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-12/checked",
+    "finding": "NOPUNC-N286",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-13/capture",
+    "finding": "NOPUNC-N287",
+    "issues": [
+      "fewer-priced-lines",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-13/reader",
+    "finding": "NOPUNC-N287",
+    "issues": [
+      "fewer-priced-lines",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-13/checked",
+    "finding": "NOPUNC-N287",
+    "issues": [
+      "fewer-priced-lines",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-14/capture",
+    "finding": "NOPUNC-N288",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-14/reader",
+    "finding": "NOPUNC-N288",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-14/checked",
+    "finding": "NOPUNC-N288",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-15/capture",
+    "finding": "NOPUNC-N289",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-15/reader",
+    "finding": "NOPUNC-N289",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-15/checked",
+    "finding": "NOPUNC-N289",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-16/capture",
+    "finding": "NOPUNC-N290",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-16/reader",
+    "finding": "NOPUNC-N290",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-16/checked",
+    "finding": "NOPUNC-N290",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-17/capture",
+    "finding": "NOPUNC-N291",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-17/reader",
+    "finding": "NOPUNC-N291",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-17/checked",
+    "finding": "NOPUNC-N291",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-19/capture",
+    "finding": "NOPUNC-N292",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "golden/walk-20/capture",
+    "finding": "NOPUNC-N293",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "golden/walk-20/reader",
+    "finding": "NOPUNC-N293",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-20/checked",
+    "finding": "NOPUNC-N293",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-21/capture",
+    "finding": "NOPUNC-N294",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-21/reader",
+    "finding": "NOPUNC-N294",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-21/checked",
+    "finding": "NOPUNC-N294",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-22/capture",
+    "finding": "NOPUNC-N295",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-22/reader",
+    "finding": "NOPUNC-N295",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-22/checked",
+    "finding": "NOPUNC-N295",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-23/capture",
+    "finding": "NOPUNC-N296",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-23/reader",
+    "finding": "NOPUNC-N296",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-23/checked",
+    "finding": "NOPUNC-N296",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-24/capture",
+    "finding": "NOPUNC-N297",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "golden/walk-24/reader",
+    "finding": "NOPUNC-N297",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-24/checked",
+    "finding": "NOPUNC-N297",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-25/capture",
+    "finding": "NOPUNC-N298",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-25/reader",
+    "finding": "NOPUNC-N298",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-25/checked",
+    "finding": "NOPUNC-N298",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-26/capture",
+    "finding": "NOPUNC-N299",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-26/reader",
+    "finding": "NOPUNC-N299",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-26/checked",
+    "finding": "NOPUNC-N299",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-27/capture",
+    "finding": "NOPUNC-N300",
+    "issues": [
+      "fewer-priced-lines",
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-27/reader",
+    "finding": "NOPUNC-N300",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-27/checked",
+    "finding": "NOPUNC-N300",
+    "issues": [
+      "description",
+      "fields",
+      "line-count"
+    ]
+  },
+  {
+    "id": "golden/walk-28/capture",
+    "finding": "NOPUNC-N301",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "golden/walk-28/reader",
+    "finding": "NOPUNC-N301",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-28/checked",
+    "finding": "NOPUNC-N301",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-29/capture",
+    "finding": "NOPUNC-N302",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-29/reader",
+    "finding": "NOPUNC-N302",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-29/checked",
+    "finding": "NOPUNC-N302",
+    "issues": [
+      "line-count",
+      "open-work"
+    ]
+  },
+  {
+    "id": "golden/walk-30/capture",
+    "finding": "NOPUNC-N303",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "golden/walk-31/capture",
+    "finding": "NOPUNC-N304",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "golden/walk-31/reader",
+    "finding": "NOPUNC-N304",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-31/checked",
+    "finding": "NOPUNC-N304",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-32/capture",
+    "finding": "NOPUNC-N305",
+    "issues": [
+      "fewer-priced-lines"
+    ]
+  },
+  {
+    "id": "golden/walk-32/reader",
+    "finding": "NOPUNC-N305",
+    "issues": [
+      "description"
+    ]
+  },
+  {
+    "id": "golden/walk-32/checked",
+    "finding": "NOPUNC-N305",
+    "issues": [
+      "description"
+    ]
+  }
+]

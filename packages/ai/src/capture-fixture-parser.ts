@@ -1,5 +1,5 @@
 import { suggestCapturePartyClause, type JobRecordProposal } from "@jobguard/core";
-import { hideRoomNumbers, roomOnly } from "./room-words.js";
+import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
 const MAX_PENCE = 1_000_000_000_000n;
@@ -39,8 +39,10 @@ function explicit(candidates: Cell[], prefix: string): Cell | null {
   return { value, start: cell.start + prefix.length + content.indexOf(value) };
 }
 
+export const unpunctuatedSpeech = (text: string) => !/[!?;\r\n]|(?<!\d)[.,]|[.,](?!\d)/u.test(text);
+const workRoomPrefix = new RegExp(`^(?:in|on)\\s+(?:the\\s+)?${roomPart}\\s+(?=\\p{L})`, "iu");
 const workWord = /^(?:rip|remove|strip|take|clear|fit|install|supply|new|replace|tile|paint|plaster|skim|board|lay|hang|build|make|fix|repair|wire|plumb|test|prepare|protect|clean|seal|fill|sand|prime|connect|move|cut)\b/iu;
-export const timing = /^(?:(?:should|will) take|takes?|timing|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:days?|weeks?))\b/iu;
+export const timing = /^(?:(?:should|will) take|takes?(?!\s+(?:down|out|up|off|away)\b)|timing|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:days?|weeks?))\b/iu;
 const overallPrice = /^(?:(?:should|will) be\s+)?(?:about|around|roughly|approximately)\s+(?:£?\d)/iu;
 // The splitter's spoken verbs count too, so a leading "decorate the bedroom …" is never mistaken for a title.
 // Recognition only: never use this copy for source spans or amount parsing.
@@ -49,6 +51,25 @@ export const workClause = (value: string, alreadyVisible = false) => {
   const visible = alreadyVisible ? value : visibleWorkText(value);
   return workWord.test(visible) || spokenVerb.test(visible) || /^woodwork\s+in\s+gloss\b/iu.test(visible);
 };
+// A room before a verb is work; a named job such as "Kitchen refit" is a title.
+const roomWorkPrefix = new RegExp(`^${roomLead}${roomPart}\\s+`, "iu");
+const captureWorkClause = (value: string, alreadyVisible = false) => {
+  const visible = alreadyVisible ? value : visibleWorkText(value);
+  if (workClause(visible, true)) return true;
+  const room = roomWorkPrefix.exec(visible);
+  const rest = room ? visible.slice(room[0].length) : "";
+  return !!rest && !/^(?:refit|re-fit|refurb(?:ishment)?|job|conversion|renovation|makeover|works?)\b/iu.test(rest) && workClause(rest, true);
+};
+/** Lowercase speech has no capital-letter name cue. Only explicit names,
+ * addresses and job/room labels may consume its first clause. */
+export function namedClause(value: string): boolean {
+  const visible = visibleWorkText(value);
+  return /^practice\s+[\p{L}’'-]+$/iu.test(visible) || roomOnly.test(visible.split(/\s+(?:at|for)\s+/iu, 1)[0]!.replace(/\s+(?:first|next|then)$/iu, "")) || /^(?:job|quote|project)\s*(?::|name\b|title\b|for\b)/iu.test(visible)
+    || /^(?:mr|mrs|ms|miss|dr)\b/iu.test(visible)
+    || /\b\d+[a-z]?\s+(?:[\p{L}'’-]+\s+){0,5}(?:road|street|lane|avenue|drive|close|way|place|court)\b/iu.test(visible)
+    || /^(?:[\p{L}’'-]+\s+){0,3}(?:refit|refurb|refurbishment|renovation|conversion|makeover|job)(?:\s+for\b.*)?$/iu.test(visible)
+    || /^[\p{L}’'-]+\s+(?:house|flat|cottage)$/iu.test(visible);
+}
 export const total = /\b(?:in total|altogether|all in|for the whole job|for the lot|for everything)\b/iu;
 // Keep corrupted literals whole so they produce an open price, never a valid prefix or a second work line.
 export const invisibleFormat = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
@@ -209,6 +230,7 @@ export function saidAmountOpen(before: string, after: string, rates: "open" | "l
     || /^[km½]/iu.test(after) || /[€$]\s*$/u.test(before)
     || spokenCorrection.test(before) || spokenCorrection.test(after) || readInPart(before, after) || loosePence.test(`${before} ${after}`) || numberAfter.test(after) || rangeAfter.test(after)
     || invisibleFormat.test(priceBefore) || invisibleFormat.test(after)
+    || /^\s+the lot\b/iu.test(after)
     || hedgeBefore.test(before) || hedgeAfter.test(after) || limitBefore.test(before) || limitAfter.test(after) || rateOpen;
 }
 // "plus VAT", "inc VAT", "ex VAT": VAT words never change the stated number, and VAT is asked about, not worked out.
@@ -252,8 +274,10 @@ export function plainRecognition(text: string) {
     }
     if (lastComplete >= 0) clauseTotals.fill(1, clause.index, lastComplete + 1);
   }
-  return { next: (from: number) => visible.slice(at(from)), totalAt: (from: number) => !!clauseTotals[at(from)] };
+  return { unpunctuated: unpunctuatedSpeech(text), next: (from: number) => visible.slice(at(from)), totalAt: (from: number) => !!clauseTotals[at(from)] };
 }
+
+const spokenRoomJoin = new RegExp(`^(\\s+(?:and\\s+)?)in\\s+(?:the\\s+)?${roomPart}(?![\\p{L}])\\s+`, "iu");
 
 /** The draft's next-item boundary length, or zero. Shared with numeric checks and total clauses. */
 export function plainItemBoundary(text: string, i: number, start: number,
@@ -261,6 +285,15 @@ export function plainItemBoundary(text: string, i: number, start: number,
   recognition?: ReturnType<typeof plainRecognition>): number {
   const nextAt = (from: number) => recognition ? recognition.next(from) : visibleWorkText(text.slice(from));
   const char = text[i] ?? "";
+  // Room joins belong to the following work, never the previous description. Only
+  // whitespace starts these joins, keeping recognition linear on long captures.
+  if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && recognition?.unpunctuated) {
+    const tail = text.slice(i);
+    const join = /^(?:\s+(?:and\s+then|then|next|also)\s+)/iu.exec(tail);
+    if (join && (isNext(nextAt(i + join[0].length), i + join[0].length) || captureWorkClause(nextAt(i + join[0].length), true))) return join[0].length;
+    const room = spokenRoomJoin.exec(tail);
+    if (room && workClause(tail.slice(room[0].length))) return room[1]!.length; // keep "in the <room>" with its new clause
+  }
   const separator = char === "," ? "," : /^(?: and | then )/iu.exec(text.slice(i, i + 6))?.[0];
   if (!separator) {
     // Continuous speech: "strip out the old kitchen fit six base units" starts a new item at "fit".
@@ -295,7 +328,7 @@ export function plainNextItem(next: string, isWork: (value: string, alreadyVisib
  */
 // `isWork` lets the context reader (SQ-C) also treat "in the kitchen rip out …" as work; the v1 parser passes the default.
 export function plainDraft(text: string, isWork: (value: string, alreadyVisible?: boolean) => boolean = workClause,
-  isTiming: (value: string, alreadyVisible?: boolean) => boolean = (value, visible) => timing.test(visible ? value : visibleWorkText(value))): { chunks: Cell[]; corrections: Cell[]; notes: string[]; title: Cell | null } {
+  isTiming: (value: string, alreadyVisible?: boolean) => boolean = (value, visible) => timing.test(visible ? value : visibleWorkText(value))): { chunks: Cell[]; corrections: Cell[]; notes: string[]; title: Cell | null; spokenJoins?: boolean } {
   const chunks: Cell[] = [], notes: string[] = [];
   const points = amountPoints(text);
   const recognition = plainRecognition(text);
@@ -304,12 +337,21 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const boundaryAmountStarts = new Map([...hideRoomNumbers(text).matchAll(boundaryPriceLiteral)]
     .map(match => [match.index + match[0].length, match.index]));
   let amountIndex = 0;
+  let spokenJoins = false;
   const add = (start: number, end: number) => {
     // "paint the walls and then paint the ceiling": the "and" before "then" joins the items, it is not work.
     // U+FEFF is both whitespace and a format character: retain it for the price guard and the source span.
     const raw = text.slice(start, end), value = trimSourceText(raw).replace(/\s+and$/iu, "");
     if (!value) return;
     const at = start + raw.indexOf(value);
+    const room = recognition.unpunctuated ? workRoomPrefix.exec(value) : null;
+    if (room && workClause(value.slice(room[0].length))) {
+      const heading = room[0].trimEnd();
+      chunks.push({ value: heading, start: at });
+      chunks.push({ value: value.slice(room[0].length), start: at + room[0].length });
+      spokenJoins = true;
+      return;
+    }
     const tail = wholeJobTail.exec(value);
     if (tail && tail.index > 0 && isWork(value.slice(0, tail.index))) {
       const head = value.slice(0, tail.index).trimEnd();
@@ -348,6 +390,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     } else {
       const separator = plainItemBoundary(text, i, start, isNext, recognition);
       if (!awaitingCorrection && separator) {
+        if (recognition.unpunctuated && /^\s+(?:and\s+then|then|next|also)\s+/iu.test(text.slice(i))) spokenJoins = true;
         add(start, i); start = i + separator; i = start - 1;
       }
     }
@@ -366,7 +409,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     if (/^(?:yeah|yes|okay|ok)[,\s]*$/iu.test(chunk.value)) continue;
     const cue = spokenCorrection.exec(chunk.value);
     if (cue && !isWork(chunk.value.slice(0, cue.index)) && corrected.length) {
-      const candidates = corrected.filter(item => isWork(item.value) || total.test(item.value) || overallPrice.test(visibleWorkText(item.value)));
+      const candidates = corrected.filter(item => isWork(item.value) || captureWorkClause(item.value) || total.test(item.value) || overallPrice.test(visibleWorkText(item.value)));
       // Include the named noun inside cues such as "revise the fence price" and "leave the lounge out".
       const allNamed = subjectWords(chunk.value);
       const matches = candidates.filter(item => subjectWords(description(item.value)).some(word => allNamed.includes(word)));
@@ -406,7 +449,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       if (vatWords.test(chunk.value)) notes.push(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. VAT is not added or taken off.`);
       notes.push(`You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
     }
-    return !/^JOB:/u.test(visibleWorkText(chunk.value)) && !(index === 0 && !isWork(chunk.value) && !chunk.correction);
+    return !/^JOB:/u.test(visibleWorkText(chunk.value)) && !(index === 0 && !isWork(chunk.value) && !captureWorkClause(chunk.value) && !amounts(chunk.value).length && (!recognition.unpunctuated || namedClause(chunk.value)) && !(recognition.unpunctuated && roomOnly.test(chunk.value)) && !chunk.correction);
   });
   if (work.length > 100) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
   const cleaned = work.map(chunk => {
@@ -415,7 +458,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     const after = text.slice(party.end, chunk.start + chunk.value.length);
     return { ...chunk, value: before + after, start: chunk.start, inferred: !!after.trim(), originalValue: chunk.value };
   });
-  return { chunks: cleaned, corrections: corrected.filter(chunk => !!chunk.correction), notes, title };
+  return { chunks: cleaned, corrections: corrected.filter(chunk => !!chunk.correction), notes, title, ...(spokenJoins ? { spokenJoins: true } : {}) };
 }
 
 function plainPrice(chunk: Cell): (Cell & { pence: number; at: number }) | null {
@@ -494,13 +537,16 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     // The row decision below still counts the room clause, so "Jones flat. In the kitchen. Fit six doors …" keeps its parsed row.
     const said = draft.chunks.length;
     draft.chunks = draft.chunks.filter(chunk => chunk.inferred || !roomOnly.test(visibleWorkText(chunk.value)));
-    if (draft.chunks.length && workClause(text)) plainTitle = draft.title;
+    if (draft.chunks.length && workClause(text)) plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "") ? null : draft.title;
     // One spoken item with a stated price ("supply and fit one door for three hundred pounds") is a line too; an unclear price stays open.
     const single = draft.chunks.length === 1 && workClause(text)
       && leadingContentOffset(text.slice(0, draft.chunks[0]!.start)) === draft.chunks[0]!.start
       && (amounts(draft.chunks[0]!.value).length > 0 || !!draft.chunks[0]!.correction);
-    if ((said >= 2 && draft.chunks.length > 0) || single) {
-      plainTitle = draft.title;
+    // Notes with no recognised work remain one open source-backed line. Keeping
+    // an uncertain first clause must not turn ordinary prose into invented scope.
+    const recognisedWork = draft.chunks.some(chunk => captureWorkClause(chunk.value));
+    if ((said >= 2 && draft.chunks.length > 0 && (recognisedWork || draft.spokenJoins)) || single) {
+      plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "") ? null : draft.title;
       questions[0] = question("Confirm disposal and waste allowance");
       questions.push(...draft.notes.map(question));
       lines = draft.chunks.map(chunk => {
@@ -517,7 +563,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const each = new RegExp(`^\\s+(?:each|apiece|a piece)${vatTail}?\\.?$`, "iu").test(after) || (!!per && !!perCount && !!per[1] && sameUnit(perCount.unit, per[1]));
         // A per-item word anywhere else is not read, so the price stays open rather than becoming a line price.
         const rate = found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
-        if (!rate && amounts(chunk.value).length) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
+        if (!rate && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
         if (rate && after.trim() && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
@@ -599,10 +645,12 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       };
     });
   }
+  questions.push(...unplacedAmountQuestions(text, lines.map(line => line.unitPricePence),
+    questions.map(item => item.question.value)).map(question));
   return {
     title: titleValue && title
       ? { value: titleValue, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4), titleValue.length) }
-      : plainTitle ? { value: plainTitle.value, provenance: extracted(plainTitle.start, plainTitle.value.length) }
+      : plainTitle && !captureWorkClause(text) && !captureWorkClause(plainTitle.value) && !amounts(plainTitle.value).length && (!unpunctuatedSpeech(text) || namedClause(plainTitle.value)) ? { value: plainTitle.value, provenance: extracted(plainTitle.start, plainTitle.value.length) }
       : { value: "Work described in your words", provenance: defaulted("No job title was stated") },
     lines,
     materials: [{ description: { value: "Review materials required", provenance: {
@@ -610,4 +658,29 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     } } }],
     questions,
   };
+}
+
+// Recognition-only fallback for unsupported money words (for example singular
+// "pound" and "three grand"). It creates questions, never numeric prices. The
+// word-chain bound prevents an unpriced number-word stream causing quadratic work.
+const mentionWord = `(?:${numberWord}|a|an|and|hundred|thousand|million|billion|half|quarter|point|dozen|couple)`;
+const moneyMention = new RegExp(`(?:[£€$][^\\s;!?|]+|(?:\\d[\\d,.]*|${mentionWord})(?:[\\s-]+${mentionWord}){0,25}\\s+(?:pounds?|quid|grand|euros?|dollars?|pence)(?![\\p{L}]))`, "giu");
+export function mentionedAmounts(text: string): Amount[] {
+  const exact = amounts(text);
+  const exactLengths = new Map(exact.map(amount => [amount.index, amount.text.length]));
+  const fallback = [...text.matchAll(moneyMention)].filter(match => (exactLengths.get(match.index) ?? -1) < match[0].replace(/[.,]$/u, "").length)
+    .map(match => ({ text: match[0].replace(/[.,]$/u, ""), index: match.index, pence: null }));
+  return [...exact, ...fallback];
+}
+
+/** A price can be left open, but its words must remain visible in an explicit question.
+ * Use source spans rather than equal numeric values: two mentions are two obligations.
+ */
+export function unplacedAmountQuestions(text: string, prices: JobRecordProposal["lines"][number]["unitPricePence"][], questions: string[]): string[] {
+  const placed = new Set(prices.flatMap(price => price.value !== null && price.provenance.kind === "extracted"
+    ? [`${price.provenance.span.start}:${price.provenance.span.end}`] : []));
+  const asked = questions.join("\n").toLowerCase();
+  return mentionedAmounts(text).filter(amount => !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
+    && !asked.includes(amount.text.toLowerCase()))
+    .map(amount => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${amount.index + 1}-${amount.index + amount.text.length}). Which work is this price for? Confirm it before quoting.`);
 }
