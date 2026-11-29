@@ -9,8 +9,7 @@
       "allow": [
         ".github/workflows/codex-review-status.yml",
         "tools/codex-review-status.mjs",
-        "tools/codex-review-status.test.mjs",
-        "config/lanes/codex-review-status.json"
+        "tools/codex-review-status.test.mjs"
       ]
     }
   }
