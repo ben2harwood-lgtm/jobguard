@@ -1,14 +1,12 @@
 import { readFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
-import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, expectHistoricalOutcome, type OracleException } from "./plain-draft-oracle.js";
+import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, expectHistoricalOutcome, expectOracleRecords, fieldSplitIssues, hasDescriptionPrice, workWords, type OracleRecords } from "./plain-draft-oracle.js";
 import { amounts, readInPart, parseCaptureFixture, plainNextItem, plainRecognition, total } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
-// Fix A (review thread 4728675671) preserves the scope; every remaining exception is pinned.
-// Each explicit case/reader ID pins the complete RT-FIX-8 output as literal replacements
-// against bb3dd576. B6 covers description, room and following-work/correction boundaries.
-const exceptions = JSON.parse(readFileSync(new URL("./plain-draft-differential.exceptions.v1.json", import.meta.url), "utf8")) as OracleException[];
+// Strict money/structure/citations versus bb3dd576; descriptions may change only
+// under B6. Open findings are enforced failures, never literal approvals of bad output.
+const records = JSON.parse(readFileSync(new URL("./plain-draft-differential.exceptions.v1.json", import.meta.url), "utf8")) as OracleRecords;
 
 function generatedCases(): string[] {
   let seed = 0x14bb3dd5;
@@ -36,29 +34,62 @@ function generatedCases(): string[] {
 }
 
 describe("RT-FIX-14 seeded differential against bb3dd576", () => {
-  it("matches both complete outputs on 3,602 correction/item/amount/separator/filler mixes", () => {
-    expect(exceptions).toHaveLength(1768);
-    const byId = new Map(exceptions.map(exception => [exception.id, exception]));
-    expect(byId.size).toBe(1768);
-    const seen = new Set<string>();
-    const mismatches: { index: number; reader: string }[] = [];
+  it("checks strict fields and B6 on all 3,602 correction/item/amount/separator/filler mixes", () => {
     const cases = generatedCases();
     expect(cases).toHaveLength(3602);
+    expectOracleRecords(records, cases.flatMap((_, index) => ["capture", "reader"].map(name => `case-${index}/${name}`)), 0, 1175);
+    const failures = new Map<string, number>();
     for (const [index, text] of cases.entries()) {
       for (const [name, old, current] of [["capture", oldCapture, parseCaptureFixture], ["reader", oldReader, readSpokenJob]] as const) {
         const expected = outcome(() => old("s", text));
         const actual = outcome(() => current("s", text));
-        const id = `case-${index}/${name}`;
-        const exception = byId.get(id);
-        if (exception) seen.add(id);
-        expectHistoricalOutcome(actual, expected, exception);
-        if (!isDeepStrictEqual(actual, expected)) mismatches.push({ index, reader: name });
+        for (const check of expectHistoricalOutcome(`case-${index}/${name}`, actual, expected, records)) failures.set(check, (failures.get(check) ?? 0) + 1);
       }
     }
-    expect([...seen].sort()).toEqual([...byId.keys()].sort());
-    expect(mismatches).toHaveLength(1768);
-    console.info("RT_FIX_14_DIFFERENTIAL", JSON.stringify({ cases: 3602, baselineDifferences: mismatches.length, oracleExceptions: exceptions.length, unexpected: 0 }));
+    expect(Object.fromEntries(failures)).toEqual({ strict: 963, "b6-price": 638, "b6-work": 574 });
+    console.info("RT_FIX_8_FIELD_SPLIT", JSON.stringify({ cases: 3602, outputs: 7204, strictExceptions: 0, openOutputs: 1175, failures: Object.fromEntries(failures), unexpected: 0 }));
   }, 120_000);
+
+  it.each(["£200", "t£200 instead", "200 pounds", "20p", "twenty pounds and fifty pence", "a hundred quid", "two p", "200 each", "each door 200", "per metre twenty"])("rejects B6 description price wording: %s", price => {
+    expect(hasDescriptionPrice(`fit door ${price}`)).toBe(true);
+  });
+
+  it("keeps whole work tokens while permitting description edits and questions", () => {
+    expect(workWords("Fit the kitchen door for two hundred pounds each")).toEqual(["fit", "kitchen", "door"]);
+    const old = { output: oldReader("s", "Fit door £200, paint wall £300") };
+    const edited = structuredClone(old);
+    edited.output.lines[0]!.description.value = "Carefully fit the door";
+    edited.output.questions = [];
+    expect(fieldSplitIssues(edited, old)).toEqual([]);
+    edited.output.lines[0]!.description.value = "fit doorway";
+    expect(fieldSplitIssues(edited, old).map(issue => issue.check)).toEqual(["b6-work"]);
+    edited.output.lines[0]!.description.value = "fit door £200";
+    expect(fieldSplitIssues(edited, old).map(issue => issue.check)).toEqual(["b6-price"]);
+  });
+
+  it("detects strict money, citations, counts, quantity, units, rooms and totals independently", () => {
+    const old = { output: oldReader("s", "Kitchen fit door £200, paint wall £300") };
+    const priceCitation = old.output.lines[0]!.unitPricePence.provenance;
+    if (priceCitation.kind !== "extracted") throw new Error("missing money citation");
+    const changes = [
+      (value: typeof old.output) => { value.lines.pop(); },
+      (value: typeof old.output) => { value.lines[0]!.unitPricePence.value = 1; },
+      (value: typeof old.output) => { const provenance = value.lines[0]!.unitPricePence.provenance; if (provenance.kind === "extracted") provenance.span.start++; else throw new Error("missing money citation"); },
+      (value: typeof old.output) => { value.lines[0]!.priceBasis = "each"; },
+      (value: typeof old.output) => { value.lines[0]!.quantity.value = "6"; },
+      (value: typeof old.output) => { value.lines[0]!.unit.value = "doors"; },
+      (value: typeof old.output) => { value.lines[0]!.areaKey = "bedroom"; },
+      (value: typeof old.output) => { value.areaPrices = [{ areaKey: "kitchen", pence: 1, provenance: priceCitation }]; },
+      (value: typeof old.output) => { value.wholeJobPrice = { pence: 1, provenance: priceCitation }; },
+    ];
+    for (const change of changes) {
+      const actual = structuredClone(old);
+      change(actual.output);
+      expect(fieldSplitIssues(actual, old).map(issue => issue.check)).toContain("strict");
+    }
+    expect(() => expectHistoricalOutcome("repaired", old, old, { strictExceptions: [], openFindings: [{ finding: "guard", check: "strict", cases: ["repaired"] }] })).toThrow();
+    expect(() => fieldSplitIssues(old, old, { id: "stale", finding: "guard", replacements: [[["output", "lines", 0, "priceBasis"], old.output.lines[0]!.priceBasis]] })).toThrow();
+  });
 
   it.each(["£200", "two hundred pounds", "two hundred"])("retains the next wall after actually %s with no comma space", amount => {
     const text = `Fit door £100, actually ${amount},paint wall £300`;
