@@ -24,14 +24,16 @@ export const jobRecordProposalV1 = z.object({
   materials: z.array(z.object({ description: field(z.string().min(1).max(300)) })),
   questions: z.array(z.object({ question: field(z.string().min(1).max(500)) })),
 });
+// Strip unknown keys, including legacy raw transcripts, at both intake and persistence.
+export const browserLocalDictationAcquisitionV1 = z.object({
+  contractVersion: z.literal("browser_local_dictation_v1"), language: z.literal("en-GB"), processLocally: z.literal(true),
+  audioUploaded: z.literal(false), audioStored: z.literal(false), humanEdited: z.boolean(),
+}).strip();
 export const captureRequestV1 = z.object({
   contractVersion: z.literal(CAPTURE_CONTRACT_VERSION), requested_tenant_id: z.guid({ error: "Invalid uuid" }),
   captureId: z.guid({ error: "Invalid uuid" }), source: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("text"), text: z.string().min(1).max(50_000) }),
-    z.object({ kind: z.literal("browser_local_transcript"), text: z.string().min(1).max(50_000), acquisition: z.object({
-      contractVersion: z.literal("browser_local_dictation_v1"), language: z.literal("en-GB"), processLocally: z.literal(true),
-      audioUploaded: z.literal(false), audioStored: z.literal(false), rawFinalText: z.string().min(1).max(50_000), humanEdited: z.boolean(),
-    }) }),
+    z.object({ kind: z.literal("browser_local_transcript"), text: z.string().min(1).max(50_000), acquisition: browserLocalDictationAcquisitionV1 }),
   ]),
   fixtureId: z.string().min(1).max(100),
 });

@@ -112,7 +112,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
       requested_tenant_id:tenantId,
       source:dictation?{
         kind:"browser_local_transcript",text:textValue,
-        acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,rawFinalText:dictation.raw,humanEdited:textValue!==dictation.raw}
+        acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,humanEdited:textValue!==dictation.raw}
       }:{kind:"text",text:textValue},
       fixtureId:"deterministic-local-v1"
     };
@@ -152,7 +152,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     <button type="button" className={designed?"btn ghost back":"back"} onClick={close}>← Back to jobs</button>
     <p className={designed?"kicker":"eyebrow"}>New job · safe demo</p><h1>Walk the job</h1>
     <p className="screen-intro">Say or type the job the way you'd tell the customer. JobGuard splits it into lines for you to check.</p>
-    <LocalDictation designed={designed} applyDisabled={busy} onUse={(text,raw)=>{if(submitting.current)return;setTextValue(text);setDictation({raw});sourceChanged();}}/>
+    <LocalDictation submitLabel="Make my draft" designed={designed} applyDisabled={busy} onUse={(text,raw)=>{if(submitting.current)return;setTextValue(text);setDictation({raw});sourceChanged();}}/>
     <div className="walk-grid"><div className={designed?"walk-input card card-body form":"walk-input"}>
       <label htmlFor="walk-source"><strong>Work details</strong><span>{mode==="own"?"Describe your own job. The example is a hint only.":"Example — replace this with your own words"}</span></label>
       <textarea id="walk-source" aria-describedby="walk-help" placeholder={mode==="own"?referenceWalk:undefined} value={textValue} disabled={busy} onChange={e=>{if(submitting.current)return;setTextValue(e.target.value);sourceChanged();}} rows={15}/>
