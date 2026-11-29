@@ -3,9 +3,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseCodexState, CODEX_BOT, STATUS_CONTEXT } from "./codex-review-status.mjs";
 
+test("the CLI reads the current comment by id before publishing", () => {
+  const src = readFileSync(new URL("./codex-review-status.mjs", import.meta.url), "utf8");
+  assert.match(src, /issues\/comments\/\$\{COMMENT_ID\}/);
+  assert.doesNotMatch(src, /COMMENT_BODY/);
+});
+
 const sha = "930fb22c1ace86b901892b901da913d8603baac3";
-const body = (review) =>
-  `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({ code_review: review, security_review: { commit_sha: null } })} -->\n\n<details>...</details>`;
+const body = (review, security = { commit_sha: null }) =>
+  `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({ code_review: review, security_review: security })} -->\n\n<details>...</details>`;
+
+test("security findings at the same commit are failure even when the code review is clean", () => {
+  const clean = { commit_sha: sha, has_any_findings: false, has_unresolved_findings: false, status: "completed" };
+  assert.equal(parseCodexState(body(clean, { commit_sha: sha, has_any_findings: true, has_unresolved_findings: true, status: "completed" })).state, "failure");
+  assert.equal(parseCodexState(body(clean, { commit_sha: sha, has_any_findings: null, has_unresolved_findings: null, status: "running" })).state, "success");
+});
 
 test("clean completed review is success on the reviewed commit", () => {
   assert.deepEqual(parseCodexState(body({ commit_sha: sha, has_any_findings: false, has_unresolved_findings: false, status: "completed" })), {
@@ -51,7 +63,8 @@ test("workflow only trusts the Codex bot and runs trusted code from the default 
   for (const line of wf.split("\n").filter((l) => /^\s*run:/.test(l))) {
     assert.doesNotMatch(line, /\$\{\{/, "run scripts must not interpolate event data");
   }
-  assert.match(wf, /COMMENT_BODY: \$\{\{ github\.event\.comment\.body \}\}/);
+  assert.match(wf, /COMMENT_ID: \$\{\{ github\.event\.comment\.id \}\}/);
+  assert.doesNotMatch(wf, /comment\.body/, "the job must re-read the current comment, not the event's frozen body");
   assert.doesNotMatch(wf, /ref:/, "checkout must stay on the default branch, never the PR head");
   assert.ok(wf.includes("node tools/codex-review-status.mjs"));
   assert.equal(STATUS_CONTEXT, "codex-review");

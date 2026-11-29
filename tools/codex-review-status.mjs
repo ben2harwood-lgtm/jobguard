@@ -32,6 +32,10 @@ export function parseCodexState(body) {
   const review = parsed?.code_review;
   if (!review || typeof review.commit_sha !== "string" || !/^[0-9a-f]{40}$/.test(review.commit_sha)) return null;
   const sha = review.commit_sha;
+  const security = parsed?.security_review;
+  if (security?.commit_sha === sha && (security.has_any_findings === true || security.has_unresolved_findings === true)) {
+    return { sha, state: "failure", description: "Codex security review has findings at this commit" };
+  }
   if (review.status !== "completed") {
     return { sha, state: "pending", description: "Codex review not finished for this commit" };
   }
@@ -41,24 +45,34 @@ export function parseCodexState(body) {
   return { sha, state: "failure", description: "Codex review has findings at this commit" };
 }
 
+const API_HEADERS = (token) => ({
+  Authorization: `Bearer ${token}`,
+  Accept: "application/vnd.github+json",
+  "X-GitHub-Api-Version": "2022-11-28",
+});
+
 async function main() {
-  const { COMMENT_BODY, COMMENT_AUTHOR, GITHUB_REPOSITORY, GITHUB_TOKEN, PR_URL } = process.env;
-  if (COMMENT_AUTHOR !== CODEX_BOT) {
-    console.log(`Ignored: comment author ${COMMENT_AUTHOR} is not ${CODEX_BOT}.`);
+  const { COMMENT_ID, GITHUB_REPOSITORY, GITHUB_TOKEN, PR_URL } = process.env;
+  if (!/^[0-9]+$/.test(COMMENT_ID ?? "")) throw new Error("COMMENT_ID must be a numeric comment id.");
+  // Event order is not guaranteed, so never trust the event's frozen body: read the comment
+  // as it is now, inside the serialized job, and publish that.
+  const current = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}`, {
+    headers: API_HEADERS(GITHUB_TOKEN),
+  });
+  if (!current.ok) throw new Error(`Reading comment ${COMMENT_ID} failed: ${current.status} ${await current.text()}`);
+  const comment = await current.json();
+  if (comment?.user?.login !== CODEX_BOT) {
+    console.log(`Ignored: comment author ${comment?.user?.login} is not ${CODEX_BOT}.`);
     return;
   }
-  const result = parseCodexState(COMMENT_BODY);
+  const result = parseCodexState(comment.body);
   if (!result) {
     console.log("Ignored: no codex-review-state:v1 line with a full commit sha.");
     return;
   }
   const response = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${result.sha}`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${GITHUB_TOKEN}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
+    headers: API_HEADERS(GITHUB_TOKEN),
     body: JSON.stringify({ state: result.state, context: STATUS_CONTEXT, description: result.description, target_url: PR_URL || undefined }),
   });
   if (!response.ok) {
