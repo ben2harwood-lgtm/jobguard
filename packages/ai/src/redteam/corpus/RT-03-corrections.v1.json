@@ -3260,25 +3260,21 @@
     "id": "RT-03-216",
     "lane": "RT-03",
     "transcript": "Paint the walls £400. Make that wall good for £200.",
-    "why": "RT-FIX-17 repair 3: any words after make that belong to the correction; neither said amount may be retained and no correction pseudo-item is new work.",
+    "why": "S1/M5: an ordinary make-that/make-it work instruction keeps its own exact price; it is not a price correction.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Paint the walls",
-          "unitPricePence": null
+          "unitPricePence": 40000
+        },
+        {
+          "descriptionIncludes": "Make that wall good",
+          "unitPricePence": 20000
         }
       ],
       "areaPrices": [],
       "wholeJobPricePence": null,
-      "lineCount": 1,
-      "questionsInclude": [
-        "A spoken correction was made",
-        "Make that wall good for £200"
-      ],
-      "neverPence": [
-        40000,
-        20000
-      ]
+      "lineCount": 2
     },
     "status": "pass"
   },
@@ -3286,25 +3282,21 @@
     "id": "RT-03-217",
     "lane": "RT-03",
     "transcript": "Paint the walls £400. Make that opening wider for £300.",
-    "why": "RT-FIX-17 repair 3: any words after make that belong to the correction; neither said amount may be retained and no correction pseudo-item is new work.",
+    "why": "S1/M5: an ordinary make-that/make-it work instruction keeps its own exact price; it is not a price correction.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Paint the walls",
-          "unitPricePence": null
+          "unitPricePence": 40000
+        },
+        {
+          "descriptionIncludes": "Make that opening wider",
+          "unitPricePence": 30000
         }
       ],
       "areaPrices": [],
       "wholeJobPricePence": null,
-      "lineCount": 1,
-      "questionsInclude": [
-        "A spoken correction was made",
-        "Make that opening wider for £300"
-      ],
-      "neverPence": [
-        40000,
-        30000
-      ]
+      "lineCount": 2
     },
     "status": "pass"
   },

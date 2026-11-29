@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-19": {
+      "branches": [
+        "codex/sandbox/rt-fix-19"
+      ],
+      "note": "RT-FIX-19: ordinary make-that work, named cancellations and one question per corrected amount. Practice data only; commit only, no push or deployment.",
+      "test": "pnpm eval --maxWorkers=2",
+      "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/corpus/RT-03-corrections.v1.json",
+        "packages/ai/src/redteam/plain-draft-oracle.ts",
+        "packages/ai/src/redteam/rt-fix-19.test.ts",
+        "packages/ai/src/redteam/amount-accounting.ts",
+        "packages/ai/src/redteam/amount-accounting.test.ts"
+      ]
+    }
+  }
+}

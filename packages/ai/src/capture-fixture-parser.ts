@@ -97,9 +97,14 @@ const numberWord = `(?:${Object.keys(numberWords).sort((a, b) => b.length - a.le
 // A number word, digit, fraction or multiplier next to an amount, with only "and", "a", "an", "of", hyphens or spaces between.
 const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|thousand|million|billion|trillion|grand|k|point|half|halves|quarters?|thirds?|couple|few|dozen|score)(?![\\p{L}]))`;
 const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b/iu;
+// An object followed by a work predicate is an instruction ("make that wall good").
+// Articles still permit noun-led replacements ("make that a fire door £200");
+// all other correction filler keeps the existing unbounded amount-waiting grammar.
+const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
+const ordinaryMakeThat = new RegExp(`^make\\s+that(?=${makeThatWork})`, "iu");
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
 export const spokenCorrection = new RegExp(
-  `\\b(?:(?:no[\\s,]+)?make\\s+(?:that(?=\\s)|it(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}|with\\b|without\\b|including\\b|excluding\\b)))` +
+  `\\b(?:(?:no[\\s,]+)?make\\s+(?:that(?=\\s)(?!${makeThatWork})|it(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}|with\\b|without\\b|including\\b|excluding\\b)))` +
   `|oh[\\s,]+it['’]?s|it['’]?s\\s+actually` +
   `|actually|sorry|i\\s+mean(?:t)?|hang\\s+on|wait|nah|nope|no(?!\\s+(?:vat|more|less|charge)\\b)` +
   `|${withdrawal.source}|start\\s+again|correction|not(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])))` +
@@ -307,7 +312,7 @@ export function plainItemBoundary(text: string, i: number, start: number,
   const separator = char === "," ? "," : /^(?: and | then )/iu.exec(text.slice(i, i + 6))?.[0];
   if (!separator) {
     // Continuous speech: "strip out the old kitchen fit six base units" starts a new item at "fit".
-    if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && spokenVerb.test(nextAt(i + 1))
+    if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && (spokenVerb.test(nextAt(i + 1)) || ordinaryMakeThat.test(nextAt(i + 1)))
       && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2) {
       return 1;
     }
@@ -436,7 +441,13 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       };
       // A newly recognised room clause can add a possible correction target,
       // never free a price that the existing correction boundary kept open.
-      const targets = [...new Set([...resolve(candidates), ...resolve(candidates.filter(originalCandidate)),
+      const withdrawalSubject = description(chunk.value).split(new RegExp(`[,;.!?]|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!;
+      const withdrawalNames = subjectWords(withdrawalSubject).filter(word => !(word in numberWords)
+        && !/^(?:hundred|thousand|pounds?|quid|pence|and)$/u.test(word));
+      const namedWithdrawalTargets = withdrawal.test(cue[0])
+        ? candidates.filter(item => subjectWords(description(item.value.slice(0, spokenCorrection.exec(item.value)?.index)))
+          .some(word => withdrawalNames.includes(word))) : [];
+      const targets = namedWithdrawalTargets.length ? namedWithdrawalTargets : [...new Set([...resolve(candidates), ...resolve(candidates.filter(originalCandidate)),
         ...(!namedCorrection.test(chunk.value) && !backReference && !explicit
           && (mentionedAmounts(chunk.value).length || /^\s+that\b/iu.test(chunk.value.slice(cue.index + cue[0].length))) ? candidates.slice(-1) : [])])];
       if (targets.length) {
@@ -482,7 +493,12 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       const tail = chunk.value.slice(amount.index + amount.text.length).trim();
       return tail && !roomOnly.test(tail);
     });
-    if (bareRoomOpening && !chunk.correction && (unfinishedPrice || !spokenVerb.test(chunks[index + 1]?.value ?? ""))) {
+    const followingMakeWork = ordinaryMakeThat.test(chunks[index + 1]?.value ?? "");
+    if (bareRoomOpening && !chunk.correction && followingMakeWork && !unfinishedPrice) {
+      const prefix = roomWorkPrefix.exec(chunk.value)!;
+      chunk.value = chunk.value.slice(prefix[0].length); chunk.start += prefix[0].length;
+    }
+    if (bareRoomOpening && !chunk.correction && (unfinishedPrice || !spokenVerb.test(chunks[index + 1]?.value ?? "") && !followingMakeWork)) {
       notes.push(`Check the opening work and any spoken correction: “${chunk.value.slice(0, 340)}”. Confirm the item, room, quantity and price before quoting.`);
       return false;
     }
@@ -602,7 +618,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const each = new RegExp(`^\\s+(?:each|apiece|a piece)${vatTail}?\\.?$`, "iu").test(after) || (!!per && !!perCount && !!per[1] && sameUnit(perCount.unit, per[1]));
         // A per-item word anywhere else is not read, so the price stays open rather than becoming a line price.
         const rate = found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
-        if (!rate && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
+        if (!rate && !chunk.correction && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
         if (rate && after.trim() && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));

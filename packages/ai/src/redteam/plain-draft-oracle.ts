@@ -10,30 +10,36 @@ import type { amounts, readInPart, parseCaptureFixture, plainDraft } from "../ca
 import type { readSpokenJob } from "../context-reader.js";
 
 const baseline = "bb3dd5768de3a314e8a8a9c677b74391ba14463b";
-let directory: string;
 let oldCapture: typeof parseCaptureFixture;
 let oldReader: typeof readSpokenJob;
 let oldAmounts: typeof amounts;
 let oldReadInPart: typeof readInPart;
 let oldDraft: typeof plainDraft;
-beforeAll(async () => {
-  directory = mkdtempSync(join(tmpdir(), "rt-fix-14-differential-"));
+const directories: string[] = [];
+export async function loadHistorical(ref: string) {
+  const directory = mkdtempSync(join(tmpdir(), "rt-differential-"));
+  directories.push(directory);
   for (const name of ["capture-fixture-parser", "context-reader", "room-words"]) {
-    const source = execFileSync("git", ["show", `${baseline}:packages/ai/src/${name}.ts`], { encoding: "utf8" });
+    const source = execFileSync("git", ["show", `${ref}:packages/ai/src/${name}.ts`], { encoding: "utf8" });
     const compiled = transpileModule(source, { compilerOptions: { target: ScriptTarget.ES2023, module: ModuleKind.ESNext } }).outputText;
     writeFileSync(join(directory, `${name}.mjs`), compiled.replaceAll('"@jobguard/core"', JSON.stringify(import.meta.resolve("@jobguard/core")))
       .replaceAll('./capture-fixture-parser.js', './capture-fixture-parser.mjs').replaceAll('./room-words.js', './room-words.mjs'));
   }
-  // Import the separately transpiled historical modules, never the current-source module graph.
   const load = (url: string) => import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
   const parser = await load(pathToFileURL(join(directory, "capture-fixture-parser.mjs")).href);
-  oldCapture = parser.parseCaptureFixture as typeof parseCaptureFixture;
-  oldAmounts = parser.amounts as typeof amounts;
-  oldDraft = parser.plainDraft as typeof plainDraft;
-  oldReadInPart = parser.readInPart as typeof readInPart;
-  oldReader = (await load(pathToFileURL(join(directory, "context-reader.mjs")).href)).readSpokenJob as typeof readSpokenJob;
+  const reader = await load(pathToFileURL(join(directory, "context-reader.mjs")).href);
+  return { capture: parser.parseCaptureFixture as typeof parseCaptureFixture,
+    reader: reader.readSpokenJob as typeof readSpokenJob,
+    checked: reader.checkSpokenNumbers as typeof import("../context-reader.js").checkSpokenNumbers,
+    amounts: parser.amounts as typeof amounts, draft: parser.plainDraft as typeof plainDraft,
+    readInPart: parser.readInPart as typeof readInPart };
+}
+beforeAll(async () => {
+  const old = await loadHistorical(baseline);
+  oldCapture = old.capture; oldReader = old.reader; oldAmounts = old.amounts;
+  oldDraft = old.draft; oldReadInPart = old.readInPart;
 });
-afterAll(() => { if (directory) rmSync(directory, { recursive: true, force: true }); });
+afterAll(() => { for (const directory of directories) rmSync(directory, { recursive: true, force: true }); });
 
 export { oldCapture, oldReader, oldAmounts, oldReadInPart, oldDraft };
 
@@ -196,6 +202,7 @@ export function expectHistoricalOutcome(id: string, actual: unknown, original: u
   expect(priceChanges(actual, original).newlyAttributed, `${id}: no price changes owner or source`).toEqual(allowedAttributions);
   // Independent of strict/open findings and gain allowances: priced work must
   // still be the work in its source citation, not just use the same endpoints.
+  if (allowedAttributions.length) expect(text, `${id}: source text required for attribution allowance`).toBeTypeOf("string");
   if (text !== undefined) for (const fact of priceFacts(actual)) {
     if (fact.kind !== "line" || typeof fact.workStart !== "number" || typeof fact.workEnd !== "number") continue;
     expect(fact.workText, `${id}: priced work matches cited span`)

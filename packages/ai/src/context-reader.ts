@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -108,7 +108,10 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
   const whole = wholeJobPrice && corrected(wholeJobPrice.provenance);
   if (whole) { ask(whole); wholeJobPrice = null; }
   for (const chunk of corrections) if (total.test(chunk.value)) ask(chunk);
-  return check({ ...understanding, lines, areaPrices, wholeJobPrice, questions });
+  const uniquePriceQuestions = questions.filter(question => !/^Confirm price:/u.test(question.text)
+    || !questions.some(correction => correction.lineIndex === question.lineIndex && /^A spoken correction/u.test(correction.text)
+      && mentionedAmounts(question.text).every(amount => correction.text.includes(amount.text))));
+  return check({ ...understanding, lines, areaPrices, wholeJobPrice, questions: uniquePriceQuestions });
 };
 
 // ---- Rooms ---------------------------------------------------------------------------------------------------
@@ -553,9 +556,10 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const built = readLine(sourceId, chunk, areaKey, current?.name ?? null, inTotal);
     lines.push(chunk.correction ? openNumbers(built.line) : built.line);
     const lineIndex = lines.length - 1;
-    questions.push(...built.questions.map(question => ({ text: question.slice(0, 500), lineIndex })));
+    questions.push(...built.questions.filter(question => !chunk.correction || !/^Confirm price:/u.test(question))
+      .map(question => ({ text: question.slice(0, 500), lineIndex })));
     if (chunk.correction) questions.push({ text: correctionQuestion(chunk.correction), lineIndex });
-    if (draft.spokenJoins && built.line.unitPricePence.value === null && !built.questions.some(question => /price|rate/iu.test(question)))
+    if (!chunk.correction && draft.spokenJoins && built.line.unitPricePence.value === null && !built.questions.some(question => /price|rate/iu.test(question)))
       questions.push({ text: `Confirm price: ${built.line.description.value.slice(0, 450)}`, lineIndex });
     if (reference.test(chunk.value)) questions.push({ text: `You said “${chunk.value.trim().slice(0, 200)}”. Check what this repeats; nothing was copied.`, lineIndex });
   }
