@@ -74,7 +74,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     setBusy(true); setError("");
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...body, commandId: pending.current.commandId }) });
+        body: JSON.stringify({ ...body, commandId: pending.current.commandId, quoteRevisionId: view?.quoteRevisionId }) });
       if (!response.ok) { setError("Could not save the draft. Reload the schedule and check the stage."); return; }
       const reload = await fetch(path, { cache: "no-store" });
       if (!reload.ok) throw new Error("reload");

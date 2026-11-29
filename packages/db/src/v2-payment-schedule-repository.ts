@@ -213,6 +213,8 @@ export class PaymentScheduleRepository {
         return publicDraft(prior);
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
+      // Checked under the schedule lock: the screen's accepted revision must still be the accepted one.
+      if (command.quoteRevisionId !== head.revision) throw new PaymentScheduleError("SCHEDULE_STALE");
       const saved = await this.schedule(client, context.tenantId, jobId, head.revision);
       if (!saved || command.stageIndex >= saved.stages.length) throw new PaymentScheduleError("SCHEDULE_INVALID");
       const key = [context.tenantId, jobId, saved.quote_revision_id] as const;
@@ -262,6 +264,7 @@ export class PaymentScheduleRepository {
         if (prior.requestDigest !== requestDigest) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
       } else {
         if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
+        if (command.quoteRevisionId !== head.revision) throw new PaymentScheduleError("SCHEDULE_STALE");
         const draft = (await this.drafts(client, context.tenantId, jobId, head.revision))
           .find(row => row.stageIndex === command.stageIndex && row.draftNo === command.draftNo);
         if (!draft) throw new PaymentScheduleError("STAGE_DRAFT_NOT_FOUND");
