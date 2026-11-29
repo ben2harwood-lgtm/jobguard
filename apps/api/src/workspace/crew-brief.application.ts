@@ -31,6 +31,8 @@ export class CrewBriefApplication {
   async exportInternal(jobId: string, trade: string) {
     const [brief] = await this.read(jobId, { version: "v2-crew-brief-query.v1", trade });
     if (!brief) throw new PracticeAccessError("NOT_FOUND");
+    // The plan or crew changed since this brief was made: regenerate it rather than hand out old instructions.
+    if (!brief.current) throw new CrewBriefError("CREW_BRIEF_OUT_OF_DATE");
     return JSON.stringify({ version: "v2-crew-brief-export.v1", environment: "synthetic_demo",
       notice: "Practice sandbox — synthetic data; nothing is sent or charged", brief: brief.content });
   }

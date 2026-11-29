@@ -46,6 +46,9 @@ export type CrewBriefContent = {
     owner: string | null;
     // C3C's linked crew record, only when the task is assigned to one (older briefs stay byte-identical).
     ownerRef?: string;
+    // The plan flags a task whose approved variation changed after the builder planned it; the brief
+    // keeps that flag until the builder re-plans the task (older briefs stay byte-identical).
+    needsReview?: true;
     proofNeeded: string[];
   }[];
   photos: { evidenceId: string; scopeItemId: string | null; contentType: string }[];
@@ -64,7 +67,8 @@ export type CrewBrief = {
 export class CrewBriefError extends Error {
   constructor(readonly code: "CREW_BRIEF_INVALID_QUERY" | "CREW_BRIEF_INVALID_COMMAND" | "CREW_BRIEF_EDITOR_REQUIRED" |
     "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED" | "CREW_BRIEF_TEMPLATE_UNAVAILABLE" | "CREW_BRIEF_TRADE_NOT_FOUND" |
-    "CREW_BRIEF_PHOTO_NOT_FOUND" | "CREW_BRIEF_VERSION_CONFLICT" | "CREW_BRIEF_COMMAND_CONFLICT") {
+    "CREW_BRIEF_PHOTO_NOT_FOUND" | "CREW_BRIEF_VERSION_CONFLICT" | "CREW_BRIEF_COMMAND_CONFLICT" |
+    "CREW_BRIEF_OUT_OF_DATE") {
     super(code);
   }
 }
@@ -308,6 +312,9 @@ export class CrewBriefRepository {
       FROM app.evidence_object o JOIN app.job j ON (j.tenant_id, j.id) = (o.tenant_id, o.job_id)
       WHERE o.tenant_id = $1 AND o.job_id = $2 AND o.id = ANY($3::uuid[])
         AND o.kind = 'original' AND o.content_type LIKE 'image/%'
+        -- A photo marked wrong subject, revoked or failing verification is no longer evidence: it can't be
+        -- picked, and a brief that holds one no longer rebuilds, so it reads as out of date.
+        AND NOT EXISTS (SELECT FROM app.evidence_invalidation i WHERE (i.tenant_id, i.evidence_id) = (o.tenant_id, o.id))
     `, [plan.tenantId, plan.jobId, photoIds]);
     const photos = photoIds.map(id => found.find(photo => photo.evidenceId === id));
     if (photos.some(photo => !photo)) throw new CrewBriefError("CREW_BRIEF_PHOTO_NOT_FOUND");
@@ -330,6 +337,7 @@ export class CrewBriefRepository {
           scope: { description: source.description, quantity: source.quantity, unit: source.unit },
           durationMinutes: task.durationMinutes, visit: task.scheduledDate ?? null, owner: owner(task),
           ...(task.assigneeRef && { ownerRef: task.assigneeRef }),
+          ...(task.needsReview && { needsReview: true as const }),
           proofNeeded: [...task.proofPoints] };
       }),
       photos: photos as CrewBriefContent["photos"],
