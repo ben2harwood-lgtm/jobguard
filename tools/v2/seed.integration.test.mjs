@@ -2919,6 +2919,66 @@ test("K5 repair: a stage on an approved extra's task can be set, confirmed and d
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+test("K5 repair: drafting a date stage late keeps the shown amount when an earlier approval was not counted by a later task freeze", async () => {
+  // Desktop Codex P1 on e658c75. Order on the clock: schedule start < approval < date stage due < task frozen, but the
+  // approval committed after the task froze (the late-commit race), so the task's frozen row does not count it.
+  const { app, draftJob, view, custom } = await k5CustomTaskJob();
+  const { rows: [{ yesterday }] } = await admin.query(
+    "SELECT ((clock_timestamp() AT TIME ZONE 'Europe/London')::date - 1)::text AS yesterday");
+  const set = k5Command(view, [{ kind: "date", date: yesterday }, custom, { kind: "date", date: "2099-01-01" }]);
+  await app.paymentSchedule.set(draftJob, set);
+  const done = k5TaskDone(view, custom);
+  await app.paymentSchedule.set(draftJob, done);
+  const extra = await k5a1Propose(app, draftJob, 1000);
+  await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
+  // Test administrator only: put the schedule start three days back and the approval just after it, the times the
+  // late-commit race leaves behind. Replica mode skips the approval's immutability trigger for this one fixture write.
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.v2_payment_schedule SET recorded_at = clock_timestamp() - interval '3 days' WHERE command_id=$1", [set.commandId]);
+    await client.query(`UPDATE app.variation_approval SET created_at = clock_timestamp() - interval '3 days' + interval '1 minute'
+      WHERE job_id=$1 AND variation_id=$2`, [draftJob, extra.variationId]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  const [taskRow] = await k5bFrozen(draftJob, 1);
+  assert.deepEqual(taskRow.ids, [], "the task froze without the approval");
+  const shown = await app.paymentSchedule.read(draftJob);
+  assert.deepEqual(shown.schedule.stages.map(stage => stage.status), ["due", "due", "planned"]);
+  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(0));
+  assert.equal(draft.amount, shown.schedule.stages[0].amount, "the draft equals the amount shown before the press");
+  assert.deepEqual(draft.countedApprovalIds, [], "the late approval stays after the task freeze");
+  const after = await app.paymentSchedule.read(draftJob);
+  assert.deepEqual(after.schedule.stages.map(stage => stage.amount), shown.schedule.stages.map(stage => stage.amount));
+  assert.equal(after.schedule.unscheduledExtras, shown.schedule.unscheduledExtras);
+  await assertScheduleAddsUp(after);
+});
+
+test("K5 repair: a read that races an approval commit reads again, so every number comes from one moment", async () => {
+  // Desktop Codex P2 on e658c75: each READ COMMITTED query has its own snapshot. An approval commits while a read is
+  // between its queries; the read must notice and return what a fresh read returns.
+  const { app, draftJob, sessionId } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
+  const extra = await k5a1Propose(app, draftJob, 1000);
+  let factsReads = 0;
+  const racing = { query: (...args) => runtime.query(...args), async connect() {
+    const client = await runtime.connect(), query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      if (typeof sql === "string" && sql.includes("a.id,a.variation_id,a.signed_delta_pence AS pence")) {
+        if (++factsReads === 1) await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
+      }
+      return query(sql, ...rest);
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  const raced = await createWorkspaceApplication({ pool: racing, sessionId }).paymentSchedule.read(draftJob);
+  assert.equal(factsReads, 2, "the read noticed the commit and read again");
+  assert.deepEqual(raced, await app.paymentSchedule.read(draftJob), "the raced read equals a fresh read");
+  assert.equal(raced.schedule.extrasTotal, "10.00");
+  await assertScheduleAddsUp(raced);
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {

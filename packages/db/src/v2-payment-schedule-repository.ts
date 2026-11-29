@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
-import { initialStageAmounts, paymentScheduleSetV1, paymentScheduleTaskDoneV1, PaymentScheduleError, pounds, projectPaymentSchedule,
+import { approvalsBeforeDue, initialStageAmounts, paymentScheduleSetV1, paymentScheduleTaskDoneV1, PaymentScheduleError, pounds, projectPaymentSchedule,
   replayPaymentSchedule, stageDraftCommandV1, stageDraftWithdrawCommandV1, type FrozenStage, type PaymentStage,
   type ScheduleFact } from "./v2-payment-schedule.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
@@ -29,27 +29,51 @@ export class PaymentScheduleRepository {
   async read(context: VerifiedTenantContext, jobId: string) {
     this.fence();
     return withTenant(this.pool, context, async ({ $client: client }) => {
-      const head = await this.head(client, context.tenantId, jobId);
-      const saved = await this.schedule(client, context.tenantId, jobId, head.revision);
-      const tasks = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
-      const base = { jobId, quoteRevisionId: head.revision, acceptedTotal: pounds(Number(head.net)),
-        basis: "net" as const, environment: "synthetic_demo" as const, tasks, realExternalActions: 0 };
-      if (!saved) return { ...base, schedule: null };
-      const { facts } = await this.facts(client, context.tenantId, jobId, saved);
-      const frozen = await this.frozenRows(client, context.tenantId, jobId, saved.quote_revision_id);
-      const projected = projectPaymentSchedule(Number(head.net), saved.stages, facts, await this.clock(client), frozen);
-      // A trigger task that left the effective plan stays visible; its amount stays in the total.
-      const drafts = await this.drafts(client, context.tenantId, jobId, saved.quote_revision_id);
-      const stages = projected.stages.map((stage, index) => ({ ...stage, triggerRemoved: stage.status === "planned" &&
-        stage.trigger.kind === "task" && !hasTask(tasks, stage.trigger.scopeItemId, stage.trigger.taskKey),
-        // K5B-1: drafts only, never an invoice.
-        drafts: drafts.filter(draft => draft.stageIndex === index).map(publicDraft) }));
-      // V2-K5A-1 read-only check: the shared rule's total, which equals extras before plus since the schedule.
-      const extrasTotal = pounds(await approvedExtrasTotal(client, context.tenantId, jobId));
-      return { ...base, schedule: { ...projected, stages, extrasTotal,
-        version: await this.currentVersion(client, context.tenantId, jobId, saved.quote_revision_id), commandId: saved.command_id, actorMembershipId: saved.actor_membership_id,
-        recordedAt: saved.recorded_at.toISOString() } };
+      // Desktop Codex P2 on the K5 train: READ COMMITTED gives each query its own snapshot. Every input is insert-only,
+      // so an unchanged stamp before and after means no input committed in between; otherwise read again.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const stamp = await this.stamp(client, context.tenantId, jobId);
+        const view = await this.readOnce(client, context, jobId);
+        if (await this.stamp(client, context.tenantId, jobId) === stamp) return view;
+      }
+      throw new PaymentScheduleError("SCHEDULE_STALE");
     });
+  }
+
+  /** One statement, so one snapshot: how many rows each schedule input has for this job. */
+  private async stamp(client: PoolClient, tenantId: string, jobId: string) {
+    const drafts = (await client.query<{ ok: boolean }>("SELECT to_regclass('app.v2_stage_invoice_draft') IS NOT NULL AS ok")).rows[0]?.ok;
+    const { rows: [row] } = await client.query<{ stamp: string }>(`SELECT concat_ws(':',
+      (SELECT count(*) FROM app.variation_approval WHERE (tenant_id,job_id)=($1,$2)),
+      (SELECT count(*) FROM app.v2_payment_schedule WHERE (tenant_id,job_id)=($1,$2)),
+      (SELECT count(*) FROM app.v2_payment_schedule_task_done WHERE (tenant_id,job_id)=($1,$2)),
+      (SELECT count(*) FROM app.v2_payment_stage_due WHERE (tenant_id,job_id)=($1,$2))${drafts ? `,
+      (SELECT count(*) FROM app.v2_stage_invoice_draft WHERE (tenant_id,job_id)=($1,$2)),
+      (SELECT count(*) FROM app.v2_stage_invoice_draft_withdrawal WHERE (tenant_id,job_id)=($1,$2))` : ""}) AS stamp`, [tenantId, jobId]);
+    return row!.stamp;
+  }
+
+  private async readOnce(client: PoolClient, context: VerifiedTenantContext, jobId: string) {
+    const head = await this.head(client, context.tenantId, jobId);
+    const saved = await this.schedule(client, context.tenantId, jobId, head.revision);
+    const tasks = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
+    const base = { jobId, quoteRevisionId: head.revision, acceptedTotal: pounds(Number(head.net)),
+      basis: "net" as const, environment: "synthetic_demo" as const, tasks, realExternalActions: 0 };
+    if (!saved) return { ...base, schedule: null };
+    const { facts } = await this.facts(client, context.tenantId, jobId, saved);
+    const frozen = await this.frozenRows(client, context.tenantId, jobId, saved.quote_revision_id);
+    const projected = projectPaymentSchedule(Number(head.net), saved.stages, facts, await this.clock(client), frozen);
+    // A trigger task that left the effective plan stays visible; its amount stays in the total.
+    const drafts = await this.drafts(client, context.tenantId, jobId, saved.quote_revision_id);
+    const stages = projected.stages.map((stage, index) => ({ ...stage, triggerRemoved: stage.status === "planned" &&
+      stage.trigger.kind === "task" && !hasTask(tasks, stage.trigger.scopeItemId, stage.trigger.taskKey),
+      // K5B-1: drafts only, never an invoice.
+      drafts: drafts.filter(draft => draft.stageIndex === index).map(publicDraft) }));
+    // V2-K5A-1 read-only check: the shared rule's total, which equals extras before plus since the schedule.
+    const extrasTotal = pounds(await approvedExtrasTotal(client, context.tenantId, jobId));
+    return { ...base, schedule: { ...projected, stages, extrasTotal,
+      version: await this.currentVersion(client, context.tenantId, jobId, saved.quote_revision_id), commandId: saved.command_id, actorMembershipId: saved.actor_membership_id,
+      recordedAt: saved.recorded_at.toISOString() } };
   }
 
   async set(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
@@ -386,13 +410,16 @@ export class PaymentScheduleRepository {
     const client = db.$client;
     const key = [saved.tenant_id, saved.job_id, saved.quote_revision_id] as const;
     const { facts, approvalTimes } = await this.facts(client, key[0], key[1], saved);
-    // K5B-1 plan-check condition 1: count only approvals created before the due moment, as the projection does
-    // (an approval at the same instant comes after the stage). For a stage frozen as it becomes due that is every
-    // visible approval; for a date stage frozen later by a draft it leaves out the extras approved since.
-    const approvalIds = approvalTimes.filter(approval => approval.at < at).map(approval => approval.id);
+    const existing = await this.frozenRows(client, ...key);
+    const now = await this.clock(client);
+    // K5B-1 plan-check condition 1, kept in the projection's own order: count the extras the screen places before
+    // this due fact (an approval at the same instant comes after the stage), plus the extras from before the schedule.
+    // For a stage frozen as it becomes due that is every visible approval. For a date stage frozen later by a draft it
+    // leaves out the extras approved since, and an approval an earlier-frozen stage did not count stays after it.
+    const approvalIds = [...approvalTimes.filter(approval => approval.at < saved.recorded_order).map(approval => approval.id),
+      ...approvalsBeforeDue(facts, existing, now, indexes[0]!)];
     const pending = indexes.map(index => ({ index, at, countedApprovalIds: approvalIds }));
-    const { amounts } = replayPaymentSchedule(total, saved.stages, facts, await this.clock(client),
-      [...await this.frozenRows(client, ...key), ...pending]);
+    const { amounts } = replayPaymentSchedule(total, saved.stages, facts, now, [...existing, ...pending]);
     const countedHash = createHash("sha256").update([...approvalIds].sort().join(",")).digest("hex");
     for (const index of indexes) {
       await client.query(`INSERT INTO app.v2_payment_stage_due

@@ -99,6 +99,20 @@ function orderFacts(facts: ScheduleFact[], frozen: FrozenStage[], now: string) {
     .map(item => item.fact);
 }
 
+/**
+ * The approvals the replay places before this stage's due fact, as the screen shows it now. A stage frozen now counts
+ * exactly these, so freezing never moves an approval ahead of an earlier freeze (desktop Codex P1 on the K5 train:
+ * a date stage drafted late must not count an approval that an earlier-frozen task stage was placed before).
+ */
+export function approvalsBeforeDue(facts: ScheduleFact[], frozen: FrozenStage[], now: string, index: number) {
+  const ids: string[] = [];
+  for (const fact of orderFacts(facts, frozen, now)) {
+    if (fact.kind === "due" && fact.index === index) return ids;
+    if (fact.kind === "extra" && fact.approvalId) ids.push(fact.approvalId);
+  }
+  throw new PaymentScheduleError("SCHEDULE_STALE");
+}
+
 /** Replay server facts in order. Due stages are fixed even if nobody opened the page; frozen stages keep their stored amount. */
 export function replayPaymentSchedule(total: number, stages: PaymentStage[], facts: ScheduleFact[], now: string,
   frozen: FrozenStage[] = []) {
