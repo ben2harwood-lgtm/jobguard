@@ -24,16 +24,28 @@ export function totalSummary(capture: CaptureWorkspaceResponse) {
   return { total: `Total so far ${pounds(total.pence)}`, needed: total.unpriced === 0 ? "Every row has a price" : `${total.unpriced} ${total.unpriced === 1 ? "row needs" : "rows need"} a price`, rows: total.counted };
 }
 
-/** Rows not yet checked (still proposed) and questions not yet answered, from the saved draft. */
+/** A row Confirm scope would still refuse: not yet chosen, no description, an accepted row without a quantity or
+ * unit, or a dismissed row without a reason (the review's own confirmation rules for a row). */
+export function rowNeedsCheck(row: { disposition: string; description: string; quantity: string | null; unit: string | null; dismissalReason: string | null }) {
+  if (row.disposition === "proposed" || !row.description.trim()) return true;
+  if (row.disposition === "accepted") return !row.quantity?.trim() || !row.unit?.trim();
+  return row.disposition === "dismissed" && !row.dismissalReason?.trim();
+}
+
+/** Rows still to check and questions not yet answered, from the saved draft. */
 export function savedChecks(capture: CaptureWorkspaceResponse): Checks {
   if (!capture.review) return { unchecked: reviewRows(capture).length, open: capture.proposal.questions.length };
-  return { unchecked: capture.review.lines.filter(line => line.disposition === "proposed").length,
+  return { unchecked: capture.review.lines.filter(rowNeedsCheck).length,
     open: capture.review.questions.filter(question => question.disposition !== "answered" || !question.answer?.trim()).length };
 }
 
-/** The same counts from the review on screen, so unsaved edits show: each row's status and each empty answer. */
+/** The same counts from the review on screen, so unsaved edits show: each row's status and fields, each empty answer. */
 export function liveChecks(root: ParentNode): Checks {
-  const unchecked = [...root.querySelectorAll(".review-line .review-line-head > strong")].filter(node => node.textContent?.trim() === "proposed").length;
+  const value = (row: ParentNode, label: string) => row.querySelector<HTMLInputElement>(`input[aria-label^="${label} "]`)?.value ?? null;
+  const unchecked = [...root.querySelectorAll(".review-line")].filter(row => rowNeedsCheck({
+    disposition: row.querySelector(".review-line-head > strong")?.textContent?.trim() ?? "",
+    description: value(row, "Description") ?? "", quantity: value(row, "Quantity"), unit: value(row, "Unit"),
+    dismissalReason: value(row, "Dismissal reason") })).length;
   const open = [...root.querySelectorAll<HTMLInputElement>('.questions input[aria-label^="Answer "]')].filter(input => !input.value.trim()).length;
   return { unchecked, open };
 }
@@ -79,6 +91,11 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     } catch { setFailed("unavailable"); }
   }, [jobId]);
   useEffect(() => { void load(); }, [load]);
+  // Once the scope is confirmed, pricing, the customer and site, and the preview live on the full job. Go there
+  // after the confirmation is saved, so nothing typed on this screen is left behind.
+  const full = `/jobs/${encodeURIComponent(jobId)}/work`;
+  const handOff = capture !== null && capture.status !== "draft";
+  useEffect(() => { if (handOff) location.assign(`${full}#quote`); }, [handOff, full]);
   useEffect(() => {
     if (!capture || typeof document === "undefined") return;
     const root = document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
@@ -93,9 +110,9 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   }, [capture, jobId]);
   const price = !capture || live === null ? null : (live ? summaryFromLabel(live) : null) ?? totalSummary(capture);
   const summary = price && capture ? withChecks(price, checks ?? savedChecks(capture)) : null;
-  const full = `/jobs/${encodeURIComponent(jobId)}/work`;
   const links = <p className="focused-review-links" data-testid="focused-review-links" style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
-    <a className="btn ghost" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href="#focused-review-words">See the original words</a>
+    <a className="btn ghost" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href="#focused-review-words"
+      onClick={() => { const words = document.getElementById("focused-review-words"); if (words instanceof HTMLDetailsElement) words.open = true; }}>See the original words</a>
     <a className="btn" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href={full}>Open the full job</a>
   </p>;
   return <Shell workspace={workspace} title={capture?.proposal.title ?? "Check your quote"} subtitle="Check each line and its price. Nothing is sent." active="jobs">
@@ -107,6 +124,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         {failed === "unavailable" ? <button type="button" className="btn primary" style={{ minHeight: 44 }} onClick={() => void load()}>Try again</button> : <a className="btn" href={full}>Open the full job</a>}
       </div></Card>
       : !capture ? <Empty title="Loading your draft…" text="This takes a moment."/>
+      : handOff ? <Empty title="Scope confirmed" text="Opening the full job to price the work, add the customer and site, and preview the quote."/>
       : <>
         {summary && <Summary summary={summary} where="top"/>}
         {/* Inside Legacy, as on the Work page, so the app's own review styles (touch targets, the Move to… sheet) apply. */}

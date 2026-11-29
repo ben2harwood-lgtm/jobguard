@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-trp08u-sqn"
       ],
-      "note": "T2 V2-SQ-N: one simple path from words to an itemised quote. A focused review screen (/jobs/[id]/review: the existing review component alone in the designed shell, a running total above and below, two links), Check and edit my draft routed to it, and the draft panel on /jobs/new grouped by room. No V2 table, migration, reader, parser, review saving or review-pricing rule changed. Mounts: WalkIt's draft list (jobguard-app.tsx, clear of RT-FIX-16's line 115) and the designed New job reviewHref (jobs-screens.tsx). UI-DESIGN-JOBS and real-journey-money-status follow the new destination, then Open the full job to the Work tab.",
+      "note": "T2 V2-SQ-N: one simple path from words to an itemised quote. A focused review screen (/jobs/[id]/review: the existing review component alone in the designed shell, a running total above and below, two links), Check and edit my draft routed to it, and the draft panel on /jobs/new grouped by room. No V2 table, migration, reader, parser, review saving or review-pricing rule changed. Mounts: WalkIt's draft list (jobguard-app.tsx, clear of RT-FIX-16's line 115) and the designed New job reviewHref (jobs-screens.tsx). UI-DESIGN-JOBS, real-journey-money-status and the spoken-quote journey helper follow the new destination, then Open the full job to the Work tab.",
       "allow": [
         "apps/web/app/(designed)/jobs-screens.tsx",
         "apps/web/app/(designed)/jobs/[id]/review/focused-review.test.tsx",
@@ -16,6 +16,7 @@
         "apps/web/app/ui/jobguard-app.tsx",
         "apps/web/e2e/UI-DESIGN-JOBS.spec.ts",
         "apps/web/e2e/V2-SQ-N-focused-review.spec.ts",
+        "apps/web/e2e/helpers/spoken-quote-journey.ts",
         "apps/web/e2e/real-journey-money-status.spec.ts"
       ]
     }

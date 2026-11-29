@@ -60,29 +60,40 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await expect(page.getByTestId("focused-review-total-bottom")).toContainText("Every row has a price");
   await expect(page.getByRole("link", { name: "Open the full job", exact: true })).toHaveAttribute("href", /\/jobs\/[0-9a-f-]{36}\/work$/u);
 
-  // After Confirm scope, Price the work opens the quote editor with its own totals: the scope summaries go away
-  // rather than show the scope review's prices beside a different quote.
+  // "See the original words" opens the saved words rather than only scrolling to them.
+  await page.getByRole("link", { name: "See the original words", exact: true }).click();
+  await expect(page.locator("#focused-review-words")).toHaveAttribute("open", "");
+
+  // The summaries say "complete" only when Confirm scope would pass: rows checked, units in, questions answered.
   const lines = page.locator(".review-line");
   for (let i = 0; i < await lines.count(); i++) await lines.nth(i).getByRole("button", { name: /^Accept /u }).click();
   const answers = page.getByRole("textbox", { name: /^Answer /u });
   // Every row priced is not enough: the total says "incomplete" until each row is checked and each question answered.
+  expect(await answers.count()).toBeGreaterThan(0);
   await expect(page.getByTestId("focused-review-total-top")).toContainText("· incomplete");
+  await expect(page.getByTestId("focused-review-total-top")).toContainText(/\d+ questions? to answer/u);
   for (let i = 0; i < await answers.count(); i++) await answers.nth(i).fill("Builder removes the waste in this practice job.");
   for (const where of ["top", "bottom"]) {
     await expect(page.getByTestId(`focused-review-total-${where}`)).toContainText("Total so far £3,150.00 · complete");
     await expect(page.getByTestId(`focused-review-total-${where}`)).not.toContainText(/to check|to answer/u);
   }
+  // An accepted row with no unit would be refused, so the summaries go back to incomplete until it is filled.
+  const unit = lines.first().getByRole("textbox", { name: /^Unit /u });
+  const kept = await unit.inputValue();
+  await unit.fill("");
+  for (const where of ["top", "bottom"]) await expect(page.getByTestId(`focused-review-total-${where}`)).toContainText("· incomplete");
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("1 row to check");
+  await unit.fill(kept);
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("· complete");
+
+  // Confirm scope saves, then hands off to the full job's quote, where the customer and site, pricing and the
+  // preview live. Nothing is priced on this screen, so no typed rate can be left behind.
   await page.getByRole("button", { name: "Save review", exact: true }).click();
   await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
-  await page.getByRole("button", { name: "Price the work", exact: true }).click();
-  const quote = page.locator(".quote-editor");
-  await expect(quote).toHaveAttribute("data-quote-ready", "true", { timeout: 30_000 });
-  const rate = quote.getByRole("textbox", { name: /^Unit rate /u }).first();
-  await rate.fill("700");
-  await expect(page.getByTestId("focused-review-total-top")).toHaveCount(0);
-  await expect(page.getByTestId("focused-review-total-bottom")).toHaveCount(0);
-  // Pricing keeps the screen focused: no practice tools, prevention checks, proof or final account.
-  await expect(page.getByTestId("prevention-panel")).toHaveCount(0);
-  for (const other of ["Prevention checks", "Final account", "Proof of the work", "Materials"])
-    await expect(page.getByRole("heading", { name: other, exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/work#quote$/u, { timeout: 30_000 });
+  await expect(page.getByTestId("focused-review")).toHaveCount(0);
+  await expect(page.getByLabel("Customer name", { exact: true })).toBeVisible({ timeout: 30_000 });
+  // Reopening the focused screen for a confirmed job goes straight to the full job too.
+  await page.goto(page.url().replace(/\/work#quote$/u, "/review"));
+  await expect(page).toHaveURL(/\/work#quote$/u, { timeout: 30_000 });
 });

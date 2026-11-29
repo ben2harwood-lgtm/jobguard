@@ -70,6 +70,12 @@ export async function draftSaveAndReopen(page: Page, { words, rows, before, afte
   // A whole-job figure is shown for review and never written into a row.
   if (wholeJob) await expect(page.getByTestId("whole-job")).toHaveText(wholeJob);
   else await expect(page.getByTestId("whole-job")).toHaveCount(0);
+  // V2-SQ-N: the draft opens on its itemised quote; the customer and site, pricing and the preview are on the full job.
+  if (new URL(page.url()).pathname.endsWith("/review")) {
+    await page.getByRole("link", { name: "Open the full job", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
+    await expect(page.getByTestId("running-total")).toHaveText(before);
+  }
   await page.getByLabel("Customer name", { exact: true }).fill("Practice Customer");
   await page.getByLabel("Premises address", { exact: true }).fill("1 Practice Street");
   await expect(page.getByLabel("UK postcode", { exact: true })).not.toHaveValue("");

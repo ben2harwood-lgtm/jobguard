@@ -12,7 +12,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void | (() => void)) => { if (hooks.collecting) hooks.effects.push(effect); },
 }));
-import { FocusedReview, liveChecks, savedChecks, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
+import { FocusedReview, liveChecks, rowNeedsCheck, savedChecks, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { Legacy, Shell } from "../../../designed-ui";
 
@@ -85,7 +85,7 @@ describe("V2-SQ-N focused review screen", () => {
     const review = nodes(render()).find(node => node.type === ReviewProposal)!;
     const saved = { ...capture, review: { version: "proposal_review_v1", reviewId: capture.reviewId, proposalId: capture.proposalId, jobId, revision: 1,
       lines: capture.proposal.lines.map(l => ({ id: l.id, scopeItemId: l.scopeItemId, origin: "proposal", description: l.description.value, room: l.room,
-        category: l.category, quantity: "1", unit: null, unitPricePence: 5000, disposition: "accepted", dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: l.sourceExcerpt })),
+        category: l.category, quantity: "1", unit: "item", unitPricePence: 5000, disposition: "accepted", dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: l.sourceExcerpt })),
       questions: [] } };
     (review.props.onSnapshot as (snapshot: unknown) => void)(saved);
     const summaries = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
@@ -124,12 +124,45 @@ describe("V2-SQ-N focused review screen", () => {
     expect(text(shown)).toBe("Total so far £125.50 · incomplete1 row needs a price · 3 rows to check · 1 question to answer");
   });
 
-  it("reads unchecked rows and empty answers from the review on screen, so unsaved checks count", () => {
-    const strong = (value: string) => ({ textContent: value });
+  it("counts a row Confirm scope would refuse: unchosen, no description, accepted without quantity or unit, dismissed without reason", () => {
+    const row = { disposition: "accepted", description: "Tile the floor", quantity: "6", unit: "m2", dismissalReason: null };
+    expect(rowNeedsCheck(row)).toBe(false);
+    expect(rowNeedsCheck({ ...row, unit: "" })).toBe(true);
+    expect(rowNeedsCheck({ ...row, unit: null })).toBe(true);
+    expect(rowNeedsCheck({ ...row, quantity: " " })).toBe(true);
+    expect(rowNeedsCheck({ ...row, description: " " })).toBe(true);
+    expect(rowNeedsCheck({ ...row, disposition: "proposed" })).toBe(true);
+    expect(rowNeedsCheck({ ...row, disposition: "dismissed", dismissalReason: "" })).toBe(true);
+    expect(rowNeedsCheck({ ...row, disposition: "dismissed", dismissalReason: "Customer will do it" })).toBe(false);
+    expect(rowNeedsCheck({ ...row, disposition: "merged", quantity: null })).toBe(false);
+  });
+
+  it("reads rows to check and empty answers from the review on screen, so unsaved edits count", () => {
+    const line = (disposition: string, fields: Record<string, string>) => ({
+      querySelector: (selector: string) => selector.includes("strong") ? { textContent: disposition }
+        : (label => label in fields ? { value: fields[label]! } : null)(/aria-label\^="(.+) "/u.exec(selector)![1]!) });
+    const full = { Description: "Tile", Quantity: "6", Unit: "m2" };
+    const rows = [line("proposed", full), line("accepted", full), line("accepted", { ...full, Unit: "" }),
+      line("dismissed", { ...full, "Dismissal reason": "" }), line("dismissed", { ...full, "Dismissal reason": "Not needed" })];
     const answer = (value: string) => ({ value });
-    const root = { querySelectorAll: (selector: string) => selector.startsWith(".review-line")
-      ? [strong("proposed"), strong("accepted"), strong(" proposed ")] : [answer(""), answer("Grey"), answer("  ")] };
-    expect(liveChecks(root as never)).toEqual({ unchecked: 2, open: 2 });
+    const root = { querySelectorAll: (selector: string) => selector === ".review-line" ? rows : [answer(""), answer("Grey"), answer("  ")] };
+    expect(liveChecks(root as never)).toEqual({ unchecked: 3, open: 2 });
+  });
+
+  it("hands off to the full job's quote once the scope is confirmed, so pricing and the customer step happen there", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { assign });
+    await mount();
+    const review = nodes(render()).find(node => node.type === ReviewProposal)!;
+    (review.props.onSnapshot as (snapshot: unknown) => void)({ ...capture, status: "scoped" });
+    hooks.effects = []; hooks.collecting = true;
+    const tree = render();
+    hooks.collecting = false;
+    hooks.effects.forEach(effect => effect());
+    expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work#quote`);
+    const all = nodes(tree);
+    expect(all.some(node => node.type === ReviewProposal)).toBe(false);
+    expect(all.some(node => node.props.title === "Scope confirmed")).toBe(true);
   });
 
   for (const status of [401, 403, 404]) it(`shows another firm's job (${status}) with no rows and no total`, async () => {
