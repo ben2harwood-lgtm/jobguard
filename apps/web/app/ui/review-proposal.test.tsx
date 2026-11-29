@@ -443,6 +443,16 @@ it("#1088 finding 4: a lone £ never silently clears a price: it says why and bl
   price().props.onChange({ target: { value: "" } });
   expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
 });
+it("#1133 F003: a price with part pennies (0.005) or no digits never saves the row as unpriced", () => {
+  for (const bad of ["0.005", "£1.234", "twelve"]) {
+    const p = panel();
+    all(p.render(), n => n.props["aria-label"] === "Price Protect room")[0]!.props.onChange({ target: { value: bad } });
+    const tree = p.render();
+    expect(p.button(tree, "Save review").props.disabled).toBe(true);
+    expect(p.button(tree, "Confirm scope").props.disabled).toBe(true);
+    expect(all(tree, n => n.props["data-testid"] === "price-fix-first")).toHaveLength(1);
+  }
+});
 it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as one price with merge lineage", async () => {
   const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));
   vi.stubGlobal("fetch", fetch);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addMoney, money, subtractMoney, type Money } from "./money.js";
+import { addMoney, money, MoneyError, subtractMoney, type Money } from "./money.js";
 import { calculateNetLine, parseQuantity } from "./quantity.js";
 import { candidateM1TaxPolicy, CANDIDATE_M1_TAX_POLICY_VERSION, UnsupportedTaxTreatmentError } from "./tax.js";
 
@@ -18,8 +18,8 @@ export type CoverageDiff={unpricedCaptured:Array<{scopeItemId:string;description
 export type QuoteTotals={subtotal:Money;discount:Money;net:Money;taxGroups:ReadonlyArray<{treatment:"standard_rate_20";net:Money;tax:Money}>;tax:Money;total:Money};
 
 function decimalRatio(value:string){const [whole,fraction=""]=value.split(".");const scale=10n**BigInt(fraction.length);return{numerator:BigInt(whole!)*scale+BigInt(fraction||"0"),denominator:100n*scale};}
-export function evaluateDraftQuote(input:{currency:string;taxPolicyVersion:string;lines:readonly QuoteLine[];blockingQuestions?:readonly string[]}):{issuable:boolean;blockers:QuoteBlocker[];totals:QuoteTotals;coverage:CoverageDiff}{
-  const blockers:QuoteBlocker[]=[];let subtotal=money(0),discount=money(0),net=money(0);
+export function evaluateDraftQuote(input:{currency:string;taxPolicyVersion:string;lines:readonly QuoteLine[];blockingQuestions?:readonly string[]}):{issuable:boolean;blockers:QuoteBlocker[];totals:QuoteTotals;coverage:CoverageDiff;amountProblem?:true}{
+  const blockers:QuoteBlocker[]=[];let amountProblem=false;const amountError=(error:unknown)=>{if(error instanceof RangeError||error instanceof MoneyError){amountProblem=true;return true;}return false;};let subtotal=money(0),discount=money(0),net=money(0);
   const coverage:CoverageDiff={unpricedCaptured:[],excluded:[],unresolvedBlockingQuestions:[...(input.blockingQuestions??[])],humanAddedExtras:[]};
   if(input.currency!=="GBP"||input.taxPolicyVersion!==M1_QUOTE_POLICY.taxPolicyVersion) blockers.push({code:"unsupported_tax",message:"Real quote issue supports GBP with standard-rated 20% VAT only; the selected treatment is not supported."});
   for(const question of coverage.unresolvedBlockingQuestions)blockers.push({code:"unresolved_question",message:`Resolve blocking question: ${question}`});
@@ -31,14 +31,18 @@ export function evaluateDraftQuote(input:{currency:string;taxPolicyVersion:strin
     if(!line.unit)blockers.push({code:"missing_unit",scopeItemId:line.scopeItemId,message:`${line.description} needs a unit before issue.`});
     if(line.unitRatePence===null){blockers.push({code:"missing_rate",scopeItemId:line.scopeItemId,message:`${line.description} needs a confirmed unit rate before issue.`});if(line.origin==="captured")coverage.unpricedCaptured.push({scopeItemId:line.scopeItemId,description:line.description});}
     if(!line.quantity||line.unitRatePence===null)continue;
-    const quantity=parseQuantity(line.quantity),rate=money(line.unitRatePence),ratio=decimalRatio(line.discountPercent);
+    // A half-typed or out-of-range amount is a blocker the editor can show, never a crash (#1133 F001/F002/F004).
+    let quantity,rate,ratio;try{quantity=parseQuantity(line.quantity);rate=money(line.unitRatePence);ratio=decimalRatio(line.discountPercent);}catch(error){if(!amountError(error))throw error;blockers.push({code:"missing_quantity",scopeItemId:line.scopeItemId,message:`${line.description}: the quantity or rate is not a usable amount. Check it before issue.`});continue;}
+    if(/^0(?:\.0+)?$/.test(line.quantity)){blockers.push({code:"missing_quantity",scopeItemId:line.scopeItemId,message:`${line.description} has a quantity of 0. Enter the real quantity, or exclude the line.`});continue;}
     // Round the exact discounted line once; the displayed discount reconciles subtotal to net.
-    const gross=calculateNetLine(quantity,rate),lineNet=calculateNetLine(quantity,rate,ratio);
-    subtotal=addMoney(subtotal,gross);discount=addMoney(discount,subtractMoney(gross,lineNet));net=addMoney(net,lineNet);
+    try{const gross=calculateNetLine(quantity,rate),lineNet=calculateNetLine(quantity,rate,ratio);
+    subtotal=addMoney(subtotal,gross);discount=addMoney(discount,subtractMoney(gross,lineNet));net=addMoney(net,lineNet);}catch(error){if(!amountError(error))throw error;blockers.push({code:"missing_rate",scopeItemId:line.scopeItemId,message:`${line.description}: this amount is beyond the quote limit. Check the quantity and rate.`});}
   }
-  let tax=money(0);try{tax=candidateM1TaxPolicy.calculateGroup(net,M1_QUOTE_POLICY.taxTreatment);}catch(error){if(!(error instanceof UnsupportedTaxTreatmentError))throw error;}
-  const totals={subtotal,discount,net,taxGroups:[{treatment:M1_QUOTE_POLICY.taxTreatment,net,tax}],tax,total:addMoney(net,tax)};
-  return{issuable:blockers.length===0,blockers,totals,coverage};
+  let tax=money(0),total=net,totalTooBig=false;try{tax=candidateM1TaxPolicy.calculateGroup(net,M1_QUOTE_POLICY.taxTreatment);}catch(error){if(!(error instanceof UnsupportedTaxTreatmentError)&&!amountError(error))throw error;if(error instanceof MoneyError)totalTooBig=true;}
+  try{total=addMoney(net,tax);}catch(error){if(!amountError(error))throw error;tax=money(0);total=net;totalTooBig=true;}
+  if(totalTooBig)blockers.push({code:"missing_rate",message:"The quote total with VAT is beyond the quote limit. Check the rates."});
+  const totals={subtotal,discount,net,taxGroups:[{treatment:M1_QUOTE_POLICY.taxTreatment,net,tax}],tax,total};
+  return{issuable:blockers.length===0,blockers,totals,coverage,...(amountProblem?{amountProblem:true as const}:{})};
 }
 
 export type DraftQuoteRevision={id:string;revision:number;previousRevisionId:string|null;lines:readonly QuoteLine[]};

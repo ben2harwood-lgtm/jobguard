@@ -14,13 +14,13 @@ export async function assertQuoteScopeCoverage(db:TenantTransaction,tenantId:str
 }
 export class QuoteConflictError extends Error{readonly code="QUOTE_REVISION_CONFLICT";}
 export class QuoteScopeRevisionError extends Error{readonly code="QUOTE_SCOPE_REVISION_MISMATCH";constructor(){super("QUOTE_SCOPE_REVISION_MISMATCH");}}
-export class QuoteLayoutError extends Error{readonly code="QUOTE_LAYOUT_INVALID";}
+export class QuoteLayoutError extends Error{readonly code="QUOTE_LAYOUT_INVALID";}export class QuoteAmountError extends Error{readonly code="QUOTE_AMOUNT_OUT_OF_RANGE";}
 export class QuoteRepository{constructor(private readonly pool:Pool){}
 async saveDraft(context:VerifiedTenantContext,input:{jobId:string;draftId:string;expectedRevision:number;currency:string;taxPolicyVersion:string;lines:unknown[];sections?:unknown[]|undefined;blockingQuestions?:string[];effectiveAt:Date;actorRef?:string}){const lines=input.lines.map(x=>quoteLineV1.parse(x));
 // V2-SQ-E: rooms are a local V2 display choice, checked against the included lines before anything is written.
 const sections=input.sections?.length?input.sections.map(x=>quoteSectionV1.parse(x)):null;
 if(sections){if(process.env.JOBGUARD_LOCAL_V2!=="1")throw new QuoteLayoutError("QUOTE_LAYOUT_LOCAL_V2_ONLY");const problem=quoteSectionsProblem(sections,lines.filter(line=>line.included).map(line=>line.scopeItemId));if(problem)throw new QuoteLayoutError(problem);}
-const result=evaluateDraftQuote({...input,lines});return withTenant(this.pool,context,async db=>{
+const result=evaluateDraftQuote({...input,lines});if(result.amountProblem)throw new QuoteAmountError("QUOTE_AMOUNT_OUT_OF_RANGE");return withTenant(this.pool,context,async db=>{
 // Scope revisions are immutable. Check their tenant/job/item relationship before any draft, observation or audit write.
 const sources=(await db.$client.query<{id:string;scope_item_id:string}>(`SELECT id,scope_item_id FROM app.scope_revision WHERE tenant_id=$1 AND job_id=$2 AND id=ANY($3::uuid[])`,[context.tenantId,input.jobId,lines.map(line=>line.scopeRevisionId)])).rows;
 if(lines.some(line=>!sources.some(source=>source.id===line.scopeRevisionId&&source.scope_item_id===line.scopeItemId)))throw new QuoteScopeRevisionError();
