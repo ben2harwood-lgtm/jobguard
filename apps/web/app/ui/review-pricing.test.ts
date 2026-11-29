@@ -77,6 +77,10 @@ describe("price box and rounding", () => {
   });
   it("reads plain pounds, leaves blank as no price, and refuses anything else or an amount over the limit", () => {
     expect(priceFromText("120")).toEqual({ pence: 12000, error: null });
+    // #1088 finding 4: a lone "£" never clears a saved price without saying so.
+    for (const lone of ["£", " £ ", "£  "]) expect(priceFromText(lone).pence).toBeNull(), expect(priceFromText(lone).error).toMatch(/amount after the £/u);
+    expect(priceFromText("£ 120")).toEqual({ pence: 12000, error: null });
+    expect(priceFromText("   ")).toEqual({ pence: null, error: null });
     expect(priceFromText("£1,250.50")).toEqual({ pence: 125050, error: null });
     expect(priceFromText(" ")).toEqual({ pence: null, error: null });
     expect(priceFromText("twelve").pence).toBeNull();

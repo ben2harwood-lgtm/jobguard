@@ -428,6 +428,21 @@ it("a price that is not plain pounds leaves the row unpriced and says why", () =
   expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)).toEqual(["Total so far £0.00 · incomplete: 1 row needs a price"]);
   expect(text(all(tree, n => n.props.role === "alert"))).toContain("Check the price for Protect room");
 });
+it("#1088 finding 4: a lone £ never silently clears a price: it says why and blocks Save and Confirm until fixed", () => {
+  const p = panel();
+  const price = () => all(p.render(), n => n.props["aria-label"] === "Price Protect room")[0]!;
+  price().props.onChange({ target: { value: "120" } });
+  expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
+  price().props.onChange({ target: { value: "£" } });
+  const tree = p.render();
+  expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)[0]).toContain("incomplete");
+  expect(text(all(tree, n => n.props.role === "alert"))).toContain("Check the price for Protect room");
+  expect(p.button(tree, "Save review").props.disabled).toBe(true);
+  expect(p.button(tree, "Confirm scope").props.disabled).toBe(true);
+  expect(all(tree, n => n.props["data-testid"] === "price-fix-first")).toHaveLength(1);
+  price().props.onChange({ target: { value: "" } });
+  expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
+});
 it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as one price with merge lineage", async () => {
   const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));
   vi.stubGlobal("fetch", fetch);
