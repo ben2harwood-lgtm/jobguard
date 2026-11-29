@@ -11,6 +11,8 @@
         "apps/web/app/ui/jobguard-app.tsx",
         "apps/web/app/ui/local-dictation.tsx",
         "apps/web/app/ui/walk-it-retry.test.tsx",
+        "apps/web/app/site/extra/site-extra.tsx",
+        "apps/web/app/site/extra/site-extra.test.tsx",
         "apps/web/e2e/VOICE-1.spec.ts",
         "packages/core/src/capture.ts",
         "packages/core/src/capture.test.ts",
