@@ -441,6 +441,34 @@ async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Me
   return { draftJob, realContext, sessionId, lines, save, read, edit };
 }
 
+// V2-C9: reading the plan (GET) never makes it; "Make the plan" (POST make) does, once.
+test("C9 the work-plan read never makes the plan; Make the plan makes it once, even pressed twice at once", async () => {
+  const { draftJob } = await draftForPlan();
+  const { cookies } = await signIn("builder");
+  const path = `/api/v2-backend/jobs/${draftJob}/work-plan`;
+  const plans = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan WHERE job_id = $1", [draftJob])).rows[0].n;
+  for (let read = 0; read < 2; read++) {
+    const response = await request(path, { cookies });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { planMade: false });
+  }
+  assert.equal(await plans(), 0, "reading made no plan");
+  const make = { version: "work-plan-make-command.v1" };
+  assert.equal((await request(`${path}/make`, { cookies, body: { version: "work-plan-make-command.v0" } })).status, 400);
+  assert.equal(await plans(), 0, "a wrong command makes nothing");
+  const [first, second] = await Promise.all([request(`${path}/make`, { cookies, body: make }),
+    request(`${path}/make`, { cookies, body: make })].map(async response => json(await response)));
+  assert.equal(first.planMade, true);
+  assert.equal(first.state, "draft");
+  assert.ok(first.tasks.length > 0, "the made plan has the quote's tasks");
+  assert.deepEqual(second, first, "two presses at once give one plan and the same answer");
+  assert.equal(await plans(), 1);
+  assert.deepEqual(await planCounts(first.quoteRevisionId), [1, first.tasks.length]);
+  assert.deepEqual(await json(await request(path, { cookies })), first, "the read now returns the made plan");
+  assert.deepEqual(await json(await request(`${path}/make`, { cookies, body: make })), first, "pressing again changes nothing");
+  assert.deepEqual(await planCounts(first.quoteRevisionId), [1, first.tasks.length]);
+});
+
 // V2-SQ-F: new plans use trades.v1; a stored plan keeps its own template on read and on refresh.
 test("SQ-F a spoken bathroom job plans in stage order with no splashback or hall task; Other stays unplanned", async () => {
   const categories = ["Tiling", "Decorating", "Plumbing", "Electrics", "Plastering", "Other"];
@@ -1963,6 +1991,9 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     const edit = await request(`/api/v2-backend/jobs/${draftJob}/work-plan`, { cookies: bad,
       body: planEdit(plan, plan.tasks[0], { durationMinutes: 45 }) });
     assert.equal(edit.status, 401, `${label}: work-plan edit`);
+    const makePlan = await request(`/api/v2-backend/jobs/${draftJob}/work-plan/make`, { cookies: bad,
+      body: { version: "work-plan-make-command.v1" } });
+    assert.equal(makePlan.status, 401, `${label}: make the plan`);
     const tap = await request(`/api/v2-backend/jobs/${draftJob}/attendance`, { cookies: bad, body: tapCommand(day) });
     assert.equal(tap.status, 401, `${label}: attendance tap`);
     const live = await request(`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { cookies: bad,
@@ -1991,6 +2022,7 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
   }
   // Every V2 save also needs a configured origin (rule 21); a foreign or missing origin writes nothing.
   const posts = [[`/api/v2-backend/jobs/${draftJob}/work-plan`, planEdit(plan, plan.tasks[0], { durationMinutes: 45 })],
+    [`/api/v2-backend/jobs/${draftJob}/work-plan/make`, { version: "work-plan-make-command.v1" }],
     [`/api/v2-backend/jobs/${draftJob}/attendance`, tapCommand(day)],
     [`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }],
     [`/api/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }]];
