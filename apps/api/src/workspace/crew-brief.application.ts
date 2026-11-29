@@ -29,6 +29,8 @@ export class CrewBriefApplication {
   }
 
   async exportInternal(jobId: string, trade: string) {
+    // Export names one trade. Without one, the read would list every trade's brief and the first would go out.
+    if (typeof trade !== "string" || !trade.trim()) throw new CrewBriefError("CREW_BRIEF_INVALID_QUERY");
     const [brief] = await this.read(jobId, { version: "v2-crew-brief-query.v1", trade });
     if (!brief) throw new PracticeAccessError("NOT_FOUND");
     // The plan or crew changed since this brief was made: regenerate it rather than hand out old instructions.

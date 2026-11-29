@@ -15,10 +15,19 @@ const trade = z.string().trim().min(1).max(100);
 // Crew-facing text never carries money. A price, rate or currency word in scope wording is left out of the brief
 // (the accepted wording is frozen, so the brief can't wait for it to change); a measurement such as 2.40 m stays.
 const AMOUNT = String.raw`\d[\d,]*(?:\.\d+)?`, RANGE = String.raw`\s*(?:-|–|—|to)\s*`;
-const CURRENCY = String.raw`(?:[£$€]|\b(?:gbp|eur|usd)\s*)`;
-const MONEY = new RegExp(String.raw`(?:${CURRENCY}\s*${AMOUNT}(?:${RANGE}${CURRENCY}?\s*${AMOUNT})?(?:\s*(?:k|p)\b(?!\.\s*m\b))?` +
-  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*(?:pounds?|quid|pence|gbp|p(?!\.\s*m\b))\b|[£$€]|\b(?:gbp|pounds?|quid|pence)\b)` +
-  String.raw`(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?`, "giu");
+const SYMBOL = String.raw`[£$€]`, CODE = String.raw`(?:gbp|eur|usd)`;
+// After an amount: a currency word or code, or "p" (not "p.m.").
+const WORD = String.raw`(?:pounds?|quid|pence|euros?|dollars?|${CODE}|p(?!\.\s*m\b))`;
+// A rate's unit after a price ("/m²", "per day").
+const TAIL = String.raw`(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?`;
+// A bare amount per unit of labour time is a rate even without a currency ("250/day"); a measurement isn't.
+const LABOUR = String.raw`(?:half[- ]?day|day|hr|hour|week|wk|visit|shift)s?`;
+const MONEY = new RegExp(
+  String.raw`(?:(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}(?:${RANGE}(?:${SYMBOL}|\b${CODE})?\s*${AMOUNT})?(?:\s*(?:k|p)\b(?!\.\s*m\b))?${TAIL}` +
+  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*${WORD}\b${TAIL}` +
+  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*(?:\/|per\b)\s*${LABOUR}\b` +
+  // A currency mark or code on its own. A word such as "pound" needs an amount, so "Pound Lane" stays.
+  String.raw`|${SYMBOL}|\b(?:${CODE}|quid)\b)`, "giu");
 export const PRICE_LEFT_OUT = "(price left out)";
 export const hasPricedWording = (text: string) => new RegExp(MONEY.source, MONEY.flags).test(text);
 export const withoutPrices = (text: string) => text.replace(MONEY, PRICE_LEFT_OUT);
@@ -212,7 +221,9 @@ export class CrewBriefRepository {
 
   private async requireJob(client: PoolClient, tenantId: string, jobId: string, lock = false) {
     if (lock) await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [tenantId, jobId]);
-    const { rowCount } = await client.query("SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)", [tenantId, jobId]);
+    // Generating shares the job row with acceptance cancellation, which updates it under FOR UPDATE: a cancellation
+    // either commits first (and the accepted-plan check below sees it) or waits until this brief is written.
+    const { rowCount } = await client.query(`SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)${lock ? " FOR SHARE" : ""}`, [tenantId, jobId]);
     if (!rowCount) throw new PracticeAccessError("NOT_FOUND");
   }
 
@@ -323,6 +334,9 @@ export class CrewBriefRepository {
 
   private async compose(client: PoolClient, plan: Awaited<ReturnType<CrewBriefRepository["planTasks"]>>,
     trade: string, accessWindow: string, photoIds: string[]): Promise<CrewBriefContent> {
+    // The access window is the builder's own words, stored as typed. One saved before the current price rule (for
+    // example "Key deposit GBP20") no longer rebuilds, so its brief reads stale and can't be exported.
+    if (hasPricedWording(accessWindow)) throw new CrewBriefError("CREW_BRIEF_OUT_OF_DATE");
     const tasks = plan.tasks.filter(task => task.trade === trade);
     if (!tasks.length) throw new CrewBriefError("CREW_BRIEF_TRADE_NOT_FOUND");
     const { rows: found } = await client.query<CrewBriefContent["photos"][number]>(`

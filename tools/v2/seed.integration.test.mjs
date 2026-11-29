@@ -2929,7 +2929,9 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
       throw error;
     }
   };
-  await setWording("Fit tiles at £65–70/m² along the 2.40 m splashback, 250 quid of adhesive, GBP 40/m² grout", "m² @ £5");
+  // Desktop P1/P2 on 3d9e9467: a bare day rate and an amount then EUR are prices too; a street called Pound Lane isn't.
+  await setWording("Fit tiles at £65–70/m² along the 2.40 m splashback, 250 quid of adhesive, GBP 40/m² grout, " +
+    "labour at 250/day, 40 EUR/m² sealer, deliveries via Pound Lane", "m² @ £5");
   // Desktop P1 on 5a6e9fc4: the builder's own assignee text reaches the crew too.
   const plan = await workPlan.read(jobId, planQuery);
   const tiling = plan.tasks.find(task => task.scopeItemId === tilingId);
@@ -2937,21 +2939,29 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
   await workPlan.edit(jobId, planEdit(plan, tiling, { assignee: "Fictional Tess — £250/day" }));
   try {
     assert.equal((await latest()).current, false, "the wording changed, so the old brief is out of date");
-    for (const accessWindow of ["Key under the mat, £20 deposit", "Key deposit GBP20", "Key deposit gbp 20"]) {
+    for (const accessWindow of ["Key under the mat, £20 deposit", "Key deposit GBP20", "Key deposit gbp 20",
+      "Labour 250/day if late", "Leave 20 pounds for parking", "Sealer 40 EUR/m²"]) {
       await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow })),
         { code: "CREW_BRIEF_INVALID_COMMAND" }, `a price typed in the access window: ${accessWindow}`);
     }
     const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
-      accessWindow: "Weekdays 08:30 to 16:00, or 2 p.m. to 4 p.m. on Fridays" }));
+      accessWindow: "Weekdays 08:30 to 16:00, or 2 p.m. to 4 p.m. on Fridays; use the gate on Pound Lane" }));
     const briefTask = brief.content.tasks.find(task => task.scopeItemId === tilingId);
     assert.equal(briefTask.scope.description,
-      "Fit tiles at (price left out) along the 2.40 m splashback, (price left out) of adhesive, (price left out) grout");
+      "Fit tiles at (price left out) along the 2.40 m splashback, (price left out) of adhesive, (price left out) grout, " +
+      "labour at (price left out), (price left out) sealer, deliveries via Pound Lane");
     assert.equal(briefTask.scope.unit, "m² @ (price left out)");
     assert.equal(briefTask.owner, "Fictional Tess — (price left out)");
     assert.equal((await latest()).current, true);
     const exported = await crewBriefs.exportInternal(jobId, "tiler");
-    assert.doesNotMatch(exported, /£|quid|70\/m|GBP|250\/day|40\/m/iu, "both ends of a price range, a GBP rate and a day rate are left out");
+    assert.doesNotMatch(exported, /£|quid|70\/m|GBP|EUR|250\/day|40\/m/iu, "both ends of a price range, a GBP rate and a day rate are left out");
     assert.match(exported, /2\.40 m splashback/u);
+    assert.match(exported, /deliveries via Pound Lane/u, "a street name isn't a price");
+    assert.match(exported, /use the gate on Pound Lane/u);
+    // Desktop P2 on 3d9e9467: export names one trade; without one it is refused rather than sending the first brief.
+    for (const trade of [undefined, "", "  "]) {
+      await assert.rejects(crewBriefs.exportInternal(jobId, trade), { code: "CREW_BRIEF_INVALID_QUERY" }, `trade ${JSON.stringify(trade)}`);
+    }
     assert.match(exported, /08:30 to 16:00, or 2 p\.m\. to 4 p\.m\. on Fridays/u, "a time isn't a price");
 
     const certificate = await plantPhoto(jobId, tilingId, "image/png", "electrical_certificate");
@@ -2960,6 +2970,28 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
     const completion = await plantPhoto(jobId, tilingId, "image/jpeg", "completion_photo");
     const withPhoto = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [completion] }));
     assert.deepEqual(withPhoto.content.photos.map(photo => photo.evidenceId), [completion]);
+
+    // Desktop P1 on 3d9e9467: an access window saved before the price rule (the earlier head accepted "Key deposit
+    // GBP20"). As setWording does, a test administrator skips triggers to stand in for that stored brief. It is kept,
+    // reads stale and is refused on export.
+    const stored = "Key deposit GBP20";
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      const { rowCount } = await admin.query(`UPDATE app.v2_crew_brief SET access_window = $5,
+          content = jsonb_set(content, '{accessWindow}', to_jsonb($5::text))
+        WHERE (tenant_id, job_id, trade, expected_version) = ($1, $2, $3, $4)`,
+        [DEMO_TENANT_ID, jobId, "tiler", withPhoto.version - 1, stored]);
+      assert.equal(rowCount, 1);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+    const upgraded = await latest();
+    assert.deepEqual([upgraded.version, upgraded.content.accessWindow, upgraded.current], [withPhoto.version, stored, false],
+      "the stored brief is kept and reads stale");
+    await assert.rejects(crewBriefs.exportInternal(jobId, "tiler"), { code: "CREW_BRIEF_OUT_OF_DATE" });
   } finally {
     await setWording(line.description);
     const now = await workPlan.read(jobId, planQuery);
