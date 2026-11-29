@@ -49,7 +49,7 @@ export class QuoteDeliveryRepository{
     const prior=(await db.$client.query<{content_hash:string;recipients:string[]}>(`SELECT content_hash,recipients FROM app.quote_send WHERE job_id=$1 AND document_id=$2`,[jobId,input.documentId])).rows[0];
     if(prior&&(prior.content_hash!==input.contentHash||JSON.stringify(prior.recipients)!==JSON.stringify([input.recipient])))throw new Error("COMMAND_CONFLICT");
     if(artifact.content_hash!==input.contentHash||artifact.snapshot.customer.email!==input.recipient)throw new Error("QUOTE_CHANGED");
-    if(!prior)currentIssuer=await firmProfileIssuer(db,jobId,expectedIssuer);
+    if(!prior){/* #1132 review: a first send must be of the draft's current revision; a tab holding an older preview is refused. A committed send still replays. */const head=(await db.$client.query<{current_revision_id:string|null}>(`SELECT current_revision_id FROM app.quote_draft WHERE tenant_id=$1 AND job_id=$2 FOR SHARE`,[context.tenantId,jobId])).rows[0];if(!head||head.current_revision_id!==artifact.snapshot.quoteRevisionId)throw new Error("QUOTE_CHANGED");currentIssuer=await firmProfileIssuer(db,jobId,expectedIssuer);}
    },
    mutate:async(db,command)=>{
     const result=await mutation.mutate(db,command);

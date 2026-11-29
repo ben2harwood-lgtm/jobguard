@@ -133,7 +133,18 @@ export function moveToRoom<L extends Pick<RoomRow, "id" | "room">>(lines: readon
 
 /** Renaming a room, or merging it into another, moves every row in it and keeps their order. */
 export function renameRoom<L extends Pick<RoomRow, "room">>(lines: readonly L[], from: string, to: string): L[] {
-  return lines.map(line => line.room === from ? { ...line, room: to } : line);
+  // A one-price row names its room ("Bathroom: Tile the floor; …"). Renaming the room renames that prefix too, so the
+  // customer never sees two locations; any other words the builder typed are kept as they are (#1132 review).
+  const prefix = `${from}: `;
+  return lines.map(line => {
+    if (line.room !== from) return line;
+    const named = line as L & { description?: unknown; parentScopeItemIds?: unknown };
+    const combined = Array.isArray(named.parentScopeItemIds) && named.parentScopeItemIds.length > 1;
+    if (combined && typeof named.description === "string" && named.description.startsWith(prefix)
+      && to.length + 2 + named.description.length - prefix.length <= 500)
+      return { ...line, room: to, description: `${to}: ${named.description.slice(prefix.length)}` };
+    return { ...line, room: to };
+  });
 }
 
 /** An absorbed row as the one-price scope names it: its own words, plus its quantity and unit unless it is one item. */
@@ -160,17 +171,22 @@ export function onePriceDescription(room: string, rows: readonly { description: 
  * typed figure. Two or more: the existing combine, then the typed figure, so there is one row and one price.
  * The combined row records every row it absorbed as its parents (a merge).
  */
+/** True when the room's work cannot be named in one 500-character price row, so one price is not offered (#1132). */
+export function onePriceBlocked(room: string, absorbed: readonly { description: string; quantity: string | null; unit: string | null }[]): boolean {
+  if (absorbed.length === 1) return absorbedText(absorbed[0]!).length > 500;
+  return absorbed.length > 1 && onePriceDescription(room, absorbed) === null;
+}
+
 export function onePriceForRoom<L extends RoomRow & { origin: "proposal" | "human"; category: string; unit: string | null;
   dismissalReason: string | null; sourceExcerpt: string | null }>(lines: readonly L[], room: string, pence: number, newId: () => string): L[] {
   const absorbed = lines.filter(line => line.room === room && countsTowardTotal(line));
   if (!absorbed.length) return [...lines];
-  // A single plain row takes the price in place. A measured one (12 m²) is combined like several rows, so its
-  // description keeps the measure and the commitment is never lost behind "1 item" (#1132 review 3).
-  const inPlace = absorbed.length === 1 && absorbedText(absorbed[0]!) === absorbed[0]!.description.trim();
-  const description = inPlace ? null : onePriceDescription(room, absorbed);
-  if (!inPlace && description === null) return [...lines];
-  if (inPlace) return lines.map(line => line.id === absorbed[0]!.id
-    ? { ...line, quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" } : line);
+  // A single row takes the price in place, keeping its scope identity (no split or merge is recorded). A measured
+  // one keeps its measure in its words ("Lay flooring (20 m²)"), so the commitment is never lost behind "1 item".
+  if (onePriceBlocked(room, absorbed)) return [...lines];
+  if (absorbed.length === 1) return lines.map(line => line.id === absorbed[0]!.id
+    ? { ...line, description: absorbedText(line), quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" } : line);
+  const description = onePriceDescription(room, absorbed);
   const first = absorbed[0]!;
   const child = { ...first, id: newId(), scopeItemId: newId(), origin: "human" as const, description: description!, room,
     quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", dismissalReason: null,

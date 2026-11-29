@@ -2777,7 +2777,7 @@ const sqeLayout = (bathroom = "room_total") => ids => [
   { name: "Bathroom", mode: bathroom, scopeItemIds: [ids[0], ids[1]] },
   { name: "Kitchen", mode: "itemised", scopeItemIds: [ids[2]] },
   { name: "Hallway", mode: "itemised", scopeItemIds: [ids[4], ids[5]] }];
-async function sqeQuote(localPart = "builder") {
+async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invalid") {
   const { sessionId } = await signIn(localPart);
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await app.capture.create({
@@ -2800,7 +2800,7 @@ async function sqeQuote(localPart = "builder") {
   await app.parties.command({ sessionId }, saved.jobId, {
     version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(), expectedJobRevision: partyView.jobRevision,
     expectedBindingId: null, customerRef: null,
-    customer: { version: "customer.v1", type: "person", name: "Fictional Rooms Customer", email: "rooms@jobguard-v2.invalid", phone: "+447700900043" },
+    customer: { version: "customer.v1", type: "person", name: "Fictional Rooms Customer", email, phone: "+447700900043" },
     site: { version: "site.v1", addressLines: ["7 Pretend Row"], town: "Sampleford", postcode: "ZY1 0AB" },
     savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
     payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
@@ -2814,7 +2814,7 @@ async function sqeQuote(localPart = "builder") {
   const ids = lines.map(line => line.scopeItemId), draftId = randomUUID();
   const save = (expectedRevision, sections) => app.quote.save(saved.jobId, { contractVersion: "quote_draft_command_v1", draftId, expectedRevision,
     currency: M1_QUOTE_POLICY.currency, taxPolicyVersion: M1_QUOTE_POLICY.taxPolicyVersion, lines, ...(sections && { sections }) });
-  const preview = () => app.quote.preview(saved.jobId, { version: "quote-preview-command.v1", recipient: "rooms@jobguard-v2.invalid" });
+  const preview = () => app.quote.preview(saved.jobId, { version: "quote-preview-command.v1", recipient: email });
   const { context } = await authenticatePracticeSession(runtime, sessionId);
   return { app, context, jobId: saved.jobId, ids, lines, save, preview };
 }
@@ -2989,6 +2989,24 @@ test("#1132 review: a 0 quantity saved under older rules is never previewed or s
   // An older draft marked issuable with a 0 quantity cannot be previewed again.
   await asAdminWithoutTriggers("UPDATE app.quote_line SET quantity_decimal='0' WHERE quote_revision_id=$1 AND scope_item_id=$2", [saved.revisions.at(-1).id, lines[0].scopeItemId]);
   await assert.rejects(preview(), { message: "QUOTE_NOT_ISSUABLE" });
+});
+
+test("#1132 review: a tab holding an older preview cannot send it once the draft has moved on, and a committed send still replays", async () => {
+  const email = "customer@jobguard-v2.invalid";
+  const { jobId, lines, save, preview, app } = await sqeQuote("builder", email);
+  const send = (view, commandId = randomUUID()) => app.quote.issue(jobId, { version: "quote-send-command.v1", commandId, documentId: view.documentId,
+    contentHash: view.contentHash, recipient: email });
+  await save(0);
+  const { view: first } = await preview();
+  lines[0].unitRatePence += 100;
+  await save(1);
+  await assert.rejects(send(first), { message: "QUOTE_CHANGED" });
+  const { view: second } = await preview();
+  const commandId = randomUUID();
+  const sent = await send(second, commandId);
+  lines[0].unitRatePence += 100;
+  await save(2);
+  assert.deepEqual(await send(second, commandId), sent);
 });
 
 test("SQ-E: the room layout migration is safe to run twice", async () => {

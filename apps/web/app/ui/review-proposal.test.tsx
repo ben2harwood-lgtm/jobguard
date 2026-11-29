@@ -533,6 +533,24 @@ it("#1132 review: a room named constructor offers no phantom Undo and keeps its 
   const p = panel(result);
   expect(text(p.render())).not.toContain("Undo works until you save");
   expect(() => p.render()).not.toThrow();
+  // Renaming it (and renaming back to __proto__) never reads an inherited undo entry.
+  for (const [from, to] of [["constructor", "__proto__"], ["__proto__", "Kitchen"]] as const) {
+    all(p.render(), n => n.props["aria-label"] === `Rename ${from}`)[0]!.props.onChange({ target: { value: to } });
+    expect(() => p.button(all(p.render(), n => n.type === "section" && n.props["aria-label"] === from)[0]!, "Rename").props.onClick()).not.toThrow();
+    expect(all(p.render(), n => n.type === "section" && n.props["data-testid"] === "room-group").map(n => n.props["aria-label"])).toEqual([to]);
+  }
+});
+it("#1132 review 4: splitting a ticked row unticks it, so Merge works on the rows still ticked", () => {
+  const make = (description: string) => ({ ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description, unitPricePence: 1000, disposition: "accepted" });
+  const p = panel({ ...fixture, review: { ...fixture.review!, lines: [make("paint the walls"), make("fit the door"), make("hang the shelf")] } } as ReviewCaptureResult);
+  const tick = (name: string) => all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.onChange({ target: { checked: true } });
+  tick("paint the walls");
+  p.button(p.render(), "Split paint the walls").props.onClick();
+  expect(p.button(p.render(), "Merge selected (0)").props.disabled).toBe(true);
+  tick("fit the door"); tick("hang the shelf");
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  expect(text(p.render())).not.toContain("Untick the others");
+  expect(all(p.render(), n => n.props["data-testid"] === "row-origin").map(text)).toContain("Combined from 2 rows · £20.00");
 });
 it("V2-SQ-D: one price is blocked while a row's inferred room is unchecked, and rooms can be added, renamed and merged", () => {
   const make = (id: string, description: string, room: string) => ({ ...line, id, scopeItemId: `scope-${id}`, description, room, unitPricePence: 1000, disposition: "accepted" });
