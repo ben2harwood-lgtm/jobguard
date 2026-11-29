@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "main-fix-basis-required": {
+      "branches": [
+        "claude/project-thread-trp08u-mainfix"
+      ],
+      "note": "Main CI fix: the extra commercial reads integration test sends price-extra.v2 with a quoted basis and revise-extra.v2 with its reason, so core-db stops failing BASIS_REQUIRED. Test file only; no source, table or migration change.",
+      "allow": [
+        "packages/db/test/extra-commercial-reads.integration.test.ts"
+      ]
+    }
+  }
+}
