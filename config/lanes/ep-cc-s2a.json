@@ -55,7 +55,9 @@
         "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts",
         "packages/db/test/site-extra-priced-evidence.integration.test.ts",
         "packages/db/test/site-extra-priced-submit-recovery.integration.test.ts",
-        "packages/db/test/synthetic-original-nullable-scope.integration.test.ts"
+        "packages/db/test/synthetic-original-nullable-scope.integration.test.ts",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json"
       ]
     }
   }
