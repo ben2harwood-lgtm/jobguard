@@ -2986,26 +2986,33 @@ async function copyRowOnto(client, table, jobId) {
   const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
       EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
     FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
-  // Keyed columns get fresh values so the copy can't collide with its source; a NULL stays NULL, because
-  // checks such as "predecessor set only for a reopen" depend on it. Keyed text gets a suffix.
+  // Keyed uuids get fresh values so the copy can't collide with its source. The mapping is one salt per copy over
+  // the old value, so two columns that held the same id still do (a check such as "tapped by the builder" holds),
+  // and a NULL stays NULL. Keyed text is changed only if the first copy collides on it.
   const keyed = columns.filter(c => c.keyed && !["tenant_id", "job_id"].includes(c.name));
   const fresh = keyed.filter(c => c.type === "uuid").map(c => c.name);
-  const text = keyed.filter(c => c.type === "text" || c.type.startsWith("character varying")).map(c => c.name);
-  const overrides = ["'job_id', $1::uuid",
-    ...fresh.map(name => `'${name}', CASE WHEN r."${name}" IS NULL THEN NULL ELSE gen_random_uuid() END`),
-    ...text.map(name => `'${name}', r."${name}" || '-q96'`)].join(", ");
-  const list = columns.map(c => `"${c.name}"`).join(", ");
-  await client.query("SAVEPOINT q96_copy");
-  try {
-    const { rowCount } = await client.query(`INSERT INTO ${table} (${list}) SELECT ${columns.map(c => `x."${c.name}"`).join(", ")}
-      FROM (SELECT (jsonb_populate_record(NULL::${table}, to_jsonb(r) || jsonb_build_object(${overrides}))).*
-        FROM ${table} r WHERE r.job_id <> $1 ORDER BY r.job_id LIMIT 1) x`, [jobId]);
-    await client.query("RELEASE SAVEPOINT q96_copy");
-    return rowCount;
-  } catch (error) {
-    await client.query("ROLLBACK TO SAVEPOINT q96_copy");
-    return `${error.code} ${error.message}`;
-  }
+  const text = keyed.filter(c => c.type === "text").map(c => c.name);
+  const salt = randomUUID();
+  const attempt = async withText => {
+    const overrides = ["'job_id', $1::uuid",
+      ...fresh.map(name => `'${name}', md5(r."${name}"::text || '${salt}')::uuid`),
+      ...(withText ? text.map(name => `'${name}', r."${name}" || '-q96'`) : [])].join(", ");
+    const list = columns.map(c => `"${c.name}"`).join(", ");
+    await client.query("SAVEPOINT q96_copy");
+    try {
+      const { rowCount } = await client.query(`INSERT INTO ${table} (${list}) SELECT ${columns.map(c => `x."${c.name}"`).join(", ")}
+        FROM (SELECT (jsonb_populate_record(NULL::${table}, to_jsonb(r) || jsonb_build_object(${overrides}))).*
+          FROM ${table} r WHERE r.job_id <> $1 ORDER BY r.job_id LIMIT 1) x`, [jobId]);
+      await client.query("RELEASE SAVEPOINT q96_copy");
+      return rowCount;
+    } catch (error) {
+      await client.query("ROLLBACK TO SAVEPOINT q96_copy");
+      return error;
+    }
+  };
+  let result = await attempt(false);
+  if (result?.code === "23505" && text.length) result = await attempt(true);
+  return typeof result === "number" ? result : `${result.code} ${result.message}`;
 }
 
 test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its firm's only", async t => {
