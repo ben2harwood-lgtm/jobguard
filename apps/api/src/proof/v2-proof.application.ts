@@ -3,19 +3,17 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import {
   appendAuditBatch, DEMO_MEMBERSHIP_ID, DEMO_TENANT_ID, EvidenceError, EvidenceService, listConfirmedPracticeScopes,
-  ProofApplicationRecords, ProofCommandError, ProofCommandService, readV2JobProofStatement, requireActiveActor,
+  answerV2JobProofStatement, JobProofStatementError, ProofApplicationRecords, ProofCommandError, ProofCommandService,
+  readV2JobProofStatement, requireActiveActor,
   v2ProofEditor, WatchdogError, withTenant, type TenantTransaction,
 } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
 import { proofCommandV1, proofQueryV1 } from "./contracts.js";
 import { DatabaseSyntheticStorage, finalizeFailure, generatePracticePng, ProofApplicationError } from "./proof.application.js";
 
-/** The answer on V2 when the builder says the job has no electrical work (Q81 option A). */
-export const V2_PROOF_STATEMENT_REFUSED = "On the practice V2 stack, record an electrical certificate photo instead.";
-
 export class V2ProofError extends Error {
-  constructor(readonly code: "V2_PROOF_STATEMENT_UNAVAILABLE" | "V2_PROOF_ACTION_UNAVAILABLE") {
-    super(code === "V2_PROOF_STATEMENT_UNAVAILABLE" ? V2_PROOF_STATEMENT_REFUSED : "Not on the practice V2 stack yet.");
+  constructor(readonly code: "V2_PROOF_ACTION_UNAVAILABLE") {
+    super("Not on the practice V2 stack yet.");
   }
 }
 
@@ -36,8 +34,10 @@ type Spec = { commandId: string; jobId: string; action: WriteCommand["action"]; 
  * - Each write appends a `v2.proof.*` audit event naming that real membership. Main's proof services
  *   still require the practice tenant's own member, so they are given the shared practice membership,
  *   as everywhere else on the practice stack.
- * - "No electrical work" can't be answered here: main's statement writer runs only on the demo
- *   database, so V2 refuses it and asks for an electrical certificate photo.
+ * - Q91: the job proof statement ("Does this job include electrical work?") is answered through
+ *   migration 2091's V2 mirror of 0734's writer, before any upload, with the binding re-checked in the
+ *   same transaction. A "No" makes the required proof a completion photo. Main's writer runs only on
+ *   the demo database and refuses a linked session.
  */
 export class V2ProofApplication {
   private readonly access: PracticeAccess;
@@ -67,7 +67,7 @@ export class V2ProofApplication {
     if (!parsed.success || !proofQueryV1.safeParse({ jobId }).success) throw new ProofApplicationError("INVALID_COMMAND");
     const command = parsed.data;
     const editor = await withTenant(this.pool, practice.context, db => this.editor(db));
-    if (command.action === "answer_statement") throw new V2ProofError("V2_PROOF_STATEMENT_UNAVAILABLE");
+    if (command.action === "answer_statement") return this.answer(practice.context, editor, jobId, command);
     if (command.action === "invalidate") throw new V2ProofError("V2_PROOF_ACTION_UNAVAILABLE");
     if (command.action === "finalize") await this.access.subject(jobId, "upload", command.uploadId);
     if (command.action === "complete") await this.access.subject(jobId, "evidence_or_upload", command.evidenceId);
@@ -92,6 +92,15 @@ export class V2ProofApplication {
       await this.bound(db, editor);
       return this.records.recordIn(db, DEMO_TENANT_ID, { ...spec, response });
     }).catch(error => { throw asApplicationError(error); }) as Promise<Awaited<ReturnType<V2ProofApplication["get"]>>>;
+  }
+
+  /** Q91: the statement, through 2091's V2 writer, after the binding is re-checked in the same transaction. */
+  private answer(context: Awaited<ReturnType<PracticeAccess["job"]>>["context"], editor: string, jobId: string,
+    command: Extract<Command, { action: "answer_statement" }>) {
+    return withTenant(this.pool, context, async db => {
+      await this.bound(db, editor);
+      return answerV2JobProofStatement(db, this.linkedSession(), jobId, command);
+    }).catch(statementFailure);
   }
 
   private linkedSession() {
@@ -216,6 +225,15 @@ function asApplicationError(error: unknown) {
   if ((error instanceof ProofCommandError || error instanceof EvidenceError) && error.code === "COMMAND_CONFLICT") return new WatchdogError("IDEMPOTENCY_CONFLICT");
   if (error instanceof ProofCommandError && error.code === "FORBIDDEN") return new ProofApplicationError("FORBIDDEN");
   return error;
+}
+
+/** As main's ProofApplication maps JobProofStatementService's refusals. */
+function statementFailure(error: unknown): never {
+  if (error instanceof JobProofStatementError) {
+    if (error.code === "IDEMPOTENCY_CONFLICT") throw new WatchdogError("IDEMPOTENCY_CONFLICT");
+    throw new ProofApplicationError(error.code);
+  }
+  throw error;
 }
 
 /** The mirror refuses with 42501 and NOT_FOUND or FORBIDDEN, as 0734 does; answer those as the route's own codes. */

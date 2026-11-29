@@ -83,6 +83,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2080_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
   // Q81 V2-AUTH-1: the linked builder's proof requirement read, and the firm lock on stage completions (2089).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2089_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
+  // Q91 V2-PROOF-STMT: the linked builder answers the job proof statement (2091), after 2089's reader.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2091_v2_job_proof_statement.sql", import.meta.url), "utf8"));
   // V2-FL-1 firm lock on the V2 core tables (2047).
   await client.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
   // V2-D1 measurement firm lock (2059).

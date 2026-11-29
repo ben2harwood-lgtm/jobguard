@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-proof-statement": {
+      "branches": [
+        "claude/project-thread-trp08u-proofstmt"
+      ],
+      "note": "RED. Q91 V2-PROOF-STMT: a linked V2 builder answers the job proof statement before any upload (migration 2091, V2 mirror of 0734's writer with 2089's authority; parity test). A No makes the required proof a completion photo, which G2 shows. Main's writer, 0734 and F6 unchanged.",
+      "allow": [
+        "apps/api/src/proof/v2-proof.application.ts",
+        "packages/db/migration-notes/2091_v2_job_proof_statement.md",
+        "packages/db/migrations/2091_v2_job_proof_statement.sql",
+        "packages/db/src/v2-proof-requirement.ts",
+        "packages/db/test/migration-proofs/2091_v2_job_proof_statement.proof.json",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
