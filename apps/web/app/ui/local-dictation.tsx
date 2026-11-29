@@ -43,7 +43,7 @@ export function dictationMessage(code: DictationFailure, startLabel = "Talk thro
   }
 }
 
-export function LocalDictation({onUse,applyDisabled=false,startLabel="Talk through a quote",designed=false}:{onUse:(text:string,raw:string)=>void;applyDisabled?:boolean;startLabel?:string;designed?:boolean}){
+export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel="Talk through a quote",designed=false}:{onUse:(text:string,raw:string)=>void;submitLabel:string;applyDisabled?:boolean;startLabel?:string;designed?:boolean}){
   const[adapter,setAdapter]=useState<LocalSpeechAdapter|null>(null),[availability,setAvailability]=useState<LocalAvailability|"checking">("installed"),[listening,setListening]=useState(false),[loading,setLoading]=useState(false),[interim,setInterim]=useState(""),[finalText,setFinalText]=useState(""),[message,setMessage]=useState("");
   const session=useRef<LocalSpeechSession|null>(null), seen=useRef(new Set<string>()),raw=useRef<string[]>([]);
   const active=useRef(true), engine=useRef<LocalSpeechAdapter|null>(null), busy=useRef(false), stopped=useRef(false);
@@ -80,7 +80,7 @@ export function LocalDictation({onUse,applyDisabled=false,startLabel="Talk throu
   const buttonClass=designed?"btn":undefined;
   return <section className={designed?"dictation card card-body form":"dictation"} aria-label="On-device dictation">
     <h2>Say the job out loud</h2>
-    {availability==="unavailable"?<p>{dictationMessage("unsupported",startLabel)}</p>:<p>Uses your microphone on this phone or computer. The voice model ({LOCAL_SPEECH_DOWNLOAD_MIB} MiB) downloads once, the first time. Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.</p>}
+    {availability==="unavailable"?<p>{dictationMessage("unsupported",startLabel)}</p>:<p>Uses your microphone on this phone or computer. The voice model ({LOCAL_SPEECH_DOWNLOAD_MIB} MiB) downloads once, the first time. Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press {submitLabel}.</p>}
     <button type="button" className={buttonClass} disabled={applyDisabled||availability==="unavailable"||availability==="checking"||listening||loading} onClick={()=>void tap()}>{startLabel}</button>
     {loading&&<><p role="status">Getting the microphone ready…</p><button type="button" className={buttonClass} onClick={stopLoading}>Cancel</button></>}
     {/* A pending draft must never prevent stopping an already active microphone. */}
