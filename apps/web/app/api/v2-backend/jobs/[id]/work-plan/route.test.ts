@@ -17,7 +17,7 @@ const notPlanned = [
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
-  workspace.mockResolvedValue({ workPlan: { read }, quote: { acceptanceView } });
+  workspace.mockResolvedValue({ workPlan: { view: read }, quote: { acceptanceView } });
   read.mockResolvedValue({ state: "draft", tasks: [], unplanned: [], quoteRevisionId: jobId, version: 0,
     changes: { added: [], changed: [], removed: [] }, scopeItems: [], templateKey: "trades.v1", extrasNotPlanned: notPlanned });
   failure.mockReturnValue(null);
