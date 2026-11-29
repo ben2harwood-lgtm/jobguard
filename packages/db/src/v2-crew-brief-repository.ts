@@ -221,9 +221,7 @@ export class CrewBriefRepository {
 
   private async requireJob(client: PoolClient, tenantId: string, jobId: string, lock = false) {
     if (lock) await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [tenantId, jobId]);
-    // Generating shares the job row with acceptance cancellation, which updates it under FOR UPDATE: a cancellation
-    // either commits first (and the accepted-plan check below sees it) or waits until this brief is written.
-    const { rowCount } = await client.query(`SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)${lock ? " FOR SHARE" : ""}`, [tenantId, jobId]);
+    const { rowCount } = await client.query("SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)", [tenantId, jobId]);
     if (!rowCount) throw new PracticeAccessError("NOT_FOUND");
   }
 
