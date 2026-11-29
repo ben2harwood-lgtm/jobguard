@@ -160,6 +160,17 @@ describe("work list transitions", () => {
   });
 });
 
+describe("unpriced submission under a contract rule", () => {
+  // An unbounded band with steps: [] makes xa_requirement add a contract_rule step, which xa_open_request completes only
+  // when priced. Submitting unpriced therefore leaves a pending contract_rule step: a valid state, waiting for pricing.
+  it("classifies an unpriced extra on a pending contract_rule step as waiting for pricing, whatever the flags", () => {
+    for (const flags of [null, [], ["no_rate_code" as const]]) for (const unresolved of [false, true]) {
+      expect(classifyExtraWork(base({ priced: false, request: { nextStep: { kind: "contract_rule" } }, entitlement: { flags, validDecision: null },
+        duplicate: { unresolved, excludedMembershipIds: [] } }))).toMatchObject({ open: true, state: "waiting_for_pricing", ownerRoles: ["surveyor"], nextAction: "price" });
+    }
+  });
+});
+
 describe("work list refusals", () => {
   const code = (input: unknown) => { try { classifyExtraWork(input); return "ok"; } catch (e) { return (e as ExtraCommercialReadError).code; } };
   it("refuses impossible snapshots instead of guessing", () => {
@@ -168,7 +179,6 @@ describe("work list refusals", () => {
     expect(code(base({ request: { nextStep: null } }))).toBe("INCONSISTENT_WORK_INPUT");
     expect(code(base({ lifecycle: "approved", billing: { billedNet: p(0), creditedNet: p(0), paidNet: p(0), rejected: false } }))).toBe("INCONSISTENT_WORK_INPUT");
     expect(code(base({ lifecycle: "exported", billing: null }))).toBe("INCONSISTENT_WORK_INPUT");
-    expect(code(base({ priced: false, request: { nextStep: { kind: "contract_rule" } } }))).toBe("INCONSISTENT_WORK_INPUT");
     expect(code(base({ request: { nextStep: { kind: "contract_rule" } }, entitlement: { flags: null, validDecision: "additional" } }))).toBe("INCONSISTENT_WORK_INPUT");
   });
   it("refuses malformed or widened input", () => {

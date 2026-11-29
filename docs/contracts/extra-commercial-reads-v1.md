@@ -149,7 +149,9 @@ The state machine is `classifyExtraWork(extra-work-input.v1)`. It is a pure func
 
 **Closed extras** do not appear in the list. They are those that are withdrawn, duplicate, paid, credited in full, or rejected by billing.
 
-**Impossible snapshots** are refused with `INCONSISTENT_WORK_INPUT`. Examples: a logged extra that has a request; billing without an export; a held rule step on an unpriced request; a valid `additional` decision while a rule step is still held.
+**Impossible snapshots** are refused with `INCONSISTENT_WORK_INPUT`. Examples: a logged extra that has a request; billing without an export; a valid `additional` decision while a rule step is still held.
+
+**Unpriced under a contract rule.** A band with `steps: []` gives a `contract_rule` step that is completed only once the extra is priced. An unpriced submission therefore waits on that step, and reads as `waiting_for_pricing`.
 
 **Billing.** Billed, credited and paid figures are exact rationals. They come only from the stored current allocation projection.
 

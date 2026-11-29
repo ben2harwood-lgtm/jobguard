@@ -144,11 +144,9 @@ export function classifyExtraWork(raw: unknown): ExtraWorkClassification {
   if (pre) {
     const e = i.evidence;
     if (e && ((e.photoRequired && !e.photoPresent) || (e.residentConfirmationRequired && !e.residentConfirmationPresent))) return open("waiting_for_evidence");
-    if (!i.priced) {
-      // An unpriced request cannot be waiting on a held rule step: unpriced counts above every threshold (Q06).
-      if (i.request?.nextStep?.kind === "contract_rule") inconsistent();
-      return open("waiting_for_pricing");
-    }
+    // Unpriced comes before any rule step. A band with `steps: []` gives a contract_rule step that xa_open_request (0158)
+    // completes only once a net amount exists, so an unpriced submission legitimately waits on it: the next action is pricing.
+    if (!i.priced) return open("waiting_for_pricing");
     const held = i.request?.nextStep?.kind === "contract_rule";
     const flagged = held || (i.entitlement.flags !== null && i.entitlement.flags.length > 0);
     if (flagged) {

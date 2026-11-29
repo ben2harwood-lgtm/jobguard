@@ -6,7 +6,7 @@ import { ExtraApprovalRepository, ExtraCommercialReadRepository, ExtraRepository
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { digestOf } from "./contractor-practice-session-fixtures.js";
 import { world as billingWorld } from "./contractor-billing-fixtures.js";
-import { cluster, chainWorld, submitted, approveInput, emailOf, newToken, newJob, raiseOn, command, type Cluster, type ChainWorld } from "./extra-approval-chain-fixtures.js";
+import { cluster, chainWorld, submitted, approveInput, emailOf, newToken, newJob, raiseOn, command, reviseRules, type Cluster, type ChainWorld } from "./extra-approval-chain-fixtures.js";
 
 let c: Cluster, identity: Pool;
 beforeAll(async () => {
@@ -359,5 +359,37 @@ describe("reads come from one consistent snapshot", () => {
       await repo[method](sup.ctx, sup.id, s.jobId, s.extraId);
       expect(statements.filter(q => q.includes("app.extra_event") || q.includes("app.extra_approval_request")), method).toHaveLength(1);
     }
+  });
+});
+
+// Desktop review P1: an unbounded band with steps: [] gives a contract_rule step that xa_open_request completes only when
+// priced, so an unpriced submission leaves it pending. That is a valid state and reads as waiting for pricing, never a 409.
+describe("unpriced submission under a contract-rule band", () => {
+  let w: ChainWorld, sup: S, sur: S;
+  beforeAll(async () => {
+    w = await chainWorld(c);
+    await reviseRules(c, w, { version: "approval-rules.v1", proceedLimit: { pence: 25000, currency: "GBP" }, bands: [{ upToPence: null, steps: [] }],
+      clientApproval: { kind: "none" }, evidence: { photosRequired: true, residentConfirmationRequired: false } });
+    [sup, sur] = await Promise.all([w.members.supervisor, w.members.surveyor].map(a => session(a.member)));
+  }, 240_000);
+
+  it("reads the pending contract_rule step as waiting_for_pricing through the real submit path, then approves by rule once priced", async () => {
+    const s = await submitted(c, w, null);
+    // The stored request really is unpriced, with one contract_rule step and no step fact or outcome.
+    const stored = (await c.admin.query(`SELECT r.net_pence,r.requirement->'steps' steps,
+       (SELECT count(*)::int FROM app.extra_approval_step_fact f WHERE (f.tenant_id,f.request_id)=(r.tenant_id,r.id)) facts,
+       (SELECT count(*)::int FROM app.extra_approval_outcome o WHERE (o.tenant_id,o.request_id)=(r.tenant_id,r.id)) outcomes
+      FROM app.extra_approval_request r WHERE r.tenant_id=$1 AND r.id=$2`, [w.p.tenantId, s.requestId])).rows[0];
+    expect(stored).toMatchObject({ net_pence: null, facts: 0, outcomes: 0 });
+    expect(stored.steps).toEqual([{ index: 0, kind: "contract_rule", role: "contract_rule" }]);
+    // The whole list answers, with this extra waiting for the surveyor to price it.
+    const list = await all(sup, "", "").list();
+    expect(list.items.find(i => i.extraId === s.extraId)).toMatchObject({ state: "waiting_for_pricing", ownerRoles: ["surveyor"], nextAction: "price" });
+    expect(await itemOf(sur, s.extraId, { states: ["waiting_for_pricing"] })).toBeDefined();
+    expect(await all(sup, s.jobId, s.extraId).asked()).toMatchObject({ latestUnpricedPending: true, pendingNetPence: null, approvedNetPence: null });
+    // Pricing the submitted extra opens a priced request; the contract rule completes it in the same transaction.
+    await approvals().priceExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member, { version: "price-extra.v1", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, netPence: 12000 });
+    expect(await itemOf(sup, s.extraId)).toMatchObject({ state: "approved_not_exported" });
+    expect(await all(sup, s.jobId, s.extraId).asked()).toMatchObject({ approvedNetPence: 12000, latestUnpricedPending: false });
   });
 });
