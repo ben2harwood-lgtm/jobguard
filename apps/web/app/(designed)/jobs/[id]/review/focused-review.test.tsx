@@ -6,7 +6,7 @@ const hooks = vi.hoisted(() => ({ values: [] as unknown[], slot: 0, effects: [] 
 vi.mock("react", async original => ({ ...(await original<typeof import("react")>()),
   useState: (initial: unknown) => {
     const slot = hooks.slot++;
-    if (!(slot in hooks.values)) hooks.values[slot] = initial;
+    if (!(slot in hooks.values)) hooks.values[slot] = typeof initial === "function" ? (initial as () => unknown)() : initial;
     return [hooks.values[slot], (value: unknown) => { hooks.values[slot] = typeof value === "function" ? value(hooks.values[slot]) : value; }];
   },
   useCallback: (fn: unknown) => fn,
@@ -140,6 +140,8 @@ describe("V2-SQ-N focused review screen", () => {
     // A unit over the contract's 40 characters, and an accepted row with no unit.
     expect(savedConfirmable(saved([row(1, { unit: "x".repeat(41) })]))).toBe(false);
     expect(savedConfirmable(saved([row(1, { unit: null })]))).toBe(false);
+    // A unit of only spaces saves, but Confirm scope trims it and asks for a unit, so it is not complete either.
+    expect(savedConfirmable(saved([row(1, { unit: " " })]))).toBe(false);
   });
 
   it("reads rows still proposed and empty answers from the review on screen", () => {
@@ -180,6 +182,10 @@ describe("V2-SQ-N focused review screen", () => {
     const field = (label: string, value: string) => ({ type: "text", value, checked: false, getAttribute: (name: string) => name === "aria-label" ? label : null });
     const assign = vi.fn();
     const alerts: Array<{ textContent: string }> = [];
+    const roomPrices: Array<{ value: string }> = [];
+    const windowListeners: Record<string, Array<(event: unknown) => void>> = {};
+    const pushState = vi.fn();
+    const back = vi.fn();
     const buttons: Array<{ textContent: string; disabled: boolean }> = [];
     const inside = { closest: () => null };
     const editor = { attributes: new Map<string, string>(), setAttribute(name: string, value: string) { this.attributes.set(name, value); },
@@ -191,17 +197,21 @@ describe("V2-SQ-N focused review screen", () => {
       for (const key of Object.keys(listeners)) delete listeners[key];
       for (const key of Object.keys(docListeners)) delete docListeners[key];
       alerts.length = 0; buttons.length = 0; buttons.push({ textContent: "Save review", disabled: false });
+      roomPrices.length = 0; pushState.mockReset(); back.mockReset();
+      for (const key of Object.keys(windowListeners)) delete windowListeners[key];
       editor.attributes.clear();
       const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" }
           : selector === "[data-focused-review-editor]" ? editor : null,
-        querySelectorAll: (selector: string) => selector.startsWith("input") ? fields : selector === '[role="alert"]' ? alerts : selector.endsWith(" button") ? buttons : [],
+        querySelectorAll: (selector: string) => selector.includes("Room price") ? roomPrices : selector.startsWith("input") ? fields
+          : selector === '[role="alert"]' ? alerts : selector.endsWith(" button") ? buttons : [],
         contains: (node: unknown) => node === inside, addEventListener: add(listeners), removeEventListener: () => undefined };
       Object.assign(editor, { querySelectorAll: root.querySelectorAll });
       vi.stubGlobal("document", { querySelector: () => root, getElementById: () => null, addEventListener: add(docListeners), removeEventListener: () => undefined });
-      vi.stubGlobal("window", { addEventListener: () => undefined, removeEventListener: () => undefined });
+      vi.stubGlobal("window", { addEventListener: add(windowListeners), removeEventListener: () => undefined });
+      vi.stubGlobal("history", { state: { tree: "next" }, pushState, back });
       vi.stubGlobal("CSS", { escape: (value: string) => value });
       vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
-      vi.stubGlobal("location", { assign });
+      vi.stubGlobal("location", { assign, href: `https://fictional.invalid/jobs/${jobId}/review`, pathname: `/jobs/${jobId}/review` });
     });
     async function ready() {
       await mount();
@@ -278,7 +288,8 @@ describe("V2-SQ-N focused review screen", () => {
     it("holds the app's own navigation while edits are unsaved", async () => {
       await ready();
       // The app's rail and bottom bar are buttons that change route, outside this screen.
-      const nav = { closest: (selector: string) => selector === "a[href], button" ? { closest: () => null } : null };
+      const button = (inNav: boolean) => ({ tagName: "BUTTON", closest: (selector: string) => inNav && selector.includes(".rr-navigation") ? {} : null });
+      const nav = { closest: (selector: string) => selector === "a[href], button" ? button(true) : null };
       const clean = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: nav };
       docListeners.click?.forEach(fn => fn(clean));
       expect(clean.preventDefault).not.toHaveBeenCalled();
@@ -291,6 +302,58 @@ describe("V2-SQ-N focused review screen", () => {
       const own = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: { closest: () => inside } };
       docListeners.click?.forEach(fn => fn(own));
       expect(own.preventDefault).not.toHaveBeenCalled();
+      // Nor are shell controls that keep the review on screen: a panel button (Messages) and a same-page link.
+      const link = (href: string) => ({ tagName: "A", getAttribute: () => href, closest: () => null });
+      for (const control of [button(false), link("#main")]) {
+        const kept = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: { closest: (selector: string) => selector === "a[href], button" ? control : null } };
+        docListeners.click?.forEach(fn => fn(kept));
+        expect(kept.preventDefault).not.toHaveBeenCalled();
+      }
+      // A link to another page is held.
+      const away = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: { closest: (selector: string) => selector === "a[href], button" ? link("/jobs") : null } };
+      docListeners.click?.forEach(fn => fn(away));
+      expect(away.preventDefault).toHaveBeenCalled();
+    });
+
+    it("guards browser Back and Forward between app routes while edits are unsaved", async () => {
+      await ready();
+      expect(pushState).not.toHaveBeenCalled();
+      type("550");
+      // One copy of this entry is pushed, which drops any Forward entry.
+      expect(pushState).toHaveBeenCalledTimes(1);
+      expect(pushState).toHaveBeenCalledWith({ tree: "next" }, "", `https://fictional.invalid/jobs/${jobId}/review`);
+      type("560");
+      expect(pushState).toHaveBeenCalledTimes(1);
+      // Back lands on the same page: it is pushed again and the screen says to save first.
+      windowListeners.popstate?.forEach(fn => fn({}));
+      expect(pushState).toHaveBeenCalledTimes(2);
+      expect(alert()).toBe("You have unsaved changes. Press Save review first, then open the full job.");
+      // Back to what was saved: nothing moves in the history until Back is pressed (a reload stays a reload).
+      type("100.00");
+      expect(back).not.toHaveBeenCalled();
+      expect(pushState).toHaveBeenCalledTimes(2);
+      // Then Back off the copy carries on back once, so one press leaves the page.
+      windowListeners.popstate?.forEach(fn => fn({}));
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(pushState).toHaveBeenCalledTimes(2);
+      windowListeners.popstate?.forEach(fn => fn({}));
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it("counts a room price typed but not applied as unsaved, and stops Save review until it is applied or cleared", async () => {
+      await ready();
+      roomPrices.push({ value: "900" });
+      fire("input");
+      vi.useFakeTimers(); try { fire("input"); vi.advanceTimersByTime(0); } finally { vi.useRealTimers(); }
+      const [top] = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
+      expect(top!.props.summary).toMatchObject({ unsaved: true });
+      const event = press("Save review");
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(alert()).toBe("A room price above is not applied yet. Press Apply one price, or clear it, then save.");
+      openFull();
+      expect(assign).not.toHaveBeenCalled();
+      roomPrices[0]!.value = "";
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
     });
 
     const press = (label: string) => {
@@ -337,8 +400,9 @@ describe("V2-SQ-N focused review screen", () => {
   });
 
   it("hands off to the full job's quote once the scope is confirmed, so pricing and the customer step happen there", async () => {
+    // replace, not assign: browser Back must not return to the confirmed review, which would only redirect again.
     const assign = vi.fn();
-    vi.stubGlobal("location", { assign });
+    vi.stubGlobal("location", { replace: assign });
     await mount();
     const review = nodes(render()).find(node => node.type === ReviewProposal)!;
     (review.props.onSnapshot as (snapshot: unknown) => void)({ ...capture, status: "scoped" });

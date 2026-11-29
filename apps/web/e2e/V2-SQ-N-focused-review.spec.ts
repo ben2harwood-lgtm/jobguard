@@ -63,6 +63,25 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await expect(page.getByTestId("focused-review-total-bottom")).toContainText("Every row has a price");
   await expect(page.getByRole("link", { name: "Open the full job", exact: true })).toHaveAttribute("href", /\/jobs\/[0-9a-f-]{36}\/work$/u);
 
+  // Browser Back and Forward between app routes cannot drop an unsaved edit: from a clean review, open Jobs, come
+  // Back, edit a price, then Forward stays here with the edit; Back stays too and says to save first.
+  const tilePrice = page.getByLabel("Price tile the floor");
+  await page.locator(".rr-app button:visible", { hasText: /^Jobs$/u }).first().click();
+  await expect(page).toHaveURL(/\/jobs$/u, { timeout: 30_000 });
+  await page.goBack();
+  await expect(tilePrice).toHaveValue("550.00", { timeout: 30_000 });
+  await tilePrice.fill("560");
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("unsaved changes");
+  await page.goForward();
+  await expect(page).toHaveURL(/\/review$/u);
+  await expect(tilePrice).toHaveValue("560");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/review$/u);
+  await expect(tilePrice).toHaveValue("560");
+  await expect(page.getByRole("alert").filter({ hasText: "You have unsaved changes" })).toBeVisible();
+  await tilePrice.fill("550.00");
+  await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+
   // "See the original words" opens the saved words rather than only scrolling to them.
   await page.getByRole("link", { name: "See the original words", exact: true }).click();
   await expect(page.locator("#focused-review-words")).toHaveAttribute("open", "");
@@ -96,6 +115,18 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await unit.fill(kept);
   await page.getByRole("button", { name: "Save review", exact: true }).click();
   await expect(page.getByTestId("focused-review-total-top")).toContainText("· complete");
+
+  // A one-price room amount typed but not applied is unsaved: Save review and Open the full job both stay and say so,
+  // and going back to itemised clears it.
+  await page.getByRole("radio", { name: "One price for the room" }).first().check();
+  await page.getByLabel(/^Room price /u).first().fill("900");
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("unsaved changes");
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "room price above is not applied" })).toBeVisible();
+  await page.getByRole("link", { name: "Open the full job", exact: true }).click();
+  await expect(page).toHaveURL(/\/review(#focused-review-words)?$/u);
+  await page.getByRole("radio", { name: "Itemised" }).first().check();
+  await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
 
   // Open the full job with an unsaved price: the screen stays, keeps the price, saves nothing and says to save first.
   await page.getByLabel("Price tile the floor").fill("575");
@@ -135,6 +166,11 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/work#quote$/u, { timeout: 30_000 });
   await expect(page.getByTestId("focused-review")).toHaveCount(0);
   await expect(page.getByLabel("Customer name", { exact: true })).toBeVisible({ timeout: 30_000 });
+  // The hand-off replaced the confirmed review in history, so Back does not land on a page that only redirects.
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/review(#focused-review-words)?$/u);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/work#quote$/u, { timeout: 30_000 });
   // Reopening the focused screen for a confirmed job goes straight to the full job too.
   await page.goto(page.url().replace(/\/work#quote$/u, "/review"));
   await expect(page).toHaveURL(/\/work#quote$/u, { timeout: 30_000 });

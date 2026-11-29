@@ -41,7 +41,34 @@ export function summaryFromLabel(label: string): { total: string; needed: string
  * saved review and is not confirmable yet. */
 export function savedConfirmable(capture: CaptureWorkspaceResponse) {
   if (!capture.review) return false;
+  // The same blank-field checks Confirm scope makes before it saves (a unit of only spaces is no unit).
+  const blank = (text: string | null | undefined) => !text?.trim();
+  for (const line of capture.review.lines) {
+    if (line.disposition === "proposed" || blank(line.description)) return false;
+    if (line.disposition === "accepted" && (line.quantity === null || blank(line.unit))) return false;
+    if (line.disposition === "dismissed" && blank(line.dismissalReason)) return false;
+  }
+  for (const q of capture.review.questions) {
+    if ((q.blocking && q.disposition !== "answered") || (!q.blocking && q.disposition === "unresolved") ||
+      (q.disposition === "answered" && blank(q.answer))) return false;
+  }
   try { assertReviewConfirmable(proposalReviewV1.parse(capture.review)); return true; } catch { return false; }
+}
+
+/** A one-price room amount typed but not applied yet: Save review would not save it, so it counts as unsaved. */
+export function pendingRoomPrice(root: ParentNode) {
+  return [...root.querySelectorAll<HTMLInputElement>('input[aria-label^="Room price "]')].some(input => input.value.trim() !== "");
+}
+
+/** Controls that take the builder off this review: links to another page, and the shell's route buttons (rail,
+ * bottom bar, brand, search results, workspace switch). Same-page links and panel buttons stay usable. */
+export function leavesReview(control: Element, here: string) {
+  if (control.tagName === "A") {
+    const href = control.getAttribute("href") ?? "";
+    if (href.startsWith("#")) return false;
+    try { return new URL(href, here).pathname !== new URL(here).pathname; } catch { return true; }
+  }
+  return Boolean(control.closest(".rr-navigation, .rr-mobile-nav, .rr-search-results, .rr-profile-options"));
 }
 
 /** Rows still to choose and questions still to answer, from the saved draft (before the screen has read the review). */
@@ -98,7 +125,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   const [checks, setChecks] = useState<Checks | null>(null);
   // Unsaved edits: what the review shows now, against what it showed when it last loaded or saved. Leaving with
   // unsaved edits never saves for the builder; the screen stays and says to save first.
-  const [nav] = useState(() => ({ base: null as string | null, pending: null as string | null, dirty: false }));
+  const [nav] = useState(() => ({ base: null as string | null, pending: null as string | null, dirty: false, onCopy: false }));
   const [unsaved, setUnsaved] = useState(false);
   const [leaveProblem, setLeaveProblem] = useState("");
   const tenantId = workspace?.tenantId ?? null;
@@ -140,10 +167,11 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   /** Open the full job, unless the review has unsaved edits: then stay, keep them, and say to save first. */
   const leave = () => {
     const at = root();
-    if (at && nav.base !== null && editorState(at) !== nav.base) { stay(); return; }
+    if (at && ((nav.base !== null && editorState(at) !== nav.base) || pendingRoomPrice(at))) { stay(); return; }
     location.assign(full);
   };
-  useEffect(() => { if (handOff) location.assign(`${full}#quote`); }, [handOff, full]);
+  // replace, so browser Back does not return to a confirmed review that would only redirect again.
+  useEffect(() => { if (handOff) location.replace(`${full}#quote`); }, [handOff, full]);
   useEffect(() => {
     if (!capture || typeof document === "undefined") return;
     const root = document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
@@ -157,7 +185,11 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       if (!busy && editor?.hasAttribute("inert")) { editor.removeAttribute("inert"); editor.removeAttribute("aria-busy"); }
       setLive(root.querySelector("[data-testid=running-total]")?.textContent ?? null);
       setChecks(liveChecks(root));
-      nav.dirty = nav.base !== null && editorState(root) !== nav.base;
+      nav.dirty = (nav.base !== null && editorState(root) !== nav.base) || pendingRoomPrice(root);
+      // Browser Back and Forward between app routes change the page without unloading it. While edits are unsaved,
+      // a copy of this entry is pushed once: that drops any Forward entries, and Back lands on this same page.
+      // Nothing is stepped over when the edits are saved (that would race a reload); Back does it, below.
+      if (nav.dirty && !nav.onCopy) { history.pushState(history.state, "", location.href); nav.onCopy = true; }
       setUnsaved(nav.dirty);
       if (!nav.dirty) setLeaveProblem("");
     };
@@ -179,6 +211,11 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         stay("A price above is not a number JobGuard can read. Fix it, or clear it to leave that row without a price, then save.");
         return;
       }
+      if (pendingRoomPrice(root)) {
+        event.preventDefault(); event.stopPropagation();
+        stay("A room price above is not applied yet. Press Apply one price, or clear it, then save.");
+        return;
+      }
       nav.pending = editorState(root);
       editor?.setAttribute("inert", "");
       editor?.setAttribute("aria-busy", "true");
@@ -189,10 +226,19 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     // header and search results are buttons that change route in the app, not links), a reload or closing the tab.
     const elsewhere = (event: MouseEvent) => {
       const control = (event.target as Element | null)?.closest?.("a[href], button");
-      if (!control || !nav.dirty || root.contains(control)) return;
+      if (!control || !nav.dirty || root.contains(control) || !leavesReview(control, location.href)) return;
       event.preventDefault(); event.stopPropagation(); stay();
     };
     const unload = (event: BeforeUnloadEvent) => { if (nav.dirty) event.preventDefault(); };
+    // Back off the pushed copy lands on this page's own entry. With unsaved edits, push the copy again and say to
+    // save first. With nothing unsaved, carry on back, so one press of Back still leaves the page.
+    const back = () => {
+      if (!nav.onCopy || !location.pathname.endsWith("/review")) return;
+      if (nav.dirty) { history.pushState(history.state, "", location.href); stay(); return; }
+      nav.onCopy = false;
+      history.back();
+    };
+    window.addEventListener("popstate", back);
     root.addEventListener("input", later);
     root.addEventListener("change", later);
     root.addEventListener("click", later);
@@ -203,7 +249,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       watch.disconnect(); timers.forEach(clearTimeout);
       root.removeEventListener("input", later); root.removeEventListener("change", later); root.removeEventListener("click", later);
       root.removeEventListener("click", saving, true); document.removeEventListener("click", elsewhere, true);
-      window.removeEventListener("beforeunload", unload);
+      window.removeEventListener("beforeunload", unload); window.removeEventListener("popstate", back);
     };
   }, [capture, jobId]);
   const price = !capture || live === null ? null : (live ? summaryFromLabel(live) : null) ?? totalSummary(capture);
