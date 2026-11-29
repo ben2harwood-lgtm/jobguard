@@ -12,7 +12,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void | (() => void)) => { if (hooks.collecting) hooks.effects.push(effect); },
 }));
-import { FocusedReview, liveChecks, rowNeedsCheck, savedChecks, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
+import { FocusedReview, liveChecks, savedChecks, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { Legacy, Shell } from "../../../designed-ui";
 
@@ -90,7 +90,7 @@ describe("V2-SQ-N focused review screen", () => {
     (review.props.onSnapshot as (snapshot: unknown) => void)(saved);
     const summaries = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
     expect(summaries.map(node => node.props.summary)).toEqual([1, 2].map(() =>
-      ({ total: "Total so far £150.00", needed: "Every row has a price", rows: 3, unchecked: 0, open: 0, complete: true })));
+      ({ total: "Total so far £150.00", needed: "Every row has a price", rows: 3, unchecked: 0, open: 0, unsaved: false, complete: true })));
   });
 
   it("reads the review's live total, so unsaved edits show in both summaries", () => {
@@ -112,10 +112,13 @@ describe("V2-SQ-N focused review screen", () => {
     const asked = { ...capture, proposal: { ...capture.proposal, questions: [{ question: { value: "Which tiles?" } }] } };
     expect(savedChecks(asked as never)).toEqual({ unchecked: 3, open: 1 });
     const priced = { total: "Total so far £10.00", needed: "Every row has a price" };
-    expect(withChecks(priced, { unchecked: 0, open: 0 }).complete).toBe(true);
-    expect(withChecks(priced, { unchecked: 1, open: 0 }).complete).toBe(false);
-    expect(withChecks(priced, { unchecked: 0, open: 1 }).complete).toBe(false);
-    expect(withChecks({ ...priced, needed: "1 row needs a price" }, { unchecked: 0, open: 0 }).complete).toBe(false);
+    const none = { unchecked: 0, open: 0 };
+    expect(withChecks(priced, none, true, false).complete).toBe(true);
+    expect(withChecks(priced, { unchecked: 1, open: 0 }, true, false).complete).toBe(false);
+    expect(withChecks(priced, { unchecked: 0, open: 1 }, true, false).complete).toBe(false);
+    expect(withChecks(priced, none, false, false).complete).toBe(false);
+    expect(withChecks(priced, none, true, true).complete).toBe(false);
+    expect(withChecks({ ...priced, needed: "1 row needs a price" }, none, true, false).complete).toBe(false);
     request.mockResolvedValue(Response.json(asked));
     await mount();
     const [top] = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
@@ -124,29 +127,77 @@ describe("V2-SQ-N focused review screen", () => {
     expect(text(shown)).toBe("Total so far £125.50 · incomplete1 row needs a price · 3 rows to check · 1 question to answer");
   });
 
-  it("counts a row Confirm scope would refuse: unchosen, no description, accepted without quantity or unit, dismissed without reason", () => {
-    const row = { disposition: "accepted", description: "Tile the floor", quantity: "6", unit: "m2", dismissalReason: null };
-    expect(rowNeedsCheck(row)).toBe(false);
-    expect(rowNeedsCheck({ ...row, unit: "" })).toBe(true);
-    expect(rowNeedsCheck({ ...row, unit: null })).toBe(true);
-    expect(rowNeedsCheck({ ...row, quantity: " " })).toBe(true);
-    expect(rowNeedsCheck({ ...row, description: " " })).toBe(true);
-    expect(rowNeedsCheck({ ...row, disposition: "proposed" })).toBe(true);
-    expect(rowNeedsCheck({ ...row, disposition: "dismissed", dismissalReason: "" })).toBe(true);
-    expect(rowNeedsCheck({ ...row, disposition: "dismissed", dismissalReason: "Customer will do it" })).toBe(false);
-    expect(rowNeedsCheck({ ...row, disposition: "merged", quantity: null })).toBe(false);
+  it("decides complete with Confirm scope's own rule on the saved review", () => {
+    const saved = (lines: object[]) => ({ ...capture, review: { version: "proposal_review_v1", reviewId: capture.reviewId, proposalId: capture.proposalId, jobId, revision: 1,
+      lines, questions: [] } }) as never;
+    const row = (n: number, fields: object) => ({ id: `00000000-0000-4000-8000-00000000010${n}`, scopeItemId: `00000000-0000-4000-8000-00000000020${n}`, origin: "proposal",
+      description: `Item ${n}`, room: "Kitchen", category: "Other", quantity: "1", unit: "item", unitPricePence: 100, disposition: "accepted",
+      dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: `Item ${n}`, ...fields });
+    expect(savedConfirmable(saved([row(1, {})]))).toBe(true);
+    expect(savedConfirmable(capture as never)).toBe(false);
+    // Every row dismissed: Confirm scope needs at least one accepted row.
+    expect(savedConfirmable(saved([row(1, { disposition: "dismissed", dismissalReason: "Not needed" })]))).toBe(false);
+    // A unit over the contract's 40 characters, and an accepted row with no unit.
+    expect(savedConfirmable(saved([row(1, { unit: "x".repeat(41) })]))).toBe(false);
+    expect(savedConfirmable(saved([row(1, { unit: null })]))).toBe(false);
   });
 
-  it("reads rows to check and empty answers from the review on screen, so unsaved edits count", () => {
-    const line = (disposition: string, fields: Record<string, string>) => ({
-      querySelector: (selector: string) => selector.includes("strong") ? { textContent: disposition }
-        : (label => label in fields ? { value: fields[label]! } : null)(/aria-label\^="(.+) "/u.exec(selector)![1]!) });
-    const full = { Description: "Tile", Quantity: "6", Unit: "m2" };
-    const rows = [line("proposed", full), line("accepted", full), line("accepted", { ...full, Unit: "" }),
-      line("dismissed", { ...full, "Dismissal reason": "" }), line("dismissed", { ...full, "Dismissal reason": "Not needed" })];
+  it("reads rows still proposed and empty answers from the review on screen", () => {
+    const strong = (value: string) => ({ textContent: value });
     const answer = (value: string) => ({ value });
-    const root = { querySelectorAll: (selector: string) => selector === ".review-line" ? rows : [answer(""), answer("Grey"), answer("  ")] };
-    expect(liveChecks(root as never)).toEqual({ unchecked: 3, open: 2 });
+    const root = { querySelectorAll: (selector: string) => selector.startsWith(".review-line")
+      ? [strong("proposed"), strong("accepted"), strong(" proposed ")] : [answer(""), answer("Grey"), answer("  ")] };
+    expect(liveChecks(root as never)).toEqual({ unchecked: 2, open: 2 });
+  });
+
+  describe("Open the full job with unsaved edits", () => {
+    const listeners: Record<string, (event: unknown) => void> = {};
+    const save = { textContent: "Save review", click: vi.fn() };
+    const assign = vi.fn();
+    beforeEach(() => {
+      save.click.mockReset(); assign.mockReset();
+      const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" } : null, querySelectorAll: (selector: string) => selector === "button" ? [save] : [],
+        addEventListener: (name: string, fn: (event: unknown) => void) => { listeners[name] = fn; }, removeEventListener: () => undefined };
+      vi.stubGlobal("document", { querySelector: () => root, getElementById: () => null });
+      vi.stubGlobal("CSS", { escape: (value: string) => value });
+      vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+      vi.stubGlobal("location", { assign });
+    });
+    async function editAndLeave() {
+      await mount();
+      hooks.effects = []; hooks.collecting = true; render(); hooks.collecting = false;
+      hooks.effects.forEach(effect => effect());
+      listeners.input!({ type: "input", target: { closest: () => ({}) } });
+      const link = nodes(render()).find(node => node.type === "a" && node.props.children === "Open the full job")!;
+      const prevent = vi.fn();
+      (link.props.onClick as (event: unknown) => void)({ preventDefault: prevent });
+      expect(prevent).toHaveBeenCalled();
+      expect(save.click).toHaveBeenCalledTimes(1);
+      expect(assign).not.toHaveBeenCalled();
+    }
+
+    it("saves through the review's own Save, then opens the full job", async () => {
+      await editAndLeave();
+      const review = nodes(render()).find(node => node.type === ReviewProposal)!;
+      (review.props.onSnapshot as (snapshot: unknown) => void)(capture);
+      expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work`);
+    });
+
+    it("stays and says so when the save does not land", async () => {
+      vi.useFakeTimers();
+      try {
+        await editAndLeave();
+        vi.advanceTimersByTime(15_000);
+        expect(assign).not.toHaveBeenCalled();
+        expect(nodes(render()).some(node => node.props.role === "alert" && String(node.props.children).startsWith("Your changes are not saved yet"))).toBe(true);
+      } finally { vi.useRealTimers(); }
+    });
+
+    it("shows unsaved changes in the summary and never says complete", async () => {
+      await editAndLeave();
+      const [top] = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
+      expect(top!.props.summary).toMatchObject({ unsaved: true, complete: false });
+    });
   });
 
   it("hands off to the full job's quote once the scope is confirmed, so pricing and the customer step happen there", async () => {

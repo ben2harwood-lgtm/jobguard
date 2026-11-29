@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openFullJobIfFocused } from "./helpers/focused-review";
 
 // The screens rebuilt from the approved design: every main screen and job tab opens on the
 // existing synthetic routes, and a job started from the design lands in its designed Work tab.
@@ -26,16 +27,13 @@ test("UI-DESIGN-JOBS main screens and job tabs open in the design", async ({ pag
   expect(errors).toEqual([]);
 });
 
-test("UI-DESIGN-JOBS a job started from the design opens its itemised quote, then its designed Work tab", async ({ page }) => {
+test("UI-DESIGN-JOBS a job started from the design opens in its designed Work tab", async ({ page }) => {
   await signIn(page);
   await page.goto("/jobs/new");
   await page.getByLabel("Work details").fill("Practice decorating. Protect room £200.00. Prepare walls £200.00. Paint walls £200.00. Finish trim £200.00. Clean site £100.00. Replace shelves");
   await page.getByRole("button", { name: "Make my draft", exact: true }).click();
   await page.getByRole("button", { name: "Check and edit my draft", exact: true }).click();
-  // V2-SQ-N: the draft opens on the focused review screen; "Open the full job" leads to the Work tab.
-  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/review$/u, { timeout: 30_000 });
-  await expect(page.getByTestId("focused-review")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("link", { name: "Open the full job", exact: true }).click();
+  await openFullJobIfFocused(page);
   await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/work$/u, { timeout: 30_000 });
   await expect(page.getByTestId("designed-job-work")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("navigation", { name: "Job sections" }).getByRole("button", { name: "Overview", exact: true }).click();

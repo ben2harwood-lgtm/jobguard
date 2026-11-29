@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { openFullJobIfFocused } from "./focused-review";
 
 // V2-SQ3: the spoken quote's ordinary journey, from words in Work details to a saved quote that reopens unchanged.
 export type Row = { description: string; quantity: string; unit: string; price: string; fill?: string };
@@ -63,6 +64,7 @@ export async function draftSaveAndReopen(page: Page, { words, rows, before, afte
   const capture = await (await captured).json() as { jobId: string; captureId: string; source: { kind: string; text: string; [key: string]: unknown } };
   expect(capture.source.text).toBe(words);
   await click(page, "Check and edit my draft");
+  await openFullJobIfFocused(page);
   await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
   expect(new URL(page.url()).pathname.split("/")[2]).toBe(capture.jobId);
   expect(await reviewRows(page)).toEqual(rows.map(({ fill: _fill, ...row }) => row));
@@ -70,12 +72,6 @@ export async function draftSaveAndReopen(page: Page, { words, rows, before, afte
   // A whole-job figure is shown for review and never written into a row.
   if (wholeJob) await expect(page.getByTestId("whole-job")).toHaveText(wholeJob);
   else await expect(page.getByTestId("whole-job")).toHaveCount(0);
-  // V2-SQ-N: the draft opens on its itemised quote; the customer and site, pricing and the preview are on the full job.
-  if (new URL(page.url()).pathname.endsWith("/review")) {
-    await page.getByRole("link", { name: "Open the full job", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
-    await expect(page.getByTestId("running-total")).toHaveText(before);
-  }
   await page.getByLabel("Customer name", { exact: true }).fill("Practice Customer");
   await page.getByLabel("Premises address", { exact: true }).fill("1 Practice Street");
   await expect(page.getByLabel("UK postcode", { exact: true })).not.toHaveValue("");

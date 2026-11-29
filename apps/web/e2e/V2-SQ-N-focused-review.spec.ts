@@ -64,31 +64,46 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await page.getByRole("link", { name: "See the original words", exact: true }).click();
   await expect(page.locator("#focused-review-words")).toHaveAttribute("open", "");
 
-  // The summaries say "complete" only when Confirm scope would pass: rows checked, units in, questions answered.
+  // The summaries say "complete" only when the saved review passes Confirm scope's own rule and nothing is unsaved.
   const lines = page.locator(".review-line");
   for (let i = 0; i < await lines.count(); i++) await lines.nth(i).getByRole("button", { name: /^Accept /u }).click();
   const answers = page.getByRole("textbox", { name: /^Answer /u });
-  // Every row priced is not enough: the total says "incomplete" until each row is checked and each question answered.
   expect(await answers.count()).toBeGreaterThan(0);
   await expect(page.getByTestId("focused-review-total-top")).toContainText("· incomplete");
   await expect(page.getByTestId("focused-review-total-top")).toContainText(/\d+ questions? to answer/u);
   for (let i = 0; i < await answers.count(); i++) await answers.nth(i).fill("Builder removes the waste in this practice job.");
+  // Everything chosen and answered, but not saved yet: still incomplete, and it says so.
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("· incomplete");
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("unsaved changes");
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
   for (const where of ["top", "bottom"]) {
     await expect(page.getByTestId(`focused-review-total-${where}`)).toContainText("Total so far £3,150.00 · complete");
-    await expect(page.getByTestId(`focused-review-total-${where}`)).not.toContainText(/to check|to answer/u);
+    await expect(page.getByTestId(`focused-review-total-${where}`)).not.toContainText(/to check|to answer|unsaved/u);
   }
-  // An accepted row with no unit would be refused, so the summaries go back to incomplete until it is filled.
+  // An accepted row with no unit fails Confirm scope's rule, so once saved the summaries say incomplete.
   const unit = lines.first().getByRole("textbox", { name: /^Unit /u });
   const kept = await unit.inputValue();
   await unit.fill("");
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
   for (const where of ["top", "bottom"]) await expect(page.getByTestId(`focused-review-total-${where}`)).toContainText("· incomplete");
-  await expect(page.getByTestId("focused-review-total-top")).toContainText("1 row to check");
   await unit.fill(kept);
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
   await expect(page.getByTestId("focused-review-total-top")).toContainText("· complete");
+
+  // Open the full job with an unsaved price: the review saves it first, and the Work page shows it.
+  await page.getByLabel("Price tile the floor").fill("575");
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("unsaved changes");
+  const leaving = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
+  await page.getByRole("link", { name: "Open the full job", exact: true }).click();
+  expect((await leaving).status()).toBe(200);
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/work$/u, { timeout: 30_000 });
+  await expect(page.getByLabel("Price tile the floor")).toHaveValue("575.00", { timeout: 30_000 });
+  await page.goBack();
+  await expect(page.getByTestId("focused-review")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel("Price tile the floor")).toHaveValue("575.00", { timeout: 30_000 });
 
   // Confirm scope saves, then hands off to the full job's quote, where the customer and site, pricing and the
   // preview live. Nothing is priced on this screen, so no typed rate can be left behind.
-  await page.getByRole("button", { name: "Save review", exact: true }).click();
   await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
   await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/work#quote$/u, { timeout: 30_000 });
   await expect(page.getByTestId("focused-review")).toHaveCount(0);
