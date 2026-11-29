@@ -1,6 +1,7 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { amounts, numberWords, plainDraft, spokenCount, spokenPounds, timing, total, workClause, type Cell } from "./capture-fixture-parser.js";
+import { amounts, numberWords, plainDraft, saidAmountOpen, spokenCount, spokenVerb, spokenPounds, timing, total, workClause, type Cell } from "./capture-fixture-parser.js";
+import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
  * V2-SQ-C Reader A, the context reader. Code only: no model, no network, no spend. It reads one spoken
@@ -24,6 +25,8 @@ function thousands(words: string): number | null {
   const value = spoken && !/\d/u.test(spoken[1]!) ? spokenPounds(spoken[1]!) : null;
   return value !== null && value > 0 && value < 1000 ? value * 100_000 : null;
 }
+/** Where one work item ends and the next begins inside a sentence: a comma, or "and"/"then" before a work verb. */
+const itemBreak = new RegExp(`,|\\s(?:and\\s+|then\\s+)*(?=(?:${spokenVerb.source.replace(/^\^/u, "")}))`, "iu");
 export const spokenNumbers: SpokenNumberReader = {
   money(words) {
     const text = words.trim();
@@ -40,24 +43,21 @@ export const spokenNumbers: SpokenNumberReader = {
     if (!/^[a-z]+(?:[\s-][a-z]+)?$/u.test(text) || /pounds|quid|hundred|thousand/u.test(text)) return null;
     return spokenPounds(text);
   },
+  // The same said-amount guards as the reader's own line prices (V2-SQ-M), on the amount's own work clause only:
+  // another item in the same sentence ("…, fit a handle for twenty pounds and fifty pence") never opens this one.
+  open: (before, after) => {
+    const ownBefore = before.split(itemBreak).at(-1) ?? before, ownAfter = after.split(itemBreak)[0] ?? after;
+    return saidAmountOpen(ownBefore, ownAfter, "line");
+  },
 };
 /** Reader B (SQ-G) passes its output through the same check. */
 export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string) =>
   checkUnderstandingNumbers(understanding, sourceText, spokenNumbers);
 
 // ---- Rooms ---------------------------------------------------------------------------------------------------
-const ROOM = "en[\\s-]?suite|ensuite|living room|dining room|utility room|utility|kitchen|bathroom|wc|cloakroom|hallway|hall|landing|stairs|staircase|lounge|bedroom|loft|garage|garden|roof|extension|conservatory|porch|office|study";
-const QUALIFIER = "upstairs|downstairs|front|back|master|main|spare|small|big|kids|other|top|first|second|third|fourth";
-/** "bedroom two", "bedroom 3": an ordinal only after "bedroom", and never the start of an amount or a count of coats. */
-const ORDINAL = "(?:one|two|three|four|five|[1-5])(?![\\d.,]|\\s*(?:k|grand|pounds|quid|hundred|thousand|coats?|of)\\b)";
 const OUTSIDE = /^(?:.*\s)?(?:garden|roof|back|front|outside)$/iu;
-const roomPart = `(?:(?:${QUALIFIER})\\s+)?(?:bedroom\\s+${ORDINAL}|${ROOM})(?:\\s+(?:upstairs|downstairs)(?![\\p{L}]))?`;
 const roomMention = new RegExp(`(?<![\\p{L}])(?:out the (?:back|front)|${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?)(?![\\p{L}])(?!\\s+(?:walls?|fences?|gates?|sheds?|paths?|taps?)\\b)`, "iu");
-/** "In the kitchen rip out …", "Upstairs bathroom strip out", "then the hallway paint …": the room words before the work. */
-const roomLead = "(?:(?:right|ok|okay|so|um|er|well)[\\s,]+)*(?:(?:and\\s+)?(?:then\\s+)?(?:(?:in|on|up on|at)\\s+)?(?:the\\s+)?|out the\\s+)";
 const leadingRoom = new RegExp(`^${roomLead}(${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?|back|front)[\\s,:-]+`, "iu");
-/** A clause that only names a room ("In the kitchen", "Upstairs bathroom", "Out the back"): it opens the room for what follows. */
-const roomOnly = new RegExp(`^${roomLead}(${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?|back|front)[\\s,:-]*$`, "iu");
 /** "new suite supply and fit 3200": a verb with no object of its own finishes the item before it. */
 const bareVerb = /^(?:supply and fit|supply and install|supply|fit|install|fitted|supplied)(?:\s+(?:£?\d[\d,.]*(?:\s*(?:grand|k))?|for\b.*|at\b.*))?$/iu;
 /** A bare room at the end of continuous speech ("… fit new units bathroom", "… then the kitchen") opens the next item's room. */
@@ -125,6 +125,8 @@ export function tradeOf(description: string, room: string | null): { trade: JobT
   }
   // "fit new ones" in the kitchen: the room says what is being fitted.
   if (room && /kitchen/iu.test(room) && /^(?:fit|install|supply)\b/iu.test(description)) return { trade: "Kitchen fitting", word: "kitchen" };
+  // "supply and fit" in a bathroom: the room says the suite is being fitted. ("strip out" already matched Strip-out.)
+  if (room && /\b(?:bath ?room|en[- ]?suite|wc|cloakroom)\b/iu.test(room) && /^(?:fit|install|supply)\b/iu.test(description)) return { trade: "Plumbing", word: "bathroom" };
   return { trade: "Other", word: null };
 }
 
@@ -138,9 +140,24 @@ const plainCommaTail = /^\s*,(?![^]*(?:\d|\b(?:or|no|nah|actually|sorry|make tha
 const measure = new RegExp(`(?:(about|around|roughly|approximately)\\s+)?(\\d{1,4}(?:\\.\\d{1,2})?|${numberWord})\\s+(square\\s+met(?:re|er)s?|sq(?:uare)?\\.?\\s?m|m2|m²|linear\\s+met(?:re|er)s?|met(?:re|er)s?)(?![\\p{L}])`, "iu");
 const perMetre = new RegExp(`(?:\\bat|,)\\s+(£?\\d[\\d,]*(?:\\.\\d{1,2})?(?:\\s*(?:pounds|quid))?|${numberWord}(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred))*\\s+(?:pounds|quid))\\s+(?:a|per|each)\\s+(?:square\\s+|linear\\s+)?met(?:re|er)\\b`, "iu");
 // "for 2400", "at 300", ", 650" at the end: a bare figure in a price position is a price in pounds.
-const pricedBare = /(?:\b(?:for|at)\s+|,\s*)(£?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?:\s*(?:grand|k))?)(?=\s*(?:each|apiece|a piece)?\s*$|\s*,)/iu;
+const pricedBare = /(?:\b(?:for|at)\s+|,\s*)(£?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?:\s*(?:grand|k))?)(?=\s*(?:each|apiece|a piece)?\s*$|\s*,|\s+(?:a|an|per)\s+[\p{L}-]+\s*$)/iu;
 const strayNumber = /(?<![\p{L}\p{N}£.,])(\d{2,}(?:,\d{3})*(?:\.\d{1,2})?|\d+\s*(?:grand|k))(?![\p{L}\p{N}])/iu;
 const strayWords = new RegExp(`(?:(?:${numberWord}|a)[\\s-]+(?:and\\s+)?)+(?:hundred|thousand|grand)(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred))*`, "iu");
+// VAT words after a price never change the number; they add a VAT question (the parser's rule, #1033).
+const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
+const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
+const vatOnly = new RegExp(`^${vatTail}\\.?$`, "iu");
+const eachAfter = new RegExp(`^\\s*(?:each|apiece|a piece)${vatTail}?\\.?\\s*$`, "iu");
+const perAfter = new RegExp(`^\\s+(?:per|an?)\\s+([\\p{L}-]+)${vatTail}?\\.?$`, "iu");
+/** "a door" or "per door" is per-item only for the line's own counted thing: "six doors at fifty pounds a door". */
+// Rate qualifier guard: "a/an/per <noun>" right after an amount is a rate whatever follows it.
+const perAnyAfter = /^\s+(?:per|an?)\s+([\p{L}-]+)(?![\p{L}])/iu;
+const countedBefore = new RegExp(`(?:\\d{1,4}|${numberWord})\\s+(?:[\\p{L}-]+\\s+){0,2}([\\p{L}-]+)\\s+(?:for|at)\\s*$`, "iu");
+function sameUnit(unit: string, perWord: string): boolean {
+  const a = unit.toLowerCase(), b = perWord.toLowerCase();
+  return [a, `${a}s`, `${a}es`].includes(b) || [`${b}s`, `${b}es`].includes(a);
+}
+const vatQuestion = (value: string) => `Confirm VAT: you said “${value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`;
 const notCounted = /^(?:coats?|days?|weeks?|hours?|men|lads|pounds|quid|grand|hundred|thousand|times|layers|percent|metres?|meters?|square|sq|m2|m²|of|the|a|an|and|or|to|in|on|for|at)$/iu;
 
 type Field<T> = { value: T; provenance: { kind: "extracted"; span: { sourceId: string; sourceVersion: 1; start: number; end: number } }
@@ -155,6 +172,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
   let unit: Field<string | null> = { value: null, provenance: { kind: "defaulted", note: "Not said; confirm before quoting" } };
   let price: Field<number | null> = { value: null, provenance: { kind: "defaulted", note: "Price not said exactly; never invented" } };
   let priceBasis: JobUnderstanding["lines"][number]["priceBasis"] = "none";
+  let perWord: string | null = null, perCountAt = -1, keptCountAt = -1, vatSaid = false;
   const label = () => value.slice(0, descriptionEnd).trim().replace(/[\s,]+$/u, "").slice(0, 160);
 
   const m = measure.exec(value);
@@ -168,9 +186,16 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     if (rate && !inTotalClause) {
       const pence = spokenNumbers.money(rate[1]!);
       // A second rate or a correction after this one ("60 a metre, or 80 a metre") leaves the rate open.
-      if (pence !== null && !plainCommaTail.test(`,${value.slice(rate.index + rate[0].length)}`) && value.slice(rate.index + rate[0].length).trim().replace(/^[.,;]$/u, ""))
+      const tail = value.slice(rate.index + rate[0].length);
+      const vat = vatOnly.test(tail);
+      const at = rate.index + rate[0].indexOf(rate[1]!);
+      if (pence !== null && saidAmountOpen(hideRoomNumbers(value).slice(0, at), hideRoomNumbers(value).slice(at + rate[1]!.length), "line")) questions.push(`Confirm the rate: ${value.slice(0, 450)}`);
+      else if (pence !== null && !vat && !plainCommaTail.test(`,${tail}`) && tail.trim().replace(/^[.,;]$/u, ""))
         questions.push(`Confirm the rate: ${value.slice(0, 450)}`);
-      else if (pence !== null) { price = { value: pence, provenance: cite(rate.index + rate[0].indexOf(rate[1]!), rate[1]!.length) }; priceBasis = "per_unit"; }
+      else if (pence !== null) {
+        price = { value: pence, provenance: cite(rate.index + rate[0].indexOf(rate[1]!), rate[1]!.length) }; priceBasis = "per_unit";
+        if (vat) vatSaid = true;
+      }
     }
     // "14 square metres of vinyl at 32 a metre": words after the measure still name the work.
     const between = value.slice(m.index + m[0].length, rate?.index ?? value.length);
@@ -183,15 +208,28 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       const text = bare[1]!;
       candidates.push({ text, at: bare.index + bare[0].length - text.length, pence: spokenNumbers.money(text) });
     }
-    if (candidates.length === 1 && candidates[0]!.pence !== null && !approximate.test(value.slice(0, candidates[0]!.at))) {
+    // Every said-amount guard, the same function the draft path and the totals call (V2-SQ-M: "up to £200" is asked about).
+    // "bedroom two £300": the room's number is its name, not a second number (V2-SQ-L).
+    const shown = hideRoomNumbers(value);
+    const open = (found: { text: string; at: number }) => saidAmountOpen(shown.slice(0, found.at), shown.slice(found.at + found.text.length), "line");
+    if (candidates.length === 1 && candidates[0]!.pence !== null && !approximate.test(value.slice(0, candidates[0]!.at)) && !open(candidates[0]!)) {
       const found = candidates[0]!;
       const after = value.slice(found.at + found.text.length);
-      const each = /^\s*(?:each|apiece|a piece)\s*$/iu.test(after);
-      if (after.trim() && !each && !plainCommaTail.test(after)) questions.push(`Confirm price: ${value.slice(0, 450)}`);
+      const whole = perAfter.exec(after), counted = countedBefore.exec(value.slice(0, found.at));
+      const per = whole ?? perAnyAfter.exec(after);
+      const each = eachAfter.test(after) || !!per && !!counted && sameUnit(counted[1]!, per[1]!);
+      const vat = vatOnly.test(after);
+      if (after.trim() && !each && !vat && !plainCommaTail.test(after)) questions.push(`Confirm price: ${value.slice(0, 450)}`);
       else {
         price = { value: found.pence!, provenance: cite(found.at, found.text.length) };
         priceBasis = each ? "each" : "line";
         descriptionEnd = found.at;
+        // Checked again after the count is read: the count kept must be the thing "a <noun>" names.
+        // "a piece" is "each" and names no counted thing.
+        if (each && per && counted && !eachAfter.test(after)) { perWord = per[1]!; perCountAt = counted.index; }
+        if (vatWords.test(after)) vatSaid = true;
+        // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
+        if (each && per && !whole && !eachAfter.test(after)) questions.push(`Check “${value.slice(0, 400)}”: the words after the price were not read into this line.`);
       }
     } else if (candidates.length) questions.push(`Confirm price: ${value.slice(0, 450)}`);
     else {
@@ -234,11 +272,23 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
         break;
       }
       quantity = { value: String(count), provenance: cite(match.index, match[1]!.length) };
+      keptCountAt = match.index;
       unit = { value: counted.slice(0, 40), provenance: cite(match.index + match[0].indexOf(counted, match[1]!.length), Math.min(counted.length, 40)) };
       break;
     }
+    // "six doors and two windows at fifty pounds a window" or "six doors and two doors at fifty pounds a door":
+    // the count kept is not the one the price was read against, so the price stays open.
+    if (perWord && !(quantity.value !== null && unit.value && keptCountAt === perCountAt
+      && sameUnit(unit.value.split(/\s+/u).at(-1)!, perWord))) {
+      price = { value: null, provenance: { kind: "defaulted", note: "Price not said exactly; never invented" } };
+      priceBasis = "none"; vatSaid = false;
+      questions.push(`Confirm price: ${value.slice(0, 450)}`);
+      descriptionEnd = value.length;
+      description = value.replace(/(?:\s+(?:for|at)|[\s,]+)+$/iu, "").slice(0, 500);
+    }
     if (priceBasis === "each" && quantity.value === null) questions.push(`Confirm how many: “${label()}” is priced each.`);
   }
+  if (vatSaid) questions.push(vatQuestion(value));
   const { trade, word } = tradeOf(description, room);
   return {
     line: {
@@ -270,7 +320,9 @@ function totals(text: string): TotalPrice[] {
     const clause = text.slice(clauseStart, clauseEnd);
     const phraseAt = phrase.index - clauseStart, phraseEnd = phraseAt + phrase[0].length;
     // A measure or a count ("12 square metres", "6 doors") is never a total price.
-    const prices = [...clause.matchAll(priceNear)].filter(match => /\d|pounds|quid|grand/iu.test(match[0])
+    // "Bedroom 2 £500": the room's ordinal is never one of the clause's prices (V2-SQ-L). Same length, same indexes.
+    const read = hideRoomNumbers(clause);
+    const prices = [...read.matchAll(priceNear)].filter(match => /\d|pounds|quid|grand/iu.test(match[0])
       && !/^\s*(?:square|sq\b|m2|m²|met(?:re|er)s?|linear|mm|cm|coats?|days?|weeks?|hours?|units?|doors?|items?|rooms?)/iu.test(clause.slice(match.index + match[0].length)));
     // The price said with the total words: the one nearest them.
     const price = prices.length ? prices.reduce((best, match) => Math.min(Math.abs(match.index - phraseEnd), Math.abs(match.index + match[0].length - phraseAt))
@@ -288,7 +340,11 @@ function totals(text: string): TotalPrice[] {
     const unsure = !!price && (/\b(?:about|around|roughly|approximately|approx|say|call it|maybe|reckon)\s+$/iu.test(clause.slice(0, price.index))
       || /^[\s,]*(?:no|sorry|actually|oh|wait)[,\s]+(?:make (?:that|it)|it'?s|i mean)\b/iu.test(text.slice(clauseStart + priceEnd, clauseStart + priceEnd + 60)));
     const single = !!price && (prices.length === 1 || prices.filter(match => match.index > lo - 40 && match.index < hi + 40).length === 1);
-    const pence = single && !unsure ? spokenNumbers.money(words) : null;
+    // Totals call the same function as line prices (saidAmountOpen), with the words of the same clause either side:
+    // "a quarter of a thousand pounds", "five hundred pounds or six hundred", "500 pounds per day" all stay open and
+    // are asked about with the whole phrase. The unsure words and corrections above are extra, for totals only.
+    const partial = !!price && saidAmountOpen(read.slice(0, priceAt), read.slice(priceEnd));
+    const pence = single && !unsure && !partial ? spokenNumbers.money(words) : null;
     found.push({ start: clauseStart + priceAt, end: clauseStart + priceEnd, pence: price ? pence : null, room: room ? roomName(room[0]) : null,
       text: clause.trim(), clauseStart: phraseStart, clauseEnd: phraseStop, phraseStart, phraseEnd: phraseStop });
   }
@@ -440,6 +496,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   }
   const areaPrices: JobUnderstanding["areaPrices"] = [];
   let wholeJobPrice: JobUnderstanding["wholeJobPrice"] = null;
+  let wholeJobConflict = false;
   for (const price of priced) {
     if (price.pence === null) { questions.push({ text: `You said “${price.text.slice(0, 300)}”. Check that price; it was not read exactly.` }); continue; }
     const provenance = { kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: price.start, end: price.end } };
@@ -451,7 +508,21 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
       areaPrices.push({ areaKey: key, pence: price.pence, provenance });
     } else if (room) areaPrices.push({ areaKey: room.key, pence: price.pence, provenance });
     else if (!wholeJobPrice) wholeJobPrice = { pence: price.pence, provenance };
-    else questions.push({ text: `You said more than one whole-job price (“${price.text.slice(0, 200)}”). Check which applies.` });
+    else if (wholeJobPrice.pence !== price.pence) {
+      // Two different whole-job figures: neither is offered; the builder says which applies.
+      wholeJobConflict = true;
+      questions.push({ text: `You said more than one whole-job price (“${price.text.slice(0, 200)}”). Check which applies.` });
+    }
+  }
+  if (wholeJobConflict) wholeJobPrice = null;
+  // Two different totals for one room ("Bathroom all in 500 pounds. Bathroom all in 600 pounds."): neither is offered.
+  // The same figure said twice is kept once.
+  for (const key of new Set(areaPrices.map(price => price.areaKey))) {
+    const said = areaPrices.filter(price => price.areaKey === key);
+    if (said.length < 2) continue;
+    const keep = new Set(said.map(price => price.pence)).size === 1 ? [said[0]!] : [];
+    if (!keep.length) questions.push({ text: `You said more than one price for ${areas.find(area => area.key === key)?.name.value ?? key}. Check which applies.`.slice(0, 500), areaKey: key });
+    areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => price.areaKey !== key || keep.includes(price)));
   }
   for (const note of draft.notes) if (/^Confirm timing/u.test(note)) questions.push({ text: note.slice(0, 500) });
   const firstStart = text.length - text.trimStart().length;

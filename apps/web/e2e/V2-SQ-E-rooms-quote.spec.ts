@@ -4,9 +4,37 @@ import { openCapture } from "./helpers/capture-journey";
 // V2-SQ-E: three rooms from the review reach the saved quote, the preview and the customer's quote page, with the
 // bathroom shown as one room total. Runs in the desktop (1280) and mobile-360 projects. Totals never change.
 test.setTimeout(180_000);
+// The room layout is V2-only: the quote workspace offers it only when JOBGUARD_LOCAL_V2=1 (quote.application.ts).
+// The main web shards run without V2, so there they prove the plain quote is unchanged; under V2 the full journey runs.
+const v2 = process.env.JOBGUARD_LOCAL_V2 === "1";
 const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds and in the hallway paint the walls six hundred pounds";
 
+test("without V2 the quote editor keeps the plain list: no room heads and no Show as switch", async ({ page }) => {
+  test.skip(v2, "V2 is on; the rooms journey below runs instead");
+  const click = async (name: string) => { const button = page.getByRole("button", { name, exact: true }); await expect(button).toBeEnabled(); await button.click(); };
+  await openCapture(page);
+  await page.getByLabel("Work details").fill(words);
+  await click("Make my draft");
+  await click("Check and edit my draft");
+  await expect(page.locator(".room-head h2")).toHaveText(["Kitchen", "Bathroom", "Hallway"]);
+  await click("Save customer and site");
+  await expect(page.getByRole("form", { name: "Customer and site details" }).locator("fieldset")).toBeEnabled();
+  const lines = page.locator(".review-line");
+  for (let i = 0; i < await lines.count(); i++) await lines.nth(i).getByRole("button", { name: /^Accept /u }).click();
+  const answers = page.getByRole("textbox", { name: /^Answer /u });
+  for (let i = 0; i < await answers.count(); i++) await answers.nth(i).fill("Builder removes the waste in this practice job.");
+  await click("Save review");
+  await click("Confirm scope");
+  await click("Price the work");
+  const quote = page.locator(".quote-editor");
+  await expect(quote).toHaveAttribute("data-quote-ready", "true");
+  await expect(quote.locator(".quote-room-head")).toHaveCount(0);
+  await expect(quote.getByLabel(/^Show .+ as$/u)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Preview this quote" })).toBeVisible();
+});
+
 test("rooms: the bathroom as one room total in the editor, the preview and the customer's quote, and the same after reopening", async ({ page, browser }) => {
+  test.skip(!v2, "the room layout is V2-only (JOBGUARD_LOCAL_V2=1); the v2-seed suite proves the stored layout");
   const click = async (name: string) => { const button = page.getByRole("button", { name, exact: true }); await expect(button).toBeEnabled(); await button.click(); };
   const noSideScroll = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await openCapture(page);
