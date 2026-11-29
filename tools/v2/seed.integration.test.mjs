@@ -2981,6 +2981,53 @@ test("e9: an approved extra re-priced in Extras shows as waiting for approval, n
   assert.equal(view.draft.state, "awaiting_approval", "only the £36 revision was approved");
 });
 
+async function e9ReviveWithdrawn(approve) {
+  const { jobId, choices, command, app } = await e9Setup();
+  const { choices: [over] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  const { choices: [replaced] } = await choices.command(jobId, command(1, { chosen: { item: "Fictional zellige tile", amount: "40.00" } }));
+  assert.equal(replaced.draft.amount, "90.00");
+  // After the replacement, the builder uses "Change price" in Extras on the withdrawn £36 extra.
+  const old = (await app.variation.get(jobId)).variations.find(item => item.id === over.draft.variationId);
+  assert.equal(old.state, "rejected");
+  const revisionId = randomUUID();
+  await app.variation.command(jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId,
+    expectedRevisionId: old.currentRevisionId, description: old.description,
+    price: { quantity: "6", unit: "m2", unitRatePence: 500, direction: "addition" } });
+  if (approve) await app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: old.id,
+    revisionId, approvalId: randomUUID(), attestation: e9Attestation });
+  return { jobId, choices, app, oldId: old.id, revisionId };
+}
+
+test("e9: an extra re-priced in Extras after its choice was replaced is withdrawn again on the next read", async () => {
+  const { jobId, choices, app, oldId, revisionId } = await e9ReviveWithdrawn(false);
+  const [view] = await choices.read(jobId);
+  assert.equal(view.draft.amount, "90.00");
+  assert.equal(view.unfinished, null);
+  assert.equal(view.warning, null);
+  const settled = (await app.variation.get(jobId)).variations.find(item => item.id === oldId);
+  assert.equal(settled.state, "rejected");
+  assert.equal(settled.currentRevisionId, revisionId);
+  assert.equal(settled.revisions.find(revision => revision.id === revisionId).rejected, true);
+  assert.equal((await app.variation.get(jobId)).pendingExtrasPence, 9000, "only the £90 replacement can be approved");
+  await assert.rejects(app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: oldId,
+    revisionId, approvalId: randomUUID(), attestation: e9Attestation }));
+  await choices.read(jobId);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_rejection WHERE variation_id = $1", [oldId])).rows[0].n, 2,
+    "a second read adds no rejection");
+});
+
+test("e9: a withdrawn extra re-priced and approved in Extras is left alone and the choice warns", async () => {
+  const { jobId, choices, app, oldId, revisionId } = await e9ReviveWithdrawn(true);
+  const [view] = await choices.read(jobId);
+  assert.equal(view.draft.amount, "90.00");
+  assert.equal(view.unfinished, null);
+  assert.equal(view.warning, "A withdrawn extra for this choice was re-priced and approved in Extras: check it isn't charged twice");
+  const kept = (await app.variation.get(jobId)).variations.find(item => item.id === oldId);
+  assert.equal(kept.currentRevisionId, revisionId);
+  assert.equal(kept.revisions.find(revision => revision.id === revisionId).approved, true, "E9 never changes an approved variation");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_rejection WHERE variation_id = $1", [oldId])).rows[0].n, 1);
+});
+
 test("e9: the same choice version sent twice at once gives one variation", async () => {
   const { jobId, choices, command } = await e9Setup();
   const set = command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } });

@@ -12,6 +12,7 @@ type Workspace = Awaited<ReturnType<VariationApplication["get"]>>;
 type Variation = Workspace["variations"][number];
 
 export const CHOICE_AGREED_WARNING = "Approved extra no longer matches this choice: raise a credit if needed";
+export const CHOICE_REVIVED_WARNING = "A withdrawn extra for this choice was re-priced and approved in Extras: check it isn't charged twice";
 
 export type ChoiceAllowanceView = {
   factId: string; question: string; neededBy: string; factStatus: string;
@@ -38,6 +39,12 @@ const withdrawnNow = (variation: Variation) => variation.state === "rejected" &&
 // The badge follows the revision it shows: an earlier approval does not make a re-priced revision approved.
 const revisionApproved = (variation: Variation, revisionId: string | undefined) =>
   variation.revisions.some(revision => revision.id === revisionId && revision.approved);
+// An extra E9 withdrew that the builder later re-priced and approved in Extras.
+const revived = (fact: ChoiceAllowanceFact, workspace: Workspace) => fact.versions.some(version => {
+  if (!version.withdrawVariationId || version.steps.find(step => step.step === "current")?.outcome !== "withdrawn") return false;
+  const variation = workspace.variations.find(item => item.id === version.withdrawVariationId);
+  return !!variation?.revisions.some(revision => revision.approved);
+});
 const errorCode = (error: unknown) => (error as { code?: string })?.code ?? (error instanceof Error ? error.message : "UNKNOWN");
 
 // V2-E9. Main's variation command is called exactly as it is; this file never prices through propose,
@@ -79,7 +86,33 @@ export class ChoiceAllowanceApplication {
         unfinished.set(fact.factId, errorCode(error));
       }
     }
+    await this.sweepRevived(context, jobId, unfinished);
     return unfinished;
+  }
+
+  // Main's Extras can re-price an extra E9 withdrew, which makes it approvable again beside its replacement.
+  // Each read or save withdraws any such revived revision again, under an id derived from it. One the builder
+  // has already approved is left as it is (E9 never changes an approved variation); the choice shows a warning.
+  private async sweepRevived(context: Parameters<ChoiceAllowanceRepository["read"]>[0], jobId: string, unfinished: Map<string, string>) {
+    const facts = await this.choices.read(context, jobId);
+    const withdrawn = facts.flatMap(fact => fact.versions.flatMap(version => version.withdrawVariationId && version.rejectionId &&
+      version.steps.find(step => step.step === "current")?.outcome === "withdrawn"
+      ? [{ factId: fact.factId, variationId: version.withdrawVariationId, rejectionId: version.rejectionId }] : []));
+    if (!withdrawn.length) return;
+    const workspace = await this.variations.get(jobId);
+    for (const entry of withdrawn) {
+      const variation = workspace.variations.find(item => item.id === entry.variationId);
+      const live = variation?.revisions.find(revision => revision.id === variation.currentRevisionId);
+      if (!variation || !live || live.rejected || live.approved) continue;
+      try {
+        await this.variations.command(jobId, { version: "variation-command.v1", action: "reject", variationId: variation.id,
+          revisionId: live.id, rejectionId: choiceUuid(entry.rejectionId, `revived:${live.id}`) });
+      } catch (error) {
+        const after = (await this.variations.get(jobId)).variations.find(item => item.id === entry.variationId);
+        const now = after?.revisions.find(revision => revision.id === after.currentRevisionId);
+        if (!now?.rejected && !now?.approved && !unfinished.has(entry.factId)) unfinished.set(entry.factId, errorCode(error));
+      }
+    }
   }
 
   // Each step repeats safely with the same ids: reject is idempotent on its rejection id, propose replays on
@@ -179,7 +212,7 @@ export class ChoiceAllowanceApplication {
           return version.withdrawVariationId && outcome ? [{ variationId: version.withdrawVariationId, rejectionId: version.rejectionId!,
             reason: version.rejectionReason!, outcome }] : [];
         }),
-        warning: kept ? CHOICE_AGREED_WARNING : null,
+        warning: kept ? CHOICE_AGREED_WARNING : revived(fact, workspace) ? CHOICE_REVIVED_WARNING : null,
         unfinished: unfinished.get(fact.factId) ?? (fact.versions.at(-1) && !choiceVersionFinished(fact.versions.at(-1)!) ? "UNFINISHED" : null),
       };
     });
