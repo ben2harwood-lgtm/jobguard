@@ -526,6 +526,14 @@ it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as o
       ["Bathroom", "accepted", 90000, ["scope-b1", "scope-b2"]]]);
   expect(saved.at(-1).description).toBe("Bathroom: Tile the floor; Two sockets (× 2)");
 });
+it("#1132 review: a room named constructor offers no phantom Undo and keeps its own price box", () => {
+  const rows = [{ ...line, id: "c1", scopeItemId: "scope-c1", description: "Fit the units", room: "constructor", category: "Kitchen fitting", quantity: "1", unitPricePence: 1000, disposition: "proposed" }];
+  const result = { ...fixture, proposal: { lines: rows.map(r => ({ id: r.id, unitPricePence: { value: r.unitPricePence }, room: r.room, category: r.category, roomInferred: false })),
+    questions: [], roomPrices: [], wholeJobPrice: null }, review: { ...fixture.review!, lines: rows } } as unknown as ReviewCaptureResult;
+  const p = panel(result);
+  expect(text(p.render())).not.toContain("Undo works until you save");
+  expect(() => p.render()).not.toThrow();
+});
 it("V2-SQ-D: one price is blocked while a row's inferred room is unchecked, and rooms can be added, renamed and merged", () => {
   const make = (id: string, description: string, room: string) => ({ ...line, id, scopeItemId: `scope-${id}`, description, room, unitPricePence: 1000, disposition: "accepted" });
   const rows = [make("a", "Strip the units", "Kitchen"), make("b", "Fit a sink", "Kitchen"), make("c", "Paint the hall", "Hall")];

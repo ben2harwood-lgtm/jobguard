@@ -18,3 +18,6 @@ describe("replaced rows are never counted twice",()=>{
   });
   it("allows a dismissed parent",()=>expect(()=>assertReviewConfirmable(review([{...tile,disposition:"dismissed",dismissalReason:"Not required"},taps,room]))).not.toThrow());
 });
+describe("#1132 review: a confirmed row past the quote limit",()=>{
+  it("is refused with the row named, never left for the database to overflow",()=>{expect(()=>assertReviewConfirmable({...base,lines:[{...base.lines[0]!,quantity:"2",unitPricePence:1_000_000_000_000},...base.lines.slice(1)]})).toThrow(/Fit units: the price times the quantity is beyond the quote limit/u);expect(()=>assertReviewConfirmable({...base,lines:[{...base.lines[0]!,quantity:"2",unitPricePence:500_000_000_000},...base.lines.slice(1)]})).not.toThrow();});
+});

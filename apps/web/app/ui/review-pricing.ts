@@ -182,3 +182,8 @@ export function onePriceForRoom<L extends RoomRow & { origin: "proposal" | "huma
 export function onePriceNote(itemised: ReturnType<typeof combinedPrice>, pence: number): string {
   return itemised.unitPricePence === null ? `Itemised incomplete · room price ${pounds(pence)}` : `Itemised came to ${pounds(itemised.unitPricePence)} · room price ${pounds(pence)}`;
 }
+
+/** A room-keyed lookup that reads only the record's own keys, so a room named "constructor" is just a room (#1132 review). */
+export function ownEntry<T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined {
+  return record && Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}

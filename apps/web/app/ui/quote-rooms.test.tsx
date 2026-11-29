@@ -23,6 +23,16 @@ describe("V2-SQ-E quote rooms", () => {
    { name: "Kitchen", mode: "itemised", scopeItemIds: [id(2)] },
    { name: "Hallway", mode: "itemised", scopeItemIds: [id(5)] }]);
  });
+ it("#1132 review: rooms named after object built-ins save as ordinary itemised rooms", () => {
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+   const sections = quoteSectionsFor(lines, { [id(1)]: name }, {});
+   expect(sections?.[0]).toEqual({ name, mode: "itemised", scopeItemIds: [id(1)] });
+   const back = savedLayout(sections);
+   expect(back.roomOf[id(1)]).toBe(name);
+   expect(Object.prototype.hasOwnProperty.call(back.modes, name)).toBe(true);
+   expect(quoteSectionsFor(lines, back.roomOf, back.modes)?.[0]?.mode).toBe("itemised");
+  }
+ });
  it("saves no layout when no line has a room, and puts a roomless line under Other work", () => {
   expect(quoteSectionsFor(lines, {}, {})).toBeUndefined();
   expect(quoteSectionsFor(lines, { [id(1)]: "Bathroom" }, {})?.map(s => s.name)).toEqual(["Bathroom", OTHER_WORK]);

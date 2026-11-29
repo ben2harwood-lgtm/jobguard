@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { MAX_MONEY_PENCE } from "./money.js";
-import { parseQuantity } from "./quantity.js";
+import { MAX_MONEY_PENCE, money } from "./money.js";
+import { calculateNetLine, parseQuantity } from "./quantity.js";
 
 export const REVIEW_CONTRACT_VERSION = "proposal_review_v1" as const;
 const uuid = z.guid({ error: "Invalid uuid" });
@@ -93,5 +93,10 @@ export function assertReviewConfirmable(review: ProposalReview): void {
   if (!promoted.length) throw new ReviewIncompleteError("At least one scope line must be confirmed");
   for (const line of promoted) {
     if (line.quantity === null || line.unit === null) throw new ReviewIncompleteError("Confirmed scope needs quantity and unit before quoting");
+    // #1132 review: a row whose price times quantity passes the quote limit is the builder's to fix, never a 503.
+    if (line.unitPricePence !== null) {
+      try { calculateNetLine(parseQuantity(line.quantity), money(line.unitPricePence)); }
+      catch { throw new ReviewIncompleteError(`${line.description}: the price times the quantity is beyond the quote limit. Check both.`); }
+    }
   }
 }

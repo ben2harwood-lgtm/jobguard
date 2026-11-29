@@ -1,5 +1,6 @@
 // V2-SQ-E: the quote laid out by room. Pure helpers shared by the quote editor, its preview and the customer's quote page.
 import { evaluateDraftQuote, M1_QUOTE_POLICY, roomTotals, type QuoteDocument, type QuoteLine, type QuoteSection } from "@jobguard/core";
+import { ownEntry } from "./review-pricing";
 
 export type RoomMode = QuoteSection["mode"];
 export const OTHER_WORK = "Other work";
@@ -19,12 +20,12 @@ export function roomGroups(lines: readonly QuoteLine[], roomOf: Readonly<Record<
 export function quoteSectionsFor(lines: readonly QuoteLine[], roomOf: Readonly<Record<string, string>>, modes: Readonly<Record<string, RoomMode>>): QuoteSection[] | undefined {
   const included = lines.filter(line => line.included);
   if (!included.some(line => roomOf[line.scopeItemId]?.trim())) return undefined;
-  return roomGroups(included, roomOf).map(group => ({ name: group.name, mode: modes[group.name] ?? "itemised", scopeItemIds: group.lines.map(line => line.scopeItemId) }));
+  return roomGroups(included, roomOf).map(group => ({ name: group.name, mode: ownEntry(modes, group.name) ?? "itemised", scopeItemIds: group.lines.map(line => line.scopeItemId) }));
 }
 
 /** Rooms and modes read back from a saved revision. */
 export function savedLayout(sections: readonly QuoteSection[] | undefined): { roomOf: Record<string, string>; modes: Record<string, RoomMode> } {
-  const roomOf: Record<string, string> = {}, modes: Record<string, RoomMode> = {};
+  const roomOf: Record<string, string> = Object.create(null), modes: Record<string, RoomMode> = Object.create(null);
   for (const section of sections ?? []) {
     modes[section.name] = section.mode;
     for (const id of section.scopeItemIds) roomOf[id] = section.name;

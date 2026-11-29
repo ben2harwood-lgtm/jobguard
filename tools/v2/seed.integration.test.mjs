@@ -2959,6 +2959,38 @@ test("SQ-E: a preview names the saved revision it shows, and an older or unloade
   assert.deepEqual(document.sections, sqeLayout("itemised")(ids));
 });
 
+const asAdminWithoutTriggers = async (sql, values) => {
+  // Set-up only: stands in for rows written under the rules before #1132 (immutable tables, so triggers are off).
+  const setup = await admin.connect();
+  try {
+    await setup.query("BEGIN");
+    await setup.query("SET LOCAL session_replication_role = replica");
+    await setup.query(sql, values);
+    await setup.query("COMMIT");
+  } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
+};
+
+test("#1132 review: a rate past 32 bits saves and reopens", async () => {
+  const { app, jobId, lines, save } = await sqeQuote();
+  lines[0].unitRatePence = 2_147_483_648;
+  await save(0);
+  const reopened = await app.quote.get(jobId);
+  assert.equal(reopened.revisions.at(-1).lines.find(line => line.scopeItemId === lines[0].scopeItemId).unitRatePence, 2_147_483_648);
+});
+
+test("#1132 review: a 0 quantity saved under older rules is never previewed or sent", async () => {
+  const { jobId, lines, save, preview, app } = await sqeQuote();
+  const saved = await save(0);
+  const { view: { documentId, contentHash } } = await preview();
+  // An older preview that froze a 0 quantity cannot be sent.
+  await asAdminWithoutTriggers("UPDATE app.quote_document_version SET snapshot=jsonb_set(snapshot,'{lines,0,quantity}','\"0\"') WHERE id=$1", [documentId]);
+  await assert.rejects(app.quote.issue(jobId, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash,
+    recipient: "rooms@jobguard-v2.invalid" }), { message: "QUOTE_NOT_ISSUABLE" });
+  // An older draft marked issuable with a 0 quantity cannot be previewed again.
+  await asAdminWithoutTriggers("UPDATE app.quote_line SET quantity_decimal='0' WHERE quote_revision_id=$1 AND scope_item_id=$2", [saved.revisions.at(-1).id, lines[0].scopeItemId]);
+  await assert.rejects(preview(), { message: "QUOTE_NOT_ISSUABLE" });
+});
+
 test("SQ-E: the room layout migration is safe to run twice", async () => {
   const shape = async () => (await admin.query(`SELECT
     (SELECT count(*)::int FROM pg_policy WHERE polrelid='app.v2_quote_section'::regclass) AS policies,
