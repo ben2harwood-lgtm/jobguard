@@ -37,3 +37,9 @@ it.each(urls)("the %s URL switches a practice job live from a configured origin"
   const response = await handler(request(path, allowed), context);
   expect(response.status).toBe(200); expect(f.activate).toHaveBeenCalledWith(jobId, { version: "practice-switch-live.v1" });
 });
+
+it("off the local V2 stack the original URL keeps main's behaviour: no origin check is added", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "");
+  const response = await POST(request(`/api/jobs/${jobId}/quotes/activation`), context);
+  expect(response.status).toBe(200); expect(f.activate).toHaveBeenCalledTimes(1);
+});

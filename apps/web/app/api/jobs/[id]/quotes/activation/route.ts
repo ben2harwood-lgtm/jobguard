@@ -8,6 +8,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{id:string}>
 export async function POST(request:Request,{params}:{params:Promise<{id:string}>}){const body=await request.clone().json().catch(()=>null);
 // A signed-in owner may also hold a practice session, so the command's own version picks its path.
 if((await cookies()).get("jobguard_session")?.value&&(body?.version==="trial-switch-live.v1"||!await auth()))return trialReply(request,(await params).id,"activate");if(!await auth())return NextResponse.json({code:"UNAUTHENTICATED"},{status:401});
-// V2-PAIR-1, rule 21: a practice switch-live needs a configured origin on every URL that reaches it, never the request URL or forwarded headers.
-if(!isTrustedBrowserOrigin(request))return NextResponse.json({code:"ORIGIN_FORBIDDEN"},{status:403,headers:{"Cache-Control":"no-store"}});
+// V2-PAIR-1, rule 21: on the local V2 stack a practice switch-live needs a configured origin on every URL that reaches it,
+// never the request URL or forwarded headers. Main keeps its existing behaviour.
+if(process.env.JOBGUARD_LOCAL_V2==="1"&&!isTrustedBrowserOrigin(request))return NextResponse.json({code:"ORIGIN_FORBIDDEN"},{status:403,headers:{"Cache-Control":"no-store"}});
 try{return NextResponse.json(await (await workspaceApplication()).quote.activate((await params).id,body));}catch(e){const denied=practiceFailure(e);if(denied)return denied;const code=routeErrorCode(e,"DATABASE_UNAVAILABLE");return NextResponse.json({code},{status:code.includes("CONFLICT")||code.includes("REQUIRED")?409:400});}}
