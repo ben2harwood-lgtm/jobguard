@@ -1,5 +1,6 @@
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
+import { SiteProgressApplication } from "./v2-site-progress.application.js";
 export type { PaymentScheduleView } from "@jobguard/db";
 import { CommercialIntegrityV3Application } from "../commercial-integrity-v3.application.js";
 import { PaymentFeeApplication } from "../payment-fee.application.js";
@@ -121,12 +122,14 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const crewContacts = new CrewContactApplication(dependencies.pool, dependencies.sessionId);
   // V2-F8 who was on site today.
   const siteAttendance = new SiteAttendanceApplication(dependencies.pool, dependencies.sessionId);
+  // V2-C5 (H1 B8): mark each scope item's site work done.
+  const siteProgress = new SiteProgressApplication(dependencies.pool, dependencies.sessionId);
   // V2-C6 add a line to a quote before it is sent.
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
   return Object.freeze({
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
-    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance, quoteLines, commercialIntegrityV3: Object.freeze({
+    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance, siteProgress, quoteLines, commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
     view: (jobId:string,query:unknown) => commercialIntegrityV3.view(dependencies.sessionId,jobId,query),
     review: (jobId:string,body:unknown) => commercialIntegrityV3.review(dependencies.sessionId,jobId,body),
