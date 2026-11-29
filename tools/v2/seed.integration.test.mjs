@@ -2568,6 +2568,109 @@ test("F8: the attendance route answers the signed-in builder and refuses typed c
   assert.equal((await request(`/jobs/${jobId}/records`, { cookies })).status, 200);
 });
 
+// Q89 V2-FL-JOB (migration 2090): an imported job is the importing firm's own on app.job and on every table
+// locked through a visible job. Firm A's draft becomes an imported copy of another of A's jobs (main's import
+// shape: provenance 'imported', no session digest, a job_import_v3 row naming the source), written as admin
+// because main's import definer refuses on the V2 database. A second copy has no import row and no owner.
+async function flJobFixture() {
+  const { draftJob: sourceJob, sessionId } = await draftForPlan();
+  const { draftJob: importedJob } = await draftForPlan();
+  const { draftJob: orphanJob } = await draftForPlan();
+  const { rows: [{ digest }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [sourceJob]);
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL
+      WHERE id = ANY($1::uuid[])`, [[importedJob, orphanJob]]);
+    await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
+      public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
+    [DEMO_TENANT_ID, randomUUID(), importedJob, sourceJob, digest, randomUUID(), "a".repeat(64),
+      { jobId: importedJob, sourceJobId: sourceJob }, randomUUID()]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+  return { sourceJob, importedJob, orphanJob, sessionId };
+}
+
+test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other firm, on app.job and every job-locked table", async () => {
+  const catalog = (await firmLockCatalog(admin)).filter(row => row.firm_policy && row.runtime_access);
+  const direct = catalog.filter(row => row.kind === "direct").map(row => row.relation);
+  const indirect = catalog.filter(row => row.kind === "indirect").map(row => row.relation);
+  const outsider = await signIn("second-builder");
+  const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const wholeCounts = async scope => Object.fromEntries(await Promise.all(["app.job", ...direct, ...indirect].map(async table =>
+    [table, (await withTenant(runtime, scope, db => db.$client.query(`SELECT count(*)::int AS n FROM ${table}`))).rows[0].n])));
+  const otherBefore = await wholeCounts(other);
+
+  const { sourceJob, importedJob, orphanJob, sessionId } = await flJobFixture();
+  const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+  assert.equal(other.tenantId, owner.tenantId, "both firms' practice sessions share one backing tenant");
+  const rowsOf = async (scope, table, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [job]))).rows[0].n;
+  const adminRows = async (table, job) => (await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [job])).rows[0].n;
+  const jobRow = async (scope, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT 1 FROM app.job WHERE id = $1", [job]))).rowCount;
+
+  // The fixture is real: the imported copy carries rows on several locked tables.
+  const populated = (await Promise.all(direct.map(async table => [table, await adminRows(table, importedJob)])))
+    .filter(([, n]) => n > 0).map(([table]) => table);
+  assert.ok(populated.length >= 5, `imported job rows on ${populated.join(", ")}`);
+
+  // The other firm sees nothing of the imported job, nor of the ownerless one.
+  const leaks = [];
+  for (const job of [importedJob, orphanJob]) {
+    if (await jobRow(other, job)) leaks.push(`app.job:${job === importedJob ? "imported" : "orphan"}`);
+    for (const table of direct) if (await rowsOf(other, table, job)) leaks.push(`${table}:${job === importedJob ? "imported" : "orphan"}`);
+  }
+  assert.deepEqual(leaks, [], "rows the second firm can read");
+  assert.deepEqual(await wholeCounts(other), otherBefore, "the second firm sees no new row on any locked table, direct or indirect");
+  // Writes (desktop Codex P2 on bd1160808): runtime has no UPDATE or DELETE on app.job, so a write is proved
+  // through a child table runtime may INSERT into, locked through app.job. The owner's write lands; the other
+  // firm's, and a write to the ownerless job, are refused by row-level security itself, not by a missing grant.
+  const today = await londonToday();
+  const tap = (scope, job) => withTenant(runtime, scope, db => db.$client.query(`INSERT INTO app.v2_site_attendance
+    (tenant_id, job_id, day, person_kind, builder_membership_id, revision, expected_version, command_id, on_site, tapped_by_membership_id)
+    VALUES ($1, $2, $3, 'builder', $4, 1, 0, $5, true, $4)`, [scope.tenantId, job, today, randomUUID(), randomUUID()]));
+  const rlsRefused = error => error.code === "42501" && /row-level security/u.test(error.message);
+  assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_site_attendance', 'INSERT') AS ok")).rows[0].ok, true);
+  assert.equal((await tap(owner, importedJob)).rowCount, 1, "the owner writes to its imported job");
+  await assert.rejects(tap(other, importedJob), rlsRefused, "the other firm's write to the imported job");
+  await assert.rejects(tap(owner, orphanJob), rlsRefused, "a write to the ownerless job");
+
+  // The owning firm still reads its imported job and every row of it; its session job is unchanged.
+  assert.equal(await jobRow(owner, importedJob), 1);
+  assert.equal(await jobRow(owner, sourceJob), 1);
+  for (const table of populated) {
+    assert.equal(await rowsOf(owner, table, importedJob), await adminRows(table, importedJob), `${table} owner rows`);
+    assert.equal(await rowsOf(owner, table, sourceJob), await adminRows(table, sourceJob), `${table} session rows`);
+    assert.equal(await rowsOf(other, table, sourceJob), 0, `${table} session rows hidden`);
+  }
+  // An imported job no firm imported is visible to no practice firm, its "importer" included.
+  assert.equal(await jobRow(owner, orphanJob), 0);
+  for (const table of populated) assert.equal(await rowsOf(owner, table, orphanJob), 0, `${table} orphan rows`);
+
+  const { rows: grants } = await admin.query(`SELECT r.rolname FROM pg_roles r
+    WHERE has_function_privilege(r.oid, 'app.v2_firm_owns_imported_job(uuid, uuid)', 'EXECUTE')
+      AND r.rolname IN ('jobguard_runtime', 'jobguard_worker', 'jobguard_shadow') ORDER BY 1`);
+  assert.deepEqual(grants.map(row => row.rolname), ["jobguard_runtime"]);
+});
+
+test("Q89 V2-FL-JOB: migration 2090 is safe to run twice", async () => {
+  const policy = async () => (await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c
+    FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`)).rows;
+  const before = await policy();
+  assert.equal(before.length, 1);
+  assert.match(before[0].q, /v2_firm_owns_imported_job/u);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2090_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policy(), before);
+});
+
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
   const { draftJob, read } = await draftForPlan();
   const { cookies } = await signIn("builder");
@@ -3008,6 +3111,83 @@ test("K5 repair: a draft lists each extra once, at its latest counted revision, 
   assert.deepEqual(after.schedule.stages[1].drafts[0].extras, ["Fictional K5 extra, revised"], "a later approval leaves the draft alone");
   assert.equal(after.schedule.stages[1].drafts[0].amount, draft.amount);
   await assertScheduleAddsUp(after);
+});
+
+// Q89 desktop Codex P2 on 2de43dd: a legacy v1 import (no job_import_v3 row) is owned only through 2090's other
+// branch: the imported job's frozen parties equal one of the firm's own jobs' parties, plus a succeeded adopt receipt
+// naming both jobs. Written as admin with triggers off, as flJobFixture does, because main's import definer refuses here.
+async function flJobV1Fixture(fault = "none") {
+  const { draftJob: sourceJob, sessionId } = await draftForPlan();
+  const { draftJob: importedJob } = await draftForPlan();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const partyView = await app.parties.view({ sessionId }, sourceJob);
+  await app.parties.command({ sessionId }, sourceJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional V1 Import Customer",
+      email: "v1-import@jobguard-v2.invalid", phone: "+447700900043" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["7 Imaginary Row"], town: "Sampleford", postcode: "ZY1 0AB" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const { rows: [origin] } = await client.query(`SELECT b.* FROM app.job_party_current c
+      JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (c.tenant_id, c.job_id, c.binding_id) WHERE c.job_id = $1`, [sourceJob]);
+    assert.ok(origin, "the source job has saved parties");
+    await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL
+      WHERE id = $1`, [importedJob]);
+    const binding = randomUUID();
+    await client.query(`INSERT INTO app.job_party_binding (tenant_id, id, job_id, revision, customer_id, customer_revision_id,
+      paying_party_id, paying_party_revision_id, site_id, site_revision_id, provenance)
+      VALUES ($1, $2, $3, 1000, $4, $5, $6, $7, $8, $9, 'work_order_import')`, [DEMO_TENANT_ID, binding, importedJob,
+      origin.customer_id, origin.customer_revision_id, origin.paying_party_id, origin.paying_party_revision_id, origin.site_id,
+      fault === "parties" ? randomUUID() : origin.site_revision_id]);
+    await client.query(`INSERT INTO app.imported_job_baseline (id, tenant_id, job_id, provenance, lineage_strength, baseline_hash,
+      baseline_description, accepted_value_source, accepted_net_value_pence, currency, recovery_cap_pence, fee_policy_version,
+      import_terms_version, attested_by_membership_id, attested_at, party_binding_id)
+      VALUES ($1, $2, $3, 'imported', 'builder_attested_weaker', $4, 'Fictional v1 import', 'builder_attestation', 0, 'GBP',
+        app.reference_recovery_cap(0), 'reference_fee_policy_v1', 'synthetic_import_terms_candidate.v1', $5, now(), $6)`,
+    [randomUUID(), DEMO_TENANT_ID, importedJob, "d".repeat(64),
+      (await client.query("SELECT id FROM app.membership WHERE tenant_id = $1 LIMIT 1", [DEMO_TENANT_ID])).rows[0].id, binding]);
+    if (fault !== "no receipt") {
+      const failed = fault === "unfinished receipt";
+      await client.query(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+        result, actor_membership_id, completed_at) SELECT $1, $2, 'job.adopt_in_flight', $3, $4, $5, $6, id, $7
+        FROM app.membership WHERE tenant_id = $2 LIMIT 1`, [randomUUID(), DEMO_TENANT_ID, `import:${importedJob}`, "c".repeat(64),
+        failed ? "processing" : "succeeded", failed ? null : { jobId: importedJob, sourceJobId: sourceJob }, failed ? null : new Date()]);
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+  assert.equal((await admin.query("SELECT 1 FROM app.job_import_v3 WHERE job_id = $1", [importedJob])).rowCount, 0, "a v1 import");
+  return { sourceJob, importedJob, sessionId };
+}
+
+test("Q89 V2-FL-JOB: a valid v1 import is its owner's only; mismatched parties or a missing or unfinished receipt hide it from everyone", async () => {
+  const outsider = await signIn("second-builder");
+  const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const sees = async (scope, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT 1 FROM app.job WHERE id = $1", [job]))).rowCount === 1;
+  const results = {};
+  for (const fault of ["none", "parties", "no receipt", "unfinished receipt"]) {
+    const { sourceJob, importedJob, sessionId } = await flJobV1Fixture(fault);
+    const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+    assert.equal(await sees(owner, sourceJob), true, "the owner still sees its own source job");
+    results[fault] = { owner: await sees(owner, importedJob), other: await sees(other, importedJob) };
+  }
+  assert.deepEqual(results, {
+    none: { owner: true, other: false },
+    parties: { owner: false, other: false },
+    "no receipt": { owner: false, other: false },
+    "unfinished receipt": { owner: false, other: false },
+  });
 });
 
 // Run last: these synthetic cases add jobs after the seed's exact-count and
