@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-14": {
+      "branches": ["codex/sandbox/rt-fix-14"],
+      "note": "RT-FIX-14 / CPU-F001: bound plainDraft recognition lookahead; preserve corpus outputs and golden predictions. Practice data only; commit only, no push or deployment.",
+      "test": "pnpm eval --maxWorkers=2",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/plain-draft-perf.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md"
+      ]
+    }
+  }
+}

@@ -45,6 +45,10 @@ const overallPrice = /^(?:(?:should|will) be\s+)?(?:about|around|roughly|approxi
 // The splitter's spoken verbs count too, so a leading "decorate the bedroom …" is never mistaken for a title.
 // Recognition only: never use this copy for source spans or amount parsing.
 export const visibleWorkText = (value: string) => value.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").trimStart();
+// 400 UTF-16 units cover the longest bounded cue ("call it" + up to 100 characters + "instead"),
+// its surrounding words and normal spoken spacing. Only recognition is windowed; citations keep the full source.
+const LOOKAHEAD = 400;
+const nextWindow = (text: string, from: number) => visibleWorkText(text.slice(from, from + LOOKAHEAD));
 export const workClause = (value: string) => {
   const visible = visibleWorkText(value);
   return workWord.test(visible) || spokenVerb.test(visible) || /^woodwork\s+in\s+gloss\b/iu.test(visible);
@@ -80,6 +84,11 @@ export const spokenCorrection = new RegExp(
   `|that\\s+(?:should\\s+be|was\\s+euros|figure\\s+is\\s+a\\s+credit)` +
   `|(?:do\\s+not|don't)\\s+(?:use|bother)|we\\s+are\\s+not\\s+doing|leave\\b[^.;!?\\r\\n]{0,60}?\\bout|cannot\\s+give\\s+a\\s+figure` +
   `|or\\s+rather|call\\s+it\\s+[^;!?\\r\\n]{1,100}?\\binstead)\\b`, "iu");
+const correctionAtStart = new RegExp(spokenCorrection.source, "iuy");
+export function startsWithCorrection(value: string): boolean {
+  correctionAtStart.lastIndex = 0;
+  return correctionAtStart.test(value);
+}
 /** The same explicit question follows a correction through both draft readers. */
 export const correctionQuestion = (words: string) => `A spoken correction was made: “${words.slice(0, 380)}”. Check the item, room, quantity and price; is the work in or out?`;
 
@@ -203,15 +212,15 @@ export function plainItemBoundary(text: string, i: number, start: number,
   const separator = char === "," ? "," : /^(?: and | then )/iu.exec(text.slice(i, i + 6))?.[0];
   if (!separator) {
     // Continuous speech: "strip out the old kitchen fit six base units" starts a new item at "fit".
-    if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && spokenVerb.test(visibleWorkText(text.slice(i + 1)))
+    if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && spokenVerb.test(nextWindow(text, i + 1))
       && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2) {
       return 1;
     }
     return 0;
   }
-  const next = visibleWorkText(text.slice(i + separator.length));
+  const next = nextWindow(text, i + separator.length);
   // A condition qualifies this clause's price; an explicit next work item still starts a new clause.
-  if (spokenCorrection.exec(next)?.index === 0) return 0;
+  if (startsWithCorrection(next)) return 0;
   // Keep the disposal phrase attached to the removal it describes.
   if (separator.trim().toLowerCase() === "and" && /^take it away\b/iu.test(next)) return 0;
   // "supply and fit one door" is one item.
@@ -265,12 +274,13 @@ export function plainDraft(text: string, isWork: (value: string) => boolean = wo
     }
     const char = text[i]!;
     // Withdrawals are complete without a replacement number; the next work item can start after them.
-    const awaitingCorrection = correctionNeedsAmount && correctionInChunkEnd >= start && !amounts(text.slice(correctionInChunkEnd, i)).length;
+    const awaitingCorrection = correctionNeedsAmount && correctionInChunkEnd >= start
+      && !amounts(text.slice(correctionInChunkEnd, Math.min(i, correctionInChunkEnd + LOOKAHEAD))).length;
     // A decimal point or thousands separator belongs to the amount.
-    if ((/[.!?;\r\n]/u.test(char) || char === "—" && spokenCorrection.exec(visibleWorkText(text.slice(i + 1)))?.index === 0) && !points.has(i)) {
-      if (char === "." && /\bapprox$/iu.test(text.slice(start, i)) && /^\s*£?\d/u.test(text.slice(i + 1))) continue;
+    if ((/[.!?;\r\n]/u.test(char) || char === "—" && startsWithCorrection(nextWindow(text, i + 1))) && !points.has(i)) {
+      if (char === "." && /\bapprox$/iu.test(text.slice(start, i)) && /^\s*£?\d/u.test(text.slice(i + 1, i + 1 + LOOKAHEAD))) continue;
       // Pauses inside a correction stay with it; following work or a room heading starts a new clause.
-      const next = visibleWorkText(text.slice(i + 1));
+      const next = nextWindow(text, i + 1);
       if (correctionInChunkEnd >= start && !isWork(next) && !roomOnly.test(next.split(/[.!?;\r\n]/u)[0]!)) continue;
       add(start, i); start = i + 1;
     } else {

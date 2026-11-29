@@ -8,6 +8,7 @@ Severity: **P0** wrong money (invented, wrong sign, qualified kept as fixed) or 
 
 | ID | Lane | Head sha | Case id | Transcript | Expected | Actual | Sev | Status | Fix PR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CPU-F001 | RT-FIX-14 | bb3dd576 | RT-FIX-14 long captures | 50,000 commas; repeated `fit door, `, `. ` and `make that, ` to 50,000 characters | Each parse under 500 ms; unchanged corpus outputs | Whole-remainder lookahead and growing correction-amount rescans exhausted CPU; bounded recognition and sticky correction checks restore the budget | P1 | fixed in RT-FIX-14 | RT-FIX-14 (commit only) |
 | RT-00-F001 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-002 | Fit the door for a hundred and fifty pound | One line priced 15000 pence | Capture and Reader A leave the price null; singular pound is not read as exact money | P1 | open | — |
 | RT-00-F002 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-003 | Paint the kitchen £400, no, make that £450 | One open line with a question (or 45000 with a question); never 40000 | Capture keeps 40000 and adds a second “make that” line priced 45000, with no correction question; Reader A safely opens one line | P0 | fixed (local tests; golden gate held) | RT-FIX-2 / #1071 (commit only) |
 | RT-00-F003 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-005 | Run 15mm pipe to the rad £120 | One line priced 12000; diameter never becomes a count | Capture leaves the price null; Reader A correctly keeps 12000 with quantity null | P1 | open | — |
@@ -1611,3 +1612,96 @@ interface or alert change. Database, browser/native and live-provider checks are
 inapplicable to this deterministic parser-only repair. These are executed checks;
 independent exact-head RED review and merge/release approval remain pending.
 Commit only, no push; `.pnpm-store/` is excluded.
+
+## RT-FIX-14 / CPU-F001 — bounded plainDraft lookahead
+
+Base `bb3dd5768de3a314e8a8a9c677b74391ba14463b`, branch
+`codex/sandbox/rt-fix-14`. Practice fixtures only; no push, preview-alias change or deployment.
+
+One `nextWindow` helper limits next-item recognition to 400 UTF-16 units. This covers
+`call it` plus its 100-character payload and `instead`, surrounding words and normal
+spoken spacing. Separator, continuous-speech, em-dash and sentence checks use it;
+the approx-decimal check bounds its raw slice to retain its format-character behavior.
+One sticky `iuy` copy of the existing correction expression, reset by one shared
+`startsWithCorrection` helper, serves both draft and context-reader prefix checks.
+The growing correction-amount scan is capped at the same budget. Original source
+text, citations, output limits and existing tests/timeouts are retained.
+
+Initial review — LATER / SIMPLICITY: `packages/ai/src/context-reader.ts`, `isVerb`,
+and `capture-fixture-parser.ts`, `workClause`, normalize already-visible recognition
+text again. A future shared predicate accepting a recognition copy could normalize
+once and reduce repeated work without changing source offsets. This does not block
+this repair; no unrelated recognition refactor was made.
+
+Before/after measurements on this Mac (Node 24.17.0, pnpm 10.28.1), one warm-up,
+then one timed compiled parse per input. Every input is exactly 50,000 characters;
+repetitions are sliced to the cap, including the 11-character `make that, ` unit.
+The two existing typed `FIXTURE_STRUCTURE_REQUIRED` outcomes for repeated work and
+truncated repeated make-that input are unchanged and asserted by the new tests.
+
+| Input | Before ms | After ms |
+| --- | ---: | ---: |
+| Commas | 1123.96 | 31.01 |
+| `fit door, ` repeated | 596.54 | 30.85 |
+| `. ` repeated | 304.77 | 11.04 |
+| `make that, ` repeated | 580.65 | 27.90 |
+| Commas with capture-plain-words source ID (compiled probe) | 1161.18 | 29.45 |
+| Actual capture-plain-words 50,000-comma assertion (Vitest duration) | 1204.42 | 30.13 |
+
+Commands actually run, all Vitest invocations capped at two workers:
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/core build` before any baseline execution | exit 0; rebuilt core dist first |
+| Baseline `pnpm eval --maxWorkers=2 --reporter=json --outputFile=/tmp/rt-fix-14-before-tests.json` | exit 0; 33 files, 2,162 tests; zero unexpected |
+| New four-case perf test against unchanged parser | expected exit 1; commas, work and make-that exceeded 500 ms; sentence case passed |
+| `pnpm --filter @jobguard/ai test --maxWorkers=2 --reporter=json --outputFile=/tmp/rt-fix-14-after-tests.json` | exit 0; 34 files, 2,168 tests |
+| `pnpm eval --maxWorkers=2 --reporter=json --outputFile=/tmp/rt-fix-14-eval-tests.json` | exit 0; 34 files, 2,168 tests; zero unexpected |
+| `pnpm --filter @jobguard/core --filter @jobguard/ai typecheck` and `lint` | both exit 0 |
+| Final `pnpm --filter @jobguard/core build`, then `pnpm --filter @jobguard/ai build` | both exit 0 |
+| `/tmp/rt-fix-14-probe.mjs before` and `after`, plus Node deep-equality assertions | 1,202 cases x capture / reader / checked reader: every output and typed error identical; all 2,162 existing per-test names/statuses identical |
+| Fresh compiled `runCaptureEvaluation` / `createGoldenRunRecord` assertions | exact equality with refreshed record and baseline except the parser implementation SHA-256; predictions, scores and targets unchanged |
+
+Corpus pass/open sets remain RT-00 3/2, RT-01 414/101, RT-02 127/48,
+RT-03 152/0, RT-05 76/159, RT-07 15/105. All existing expected-fail assertions
+retain their status. Golden cases 32/32, scope recall 41/41, citations 119/119,
+unsupported money 0, ambiguity checks 63/63. `/tmp/rt-fix-14-{before,after}-outputs.json`
+retain the complete per-case snapshots; comparison was deep equality, not just counts.
+
+No separate RT-06 corpus or `perf.test.ts` exists at this base. Its existing
+performance cases are in `redos-trim.test.ts` (including the unchanged F-009
+expected failure); the new `plain-draft-perf.test.ts` adds the requested four
+500-ms budgets, the longest call-it cue and a long pending-correction budget.
+
+The unqualified `node tools/agent-lane-boundary-lint.mjs` exits 1 with
+`Lane boundary FAILED: Lane v2-rt-fix-14 cannot edit:` followed by inherited
+sqpv-vs-origin/main paths (starting `.github/workflows/ci.yml`) and generated
+`.pnpm-store/` files. The task comparison must use the issued `bb3dd576` base;
+only the untracked package-manager cache is excluded from discovery, via a
+command-scoped Git excludes file. No lane policy or existing test is loosened.
+
+No migration, commercial policy, prompt/model/provider, API or web workflow change.
+DB, browser/native and live-model checks are inapplicable to this deterministic
+parser repair. Results are test-executed, not independent review or release approval.
+
+Final explicit regression command:
+`pnpm --filter @jobguard/ai exec vitest run src/redteam/plain-draft-perf.test.ts src/redteam/redos-trim.test.ts src/capture-plain-words.test.ts --maxWorkers=2`
+exits 0: 3 files, 94 passed and the same 1 expected failure (95 total).
+`git diff --check` also passes.
+
+Committed-head lane check (code head `979317b23`, before this receipt-only amendment):
+
+```sh
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0=/tmp/rt-fix-14-excludes LANE_BASE_REF=bb3dd5768de3a314e8a8a9c677b74391ba14463b node tools/agent-lane-boundary-lint.mjs
+```
+
+Exit 0, output:
+
+```text
+Lane boundary passed: {"lane":"v2-rt-fix-14","branch":"codex/sandbox/rt-fix-14","event":"local","base":"bb3dd5768de3a314e8a8a9c677b74391ba14463b","head":"979317b230b22eb494d26fca7da2cad2742baed5","comparison":"merge-base","files":["config/lanes/v2-rt-fix-14.json","docs/fixtures/ai/golden-run.v1.json","docs/testing/spoken-quote-hardening/FINDINGS.md","packages/ai/src/capture-fixture-parser.ts","packages/ai/src/context-reader.ts","packages/ai/src/redteam/plain-draft-perf.test.ts"]}
+```
+
+The command-scoped excludes file contains only `.pnpm-store/`. The allow-list
+exactly covers the five changed non-lane files; its own lane file is implicitly
+editable, with no `config/lanes/` grant. `.pnpm-store/` remains untracked and is
+not included in the commit.
