@@ -6,9 +6,12 @@ invoice or moves money. K5B stays responsible for invoices.
 Fix 1. c2 keeps custom-scope-item tasks only in the effective plan (edits over
 the stored template tasks), so 2070's foreign key from
 `app.v2_payment_schedule_task_done` to `app.v2_work_plan_task` refused them.
-2071 drops that one foreign key and adds a foreign key to the accepted scope line
-`app.quote_line (tenant_id, quote_revision_id, scope_item_id)`, the same target
-as `app.v2_work_plan_edit` in 2003. The set and task-done commands check the
+An approved extra's task is on a scope item that no accepted quote line
+carries, so a foreign key to `app.quote_line` would refuse it too (Codex P1
+on the K5 train). 2071 drops the template-task key (and a quote-line key, if
+an earlier draft of 2071 added one) and keeps only 2070's key to the job's own
+schedule, `app.v2_payment_schedule (tenant_id, job_id, quote_revision_id)`.
+The set and task-done commands check the
 trigger against the effective plan, read in their own transaction after the
 existing per-tenant advisory lock. Grants and policies on the task table are not
 touched.

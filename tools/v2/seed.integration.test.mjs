@@ -1897,15 +1897,16 @@ test("K5A-2 frozen rows: second firm can't read or write, runtime can't update o
     (SELECT count(*)::int FROM app.v2_payment_schedule_task_done) AS done`)).rows[0];
   const first = await catalog();
   assert.deepEqual([first.forced, first.owner, first.mutable], [true, "jobguard_migration", false]);
-  assert.equal(first.task_fks, "{app.quote_line,app.v2_payment_schedule}");
+  assert.equal(first.task_fks, "{app.v2_payment_schedule}", "a confirmation binds its own job's schedule only");
   const sql = readFileSync(new URL("../../packages/db/migrations/2071_v2_payment_stage_due.sql", import.meta.url), "utf8");
-  // Put the task table back in its 2070 shape over the saved K5A rows (NOT VALID keeps rows on custom tasks),
-  // then apply 2071 twice: it drops only that key and adds the quote_line key.
-  await admin.query(`ALTER TABLE app.v2_payment_schedule_task_done DROP CONSTRAINT v2_payment_schedule_task_done_quote_line_fkey;
+  // Put back 2070's template-task key and an earlier 2071 draft's quote-line key over the saved K5A rows
+  // (NOT VALID keeps rows on custom tasks), then apply 2071 twice: it drops both and adds nothing.
+  await admin.query(`ALTER TABLE app.v2_payment_schedule_task_done ADD FOREIGN KEY
+      (tenant_id, quote_revision_id, scope_item_id) REFERENCES app.quote_line (tenant_id, quote_revision_id, scope_item_id) NOT VALID;
     ALTER TABLE app.v2_payment_schedule_task_done ADD FOREIGN KEY
       (tenant_id, job_id, quote_revision_id, scope_item_id, template_task_key) REFERENCES
       app.v2_work_plan_task(tenant_id, job_id, quote_revision_id, scope_item_id, template_task_key) NOT VALID`);
-  assert.equal((await catalog()).task_fks, "{app.v2_payment_schedule,app.v2_work_plan_task}");
+  assert.equal((await catalog()).task_fks, "{app.quote_line,app.v2_payment_schedule,app.v2_work_plan_task}");
   await admin.query(sql);
   await admin.query(sql);
   assert.deepEqual(await catalog(), first, "2071 reruns without changing saved rows, grants, policies or keys");
@@ -2876,6 +2877,46 @@ test("K5B-1 a draft lists only extras approved since the schedule; a draft's com
   await assert.rejects(fixture.app.paymentSchedule.set(fixture.draftJob, { ...k5Command(view, triggers), commandId: used }), { code: "SCHEDULE_REPLAY_CONFLICT" });
   await assert.rejects(fixture.app.paymentSchedule.set(fixture.draftJob, { ...k5TaskDone(view, { scopeItemId: randomUUID(), taskKey: "fictional-task" }), commandId: used }),
     { code: "SCHEDULE_REPLAY_CONFLICT" });
+});
+
+test("K5 repair: a stage on an approved extra's task can be set, confirmed and drafted; a confirmation on another job is refused", async () => {
+  const job = await k5AcceptedJob();
+  const { app, draftJob } = job;
+  await app.quote.activate(draftJob, switchLive());
+  // Approve an extra on a new scope item, then plan it: its task lives only in the effective plan.
+  const proposalId = randomUUID(), extraScope = randomUUID();
+  const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
+    scopeItemId: extraScope, existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional K5 extra task",
+    captureText: "Fictional K5 extra task requested", price: { quantity: "1", unit: "item", unitRatePence: 900, direction: "addition" } });
+  const revisionId = proposed.variations.find(item => item.id === proposalId).currentRevisionId;
+  await k5a1Approve(app, draftJob, proposalId, revisionId);
+  await job.edit({ ...planEdit(await job.read(), { scopeItemId: extraScope, key: customTaskKey },
+    { position: 1, trade: "joiner", durationMinutes: 30 }), variationRevisionId: revisionId });
+  const view = await app.paymentSchedule.read(draftJob);
+  const extra = { kind: "task", scopeItemId: extraScope, taskKey: customTaskKey };
+  assert.ok(view.tasks.some(task => task.scopeItemId === extraScope && task.taskKey === customTaskKey),
+    "the approved extra's task is offered as a trigger");
+  assert.equal((await admin.query("SELECT 1 FROM app.quote_line WHERE scope_item_id=$1", [extraScope])).rowCount, 0,
+    "the extra's scope item is not on the accepted quote");
+  await app.paymentSchedule.set(draftJob, k5Command(view, [{ kind: "acceptance" }, extra, { kind: "date", date: "2099-01-01" }]));
+  const done = k5TaskDone(view, extra);
+  await app.paymentSchedule.set(draftJob, done);
+  const after = await app.paymentSchedule.read(draftJob);
+  assert.deepEqual(after.schedule.stages.map(stage => stage.status), ["due", "due", "planned"]);
+  const [frozen] = await k5bFrozen(draftJob, 1);
+  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  assert.equal(k5Pence(draft.amount), BigInt(frozen.amount), "the extra's stage drafts from its frozen row");
+  // The database still binds a confirmation to this job's schedule: another job's revision is refused.
+  const other = await k5AcceptedJob();
+  const { rows: [actor] } = await admin.query("SELECT actor_membership_id AS id FROM app.v2_payment_schedule_task_done WHERE command_id=$1",
+    [done.commandId]);
+  const { context } = await authenticatePracticeSession(runtime, job.sessionId);
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query(`INSERT INTO app.v2_payment_schedule_task_done
+    (tenant_id,job_id,quote_revision_id,command_id,expected_version,scope_item_id,template_task_key,actor_membership_id)
+    VALUES ($1,$2,$3,$4,9,$5,$6,$7)`, [context.tenantId, other.draftJob, view.quoteRevisionId, randomUUID(), extraScope,
+    customTaskKey, actor.id])), { code: "23503" });
+  await assertScheduleAddsUp(await app.paymentSchedule.read(draftJob));
+  await verifyTenantChain(DEMO_TENANT_ID);
 });
 
 // must stay the last test: it signs the cached builder out
