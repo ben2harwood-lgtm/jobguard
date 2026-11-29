@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 const refused = (code: string, status: number) => NextResponse.json({ code }, { status, headers: { "Cache-Control": "no-store" } });
 /** Customer cookies never authorize any builder API, even alongside a legacy practice cookie. */
 export function proxy(request: NextRequest) {
-  if (request.cookies.has("jobguard_customer") && !/^\/api\/customer-portal\/(?:issue|revoke|signin|signout|read|messages|quote|quote-accept|stages|stage-acknowledge|variations\/read|variation-approvals|extra-approvals|practice-pay-now)$/u.test(request.nextUrl.pathname)) {
+  if (request.cookies.has("jobguard_customer") && !/^\/api\/customer-portal\/(?:issue|revoke|signin|signout|read|messages|quote|quote-accept|stages|stage-acknowledge|variations\/read|variation-approvals|variation-photo|extra-approvals|practice-pay-now)$/u.test(request.nextUrl.pathname)) {
     return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
   if (process.env.JOBGUARD_LOCAL_V2 === "1") return localV2PracticeGate(request).then(denied => denied ?? NextResponse.next());
