@@ -76,10 +76,14 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2068_v2_rams_draft.sql", import.meta.url), "utf8"));
   // V2-FL-1 firm lock on the V2 core tables (2047).
   await client.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
+  // V2-K4: local-only chasing tables, after the checked V2 boundary.
+  await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
   // Q89 V2-FL-JOB: app.job's firm lock closes imported jobs to other firms (2090), after every lock that reaches it.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2090_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
+  // V2-K4: discover the local reminders view from the rehearsal launcher.
+  console.log(`Practice reminders: ${settings.AUTH_ALLOWED_ORIGIN}/jobs/${jobId}/chasing`);
   console.log(`V2 PostgreSQL ready (${migrations} schema migrations)`);
 } finally {
   client.release();
