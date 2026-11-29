@@ -13,8 +13,7 @@
         "packages/ai/src/redteam/corpus/RV-01-money-review.v1.json",
         "packages/ai/src/redteam/corpus/RT-02-qualifiers.v1.json",
         "docs/testing/spoken-quote-hardening/FINDINGS.md",
-        "docs/fixtures/ai/golden-run.v1.json",
-        "config/lanes/v2-rt-fix-5.json"
+        "docs/fixtures/ai/golden-run.v1.json"
       ]
     }
   }
