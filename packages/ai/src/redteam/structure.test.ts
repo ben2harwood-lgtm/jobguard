@@ -98,13 +98,51 @@ function assertStatus(item: { id: string; status: string; finding?: string }, fa
   } else expect(failures, `${item.id} at ${head}`).toEqual([]);
 }
 
-// Do not mistake a quoted transcript containing "second job" for a boundary warning.
+// Match the question's own boundary wording, never words inside a price/quantity echo.
 const unquoted = (text: string) => text.replace(/[“"].*?[”"]/gu, "");
 const boundaryQuestion = (text: string) => {
-  const own = unquoted(text);
-  return /\b(?:jobs?|customers?|clients?|addresses|address|properties|property)\b/iu.test(own)
-    && /\b(?:two|multiple|separate|different|which|confirm|more than one)\b/iu.test(own);
+  const own = unquoted(text).trim();
+  // Generic confirms/checks fail the prefix; "Is ... the price for ..." also carries a source echo.
+  return /^(?:is|are|should|can|could|do|does|which|(?:confirm|check) whether)\b/iu.test(own)
+    && !/^is\b.*\bthe price for\b/isu.test(own)
+    && /\b(?:(?:more than one|two|multiple|separate|different)\s+(?:jobs?|customers?|clients?|addresses|properties)|(?:split|separate)\b[^?]*\bjobs?|which\s+(?:job|customer|client|address|property))\b/iu.test(own);
 };
+
+describe("RT-04 boundary question guard", () => {
+  const echo = corpus.find(item => item.id === "RT-04-052")!.transcript;
+  it.each([
+    `Confirm price: ${echo}`,
+    `Confirm price: ${echo}; confirm what the stated amount includes.`,
+    "Confirm price: Are these separate jobs?",
+    "Confirm the rate: Should we split this into separate jobs?",
+    `Check “${echo}”: the words after the price were not read into this line.`,
+    "Check Are these separate jobs?",
+    `Is 250 the price for “${echo}”?`,
+    `Is 250 the price for ${echo}?`,
+    "Is 250 the price for Are these separate jobs?",
+    "Is fifty the price for Should we split this into separate jobs?",
+    `You said “${echo}”. Check which work this price is for; it was not placed on a line.`,
+    "Confirm which stated job title applies",
+    "Check this line. Use Split to make separate work items, then edit and accept each one.",
+    "You said more than one whole-job price (“£250”). Check which applies.",
+  ])("rejects a generic prompt or echoed boundary wording: %s", text => {
+    expect(boundaryQuestion(text)).toBe(false);
+  });
+  it.each([
+    "Is this more than one job?",
+    "Are these two separate jobs?",
+    "Should we split this into separate jobs?",
+    "Should these be separate jobs?",
+    "Should this be split into separate jobs?",
+    "Could we separate these into jobs?",
+    "Which customer is this work for?",
+    "Are these different addresses?",
+    "Are these for different customers?",
+    "Confirm whether these are separate jobs.",
+  ])("accepts an explicit boundary question: %s", text => {
+    expect(boundaryQuestion(text)).toBe(true);
+  });
+});
 
 describe("RT-04 focused structural alternatives", () => {
   for (const item of alternatives) it(`${item.id} [${item.status}]: ${item.why}`, () => {

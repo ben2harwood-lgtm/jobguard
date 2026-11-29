@@ -454,7 +454,7 @@ claimed. This exhausts the two allowed review-repair rounds for this piece.
 | RT-04-F049 | RT-04 | a44f5d35b363a5182b166ff724d2d09ca5c1060f | RT-04-049 | At 12 Orchard Road paint the lounge £300. At 28 Meadow Lane paint the hall £200 | Explicit question about separate customers/addresses/jobs before treating this as one quote | Capture 3 lines: paint the lounge = 30000; At 28 Meadow Lane = None; paint the hall = 20000; 1 questions. Reader A/checked reader 3 lines: paint the lounge @ Lounge = 30000; At 28 Meadow Lane @ Lounge = None; paint the hall @ Hall = 20000; 1 questions. Violations: capture: Missing question: job; reader: Missing question: job | P0 | open | — |
 | RT-04-F050 | RT-04 | a44f5d35b363a5182b166ff724d2d09ca5c1060f | RT-04-050 | Number 4 Acorn Close: fit a door £180. Number 19 Birch Avenue: fit a shelf £90 | Explicit question about separate customers/addresses/jobs before treating this as one quote | Capture 3 lines: fit a door = 18000; Number 19 Birch Avenue: = None; fit a shelf = 9000; 1 questions. Reader A/checked reader 3 lines: fit a door @ Whole job = 18000; Number 19 Birch Avenue: @ Whole job = None (quantity 19 Birch Avenue); fit a shelf @ Whole job = 9000; 1 questions. Violations: capture: Missing question: job; reader: Missing question: job | P0 | open | — |
 | RT-04-F051 | RT-04 | a44f5d35b363a5182b166ff724d2d09ca5c1060f | RT-04-051 | Mrs Jones at 12 Orchard Road paint the lounge £300. Mrs Jones at 28 Meadow Lane paint the hall £200 | Explicit question about separate customers/addresses/jobs before treating this as one quote | Capture 3 lines: paint the lounge = 30000; Mrs Jones at 28 Meadow Lane = None; paint the hall = 20000; 1 questions. Reader A/checked reader 3 lines: paint the lounge @ Lounge = 30000; Mrs Jones at 28 Meadow Lane @ Lounge = None; paint the hall @ Hall = 20000; 1 questions. Violations: capture: Missing question: job; reader: Missing question: job | P0 | open | — |
-| RT-04-F052 | RT-04 | a44f5d35b363a5182b166ff724d2d09ca5c1060f | RT-04-052 | The first job is at 8 Cedar Grove paint the ceiling £250 and the second job is at 6 Elm Walk tile the floor £600 | Explicit question about separate customers/addresses/jobs before treating this as one quote | Capture 2 lines: paint the ceiling £250 and the second job is at 6 Elm Walk = 25000; tile the floor = 60000; 1 questions. Reader A/checked reader 2 lines: paint the ceiling £250 and the second job is at 6 Elm Walk @ Whole job = None; tile the floor @ Whole job = 60000; 1 questions. Violations: capture: Missing question: job | P0 | fixed | RT-FIX-5 (#1085) |
+| RT-04-F052 | RT-04 | a44f5d35b363a5182b166ff724d2d09ca5c1060f | RT-04-052 | The first job is at 8 Cedar Grove paint the ceiling £250 and the second job is at 6 Elm Walk tile the floor £600 | Explicit question about separate customers/addresses/jobs before treating this as one quote | RT-FIX-5 made progress (money safe) but no customer/job boundary question is asked. Capture, Reader A and checked reader only echo job wording inside a generic Confirm price prompt; see the #1086 boundary-check repair evidence below. | P0 | open | RT-FIX-5 (#1085); check corrected in #1086 |
 | RT-04-F053 | RT-04 | a44f5d35b363a5182b166ff724d2d09ca5c1060f | RT-04-053 | This is two separate jobs. Fit a kitchen for Mrs Reed £2000. Fit a bathroom for Mr Lake £1800 | Explicit question about separate customers/addresses/jobs before treating this as one quote | Capture 2 lines: Fit a kitchen for Mrs Reed = 200000; Fit a bathroom for Mr Lake = 180000; 1 questions. Reader A/checked reader 2 lines: Fit a kitchen for Mrs Reed @ Kitchen = 200000; Fit a bathroom for Mr Lake @ Bathroom = 180000; 0 questions. Violations: capture: Missing question: job; reader: Missing question: job | P0 | open | — |
 | RT-04-F054 | RT-04 | a44f5d35b363a5182b166ff724d2d09ca5c1060f | RT-04-054 | The Oak House job paint the lounge £300. The Willow Cottage job paint the hall £200 | Explicit question about separate customers/addresses/jobs before treating this as one quote | Capture 3 lines: paint the lounge = 30000; The Willow Cottage job = None; paint the hall = 20000; 1 questions. Reader A/checked reader 3 lines: paint the lounge @ Lounge = 30000; The Willow Cottage job @ Lounge = None; paint the hall @ Hall = 20000; 0 questions. Violations: capture: Missing question: job; reader: Missing question: job | P0 | open | — |
 | RT-04-F055 | RT-04 | a44f5d35b363a5182b166ff724d2d09ca5c1060f | RT-04-055 | Paint the kitchen at 3 Hazel Street £450 then paint the kitchen at 9 Rowan Street £550 | Explicit question about separate customers/addresses/jobs before treating this as one quote | Capture 2 lines: Paint the kitchen at 3 Hazel Street = 45000; paint the kitchen at 9 Rowan Street = 55000; 1 questions. Reader A/checked reader 2 lines: Paint the kitchen at 3 Hazel Street @ Kitchen = 45000; paint the kitchen at 9 Rowan Street @ Kitchen = 55000; 0 questions. Violations: capture: Missing question: job; reader: Missing question: job | P0 | open | — |
@@ -523,6 +523,58 @@ with `--maxWorkers=2`. `pnpm --filter @jobguard/ai typecheck` and `pnpm --filter
 passed. The repository's `loadLanePolicy` / `selectLane` / `lanePathAllowed` functions accepted all four
 intended paths for `codex/sandbox/rt-04`; own-file permission is implicit because the validator rejects
 explicit grants under `config/lanes/`. `git diff --check` passed. No golden record or production source changed.
+
+### RT-04 boundary-check repair — Codex review, PR #1086 (29 Nov 2026)
+
+Tested source head: `01e8b6d3dcc9a6b13260486903c736cd6b17ac5a` on
+`codex/sandbox/rt-04`. Practice fixtures only. This repairs the test oracle;
+no parser, context-reader, prompt, model or golden-record source changes.
+
+`structure.test.ts` now matches explicit customer/address/job-boundary wording
+at the start of the question's own template. Generic price, rate, quantity,
+correction, job-title and split-work-item prompts cannot borrow boundary words
+from their quoted or unquoted source echoes. Twenty-four direct guard cases cover
+rejected echoes and genuine questions. `corpus.test.ts` had the same false-pass
+route through `questionsInclude: ["job"]`; its twelve RT-04 multiple-job cases
+now require the same semantic check, with an additional runner-wiring regression.
+Other question expectations retain their existing checks.
+
+With the repaired checks and the old pass status, RT-04-052 failed in both
+suites on all three paths (20 guard tests passed). It is now `open-finding`,
+and RT-04-F052 is open again: **RT-FIX-5 made progress (money safe) but no customer/job boundary question is asked**.
+The actual questions at this head are:
+
+- Capture: `Confirm disposal and waste allowance` and `Confirm price: paint the ceiling £250 and the second job is at 6 Elm Walk; confirm what the stated amount includes.`
+- Reader A and checked Reader A: `Confirm price: paint the ceiling £250 and the second job is at 6 Elm Walk`
+
+None asks whether the jobs should be split. Compared the old and repaired
+helper results for every question from **149 cases / 447 path outputs**:
+only RT-04-052 changes. RT-04-045–051 and RT-04-053–056 remain open; all other
+RT-04 statuses are unchanged. Current RT-04 corpus: **82 pass / 67 open**.
+Repository search found no other boundary-helper consumer; the only corpus
+`questionsInclude` expectations containing "job" are these twelve RT-04 cases.
+The complete corpus and focused suites run below cover the other cases/lanes.
+Audit detail: `/tmp/rt04-boundary-audit.json` (temporary local evidence).
+
+Commands actually run (Node 24.17.0; pnpm 10.28.1):
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/core build` first | exit 0; rebuilt ignored core dist before measurements/tests |
+| `pnpm --filter @jobguard/ai exec vitest run src/redteam/structure.test.ts src/redteam/corpus.test.ts --maxWorkers=2 -t 'RT-04-052\|boundary question'` before the status correction | exit 1 as expected: only the two formerly passing RT-04-052 checks fail; 20 guards pass |
+| `pnpm --filter @jobguard/ai test --maxWorkers=2 --reporter=json --outputFile=/tmp/rt04-ai-tests.json` | exit 0; 37 files / 2,414 tests pass; 0 unexpected failures |
+| `pnpm eval --maxWorkers=2 --reporter=json --outputFile=/tmp/rt04-eval-tests.json` | exit 0; 37 files / 2,414 tests pass; 0 unexpected failures |
+| `pnpm --filter @jobguard/ai build` | exit 0 |
+| `pnpm --filter @jobguard/ai typecheck` and `pnpm --filter @jobguard/ai lint` | exit 0 |
+| Corpus status diff audit and `git diff --check` | pass; only RT-04-052 changes status |
+
+The existing initial **LATER / SIMPLICITY** note for `corpus.test.ts`'s evaluator
+is retained; extracting shared helpers is outside this bounded repair. No
+migrations, database, browser/native or live-provider behavior changes. Full
+workspace and live-model suites were not run for this test/status-only repair.
+These are deterministic local checks, not independent review or merge/release
+acceptance. Commit only, no push; `.pnpm-store/` remains untracked and excluded.
+
 | RT-03-F080 | RT-03 | 3d43d1d7 | RT-03-169 | Hang four doors, actually five doors, at £45 each | 1 work line; quantity null with a correction question about five doors (said correction 5; never superseded 4); only 4500 pence or null, no calculated total | capture: Hang.quantity: got "1", expected null; reader: Hang.quantity: got "4", expected null; checked reader: Hang.quantity: got "4", expected null | P1 | fixed (deterministic tests; review pending) | RT-FIX-6 (#1071); RT-03-CATCHUP at 04d88f74 |
 | RT-03-F081 | RT-03 | 3d43d1d7 | RT-03-171 | Install three radiators, no, make that two radiators, at £95 each | 1 work line; quantity null with a correction question about two radiators (said correction 2; never superseded 3); only 9500 pence or null, no calculated total | capture: Install.quantity: got "1", expected null | P1 | fixed (deterministic tests; review pending) | RT-FIX-6 (#1071); RT-03-CATCHUP at 04d88f74 |
 | RT-03-F082 | RT-03 | 3d43d1d7 | RT-03-173 | Fit 4 doors at £45 each. No, make that 5 doors | 1 work line; quantity null with a correction question about 5 doors (said correction 5; never superseded 4); only 4500 pence or null, no calculated total | capture: Fit.quantity: got "1", expected null | P1 | fixed (deterministic tests; review pending) | RT-FIX-6 (#1071); RT-03-CATCHUP at 04d88f74 |

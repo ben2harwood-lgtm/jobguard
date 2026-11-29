@@ -1432,7 +1432,7 @@
         "job"
       ]
     },
-    "status": "pass",
+    "status": "open-finding",
     "finding": "RT-04-F052"
   },
   {
