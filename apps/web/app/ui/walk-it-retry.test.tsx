@@ -96,6 +96,14 @@ beforeEach(() => {
 });
 afterEach(() => { hooks.cleanup(); vi.unstubAllGlobals(); });
 
+it("names the capture submit button in its dictation privacy notice", () => {
+  const p = panel();
+  const node = all(p.render(), element => element.type === LocalDictation)[0]!;
+  expect(node.props.submitLabel).toBe(text(p.button(p.render()).props.children));
+  hooks.render("dictation");
+  expect(text(LocalDictation(node.props as React.ComponentProps<typeof LocalDictation>))).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.");
+});
+
 it("makes new drafts after confirmed saves, including when returning to earlier source", async () => {
   const server = captureServer(), p = panel();
   await p.submit();
@@ -307,8 +315,10 @@ it("includes dictation provenance in capture identity even when the edited text 
   await p.submit();
   expect(server.saved.size).toBe(3);
   expect(new Set(server.requests.map(request => request.captureId)).size).toBe(3);
-  expect(server.requests[1]!.source.acquisition).toMatchObject({ rawFinalText: firstSource, humanEdited: false });
-  expect(server.requests[2]!.source.acquisition).toMatchObject({ rawFinalText: "Original local transcript", humanEdited: true });
+  expect(server.requests[1]!.source.acquisition).toMatchObject({ humanEdited: false });
+  expect(server.requests[2]!.source.acquisition).toMatchObject({ humanEdited: true });
+  for (const request of server.requests.slice(1)) expect(request.source.acquisition).not.toHaveProperty("rawFinalText");
+  expect(JSON.stringify(server.requests)).not.toContain("Original local transcript");
 });
 
 it.each(["Stop listening", "Cancel dictation"])("keeps %s usable during a pending capture without applying different source", async control => {
@@ -409,7 +419,7 @@ it("keeps source and gives a recovery step for a typed conflict instead of invit
 // V2-SQ1: "Talk through a quote" asks for the microphone, loads the model and listens in one press.
 function soloDictation(adapter: LocalSpeechAdapter | null, props: Partial<React.ComponentProps<typeof LocalDictation>> = {}) {
   if (adapter) vi.stubGlobal("window", { __JOBGUARD_SPEECH_ADAPTER__: adapter });
-  const render = () => { hooks.render("solo"); return LocalDictation({ onUse: () => {}, ...props }); };
+  const render = () => { hooks.render("solo"); return LocalDictation({ onUse: () => {}, submitLabel: "Make my draft", ...props }); };
   const button = (label = props.startLabel ?? "Talk through a quote") => all(render(), node => node.type === "button" && text(node.props.children) === label)[0];
   return { render, button };
 }
@@ -461,6 +471,7 @@ it("gives each microphone failure its own message, and says how to allow a refus
 it.each(["downloadable", "installed"] as const)("one press starts listening when the voice model is %s", async availability => {
   const adapter = fakeAdapter(availability), solo = soloDictation(adapter);
   solo.render(); await flush();
+  expect(text(solo.render())).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.");
   expect(solo.button()!.props.disabled).toBe(false);
   solo.button()!.props.onClick(); await flush();
   expect(adapter.install).toHaveBeenCalledTimes(availability === "downloadable" ? 1 : 0);

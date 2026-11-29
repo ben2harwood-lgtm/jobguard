@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +44,7 @@ function input(): PersistCapture {
   const provenance = { kind: "extracted" as const, span: { sourceId: captureId, sourceVersion: 1 as const, start: 5, end: 12 } };
   return { captureId, text: "JOB: Kitchen\nITEM: Fictional cabinets", sourceKind: "browser_local_transcript",
     acquisition: { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true,
-      audioUploaded: false, audioStored: false, rawFinalText: "JOB: Kitchen\nITEM: Fictional cabinets", humanEdited: false },
+      audioUploaded: false, audioStored: false, humanEdited: false },
     promptVersion: "fictional-v1", schemaVersion: "fictional-v1", model: "fixture-only",
     proposal: { title: { value: "Kitchen", provenance }, materials: [], questions: [], lines: [{
       description: { value: "Fictional cabinets", provenance }, quantity: { value: "1", provenance },
@@ -111,6 +111,40 @@ describe("LATER-B8 capture provenance and review races (real PostgreSQL)", () =>
     const { sourceKind: _kind, acquisition: _acquisition, ...original } = input();
     const first = await capture(original);
     expect((await capture({ ...original, sourceKind: "text", acquisition: null })).id).toBe(first.id);
+  });
+
+  it("RT-FIX-16 legacy raw metadata never leaves SQL, replays safely and stays immutable", async () => {
+    const original = input(), jobId = randomUUID(), proposalId = randomUUID();
+    const legacyAcquisition = { ...original.acquisition, rawFinalText: "JOB: Kitchen for Mr Zephyrquill" };
+    // Seed the pre-fix format directly, without changing an existing immutable row.
+    await admin.query(`INSERT INTO app.capture_source
+      (id,tenant_id,kind,content_bytes,content_text,sha256,acquisition_metadata,audio_byte_length)
+      VALUES($1,$2,$3,$4,$5,$6,$7,0)`, [original.captureId, tenantId, original.sourceKind,
+      Buffer.from(original.text), original.text, createHash("sha256").update(original.text).digest("hex"), legacyAcquisition]);
+    await admin.query("INSERT INTO app.job(id,tenant_id,title) VALUES($1,$2,'Kitchen')", [jobId, tenantId]);
+    await admin.query(`INSERT INTO app.job_record_proposal
+      (id,tenant_id,capture_id,job_id,source_id,source_version,source_sha256,prompt_version,schema_version,model,proposal)
+      SELECT $1,tenant_id,id,$2,id,source_version,sha256,$3,$4,$5,$6 FROM app.capture_source WHERE tenant_id=$7 AND id=$8`,
+      [proposalId, jobId, original.promptVersion, original.schemaVersion, original.model, original.proposal, tenantId, original.captureId]);
+    const repo = new CaptureRepository(runtime);
+    const before = await repo.readByJob(context, jobId);
+    expect(before!.acquisition_metadata).toEqual(original.acquisition);
+    expect(before!.acquisition_metadata).not.toHaveProperty("rawFinalText");
+    expect(JSON.stringify(before)).not.toContain("Zephyrquill");
+    for (const acquisition of [original.acquisition, legacyAcquisition,
+      { ...original.acquisition, rawFinalText: "Different deleted private words" }]) {
+      const replay = await capture({ ...original, acquisition });
+      expect(replay).toMatchObject({ id: proposalId, job_id: jobId });
+      expect(JSON.stringify(replay)).not.toMatch(/rawFinalText|Zephyrquill|Different deleted/u);
+    }
+    await expect(capture({ ...original, acquisition: { ...original.acquisition, humanEdited: true } }))
+      .rejects.toMatchObject({ code: "CAPTURE_ID_REUSED" });
+    await expect(capture({ ...original, text: `${original.text} changed` }))
+      .rejects.toMatchObject({ code: "CAPTURE_ID_REUSED" });
+    expect(await repo.readByJob(context, jobId)).toEqual(before);
+    // Inspect only equality in SQL, so even the test does not fetch the old private value.
+    expect((await admin.query(`SELECT acquisition_metadata = $3::jsonb AS unchanged
+      FROM app.capture_source WHERE tenant_id=$1 AND id=$2`, [tenantId, original.captureId, legacyAcquisition])).rows[0].unchanged).toBe(true);
   });
 
   it("L013 validly shaped stale review reaches the stored revision guard", async () => {
