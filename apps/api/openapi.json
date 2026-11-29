@@ -4267,7 +4267,7 @@
             "description": ""
           },
           "409": {
-            "description": "JOB_NOT_LIVE: only live jobs accept watchdog inputs. IDEMPOTENCY_CONFLICT: command identity was reused with a different request, including saved-response and legacy replays.",
+            "description": "JOB_NOT_LIVE: only live jobs accept watchdog inputs. IDEMPOTENCY_CONFLICT: command identity was reused with a different request, including saved-response and legacy replays. V2_PROOF_ACTION_UNAVAILABLE / V2_PROOF_STATEMENT_UNAVAILABLE: the local V2 stack refuses a proof action V2 does not offer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4280,7 +4280,9 @@
                       "type": "string",
                       "enum": [
                         "JOB_NOT_LIVE",
-                        "IDEMPOTENCY_CONFLICT"
+                        "IDEMPOTENCY_CONFLICT",
+                        "V2_PROOF_ACTION_UNAVAILABLE",
+                        "V2_PROOF_STATEMENT_UNAVAILABLE"
                       ]
                     }
                   }

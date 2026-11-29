@@ -192,6 +192,23 @@ for (const width of widths) {
     await expect(page.getByRole("region", { name: "Quote preview" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Coverage diff" })).toContainText("Move the fridge freezer: Customer will move it");
     await shot(page, "priced", width);
+
+    // Desktop P1 on d97d5631: the preview is the saved revision, so a price changed since the save can't be
+    // previewed (or approved) until it is saved. Saved, the preview's net is the new saved net.
+    const permit = page.getByLabel("Unit rate Parking permit");
+    await permit.fill("");
+    await permit.pressSequentially("90.00");
+    await permit.blur();
+    await expect(net).toHaveText("GBP 1,540.00");
+    await expect(preview).toBeDisabled();
+    await expect(page.getByTestId("quote-preview-unsaved")).toHaveText("Save this draft first, then preview it. The preview shows the saved quote.");
+    await page.getByRole("button", { name: "Save draft revision" }).click();
+    await expect(page.getByTestId("quote-revision")).toHaveText("3");
+    const resaved = await savedQuote(page, jobId);
+    expect(resaved.revisions.at(-1)!.netPence - before.revisions.at(-1)!.netPence).toBe(9000);
+    await expect(preview).toBeEnabled();
+    await preview.click();
+    await expect(page.getByRole("region", { name: "Quote preview" })).toBeVisible();
     checkRequests();
   });
 }
