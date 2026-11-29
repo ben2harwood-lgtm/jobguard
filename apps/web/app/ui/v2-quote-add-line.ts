@@ -59,3 +59,8 @@ export function addLineProblemText(code: string | undefined) {
   if (code === undefined) return "We could not confirm the line was added. Try again: the same line will not be added twice.";
   return "Not added. Nothing was changed. Try again.";
 }
+
+/** V2-C6: after an add succeeds, the box empties only if it still holds the text that was added. */
+export function descriptionAfterAdd(current: string, submitted: string): string {
+  return current === submitted ? "" : current;
+}

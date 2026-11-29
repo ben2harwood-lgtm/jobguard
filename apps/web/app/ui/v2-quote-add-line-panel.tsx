@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { QuoteLine } from "@jobguard/core";
 import { jobPageFetch as fetch } from "./job-page-fetch";
 import { addedLine, addLineAddedText, addLineButton, addLineHeading, addLineHelp, addLineInputLabel,
-  addLineProblemText, pendingAddLineCommand, settleAddLineCommand, type AddLineReceipt } from "./v2-quote-add-line";
+  addLineProblemText, descriptionAfterAdd, pendingAddLineCommand, settleAddLineCommand, type AddLineReceipt } from "./v2-quote-add-line";
 
 /** V2-C6: posts one add-line command and returns the new unpriced line, or the reason it was not added. */
 export async function postAddLine(jobId: string, description: string, promptId?: string):
@@ -32,12 +32,14 @@ export function V2QuoteAddLine({ jobId, onAdded }: { jobId: string; onAdded: (li
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   async function add() {
-    if (busy || !description.trim()) return;
+    const submitted = description;
+    if (busy || !submitted.trim()) return;
     setBusy(true);
-    const result = await postAddLine(jobId, description);
+    const result = await postAddLine(jobId, submitted);
     setBusy(false);
     setNotice(result.notice);
-    if (result.line) { onAdded(result.line); setDescription(""); }
+    // The box stays editable while the add is pending: clear it only if the builder has not typed the next line since.
+    if (result.line) { onAdded(result.line); setDescription(current => descriptionAfterAdd(current, submitted)); }
   }
   return (
     <section className="quote-add-line" aria-labelledby="quote-add-line-title" data-testid="v2-quote-add-line">

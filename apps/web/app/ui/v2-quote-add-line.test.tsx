@@ -2,7 +2,7 @@ import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { quoteAddLineCommandV1 } from "@jobguard/db";
-import { addedLine, addLineAddedText, addLineCommand, addLineProblemText, afterSaveLines, withAddedScope } from "./v2-quote-add-line";
+import { addedLine, addLineAddedText, addLineCommand, addLineProblemText, afterSaveLines, descriptionAfterAdd, withAddedScope } from "./v2-quote-add-line";
 import { postAddLine, V2QuoteAddLine } from "./v2-quote-add-line-panel";
 
 const sent = vi.hoisted(() => ({ bodies: [] as Array<{ commandId: string }>, answers: [] as Array<() => Promise<Response>> }));
@@ -76,6 +76,20 @@ describe("V2-C6 add a line to the quote", () => {
     expect(new Set(ids.slice(0, 3)).size).toBe(1);
     expect(ids[3]).not.toBe(ids[0]);
     expect(ids[4]).not.toBe(ids[3]);
+  });
+
+  it("keeps the next line the builder typed while an earlier add was still pending", async () => {
+    let answer!: (response: Response) => void;
+    sent.answers.push(() => new Promise<Response>(resolve => { answer = resolve; }));
+    let box = "Skip hire";
+    const pending = postAddLine("job-typing", box);
+    box = "Scaffold tower";
+    answer(new Response(JSON.stringify({ ...item, description: "Skip hire" }), { status: 201 }));
+    const result = await pending;
+    expect(result.line).not.toBeNull();
+    box = descriptionAfterAdd(box, "Skip hire");
+    expect(box).toBe("Scaffold tower");
+    expect(descriptionAfterAdd("Skip hire", "Skip hire")).toBe("");
   });
 
   it("renders the box with a labelled input and a disabled button until something is typed", () => {
