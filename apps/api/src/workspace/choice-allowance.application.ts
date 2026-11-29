@@ -32,6 +32,12 @@ const pounds = (pence: number) => {
 };
 
 const approved = (variation: Variation) => variation.state === "approved" || variation.revisions.some(revision => revision.approved);
+// Withdrawn only while the revision shown now is the rejected one; a re-priced revision is approvable again.
+const withdrawnNow = (variation: Variation) => variation.state === "rejected" &&
+  variation.revisions.some(revision => revision.id === variation.currentRevisionId && revision.rejected);
+// The badge follows the revision it shows: an earlier approval does not make a re-priced revision approved.
+const revisionApproved = (variation: Variation, revisionId: string | undefined) =>
+  variation.revisions.some(revision => revision.id === revisionId && revision.approved);
 const errorCode = (error: unknown) => (error as { code?: string })?.code ?? (error instanceof Error ? error.message : "UNKNOWN");
 
 // V2-E9. Main's variation command is called exactly as it is; this file never prices through propose,
@@ -126,18 +132,27 @@ export class ChoiceAllowanceApplication {
     };
     const before = await find();
     if (approved(before)) return "kept_agreed";
-    if (before.state === "rejected") return "withdrawn";
+    if (withdrawnNow(before)) return "withdrawn";
+    // The variation's current revision is read back, never assumed.
+    const reject = (revisionId: string | null, id: string) => this.variations.command(jobId, { version: "variation-command.v1",
+      action: "reject", variationId, revisionId, rejectionId: id });
     try {
-      // The variation's current revision is read back, never assumed.
-      await this.variations.command(jobId, { version: "variation-command.v1", action: "reject", variationId,
-        revisionId: before.currentRevisionId, rejectionId });
+      await reject(before.currentRevisionId, rejectionId);
     } catch (error) {
       const after = await find();
       if (approved(after)) return "kept_agreed";
-      // This rejection id is E9's own. A conflict on it while a revision is already rejected means the
-      // withdrawal committed earlier and the builder has since re-priced the extra: the withdrawal stands.
-      if (errorCode(error) === "VARIATION_COMMAND_CONFLICT" && after.revisions.some(revision => revision.rejected)) return "withdrawn";
-      if (after.state !== "rejected") throw error;
+      if (withdrawnNow(after)) return "withdrawn";
+      // This rejection id is E9's own. A conflict on it means the withdrawal committed earlier on another revision
+      // and the builder has since re-priced the extra in Extras. That re-priced revision is still approvable, so
+      // it is withdrawn too, under an id derived from it (a replay derives the same id); only then is it done.
+      if (errorCode(error) !== "VARIATION_COMMAND_CONFLICT" || !after.revisions.some(revision => revision.rejected)) throw error;
+      try {
+        await reject(after.currentRevisionId, choiceUuid(rejectionId, `repriced:${after.currentRevisionId}`));
+      } catch (again) {
+        const last = await find();
+        if (approved(last)) return "kept_agreed";
+        if (!withdrawnNow(last)) throw again;
+      }
     }
     return "withdrawn";
   }
@@ -157,7 +172,7 @@ export class ChoiceAllowanceApplication {
           quantity: current.quantity, unit: current.unit, decideBy: current.decideBy },
         chosen: current?.chosenItem ? { item: current.chosenItem, amount: pounds(current.chosenPence!) } : null,
         draft: draftVersion ? { variationId: draftVersion.proposalId!, revisionId: revision?.id ?? null,
-          state: !variation || !revision ? "being_drafted" : approved(variation) ? "approved" : variation.state === "rejected" ? "rejected" : "awaiting_approval",
+          state: !variation || !revision ? "being_drafted" : revisionApproved(variation, revision.id) ? "approved" : revision.rejected ? "rejected" : "awaiting_approval",
           amount: revision ? pounds(revision.signedDeltaPence) : null } : null,
         withdrawn: fact.versions.flatMap(version => {
           const outcome = version.steps.find(step => step.step === "current")?.outcome;
