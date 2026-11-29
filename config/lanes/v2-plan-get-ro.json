@@ -16,7 +16,8 @@
         "apps/web/app/(designed)/jobs/[id]/work/work-plan.test.tsx",
         "apps/web/e2e/v2-c4.spec.mts",
         "tools/v2/seed.integration.test.mjs",
-        "tools/v2/test/refusals.mjs"
+        "tools/v2/test/refusals.mjs",
+        "tools/v2-refusals.test.mjs"
       ]
     }
   }
