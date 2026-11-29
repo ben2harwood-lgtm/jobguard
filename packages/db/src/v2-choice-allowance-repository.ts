@@ -203,6 +203,8 @@ export class ChoiceAllowanceRepository {
         { withdraw: null, draftKind: null, proposalId: null, revisionId: null };
       if (agreedBefore) {
         // An earlier extra was approved and no longer matched: never draft on top of it; the screen warns instead.
+        // A replacement still pending is withdrawn through the normal step, so it never stays approvable unseen.
+        plan = { withdraw: draft?.proposalId ?? null, draftKind: null, proposalId: null, revisionId: null };
       } else if (draft && excess > 0 && latest!.excessRatePence === excess && latest!.quantity === row.quantity &&
         latest!.unit === row.unit && latest!.chosenItem === row.chosenItem) {
         plan = { withdraw: null, draftKind: "carried", ...draft };

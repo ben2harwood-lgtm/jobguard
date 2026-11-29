@@ -2995,7 +2995,7 @@ async function e9ReviveWithdrawn(approve) {
     price: { quantity: "6", unit: "m2", unitRatePence: 500, direction: "addition" } });
   if (approve) await app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: old.id,
     revisionId, approvalId: randomUUID(), attestation: e9Attestation });
-  return { jobId, choices, app, oldId: old.id, revisionId };
+  return { jobId, choices, app, command, oldId: old.id, revisionId, replacementId: replaced.draft.variationId };
 }
 
 test("e9: an extra re-priced in Extras after its choice was replaced is withdrawn again on the next read", async () => {
@@ -3049,6 +3049,19 @@ test("e9: after a withdrawn extra is re-approved in Extras, the next over-allowa
   assert.deepEqual(after.variations.map(item => item.id), [old.id], "only the one extra exists for the choice");
   assert.equal(after.pendingExtrasPence, 0);
   assert.equal(after.variations[0].revisions.find(revision => revision.id === revisionId).approved, true);
+});
+
+test("e9: a pending replacement is withdrawn, not orphaned, when the old extra was re-approved in Extras", async () => {
+  const { jobId, choices, app, command, oldId, revisionId, replacementId } = await e9ReviveWithdrawn(true);
+  const { choices: [view] } = await choices.command(jobId, command(2, { chosen: { item: "Fictional plain tile", amount: "20.00" } }));
+  assert.equal(view.draft, null);
+  assert.equal(view.unfinished, null);
+  const after = await app.variation.get(jobId);
+  const replacement = after.variations.find(item => item.id === replacementId);
+  assert.equal(replacement.state, "rejected", "the £90 replacement is withdrawn, not left approvable");
+  assert.equal(after.pendingExtrasPence, 0);
+  assert.equal(after.variations.find(item => item.id === oldId).revisions.find(revision => revision.id === revisionId).approved, true);
+  assert.deepEqual(view.withdrawn.map(entry => [entry.variationId, entry.outcome]).filter(([id]) => id === replacementId), [[replacementId, "withdrawn"]]);
 });
 
 test("e9: the same choice version sent twice at once gives one variation", async () => {
