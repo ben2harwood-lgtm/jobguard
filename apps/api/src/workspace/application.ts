@@ -36,6 +36,7 @@ import { CaptureApplication } from "../capture/capture.application.js";
 import { QuoteApplication } from "../quote/quote.application.js";
 import { WorkPlanApplication } from "./work-plan.application.js";
 import { MeasurementApplication } from "./measurement.application.js";
+import { MaterialsApplication } from "./materials.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
@@ -119,7 +120,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   return Object.freeze({
     // V2-D4B: request-scoped practice translation.
     crewBriefTranslations: new CrewBriefTranslationApplication(dependencies.pool, dependencies.sessionId),
-    crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId), workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance, commercialIntegrityV3: Object.freeze({
+    crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId), workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance,
+    materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
     view: (jobId:string,query:unknown) => commercialIntegrityV3.view(dependencies.sessionId,jobId,query),
     review: (jobId:string,body:unknown) => commercialIntegrityV3.review(dependencies.sessionId,jobId,body),
