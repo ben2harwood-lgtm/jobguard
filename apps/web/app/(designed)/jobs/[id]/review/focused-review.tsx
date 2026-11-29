@@ -11,6 +11,10 @@ import { ReviewProposal } from "../../../../ui/review-proposal";
 import { draftTotal, reviewRows } from "../../../../ui/draft-rooms";
 import { pounds } from "../../../../ui/review-pricing";
 import { assertReviewConfirmable, proposalReviewV1 } from "@jobguard/core";
+import { z } from "zod";
+
+/** The part of the job read this screen needs: whose job it is. */
+const jobOwnerV1 = z.object({ job: z.object({ id: z.string(), tenantId: z.string() }).passthrough() }).passthrough();
 
 export function DesignedReview({ jobId }: { jobId: string }) {
   return <Screen title="Check your quote" active="jobs">{workspace => <FocusedReview key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId}/>}</Screen>;
@@ -97,16 +101,24 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   const [nav] = useState(() => ({ base: null as string | null, pending: null as string | null, dirty: false }));
   const [unsaved, setUnsaved] = useState(false);
   const [leaveProblem, setLeaveProblem] = useState("");
+  const tenantId = workspace?.tenantId ?? null;
   const load = useCallback(async () => {
     setFailed(null);
     try {
+      // As the Work page does: the job must belong to the workspace this screen shows, not only to the session.
+      if (tenantId !== null) {
+        const owner = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { cache: "no-store" });
+        if (!owner.ok) { setFailed([401, 403, 404].includes(owner.status) ? "forbidden" : "unavailable"); return; }
+        const { job } = jobOwnerV1.parse(await owner.json());
+        if (job.id !== jobId || job.tenantId !== tenantId) { setFailed("forbidden"); return; }
+      }
       const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/proposal`, { cache: "no-store" });
       if (!response.ok) { setFailed(response.status === 404 ? "missing" : response.status === 401 || response.status === 403 ? "forbidden" : "unavailable"); return; }
       const parsed = captureWorkspaceResponseV1.parse(await response.json());
       if (parsed.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
       setCapture(parsed);
     } catch { setFailed("unavailable"); }
-  }, [jobId]);
+  }, [jobId, tenantId]);
   useEffect(() => { void load(); }, [load]);
   // Once the scope is confirmed, pricing, the customer and site, and the preview live on the full job. Go there
   // after the confirmation is saved, so nothing typed on this screen is left behind.
@@ -121,7 +133,10 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     setCapture(next);
   };
   const root = () => typeof document === "undefined" ? null : document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
-  const stay = () => setLeaveProblem("You have unsaved changes. Press Save review first, then open the full job.");
+  const stay = (message = "You have unsaved changes. Press Save review first, then open the full job.") => {
+    setLeaveProblem(message);
+    setTimeout(() => root()?.querySelector("[data-focused-review-problem]")?.scrollIntoView({ block: "center" }), 0);
+  };
   /** Open the full job, unless the review has unsaved edits: then stay, keep them, and say to save first. */
   const leave = () => {
     const at = root();
@@ -133,9 +148,13 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     if (!capture || typeof document === "undefined") return;
     const root = document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
     if (!root) return;
+    const editor = root.querySelector("[data-focused-review-editor]");
     // The first read after a load or a save is what is saved. A save in flight keeps the earlier base.
     nav.base ??= editorState(root);
     const read = () => {
+      const busy = [...root.querySelectorAll<HTMLButtonElement>("[data-focused-review-editor] button")]
+        .some(button => ["Save review", "Confirm scope"].includes(button.textContent?.trim() ?? "") && button.disabled);
+      if (!busy && editor?.hasAttribute("inert")) { editor.removeAttribute("inert"); editor.removeAttribute("aria-busy"); }
       setLive(root.querySelector("[data-testid=running-total]")?.textContent ?? null);
       setChecks(liveChecks(root));
       nav.dirty = nav.base !== null && editorState(root) !== nav.base;
@@ -144,19 +163,33 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     };
     read();
     const watch = new MutationObserver(read);
-    watch.observe(root, { subtree: true, childList: true, characterData: true });
+    watch.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
     // State set inside a native listener renders before React's own onChange sees the same event, which resets a
     // controlled input to its old value. So these listeners render on the next task.
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const later = () => { const timer = setTimeout(() => { timers.delete(timer); read(); }, 0); timers.add(timer); };
-    // Pressing Save records what is being saved, before React handles the press.
+    // Save review and Confirm scope both save the review. Before React handles the press: a price the review
+    // marks as wrong stops it (the review would save it as no price); otherwise what is being saved is recorded and
+    // the review is locked until its buttons come back, so nothing typed meanwhile can be marked saved or left behind.
     const saving = (event: Event) => {
-      if ((event.target as Element | null)?.closest?.("button")?.textContent?.trim() === "Save review") nav.pending = editorState(root);
+      const label = (event.target as Element | null)?.closest?.("button")?.textContent?.trim();
+      if (label !== "Save review" && label !== "Confirm scope") return;
+      if ([...root.querySelectorAll('[role="alert"]')].some(node => node.textContent?.startsWith("Check the price for"))) {
+        event.preventDefault(); event.stopPropagation();
+        stay("A price above is not a number JobGuard can read. Fix it, or clear it to leave that row without a price, then save.");
+        return;
+      }
+      nav.pending = editorState(root);
+      editor?.setAttribute("inert", "");
+      editor?.setAttribute("aria-busy", "true");
+      // If the review does not start saving (its buttons stay enabled), the next read unlocks it at once.
+      later();
     };
-    // Any other way off this page (the app's navigation, a reload, closing the tab) is held while edits are unsaved.
+    // Any other way off this page is held while edits are unsaved: the app's own navigation (its rail, bottom bar,
+    // header and search results are buttons that change route in the app, not links), a reload or closing the tab.
     const elsewhere = (event: MouseEvent) => {
-      const link = (event.target as Element | null)?.closest?.("a[href]");
-      if (!link || !nav.dirty || link.closest("[data-focused-review-editor]") || link.closest("[data-testid=focused-review-links]")) return;
+      const control = (event.target as Element | null)?.closest?.("a[href], button");
+      if (!control || !nav.dirty || root.contains(control)) return;
       event.preventDefault(); event.stopPropagation(); stay();
     };
     const unload = (event: BeforeUnloadEvent) => { if (nav.dirty) event.preventDefault(); };
@@ -195,11 +228,12 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       : handOff ? <Empty title="Scope confirmed" text="Opening the full job to price the work, add the customer and site, and preview the quote."/>
       : <>
         {summary && <Summary summary={summary} where="top"/>}
+        {leaveProblem && <p role="alert" data-focused-review-problem="">{leaveProblem}</p>}
         {/* Inside Legacy, as on the Work page, so the app's own review styles (touch targets, the Move to… sheet) apply. */}
         <div data-focused-review-editor=""><Legacy label="Itemised quote"><ReviewProposal key={jobId} result={capture} back={leave} proofStage={null} beforeProof={null} beforeInvoices={null} finalAccount={null} practiceTools={null} onSnapshot={snapshot} onScope={snapshot}/></Legacy></div>
         {summary && <Summary summary={summary} where="bottom"/>}
         <details id="focused-review-words"><summary style={{ minHeight: 44, display: "flex", alignItems: "center" }}>The original words saved with this draft</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{capture.source.text}</pre></details>
-        {leaveProblem && <p role="alert">{leaveProblem}</p>}
+        {leaveProblem && <p>{leaveProblem}</p>}
         {links}
       </>}
     </div>

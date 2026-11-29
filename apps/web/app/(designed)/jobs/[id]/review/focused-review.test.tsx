@@ -150,6 +150,17 @@ describe("V2-SQ-N focused review screen", () => {
     expect(liveChecks(root as never)).toEqual({ unchecked: 2, open: 2 });
   });
 
+  it("shows another workspace's job as not available, before reading its draft", async () => {
+    request.mockReset();
+    request.mockResolvedValue(Response.json({ job: { id: jobId, tenantId: "00000000-0000-4000-8000-0000000000f1" } }));
+    const workspace = { tenantId: "00000000-0000-4000-8000-0000000000f2" } as never;
+    hooks.slot = 0; FocusedReview({ workspace, jobId }); hooks.collecting = false;
+    hooks.effects.forEach(effect => effect());
+    await vi.waitFor(() => { hooks.slot = 0; expect(nodes(FocusedReview({ workspace, jobId })).some(node => node.props.title === "You cannot open this job")).toBe(true); });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(`/api/jobs/${jobId}`, { cache: "no-store" });
+  });
+
   it("reads what a save keeps: the fields (not the merge picks), each row's choice and the rooms", () => {
     const input = (label: string, value: string, type = "text", checked = false) => ({ type, value, checked, getAttribute: () => label });
     const strong = (value: string) => ({ textContent: value });
@@ -168,14 +179,24 @@ describe("V2-SQ-N focused review screen", () => {
     const fields: Array<{ type: string; value: string; checked: boolean; getAttribute: (name: string) => string | null }> = [];
     const field = (label: string, value: string) => ({ type: "text", value, checked: false, getAttribute: (name: string) => name === "aria-label" ? label : null });
     const assign = vi.fn();
+    const alerts: Array<{ textContent: string }> = [];
+    const buttons: Array<{ textContent: string; disabled: boolean }> = [];
+    const inside = { closest: () => null };
+    const editor = { attributes: new Map<string, string>(), setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+      removeAttribute(name: string) { this.attributes.delete(name); }, hasAttribute(name: string) { return this.attributes.has(name); } };
     const add = (into: typeof listeners) => (name: string, fn: (event: unknown) => void) => { (into[name] ??= []).push(fn); };
     const fire = (name: string, event: unknown = { target: { closest: () => null } }) => listeners[name]?.forEach(fn => fn(event));
     beforeEach(() => {
       assign.mockReset(); fields.length = 0; fields.push(field("Price Item 1", "100.00"));
       for (const key of Object.keys(listeners)) delete listeners[key];
       for (const key of Object.keys(docListeners)) delete docListeners[key];
-      const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" } : null,
-        querySelectorAll: (selector: string) => selector.startsWith("input") ? fields : [], addEventListener: add(listeners), removeEventListener: () => undefined };
+      alerts.length = 0; buttons.length = 0; buttons.push({ textContent: "Save review", disabled: false });
+      editor.attributes.clear();
+      const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" }
+          : selector === "[data-focused-review-editor]" ? editor : null,
+        querySelectorAll: (selector: string) => selector.startsWith("input") ? fields : selector === '[role="alert"]' ? alerts : selector.endsWith(" button") ? buttons : [],
+        contains: (node: unknown) => node === inside, addEventListener: add(listeners), removeEventListener: () => undefined };
+      Object.assign(editor, { querySelectorAll: root.querySelectorAll });
       vi.stubGlobal("document", { querySelector: () => root, getElementById: () => null, addEventListener: add(docListeners), removeEventListener: () => undefined });
       vi.stubGlobal("window", { addEventListener: () => undefined, removeEventListener: () => undefined });
       vi.stubGlobal("CSS", { escape: (value: string) => value });
@@ -256,7 +277,8 @@ describe("V2-SQ-N focused review screen", () => {
 
     it("holds the app's own navigation while edits are unsaved", async () => {
       await ready();
-      const nav = { closest: (selector: string) => selector === "a[href]" ? { closest: () => null } : null };
+      // The app's rail and bottom bar are buttons that change route, outside this screen.
+      const nav = { closest: (selector: string) => selector === "a[href], button" ? { closest: () => null } : null };
       const clean = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: nav };
       docListeners.click?.forEach(fn => fn(clean));
       expect(clean.preventDefault).not.toHaveBeenCalled();
@@ -265,6 +287,52 @@ describe("V2-SQ-N focused review screen", () => {
       docListeners.click?.forEach(fn => fn(dirty));
       expect(dirty.preventDefault).toHaveBeenCalled();
       expect(alert()).toBe("You have unsaved changes. Press Save review first, then open the full job.");
+      // A control on this screen itself is not held.
+      const own = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: { closest: () => inside } };
+      docListeners.click?.forEach(fn => fn(own));
+      expect(own.preventDefault).not.toHaveBeenCalled();
+    });
+
+    const press = (label: string) => {
+      const event = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: { closest: (selector: string) => selector === "button" ? { textContent: label } : null } };
+      listeners.click?.forEach(fn => fn(event));
+      return event;
+    };
+
+    it("stops Save review and Confirm scope while the review marks a price as wrong, so it is never saved as no price", async () => {
+      await ready();
+      type("12,50");
+      alerts.push({ textContent: "Check the price for Item 1: use numbers only" });
+      for (const label of ["Save review", "Confirm scope"]) {
+        const event = press(label);
+        expect(event.stopPropagation).toHaveBeenCalled();
+        expect(event.preventDefault).toHaveBeenCalled();
+      }
+      expect(alert()).toBe("A price above is not a number JobGuard can read. Fix it, or clear it to leave that row without a price, then save.");
+      expect(editor.hasAttribute("inert")).toBe(false);
+    });
+
+    it("locks the review while a save or confirmation is in flight, and unlocks when its buttons come back", async () => {
+      vi.useFakeTimers();
+      try {
+        await ready();
+        for (const label of ["Save review", "Confirm scope"]) {
+          const event = press(label);
+          expect(event.stopPropagation).not.toHaveBeenCalled();
+          expect(editor.hasAttribute("inert")).toBe(true);
+          buttons[0]!.disabled = true;
+          vi.advanceTimersByTime(0);
+          expect(editor.hasAttribute("inert")).toBe(true);
+          buttons[0]!.disabled = false;
+          fire("click");
+          vi.advanceTimersByTime(0);
+          expect(editor.hasAttribute("inert")).toBe(false);
+        }
+        // A press the review does not act on (its buttons never disable) unlocks on the next read.
+        press("Save review");
+        vi.advanceTimersByTime(0);
+        expect(editor.hasAttribute("inert")).toBe(false);
+      } finally { vi.useRealTimers(); }
     });
   });
 

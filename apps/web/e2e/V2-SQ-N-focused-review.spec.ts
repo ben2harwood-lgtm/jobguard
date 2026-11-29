@@ -87,8 +87,12 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   const unit = lines.first().getByRole("textbox", { name: /^Unit /u });
   const kept = await unit.inputValue();
   await unit.fill("");
+  // The editor is locked while a save is in flight, so wait for each save to finish before typing again.
+  const emptied = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Save review", exact: true }).click();
+  await emptied;
   for (const where of ["top", "bottom"]) await expect(page.getByTestId(`focused-review-total-${where}`)).toContainText("· incomplete");
+  await expect(unit).toBeEditable();
   await unit.fill(kept);
   await page.getByRole("button", { name: "Save review", exact: true }).click();
   await expect(page.getByTestId("focused-review-total-top")).toContainText("· complete");
@@ -103,6 +107,15 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   // Still on the focused screen (the "See the original words" link above left its #anchor).
   await expect(page).toHaveURL(/\/review(#focused-review-words)?$/u);
   await expect(page.getByLabel("Price tile the floor")).toHaveValue("575");
+  // The app's own navigation (the rail on desktop, the bottom bar on a phone) is held too.
+  await page.locator(".rr-app button:visible", { hasText: /^Jobs$/u }).first().click();
+  await expect(page).toHaveURL(/\/review(#focused-review-words)?$/u);
+  await expect(page.getByLabel("Price tile the floor")).toHaveValue("575");
+  // A price the review cannot read is never saved as no price.
+  await page.getByLabel("Price tile the floor").fill("12,50");
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "not a number JobGuard can read" })).toBeVisible();
+  await page.getByLabel("Price tile the floor").fill("575");
   expect(posts).toEqual([]);
   // Saved, it opens the full job, which shows the price.
   const saving = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
