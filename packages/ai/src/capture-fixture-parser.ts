@@ -99,14 +99,14 @@ const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|thousand|mill
 const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b/iu;
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
 export const spokenCorrection = new RegExp(
-  `\\b(?:(?:no[\\s,]+)?make\\s+(?:that|it)(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}|with\\b|without\\b|including\\b|excluding\\b))` +
+  `\\b(?:(?:no[\\s,]+)?make\\s+(?:that(?=\\s)|it(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}|with\\b|without\\b|including\\b|excluding\\b)))` +
   `|oh[\\s,]+it['’]?s|it['’]?s\\s+actually` +
   `|actually|sorry|i\\s+mean(?:t)?|hang\\s+on|wait|nah|nope|no(?!\\s+(?:vat|more|less|charge)\\b)` +
   `|${withdrawal.source}|start\\s+again|correction|not(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])))` +
   `|(?:change|revise|replace)\\s+(?:(?:that|the|first)\\s+)*(?:price|figure|amount|first\\s+item|room)\\b|change\\s+the\\s+first\\s+item|change\\s+that\\s+to|revise\\b[^.;!?\\r\\n]{0,60}?\\bprice|the\\b[^.;!?\\r\\n]{0,60}?\\bfigure\\s+was\\s+wrong` +
   `|that\\s+(?:should\\s+be|was\\s+euros|figure\\s+is\\s+a\\s+credit)` +
   `|(?:do\\s+not|don't)\\s+(?:use|bother)|we\\s+are\\s+not\\s+doing|leave\\b[^.;!?\\r\\n]{0,60}?\\bout|cannot\\s+give\\s+a\\s+figure` +
-  `|or\\s+rather|call\\s+it\\s+[^;!?\\r\\n]{1,100}?\\binstead)\\b`, "iu");
+  `|or\\s+rather|call\\s+it(?:\\s+[^;!?\\r\\n]{1,100}?\\binstead|(?=\\s)))\\b`, "iu");
 const correctionAtStart = new RegExp(spokenCorrection.source, "iuy");
 export function startsWithCorrection(value: string): boolean {
   correctionAtStart.lastIndex = 0;
@@ -382,7 +382,9 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       const marker = text.slice(i, correctionEnd);
       // Spoken joins can resume work once the marker itself has supplied the
       // replacement. Punctuated clauses retain their existing pause grammar.
-      correctionNeedsAmount = !withdrawal.test(marker) && !(recognition.unpunctuated && amounts(marker).length);
+      correctionNeedsAmount = !(withdrawal.test(marker) && (!/^scratch$/iu.test(marker)
+        || /^\s+(?:that\s+)?(?:then|next|also|and(?:\s+then)?)\b|^\s+that\s*[,;.!?]/iu.test(text.slice(correctionEnd))))
+        && !(recognition.unpunctuated && amounts(marker).length);
       i = correctionEnd - 1; continue;
     }
     const char = text[i]!;
@@ -434,7 +436,9 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       };
       // A newly recognised room clause can add a possible correction target,
       // never free a price that the existing correction boundary kept open.
-      const targets = [...new Set([...resolve(candidates), ...resolve(candidates.filter(originalCandidate))])];
+      const targets = [...new Set([...resolve(candidates), ...resolve(candidates.filter(originalCandidate)),
+        ...(!namedCorrection.test(chunk.value) && !backReference && !explicit
+          && (mentionedAmounts(chunk.value).length || /^\s+that\b/iu.test(chunk.value.slice(cue.index + cue[0].length))) ? candidates.slice(-1) : [])])];
       if (targets.length) {
         for (const target of targets) target.correction = [target.correction, chunk.value].filter(Boolean).join("; ");
         continue;

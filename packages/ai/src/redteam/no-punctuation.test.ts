@@ -11,7 +11,7 @@ const observations: { id: string; issues: string[] }[] = [];
 describe("RT-FIX-17 no-punctuation lane", () => {
   it("loads every source and rejects stale or duplicate findings", () => {
     expect(cases).toHaveLength(1607);
-    expect(findings).toHaveLength(710);
+    expect(findings).toHaveLength(703);
     expect(new Set(cases.map(row => row.id)).size).toBe(cases.length);
     expect(new Set(findings.map(row => row.id)).size).toBe(findings.length);
     expect(cases.some(row => row.id.includes("held-out-2.v1.json"))).toBe(true);
@@ -166,5 +166,149 @@ describe("RT-FIX-17 shared guards", () => {
     output.lines[0]!.unitPricePence.value = null;
     output.questions = [];
     expect(missingAmounts(output, text)).toEqual(["9:£250"]);
+  });
+});
+
+// Desktop re-review of 33ba1ff6: every appendix input has a words-based
+// expectation. The corrected door is open; the independently said wall is £300.
+// Totals are retracted, never converted into a correction work item.
+describe("RT-FIX-17 repair 3 desktop appendix (58 transcripts)", () => {
+  const appendix: [number, string][] = [
+    [1, "fit door £100 then make that after checking the labour allowance £200 then paint wall £300"],
+    [2, "fit door £100 and then make that after checking the labour allowance £200 then paint wall £300"],
+    [3, "fit door £100 next make that after checking the labour allowance £200 then paint wall £300"],
+    [4, "fit door £100 also make that after checking the labour allowance £200 then paint wall £300"],
+    [5, "fit door £100 and in the bathroom make that after checking the labour allowance £200 then paint wall £300"],
+    [6, "fit door £100 in the bathroom make that after checking the labour allowance £200 then paint wall £300"],
+    [7, "fit door £100 then actually after checking the labour allowance £200 then paint wall £300"],
+    [8, "fit door £100 and then actually after checking the labour allowance £200 then paint wall £300"],
+    [9, "fit door £100 next actually after checking the labour allowance £200 then paint wall £300"],
+    [10, "fit door £100 also actually after checking the labour allowance £200 then paint wall £300"],
+    [11, "fit door £100 and in the bathroom actually after checking the labour allowance £200 then paint wall £300"],
+    [12, "fit door £100 in the bathroom actually after checking the labour allowance £200 then paint wall £300"],
+    [13, "fit door £100 then call it after checking the labour allowance £200 instead then paint wall £300"],
+    [14, "fit door £100 and then call it after checking the labour allowance £200 instead then paint wall £300"],
+    [15, "fit door £100 next call it after checking the labour allowance £200 instead then paint wall £300"],
+    [16, "fit door £100 also call it after checking the labour allowance £200 instead then paint wall £300"],
+    [17, "fit door £100 and in the bathroom call it after checking the labour allowance £200 instead then paint wall £300"],
+    [18, "fit door £100 in the bathroom call it after checking the labour allowance £200 instead then paint wall £300"],
+    [19, "fit door £100 then no wait after checking the labour allowance £200 then paint wall £300"],
+    [20, "fit door £100 and then no wait after checking the labour allowance £200 then paint wall £300"],
+    [21, "fit door £100 next no wait after checking the labour allowance £200 then paint wall £300"],
+    [22, "fit door £100 also no wait after checking the labour allowance £200 then paint wall £300"],
+    [23, "fit door £100 and in the bathroom no wait after checking the labour allowance £200 then paint wall £300"],
+    [24, "fit door £100 in the bathroom no wait after checking the labour allowance £200 then paint wall £300"],
+    [25, "fit door £100 then sorry after checking the labour allowance £200 then paint wall £300"],
+    [26, "fit door £100 and then sorry after checking the labour allowance £200 then paint wall £300"],
+    [27, "fit door £100 next sorry after checking the labour allowance £200 then paint wall £300"],
+    [28, "fit door £100 also sorry after checking the labour allowance £200 then paint wall £300"],
+    [29, "fit door £100 and in the bathroom sorry after checking the labour allowance £200 then paint wall £300"],
+    [30, "fit door £100 in the bathroom sorry after checking the labour allowance £200 then paint wall £300"],
+    [31, "fit door £100 then hang on after checking the labour allowance £200 then paint wall £300"],
+    [32, "fit door £100 and then hang on after checking the labour allowance £200 then paint wall £300"],
+    [33, "fit door £100 next hang on after checking the labour allowance £200 then paint wall £300"],
+    [34, "fit door £100 also hang on after checking the labour allowance £200 then paint wall £300"],
+    [35, "fit door £100 and in the bathroom hang on after checking the labour allowance £200 then paint wall £300"],
+    [36, "fit door £100 in the bathroom hang on after checking the labour allowance £200 then paint wall £300"],
+    [37, "kitchen all in £500 next make that after checking the labour allowance £600 then paint wall £300"],
+    [38, "£500 for the whole job next actually after checking the labour allowance £600 then paint wall £300"],
+    [39, "kitchen all in £500 next call it after checking the labour allowance £600 instead then paint wall £300"],
+    [40, "£500 for the whole job next no wait after checking the labour allowance £600 then paint wall £300"],
+    [41, "kitchen all in £500 next sorry after checking the labour allowance £600 then paint wall £300"],
+    [42, "£500 for the whole job next hang on after checking the labour allowance £600 then paint wall £300"],
+    [43, "fit door £100, make that after checking the labour allowance £200; paint wall £300"],
+    [44, "fit door £100, actually after checking the labour allowance £200; paint wall £300"],
+    [45, "fit door £100, call it after checking the labour allowance £200 instead; paint wall £300"],
+    [46, "fit door £100, no wait after checking the labour allowance £200; paint wall £300"],
+    [47, "fit door £100, sorry after checking the labour allowance £200; paint wall £300"],
+    [48, "fit door £100, hang on after checking the labour allowance £200; paint wall £300"],
+    [49, "fit door £100 next scratch that then paint wall £300"],
+    [50, "fit door £100 next no £200 then paint wall £300"],
+    [51, "fit door £100 next oh it's £200 then paint wall £300"],
+    [52, "fit door £100 next make that after a quick check £200 then paint wall £300"],
+    [53, "kitchen all in £500 next make that after a quick check £600 then paint wall £300"],
+    [54, "£500 for the whole job next make that after a quick check £600 then paint wall £300"],
+    [55, "fit door £100 also make that on reflection £200 then paint wall £300"],
+    [56, "fit door £100 next make that " + "after checking the detailed labour requirements ".repeat(12) + "£200 then paint wall £300"],
+    [57, "fit door £100 next actually " + "after checking the detailed labour requirements ".repeat(12) + "£200 then paint wall £300"],
+    [58, "fit door £100 next call it " + "after checking the detailed labour requirements ".repeat(12) + "£200 instead then paint wall £300"],
+  ];
+  it("retains every one of the 58 exact review inputs", () => {
+    expect(appendix.map(([id]) => id)).toEqual(Array.from({ length: 58 }, (_, i) => i + 1));
+  });
+  it.each(appendix)("appendix %i: %s", (id, text) => {
+    // The spoken/punctuated clause before the separate wall is the unresolved
+    // door description, capped only by the existing 500-character display limit.
+    const clause = text.split(/ then paint wall £300|; paint wall £300/u)[0]!;
+    const isTotal = [37, 38, 39, 40, 41, 42, 53, 54].includes(id);
+    const detachedRoom = [5, 6, 35, 36].includes(id);
+    const detachedHang = [33, 42, 48].includes(id);
+    const correction = detachedRoom ? clause.slice(clause.indexOf(id < 7 ? "make that" : "hang on"))
+      : detachedHang ? clause.slice(clause.indexOf("hang on")) : clause;
+    for (const [name, read] of Object.entries(readers)) {
+      const output = read(text);
+      const door = detachedRoom || id === 48 ? (name === "capture" ? (id === 48 ? "fit door £100," : "fit door £100") : "fit door")
+        : id === 33 ? "fit door £100 next" : clause.slice(0, 500);
+      expect(output.lines.map(line => [line.description.value, line.unitPricePence.value]), name)
+        .toEqual(isTotal ? [["paint wall", 30000]] : [[door, null], ["paint wall", 30000]]);
+      const questions = questionsOf(output);
+      expect(questions.filter(question => /spoken correction/u.test(question)), name).toEqual([
+        `A spoken correction was made: “${correction.slice(0, 380)}”. Check the item, room, quantity and price; is the work in or out?`,
+      ]);
+      expect(missingAmounts(output, text), name).toEqual([]);
+      // The following wall has its own source description and amount, even when
+      // the correction exceeds the description/question display limits.
+      const wall = output.lines.at(-1)!;
+      expect(wall.description.provenance).toEqual({ kind: "extracted", span: {
+        sourceId, sourceVersion: 1, start: text.lastIndexOf("paint wall"), end: text.lastIndexOf("paint wall") + 10,
+      } });
+      expect(wall.unitPricePence.provenance).toEqual({ kind: "extracted", span: {
+        sourceId, sourceVersion: 1, start: text.lastIndexOf("£300"), end: text.length,
+      } });
+      if ("areaPrices" in output) {
+        expect(output.areaPrices, name).toEqual([]);
+        expect(output.wholeJobPrice, name).toBeNull();
+        expect(output.lines.at(-1)!.areaKey, name).toBe(text.includes("bathroom") ? "bathroom" : text.startsWith("kitchen") ? "kitchen" : "whole-job");
+        if (!isTotal) expect(output.lines[0]!.areaKey, name)
+          .toBe(text.includes("bathroom") && !detachedRoom ? "bathroom" : "whole-job");
+      }
+    }
+  });
+});
+
+describe("RT-FIX-17 any words before a correction amount", () => {
+  const cues = ["make that", "actually", "call it", "no wait", "sorry", "I mean", "hang on", "scratch that", "or rather"];
+  it.each(cues)("%s keeps noun-led, verb-led and unbounded filler in the correction", cue => {
+    for (const filler of ["a fire door", "after a quick check", "on reflection", "fit a fire door and paint its frame", "after checking the detailed labour requirements ".repeat(12)]) {
+      for (const opening of ["Fit door £100", "kitchen all in £500", "£500 for the whole job"]) {
+        const correction = `${opening} next ${cue} ${filler} ${opening === "Fit door £100" ? "£200" : "£600"}${cue === "call it" ? " instead" : ""}`;
+        const text = `${correction} then paint wall £300`;
+        for (const [name, read] of Object.entries(readers)) {
+          const output = read(text);
+          const total = opening !== "Fit door £100";
+          // Hang is also a work verb, but its correction cue cannot start priced work.
+          const door = cue === "hang on" ? "Fit door £100 next" : correction.slice(0, 500);
+          expect(output.lines.map(line => [line.description.value, line.unitPricePence.value]), `${cue}/${name}`)
+            .toEqual(total ? [["paint wall", 30000]] : [[door, null], ["paint wall", 30000]]);
+          expect(questionsOf(output).some(question => /spoken correction/u.test(question)), name).toBe(true);
+          expect(missingAmounts(output, text), name).toEqual([]);
+          if ("areaPrices" in output) {
+            expect(output.areaPrices, name).toEqual([]);
+            expect(output.wholeJobPrice, name).toBeNull();
+          }
+        }
+      }
+    }
+  });
+  it("pins GitHub comment 4732547140 without inventing a second fire-door line", () => {
+    const text = "Fit door £100 next make that a fire door £200";
+    for (const [name, read] of Object.entries(readers)) {
+      const output = read(text);
+      expect(output.lines.map(line => [line.description.value, line.unitPricePence.value]), name).toEqual([[text, null]]);
+      expect(questionsOf(output).filter(question => /spoken correction/u.test(question)), name).toEqual([
+        `A spoken correction was made: “${text}”. Check the item, room, quantity and price; is the work in or out?`,
+      ]);
+      expect(missingAmounts(output, text), name).toEqual([]);
+    }
   });
 });

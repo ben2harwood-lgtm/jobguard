@@ -317,13 +317,6 @@
     ]
   },
   {
-    "id": "spoken/held-out-2.v1.json/h2-4-three-bedrooms-same/capture",
-    "finding": "NOPUNC-N018",
-    "issues": [
-      "line-count"
-    ]
-  },
-  {
     "id": "spoken/held-out-2.v1.json/h2-6-front-of-house/capture",
     "finding": "NOPUNC-N019",
     "issues": [
@@ -1074,54 +1067,6 @@
     "issues": [
       "fewer-priced-lines",
       "fields",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-216/capture",
-    "finding": "NOPUNC-N060",
-    "issues": [
-      "fewer-priced-lines",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-216/reader",
-    "finding": "NOPUNC-N060",
-    "issues": [
-      "fewer-priced-lines",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-216/checked",
-    "finding": "NOPUNC-N060",
-    "issues": [
-      "fewer-priced-lines",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-217/capture",
-    "finding": "NOPUNC-N061",
-    "issues": [
-      "fewer-priced-lines",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-217/reader",
-    "finding": "NOPUNC-N061",
-    "issues": [
-      "fewer-priced-lines",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-217/checked",
-    "finding": "NOPUNC-N061",
-    "issues": [
-      "fewer-priced-lines",
       "line-count"
     ]
   },

@@ -68,20 +68,22 @@ export const outcome = (read: () => unknown) => {
 // Compare prices independently of the historical strict/open-finding registry.
 // Multiplicity matters: reusing an existing value on an extra line is a gain.
 // Both work boundaries and the exact price citation must match. An open work
-// finding cannot authorize moving money onto a different description span.
+// finding cannot authorize moving money onto different work, even with the same span.
 export function priceFacts(result: unknown) {
   const output = record(record(result).output ?? {});
-  const facts: { kind: string; pence: number; span: unknown; workStart?: unknown; workEnd?: unknown }[] = [];
-  const add = (kind: string, value: unknown, workSpan?: RecordValue) => {
+  const facts: { kind: string; pence: number; span: unknown; workStart?: unknown; workEnd?: unknown; workText?: string }[] = [];
+  const add = (kind: string, value: unknown, description?: RecordValue) => {
     if (!value || typeof value !== "object") return;
     const field = record(value), pence = field.value ?? field.pence;
     if (typeof pence !== "number") return;
     const provenance = field.provenance as RecordValue | undefined;
-    facts.push({ kind, pence, span: provenance?.span, ...(workSpan === undefined ? {} : { workStart: workSpan.start, workEnd: workSpan.end }) });
+    const workSpan = (description?.provenance as RecordValue | undefined)?.span as RecordValue | undefined;
+    facts.push({ kind, pence, span: provenance?.span, ...(description === undefined ? {} : {
+      workStart: workSpan?.start, workEnd: workSpan?.end, workText: workWords(String(description.value)).join(" "),
+    }) });
   };
   for (const line of (output.lines ?? []) as RecordValue[]) {
-    const description = record(line.description), provenance = description.provenance as RecordValue | undefined;
-    add("line", line.unitPricePence, provenance?.span ? record(provenance.span) : undefined);
+    add("line", line.unitPricePence, record(line.description));
   }
   add("whole-job", output.wholeJobPrice);
   for (const area of (output.areaPrices ?? []) as RecordValue[]) add(`room:${String(area.areaKey)}`, area);
@@ -90,18 +92,21 @@ export function priceFacts(result: unknown) {
 
 export function priceChanges(actual: unknown, original: unknown) {
   const before = priceFacts(original), after = priceFacts(actual);
-  const difference = (a: typeof before, b: typeof before, attributed = false) => {
+  const difference = (a: typeof before, b: typeof before, attributed = false, work = true) => {
     const remaining = [...b];
     return a.filter(fact => {
       const index = remaining.findIndex(other => fact.kind === other.kind && fact.pence === other.pence
         && (!attributed || isDeepStrictEqual(fact.span, other.span)
-          && fact.workStart === other.workStart && fact.workEnd === other.workEnd));
+          && (!work || fact.workStart === other.workStart && fact.workEnd === other.workEnd && fact.workText === other.workText)));
       if (index < 0) return true;
       remaining.splice(index, 1);
       return false;
     });
   };
-  return { gained: difference(after, before), lost: difference(before, after),
+  // Cancel exact facts first, so repeated equal prices cannot make a retained
+  // citation appear lost while hiding the citation that was actually opened.
+  const added = difference(after, before, true, false), removed = difference(before, after, true, false);
+  return { gained: difference(added, removed), lost: difference(removed, added),
     newlyAttributed: difference(after, before, true) };
 }
 
@@ -187,8 +192,15 @@ export function fieldSplitIssues(actual: unknown, original: unknown, exception?:
 // Each listed failure must still occur; a repair (or an additional failure) flips
 // this assertion. Strict fields and B6 are checked independently on every case.
 export function expectHistoricalOutcome(id: string, actual: unknown, original: unknown, records: OracleRecords,
-  allowedAttributions: ReturnType<typeof priceChanges>["newlyAttributed"] = []) {
+  allowedAttributions: ReturnType<typeof priceChanges>["newlyAttributed"] = [], text?: string) {
   expect(priceChanges(actual, original).newlyAttributed, `${id}: no price changes owner or source`).toEqual(allowedAttributions);
+  // Independent of strict/open findings and gain allowances: priced work must
+  // still be the work in its source citation, not just use the same endpoints.
+  if (text !== undefined) for (const fact of priceFacts(actual)) {
+    if (fact.kind !== "line" || typeof fact.workStart !== "number" || typeof fact.workEnd !== "number") continue;
+    expect(fact.workText, `${id}: priced work matches cited span`)
+      .toBe(workWords(text.slice(fact.workStart, fact.workEnd)).join(" "));
+  }
   const exception = records.strictExceptions.find(entry => entry.id === id);
   const issues = fieldSplitIssues(actual, original, exception);
   const actualChecks = [...new Set(issues.map(issue => issue.check))].sort();

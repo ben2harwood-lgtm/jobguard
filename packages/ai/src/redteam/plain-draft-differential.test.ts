@@ -42,6 +42,16 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
     expect(tile.description.value).toBe("tile floor");
     expect(tile.unitPricePence.value).toBe(120050);
     tile.description.value = "Kitchen fit units";
+    // Re-review: changing only the value must fail even with both citation
+    // endpoints and the price untouched (the b6-work finding is already open).
+    expect(priceChanges(actual, original).gained).toEqual([]);
+    expect(priceChanges(actual, original).newlyAttributed).toHaveLength(1);
+    expect(() => expectRT17Outcome("differential/mix/21/capture", actual, original, text))
+      .toThrow(/no price changes owner or source/u);
+    // Even a new exact allowance cannot authorize work absent from that span.
+    expect(() => expectHistoricalOutcome("mutation", actual, original, {
+      strictExceptions: [], openFindings: [{ finding: "existing work mismatch", check: "b6-work", cases: ["mutation"] }],
+    }, priceChanges(actual, original).newlyAttributed, text)).toThrow(/priced work matches cited span/u);
     if (tile.description.provenance.kind !== "extracted") throw new Error("Expected cited work");
     tile.description.provenance.span.start = 0;
     expect(priceChanges(actual, original).gained).toEqual([]);
@@ -75,6 +85,18 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
     const lost = structuredClone(original);
     lost.output.lines[0]!.unitPricePence.value = null;
     expect(priceChanges(lost, original).lost.map(fact => fact.pence)).toEqual([20000]);
+  });
+
+  it("names the actually lost citation when two work items have the same price", () => {
+    const original = { output: readSpokenJob("s", "Fit door £200, paint wall £200") };
+    const actual = structuredClone(original);
+    actual.output.lines[0]!.unitPricePence.value = null;
+    const changes = priceChanges(actual, original);
+    expect(changes.gained).toEqual([]);
+    expect(changes.lost).toHaveLength(1);
+    expect(changes.lost[0]!.span).toEqual({ sourceId: "s", sourceVersion: 1, start: 9, end: 13 });
+    expect(changes.lost[0]!.workText).toBe("fit door");
+    expect(changes.newlyAttributed).toEqual([]);
   });
 
   it("preserves strict fields and B6 on 3,602 correction/item/amount/separator/filler mixes", () => {

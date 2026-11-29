@@ -2984,3 +2984,83 @@ The review's LATER / SIMPLICITY note was applied: each allowance holds one `fact
 Logs: `/private/tmp/rt17-r2-full-eval.log`, `/private/tmp/rt17-r2-golden-report.json`, `/private/tmp/rt17-r2-golden-cli.json`, `/private/tmp/rt17-r2-root-lint.log`. The before-repair baseline differential/window run passed; `/private/tmp/rt17-r2-before.log`. The independent no-punctuation comparison is `/private/tmp/rt17-r2-nopunc-audit.json` (twelve repaired records, no other changes, no missing amounts).
 
 No migration, runtime dependency, provider/model/prompt, web/API or production-policy changes. Full workspace/database/native/browser suites, live-model evidence, CI, independent review and release acceptance are not claimed. This is the builder's final allowed local repair; review/acceptance remains with a separate session. No push or merge performed.
+
+
+## RT-FIX-17 repair 3 receipt — 29 November 2026 (#1127)
+
+Ben authorized this additional, final round at 18:29: “Allow one more round for RT-FIX-17 and RT-FIX-7”. This continues the interrupted builder's own work at `33ba1ff6be7a525491ccd19e71cb11e081155628`; there is no other writer. Practice data only; local commit only.
+
+### Correction and oracle repair
+
+The existing `spokenCorrection` guard now recognizes make-that with arbitrary following words, including noun-led work descriptions, and call-it corrections beyond the former 100-character recognition limit. The existing correction state keeps filler and work verbs before the replacement amount inside the correction. A scratch-that withdrawal still ends before an explicit next-work join when no replacement was supplied. Filler cannot redirect a priced correction away from its immediate predecessor; explicit named corrections and named withdrawals retain their earlier targeting behavior. The context reader does not recover work from inside an unresolved total's correction as though it were an opening job title.
+
+All 58 exact desktop appendix strings are permanent tests across capture, reader and checked reader. They assert the exact descriptions and prices, exact correction question, independent wall citations, absent corrected totals and room assignments. The nine requested cues are additionally crossed with noun-led, verb-led, short and long filler and with line, room and whole-job prices. The GitHub fire-door example is separately pinned. Ben's original exact four lines, quantities, rooms, prices and price questions still pass.
+
+The description-only mutation from the re-review is rejected with its original span and price citation unchanged. Priced work tokens must match the work in the actual cited source span, independently of strict/open findings and even if an in-memory attribution allowance is supplied. Price facts now include work text as well as both work endpoints. Equal-valued prices cancel matching source citations before value-only differences are counted; a dedicated mutation test verifies that the actually opened door citation, rather than a retained wall citation, is reported lost.
+
+The explicit any-words rule supersedes the two former expectations that “Make that wall good” and “Make that opening wider” create new priced work. RT-03-216/217 now require one open original item, prohibit both amounts and require the literal correction wording in a correction question. Neither is marked open or skipped. The ordinary “Make it watertight” case and the named basin-withdrawal/mirror-price guard remain unchanged and pass. The lane register adds only the affected RT-03 corpus file.
+
+### Money before and after
+
+Both columns compare the same 3,602 sources / 7,204 seeded outputs with the unchanged historical `bb3dd576` parser:
+
+| Observation | Repair-2 head | Repair 3 |
+| --- | ---: | ---: |
+| Outputs gaining a price | 7 listed | 28 listed |
+| Outputs losing a price to an explicit question | 18 listed | 2,251 listed |
+| Lost monetary facts | 18 | 3,117 |
+| Unlisted money gains, losses or attribution changes | 0 | 0 |
+
+The original seven legitimate gains remain. The original 18 protected losses remain, along with additional correction prices that the previous narrow guard had treated as definite money. Every loss is individually stored with its amount, exact source citation and work text; every affected output must contain an explicit spoken-correction question and the exact lost amount in a question. No general loss exemption was introduced.
+
+The 21 additional gained-price outputs are individually listed below. Each uses the separately stated work and its own explicit price; none preserves a correction amount. All spans are source `s`, version 1, half-open UTF-16 offsets.
+
+| Output | Finding | Pence; work span; price span | Reason |
+| --- | --- | --- | --- |
+| `mix/368/capture` | RT-FIX-17-R3-001 | 120050; `[557,567)`; `[568,577)` | Final wall is stated after the completed make-that correction and has its own £1,200.50. |
+| `mix/368/reader` | RT-FIX-17-R3-002 | 120050; `[557,567)`; `[568,577)` | Final wall is stated after the completed make-that correction and has its own £1,200.50. |
+| `mix/1285/capture` | RT-FIX-17-R3-003 | 2050; `[587,597)`; `[598,627)` | Final floor is a separate sentence after the actually correction, with its own spoken £20.50. |
+| `mix/1285/reader` | RT-FIX-17-R3-004 | 2050; `[587,597)`; `[598,627)` | Final floor is a separate sentence after the actually correction, with its own spoken £20.50. |
+| `mix/1945/capture` | RT-FIX-17-R3-005 | 120050; `[645,665)`; `[666,675)` | Final latch follows the no correction and a full stop; its £1,200.50 is explicitly stated. |
+| `mix/1945/reader` | RT-FIX-17-R3-006 | 120050; `[645,665)`; `[666,675)` | Final latch follows the no correction and a full stop; its £1,200.50 is explicitly stated. |
+| `mix/2292/capture` | RT-FIX-17-R3-007 | 20000; `[858,868)`; `[869,887)` | Final floor follows the sorry correction and a full stop; its two hundred pounds is explicit. |
+| `mix/2292/reader` | RT-FIX-17-R3-008 | 20000; `[858,868)`; `[869,887)` | Final floor follows the sorry correction and a full stop; its two hundred pounds is explicit. |
+| `mix/2413/capture` | RT-FIX-17-R3-009 | 20000; `[355,366)`; `[367,371)` | Final bedroom wall follows sorry 200 pounds and a semicolon; it separately says £200. |
+| `mix/2653/capture` | RT-FIX-17-R3-010 | 120050; `[527,547)`; `[548,557)` | Final latch follows no two hundred pounds and a comma; it separately says £1,200.50. |
+| `mix/2653/reader` | RT-FIX-17-R3-011 | 120050; `[527,547)`; `[548,557)` | Final latch follows no two hundred pounds and a comma; it separately says £1,200.50. |
+| `mix/2796/capture` | RT-FIX-17-R3-012 | 2050; `[630,641)`; `[642,671)` | Final bedroom wall follows the completed sorry correction and and; it has its own spoken £20.50. |
+| `mix/2868/capture` | RT-FIX-17-R3-013 | 12000; `[206,214)`; `[215,242)` | Final door follows the completed make-that correction and then; it separately says a hundred and twenty pounds. |
+| `mix/2868/reader` | RT-FIX-17-R3-014 | 12000; `[206,214)`; `[215,242)` | Final door follows the completed make-that correction and then; it separately says a hundred and twenty pounds. |
+| `mix/3178/capture` | RT-FIX-17-R3-015 | 12000; `[604,614)`; `[615,642)` | Final floor follows the actually correction and a full stop; it separately says a hundred and twenty pounds. |
+| `mix/3178/reader` | RT-FIX-17-R3-016 | 12000; `[604,614)`; `[615,642)` | Final floor follows the actually correction and a full stop; it separately says a hundred and twenty pounds. |
+| `mix/3235/capture` | RT-FIX-17-R3-017 | 12000; `[2534,2544)`; `[2545,2572)` | Final wall follows the long completed correction and a semicolon; it separately says a hundred and twenty pounds. |
+| `mix/3235/reader` | RT-FIX-17-R3-018 | 12000; `[2534,2544)`; `[2545,2572)` | Final wall follows the long completed correction and a semicolon; it separately says a hundred and twenty pounds. |
+| `mix/3394/capture` | RT-FIX-17-R3-019 | 30000; `[1119,1129)`; `[1130,1134)` | Final wall follows the all-in-total clause and a comma; it separately says £300. |
+| `mix/3394/reader` | RT-FIX-17-R3-020 | 30000; `[1119,1129)`; `[1130,1134)` | Final wall follows the all-in-total clause and a comma; it separately says £300. |
+| `mix/3498/capture` | RT-FIX-17-R3-021 | 30000; `[623,633)`; `[634,638)` | Final wall follows the whole-job-total clause and a semicolon; it separately says £300. |
+
+There are 44 explicitly checked attribution differences: the 28 gained-price outputs plus 16 capture outputs whose independent kitchen units keep the same price citation while `Kitchen` moves out of the work span into the room context. Those 16 are mix/43, 441, 904, 1094, 1375, 1405, 1483, 1649, 1690, 1989, 2614, 2711, 2930, 3381, 3421 and 3536. Their exact work text, work endpoints and price citations are individually pinned outside the open-finding registry. The source-work check still runs on every priced line.
+
+Broadening recognition necessarily changes many seeded baseline outcomes. The existing exact-replacement format now pins 3,089 newly changed cases, rather than adding blanket strict/open exemptions. Replacements retain literal expected fields and source spans; no output hashes replace semantic checks. Existing title exceptions and the six previous explicit repair records are preserved. Exact differential exception IDs are 5,116; window exception IDs remain four. Remaining overlapping open causes are strict 14, B6-price 137 and B6-work 138 across 165 outputs; no new open record was added. Restored baseline cases are no longer recorded as failures.
+
+This enlarges the data-only registry because arbitrary filler appears throughout the fixed seeded corpus. Records use one compact JSON entry per line to keep the explicit expectations reviewable without introducing a new encoding or helper framework. The temporary duplicate audit test from the interrupted run was removed after the audit; its diagnostic artifacts remain in `/private/tmp`. The existing initial LATER / SIMPLICITY note above remains; no unrelated refactor is included.
+
+### No-punctuation and golden evidence
+
+No-punctuation retains 1,607 sources / 4,821 outputs and 9,642 original/stripped amount observations. Parity passes increase from 4,111 to 4,118, and expected failures fall from 710 to 703. The seven removed records are RT-03-216/217 in all three routes and held-out `h2-4-three-bedrooms-same/capture`; no additional failure or missing amount is allowed.
+
+Golden remains 32/32: scope recall 41/41, citations 119/119, ambiguity checks 63/63 and zero unsupported monetary facts. Every prediction and metric is unchanged from the repair-2 record. Only the parser implementation hash is refreshed. This is a deterministic fixture evaluation, with zero provider/model calls or spending, and does not authorize release.
+
+### Executed checks
+
+- `pnpm --filter @jobguard/core build` — passed; core dist rebuilt.
+- `pnpm --filter @jobguard/ai build`, `typecheck`, `lint` — passed on the final repair.
+- `pnpm eval --maxWorkers=2` — **42 files passed; 12,169 passing tests, 278 existing expected failures, 12,447 total; zero unexpected**. Includes unchanged perf/ReDoS budgets, all differential/window outputs, all appendix and general cue guards, the named-withdrawal guard and Ben's exact case.
+- After the final allowance-metadata checks, `pnpm --filter @jobguard/ai exec vitest run src/redteam/plain-draft-differential.test.ts src/redteam/plain-draft-window-edges.test.ts src/redteam/no-punctuation.test.ts --maxWorkers=2 --silent=false` — 3 files / 9,773 tests passed.
+- `node packages/ai/dist/evaluation-cli.js` — PASS, 32/32 golden cases, unchanged metrics and predictions.
+- `node tools/lint.mjs`, with `AGENT_LANE=v2-rt-fix-17`, `LANE_BASE_REF=8c4f05a6` and command-scoped Git exclusions containing only `.pnpm-store/` — passed: lane, core purity, money arithmetic and SQL checks. Existing computed-import diagnostics are unchanged.
+- `git diff --check` — passed. `.pnpm-store/` is untracked and excluded from the commit.
+
+Final logs: `/private/tmp/rt17-r3-full-eval-final.log`, `/private/tmp/rt17-r3-final-counts.log`, `/private/tmp/rt17-r3-golden-cli.json`, `/private/tmp/rt17-r3-build-final.log`, `/private/tmp/rt17-r3-typecheck-final.log`, `/private/tmp/rt17-r3-lint-final.log`, `/private/tmp/rt17-r3-root-lint.log`. The deterministic read-only comparison with both the historical baseline and repair-2 head is `/private/tmp/rt17-r3-head-changes.json`; the citation-aware money audit is `/private/tmp/rt17-r3-final-audit.json`.
+
+No migration, dependency, prompt/model/provider, web/API workflow or production-policy changes. Database, browser/native and full-workspace suites are inapplicable to this parser-only repair and are not claimed. CI, an independent exact-head review, live-model evidence and release acceptance remain separate. No push, merge or deployment.

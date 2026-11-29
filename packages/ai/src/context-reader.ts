@@ -503,7 +503,8 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   // The first clause is the title unless work starts inside it after a name ("Mrs Patel 14 Orchard Road full rewire …").
   let titleCell = draft.title;
   const titleClause = draft.title ? text.slice(draft.title.start, chunks[0]?.start ?? text.length).split(/[.!?;\n]|,(?!\d)/u)[0]!.replace(/[\s,]+(?:and|then)?\s*$/iu, "") : "";
-  const late = draft.title && (chunks[0]?.start ?? -1) !== draft.title.start ? lateWorkAt(titleClause) : null;
+  const late = draft.title && !(total.test(titleClause) && spokenCorrection.test(titleClause))
+    && (chunks[0]?.start ?? -1) !== draft.title.start ? lateWorkAt(titleClause) : null;
   if (draft.title && late !== null) {
     const workEnd = draft.title.start + titleClause.trimEnd().length;
     titleCell = { value: trimSourceText(titleClause.slice(0, late)), start: draft.title.start };
