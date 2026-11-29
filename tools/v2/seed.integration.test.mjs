@@ -658,23 +658,31 @@ test("forced draft edit policies hide receipts and reject writes from the second
 const switchLive = () => ({ version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" });
 
 // V2-C7: the worker drains graphile jobs while a test runs, so counting the rows left in _private_jobs could
-// miss a job the app enqueued (19 -> 0) or catch one still draining (0 -> 2). Instead a test-setup-only trigger
-// logs every insert into _private_jobs, so an enqueue counts even after the worker has removed it. The
-// worker's own per-minute crontab ticks (graphile marks their payload with _cron) are logged too but kept out
-// of the compared count, because they land inside a window whatever the test does (the 0 -> 4 and 0 -> 5
-// failures); app enqueues never carry _cron, which the C7 guard test below checks.
+// miss a job (19 -> 0) or catch one still draining (0 -> 2). Instead a test-setup-only trigger logs every insert
+// into _private_jobs with the database role that made it, so an enqueue counts even after the worker has
+// removed it. Two kinds are logged but not compared, because they happen on the minute whatever the test does:
+// the worker's own crontab ticks (graphile marks their payload _cron; the 0 -> 4 and 0 -> 5 failures), and the
+// jobs the worker's own roles enqueue from those ticks (discover_outbox re-enqueues execute_outbox for every
+// pending outbox row each minute). A step's own outbox rows and signals are still counted directly below, and
+// any job an app or test role enqueues counts, drained or not. The C7 guard test below checks this.
 const ENQUEUED = "graphile_worker jobs enqueued by the app";
+const WORKER_ROLES = ["jobguard_v2_queue", "jobguard_v2_actions", "jobguard_v2_shadow"];
 async function installEnqueueLog() {
-  await admin.query(`CREATE TABLE IF NOT EXISTS graphile_worker.v2_seed_enqueue_log (
-      id bigserial PRIMARY KEY, task_id integer NOT NULL, cron boolean NOT NULL, logged_at timestamptz NOT NULL DEFAULT clock_timestamp());
+  // Each suite run starts a fresh log, even on a reused database.
+  await admin.query(`DROP TRIGGER IF EXISTS v2_seed_log_enqueue ON graphile_worker._private_jobs;
+    DROP TABLE IF EXISTS graphile_worker.v2_seed_enqueue_log;
+    CREATE TABLE graphile_worker.v2_seed_enqueue_log (
+      id bigserial PRIMARY KEY, task_id integer NOT NULL, cron boolean NOT NULL, enqueued_by name NOT NULL,
+      logged_at timestamptz NOT NULL DEFAULT clock_timestamp());
     CREATE OR REPLACE FUNCTION graphile_worker.v2_seed_log_enqueue() RETURNS trigger LANGUAGE plpgsql
       SECURITY DEFINER SET search_path = pg_catalog AS $$
       BEGIN
-        INSERT INTO graphile_worker.v2_seed_enqueue_log (task_id, cron) VALUES (NEW.task_id, NEW.payload::jsonb ? '_cron');
+        -- session_user is the connecting role; SECURITY DEFINER changes only current_user.
+        INSERT INTO graphile_worker.v2_seed_enqueue_log (task_id, cron, enqueued_by)
+        VALUES (NEW.task_id, NEW.payload::jsonb ? '_cron', session_user);
         RETURN NEW;
       END $$;
     REVOKE ALL ON FUNCTION graphile_worker.v2_seed_log_enqueue() FROM PUBLIC;
-    DROP TRIGGER IF EXISTS v2_seed_log_enqueue ON graphile_worker._private_jobs;
     CREATE TRIGGER v2_seed_log_enqueue AFTER INSERT ON graphile_worker._private_jobs
       FOR EACH ROW EXECUTE FUNCTION graphile_worker.v2_seed_log_enqueue();`);
 }
@@ -700,12 +708,12 @@ async function effectCounts() {
     "app.success_fee_journal", "app.platform_fee_statement", "app.payment_fee_statement",
     "app.job_activation", "app.job_activation_terms", "app.cap_snapshot"];
   const { rows: [counts] } = await admin.query(`SELECT
-    (SELECT count(*)::int FROM graphile_worker.v2_seed_enqueue_log WHERE NOT cron) AS "${ENQUEUED}",
-    ${tables.map(table => `(SELECT count(*)::int FROM ${table}) AS "${table}"`).join(", ")}`);
+    (SELECT count(*)::int FROM graphile_worker.v2_seed_enqueue_log WHERE NOT cron AND enqueued_by <> ALL($1::name[])) AS "${ENQUEUED}",
+    ${tables.map(table => `(SELECT count(*)::int FROM ${table}) AS "${table}"`).join(", ")}`, [WORKER_ROLES]);
   return counts;
 }
 
-test("C7 effectCounts counts every app enqueue, even one already drained, and leaves out only crontab ticks", async () => {
+test("C7 effectCounts counts every app enqueue, even one already drained, and leaves out only the worker's own minute work", async () => {
   const before = await effectCounts();
   const probe = "v2_seed_c7_probe";
   const { rows: [{ id }] } = await admin.query("SELECT (graphile_worker.add_job($1, '{}'::json)).id", [probe]);
@@ -727,6 +735,13 @@ test("C7 effectCounts counts every app enqueue, even one already drained, and le
     JOIN graphile_worker._private_tasks t ON t.id = l.task_id
     WHERE l.cron AND t.identifier NOT IN (SELECT identifier FROM graphile_worker._private_known_crontabs) AND t.identifier <> $1`, [probe]);
   assert.equal(n, 0, "only the worker's own crontab tasks carry _cron");
+  // The roles left out are exactly the worker's, and they exist; the app's runtime role is never left out.
+  const { rows: roles } = await admin.query("SELECT rolname FROM pg_roles WHERE rolname = ANY($1::name[]) ORDER BY rolname", [WORKER_ROLES]);
+  assert.deepEqual(roles.map(row => row.rolname), [...WORKER_ROLES].sort());
+  assert.ok(!WORKER_ROLES.includes("jobguard_runtime") && !WORKER_ROLES.includes("jobguard_v2_admin"));
+  const { rows: [{ by }] } = await admin.query(`SELECT enqueued_by AS by FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 ORDER BY l.id LIMIT 1`, [probe]);
+  assert.equal(by, "jobguard_v2_admin", "the log names the role that enqueued");
 });
 
 test("exact acceptance freezes the issued revision without scheduling, sending, booking, ordering or charging", async () => {
