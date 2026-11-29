@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JobSummary, SessionView } from "../lib/contracts";
 import { jobsResponseV1, sessionResponseV1, UiRequestError } from "../lib/contracts";
 import { ReviewProposal, type ReviewCaptureResult } from "./review-proposal";
+import { byRoom, reviewRows } from "./draft-rooms";
 import { Card, Note } from "../(designed)/designed-ui";
 import { LocalDictation } from "./local-dictation";
 import { DecisionInbox } from "./decision-inbox";
@@ -140,7 +141,8 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
         {designed?<Note>Draft only · check it first · nothing sent</Note>:<p className="pilot-badge">Draft only · check it first · nothing sent</p>}
         <p>Proposal lines: <strong data-testid="proposal-line-count">{result.proposal.lines.length}</strong></p>
         <p>Check every line. You can change, remove or add work on the next screen.</p>
-        <ol>{result.proposal.lines.map((line,index)=><li key={index}><strong>{line.description.value}</strong><span>{line.unitPricePence.value===null?"Price needed":`£${(line.unitPricePence.value/100).toFixed(2)}`}</span></li>)}</ol>
+        {/* V2-SQ-N: lines under their room headings, in the review screen's order, price on the right. */}
+        <div data-testid="draft-rooms">{byRoom(reviewRows(result)).map(group=><section key={group.room} aria-label={group.room}><h3>{group.room}</h3><ol>{group.rows.map(line=><li key={line.id} style={{display:"flex",justifyContent:"space-between",gap:12}}><strong>{line.description}</strong><span style={{marginInlineStart:"auto",textAlign:"right",whiteSpace:"nowrap"}}>{line.unitPricePence===null?"Price needed":`£${(line.unitPricePence/100).toFixed(2)}`}</span></li>)}</ol></section>)}</div>
         <h3>One thing to check</h3>{result.proposal.questions.map(({question})=><p key={question.value}>? {question.value}</p>)}
         <details><summary>See the original words saved with this draft</summary><pre>{result.source.text}</pre></details>
         <button className={designed?"btn primary wide":"primary wide"} type="button" onClick={()=>location.assign(reviewHref(result.jobId))}>Check and edit my draft</button>

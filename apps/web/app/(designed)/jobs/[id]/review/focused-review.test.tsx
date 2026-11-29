@@ -1,0 +1,101 @@
+import * as React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Persistent hook slots, as the site-work card's tests do.
+const hooks = vi.hoisted(() => ({ values: [] as unknown[], slot: 0, effects: [] as Array<() => void | (() => void)>, collecting: true }));
+vi.mock("react", async original => ({ ...(await original<typeof import("react")>()),
+  useState: (initial: unknown) => {
+    const slot = hooks.slot++;
+    if (!(slot in hooks.values)) hooks.values[slot] = initial;
+    return [hooks.values[slot], (value: unknown) => { hooks.values[slot] = typeof value === "function" ? value(hooks.values[slot]) : value; }];
+  },
+  useCallback: (fn: unknown) => fn,
+  useEffect: (effect: () => void | (() => void)) => { if (hooks.collecting) hooks.effects.push(effect); },
+}));
+import { FocusedReview, totalSummary } from "./focused-review";
+import { ReviewProposal } from "../../../../ui/review-proposal";
+import { Shell } from "../../../designed-ui";
+
+const jobId = "00000000-0000-4000-8000-0000000000a1";
+const line = (n: number, room: string, pence: number | null) => ({ id: `00000000-0000-4000-8000-00000000010${n}`, scopeItemId: `00000000-0000-4000-8000-00000000020${n}`,
+  description: { value: `Item ${n}` }, quantity: { value: "1" }, unit: { value: null }, unitPricePence: { value: pence }, room, category: "Other", sourceExcerpt: `Item ${n}` });
+const capture = { version: 1, environment: "synthetic_demo", captureId: "00000000-0000-4000-8000-0000000000c1", jobId,
+  proposalId: "00000000-0000-4000-8000-0000000000d1", reviewId: "00000000-0000-4000-8000-0000000000e1",
+  source: { version: 1, kind: "text", text: "Kitchen item one, bathroom item two", acquisition: null, audioByteLength: 0 },
+  proposal: { title: "Three rooms", lines: [line(1, "Kitchen", 10000), line(2, "Bathroom", null), line(3, "Hall", 2550)], questions: [] },
+  review: null, status: "draft" };
+
+const request = vi.fn<typeof fetch>();
+type Node = React.ReactElement<Record<string, unknown>>;
+function nodes(tree: React.ReactNode): Node[] {
+  if (Array.isArray(tree)) return tree.flatMap(nodes);
+  if (!React.isValidElement<{ children?: React.ReactNode }>(tree)) return [];
+  return [tree as Node, ...nodes(tree.props.children)];
+}
+const text = (tree: React.ReactNode): string => Array.isArray(tree) ? tree.map(text).join("")
+  : React.isValidElement<{ children?: React.ReactNode }>(tree) ? text(tree.props.children) : tree == null || typeof tree === "boolean" ? "" : String(tree);
+function render() { hooks.slot = 0; return FocusedReview({ workspace: null, jobId }); }
+async function mount() {
+  render(); hooks.collecting = false;
+  hooks.effects.forEach(effect => effect());
+  await vi.waitFor(() => expect(nodes(render()).some(node => node.type === ReviewProposal)).toBe(true));
+}
+
+beforeEach(() => {
+  hooks.values = []; hooks.effects = []; hooks.collecting = true; request.mockReset();
+  request.mockResolvedValue(Response.json(capture));
+  vi.stubGlobal("React", React); vi.stubGlobal("fetch", request);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("V2-SQ-N focused review screen", () => {
+  it("shows only the review, the running total twice and the two links, inside the designed shell", async () => {
+    await mount();
+    const tree = render();
+    expect(tree.type).toBe(Shell);
+    expect(tree.props.title).toBe("Three rooms");
+    expect(request).toHaveBeenCalledWith(`/api/jobs/${jobId}/proposal`, { cache: "no-store" });
+    const all = nodes(tree);
+    const reviews = all.filter(node => node.type === ReviewProposal);
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]!.props.result).toEqual(capture);
+    // Nothing from the Work page's other sections: no proof stage, practice tools or slots are passed in.
+    expect(reviews[0]!.props.proofStage).toBeNull();
+    for (const slot of ["beforeProof", "beforeInvoices", "finalAccount", "practiceTools"]) expect(reviews[0]!.props[slot]).toBeUndefined();
+    // The only components on the screen are the shell, the review and the total line.
+    const components = new Set(all.map(node => node.type).flatMap(type => typeof type === "function" ? [type.name] : []));
+    expect([...components].sort()).toEqual(["ReviewProposal", "Shell", "Summary"]);
+    // The total line, once above the review and once below it.
+    const order = all.filter(node => node.type === ReviewProposal || (typeof node.type === "function" && node.type.name === "Summary"));
+    expect(order.map(node => node.type === ReviewProposal ? "review" : node.props.where)).toEqual(["top", "review", "bottom"]);
+    const links = all.filter(node => node.type === "a").map(node => [text(node.props.children as React.ReactNode), node.props.href]);
+    expect(links).toEqual([["See the original words", "#focused-review-words"], ["Open the full job", `/jobs/${jobId}/work`]]);
+  });
+
+  it("totals the priced rows and counts the rows still needing a price", () => {
+    expect(totalSummary(capture as never)).toEqual({ total: "Total so far £125.50", needed: "1 row needs a price", rows: 3 });
+    const priced = { ...capture, proposal: { ...capture.proposal, lines: [line(1, "Kitchen", 10000)] } };
+    expect(totalSummary(priced as never).needed).toBe("Every row has a price");
+  });
+
+  it("keeps a saved review's rows after save, so the total follows the saved prices", async () => {
+    await mount();
+    const review = nodes(render()).find(node => node.type === ReviewProposal)!;
+    const saved = { ...capture, review: { version: "proposal_review_v1", reviewId: capture.reviewId, proposalId: capture.proposalId, jobId, revision: 1,
+      lines: capture.proposal.lines.map(l => ({ id: l.id, scopeItemId: l.scopeItemId, origin: "proposal", description: l.description.value, room: l.room,
+        category: l.category, quantity: "1", unit: null, unitPricePence: 5000, disposition: "accepted", dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: l.sourceExcerpt })),
+      questions: [] } };
+    (review.props.onSnapshot as (snapshot: unknown) => void)(saved);
+    const summaries = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
+    expect(summaries.map(node => totalSummary(node.props.capture as never))).toEqual([1, 2].map(() =>
+      ({ total: "Total so far £150.00", needed: "Every row has a price", rows: 3 })));
+  });
+
+  it("says plainly when the job has no draft, and links to the full job", async () => {
+    request.mockResolvedValue(new Response(null, { status: 404 }));
+    render(); hooks.collecting = false; hooks.effects.forEach(effect => effect());
+    await vi.waitFor(() => expect(nodes(render()).some(node => node.props.title === "This job has no draft to check")).toBe(true));
+    expect(nodes(render()).filter(node => node.type === "a").map(node => node.props.href)).toEqual([`/jobs/${jobId}/work`]);
+    expect(nodes(render()).some(node => node.type === ReviewProposal)).toBe(false);
+  });
+});
