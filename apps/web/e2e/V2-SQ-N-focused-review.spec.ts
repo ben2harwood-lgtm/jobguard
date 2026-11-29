@@ -41,7 +41,10 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await sheet.getByRole("button", { name: "Cancel", exact: true }).click();
 
   await page.getByLabel("Price tile the floor").fill("550");
-  await expect(page.getByTestId("running-total")).toHaveText("Total so far £3,150.00 · complete");
+  // The review's own total line is hidden here (it says "complete" once every row is priced); the two summaries
+  // follow the edit before any save and say it is unsaved.
+  await expect(page.getByTestId("running-total")).toBeHidden();
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("unsaved changes");
   // Both summaries follow the edit before any save.
   for (const where of ["top", "bottom"]) await expect(page.getByTestId(`focused-review-total-${where}`)).toContainText("Total so far £3,150.00");
   // The phone touch-target rule (as walkButtonsTall): every button, plus this screen's own links and summary.
@@ -90,12 +93,23 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await page.getByRole("button", { name: "Save review", exact: true }).click();
   await expect(page.getByTestId("focused-review-total-top")).toContainText("· complete");
 
-  // Open the full job with an unsaved price: the review saves it first, and the Work page shows it.
+  // Open the full job with an unsaved price: the screen stays, keeps the price, saves nothing and says to save first.
   await page.getByLabel("Price tile the floor").fill("575");
   await expect(page.getByTestId("focused-review-total-top")).toContainText("unsaved changes");
-  const leaving = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
+  const posts: string[] = [];
+  page.on("request", r => { if (r.method() === "POST") posts.push(r.url()); });
   await page.getByRole("link", { name: "Open the full job", exact: true }).click();
-  expect((await leaving).status()).toBe(200);
+  await expect(page.getByRole("alert").filter({ hasText: "You have unsaved changes" })).toHaveText("You have unsaved changes. Press Save review first, then open the full job.");
+  // Still on the focused screen (the "See the original words" link above left its #anchor).
+  await expect(page).toHaveURL(/\/review(#focused-review-words)?$/u);
+  await expect(page.getByLabel("Price tile the floor")).toHaveValue("575");
+  expect(posts).toEqual([]);
+  // Saved, it opens the full job, which shows the price.
+  const saving = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
+  expect((await saving).status()).toBe(200);
+  await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+  await page.getByRole("link", { name: "Open the full job", exact: true }).click();
   await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/work$/u, { timeout: 30_000 });
   await expect(page.getByLabel("Price tile the floor")).toHaveValue("575.00", { timeout: 30_000 });
   await page.goBack();

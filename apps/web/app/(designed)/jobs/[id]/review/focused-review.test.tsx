@@ -12,7 +12,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void | (() => void)) => { if (hooks.collecting) hooks.effects.push(effect); },
 }));
-import { FocusedReview, liveChecks, savedChecks, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
+import { editorState, FocusedReview, liveChecks, savedChecks, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { Legacy, Shell } from "../../../designed-ui";
 
@@ -150,60 +150,121 @@ describe("V2-SQ-N focused review screen", () => {
     expect(liveChecks(root as never)).toEqual({ unchecked: 2, open: 2 });
   });
 
-  describe("Open the full job with unsaved edits", () => {
-    const listeners: Record<string, (event: unknown) => void> = {};
-    const save = { textContent: "Save review", click: vi.fn() };
+  it("reads what a save keeps: the fields (not the merge picks), each row's choice and the rooms", () => {
+    const input = (label: string, value: string, type = "text", checked = false) => ({ type, value, checked, getAttribute: () => label });
+    const strong = (value: string) => ({ textContent: value });
+    const state = (price: string, pick: boolean, choice: string, room: string) => editorState({ querySelector: () => null,
+      querySelectorAll: (selector: string) => selector.startsWith("input") ? [input("Price Item 1", price), input("Select Item 1 for merge", "", "checkbox", pick)]
+        : selector.startsWith(".review-line") ? [strong(choice)] : [strong(room)] } as never);
+    const saved = state("100.00", false, "accepted", "Kitchen");
+    expect(state("100.00", true, "accepted", "Kitchen")).toBe(saved);
+    for (const changed of [state("550", false, "accepted", "Kitchen"), state("100.00", false, "dismissed", "Kitchen"), state("100.00", false, "accepted", "Hall")])
+      expect(changed).not.toBe(saved);
+  });
+
+  describe("leaving with unsaved edits", () => {
+    const listeners: Record<string, Array<(event: unknown) => void>> = {};
+    const docListeners: Record<string, Array<(event: unknown) => void>> = {};
+    const fields: Array<{ type: string; value: string; checked: boolean; getAttribute: (name: string) => string | null }> = [];
+    const field = (label: string, value: string) => ({ type: "text", value, checked: false, getAttribute: (name: string) => name === "aria-label" ? label : null });
     const assign = vi.fn();
+    const add = (into: typeof listeners) => (name: string, fn: (event: unknown) => void) => { (into[name] ??= []).push(fn); };
+    const fire = (name: string, event: unknown = { target: { closest: () => null } }) => listeners[name]?.forEach(fn => fn(event));
     beforeEach(() => {
-      save.click.mockReset(); assign.mockReset();
-      const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" } : null, querySelectorAll: (selector: string) => selector === "button" ? [save] : [],
-        addEventListener: (name: string, fn: (event: unknown) => void) => { listeners[name] = fn; }, removeEventListener: () => undefined };
-      vi.stubGlobal("document", { querySelector: () => root, getElementById: () => null });
+      assign.mockReset(); fields.length = 0; fields.push(field("Price Item 1", "100.00"));
+      for (const key of Object.keys(listeners)) delete listeners[key];
+      for (const key of Object.keys(docListeners)) delete docListeners[key];
+      const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" } : null,
+        querySelectorAll: (selector: string) => selector.startsWith("input") ? fields : [], addEventListener: add(listeners), removeEventListener: () => undefined };
+      vi.stubGlobal("document", { querySelector: () => root, getElementById: () => null, addEventListener: add(docListeners), removeEventListener: () => undefined });
+      vi.stubGlobal("window", { addEventListener: () => undefined, removeEventListener: () => undefined });
       vi.stubGlobal("CSS", { escape: (value: string) => value });
       vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
       vi.stubGlobal("location", { assign });
     });
-    async function editAndLeave() {
+    async function ready() {
       await mount();
       hooks.effects = []; hooks.collecting = true; render(); hooks.collecting = false;
       hooks.effects.forEach(effect => effect());
-      const fake = !vi.isFakeTimers();
-      if (fake) vi.useFakeTimers();
-      listeners.input!({ type: "input", target: { closest: () => ({}) } });
-      // Nothing renders inside the event itself, so React's own onChange still sees the typed value.
-      const during = nodes(render()).find(node => typeof node.type === "function" && node.type.name === "Summary");
-      expect((during?.props.summary as { unsaved?: boolean } | undefined)?.unsaved).toBe(false);
-      vi.advanceTimersByTime(0);
-      if (fake) vi.useRealTimers();
+    }
+    /** Type into the review: nothing renders inside the event, then the screen reads it on the next task. */
+    function type(value: string) {
+      vi.useFakeTimers();
+      try {
+        const unsaved = () => (nodes(render()).find(node => typeof node.type === "function" && node.type.name === "Summary")?.props.summary as { unsaved?: boolean } | undefined)?.unsaved;
+        const before = unsaved();
+        fields[0]!.value = value;
+        fire("input");
+        expect(unsaved()).toBe(before);
+        vi.advanceTimersByTime(0);
+      } finally { vi.useRealTimers(); }
+    }
+    const openFull = () => {
       const link = nodes(render()).find(node => node.type === "a" && node.props.children === "Open the full job")!;
       const prevent = vi.fn();
       (link.props.onClick as (event: unknown) => void)({ preventDefault: prevent });
-      expect(prevent).toHaveBeenCalled();
-      expect(save.click).toHaveBeenCalledTimes(1);
-      expect(assign).not.toHaveBeenCalled();
-    }
+      return prevent;
+    };
+    const alert = () => nodes(render()).find(node => node.props.role === "alert")?.props.children;
 
-    it("saves through the review's own Save, then opens the full job", async () => {
-      await editAndLeave();
+    it("opens the full job straight away when nothing changed, and Back does the same without saving", async () => {
+      await ready();
+      expect(openFull()).toHaveBeenCalled();
+      expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work`);
+      assign.mockReset();
+      fire("click", { target: { closest: () => null } });
+      (nodes(render()).find(node => node.type === ReviewProposal)!.props.back as () => void)();
+      expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work`);
+      expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    });
+
+    it("stays, keeps the edit and says to save first; it never saves for the builder", async () => {
+      await ready();
+      type("550");
+      openFull();
+      expect(assign).not.toHaveBeenCalled();
+      expect(alert()).toBe("You have unsaved changes. Press Save review first, then open the full job.");
+      expect(fields[0]!.value).toBe("550");
+      expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+      const [top] = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
+      expect(top!.props.summary).toMatchObject({ unsaved: true, complete: false });
+      // Typing it back to what was saved clears the warning.
+      type("100.00");
+      expect(alert()).toBeUndefined();
+    });
+
+    it("keeps an edit typed while a save is in flight unsaved, and leaves once what was pressed is saved", async () => {
+      await ready();
+      type("550");
+      const save = { closest: (selector: string) => selector === "button" ? { textContent: "Save review" } : null };
+      listeners.click?.forEach(fn => fn({ target: save }));
+      type("575");
       const review = nodes(render()).find(node => node.type === ReviewProposal)!;
       (review.props.onSnapshot as (snapshot: unknown) => void)(capture);
+      hooks.effects = []; hooks.collecting = true; render(); hooks.collecting = false;
+      hooks.effects.forEach(effect => effect());
+      openFull();
+      expect(assign).not.toHaveBeenCalled();
+      // Saving again with nothing typed since makes what shows the saved state.
+      listeners.click?.forEach(fn => fn({ target: save }));
+      (review.props.onSnapshot as (snapshot: unknown) => void)(capture);
+      hooks.effects = []; hooks.collecting = true; render(); hooks.collecting = false;
+      hooks.effects.forEach(effect => effect());
+      openFull();
       expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work`);
     });
 
-    it("stays and says so when the save does not land", async () => {
-      vi.useFakeTimers();
-      try {
-        await editAndLeave();
-        vi.advanceTimersByTime(15_000);
-        expect(assign).not.toHaveBeenCalled();
-        expect(nodes(render()).some(node => node.props.role === "alert" && String(node.props.children).startsWith("Your changes are not saved yet"))).toBe(true);
-      } finally { vi.useRealTimers(); }
-    });
-
-    it("shows unsaved changes in the summary and never says complete", async () => {
-      await editAndLeave();
-      const [top] = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
-      expect(top!.props.summary).toMatchObject({ unsaved: true, complete: false });
+    it("holds the app's own navigation while edits are unsaved", async () => {
+      await ready();
+      const nav = { closest: (selector: string) => selector === "a[href]" ? { closest: () => null } : null };
+      const clean = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: nav };
+      docListeners.click?.forEach(fn => fn(clean));
+      expect(clean.preventDefault).not.toHaveBeenCalled();
+      type("550");
+      const dirty = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: nav };
+      docListeners.click?.forEach(fn => fn(dirty));
+      expect(dirty.preventDefault).toHaveBeenCalled();
+      expect(alert()).toBe("You have unsaved changes. Press Save review first, then open the full job.");
     });
   });
 

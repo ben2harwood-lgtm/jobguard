@@ -54,6 +54,18 @@ export function liveChecks(root: ParentNode): Checks {
   return { unchecked, open };
 }
 
+/** What the review shows that a save keeps: every field (not the merge picks), each row's choice and the rooms.
+ * Compared with the same read at the last load or save, it says whether anything is unsaved. */
+export function editorState(root: ParentNode) {
+  const editor = root.querySelector("[data-focused-review-editor]") ?? root;
+  const fields = [...editor.querySelectorAll<HTMLInputElement>("input, select, textarea")]
+    .filter(field => !(field.getAttribute("aria-label") ?? "").startsWith("Select "))
+    .map(field => `${field.getAttribute("aria-label") ?? field.name}=${field.type === "checkbox" || field.type === "radio" ? String(field.checked) : field.value}`);
+  const rows = [...editor.querySelectorAll(".review-line .review-line-head > strong")].map(node => node.textContent?.trim() ?? "");
+  const rooms = [...editor.querySelectorAll(".room-head h2")].map(node => node.textContent?.trim() ?? "");
+  return JSON.stringify([fields, rows, rooms]);
+}
+
 /** "complete" only when every row has a price, nothing is left to choose or answer, nothing is unsaved, and the saved
  * review passes Confirm scope's own rule. Otherwise "incomplete", with what is left. */
 export function withChecks(price: { total: string; needed: string }, checks: Checks, confirmable: boolean, unsaved: boolean): Summary {
@@ -80,8 +92,9 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   // Not read yet (undefined), the label's text, or null once the label is gone (the quote editor has its own totals).
   const [live, setLive] = useState<string | null | undefined>(undefined);
   const [checks, setChecks] = useState<Checks | null>(null);
-  // Unsaved edits in the review: leaving for the full job saves them first (the review's own Save), or stays.
-  const [nav] = useState(() => ({ dirty: false, leaving: false }));
+  // Unsaved edits: what the review shows now, against what it showed when it last loaded or saved. Leaving with
+  // unsaved edits never saves for the builder; the screen stays and says to save first.
+  const [nav] = useState(() => ({ base: null as string | null, pending: null as string | null, dirty: false }));
   const [unsaved, setUnsaved] = useState(false);
   const [leaveProblem, setLeaveProblem] = useState("");
   const load = useCallback(async () => {
@@ -100,52 +113,65 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   const full = `/jobs/${encodeURIComponent(jobId)}/work`;
   const handOff = capture !== null && capture.status !== "draft";
   const snapshot = (next: CaptureWorkspaceResponse) => {
-    nav.dirty = false;
-    setUnsaved(false);
+    // A save that just landed holds what the review showed when Save was pressed. If nothing was typed since, what
+    // the review shows next is saved; anything typed since stays unsaved against what was pressed.
+    const at = root();
+    nav.base = nav.pending !== null && at && editorState(at) !== nav.pending ? nav.pending : null;
+    nav.pending = null;
     setCapture(next);
-    if (nav.leaving && next.status === "draft") { nav.leaving = false; location.assign(full); }
   };
   const root = () => typeof document === "undefined" ? null : document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
-  /** Open the full job. With unsaved edits, save them through the review's own Save first; if that does not land,
-   * stay here and say so, so nothing typed is lost. */
+  const stay = () => setLeaveProblem("You have unsaved changes. Press Save review first, then open the full job.");
+  /** Open the full job, unless the review has unsaved edits: then stay, keep them, and say to save first. */
   const leave = () => {
-    const save = [...(root()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(button => button.textContent?.trim() === "Save review");
-    if (!nav.dirty || !save) { location.assign(full); return; }
-    nav.leaving = true;
-    setLeaveProblem("");
-    save.click();
-    setTimeout(() => {
-      if (!nav.leaving) return;
-      nav.leaving = false;
-      setLeaveProblem("Your changes are not saved yet, so this page stayed open. Check the review, save it, then open the full job.");
-    }, 15_000);
+    const at = root();
+    if (at && nav.base !== null && editorState(at) !== nav.base) { stay(); return; }
+    location.assign(full);
   };
   useEffect(() => { if (handOff) location.assign(`${full}#quote`); }, [handOff, full]);
   useEffect(() => {
     if (!capture || typeof document === "undefined") return;
     const root = document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
     if (!root) return;
-    const read = () => { setLive(root.querySelector("[data-testid=running-total]")?.textContent ?? null); setChecks(liveChecks(root)); };
+    // The first read after a load or a save is what is saved. A save in flight keeps the earlier base.
+    nav.base ??= editorState(root);
+    const read = () => {
+      setLive(root.querySelector("[data-testid=running-total]")?.textContent ?? null);
+      setChecks(liveChecks(root));
+      nav.dirty = nav.base !== null && editorState(root) !== nav.base;
+      setUnsaved(nav.dirty);
+      if (!nav.dirty) setLeaveProblem("");
+    };
     read();
     const watch = new MutationObserver(read);
     watch.observe(root, { subtree: true, childList: true, characterData: true });
-    // Typing an answer changes an input's value, which no DOM mutation reports.
     // State set inside a native listener renders before React's own onChange sees the same event, which resets a
-    // controlled input to its old value. So these listeners record now and render on the next task.
+    // controlled input to its old value. So these listeners render on the next task.
     const timers = new Set<ReturnType<typeof setTimeout>>();
-    const later = (fn: () => void) => { const timer = setTimeout(() => { timers.delete(timer); fn(); }, 0); timers.add(timer); };
-    const typed = () => later(read);
-    root.addEventListener("input", typed);
-    // Any typing, choice or row action in the review is an unsaved edit until the next save lands.
-    const edited = (event: Event) => {
-      const target = event.target as Element | null;
-      if (!target?.closest?.("[data-focused-review-editor]")) return;
-      if (event.type === "click" && target.closest("button")?.textContent?.trim() === "Save review") return;
-      if (event.type === "click" && !target.closest("button")) return;
-      nav.dirty = true; later(() => { if (nav.dirty) setUnsaved(true); });
+    const later = () => { const timer = setTimeout(() => { timers.delete(timer); read(); }, 0); timers.add(timer); };
+    // Pressing Save records what is being saved, before React handles the press.
+    const saving = (event: Event) => {
+      if ((event.target as Element | null)?.closest?.("button")?.textContent?.trim() === "Save review") nav.pending = editorState(root);
     };
-    for (const name of ["input", "change", "click"]) root.addEventListener(name, edited);
-    return () => { watch.disconnect(); timers.forEach(clearTimeout); root.removeEventListener("input", typed); for (const name of ["input", "change", "click"]) root.removeEventListener(name, edited); };
+    // Any other way off this page (the app's navigation, a reload, closing the tab) is held while edits are unsaved.
+    const elsewhere = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.("a[href]");
+      if (!link || !nav.dirty || link.closest("[data-focused-review-editor]") || link.closest("[data-testid=focused-review-links]")) return;
+      event.preventDefault(); event.stopPropagation(); stay();
+    };
+    const unload = (event: BeforeUnloadEvent) => { if (nav.dirty) event.preventDefault(); };
+    root.addEventListener("input", later);
+    root.addEventListener("change", later);
+    root.addEventListener("click", later);
+    root.addEventListener("click", saving, true);
+    document.addEventListener("click", elsewhere, true);
+    window.addEventListener("beforeunload", unload);
+    return () => {
+      watch.disconnect(); timers.forEach(clearTimeout);
+      root.removeEventListener("input", later); root.removeEventListener("change", later); root.removeEventListener("click", later);
+      root.removeEventListener("click", saving, true); document.removeEventListener("click", elsewhere, true);
+      window.removeEventListener("beforeunload", unload);
+    };
   }, [capture, jobId]);
   const price = !capture || live === null ? null : (live ? summaryFromLabel(live) : null) ?? totalSummary(capture);
   const summary = price && capture ? withChecks(price, checks ?? savedChecks(capture), savedConfirmable(capture), unsaved) : null;
@@ -153,12 +179,14 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     <a className="btn ghost" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href="#focused-review-words"
       onClick={() => { const words = document.getElementById("focused-review-words"); if (words instanceof HTMLDetailsElement) words.open = true; }}>See the original words</a>
     <a className="btn" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href={full}
-      onClick={event => { if (nav.dirty) { event.preventDefault(); leave(); } }}>Open the full job</a>
+      onClick={event => { event.preventDefault(); leave(); }}>Open the full job</a>
   </p>;
   return <Shell workspace={workspace} title={capture?.proposal.title ?? "Check your quote"} subtitle="Check each line and its price. Nothing is sent." active="jobs">
     <div data-testid="focused-review" data-job-id={jobId} style={{ maxWidth: "100%", overflowWrap: "anywhere" }}>
       {/* The Move to… sheet opens above the designed shell's phone navigation bar (z-index 100), not under it. */}
-      <style>{"[data-testid=focused-review] .move-sheet{z-index:101}"}</style>
+      {/* The review's own total says "complete" once every row is priced; this screen's two summaries say what is
+          still left, so that line is hidden here and read only for its live total. */}
+      <style>{"[data-testid=focused-review] .move-sheet{z-index:101}[data-testid=focused-review] [data-testid=running-total]{display:none}"}</style>
       {failed ? <Card title={failed === "forbidden" ? "You cannot open this job" : failed === "missing" ? "This job has no draft to check" : "Your draft could not load"}><div className="card-body">
         <p role="alert">{failed === "forbidden" ? "Use a job available to this practice session." : failed === "missing" ? "Open the full job to see what it has." : "Nothing changed. Try again."}</p>
         {failed === "unavailable" ? <button type="button" className="btn primary" style={{ minHeight: 44 }} onClick={() => void load()}>Try again</button> : <a className="btn" href={full}>Open the full job</a>}
