@@ -6,7 +6,8 @@
 --     A version without one reads `unknown`.
 --   * Flags (app.xa_entitlement_flags), from rows already held, for one binding: no_rate_code (captured as free text), manual_price (an ordinary binding
 --     whose basis is not a v2 server_sor basis: surveyor_quoted, or a legacy v1 price with no recorded basis), excess_over_order (coverage excess) and
---     ancillary_rule (the job's contract version rule is yes or unknown AND the current order revision has a line). Missing information is never
+--     ancillary_rule (the job's contract version rule is yes or unknown AND the current order revision has a line) and order_revised (the binding was
+--     priced against an order revision that is no longer current: the order may now instruct the work). Missing information is never
 --     treated as evidence of entitlement. Duplicate candidates are not a flag.
 --   * Decision (app.extra_entitlement_decision, append-only): outcome, reason code, rationale (1..500 characters, tenant table only; audit carries its hash),
 --     recorded by a covered surveyor (extra.price grant) through app.xa_decide_entitlement against the extra's CURRENT binding and the order's CURRENT
@@ -63,7 +64,7 @@ CREATE TABLE app.extra_entitlement_decision (
  tenant_id uuid NOT NULL, id uuid NOT NULL, job_id uuid NOT NULL, variation_id uuid NOT NULL,
  decision_number integer NOT NULL CHECK(decision_number>0),
  binding_id uuid NOT NULL, work_order_id uuid NOT NULL, work_order_revision_id uuid NOT NULL, contract_version_id uuid NOT NULL,
- flags text[] NOT NULL CHECK(flags <@ ARRAY['no_rate_code','manual_price','excess_over_order','ancillary_rule']::text[]),
+ flags text[] NOT NULL CHECK(flags <@ ARRAY['no_rate_code','manual_price','excess_over_order','ancillary_rule','order_revised']::text[]),
  outcome text NOT NULL CHECK(outcome IN('additional','included_in_order','included_in_rate','unclear')),
  reason_code text NOT NULL CHECK(reason_code IN('not_on_order','quantity_exceeds_order','different_location','separate_visit','ancillary_to_ordered_item',
   'same_as_ordered_item','needs_client_instruction')),
@@ -122,7 +123,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
   CASE WHEN EXISTS(SELECT 1 FROM b WHERE b.source_kind='ordinary') AND NOT EXISTS(SELECT 1 FROM basis WHERE basis.pricing_basis='server_sor') THEN 'manual_price' END,
   CASE WHEN EXISTS(SELECT 1 FROM basis WHERE basis.coverage='excess') OR EXISTS(SELECT 1 FROM sor WHERE sor.coverage='excess') THEN 'excess_over_order' END,
   CASE WHEN coalesce((SELECT cv.document->'inclusionRule'->>'ratesIncludeAncillaries' FROM cv),'unknown') IN('yes','unknown')
-   AND EXISTS(SELECT 1 FROM cur JOIN app.work_order_line l ON l.tenant_id=p_tenant AND l.revision_id=cur.revision_id) THEN 'ancillary_rule' END
+   AND EXISTS(SELECT 1 FROM cur JOIN app.work_order_line l ON l.tenant_id=p_tenant AND l.revision_id=cur.revision_id) THEN 'ancillary_rule' END,
+  CASE WHEN EXISTS(SELECT 1 FROM basis WHERE basis.work_order_revision_id IS NOT NULL AND basis.work_order_revision_id IS DISTINCT FROM (SELECT cur.revision_id FROM cur))
+   OR EXISTS(SELECT 1 FROM sor WHERE sor.work_order_revision_id IS DISTINCT FROM (SELECT cur.revision_id FROM cur)) THEN 'order_revised' END
  ]::text[],NULL)
 $$;
 

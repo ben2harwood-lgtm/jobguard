@@ -162,6 +162,18 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     expect(await outcome(s.requestId)).toMatchObject({ kind: "approved" });
   });
 
+  it("is held once an import adds the same item to the order: the price was made against an older order, so it needs a decision", async () => {
+    const s = await coded("2");
+    // The client's next import instructs the same work (CLEAR-GUTTER, same quantity). The extra's price still reads coverage new.
+    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
+      csv: demoFile([demoRow(w.demo, s.n, { expectedRevision: 1, lines: [...(demoRow(w.demo, s.n).lines as unknown[]), { clientLineReference: "L3", sorCode: "CLEAR-GUTTER", quantity: "2" }] })]) });
+    expect(await flags(s.jobId, s.extraId, s.bindingId)).toEqual(["order_revised"]);
+    expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+    await decide(s, "additional");
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+    expect(await facts(s.requestId)).toHaveLength(1);
+  });
+
   it("passes the client's approval with no decision: the client path reads the same contract rule and basis as the contractor's", async () => {
     const s = await coded("300");
     expect(s.net).toBeGreaterThan(100000);

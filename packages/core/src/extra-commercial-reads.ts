@@ -63,7 +63,7 @@ export const extraWorkActionsV1 = ["add_evidence", "price", "decide_entitlement"
 export type ExtraWorkAction = typeof extraWorkActionsV1[number];
 export const extraClosedReasonsV1 = ["withdrawn", "duplicate", "paid", "credited_in_full", "billing_rejected"] as const;
 
-export const entitlementFlagsV1 = ["no_rate_code", "manual_price", "excess_over_order", "ancillary_rule"] as const;
+export const entitlementFlagsV1 = ["no_rate_code", "manual_price", "excess_over_order", "ancillary_rule", "order_revised"] as const;
 export const entitlementOutcomesV1 = ["additional", "included_in_order", "included_in_rate", "unclear"] as const;
 /** The reason codes of decide-extra-entitlement.v1 (docs/contracts/extra-entitlement-v1.md). */
 export const entitlementReasonsV1 = ["not_on_order", "quantity_exceeds_order", "different_location", "separate_visit", "ancillary_to_ordered_item", "same_as_ordered_item", "needs_client_instruction"] as const;

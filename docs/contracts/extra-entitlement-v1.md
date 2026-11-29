@@ -24,6 +24,7 @@ The database works out the flags for one priced binding of an extra, from rows i
 | `manual_price` | The binding is a surveyor's price whose basis is not a v2 `server_sor` basis: a `surveyor_quoted` basis, or a v1 price that recorded no basis. |
 | `excess_over_order` | The binding's coverage is `excess` (its v2 basis, or the capture-time rate-code price). |
 | `ancillary_rule` | The job's contract version says `yes` or `unknown`, **and** the work order's current revision has at least one line. |
+| `order_revised` | The binding's price (its v2 basis, or the capture-time rate-code price) was worked out against a work-order revision that is no longer current. A later import may now instruct the same work, so an undecided binding needs a decision against the current order. |
 
 Missing inclusion information is never treated as evidence of entitlement. Duplicate candidates are not a flag: they keep their own control (the duplicate disposition), shown beside the flags.
 
