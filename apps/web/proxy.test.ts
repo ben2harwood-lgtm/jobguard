@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 const gate = vi.hoisted(() => vi.fn());
-vi.mock("@jobguard/api/identity", () => ({ linkedPracticeRequestRefusal: gate }));
+const gateKey = Symbol.for("jobguard.v2.practiceGate");
 import { config, proxy } from "./proxy";
 
 const portalActions = ["issue", "revoke", "signin", "signout", "read", "messages", "quote", "quote-accept", "stages", "stage-acknowledge", "variations/read", "variation-approvals", "extra-approvals", "practice-pay-now"];
@@ -57,7 +57,17 @@ describe("V2-PAIR-1: the local V2 practice gate", () => {
   const practice = "jg_session=11111111-1111-4111-8111-111111111111";
   const at = (path: string, method: string, headers: Record<string, string>) => new NextRequest(`http://127.0.0.1:3400${path}`, { method, headers });
   beforeEach(() => { gate.mockReset(); gate.mockResolvedValue(null); vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("AUTH_ALLOWED_ORIGIN", "https://v2.jobguard.invalid"); });
-  afterEach(() => vi.unstubAllEnvs());
+  beforeEach(() => { (globalThis as Record<symbol, unknown>)[gateKey] = gate; });
+  afterEach(() => { vi.unstubAllEnvs(); delete (globalThis as Record<symbol, unknown>)[gateKey]; });
+
+  it("refuses every practice request when the launcher did not preload the gate", async () => {
+    delete (globalThis as Record<symbol, unknown>)[gateKey];
+    for (const request of [at("/api/jobs/x/supplier-lines", "GET", { cookie: practice }),
+      at("/api/v2-backend/jobs/x/quotes", "POST", { cookie: practice, origin: "https://v2.jobguard.invalid" })]) {
+      const response = await proxy(request);
+      expect(response.status).toBe(503); expect(await response.json()).toEqual({ code: "PRACTICE_GATE_UNAVAILABLE" });
+    }
+  });
 
   it("refuses a practice save from a missing or foreign origin before any route, and never asks the gate", async () => {
     vi.stubEnv("NODE_ENV", "development");

@@ -11,20 +11,19 @@ export function proxy(request: NextRequest) {
 /**
  * V2-PAIR-1, local V2 stack only: every /api request with a practice cookie, whichever route it reaches (including
  * those Next forwards to the API), needs the configured origin to save and the exact browser pairing for a linked
- * session. Sign-in and sign-out under /api/auth check their own credentials. The gate lives in the API package's
- * built module and is loaded only here, at run time.
+ * session. Sign-in and sign-out under /api/auth check their own credentials. The V2 launcher preloads the API's gate
+ * into the web process (tools/v2/practice-gate.mjs), so the proxy imports nothing from the API package: the Cloudflare
+ * build bundles the proxy for Workers, which can't carry it, and never runs this branch. No gate means no request.
  */
-// Built at run time so no bundler or file tracer pulls the API package into the proxy: the Cloudflare build bundles
-// the proxy for Workers, which can't carry it, and never runs this branch.
-const localV2GateModule = ["@jobguard", "api", "identity"];
+type PracticeGate = (cookie: string | undefined, env: Record<string, string | undefined>) => Promise<string | null>;
 async function localV2PracticeGate(request: NextRequest) {
   if (!request.cookies.has("jg_session") || request.nextUrl.pathname.startsWith("/api/auth/")) return null;
   // Exactly the configured origin, as the API guard checks it: no development loopback fallback on V2.
   const origin = process.env.AUTH_ALLOWED_ORIGIN;
   if (request.method !== "GET" && request.method !== "HEAD" && (!origin || request.headers.get("origin") !== origin)) return refused("ORIGIN_FORBIDDEN", 403);
-  const gate: { linkedPracticeRequestRefusal: (cookie: string | undefined, env: Record<string, string | undefined>) => Promise<string | null> } =
-    await import(/* turbopackIgnore: true */ /* webpackIgnore: true */ localV2GateModule.join("/"));
-  const code = await gate.linkedPracticeRequestRefusal(request.headers.get("cookie") ?? undefined, process.env);
+  const gate = (globalThis as Record<symbol, unknown>)[Symbol.for("jobguard.v2.practiceGate")];
+  if (typeof gate !== "function") return refused("PRACTICE_GATE_UNAVAILABLE", 503);
+  const code = await (gate as PracticeGate)(request.headers.get("cookie") ?? undefined, process.env);
   return code ? refused(code, 401) : null;
 }
 export const config = { matcher: "/api/:path*" };

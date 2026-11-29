@@ -25,7 +25,9 @@
         "apps/web/app/lib/workspace-server.ts",
         "apps/web/proxy.test.ts",
         "apps/web/proxy.ts",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/practice-gate.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/start.mjs"
       ]
     }
   }
