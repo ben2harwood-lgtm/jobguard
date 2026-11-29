@@ -97,7 +97,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     [message,setMessage]=useState(""),
     [busy,setBusy]=useState(false);
   // A capture ID belongs to one session's exact source bytes and provenance.
-  // Retain unknown outcomes only: confirmed saves finish their retry lifecycle.
+  // Keep confirmed IDs for this open screen; persist only unknown outcomes across reloads.
   const captureIds=useRef(new Map<string,string>()), submitting=useRef(false);
   if(reviewing&&result)return <ReviewProposal result={result} back={()=>setReviewing(false)}/>;
 
@@ -144,7 +144,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
         if(!response.ok)throw new Error(((await response.json())as{code?:string}).code);
       }
       const captured=await response.json() as CaptureResult;
-      sessionStorage.removeItem(key);captureIds.current.delete(key);
+      sessionStorage.removeItem(key);
       setResult(captured);onCaptured?.(captured);
       setMessage("Your draft is ready. Check it below — nothing has been sent.");
     } catch(error) {

@@ -92,7 +92,7 @@ function panel(tenantId = "tenant") {
 beforeEach(() => {
   hooks.reset(); vi.stubGlobal("React", React);
   const stored = new Map<string, string>();
-  vi.stubGlobal("sessionStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) });
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key), clear: () => stored.clear() });
 });
 afterEach(() => { hooks.cleanup(); vi.unstubAllGlobals(); });
 
@@ -104,7 +104,7 @@ it("names the capture submit button in its dictation privacy notice", () => {
   expect(text(LocalDictation(node.props as React.ComponentProps<typeof LocalDictation>))).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.");
 });
 
-it("makes new drafts after confirmed saves, including when returning to earlier source", async () => {
+it("makes a new draft for edited source and reuses each saved draft when returning to its exact source", async () => {
   const server = captureServer(), p = panel();
   await p.submit();
   expect(text(p.render())).toContain("Your draft is ready");
@@ -116,25 +116,34 @@ it("makes new drafts after confirmed saves, including when returning to earlier 
   expect(p.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2", source: expect.objectContaining({ text: editedSource }) }));
   expect(server.requests[1]!.captureId).not.toBe(server.requests[0]!.captureId);
   await p.submit();
-  expect(server.requests[2]!.captureId).not.toBe(server.requests[1]!.captureId);
+  expect(server.requests[2]).toEqual(server.requests[1]);
+  expect(p.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
   p.edit(firstSource);
   await p.submit();
-  expect(new Set(server.requests.map(request => request.captureId)).size).toBe(4);
-  expect(server.saved.size).toBe(4);
+  expect(server.requests[3]).toEqual(server.requests[0]);
+  expect(p.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-1" }));
+  expect(new Set(server.requests.map(request => request.captureId)).size).toBe(2);
+  expect(server.saved.size).toBe(2);
   expect(server.saved.get(server.requests[0]!.captureId)!.result.source).toMatchObject({ text: firstSource });
 });
 
-it("confirmed saves of the same words make two requests with fresh capture IDs, including after reload", async () => {
+it.each(["remount", "reload"])("confirmed saves reuse the same capture and job on the open screen, but a %s starts fresh", async lifecycle => {
   const server = captureServer(), p = panel();
   await p.submit();
   await p.submit();
   expect(server.requests).toHaveLength(2);
-  expect(server.requests[1]!.captureId).not.toBe(server.requests[0]!.captureId);
-  expect(server.requests[1]!.source).toEqual(server.requests[0]!.source);
+  expect(server.requests[1]).toEqual(server.requests[0]);
+  expect(p.captured).toHaveBeenNthCalledWith(1, expect.objectContaining({ jobId: "job-1" }));
+  expect(p.captured).toHaveBeenNthCalledWith(2, expect.objectContaining({ jobId: "job-1" }));
+  expect(server.saved.size).toBe(1);
+  hooks.reset(); // A new panel and a reload both start with an empty in-memory ref.
+  if (lifecycle === "reload") sessionStorage.clear();
+  const fresh = panel(); await fresh.submit();
+  expect(server.requests).toHaveLength(3);
+  expect(server.requests[2]!.captureId).not.toBe(server.requests[0]!.captureId);
+  expect(server.requests[2]!.source).toEqual(server.requests[0]!.source);
+  expect(fresh.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
   expect(server.saved.size).toBe(2);
-  hooks.reset(); await panel().submit();
-  expect(new Set(server.requests.map(request => request.captureId)).size).toBe(3);
-  expect(server.saved.size).toBe(3);
 });
 
 it.each(["non-JSON", "5xx"])("keeps the retry identity after a %s response", async failure => {
@@ -308,11 +317,15 @@ it("suppresses same-tick double clicks while the first draft request is pending"
 
 it("includes dictation provenance in capture identity even when the edited text is unchanged", async () => {
   const server = captureServer(), p = panel();
+  loseNextResponse(server);
   await p.submit();
   all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse(firstSource, firstSource);
+  loseNextResponse(server);
   await p.submit();
   all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse(firstSource, "Original local transcript");
   await p.submit();
+  expect(server.requests).toHaveLength(3);
+  expect(p.captured).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ jobId: "job-3" }));
   expect(server.saved.size).toBe(3);
   expect(new Set(server.requests.map(request => request.captureId)).size).toBe(3);
   expect(server.requests[1]!.source.acquisition).toMatchObject({ humanEdited: false });
