@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
-import { CrewAddForm, loadCrew, useCrewContacts } from "../../../crew/crew-contacts";
+import { CrewAddForm, useCrewContacts } from "../../../crew/crew-contacts";
 
 // The work-plan route's JSON, as this card reads it. Client code keeps server packages out.
 type Task = {
@@ -57,22 +57,26 @@ export function editFields(fields: FormData, task: EditableTask): TaskChanges {
   };
 }
 
-// The firm's crew, read once and shared with "Your crew", so someone added here is offered at once.
-export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | null | undefined; disabled: boolean }) {
-  const { crew, failed, complete } = useCrewContacts();
+// The work plan shares one crew read across task rows and the picker.
+export function CrewPicker({ assigneeRef, disabled, formId }: {
+  assigneeRef?: string | null | undefined; disabled: boolean; formId?: string;
+}) {
+  const { crew, failed, complete, load } = useCrewContacts();
   const [selected, setSelected] = useState(assigneeRef ?? "");
   const [adding, setAdding] = useState(false);
-  const unknown = assigneeRef && complete && crew && !crew.some(contact => contact.crewId === assigneeRef);
+  const changed = selected !== (assigneeRef ?? "");
+  const unknown = selected && (complete || changed) && !crew?.some(contact => contact.crewId === selected);
   return <div className="crew-picker form">
     {/* Disabled until the full crew has loaded, so a partial list never clears a crew assignment. */}
-    <label>Crew member<select name="assigneeRef" value={selected} disabled={disabled || !complete}
+    <label>Crew member<select name="assigneeRef" value={selected} disabled={disabled || !complete} form={formId}
       onChange={event => setSelected(event.currentTarget.value)}>
       <option value="">No crew member (type a name below)</option>
       {crew?.map(contact => <option key={contact.crewId} value={contact.crewId}>{contact.displayName} · {contact.trade}</option>)}
-      {unknown && <option value={assigneeRef}>Crew member assigned</option>}
+      {unknown && <option value={selected}>Crew member assigned</option>}
     </select></label>
-    {failed && <p role="status">Your crew could not load. The task keeps its crew member.{" "}
-      <button type="button" className="btn small" onClick={() => void loadCrew()}>Try again</button></p>}
+    {!complete && changed && <input type="hidden" name="assigneeRef" value={selected} form={formId}/>}
+    {failed && <p role="status">Your crew could not load. {changed ? "Your selection will be saved with the task." : "The task keeps its crew member."}{" "}
+      <button type="button" className="btn small" onClick={() => void load()}>Try again</button></p>}
     {adding
       ? <CrewAddForm onSaved={contact => { setSelected(contact.crewId); setAdding(false); }} onCancel={() => setAdding(false)}/>
       : <div className="form-actions"><button type="button" className="btn small" disabled={disabled} onClick={() => setAdding(true)}>Add someone</button></div>}
@@ -98,23 +102,27 @@ function TaskForm({ task, positions, busy, save, cancel }: {
   task: EditableTask; positions: number; busy: boolean;
   save: (changes: TaskChanges) => void; cancel: () => void;
 }) {
-  return <form className="form" onSubmit={event => { event.preventDefault(); save(editFields(new FormData(event.currentTarget), task)); }}>
-    <fieldset disabled={busy} className="field-pair" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-      <label>Trade<input name="trade" defaultValue={task.trade} maxLength={100} required/></label>
-      <label>Position<select name="position" defaultValue={task.position ?? positions}>
-        {Array.from({ length: positions }, (_, i) => <option key={i}>{i + 1}</option>)}
-      </select></label>
-      <label>Duration (minutes)<input name="duration" type="number" min={1} max={2147483647} defaultValue={task.durationMinutes} required/></label>
-      <label>Day<input name="day" type="date" defaultValue={task.scheduledDate ?? ""}/></label>
-      <label>Assignee<input name="assignee" defaultValue={task.assignee ?? ""} maxLength={100}
-        placeholder={task.assigneeRef ? "Crew member assigned" : undefined}/></label>
-    </fieldset>
-    <CrewPicker assigneeRef={task.assigneeRef} disabled={busy}/>
+  const formId = useId();
+  return <div className="form">
+    <form id={formId} onSubmit={event => { event.preventDefault(); save(editFields(new FormData(event.currentTarget), task)); }}>
+      <fieldset disabled={busy} className="field-pair" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        <label>Trade<input name="trade" defaultValue={task.trade} maxLength={100} required/></label>
+        <label>Position<select name="position" defaultValue={task.position ?? positions}>
+          {Array.from({ length: positions }, (_, i) => <option key={i}>{i + 1}</option>)}
+        </select></label>
+        <label>Duration (minutes)<input name="duration" type="number" min={1} max={2147483647} defaultValue={task.durationMinutes} required/></label>
+        <label>Day<input name="day" type="date" defaultValue={task.scheduledDate ?? ""}/></label>
+        <label>Assignee<input name="assignee" defaultValue={task.assignee ?? ""} maxLength={100}
+          placeholder={task.assigneeRef ? "Crew member assigned" : undefined}/></label>
+      </fieldset>
+    </form>
+    {/* Only the assignment control belongs to the task form. The add panel has its own validation. */}
+    <CrewPicker assigneeRef={task.assigneeRef} disabled={busy} formId={formId}/>
     <div className="form-actions">
       <button type="button" className="btn" onClick={cancel} disabled={busy}>Cancel</button>
-      <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save task"}</button>
+      <button type="submit" form={formId} className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save task"}</button>
     </div>
-  </form>;
+  </div>;
 }
 
 const taskId = ({ scopeItemId, key }: EditableTask) => `${scopeItemId}/${key}`;

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-c2b": {
+      "branches": ["codex/v2-c2b"],
+      "note": "C2b repairs for PR #1108. Session-scoped crew UI and task-form regressions over claude/project-thread-trp08u-crew.",
+      "allow": [
+        "apps/web/app/(designed)/crew/crew-contacts.test.tsx",
+        "apps/web/app/(designed)/crew/crew-contacts.tsx",
+        "apps/web/app/(designed)/crew/crew-screen.tsx",
+        "apps/web/app/(designed)/crew/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.tsx",
+        "apps/web/app/api/v2-backend/crew/route.test.ts",
+        "apps/web/app/api/v2-backend/crew/route.ts",
+        "apps/web/app/lib/crew-request.ts",
+        "apps/web/app/lib/crew-session-scope.ts",
+        "tools/v2/crew.browser.test.mjs"
+      ]
+    }
+  }
+}

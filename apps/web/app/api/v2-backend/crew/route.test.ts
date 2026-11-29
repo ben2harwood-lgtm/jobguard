@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthError } from "@jobguard/api/identity";
 import { CrewContactError, PracticeAccessError } from "@jobguard/db";
+import { crewScopeHeader } from "../../../lib/crew-request";
+import { crewSessionScope } from "../../../lib/crew-session-scope";
 
 const { cookie, session, pair, workspace, list, record } = vi.hoisted(() => ({
   cookie: vi.fn(), session: vi.fn(), pair: vi.fn(), workspace: vi.fn(), list: vi.fn(), record: vi.fn(),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
+vi.mock("server-only", () => ({}));
 vi.mock("../../../lib/synthetic-server", async () => {
   return { hasSyntheticSession: session, syntheticPool: () => ({}),
     practiceFailure: (error: unknown) => error instanceof PracticeAccessError
@@ -68,6 +71,21 @@ describe("V2-C3C-UI crew route", () => {
         expect(response.status).toBe(status);
         expect((await response.json()).code).toBe(code);
       }
+    }
+    expect(workspace).not.toHaveBeenCalled();
+  });
+
+  it("binds crew UI reads and writes to the screen's session after a cookie change", async () => {
+    const headers = { origin: allowed, [crewScopeHeader]: crewSessionScope(sessionId) };
+    const read = () => GET(new Request(internal, { headers }));
+    const save = () => POST(post(command, headers));
+    expect((await read()).status).toBe(200);
+    expect((await save()).status).toBe(201);
+    workspace.mockClear();
+    cookie.mockReturnValue({ value: "22222222-2222-4222-8222-222222222222" });
+    for (const response of [await read(), await save()]) {
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ code: "FORBIDDEN" });
     }
     expect(workspace).not.toHaveBeenCalled();
   });
