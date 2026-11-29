@@ -1935,3 +1935,97 @@ and the existing command-scoped excludes file containing only `.pnpm-store/`.
 `git diff --check` passed. Scope is the parser, one new red-team test, this receipt,
 the golden parser hash and the lane allow-list; `context-reader.ts` needs no
 additional round-2 edit because it shares the repaired draft and recognition.
+
+
+## RT-FIX-14 repair 2 (last) — linear amount scan for price-heavy captures (#1114)
+
+Follow-up to `af5335b0a26328183f71aac6d3002619c00af5c6` on
+`codex/sandbox/rt-fix-14`; same round, desktop P2 from the review at `6535fbd4`.
+Practice text only. No push, deployment, provider access or sq-preview alias use.
+
+### Measurement first
+
+Rebuilt core dist before execution. `/tmp/rt-fix-14-price.mjs` separately
+transpiles `capture-fixture-parser`, `context-reader` and `room-words` from
+`git show bb3dd576:packages/ai/src/...` and `git show af5335b0:...` into temporary
+modules linked to that rebuilt core. It measures `parseCaptureFixture('s', x)`
+and `readSpokenJob('s', x)` before any source edits, then the repaired sources
+with the same helper. Each reader is warmed with `Fit door £200`; each listed
+unit is repeated and sliced to exactly 50,000 UTF-16 characters. These are
+single wall-clock observations on Node 24.17.0 / pnpm 10.28.1, not statistical
+benchmarks. Final timing run was outside Vitest.
+
+Numeric unit: `Fit door £200, `; spoken unit: `fit door two hundred pounds, `;
+correction unit: `make that £300, `. Earlier units: `,`, `fit door, `, `. `,
+`make that, ` respectively. All units and all existing 500 ms budgets remain
+unchanged in the original tests. The new price tests time both readers against
+that same 500 ms budget with a 20-second Vitest timeout.
+
+All times below are milliseconds. C = capture; R = context reader.
+
+| 50,000-character input | C bb3dd576 | C af5335b0 | C repaired | R bb3dd576 | R af5335b0 | R repaired |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| numeric prices | 360.61 | 898.62 | 65.58 | 553.97 | 894.06 | 70.01 |
+| spoken prices | 272.87 | 589.87 | 22.79 | 430.77 | 599.88 | 35.79 |
+| correction prices | 2557.32 | 3329.90 | 11.11 | 964.23 | 2515.25 | 16.85 |
+| commas | 1147.94 | 7.37 | 12.27 | 1819.02 | 11.02 | 13.90 |
+| work items | 577.20 | 30.79 | 32.20 | 1178.32 | 28.73 | 32.90 |
+| sentence ends | 292.32 | 14.36 | 14.44 | 320.52 | 22.30 | 25.45 |
+| correction-like words | 579.22 | 27.00 | 33.09 | 1049.20 | 26.45 | 28.37 |
+
+The growing-prefix behavior pre-existed in shared `amounts()` validation:
+correction-price input was already slow in both readers, as was numeric-price
+input in the context reader. Whole-text `amounts(text)` precomputation made
+all three price-heavy cases slower at `af5335b0`; numeric and spoken captures
+crossed 500 ms there. All three price-heavy inputs now complete successfully;
+work-item and correction-like-word repetitions retain their existing
+`FIXTURE_STRUCTURE_REQUIRED` error. Every repaired measurement is below 500 ms.
+
+### Repair and preserved behavior
+
+- `plainDraft` collects only raw amount-token spans through one combined scan of
+  the existing numeric and spoken grammars. No price validation is needed to
+  determine that a correction has an answer; rejected/open tokens still count.
+- `readInPart` and every `amounts()` caller now check the original left-hand
+  fraction/range and unread-number grammars with sticky lookbehind at the
+  amount offset. The engine reads backwards from that offset, instead of
+  retrying an unanchored expression over every earlier character. The spoken
+  partial-amount check uses the same approach. Every cursor is reset per check.
+- Complete grammar and source offsets are retained, including unbounded
+  whitespace and connector chains; there is no fixed recognition window,
+  truncation, new input limit or price-policy change.
+- This also fixes validation when `amounts()` is called on a large merged
+  correction from `plainPrice` or the context reader's `lineOf`. Both complete
+  readers were measured above. No additional slow path remains on these inputs,
+  so neither `context-reader.ts` nor core `job-understanding.ts` needs a change.
+
+### Executed verification
+
+All commands below exited 0; Vitest used at most two workers.
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/core build` first | core dist rebuilt before any measurements or comparisons |
+| Focused perf + differential tests, `--maxWorkers=2` | 16 tests pass, including three new dual-reader price budgets and one new backward-guard differential test |
+| `pnpm eval --maxWorkers=2 --reporter=json --outputFile=/tmp/rt-fix-14-price-eval-tests.json` | 36 files, 2,205 tests, zero unexpected failures; repeated after the final scan simplification |
+| Full-name/status multiset comparison against the preceding round-2 evaluation | all 2,201 previous assertions unchanged; four new tests |
+| Existing seeded `plain-draft-differential.test.ts` | 3,602 cases / 7,204 complete reader outputs, zero differences; existing separator-edge matrix also unchanged |
+| New direct backward-guard differential | original `readInPart` and `amounts` outputs retained for long whitespace, connector chains, fractions, ranges, Unicode boundaries, numeric and spoken prices |
+| `node /tmp/rt-fix-14-price-compare.mjs` | exact temporary bb3dd576 sources: all 1,202 original cases x capture / context / checked-context deeply identical, including typed errors; all six complete price-heavy reader outputs also identical |
+| `pnpm --filter @jobguard/ai build`, AI `typecheck` and `lint` | pass |
+| `node packages/ai/dist/evaluation-cli.js` | golden PASS: 32/32, recall 41/41, citations 119/119, unsupported money 0, ambiguities 63/63; only parser implementation hash refreshed |
+| `node tools/lint.mjs` with the issued baseline and existing command-scoped excludes | lane, core purity, money and SQL checks pass |
+| `git diff --check` | pass |
+
+Timing and comparison evidence: `/tmp/rt-fix-14-price-bb3dd576-af5335b0.json`,
+`/tmp/rt-fix-14-price-working.json`, `/tmp/rt-fix-14-price-final-timings.log`,
+`/tmp/rt-fix-14-price-compare.log`, `/tmp/rt-fix-14-price-eval-tests.json` and
+`/tmp/rt-fix-14-price-golden-report.json`.
+
+No migrations, model/prompt/provider or web/API changes. Database, browser,
+live-model and full-workspace build/test suites were not rerun: this is a
+local deterministic parser repair, verified through the full AI evaluation,
+compiled golden evaluation and exact historical-source comparisons. These are
+deterministic checks, not independent review or merge/release acceptance.
+`.pnpm-store/` remains untracked and is excluded from the commit. No lane
+allow-list change was needed; all changed paths are already permitted.

@@ -115,6 +115,9 @@ export function spokenPounds(words: string): number | null {
   return last === null ? null : totalValue + group;
 }
 export type Amount = { text: string; index: number; pence: number | null };
+// Correction splitting needs only token offsets, including open/rejected prices, not validation.
+const amountToken = new RegExp(`(?:${priceLiteral.source})|(?:${spokenAmount.source})`, "giu");
+const partialSpokenBefore = /(?<=(?:\d|\b(?:point|million|billion|trillion|grand))[\s-]*)/iuy;
 export function amounts(said: string): Amount[] {
   // "Bedroom two £500": a numbered room's ordinal is never part of an amount nor beside one (V2-SQ-L). Same length.
   const value = hideRoomNumbers(said);
@@ -126,27 +129,37 @@ export function amounts(said: string): Amount[] {
     const pounds = spokenPounds(poundWords!);
     const pence = penceWords === undefined ? 0 : spokenPounds(penceWords.replace(/\s+(?:pence|p)$/iu, ""));
     // "one point five pounds", "one million two hundred pounds": only part of the amount was read, so it has no price.
-    const partial = /(?:\d|\b(?:point|million|billion|trillion|grand))[\s-]*$/iu.test(value.slice(0, match.index));
+    partialSpokenBefore.lastIndex = match.index;
+    const partial = partialSpokenBefore.test(value);
     found.push({ text: match[0], index: match.index,
       pence: partial || pounds === null || pence === null || pence > 99 ? null : pounds * 100 + pence });
   }
   // "half a thousand pounds", "between 400 and 500 pounds", "four to five hundred pounds": only part of what was said is an amount.
   // Unread number guard: "one thousand and a hundred pounds", "fifty pounds and five": a number said next to the amount
   // but outside it means the amount was read in part, so it has no price.
-  for (const amount of found) if (readInPart(value.slice(0, amount.index), value.slice(amount.index + amount.text.length))) amount.pence = null;
+  for (const amount of found) if (readInPartAt(value, amount.index, value.slice(amount.index + amount.text.length))) amount.pence = null;
   return found.sort((a, b) => a.index - b.index);
 }
 // A fraction, multiplier or range word right before an amount. The price stays open; the parser never works out the figure.
 const fractionOrRange = new RegExp(`(?:\\b(?:half|halves|quarters?|thirds?|couple|few)(?:\\s+of)?(?:\\s+an?)?|\\bbetween\\b[^.;!?]{0,60}?\\band|(?:\\d|£|\\b(?:${numberWord}|hundred|thousand|grand|k))\\s*(?:-|–|—|to|or))\\s*$`, "iu");
 const unreadBefore = new RegExp(`${unreadNumber}(?:[\\s-]+(?:and|a|an|of))*[\\s-]*$`, "iu");
 const unreadAfter = new RegExp(`^(?:[\\s-]+(?:and|a|an|of)(?![\\p{L}]))*[\\s-]+${unreadNumber}`, "iu");
+// Sticky lookbehind starts at the amount and reads its suffix guards backwards. The old
+// unanchored forward searches retried every earlier position for each price in a long note.
+// Keep the complete grammar (including unbounded whitespace/connectors), with no window.
+const fractionBeforeAt = new RegExp(`(?<=${fractionOrRange.source.slice(0, -1)})`, "iuy");
+const unreadBeforeAt = new RegExp(`(?<=${unreadBefore.source.slice(0, -1)})`, "iuy");
+function readInPartAt(value: string, at: number, after: string): boolean {
+  fractionBeforeAt.lastIndex = unreadBeforeAt.lastIndex = at;
+  return fractionBeforeAt.test(value) || unreadBeforeAt.test(value) || unreadAfter.test(after);
+}
 /**
  * The one unread-number guard, for line prices and for room and whole-job totals alike: true when the words just
  * before or after an amount are a fraction, range, multiplier or another number ("a quarter of a thousand pounds",
  * "one million two hundred pounds", "fifty pounds and five"). The amount was then read in part, so it has no price.
  */
 export function readInPart(before: string, after: string): boolean {
-  return fractionOrRange.test(before) || unreadBefore.test(before) || unreadAfter.test(after);
+  return readInPartAt(before, before.length, after);
 }
 /** A rate qualifier right after an amount: "a/an/per <noun>" (group 1 is the noun) or "each". The amount is then a rate. */
 const rateQualifier = /^[\s,]*(?:(?:\/\s*|(?:per|an?)\s+)((?:(?:square|linear)\s+)?[\p{L}²2-]+)(?![\p{L}])|(?:each|apiece)(?![\p{L}]))/iu;
@@ -286,7 +299,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const chunks: Cell[] = [], notes: string[] = [];
   const points = amountPoints(text);
   const recognition = plainRecognition(text);
-  const amountSpans = amounts(text).map(amount => ({ start: amount.index, end: amount.index + amount.text.length }));
+  const amountSpans = [...hideRoomNumbers(text).matchAll(amountToken)]
+    .map(match => ({ start: match.index, end: match.index + match[0].length }));
   const boundaryAmountStarts = new Map([...hideRoomNumbers(text).matchAll(boundaryPriceLiteral)]
     .map(match => [match.index + match[0].length, match.index]));
   let amountIndex = 0;

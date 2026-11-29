@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { CaptureFixtureError, parseCaptureFixture } from "../capture-fixture-parser.js";
+import { readSpokenJob } from "../context-reader.js";
 
 describe("RT-FIX-14 plain draft CPU budget (RT-06)", () => {
   it.each([
@@ -21,6 +22,20 @@ describe("RT-FIX-14 plain draft CPU budget (RT-06)", () => {
       expect(error).toBeInstanceOf(CaptureFixtureError);
       expect((error as CaptureFixtureError).code).toBe("FIXTURE_STRUCTURE_REQUIRED");
     } else expect(error).toBeUndefined();
+  }, 20_000);
+
+  it.each([
+    ["numeric prices", "Fit door £200, "],
+    ["spoken prices", "fit door two hundred pounds, "],
+    ["correction prices", "make that £300, "],
+  ])("keeps both readers under 500 ms for 50,000 characters of %s", (_label, unit) => {
+    const text = unit.repeat(Math.ceil(50_000 / unit.length)).slice(0, 50_000);
+    for (const read of [parseCaptureFixture, readSpokenJob]) {
+      read("warmup", "Fit door £200");
+      const start = performance.now();
+      read("s", text);
+      expect(performance.now() - start, read.name).toBeLessThan(500);
+    }
   }, 20_000);
 
   it("keeps the full 100-character call-it correction with its source item", () => {

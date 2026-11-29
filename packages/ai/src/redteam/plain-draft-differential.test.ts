@@ -6,13 +6,15 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { parseCaptureFixture, plainNextItem, plainRecognition, total } from "../capture-fixture-parser.js";
+import { amounts, readInPart, parseCaptureFixture, plainNextItem, plainRecognition, total } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
 const baseline = "bb3dd5768de3a314e8a8a9c677b74391ba14463b";
 let directory: string;
 let oldCapture: typeof parseCaptureFixture;
 let oldReader: typeof readSpokenJob;
+let oldAmounts: typeof amounts;
+let oldReadInPart: typeof readInPart;
 beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), "rt-fix-14-differential-"));
   for (const name of ["capture-fixture-parser", "context-reader", "room-words"]) {
@@ -23,7 +25,10 @@ beforeAll(async () => {
   }
   // Import the separately transpiled historical modules, never the current-source module graph.
   const load = (url: string) => import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
-  oldCapture = (await load(pathToFileURL(join(directory, "capture-fixture-parser.mjs")).href)).parseCaptureFixture as typeof parseCaptureFixture;
+  const parser = await load(pathToFileURL(join(directory, "capture-fixture-parser.mjs")).href);
+  oldCapture = parser.parseCaptureFixture as typeof parseCaptureFixture;
+  oldAmounts = parser.amounts as typeof amounts;
+  oldReadInPart = parser.readInPart as typeof readInPart;
   oldReader = (await load(pathToFileURL(join(directory, "context-reader.mjs")).href)).readSpokenJob as typeof readSpokenJob;
 });
 afterAll(() => { if (directory) rmSync(directory, { recursive: true, force: true }); });
@@ -97,6 +102,23 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
         const text = `Fit door £100, actually ${amount}${separator}paint wall £300`;
         expect(outcome(() => parseCaptureFixture("s", text)), text).toEqual(outcome(() => oldCapture("s", text)));
         expect(outcome(() => readSpokenJob("s", text)), text).toEqual(outcome(() => oldReader("s", text)));
+      }
+    }
+  });
+
+  it("keeps backward amount guards identical through unbounded whitespace and connector chains", () => {
+    const gap = " ".repeat(1_200);
+    const prefixes = ["", "Fit door ", "half a ", `half${gap}of${gap}a `, "a quarter of a ",
+      "between £400 and ", `between £400 and${gap}`, "four to ", `four${gap}to${gap}`,
+      "one million ", `one million${gap}`, "one thousand and a ", `one${" and a of-".repeat(150)}`,
+      "200, ", "200-", "two hundred pounds, ", "point ", "grand-", "xpoint ", "K ", "ſix ",
+      "between " + "x".repeat(60) + " and ", "between " + "x".repeat(61) + " and "];
+    const suffixes = ["", " and five", "-a dozen", " fit door", " and a half", " and five pounds, paint wall £300"];
+    for (const before of prefixes) for (const after of suffixes) {
+      expect(readInPart(before, after), JSON.stringify({ before, after })).toBe(oldReadInPart(before, after));
+      for (const price of ["£200", "two hundred pounds", "a thousand pounds", "twenty pounds and fifty pence"]) {
+        const text = before + price + after;
+        expect(amounts(text), text).toEqual(oldAmounts(text));
       }
     }
   });
