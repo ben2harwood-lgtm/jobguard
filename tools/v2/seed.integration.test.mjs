@@ -1556,7 +1556,8 @@ async function k5AcceptedJob() {
     documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
     statedCustomerName: "Fictional Schedule Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
   await fixture.read();
-  return { ...fixture, app, cookies, csrfToken };
+  const acceptedDocument = { documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash };
+  return { ...fixture, app, cookies, csrfToken, acceptedDocument };
 }
 const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", commandId: randomUUID(),
   jobId: view.jobId, quoteRevisionId: view.quoteRevisionId, expectedVersion: 0,
@@ -1564,6 +1565,17 @@ const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", com
     split: { kind: "percentage", value }, trigger: triggers[index] })) });
 const k5Events = async commandId => (await admin.query(`SELECT actor_ref,payload FROM app.audit_event
   WHERE event_type='v2.billing_schedule.set' AND payload->'references'->>'commandId'=$1`, [commandId])).rows;
+
+test("K5 repair: an exact schedule replay returns its receipt after acceptance is cancelled; a fresh write needs acceptance", async () => {
+  const { app, draftJob, acceptedDocument } = await k5AcceptedJob();
+  const command = k5Command(await app.paymentSchedule.read(draftJob), [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" },
+    { kind: "date", date: "2099-02-01" }]);
+  const receipt = await app.paymentSchedule.set(draftJob, command);
+  await app.quote.disposition(draftJob, { ...acceptedDocument, version: "quote-disposition-command.v1", commandId: randomUUID(),
+    kind: "acceptance_cancelled", occurredAt: new Date().toISOString() });
+  assert.deepEqual(await app.paymentSchedule.set(draftJob, command), receipt, "the lost response is recovered");
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...command, commandId: randomUUID() }), { code: "SCHEDULE_ACCEPTANCE_REQUIRED" });
+});
 
 test("K5A saves 30/40/30, persists across reads, audits once, rejects replay changes and stale commands, sends nothing", async () => {
   const { app, draftJob, cookies, csrfToken } = await k5AcceptedJob();
@@ -3497,6 +3509,9 @@ test("C6 replay returns the same item, a changed body under the same command id 
   assert.deepEqual([one.replayed, two.replayed].sort(), [false, true]);
   const replay = await quoteLines.add(draftJob, command);
   assert.deepEqual({ ...replay, replayed: false }, one.replayed ? { ...two, replayed: false } : one);
+  // The same command id in upper case is the same command: a replay, not a second line (desktop Codex P2).
+  const upper = await quoteLines.add(draftJob, { ...command, commandId: command.commandId.toUpperCase() });
+  assert.deepEqual([upper.scopeItemId, upper.scopeRevisionId, upper.replayed], [one.scopeItemId, one.scopeRevisionId, true]);
   await assert.rejects(quoteLines.add(draftJob, { ...command, description: "Making good twice" }), { code: "QUOTE_COMMAND_CONFLICT" });
   await assert.rejects(quoteLines.add(draftJob, { ...command, promptId: "parking" }), { code: "QUOTE_COMMAND_CONFLICT" });
   await assert.rejects(quoteLines.add(draftJob, { ...command, description: " " }), { code: "QUOTE_ADD_LINE_INVALID" });

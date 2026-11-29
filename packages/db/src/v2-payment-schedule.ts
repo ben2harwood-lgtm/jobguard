@@ -43,6 +43,11 @@ export class PaymentScheduleError extends Error {
     "SCHEDULE_ACCEPTANCE_REQUIRED" | "SCHEDULE_BUILDER_REQUIRED" | "STAGE_NOT_DUE" | "STAGE_DRAFT_LIVE" |
     "STAGE_DRAFT_NOT_FOUND" | "STAGE_DRAFT_COMMAND_CONFLICT") { super(code); }
 }
+/** One status for both transports (Next route and Nest controller): a stale schedule, a replay conflict, a stage not
+ * due, a live draft or a missing draft is a state conflict (409); anything else is a bad request (400). */
+export function paymentScheduleStatus(code: string) {
+  return /STALE|CONFLICT|NOT_DUE|DRAFT_LIVE|DRAFT_NOT_FOUND/u.test(code) ? 409 : 400;
+}
 export const pounds = (pence: number) => {
   const exact = BigInt(money(pence).pence);
   const absolute = exact < 0n ? -exact : exact;
