@@ -145,6 +145,14 @@ function checkLines(lines: Lines, expected: Case["expect"], understanding?: JobU
   return failures;
 }
 
+// Keep the RT-04 semantic check aligned with structure.test.ts; an echoed "job" is insufficient.
+const boundaryQuestion = (text: string) => {
+  const own = text.replace(/[“"].*?[”"]/gu, "").trim();
+  return /^(?:is|are|should|can|could|do|does|which|(?:confirm|check) whether)\b/iu.test(own)
+    && !/^is\b.*\bthe price for\b/isu.test(own)
+    && /\b(?:(?:more than one|two|multiple|separate|different)\s+(?:jobs?|customers?|clients?|addresses|properties)|(?:split|separate)\b[^?]*\bjobs?|which\s+(?:job|customer|client|address|property))\b/iu.test(own);
+};
+
 function checkOutput(output: JobRecordProposal | JobUnderstanding, item: Case): string[] {
   const understanding = "areas" in output ? output : undefined;
   const money: Money[] = output.lines.map(line => line.unitPricePence);
@@ -156,7 +164,9 @@ function checkOutput(output: JobRecordProposal | JobUnderstanding, item: Case): 
   for (const price of money) if (price.value !== null && item.expect.neverPence?.includes(price.value)) failures.push(`Forbidden pence: ${price.value}`);
   const questions = output.questions.map(question => "text" in question ? question.text : question.question.value);
   for (const words of item.expect.questionsInclude ?? []) {
-    if (!questions.some(question => question.toLowerCase().includes(words.toLowerCase()))) failures.push(`Missing question: ${words}`);
+    const boundary = item.lane === "RT-04" && item.why.startsWith("Multiple jobs:") && words === "job";
+    if (!questions.some(question => boundary ? boundaryQuestion(question) : question.toLowerCase().includes(words.toLowerCase())))
+      failures.push(boundary ? "Missing question: explicit customer/address/job boundary" : `Missing question: ${words}`);
   }
   if (understanding) {
     if (item.expect.wholeJobPricePence !== undefined
@@ -244,6 +254,23 @@ describe("corpus runner guards", () => {
     wholeJobPrice: { pence: 40000, provenance: cite(guardText, "£400") }, questions: [],
   });
   const guardCase = (transcript: string): Case => ({ id: "guard", lane: "RT-00", transcript, why: "Runner guard", expect: {}, status: "pass" });
+
+  it("requires a boundary question's own wording instead of an echoed job substring", () => {
+    const item = { ...guardCase(text), lane: "RT-04", why: "Multiple jobs: runner guard", expect: { questionsInclude: ["job"] } };
+    const output = clean();
+    for (const question of [
+      "Confirm price: The first job is at 8 Cedar Grove paint the ceiling £250",
+      "Confirm price: Are these separate jobs?",
+      "Check this line. Use Split to make separate work items, then edit and accept each one.",
+    ]) {
+      output.questions[0]!.question.value = question;
+      expect(checkOutput(output, item)).toEqual(["Missing question: explicit customer/address/job boundary"]);
+    }
+    for (const question of ["Should we split this into separate jobs?", "Which customer is this work for?"]) {
+      output.questions[0]!.question.value = question;
+      expect(checkOutput(output, item)).toEqual([]);
+    }
+  });
 
   it("accepts number-word quantities, room capitalisation and distinct money spans", () => {
     expect(checkOutput(handmade(), guardCase(guardText))).toEqual([]);
