@@ -1692,7 +1692,7 @@ test("K5A task confirmation turns the exact stage due, audits once, and rolls ba
 // V2-K5A: both working tables have the same forced firm boundary and immutable grants.
 test("K5A task-confirmation catalogue and rerunnable migration preserve existing schedules",async()=>{
   const before=(await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule")).rows[0].n;
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2070_v2_payment_schedule.sql",import.meta.url),"utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2096_v2_payment_schedule.sql",import.meta.url),"utf8"));
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule")).rows[0].n,before);
   const {rows:[catalog]}=await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced,
     relowner::regrole::text AS owner,has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS mutable
@@ -2019,7 +2019,7 @@ test("K5A-2 frozen rows: second firm can't read or write, runtime can't update o
   const first = await catalog();
   assert.deepEqual([first.forced, first.owner, first.mutable], [true, "jobguard_migration", false]);
   assert.equal(first.task_fks, "{app.v2_payment_schedule}", "a confirmation binds its own job's schedule only");
-  const sql = readFileSync(new URL("../../packages/db/migrations/2071_v2_payment_stage_due.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../packages/db/migrations/2097_v2_payment_stage_due.sql", import.meta.url), "utf8");
   // Put back 2070's template-task key and an earlier 2071 draft's quote-line key over the saved K5A rows
   // (NOT VALID keeps rows on custom tasks), then apply 2071 twice: it drops both and adds nothing.
   await admin.query(`ALTER TABLE app.v2_payment_schedule_task_done ADD FOREIGN KEY
@@ -3815,7 +3815,7 @@ test("K5B-1 the second firm sees and writes no draft or withdrawal, and 2080 rer
   assert.ok(first.every(row => row.forced && !row.mutable));
   const rows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n;
   const count = await rows();
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2080_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2098_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
   assert.deepEqual(await catalog(), first);
   assert.equal(await rows(), count);
   assert.ok(view);

@@ -1,4 +1,4 @@
-# 2070 V2-K5A payment schedule
+# 2096 V2-K5A payment schedule
 
 Working planning data only; this table has no invoice, approval, payment or send
 consumer. M4-18 and a separately approved K5B remain responsible for invoicing.
@@ -24,7 +24,7 @@ rounding; the last takes the remainder. Extras outside the remaining stages are
 shown separately, including omissions too large to reduce only planned stages.
 Hidden JobGuard catches are excluded at the source query by origin.
 
-The shared migration runner discovers 2070, but changes nothing outside the
+The shared migration runner discovers 2096, but changes nothing outside the
 checked V2 database and firm-policy fence. Bootstrap applies it after 2001–2004.
 No backfill. Shared catalogue proofs are empty because those databases have no
 V2 table; the appended full V2 seed tests exercise the actual grants and RLS.
