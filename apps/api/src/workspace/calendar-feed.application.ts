@@ -22,9 +22,11 @@ export class CalendarFeedApplication {
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
     return this.access.job(jobId);
   }
-  /** Built from the builder's own signed-in plan read, the same read the Work tab uses. */
+  /** Built from the builder's own signed-in, read-only plan view (V2-C9), the same read the Work tab uses.
+   *  It never makes the plan: until "Make the plan" is pressed the copy simply has no dated tasks. */
   private async snapshot(jobId: string) {
-    const plan = await new WorkPlanApplication(this.pool, this.sessionId).read(jobId, { version: "work-plan-query.v1" });
+    const plan = await new WorkPlanApplication(this.pool, this.sessionId).view(jobId, { version: "work-plan-query.v1" })
+      ?? { quoteRevisionId: "", tasks: [] };
     const site = (await new JobPartiesApplication(this.pool).view({ sessionId: this.sessionId! }, jobId)).current?.site;
     const crewNames = new Map(plan.tasks.some(task => task.assigneeRef)
       ? (await new CrewContactApplication(this.pool, this.sessionId).list({ version: "crew-contact-query.v1" }))

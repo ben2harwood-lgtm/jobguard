@@ -2893,6 +2893,25 @@ test("V2-K2A: create, refresh and revoke each persist one audit event, replay no
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+test("V2-K2A: the calendar link never makes the work plan (V2-C9: only Make the plan does)", async () => {
+  const { draftJob, sessionId } = await draftForPlan();
+  const feeds = createWorkspaceApplication({ pool: runtime, sessionId }).calendarFeeds;
+  const plans = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan WHERE job_id = $1", [draftJob])).rows[0].n;
+  const planEvents = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE subject_ref = $1 AND event_type NOT LIKE 'v2.calendar_feed.%'`, [draftJob])).rows[0].n;
+  const eventsBefore = await planEvents();
+  assert.equal(await plans(), 0);
+  const made = await feeds.command(draftJob, feedCommand("create", randomUUID(), 0));
+  assert.equal((await feeds.list(draftJob)).stale, false);
+  const refreshed = await feeds.command(draftJob, feedCommand("refresh", made.feedId, made.feedVersion));
+  assert.equal(await plans(), 0, "create, list and refresh made no plan");
+  assert.equal(await planEvents(), eventsBefore, "and wrote no plan audit event");
+  const ics = unfoldIcs(await feeds.calendar(made.token));
+  assert.equal(ics.filter(line => line === "BEGIN:VEVENT").length, 0, "an unmade plan has no dated tasks to show");
+  await feeds.command(draftJob, feedCommand("revoke", made.feedId, refreshed.feedVersion));
+  assert.equal(await plans(), 0);
+});
+
 test("V2-K2A: the feed is valid iCalendar, carries the job address and no prices, and serves no-store", async () => {
   const { sessionId } = await signIn("builder");
   const feeds = createWorkspaceApplication({ pool: runtime, sessionId }).calendarFeeds;
