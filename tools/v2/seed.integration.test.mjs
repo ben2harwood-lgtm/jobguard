@@ -2982,21 +2982,34 @@ test("Q89 V2-FL-JOB: a valid v1 import is its owner's only; mismatched parties o
 // Q96 V2-FL-ROOT (on 2090): the root lock proved table by table. Every direct table locked through app.job that
 // holds a row on any job gets a real row on firm A's imported job, copied as admin from another job's row with
 // fresh key identities. The owner reads every such row; a second practice firm reads none of them.
-async function copyRowOnto(client, table, jobId) {
+async function copyRowOnto(client, table, jobId, salt) {
   const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
       EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
     FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
-  // Keyed uuids get fresh values so the copy can't collide with its source. The mapping is one salt per copy over
-  // the old value, so two columns that held the same id still do (a check such as "tapped by the builder" holds),
-  // and a NULL stays NULL. Keyed text is changed only if the first copy collides on it.
+  // Keyed uuids get fresh values so the copy can't collide with its source. The mapping is one salt for the whole
+  // test over the old value, so ids that matched still match, within a row (a check such as "tapped by the
+  // builder") and across tables (a copied draft still points at its copied plan); a NULL stays NULL. A JSON
+  // snapshot naming the job or a mapped id is rewritten to match. Keyed text changes only if the first copy
+  // collides on it.
   const keyed = columns.filter(c => c.keyed && !["tenant_id", "job_id"].includes(c.name));
   const fresh = keyed.filter(c => c.type === "uuid").map(c => c.name);
-  const text = keyed.filter(c => c.type === "text").map(c => c.name);
-  const salt = randomUUID();
+  const text = keyed.filter(c => c.type === "text" || c.type.startsWith("character varying"));
+  const camel = name => name.replace(/_([a-z])/gu, (_, letter) => letter.toUpperCase());
+  const json = columns.filter(c => c.type === "jsonb").map(c => {
+    let value = `r."${c.name}"`;
+    value = `CASE WHEN jsonb_typeof(${value}) = 'object' AND ${value} ? 'jobId' THEN jsonb_set(${value}, '{jobId}', to_jsonb($1::text)) ELSE ${value} END`;
+    for (const name of fresh) value = `CASE WHEN jsonb_typeof(${value}) = 'object' AND ${value} ? '${camel(name)}' AND r."${name}" IS NOT NULL
+      THEN jsonb_set(${value}, '{${camel(name)}}', to_jsonb(md5(r."${name}"::text || '${salt}')::uuid::text)) ELSE ${value} END`;
+    return `'${c.name}', ${value}`;
+  });
   const attempt = async withText => {
     const overrides = ["'job_id', $1::uuid",
       ...fresh.map(name => `'${name}', md5(r."${name}"::text || '${salt}')::uuid`),
-      ...(withText ? text.map(name => `'${name}', r."${name}" || '-q96'`) : [])].join(", ");
+      ...json,
+      ...(withText ? text.map(({ name, type }) => {
+        const max = Number(type.match(/\((\d+)\)/u)?.[1] ?? 0);
+        return `'${name}', ${max ? `left(r."${name}", ${max - 4})` : `r."${name}"`} || '-q96'`;
+      }) : [])].join(", ");
     const list = columns.map(c => `"${c.name}"`).join(", ");
     await client.query("SAVEPOINT q96_copy");
     try {
@@ -3033,13 +3046,14 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
   for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) held.push(table);
   const client = await admin.connect();
   const refused = {};
+  const salt = randomUUID();
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL session_replication_role = replica");
     for (const table of held) {
       // The admin pool's one connection is this transaction's, so the check reads through it.
       if ((await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n > 0) continue;
-      const result = await copyRowOnto(client, table, importedJob);
+      const result = await copyRowOnto(client, table, importedJob, salt);
       if (result !== 1) refused[table] = result;
     }
     await client.query("COMMIT");
