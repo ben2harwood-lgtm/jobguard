@@ -3,7 +3,8 @@
 Applied only by the checked V2 bootstrap after 2001; never registered in
 `MIGRATION_URLS`. No production schema, source rows, fee or payment state changes.
 The three tables have forced RLS, authenticated tenant/firm binding and job
-visibility. Practice firms sharing the backing tenant stay separate. Runtime
+visibility. The job-bound log and command tables carry the FL firm lock
+(`v2_practice_firm`, which replaces the earlier `v2_chase_job` policy of the same rule). Practice firms sharing the backing tenant stay separate. Runtime
 can append logs/receipts and update only the firm setting columns; it cannot
 rewrite or delete a reminder. Quote and invoice references bind tenant and job.
 The metadata routine exposes existing synthetic invoice metadata for the bound

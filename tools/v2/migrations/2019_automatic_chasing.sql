@@ -68,10 +68,13 @@ DO $$ DECLARE n text; BEGIN
     WITH CHECK (tenant_id=app.current_tenant() AND firm_key=app.current_firm_profile_key()
       AND actor_membership_id=app.current_actor())',n);
   END IF;
-  IF n<>'v2_chase_setting' AND NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=('app.'||n)::regclass AND polname='v2_chase_job') THEN
-   EXECUTE format('CREATE POLICY v2_chase_job ON app.%I AS RESTRICTIVE FOR ALL TO jobguard_runtime
-    USING (EXISTS(SELECT 1 FROM app.job j WHERE (j.tenant_id,j.id)=(%I.tenant_id,%I.job_id)))',n,n,n);
+  -- The FL firm lock (the name and shape tools/v2/firm-lock/guard.mjs checks): a job-bound row follows its job's visibility.
+  -- It replaces the earlier v2_chase_job policy, which had the same rule under another name.
+  IF n<>'v2_chase_setting' AND NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=('app.'||n)::regclass AND polname='v2_practice_firm') THEN
+   EXECUTE format('CREATE POLICY v2_practice_firm ON app.%I AS RESTRICTIVE FOR ALL TO jobguard_runtime
+    USING (EXISTS (SELECT FROM app.job j WHERE (j.tenant_id,j.id)=(%I.tenant_id,%I.job_id)))',n,n,n);
   END IF;
+  IF n<>'v2_chase_setting' THEN EXECUTE format('DROP POLICY IF EXISTS v2_chase_job ON app.%I',n); END IF;
   EXECUTE format('REVOKE ALL ON app.%I FROM PUBLIC,jobguard_runtime,jobguard_worker,jobguard_infrastructure',n);
   EXECUTE format('GRANT SELECT,INSERT ON app.%I TO jobguard_runtime',n);
  END LOOP;
