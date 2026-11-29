@@ -86,11 +86,20 @@ export class SiteProgressApplication {
     const [proof] = await listConfirmedPracticeScopes(db, DEMO_TENANT_ID, jobId, 1);
     const { rows } = await db.$client.query<{ scope_item_id: string; stage: SiteProgressItem["stage"]; revision: number;
       description: string | null }>(
+      // Confirmed scope, plus approved "new work" extras: approving one gives it a progress row but leaves its
+      // identity reserved, and the handover still needs it done. Its description is the approved revision's.
       `SELECT p.scope_item_id, p.stage, p.revision,
-         (SELECT r.description FROM app.scope_revision r WHERE (r.tenant_id, r.job_id, r.scope_item_id) = (p.tenant_id, p.job_id, p.scope_item_id)
-          ORDER BY r.revision DESC LIMIT 1) AS description
+         COALESCE((SELECT r.description FROM app.scope_revision r WHERE (r.tenant_id, r.job_id, r.scope_item_id) = (p.tenant_id, p.job_id, p.scope_item_id)
+          ORDER BY r.revision DESC LIMIT 1),
+          (SELECT vr.description FROM app.variation v
+            JOIN app.variation_approval a ON (a.tenant_id, a.job_id, a.variation_id) = (v.tenant_id, v.job_id, v.id)
+            JOIN app.variation_revision vr ON (vr.tenant_id, vr.job_id, vr.id) = (a.tenant_id, a.job_id, a.revision_id)
+           WHERE (v.tenant_id, v.job_id, v.scope_item_id) = (p.tenant_id, p.job_id, p.scope_item_id) AND v.state = 'approved'
+           ORDER BY a.revision DESC LIMIT 1)) AS description
        FROM app.scope_progress p JOIN app.scope_identity s ON (s.tenant_id, s.job_id, s.id) = (p.tenant_id, p.job_id, p.scope_item_id)
-       WHERE p.tenant_id = $1 AND p.job_id = $2 AND s.state = 'confirmed'
+       WHERE p.tenant_id = $1 AND p.job_id = $2 AND (s.state = 'confirmed' OR EXISTS (SELECT 1 FROM app.variation v
+         WHERE (v.tenant_id, v.job_id, v.scope_item_id) = (p.tenant_id, p.job_id, p.scope_item_id)
+           AND v.state = 'approved' AND v.existing_scope_item_id IS NULL))
        ORDER BY s.created_at, s.id`, [DEMO_TENANT_ID, jobId]);
     const { rows: [activation] } = await db.$client.query(
       "SELECT 1 FROM app.job_activation WHERE tenant_id = $1 AND job_id = $2", [DEMO_TENANT_ID, jobId]);

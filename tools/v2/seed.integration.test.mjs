@@ -3830,6 +3830,37 @@ test("C5 the linked builder marks each non-proof scope item done; the proof item
   assert.deepEqual(rows.map(row => row.stage), ["not_started"], "the proof item did not move");
 });
 
+test("C5 an approved extra joins site work and can be marked done; the handover waits for it", async () => {
+  const { jobId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const { variation } = createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId });
+  const vary = (action, fields) => variation.command(jobId, { version: "variation-command.v1", action, ...fields });
+  const proposalId = randomUUID(), scopeItemId = randomUUID();
+  const proposed = await vary("propose", { proposalId, scopeItemId, existingScopeItemId: null, lineageParentScopeItemId: null,
+    description: "Fit a new skirting run", captureText: "Customer asks for new skirting",
+    price: { quantity: "1", unit: "item", unitRatePence: 9000, direction: "addition" } });
+  const before = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
+  assert.equal(before.items.some(item => item.scopeItemId === scopeItemId), false, "a proposed extra is not site work yet");
+  await vary("approve", { variationId: proposalId, revisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId,
+    approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  const { rows: [identity] } = await admin.query("SELECT state FROM app.scope_identity WHERE job_id = $1 AND id = $2", [jobId, scopeItemId]);
+  assert.equal(identity.state, "reserved", "the approved extra's identity stays reserved");
+  const read = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
+  const extra = read.items.find(item => item.scopeItemId === scopeItemId);
+  assert.deepEqual(extra, { scopeItemId, description: "Fit a new skirting run", stage: "not_started", revision: 0, proofItem: false });
+  assert.equal(read.items.length, before.items.length + 1);
+  // Every other non-proof item done still leaves the extra (and the proof) outstanding.
+  for (const item of read.items.filter(row => !row.proofItem && row.scopeItemId !== scopeItemId))
+    await json(await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(item) }));
+  const waiting = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
+  assert.equal(waiting.items.find(item => item.scopeItemId === scopeItemId).stage, "not_started");
+  assert.equal(waiting.allComplete, false);
+  const done = await json(await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(extra) }));
+  assert.equal(done.items.find(item => item.scopeItemId === scopeItemId).stage, "complete");
+  const { rows } = await admin.query("SELECT stage FROM app.scope_progress WHERE job_id = $1 AND scope_item_id = $2", [jobId, scopeItemId]);
+  assert.deepEqual(rows.map(row => row.stage), ["complete"]);
+});
+
 test("C5 site work needs a live job, a linked builder of this firm and a configured origin", async () => {
   const { draftJob } = await draftForPlan();
   const builder = await signIn("builder");
