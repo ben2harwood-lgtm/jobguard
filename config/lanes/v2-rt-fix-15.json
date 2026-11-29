@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-15": {
+      "branches": ["codex/sandbox/rt-fix-15"],
+      "note": "RT-FIX-15: measure redos-trim budgets with one warm-up and the median of five CPU-time samples; preserve inputs, budgets, expected values and the expected-failure case. CI tests only; practice data, commit only, no push or deployment.",
+      "test": "pnpm eval",
+      "allow": [
+        "packages/ai/src/redteam/redos-trim.test.ts",
+        "packages/ai/src/redteam/plain-draft-differential.test.ts"
+      ]
+    }
+  }
+}
