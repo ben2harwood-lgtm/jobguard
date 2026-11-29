@@ -108,6 +108,7 @@ before(async () => {
   assert.equal(proposals.rowCount, 1);
   assert.equal(proposals.rows[0].model, "fixture-capture-v1");
   jobId = proposals.rows[0].job_id;
+  await installEnqueueLog();
 });
 after(async () => Promise.all([admin.end(), runtime.end(), identity.provider.repository.pool.end()]));
 
@@ -656,17 +657,77 @@ test("forced draft edit policies hide receipts and reject writes from the second
 
 const switchLive = () => ({ version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" });
 
+// V2-C7: the worker drains graphile jobs while a test runs, so counting the rows left in _private_jobs could
+// miss a job the app enqueued (19 -> 0) or catch one still draining (0 -> 2). Instead a test-setup-only trigger
+// logs every insert into _private_jobs, so an enqueue counts even after the worker has removed it. The
+// worker's own per-minute crontab ticks (graphile marks their payload with _cron) are logged too but kept out
+// of the compared count, because they land inside a window whatever the test does (the 0 -> 4 and 0 -> 5
+// failures); app enqueues never carry _cron, which the C7 guard test below checks.
+const ENQUEUED = "graphile_worker jobs enqueued by the app";
+async function installEnqueueLog() {
+  await admin.query(`CREATE TABLE IF NOT EXISTS graphile_worker.v2_seed_enqueue_log (
+      id bigserial PRIMARY KEY, task_id integer NOT NULL, cron boolean NOT NULL, logged_at timestamptz NOT NULL DEFAULT clock_timestamp());
+    CREATE OR REPLACE FUNCTION graphile_worker.v2_seed_log_enqueue() RETURNS trigger LANGUAGE plpgsql
+      SECURITY DEFINER SET search_path = pg_catalog AS $$
+      BEGIN
+        INSERT INTO graphile_worker.v2_seed_enqueue_log (task_id, cron) VALUES (NEW.task_id, NEW.payload::jsonb ? '_cron');
+        RETURN NEW;
+      END $$;
+    REVOKE ALL ON FUNCTION graphile_worker.v2_seed_log_enqueue() FROM PUBLIC;
+    DROP TRIGGER IF EXISTS v2_seed_log_enqueue ON graphile_worker._private_jobs;
+    CREATE TRIGGER v2_seed_log_enqueue AFTER INSERT ON graphile_worker._private_jobs
+      FOR EACH ROW EXECUTE FUNCTION graphile_worker.v2_seed_log_enqueue();`);
+}
+// Wait until no job is locked or due, so a job a previous step enqueued late is not counted in the next window.
+// The wait is bounded and FAILS the test if the queue does not settle.
+async function settleQueue(timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { rows } = await admin.query(`SELECT t.identifier, count(*)::int AS n FROM graphile_worker._private_jobs j
+      JOIN graphile_worker._private_tasks t ON t.id = j.task_id
+      WHERE j.locked_at IS NOT NULL OR (j.attempts < j.max_attempts AND j.run_at <= now()) GROUP BY t.identifier`);
+    if (!rows.length) return;
+    if (Date.now() > deadline) assert.fail(`graphile queue did not settle in ${timeoutMs}ms: ${JSON.stringify(rows)}`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
 async function effectCounts() {
-  const tables = ["graphile_worker._private_jobs", "app.scheduled_readiness_plan", "app.practice_exposure_schedule",
+  await settleQueue();
+  const tables = ["app.scheduled_readiness_plan", "app.practice_exposure_schedule",
     "app.action_outbox", "infrastructure.outbox_signal", "app.job_assignment", "app.site_visit",
     "app.purchase_order_draft", "app.purchase_order_revision", "app.purchase_order_placement",
     "app.synthetic_obligation", "app.recovery_fee_derivation", "app.recovery_fee_journal", "app.success_fee_derivation",
     "app.success_fee_journal", "app.platform_fee_statement", "app.payment_fee_statement",
     "app.job_activation", "app.job_activation_terms", "app.cap_snapshot"];
-  const { rows: [counts] } = await admin.query(`SELECT ${tables.map(table =>
-    `(SELECT count(*)::int FROM ${table}) AS "${table}"`).join(", ")}`);
+  const { rows: [counts] } = await admin.query(`SELECT
+    (SELECT count(*)::int FROM graphile_worker.v2_seed_enqueue_log WHERE NOT cron) AS "${ENQUEUED}",
+    ${tables.map(table => `(SELECT count(*)::int FROM ${table}) AS "${table}"`).join(", ")}`);
   return counts;
 }
+
+test("C7 effectCounts counts every app enqueue, even one already drained, and leaves out only crontab ticks", async () => {
+  const before = await effectCounts();
+  const probe = "v2_seed_c7_probe";
+  const { rows: [{ id }] } = await admin.query("SELECT (graphile_worker.add_job($1, '{}'::json)).id", [probe]);
+  // Drain it the way the worker would: the row is gone, the enqueue must still count.
+  await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [id]);
+  const drained = await effectCounts();
+  assert.equal(drained[ENQUEUED], before[ENQUEUED] + 1, "a drained enqueue still counts");
+  assert.deepEqual({ ...drained, [ENQUEUED]: before[ENQUEUED] }, before, "nothing else moved");
+  // A crontab tick is logged but does not count.
+  const { rows: [{ id: tick }] } = await admin.query(
+    `SELECT (graphile_worker.add_job($1, json_build_object('_cron', json_build_object('ts', now(), 'backfilled', false)))).id`, [probe]);
+  await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [tick]);
+  assert.deepEqual(await effectCounts(), drained, "a crontab tick does not count");
+  const { rows } = await admin.query(`SELECT cron FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 ORDER BY l.id`, [probe]);
+  assert.deepEqual(rows.map(row => row.cron), [false, true], "both enqueues were logged");
+  // Every job the app enqueues in this suite so far is app work: none carries the crontab marker.
+  const { rows: [{ n }] } = await admin.query(`SELECT count(*)::int AS n FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id
+    WHERE l.cron AND t.identifier NOT IN (SELECT identifier FROM graphile_worker._private_known_crontabs) AND t.identifier <> $1`, [probe]);
+  assert.equal(n, 0, "only the worker's own crontab tasks carry _cron");
+});
 
 test("exact acceptance freezes the issued revision without scheduling, sending, booking, ordering or charging", async () => {
   const { draftJob, lines, save, read, edit } = await draftForPlan();
