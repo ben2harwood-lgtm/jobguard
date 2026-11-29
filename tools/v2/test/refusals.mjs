@@ -42,6 +42,10 @@ export const builderGetRoutes = [
   { path: "/jobs/{jobId}/fee-illustration", transport: "api", optional: true, expect: body => { assert.equal(body.version, "fee-illustration-response.v1"); assert.ok(body.source); assert.ok(body.result); } },
   // V2-F8 who was on site today.
   { path: "/api/v2-backend/jobs/{jobId}/attendance", expect: body => { assert.equal(body.version, "v2-site-attendance.v1"); assert.equal(body.days.length, 7); } },
+  // V2-C9: the work-plan read is read-only, so it can sit in this list; this job's plan may or may not be made yet.
+  { path: "/api/v2-backend/jobs/{jobId}/work-plan", expect: body => body.planMade === false
+    ? assert.deepEqual(body, { planMade: false })
+    : (assert.equal(body.planMade, true), assert.ok(Array.isArray(body.tasks)), assert.equal(typeof body.version, "number")) },
   // V2-K2A: the builder's calendar link list.
   { path: "/api/jobs/{jobId}/calendar-feeds", expect: body => { assert.equal(body.environment, "synthetic_demo"); assert.ok(Array.isArray(body.feeds)); } },
 ];
