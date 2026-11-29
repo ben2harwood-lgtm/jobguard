@@ -3024,7 +3024,8 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
     await client.query("BEGIN");
     await client.query("SET LOCAL session_replication_role = replica");
     for (const table of held) {
-      if (await adminRows(table) > 0) continue;
+      // The admin pool's one connection is this transaction's, so the check reads through it.
+      if ((await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n > 0) continue;
       const result = await copyRowOnto(client, table, importedJob);
       if (result !== 1) refused[table] = result;
     }
