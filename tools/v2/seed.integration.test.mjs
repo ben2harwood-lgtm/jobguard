@@ -391,6 +391,7 @@ test("forced work plan policies isolate the second firm's real and shared practi
 });
 
 const planQuery = { version: "work-plan-query.v1" };
+const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
@@ -1012,7 +1013,7 @@ test("existing Switch live activates a plan once and only approved variation rev
   assert.deepEqual(joinerBrief.content.tasks.map(task => [task.scopeItemId, task.taskKey, task.title, task.scope, task.visit,
     task.owner]), [[scopeItemId, customTaskKey, "Add trim", { description: "Add trim", quantity: "1", unit: "item" },
     "2026-12-10", "Fictional Jo Joiner"]]);
-  assert.doesNotMatch(JSON.stringify(joinerBrief.content), /12500|pence|price/iu);
+  assert.doesNotMatch(JSON.stringify(joinerBrief.content).replace(uuidPattern, "<id>"), /12500|pence|price/iu);
   const { rows: saved } = await admin.query(`SELECT variation_revision_id FROM app.v2_work_plan_edit
     WHERE (job_id, scope_item_id) = ($1, $2)`, [jobId, scopeItemId]);
   assert.deepEqual(saved, [{ variation_revision_id: revisionId }, { variation_revision_id: revisionId }]);
@@ -2862,7 +2863,7 @@ test("D4: a task assigned to a crew record shows the record's current name in th
   assert.equal(JSON.parse(await crewBriefs.exportInternal(jobId, "decorator")).brief.tasks
     .find(item => item.taskKey === task.key).ownerRef, crew.crewId, "the regenerated brief exports");
   assert.deepEqual([assigned.owner, assigned.ownerRef], ["Dee Fictional", crew.crewId]);
-  assert.doesNotMatch(JSON.stringify(await latest()), /07700|jobguard-v2\.invalid/u, "the brief keeps no crew contact details");
+  assert.doesNotMatch(JSON.stringify(await latest()).replace(uuidPattern, "<id>"), /07700|jobguard-v2\.invalid/u, "the brief keeps no crew contact details");
 
   await crewApp(owner.sessionId).record(crewCommand({ crewId: crew.crewId, expectedRevision: 1, displayName: "Dee Renamed",
     trade: "decorator" }));
@@ -2909,18 +2910,18 @@ test("D4: a revoked or wrong-subject photo can't be picked, and a brief holding 
 // Desktop review P1 on 097eff78: scope wording is copied into the crew's brief, so money in it is left out there.
 // P2 on the same head: a certificate stored as an image is not a site photo.
 test("D4: crew text leaves prices out and keeps measurements, and only a site photo can be picked", async () => {
-  const { crewBriefs, quoteRevisionId, tilingId, command } = await briefSetup();
+  const { crewBriefs, workPlan, quoteRevisionId, tilingId, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const lineKey = [DEMO_TENANT_ID, jobId, quoteRevisionId, tilingId];
-  const { rows: [line] } = await admin.query(`SELECT description FROM app.quote_line
+  const { rows: [line] } = await admin.query(`SELECT description, unit FROM app.quote_line
     WHERE (tenant_id, job_id, quote_revision_id, scope_item_id) = ($1, $2, $3, $4)`, lineKey);
   // The accepted wording is frozen; as plantPhoto does, skip its triggers to stand in for wording saved with a price.
-  const setWording = async description => {
+  const setWording = async (description, unit = line.unit) => {
     await admin.query("BEGIN");
     try {
       await admin.query("SET LOCAL session_replication_role = replica");
-      const { rowCount } = await admin.query(`UPDATE app.quote_line SET description = $5
-        WHERE (tenant_id, job_id, quote_revision_id, scope_item_id) = ($1, $2, $3, $4)`, [...lineKey, description]);
+      const { rowCount } = await admin.query(`UPDATE app.quote_line SET description = $5, unit = $6
+        WHERE (tenant_id, job_id, quote_revision_id, scope_item_id) = ($1, $2, $3, $4)`, [...lineKey, description, unit]);
       assert.equal(rowCount, 1);
       await admin.query("COMMIT");
     } catch (error) {
@@ -2928,18 +2929,28 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
       throw error;
     }
   };
-  await setWording("Fit tiles at £65–70/m² along the 2.40 m splashback, 250 quid of adhesive");
+  await setWording("Fit tiles at £65–70/m² along the 2.40 m splashback, 250 quid of adhesive, GBP 40/m² grout", "m² @ £5");
+  // Desktop P1 on 5a6e9fc4: the builder's own assignee text reaches the crew too.
+  const plan = await workPlan.read(jobId, planQuery);
+  const tiling = plan.tasks.find(task => task.scopeItemId === tilingId);
+  const assigneeBefore = tiling.assignee ?? null;
+  await workPlan.edit(jobId, planEdit(plan, tiling, { assignee: "Fictional Tess — £250/day" }));
   try {
     assert.equal((await latest()).current, false, "the wording changed, so the old brief is out of date");
-    await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
-      accessWindow: "Key under the mat, £20 deposit" })), { code: "CREW_BRIEF_INVALID_COMMAND" }, "a price typed in the access window");
+    for (const accessWindow of ["Key under the mat, £20 deposit", "Key deposit GBP20", "Key deposit gbp 20"]) {
+      await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow })),
+        { code: "CREW_BRIEF_INVALID_COMMAND" }, `a price typed in the access window: ${accessWindow}`);
+    }
     const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
       accessWindow: "Weekdays 08:30 to 16:00, or 2 p.m. to 4 p.m. on Fridays" }));
-    assert.equal(brief.content.tasks.find(task => task.scopeItemId === tilingId).scope.description,
-      "Fit tiles at (price left out) along the 2.40 m splashback, (price left out) of adhesive");
+    const briefTask = brief.content.tasks.find(task => task.scopeItemId === tilingId);
+    assert.equal(briefTask.scope.description,
+      "Fit tiles at (price left out) along the 2.40 m splashback, (price left out) of adhesive, (price left out) grout");
+    assert.equal(briefTask.scope.unit, "m² @ (price left out)");
+    assert.equal(briefTask.owner, "Fictional Tess — (price left out)");
     assert.equal((await latest()).current, true);
     const exported = await crewBriefs.exportInternal(jobId, "tiler");
-    assert.doesNotMatch(exported, /£|quid|70\/m/u, "both ends of a price range are left out");
+    assert.doesNotMatch(exported, /£|quid|70\/m|GBP|250\/day|40\/m/iu, "both ends of a price range, a GBP rate and a day rate are left out");
     assert.match(exported, /2\.40 m splashback/u);
     assert.match(exported, /08:30 to 16:00, or 2 p\.m\. to 4 p\.m\. on Fridays/u, "a time isn't a price");
 
@@ -2951,6 +2962,8 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
     assert.deepEqual(withPhoto.content.photos.map(photo => photo.evidenceId), [completion]);
   } finally {
     await setWording(line.description);
+    const now = await workPlan.read(jobId, planQuery);
+    await workPlan.edit(jobId, planEdit(now, now.tasks.find(task => task.scopeItemId === tilingId), { assignee: assigneeBefore }));
   }
 });
 

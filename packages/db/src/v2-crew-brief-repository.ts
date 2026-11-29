@@ -15,12 +15,16 @@ const trade = z.string().trim().min(1).max(100);
 // Crew-facing text never carries money. A price, rate or currency word in scope wording is left out of the brief
 // (the accepted wording is frozen, so the brief can't wait for it to change); a measurement such as 2.40 m stays.
 const AMOUNT = String.raw`\d[\d,]*(?:\.\d+)?`, RANGE = String.raw`\s*(?:-|–|—|to)\s*`;
-const MONEY = new RegExp(String.raw`(?:[£$€]\s*${AMOUNT}(?:${RANGE}[£$€]?\s*${AMOUNT})?(?:\s*(?:k|p)\b(?!\.\s*m\b))?` +
+const CURRENCY = String.raw`(?:[£$€]|\b(?:gbp|eur|usd)\s*)`;
+const MONEY = new RegExp(String.raw`(?:${CURRENCY}\s*${AMOUNT}(?:${RANGE}${CURRENCY}?\s*${AMOUNT})?(?:\s*(?:k|p)\b(?!\.\s*m\b))?` +
   String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*(?:pounds?|quid|pence|gbp|p(?!\.\s*m\b))\b|[£$€]|\b(?:gbp|pounds?|quid|pence)\b)` +
   String.raw`(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?`, "giu");
 export const PRICE_LEFT_OUT = "(price left out)";
 export const hasPricedWording = (text: string) => new RegExp(MONEY.source, MONEY.flags).test(text);
 export const withoutPrices = (text: string) => text.replace(MONEY, PRICE_LEFT_OUT);
+const unpriced = (text: string | null | undefined) => text == null ? null : withoutPrices(text);
+// Only the brief's own refusals mean the plan no longer produces it; any other failure is raised, not shown as stale.
+const staleOnly = (error: unknown) => { if (error instanceof CrewBriefError) return null; throw error; };
 export const crewBriefQueryV1 = z.strictObject({
   version: z.literal("v2-crew-brief-query.v1"),
   trade: trade.optional(),
@@ -117,10 +121,10 @@ export class CrewBriefRepository {
         WHERE (tenant_id, job_id) = ($1, $2) AND ($3::text IS NULL OR trade = $3)
         ORDER BY trade, expected_version DESC
       `, [context.tenantId, jobId, query.trade ?? null]);
-      const tasks = rows.length ? await this.planTasks($client, context.tenantId, jobId).catch(() => null) : null;
+      const tasks = rows.length ? await this.planTasks($client, context.tenantId, jobId).catch(staleOnly) : null;
       return Promise.all(rows.map(async row => {
         const rebuilt = tasks && await this.compose($client, tasks, row.trade, row.accessWindow, row.photoIds)
-          .catch(() => null);
+          .catch(staleOnly);
         return { ...publicBrief(row), current: rebuilt !== null && canonical(rebuilt) === canonical(row.content) };
       }));
     });
@@ -344,13 +348,13 @@ export class CrewBriefRepository {
     `, [plan.tenantId, refs]) : { rows: [] };
     const crewName = new Map(crew.map(row => [row.crewId, row.displayName]));
     const owner = (task: (typeof tasks)[number]) =>
-      task.assigneeRef ? crewName.get(task.assigneeRef) ?? null : task.assignee ?? null;
+      unpriced(task.assigneeRef ? crewName.get(task.assigneeRef) : task.assignee);
     return {
-      version: "v2-crew-brief.v1", trade, quoteRevisionId: plan.quoteRevisionId, accessWindow,
+      version: "v2-crew-brief.v1", trade: withoutPrices(trade), quoteRevisionId: plan.quoteRevisionId, accessWindow,
       tasks: tasks.map((task, index) => {
         const source = plan.sources.get(task.scopeItemId)!;
         return { position: index + 1, scopeItemId: task.scopeItemId, taskKey: task.key, title: withoutPrices(task.title),
-          scope: { description: withoutPrices(source.description), quantity: source.quantity, unit: source.unit },
+          scope: { description: withoutPrices(source.description), quantity: source.quantity, unit: unpriced(source.unit) },
           durationMinutes: task.durationMinutes, visit: task.scheduledDate ?? null, owner: owner(task),
           ...(task.assigneeRef && { ownerRef: task.assigneeRef }),
           ...(task.needsReview && { needsReview: true as const }),
