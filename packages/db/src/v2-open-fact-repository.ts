@@ -194,7 +194,9 @@ export class OpenFactRepository {
     });
   }
 
-  async command(context: VerifiedTenantContext, jobId: string, sessionId: string, input: OpenFactCommand) {
+  async command(context: VerifiedTenantContext, requestedJobId: string, sessionId: string, input: OpenFactCommand) {
+    // PostgreSQL reads any spelling of the job's UUID as the same job, so hash and audit one spelling.
+    const jobId = requestedJobId.toLowerCase();
     const parsed = openFactCommandV1.safeParse(input);
     if (!parsed.success) throw new OpenFactError("OPEN_FACT_INVALID_COMMAND");
     const command = parsed.data;

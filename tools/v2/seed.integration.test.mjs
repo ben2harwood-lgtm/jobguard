@@ -107,8 +107,34 @@ before(async () => {
   assert.equal(proposals.rowCount, 1);
   assert.equal(proposals.rows[0].model, "fixture-capture-v1");
   jobId = proposals.rows[0].job_id;
+  await installRequestQueueLog();
 });
-after(async () => Promise.all([admin.end(), runtime.end(), identity.provider.repository.pool.end()]));
+after(async () => {
+  await admin.query(`DROP TRIGGER IF EXISTS v2_seed_request_queue_log ON graphile_worker._private_jobs;
+    DROP FUNCTION IF EXISTS public.v2_seed_log_request_job(); DROP TABLE IF EXISTS public.v2_seed_request_queue_log`);
+  await Promise.all([admin.end(), runtime.end(), identity.provider.repository.pool.end()]);
+});
+
+// The worker drains and its per-minute cron adds graphile jobs while tests run, so a live count of
+// graphile_worker._private_jobs cannot prove a request queued nothing. This insert-only log keeps every
+// job a request queued (any login other than the queue runner, from any pool not named as a worker's);
+// it never shrinks, so the effect checks below compare it exactly.
+async function installRequestQueueLog() {
+  await admin.query(`CREATE TABLE IF NOT EXISTS public.v2_seed_request_queue_log (
+      id bigserial PRIMARY KEY, task_id integer NOT NULL, login text NOT NULL, pool text NOT NULL);
+    CREATE OR REPLACE FUNCTION public.v2_seed_log_request_job() RETURNS trigger
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+    BEGIN
+      IF session_user <> 'jobguard_v2_queue' AND current_setting('application_name') NOT LIKE 'jobguard-%worker' THEN
+        INSERT INTO public.v2_seed_request_queue_log (task_id, login, pool)
+          VALUES (NEW.task_id, session_user, current_setting('application_name'));
+      END IF;
+      RETURN NULL;
+    END $$;
+    DROP TRIGGER IF EXISTS v2_seed_request_queue_log ON graphile_worker._private_jobs;
+    CREATE TRIGGER v2_seed_request_queue_log AFTER INSERT ON graphile_worker._private_jobs
+      FOR EACH ROW EXECUTE FUNCTION public.v2_seed_log_request_job();`);
+}
 
 // V2-SX revision 5: fixed GET boundaries, using this suite's existing cache.
 // Pilot gate: these tests do not prove main's MON-5/MON-8 real-role refusals.
@@ -656,7 +682,7 @@ test("forced draft edit policies hide receipts and reject writes from the second
 const switchLive = () => ({ version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" });
 
 async function effectCounts() {
-  const tables = ["graphile_worker._private_jobs", "app.scheduled_readiness_plan", "app.practice_exposure_schedule",
+  const tables = ["public.v2_seed_request_queue_log", "app.scheduled_readiness_plan", "app.practice_exposure_schedule",
     "app.action_outbox", "infrastructure.outbox_signal", "app.job_assignment", "app.site_visit",
     "app.purchase_order_draft", "app.purchase_order_revision", "app.purchase_order_placement",
     "app.synthetic_obligation", "app.recovery_fee_derivation", "app.recovery_fee_journal", "app.success_fee_derivation",
@@ -914,6 +940,8 @@ test("existing Switch live activates a plan once and only approved variation rev
   assert.deepEqual(revised.agreement.approvedVariations.map(item => [item.scopeItemId, item.revisionId, item.signedDeltaPence]),
     [[scopeItemId, pendingId, 35000]]);
   assert.deepEqual(revised.tasks[1], { ...updated.tasks[1], title: "Unapproved replacement trim", needsReview: true });
+  assert.equal((await previewBrief(sessionId, "joiner")).content.tasks[0].needsReview, true,
+    "the crew brief keeps the plan's review flag");
   assert.deepEqual(revised.unplanned, live.unplanned);
   assert.equal(revised.scopeItems.find(item => item.scopeItemId === scopeItemId).variationRevisionId, pendingId);
   await assert.rejects(workPlan.edit(jobId, { ...planEdit(revised, revised.tasks[1], { durationMinutes: 60 }),
@@ -925,6 +953,7 @@ test("existing Switch live activates a plan once and only approved variation rev
   const replanned = await workPlan.read(jobId, planQuery);
   assert.equal(replanned.tasks[1].durationMinutes, 60);
   assert.equal(replanned.tasks[1].needsReview, undefined, "an edit against the approved revision clears the review flag");
+  assert.equal("needsReview" in (await previewBrief(sessionId, "joiner")).content.tasks[0], false);
 
   // An approved omission is removed work: its money stays in the agreement, but it never becomes a task,
   // even under a tiling parent whose template tasks would otherwise match.
@@ -2270,12 +2299,7 @@ test("each trade's unpriced brief has only its own tasks and picked photos, and 
   assert.equal((await briefEvents()).length, 5);
   await verifyTenantChain(practice.tenantId);
 
-  // A worker may drain jobs that earlier tests queued while this test runs, so the
-  // queue may only shrink; every other effect table must be unchanged.
-  const { "graphile_worker._private_jobs": queuedAfter, ...effectsAfter } = await effectCounts();
-  const { "graphile_worker._private_jobs": queuedBefore, ...effectsBefore } = before;
-  assert.deepEqual(effectsAfter, effectsBefore);
-  assert.ok(queuedAfter <= queuedBefore, "briefs queue no worker jobs");
+  assert.deepEqual(await effectCounts(), before, "briefs queue, schedule, send, book, order and charge nothing");
   const { rows: [{ paid }] } = await admin.query(`SELECT count(*)::int AS paid
     FROM app.job_record_proposal WHERE model IS DISTINCT FROM 'fixture-capture-v1'`);
   assert.equal(paid, 0);
@@ -2285,11 +2309,11 @@ test("a planted hidden financial finding leaves the exported briefs byte-identic
   const { crewBriefs, command } = await briefSetup();
   const [decorator, tiler] = await crewBriefs.read(jobId, briefQuery);
   const exports = () => Promise.all(["decorator", "tiler"].map(trade => crewBriefs.exportInternal(jobId, trade)));
-  const clean = await exports();
   const rebuild = () => Promise.all([decorator, tiler].map(brief => crewBriefs.generate(jobId, command(brief.trade, {
     expectedVersion: brief.version, accessWindow: brief.content.accessWindow,
     photoIds: brief.content.photos.map(photo => photo.evidenceId) }))));
   const cleanRebuild = await rebuild();
+  const clean = await exports();
   const rows = await briefRows();
   rows.receipts += 2;
   const eventCount = (await briefEvents()).length + 2;
@@ -2716,8 +2740,12 @@ test("D4: a task assigned to a crew record shows the record's current name in th
   await workPlan.edit(jobId, planEdit(plan, task, { assigneeRef: crew.crewId }));
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "decorator" }))[0];
   assert.equal((await latest()).current, false, "a new crew assignment makes the brief out of date");
+  await assert.rejects(crewBriefs.exportInternal(jobId, "decorator"), { code: "CREW_BRIEF_OUT_OF_DATE" },
+    "an out-of-date brief is not exported");
   const generate = async () => crewBriefs.generate(jobId, command("decorator", { expectedVersion: (await latest()).version }));
   const assigned = (await generate()).content.tasks.find(item => item.taskKey === task.key);
+  assert.equal(JSON.parse(await crewBriefs.exportInternal(jobId, "decorator")).brief.tasks
+    .find(item => item.taskKey === task.key).ownerRef, crew.crewId, "the regenerated brief exports");
   assert.deepEqual([assigned.owner, assigned.ownerRef], ["Dee Fictional", crew.crewId]);
   assert.doesNotMatch(JSON.stringify(await latest()), /07700|jobguard-v2\.invalid/u, "the brief keeps no crew contact details");
 
@@ -2726,6 +2754,41 @@ test("D4: a task assigned to a crew record shows the record's current name in th
   assert.equal((await latest()).current, false, "renaming the crew record makes the brief out of date");
   const renamed = (await generate()).content.tasks.find(item => item.taskKey === task.key);
   assert.deepEqual([renamed.owner, renamed.ownerRef], ["Dee Renamed", crew.crewId]);
+});
+
+test("D4: a revoked or wrong-subject photo can't be picked, and a brief holding one reads as out of date", async () => {
+  const { crewBriefs, tilingId, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  // As plantPhoto does, skip the site-work triggers: the seeded job is closed by now.
+  const invalidate = async (evidenceId, reason) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      const { rowCount } = await admin.query(`INSERT INTO app.evidence_invalidation (id, tenant_id, evidence_id, actor_membership_id, reason_code)
+        SELECT $1, o.tenant_id, o.id, (SELECT m.id FROM app.membership m WHERE m.tenant_id = o.tenant_id ORDER BY m.id LIMIT 1), $3
+        FROM app.evidence_object o WHERE o.id = $2`, [randomUUID(), evidenceId, reason]);
+      assert.equal(rowCount, 1);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  };
+  const revoked = await plantPhoto(jobId, tilingId);
+  await invalidate(revoked, "object_revoked");
+  await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
+    photoIds: [revoked] })), { code: "CREW_BRIEF_PHOTO_NOT_FOUND" }, "a revoked photo can't be picked");
+
+  const kept = await plantPhoto(jobId, tilingId);
+  const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, photoIds: [kept] }));
+  assert.equal((await latest()).current, true);
+  await invalidate(kept, "wrong_subject");
+  assert.equal((await latest()).current, false, "a brief holding a photo marked wrong subject is out of date");
+  await assert.rejects(crewBriefs.exportInternal(jobId, "tiler"), { code: "CREW_BRIEF_OUT_OF_DATE" });
+  await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [kept] })),
+    { code: "CREW_BRIEF_PHOTO_NOT_FOUND" }, "rebuilding with the invalidated photo is refused");
+  await crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [] }));
+  assert.equal((await latest()).current, true, "a brief without the photo is current again");
 });
 
 // V2-F8 (Q10, migration 2061): who was on site today. The builder taps each person; no location is stored.
@@ -3022,12 +3085,8 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
       assert.equal((await response.json()).code, "ORIGIN_FORBIDDEN", path);
     }
   }
-  // A worker may drain jobs that earlier tests queued (D4's crew briefs) during this long test, so the queue may
-  // only shrink; the edits and every other effect table must be unchanged.
-  const { "graphile_worker._private_jobs": queuedAfter, ...effectsAfter } = await effectCounts();
-  const { "graphile_worker._private_jobs": queuedBefore, ...effectsBefore } = before.effects;
-  assert.deepEqual({ edits: await edits(), effects: effectsAfter }, { edits: before.edits, effects: effectsBefore }, "nothing written");
-  assert.ok(queuedAfter <= queuedBefore, "no refused request queues a worker job");
+  assert.deepEqual({ edits: await edits(), effects: await effectCounts() }, before,
+    "nothing written, and no refused request queues a worker job");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_site_attendance WHERE job_id = $1", [draftJob])).rows[0].n, 0,
     "no attendance tap");
   assert.notEqual((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "live", "not switched live");
@@ -3108,6 +3167,8 @@ test("the builder logs each kind of open fact, answers and cancels them, and the
 
   const [logged, replayed] = await Promise.all([openFacts.command(jobId, choice), openFacts.command(jobId, choice)]);
   assert.deepEqual(replayed, logged);
+  assert.deepEqual(await openFacts.command(jobId.toUpperCase(), choice), logged,
+    "a retry that spells the job id in capitals returns the same receipt");
   assert.deepEqual({ ...logged, recordedAt: undefined }, { factId: choice.commandId, commandId: choice.commandId,
     action: "log", version: 1, status: "open", actorMembershipId: owner.membershipId, recordedAt: undefined });
   await assert.rejects(openFacts.command(jobId, { ...choice, neededBy: "2026-12-09" }), { code: "OPEN_FACT_COMMAND_CONFLICT" });
