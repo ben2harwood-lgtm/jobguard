@@ -160,7 +160,9 @@ export class V2ProofApplication {
       requiredEvidenceType: requiredType,
       upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id } : null,
       completion: completion ? { id: completion.id, reviewRequired: completion.review } : null,
-      decisionId: decision?.id ?? null, mandatoryDecisionCount: completion && !completion.review ? 0 : 1, realExternalActions: 0 };
+      decisionId: decision?.id ?? null, mandatoryDecisionCount: completion && !completion.review ? 0 : 1, realExternalActions: 0,
+      // V2 refuses "invalidate" (V2_PROOF_ACTION_UNAVAILABLE), so the UI must not offer it.
+      canInvalidate: false };
   }
 
   /** Main's three live-only writes (ProofApplication.execute), with the V2 read and the binding re-check. */

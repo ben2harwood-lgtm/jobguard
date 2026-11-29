@@ -2868,7 +2868,9 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     "a percent-encoded copied session": join({ jg_session: `%${mine.jg_session.charCodeAt(0).toString(16)}${mine.jg_session.slice(1)}` }),
   };
   const reads = [`/api/v2-backend/jobs/${draftJob}/work-plan`, `/api/v2-backend/jobs/${draftJob}/attendance`,
-    `/api/v2-backend/jobs/${draftJob}/quote-prompts`, "/api/practice-sent", `/api/jobs/${draftJob}/final-account/lock`];
+    `/api/v2-backend/jobs/${draftJob}/quote-prompts`, "/api/practice-sent", `/api/jobs/${draftJob}/final-account/lock`,
+    // V2-AUTH-1 job proof read.
+    `/api/jobs/${draftJob}/proof`];
   // On a phone, Next forwards the rest of /api/v2-backend/* to the API, so the API's own guard checks the pairing
   // too. This suite calls the API directly, which is the same guard and also covers a caller that skips Next.
   const api = (path, { body, cookies: cookie } = {}) => fetch(`${settings.NEXT_PUBLIC_API_URL}${path}`, {
@@ -2880,7 +2882,9 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
   const plan = await read();
   const day = await londonToday();
   const edits = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan_edit WHERE job_id = $1", [draftJob])).rows[0].n;
-  const before = { edits: await edits(), effects: await effectCounts() };
+  const proofWrites = async () => (await admin.query(`SELECT (SELECT count(*) FROM app.evidence_upload WHERE job_id = $1)
+    + (SELECT count(*) FROM app.synthetic_evidence_original WHERE job_id = $1) AS n`, [draftJob])).rows[0].n;
+  const before = { edits: await edits(), effects: await effectCounts(), proof: await proofWrites() };
   for (const [label, bad] of Object.entries(unpaired)) {
     for (const path of reads) {
       const response = await request(path, { cookies: bad });
@@ -2892,6 +2896,9 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     assert.equal(edit.status, 401, `${label}: work-plan edit`);
     const tap = await request(`/api/v2-backend/jobs/${draftJob}/attendance`, { cookies: bad, body: tapCommand(day) });
     assert.equal(tap.status, 401, `${label}: attendance tap`);
+    const proof = await request(`/api/jobs/${draftJob}/proof`, { cookies: bad,
+      body: auth1Command("select_generated", { scopeItemId: randomUUID(), fixture: "completion-photo" }) });
+    assert.equal(proof.status, 401, `${label}: proof command`);
     const live = await request(`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { cookies: bad,
       body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
     assert.equal(live.status, 401, `${label}: switch live`);
@@ -2923,6 +2930,7 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     [`/api/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }]];
   // Quote saves too, on the original web route and on the API directly.
   posts.push([`/api/jobs/${draftJob}/quotes`, {}]);
+  posts.push([`/api/jobs/${draftJob}/proof`, auth1Command("select_generated", { scopeItemId: randomUUID(), fixture: "completion-photo" })]);
   for (const headers of [{ origin: "https://other.example.invalid" }, {}]) {
     const response = await fetch(`${settings.NEXT_PUBLIC_API_URL}/jobs/${draftJob}/quotes`, { method: "POST",
       headers: { "content-type": "application/json", cookie: cookies, ...headers }, body: "{}" });
@@ -2939,7 +2947,7 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
       assert.equal((await response.json()).code, "ORIGIN_FORBIDDEN", path);
     }
   }
-  assert.deepEqual({ edits: await edits(), effects: await effectCounts() }, before, "nothing written");
+  assert.deepEqual({ edits: await edits(), effects: await effectCounts(), proof: await proofWrites() }, before, "nothing written");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_site_attendance WHERE job_id = $1", [draftJob])).rows[0].n, 0,
     "no attendance tap");
   assert.notEqual((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "live", "not switched live");
@@ -3462,6 +3470,7 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal(read.version, "practice-proof-view.v1");
   assert.equal(read.scopeItemId, scopeItemId);
   assert.deepEqual([read.upload, read.completion, read.requiredEvidenceType, read.canChange], [null, null, "electrical_certificate", true]);
+  assert.equal(read.canInvalidate, false, "the practice V2 view never offers invalidation it would refuse");
 
   const select = auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" });
   const started = await auth1Proof(jobId, builder, select);

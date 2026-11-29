@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ProofStage } from "./proof-stage";
+import { ProofStage, canSimulateInvalidation } from "./proof-stage";
 vi.mock("./watchdog-panel", () => ({ useWatchdogActive: () => true }));
 afterEach(() => vi.unstubAllGlobals());
 it("names the work proof honestly as a practice certificate and preserves the journey controls and identities", () => {
@@ -13,4 +13,9 @@ it("names the work proof honestly as a practice certificate and preserves the jo
   expect(html).toContain('id="work-proof"'); expect(html).toContain('aria-labelledby="proof-title"');
   for (const id of ["proof-state", "stage-status", "mandatory-decision-count", "real-external-actions"]) expect(html).toContain(`data-testid="${id}"`);
   for (const label of ["Attach generated practice image", "Check file integrity", "Complete this stage"]) expect(html).toContain(label);
+});
+it("hides proof invalidation when the view says it is unavailable (practice V2) and keeps it otherwise", () => {
+  expect(canSimulateInvalidation({ canInvalidate: false })).toBe(false);
+  expect(canSimulateInvalidation({})).toBe(true);
+  expect(canSimulateInvalidation({ canInvalidate: true })).toBe(true);
 });
