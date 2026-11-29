@@ -1,3 +1,7 @@
+import { extractCaptureFixture } from "../capture.js";
+import { readFileSync } from "node:fs";
+import { evaluateDraftQuote, M1_QUOTE_POLICY, toJobRecordProposal, type QuoteLine } from "@jobguard/core";
+import { amountAccounting } from "./amount-accounting.js";
 import { checkSpokenNumbers, readSpokenJob } from "../context-reader.js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadHistorical, outcome, priceChanges, expectHistoricalOutcome } from "./plain-draft-oracle.js";
@@ -61,5 +65,100 @@ describe("RT-FIX-19", () => {
     actual.output.lines[0]!.description.value = "paint wall";
     expect(() => expectHistoricalOutcome("mutation", actual, original, { strictExceptions: [], openFindings: [] },
       priceChanges(actual, original).newlyAttributed)).toThrow(/source text required/u);
+  });
+});
+
+const demoInputs = JSON.parse(readFileSync(new URL("../../../../docs/fixtures/small-builder-demo-inputs.json", import.meta.url), "utf8")) as {
+  recipes: { family: string; source: { text: string } }[] };
+const shadowSource = demoInputs.recipes.find(recipe => recipe.family === "shadow-30000")!.source.text;
+const fixedSource = (title: string) => shadowSource.replace(/^JOB:.*$/mu, `JOB: ${title}`);
+
+describe("RT-FIX-19 repair 1 title total", () => {
+  it.each(Object.keys(readers) as (keyof typeof readers)[])("accounts for the matching title once without adding it to review or quote: %s", async name => {
+    const { runningTotal } = await import(/* @vite-ignore */ new URL("../../../../apps/web/app/ui/review-pricing.ts", import.meta.url).href);
+    const output = readers[name](shadowSource);
+    expect(questionsOf(output)).toEqual(["Confirm disposal and waste allowance"]);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual(Array(5).fill(600000));
+    const start = shadowSource.indexOf("£30,000");
+    expect(output.wholeJobPrice).toEqual({ pence: 3000000, provenance: { kind: "extracted",
+      span: { sourceId: "nopunc", sourceVersion: 1, start, end: start + "£30,000".length } } });
+    const proposal = "areas" in output ? toJobRecordProposal(output) : output;
+    expect(proposal.wholeJobPrice).toEqual(output.wholeJobPrice);
+    expect(proposal.questions.map(q => q.question.value)).toEqual(["Confirm disposal and waste allowance"]);
+    const reviewRows = proposal.lines.map(line => ({ quantity: line.quantity.value,
+      unitPricePence: line.unitPricePence.value, disposition: "accepted" }));
+    expect(runningTotal(reviewRows)).toMatchObject({ pence: 3000000, complete: true, counted: 5 });
+    const quoteLines: QuoteLine[] = proposal.lines.map((line, i) => ({
+      id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      scopeItemId: `00000000-0000-4000-8000-${String(i + 11).padStart(12, "0")}`,
+      scopeRevisionId: `00000000-0000-4000-8000-${String(i + 21).padStart(12, "0")}`,
+      description: line.description.value, origin: "captured", included: true, exclusionReason: null,
+      quantity: line.quantity.value, unit: line.unit.value, unitRatePence: line.unitPricePence.value,
+      discountPercent: "0", taxTreatment: M1_QUOTE_POLICY.taxTreatment, rateProvenance: "entered", category: null, region: null,
+    }));
+    const quote = evaluateDraftQuote({ currency: "GBP", taxPolicyVersion: M1_QUOTE_POLICY.taxPolicyVersion, lines: quoteLines });
+    expect(quote.totals.subtotal.pence).toBe(3000000);
+    expect(quote.totals.net.pence).toBe(3000000);
+    const ledger = amountAccounting(output, shadowSource);
+    expect(ledger.issues).toEqual([]);
+    expect(ledger.fixed + ledger.open).toBe(ledger.said);
+    // Six source occurrences: the stated total plus five rates. This is an evidence sum, not a quote total.
+    expect(ledger.fixedPence + ledger.openPence).toBe(6000000n);
+    expect(ledger.fixedPence + ledger.openPence).toBe(ledger.saidPence);
+  });
+  it.each([
+    "JOB: Patel kitchen £5,000",
+    fixedSource("Final Check £30,000 job").replace("£6000.00", "£5999.99"),
+    fixedSource("Final Check £30,000 job").replace(" | £6000.00", ""),
+    ...["About", "Around", "Roughly", "Approx", "Approximately", "From", "Up to"].map(prefix => fixedSource(`${prefix} £30,000 job`)),
+    ...["+VAT", "inc VAT", "excluding VAT"].map(suffix => fixedSource(`Final Check £30,000 ${suffix} job`)),
+    fixedSource("Final Check £30,000 to £35,000 job"),
+    fixedSource("Final Check £30,000-35000 job"),
+    fixedSource("Final Check £30,000 to 35000 job"),
+    fixedSource("Final Check £30,000 and £30,000 job"),
+  ])("keeps unresolved title amounts open: %s", text => {
+    for (const [name, read] of Object.entries(readers)) {
+      const output = read(text);
+      expect(questionsOf(output).some(q => /Which work is this price for/u.test(q) && /£(?:30,000|5,000)/u.test(q)), name).toBe(true);
+      expect(output.wholeJobPrice, name).toBeFalsy();
+      const ledger = amountAccounting(output, text);
+      expect(ledger.issues, name).toEqual([]);
+      expect(ledger.fixedPence + ledger.openPence, name).toBe(ledger.saidPence);
+    }
+  });
+  it("does not mistake a title's ordinary to for a price range", () => {
+    const text = fixedSource("Extension to kitchen £30,000");
+    for (const read of Object.values(readers)) {
+      const output = read(text);
+      expect(output.wholeJobPrice?.pence).toBe(3000000);
+      expect(questionsOf(output)).toEqual(["Confirm disposal and waste allowance"]);
+      expect(amountAccounting(output, text).issues).toEqual([]);
+    }
+  });
+  it("preserves the cited total through the gateway proposal schema", async () => {
+    const proposal = await extractCaptureFixture("nopunc", shadowSource, "title-sum-match");
+    expect(proposal.wholeJobPrice?.pence).toBe(3000000);
+    expect(proposal.lines).toHaveLength(5);
+    expect(proposal.questions.map(q => q.question.value)).toEqual(["Confirm disposal and waste allowance"]);
+  });
+  it("does not trust a mutated structured price or title total in the checked reader", () => {
+    for (const target of ["line", "whole"] as const) {
+      const { timeline: _timeline, ...draft } = readSpokenJob("nopunc", shadowSource);
+      if (target === "line") draft.lines[0]!.unitPricePence.value = 700000;
+      else draft.wholeJobPrice!.pence = 6000000;
+      const checked = checkSpokenNumbers(draft, shadowSource);
+      if (target === "line") expect(checked.lines[0]!.unitPricePence.value).toBeNull();
+      else expect(checked.wholeJobPrice).toBeNull();
+    }
+  });
+  it("multiplies quantity by unit price before comparing the title", () => {
+    const text = "JOB: Fixed job £30,000\nITEM: Paint walls | QTY: 5 | £6000.00";
+    for (const read of Object.values(readers)) {
+      const output = read(text);
+      expect(output.wholeJobPrice?.pence).toBe(3000000);
+      expect(output.lines[0]!.quantity.value).toBe("5");
+      expect(questionsOf(output)).toEqual(["Confirm disposal and waste allowance"]);
+      expect(amountAccounting(output, text).issues).toEqual([]);
+    }
   });
 });

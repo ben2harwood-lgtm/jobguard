@@ -8,7 +8,8 @@ import { questionsOf, type Output } from "./no-punctuation.js";
 export function amountAccounting(output: Output, text: string) {
   const fixed = [...output.lines.map(line => line.unitPricePence),
     ...("areaPrices" in output ? [...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
-      ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])] : [])]
+      ] : []),
+    ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])]
     .filter(price => price.value !== null);
   // The reader also supports bare literal rates and k/grand totals. Validate
   // their original cited bytes before including them in the source ledger;

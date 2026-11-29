@@ -78,7 +78,8 @@ export function missingAmounts(output: Output, text: string): string[] {
   const asked = questionsOf(output).join("\n").toLowerCase();
   const prices = [...output.lines.filter(line => line.unitPricePence.value !== null).map(line => line.unitPricePence.provenance),
     ...("areaPrices" in output ? [...output.areaPrices.map(price => price.provenance),
-      ...(output.wholeJobPrice ? [output.wholeJobPrice.provenance] : [])] : [])];
+      ] : []),
+    ...(output.wholeJobPrice ? [output.wholeJobPrice.provenance] : [])];
   return mentionedAmounts(text).filter(amount => !prices.some(provenance => provenance.kind === "extracted"
     && provenance.span.start === amount.index && provenance.span.end === amount.index + amount.text.length)
     && !asked.includes(amount.text.toLowerCase()) && !asked.includes(`source characters ${amount.index + 1}-${amount.index + amount.text.length}`)).map(amount => `${amount.index}:${amount.text}`);

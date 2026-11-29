@@ -1,13 +1,14 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
  * V2-SQ-C Reader A, the context reader. Code only: no model, no network, no spend. It reads one spoken
  * description into rooms and trade lines (job-understanding.v1). It carries a named room forward, maps words
  * to trades from a checked list and reads measures. It never resolves a correction or a reference ("no, make that
- * three", "same again"); those are kept as said and asked about. Every number passes `checkUnderstandingNumbers`.
+ * three", "same again"); those are kept as said and asked about. Speech numbers pass `checkUnderstandingNumbers`;
+ * sum-matched structured JOB/ITEM input is re-read exactly by the capture grammar.
  */
 export const CONTEXT_READER_VERSION = "context-reader/1" as const;
 
@@ -66,6 +67,11 @@ export const spokenNumbers: SpokenNumberReader = {
 };
 /** Reader B (SQ-G) passes its output through the same check. */
 export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string) => {
+  // Only an exact re-parse of the entire structured result can bypass the speech checker.
+  // A mutated draft (including its questions/citations) still takes the normal fail-closed check.
+  const provenance = understanding.title.provenance;
+  const structured = provenance.kind === "extracted" ? structuredTitleTotal(provenance.span.sourceId, sourceText) : null;
+  if (structured && JSON.stringify(understanding) === JSON.stringify(structured)) return structured;
   // Reader B must also reject retracted numbers, even when its own proposed output kept them.
   // Reuse the draft's correction targets, including back-references across sentences.
   const check = (candidate: JobUnderstanding) => {
@@ -455,7 +461,24 @@ function splitWithin(chunk: Cell): Cell[] {
   return [{ value: head, start: chunk.start }, ...splitWithin({ value: chunk.value.slice(tailStart), start: chunk.start + tailStart })];
 }
 
+// Structured ITEM rates/quantities use the capture grammar, not natural-language per-item cues.
+function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding | null {
+  if (!/^JOB:/mu.test(text) || !/^ITEM:/mu.test(text)) return null;
+  const proposal = parseCaptureFixture(sourceId, text);
+  if (!proposal.wholeJobPrice) return null;
+  return jobUnderstandingV1.parse({ version: JOB_UNDERSTANDING_VERSION,
+    title: proposal.title,
+    areas: [{ key: "whole-job", name: { value: "Whole job", provenance: { kind: "defaulted", note: "Structured job items" } }, kind: "whole_job" }],
+    lines: proposal.lines.map(line => ({ ...line, areaKey: "whole-job", priceBasis: "per_unit",
+      trade: { value: tradeOf(line.description.value, null).trade, provenance: { kind: "inferred", note: "Check the work trade" } } })),
+    areaPrices: [], wholeJobPrice: proposal.wholeJobPrice,
+    questions: proposal.questions.map(question => ({ text: question.question.value })),
+  });
+}
+
 export function readSpokenJob(sourceId: string, text: string): JobUnderstanding & { timeline: Timeline } {
+  const structured = structuredTitleTotal(sourceId, text);
+  if (structured) return { ...structured, timeline: [] };
   const draft = plainDraft(text, isWork, isTiming);
   const areas: JobUnderstanding["areas"] = [];
   const timeline: Timeline = [];

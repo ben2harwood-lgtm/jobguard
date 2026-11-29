@@ -1,4 +1,4 @@
-import { suggestCapturePartyClause, type JobRecordProposal } from "@jobguard/core";
+import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal } from "@jobguard/core";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
@@ -700,7 +700,17 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       };
     });
   }
-  questions.push(...unplacedAmountQuestions(text, lines.map(line => line.unitPricePence),
+  const titleAmounts = titleValue ? mentionedAmounts(titleValue) : [];
+  const stated = titleAmounts.length === 1 ? titleAmounts[0] : undefined;
+  const wholeJobPrice = titles.length === 1 && stated?.pence !== null && stated !== undefined
+    && !/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between)\b|[+~–—]|\d\s*-\s*£?\d/iu.test(titleValue!)
+    && !/^\s*to\b/iu.test(titleValue!.slice(stated.index + stated.text.length))
+    && !saidAmountOpen(titleValue!.slice(0, stated.index), titleValue!.slice(stated.index + stated.text.length))
+    && fixedLinesMatchTotal(lines, stated.pence)
+    ? { pence: stated.pence, provenance: extracted(title!.start + title!.raw.indexOf(titleValue!, 4) + stated.index, stated.text.length) }
+    : undefined;
+  questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence),
+    ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
   return {
     title: titleValue && title
@@ -708,6 +718,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       : plainTitle && !captureWorkClause(text) && !captureWorkClause(plainTitle.value) && !amounts(plainTitle.value).length && (!unpunctuatedSpeech(text) || namedClause(plainTitle.value)) ? { value: plainTitle.value, provenance: extracted(plainTitle.start, plainTitle.value.length) }
       : { value: "Work described in your words", provenance: defaulted("No job title was stated") },
     lines,
+    ...(wholeJobPrice ? { wholeJobPrice } : {}),
     materials: [{ description: { value: "Review materials required", provenance: {
       kind: "inferred", note: "Suggestion for human review only",
     } } }],

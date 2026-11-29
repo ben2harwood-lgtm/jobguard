@@ -5,7 +5,7 @@
       "branches": [
         "codex/sandbox/rt-fix-19"
       ],
-      "note": "RT-FIX-19: ordinary make-that work, named cancellations and one question per corrected amount. Practice data only; commit only, no push or deployment.",
+      "note": "RT-FIX-19: ordinary make-that work, named cancellations and one question per corrected amount. Practice data only; commit only, no push or deployment. Repair 1: exact fixed-line/title sum-match with cited non-additive stated totals.",
       "test": "pnpm eval --maxWorkers=2",
       "allow": [
         "docs/fixtures/ai/golden-run.v1.json",
@@ -16,7 +16,10 @@
         "packages/ai/src/redteam/plain-draft-oracle.ts",
         "packages/ai/src/redteam/rt-fix-19.test.ts",
         "packages/ai/src/redteam/amount-accounting.ts",
-        "packages/ai/src/redteam/amount-accounting.test.ts"
+        "packages/ai/src/redteam/amount-accounting.test.ts",
+        "packages/core/src/capture.ts",
+        "packages/core/src/job-understanding.ts",
+        "packages/ai/src/redteam/no-punctuation.ts"
       ]
     }
   }
