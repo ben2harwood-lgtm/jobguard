@@ -310,9 +310,6 @@ jobs:
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
   dependency-review:
     # The existing check name now represents a real scan, including private repositories.
-    # Drafts skip it; the checks gate fails on drafts anyway.
-    needs: [plan]
-    if: ${{ needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'docs' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: { contents: read }
