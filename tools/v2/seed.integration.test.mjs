@@ -4340,8 +4340,11 @@ test("C5 an approved extra joins site work and can be marked done; the handover 
   for (const item of read.items.filter(row => !row.proofItem && row.scopeItemId !== scopeItemId))
     await json(await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(item) }));
   const proofItem = read.items.find(item => item.proofItem);
-  await admin.query("SELECT app.transition_scope_progress($1,$2,$3,$4,'in_progress','start')", [DEMO_TENANT_ID, jobId, proofItem.scopeItemId, proofItem.revision]);
-  await admin.query("SELECT app.transition_scope_progress($1,$2,$3,$4,'complete','complete')", [DEMO_TENANT_ID, jobId, proofItem.scopeItemId, proofItem.revision + 1]);
+  const { context: practice } = await authenticatePracticeSession(runtime, builder.sessionId);
+  await withTenant(runtime, practice, async db => {
+    await db.$client.query("SELECT app.transition_scope_progress($1,$2,$3,$4,'in_progress','start')", [DEMO_TENANT_ID, jobId, proofItem.scopeItemId, proofItem.revision]);
+    await db.$client.query("SELECT app.transition_scope_progress($1,$2,$3,$4,'complete','complete')", [DEMO_TENANT_ID, jobId, proofItem.scopeItemId, proofItem.revision + 1]);
+  });
   const waiting = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
   assert.deepEqual(waiting.items.filter(item => item.stage !== "complete").map(item => item.scopeItemId), [scopeItemId]);
   assert.equal(waiting.allComplete, false, "the extra alone holds the handover");
