@@ -1,4 +1,5 @@
 import * as React from "react";
+import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { WorkspaceShell } from "./workspace-shell";
 import { ReviewProposal } from "./review-proposal";
@@ -14,11 +15,11 @@ vi.mock("react", async original => ({
 }));
 afterEach(() => vi.unstubAllGlobals());
 
-function links(node: React.ReactNode): React.ReactElement<{ href: string; children: React.ReactNode }>[] {
+function links(node: React.ReactNode): React.ReactElement<{ href: string; className?: string; children: React.ReactNode }>[] {
   if (Array.isArray(node)) return node.flatMap(links);
   if (!React.isValidElement<{ href?: string; children?: React.ReactNode }>(node)) return [];
   return [
-    ...(node.props.href ? [node as React.ReactElement<{ href: string; children: React.ReactNode }>] : []),
+    ...(node.props.href ? [node as React.ReactElement<{ href: string; className?: string; children: React.ReactNode }>] : []),
     ...links(node.props.children),
   ];
 }
@@ -31,6 +32,21 @@ it.each([null, "forbidden", "unavailable"])("Work links return to Jobs (%s)", er
   expect(rendered.some(link => link.props.href === "/classic")).toBe(false);
   const back = rendered.find(link => link.props.children === (error ? "Back to Jobs" : "← Jobs"));
   expect(back?.props.href).toBe("/jobs");
+});
+
+it("hides the workspace's own Jobs link by class only inside the designed shell", () => {
+  vi.stubGlobal("React", React);
+  const jobId = "11111111-1111-4111-8111-111111111111";
+  state.values = [{ id: jobId, title: "Practice job", status: "live", revision: 1 }, null, null, false, ""];
+  const back = links(WorkspaceShell({ jobId })).find(link => link.props.children === "← Jobs");
+  expect(back?.props.href).toBe("/jobs");
+  expect(back?.props.className).toBe("workspace-back");
+  const css = readFileSync("app/(designed)/design-fit.css", "utf8");
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//gu, "").matchAll(/([^{}]+)\{([^{}]+)\}/gu)].filter(([, selector]) => selector?.includes("workspace-back"));
+  expect(rules.map(([, selector, body]) => [selector?.trim(), body?.trim()])).toEqual([
+    ['.jgd .jgd-legacy.jgd-legacy .workspace-page>a.workspace-back', "display:none"],
+  ]);
+  expect(css).not.toContain('.workspace-page>a[href="/classic"]');
 });
 
 function reviews(node: React.ReactNode): React.ReactElement<React.ComponentProps<typeof ReviewProposal>>[] {
