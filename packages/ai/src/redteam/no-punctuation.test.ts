@@ -11,7 +11,7 @@ const observations: { id: string; issues: string[] }[] = [];
 describe("RT-FIX-17 no-punctuation lane", () => {
   it("loads every source and rejects stale or duplicate findings", () => {
     expect(cases).toHaveLength(1607);
-    expect(findings).toHaveLength(722);
+    expect(findings).toHaveLength(710);
     expect(new Set(cases.map(row => row.id)).size).toBe(cases.length);
     expect(new Set(findings.map(row => row.id)).size).toBe(findings.length);
     expect(cases.some(row => row.id.includes("held-out-2.v1.json"))).toBe(true);
@@ -80,6 +80,51 @@ describe("NOPUNC-F001 Ben's preview try", () => {
 });
 
 describe("RT-FIX-17 shared guards", () => {
+  it.each([
+    { text: "Fit door £100 next make that with labour £200 then paint wall £300",
+      correction: "Fit door £100 next make that with labour £200", capture: ["Fit door £100 next make that with labour £200", "paint wall"], reader: ["Fit door £100 next make that with labour £200", "paint wall"], prices: [null, 30000] },
+    { text: "£500 for the whole job next make that with labour £600 then fit door",
+      correction: "£500 for the whole job next make that with labour £600", capture: ["fit door"], reader: ["fit door"], prices: [null] },
+    { text: "Kitchen all in £500 next make that with labour £600 then paint wall £300",
+      correction: "Kitchen all in £500 next make that with labour £600", capture: ["paint wall"], reader: ["paint wall"], prices: [30000] },
+    { text: "Fit door £100 then paint wall £300 actually the door should be £200",
+      correction: "actually the door should be £200", capture: ["Fit door £100", "paint wall"], reader: ["Fit door", "paint wall"], prices: [null, 30000] },
+    { text: "Fit door £100 then call it £200 instead then paint wall £300",
+      correction: "Fit door £100 then call it £200 instead", capture: ["Fit door £100 then call it £200 instead", "paint wall"], reader: ["Fit door £100 then call it £200 instead", "paint wall"], prices: [null, 30000] },
+  ])("pins the desktop correction: $text", ({ text, correction, capture, reader, prices }) => {
+    for (const [name, read] of Object.entries(readers)) {
+      const output = read(text);
+      expect(output.lines.map(line => line.description.value), name).toEqual(name === "capture" ? capture : reader);
+      expect(output.lines.map(line => line.unitPricePence.value), name).toEqual(prices);
+      if ("areaPrices" in output) {
+        expect(output.areaPrices, name).toEqual([]);
+        expect(output.wholeJobPrice, name).toBeNull();
+      }
+      expect(questionsOf(output).filter(question => /spoken correction/u.test(question)), name).toEqual([
+        `A spoken correction was made: “${correction}”. Check the item, room, quantity and price; is the work in or out?`,
+      ]);
+      expect(missingAmounts(output, text), name).toEqual([]);
+    }
+  });
+  it.each([
+    { text: "Tile the floor. Six grand for the whole job.", missing: "16:Six grand", description: "Tile the floor", areaPrices: [],
+      wholeJobPrice: { pence: 600000, provenance: { kind: "extracted", span: { sourceId, sourceVersion: 1, start: 16, end: 25 } } } },
+    { text: "In the bathroom tile the floor. Bathroom all in six grand.", missing: "48:six grand", description: "tile the floor",
+      areaPrices: [{ areaKey: "bathroom", pence: 600000, provenance: { kind: "extracted", span: { sourceId, sourceVersion: 1, start: 48, end: 57 } } }], wholeJobPrice: null },
+  ])("placed totals need no unassigned-amount question: $text", ({ text, missing, description, areaPrices, wholeJobPrice }) => {
+    for (const read of [readers.reader, readers.checked]) {
+      const output = read(text);
+      if (!("areaPrices" in output)) throw new Error("Expected understanding");
+      expect(output.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([[description, null]]);
+      expect(output.areaPrices).toEqual(areaPrices);
+      expect(output.wholeJobPrice).toEqual(wholeJobPrice);
+      expect(output.questions).toEqual([]);
+      expect(missingAmounts(output, text)).toEqual([]);
+      output.wholeJobPrice = null;
+      output.areaPrices = [];
+      expect(missingAmounts(output, text)).toEqual([missing]);
+    }
+  });
   it.each(["then", "and then", "next", "also"])("splits the spoken join %s without moving the room backwards", join => {
     for (const read of Object.values(readers)) {
       const text = `in the kitchen remove units for four hundred pounds ${join} in the bathroom tile the floor for two hundred pounds`;

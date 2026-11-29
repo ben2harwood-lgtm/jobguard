@@ -73,12 +73,13 @@ export function comparisonIssues(original: Output, stripped: Output): string[] {
   return [...new Set(issues)].sort();
 }
 // Independent assertion of the contract, not a call to the production guard.
-// Each mention needs its exact cited line price or its literal words in a question.
+// Each mention needs its exact cited line/room/whole-job price or its literal words in a question.
 export function missingAmounts(output: Output, text: string): string[] {
   const asked = questionsOf(output).join("\n").toLowerCase();
-  return mentionedAmounts(text).filter(amount => !output.lines.some(line => {
-    const price = line.unitPricePence;
-    return price.value !== null && price.provenance.kind === "extracted"
-      && price.provenance.span.start === amount.index && price.provenance.span.end === amount.index + amount.text.length;
-  }) && !asked.includes(amount.text.toLowerCase()) && !asked.includes(`source characters ${amount.index + 1}-${amount.index + amount.text.length}`)).map(amount => `${amount.index}:${amount.text}`);
+  const prices = [...output.lines.filter(line => line.unitPricePence.value !== null).map(line => line.unitPricePence.provenance),
+    ...("areaPrices" in output ? [...output.areaPrices.map(price => price.provenance),
+      ...(output.wholeJobPrice ? [output.wholeJobPrice.provenance] : [])] : [])];
+  return mentionedAmounts(text).filter(amount => !prices.some(provenance => provenance.kind === "extracted"
+    && provenance.span.start === amount.index && provenance.span.end === amount.index + amount.text.length)
+    && !asked.includes(amount.text.toLowerCase()) && !asked.includes(`source characters ${amount.index + 1}-${amount.index + amount.text.length}`)).map(amount => `${amount.index}:${amount.text}`);
 }

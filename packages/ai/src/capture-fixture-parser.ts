@@ -99,7 +99,7 @@ const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|thousand|mill
 const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b/iu;
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
 export const spokenCorrection = new RegExp(
-  `\\b(?:(?:no[\\s,]+)?make\\s+(?:that|it)(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}))` +
+  `\\b(?:(?:no[\\s,]+)?make\\s+(?:that|it)(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}|with\\b|without\\b|including\\b|excluding\\b))` +
   `|oh[\\s,]+it['’]?s|it['’]?s\\s+actually` +
   `|actually|sorry|i\\s+mean(?:t)?|hang\\s+on|wait|nah|nope|no(?!\\s+(?:vat|more|less|charge)\\b)` +
   `|${withdrawal.source}|start\\s+again|correction|not(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])))` +
@@ -278,6 +278,7 @@ export function plainRecognition(text: string) {
 }
 
 const spokenRoomJoin = new RegExp(`^(\\s+(?:and\\s+)?)in\\s+(?:the\\s+)?${roomPart}(?![\\p{L}])\\s+`, "iu");
+const namedCorrection = /^actually\s+(?:the\s+)?[\p{L}]+(?:\s+[\p{L}]+){0,5}\s+should\s+be\b/iu;
 
 /** The draft's next-item boundary length, or zero. Shared with numeric checks and total clauses. */
 export function plainItemBoundary(text: string, i: number, start: number,
@@ -285,12 +286,21 @@ export function plainItemBoundary(text: string, i: number, start: number,
   recognition?: ReturnType<typeof plainRecognition>): number {
   const nextAt = (from: number) => recognition ? recognition.next(from) : visibleWorkText(text.slice(from));
   const char = text[i] ?? "";
+  // A named correction may target earlier work, leaving this clause's price intact.
+  if (/\s/u.test(char) && (i === 0 || !/\s/u.test(text[i - 1]!)) && namedCorrection.test(nextAt(i + 1))) return 1;
   // Room joins belong to the following work, never the previous description. Only
   // whitespace starts these joins, keeping recognition linear on long captures.
   if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && recognition?.unpunctuated) {
     const tail = text.slice(i);
     const join = /^(?:\s+(?:and\s+then|then|next|also)\s+)/iu.exec(tail);
-    if (join && !startsWithCorrection(nextAt(i + join[0].length)) && (isNext(nextAt(i + join[0].length), i + join[0].length) || captureWorkClause(nextAt(i + join[0].length), true))) return join[0].length;
+    if (join && !startsWithCorrection(nextAt(i + join[0].length))) {
+      const next = nextAt(i + join[0].length);
+      // A bare room after uncertain/corrected speech still belongs to the old
+      // boundary at its work verb. Do not extend an existing priced work span.
+      const roomWork = captureWorkClause(next, true)
+        && !spokenCorrection.test(text.slice(start, i)) && !/\bcall\s+it\b/iu.test(text.slice(start, i));
+      if (isNext(next, i + join[0].length) || roomWork) return join[0].length;
+    }
     const room = spokenRoomJoin.exec(tail);
     if (room && workClause(tail.slice(room[0].length))) return room[1]!.length; // keep "in the <room>" with its new clause
   }
@@ -369,7 +379,10 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     const correctionEnd = correctionEnds.get(i);
     if (correctionEnd !== undefined) {
       correctionInChunkEnd = correctionEnd;
-      correctionNeedsAmount = !withdrawal.test(text.slice(i, correctionEnd));
+      const marker = text.slice(i, correctionEnd);
+      // Spoken joins can resume work once the marker itself has supplied the
+      // replacement. Punctuated clauses retain their existing pause grammar.
+      correctionNeedsAmount = !withdrawal.test(marker) && !(recognition.unpunctuated && amounts(marker).length);
       i = correctionEnd - 1; continue;
     }
     const char = text[i]!;
@@ -452,6 +465,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const work = chunks.filter((chunk, index) => {
     if (isTiming(chunk.value)) { notes.push(`Confirm timing: ${chunk.value.slice(0, 450)}`); return false; }
     if (!isWork(chunk.value) && (total.test(chunk.value) || overallPrice.test(visibleWorkText(chunk.value)))) {
+      if (chunk.correction) notes.push(correctionQuestion(chunk.correction));
       if (vatWords.test(chunk.value)) notes.push(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. VAT is not added or taken off.`);
       notes.push(`You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
     }
@@ -564,7 +578,9 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     // Notes with no recognised work remain one open source-backed line. Keeping
     // an uncertain first clause must not turn ordinary prose into invented scope.
     const recognisedWork = draft.chunks.some(chunk => captureWorkClause(chunk.value));
-    if ((said >= 2 && draft.chunks.length > 0 && (recognisedWork || draft.spokenJoins)) || single) {
+    const correctedTotal = draft.spokenJoins && draft.corrections.some(chunk => total.test(chunk.value));
+    if ((said >= 2 && draft.chunks.length > 0 && (recognisedWork || draft.spokenJoins)) || single
+      || correctedTotal && recognisedWork) {
       plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "") ? null : draft.title;
       questions[0] = question("Confirm disposal and waste allowance");
       questions.push(...draft.notes.map(question));

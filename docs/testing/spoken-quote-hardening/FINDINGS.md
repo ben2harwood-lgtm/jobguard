@@ -2911,3 +2911,76 @@ Ben's exact NOPUNC-F001 input and assertions are unchanged. Capture, reader and 
 Logs: `/private/tmp/rt17-repair1-full-eval.log`, `/private/tmp/rt17-repair1-golden-report.json`, `/private/tmp/rt17-repair1-root-lint.log`; exact before/audit evidence: `/private/tmp/rt17-head-audit.json`, `/private/tmp/rt17-audit.json`, `/private/tmp/rt17-oracle-current.json`. Temporary audit test removed; the permanent differential enforces the result. `.pnpm-store/` is untracked and excluded from the commit.
 
 No migrations, provider/model/prompt changes or web/API changes. Full workspace, database/native/browser, live-model, CI and independent-review acceptance are not claimed. This is deterministic local repair evidence, not approval to merge or release.
+
+## RT-FIX-17 repair 2 (last allowed) receipt — 29 November 2026
+
+Practice data only. Repair base: `538a8d2dcfea66dcbe0fccdd0f046023647cb10a`, PR #1127, branch `codex/sandbox/rt-fix-17`. Read the complete desktop review at `../RV-fix17.md` and the supplied GitHub review finding. Normal commit only; no push, deployment, external messages or preview changes. The existing Node 24.17.0 / pnpm 10.28.1 install was used; this is not a clean-install claim.
+
+### Repairs and pinned guards
+
+- Pricing qualifiers `with`, `without`, `including` and `excluding` after `make that/it` now enter the shared correction guard. Spoken joins cannot release the superseded line, room or whole-job amount or create a correction work item.
+- A named `actually … should be` correction starts its own correction clause. The existing resolver selects the named earlier work; the numeric checker uses the same boundary, keeping an independently stated intervening price intact.
+- In the unpunctuated spoken-join lane, a `call it … instead` marker containing its replacement amount is complete without waiting for a second amount. Independently stated following work can start at the next join. Punctuated pause handling is unchanged.
+- Corrected totals retain an explicit correction question even when no priced total survives. The capture helper retains following work instead of falling back to one combined total/correction/work line.
+- The attribution assertion requires **both** work-span endpoints and the exact price citation, including source identity/version. It runs before the strict/open registry, so those records cannot waive a moved price. Two old capture boundary changes were removed by preserving the original verb boundary after uncertain room-prefixed speech.
+- Unplaced-amount questions now count validated room and whole-job prices as placed. The independent amount-conservation assertion also counts those exact citation spans. Its guard clears the placed total and requires the now-orphaned amount to be reported. An uncertain opening work clause still receives a useful split/work confirmation when a total exists; it does not ask where an already placed total belongs.
+
+Each supplied example is a permanent passing test, with exact descriptions, prices, absent totals and the exact correction question where applicable. The placed-total cases pin the exact total and citation and require zero questions.
+
+| Desktop/GitHub source | Exact retained work and prices, in source order |
+| --- | --- |
+| `Fit door £100 next make that with labour £200 then paint wall £300` | Corrected door clause open; separate `paint wall` = 30000 pence |
+| `£500 for the whole job next make that with labour £600 then fit door` | Only `fit door`, open; no whole-job price |
+| `Kitchen all in £500 next make that with labour £600 then paint wall £300` | Only `paint wall` = 30000 pence; no room price |
+| `Fit door £100 then paint wall £300 actually the door should be £200` | Door open with the named correction question; `paint wall` = 30000 pence |
+| `Fit door £100 then call it £200 instead then paint wall £300` | Corrected door clause open; separate `paint wall` = 30000 pence |
+| `Tile the floor. Six grand for the whole job.` | `Tile the floor`, no line price; whole-job = 600000 pence at `[16,25)`; no questions |
+| `In the bathroom tile the floor. Bathroom all in six grand.` | `tile the floor`, no line price; bathroom = 600000 pence at `[48,57)`; no questions |
+
+The desktop mutation is stored once in the differential suite: `Kitchen fit units 200 pounds.make that two hundred pounds and tile floor £1,200.50`. Changing the tile description to `Kitchen fit units` and only its work-span start to `0` is rejected. The unmodified case passes its existing `b6-work` record. Both that open record and an exact strict replacement attempting to cover the mutation fail the independent money assertion.
+
+### Money counts and every additional gain
+
+| Complete seeded differential: 3,602 sources / 7,204 outputs | Repair-1 head | Repair 2 |
+| --- | ---: | ---: |
+| Outputs gaining a priced value | 3 listed allowances | 7 listed allowances |
+| Outputs losing a priced value | 18 safe openings | 18 identical safe openings |
+| Unlisted gains, losses or attribution changes | 0 under the former one-endpoint check | 0 under the stricter two-endpoint check |
+
+The three R1 allowances (1271, 994 and 2898 capture) are unchanged. The four additional allowances are two genuinely separate, explicitly priced work items retained in capture and reader. Each has an individual finding, reason, exact price citation and both work boundaries in `plain-draft-rt17-records.ts`:
+
+| Output | Finding | Pence; price span; work span | Reason |
+| --- | --- | --- | --- |
+| `differential/mix/1112/capture` | RT-FIX-17-R2-001 | 20000; `[100,110)`; `[90,99)` | After the completed `call it ta hundred and twenty pounds instead` correction, `fit units 200 pounds` is separately stated work. The earlier door remains open. |
+| `differential/mix/1112/reader` | RT-FIX-17-R2-002 | 20000; `[100,110)`; `[90,99)` | The same independently stated kitchen units retain their own stated price; the earlier door remains open. |
+| `differential/mix/1907/capture` | RT-FIX-17-R2-003 | 20000; `[86,96)`; `[75,85)` | `tile floor 200 pounds` follows `instead then`; it is independent work, while the corrected wall remains open. |
+| `differential/mix/1907/reader` | RT-FIX-17-R2-004 | 20000; `[86,96)`; `[75,85)` | The same separate floor line keeps its own stated amount and citation; no corrected wall amount is reused. |
+
+All four price spans cite source `s`, version 1. No allowance permits keeping a superseded value, adding a room/whole-job price or changing an existing price's work. The original 18 individually enumerated losses and their exact-amount plus correction-question assertions are unchanged.
+
+Six outputs (1112, 1907 and unpriced 2565, each capture/reader) have exact pinned replacements for the authorized call-it split, including all line fields and changed area/timeline fields. These replace the swallowed combined output with the independently stated work; they are passing regression records, not added open failures. Whole-line expectations validate the complete descriptions as well as strict fields. The original 3,582 title-only expectations remain; four output IDs additionally require a pinned repair record, giving 3,586 distinct strict-exception IDs across differential and window suites.
+
+The full differential still covers 7,418 outputs and the window suite 29 outputs. Six now-repaired capture IDs (396, 1475, 2088, 2327, 2331, 2440) were removed from B6 open records. Remaining overlapping open causes are strict 62 (unchanged), B6-price 225 (was 231), B6-work 221 (was 227), across 282 outputs (was 288). No new open differential record was added.
+
+### No-punctuation, Ben and golden evidence
+
+The no-punctuation lane retains all 1,607 sources / 4,821 outputs and all 9,642 original/stripped amount observations. Parity passes rise from 4,099 to 4,111; expected failures fall from 722 to 710. Only the twelve fully repaired records for RT-03-153, 155, 157 and 159 (capture, reader, checked) were removed. Remaining overlapping causes are line-count 374, fewer-priced-lines 350, description 331, fields 287 and open-work 97. No remaining expectation was weakened and no new failure was recorded.
+
+Ben's exact transcript and original guard remain unchanged: Kitchen removal = 40000 pence; Kitchen six doors = open, quantity 6; Bathroom floor = 20000 pence; Hallway painting = open. All three routes retain the four exact descriptions, room assignments and explicit questions for the open prices.
+
+Golden remains 32/32: recall 41/41, valid citations 119/119, ambiguity checks 63/63, unsupported monetary facts zero. All 32 prediction hashes are identical to the repair-1 head. Only the changed parser implementation hash is refreshed in the golden record.
+
+The review's LATER / SIMPLICITY note was applied: each allowance holds one `facts` literal shared by its `gained` and `newlyAttributed` assertions, preventing citation drift. No new abstraction or unrelated refactor.
+
+### Executed checks and handoff boundary
+
+- `pnpm --filter @jobguard/core build` — passed; core dist rebuilt.
+- `pnpm --filter @jobguard/ai typecheck`, `pnpm --filter @jobguard/ai lint`, `pnpm --filter @jobguard/ai build` — passed.
+- `pnpm eval --maxWorkers=2 --silent=false` — 42 files passed; 12,099 passed and 278 existing expected failures, 12,377 total; **zero unexpected**. Includes unchanged perf/ReDoS budgets, the 7,418 differential outputs, 29 window outputs, all no-punctuation observations, Ben's exact guard and the new review guards. No model/provider call.
+- `node packages/ai/dist/evaluation-cli.js` — PASS, 32/32 golden cases; zero unsupported monetary facts and unchanged predictions/metrics.
+- `node tools/lint.mjs`, with `AGENT_LANE=v2-rt-fix-17`, `LANE_BASE_REF=8c4f05a6` and a command-scoped Git excludes file containing only `.pnpm-store/` — passed: core purity, lane, money arithmetic and SQL checks. Existing computed-import diagnostics are unchanged. No lane permissions were expanded.
+- `git diff --check` — passed. `.pnpm-store/` remains untracked and is excluded from the commit.
+
+Logs: `/private/tmp/rt17-r2-full-eval.log`, `/private/tmp/rt17-r2-golden-report.json`, `/private/tmp/rt17-r2-golden-cli.json`, `/private/tmp/rt17-r2-root-lint.log`. The before-repair baseline differential/window run passed; `/private/tmp/rt17-r2-before.log`. The independent no-punctuation comparison is `/private/tmp/rt17-r2-nopunc-audit.json` (twelve repaired records, no other changes, no missing amounts).
+
+No migration, runtime dependency, provider/model/prompt, web/API or production-policy changes. Full workspace/database/native/browser suites, live-model evidence, CI, independent review and release acceptance are not claimed. This is the builder's final allowed local repair; review/acceptance remains with a separate session. No push or merge performed.

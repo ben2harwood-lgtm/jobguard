@@ -67,9 +67,8 @@ export const outcome = (read: () => unknown) => {
 
 // Compare prices independently of the historical strict/open-finding registry.
 // Multiplicity matters: reusing an existing value on an extra line is a gain.
-// Keep a source boundary on the same cited work as well as the exact price
-// span. A room prefix can extend the work's start; trimming a join can shorten
-// its end. Neither moves its price onto a different source work item.
+// Both work boundaries and the exact price citation must match. An open work
+// finding cannot authorize moving money onto a different description span.
 export function priceFacts(result: unknown) {
   const output = record(record(result).output ?? {});
   const facts: { kind: string; pence: number; span: unknown; workStart?: unknown; workEnd?: unknown }[] = [];
@@ -96,7 +95,7 @@ export function priceChanges(actual: unknown, original: unknown) {
     return a.filter(fact => {
       const index = remaining.findIndex(other => fact.kind === other.kind && fact.pence === other.pence
         && (!attributed || isDeepStrictEqual(fact.span, other.span)
-          && (fact.workStart === other.workStart || fact.workEnd === other.workEnd)));
+          && fact.workStart === other.workStart && fact.workEnd === other.workEnd));
       if (index < 0) return true;
       remaining.splice(index, 1);
       return false;
@@ -161,6 +160,10 @@ export function fieldSplitIssues(actual: unknown, original: unknown, exception?:
       for (const key of path) actualField = record(actualField)[key];
       expect(actualField, `${exception.id}: exact exception ${path.join(".")}`).toStrictEqual(value);
       parent[key] = value;
+      // A whole-line replacement is an exact pinned regression, including its
+      // descriptions. Money attribution is still checked independently.
+      if (path.length === 2 && path[0] === "output" && path[1] === "lines" && Array.isArray(value))
+        value.forEach((_line, index) => descriptionOverrides.add(index));
       if (path.length === 5 && path[1] === "lines" && path[3] === "description" && path[4] === "value") descriptionOverrides.add(Number(path[2]));
     }
   }
@@ -183,7 +186,9 @@ export function fieldSplitIssues(actual: unknown, original: unknown, exception?:
 // Open findings store case IDs and failed contracts, never approved bad values.
 // Each listed failure must still occur; a repair (or an additional failure) flips
 // this assertion. Strict fields and B6 are checked independently on every case.
-export function expectHistoricalOutcome(id: string, actual: unknown, original: unknown, records: OracleRecords) {
+export function expectHistoricalOutcome(id: string, actual: unknown, original: unknown, records: OracleRecords,
+  allowedAttributions: ReturnType<typeof priceChanges>["newlyAttributed"] = []) {
+  expect(priceChanges(actual, original).newlyAttributed, `${id}: no price changes owner or source`).toEqual(allowedAttributions);
   const exception = records.strictExceptions.find(entry => entry.id === id);
   const issues = fieldSplitIssues(actual, original, exception);
   const actualChecks = [...new Set(issues.map(issue => issue.check))].sort();

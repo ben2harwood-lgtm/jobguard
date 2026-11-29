@@ -3583,7 +3583,649 @@
     "window/capture/RT-FIX-14 correction amount far past the cue (bb3dd576 baseline) > '585 characters, amount more than 400 …' closes the correction before the wall in both readers",
     "window/capture/RT-FIX-14 correction amount far past the cue (bb3dd576 baseline) > '1,125 characters, amount more than 1,…' closes the correction before the wall in both readers"
   ],
-  "strictExceptions": [],
+  "strictExceptions": [
+    {
+      "id": "differential/mix/1112/capture",
+      "finding": "RT-FIX-17-R2-CALL-IT",
+      "replacements": [
+        [
+          [
+            "output",
+            "lines"
+          ],
+          [
+            {
+              "description": {
+                "value": "Fit door two hundred pounds and call it ta hundred and twenty pounds instead then Kitchen",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 0,
+                    "end": 89
+                  }
+                }
+              },
+              "quantity": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Spoken correction; confirm the quantity"
+                }
+              },
+              "unit": {
+                "value": "item",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Draft work item; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Rate not stated exactly; never invented"
+                }
+              }
+            },
+            {
+              "description": {
+                "value": "fit units",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 90,
+                    "end": 99
+                  }
+                }
+              },
+              "quantity": {
+                "value": "1",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "One item per draft line; confirm before quoting"
+                }
+              },
+              "unit": {
+                "value": "item",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Draft work item; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": 20000,
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 100,
+                    "end": 110
+                  }
+                }
+              }
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "differential/mix/1112/reader",
+      "finding": "RT-FIX-17-R2-CALL-IT",
+      "replacements": [
+        [
+          [
+            "output",
+            "areas"
+          ],
+          [
+            {
+              "key": "whole-job",
+              "name": {
+                "value": "Whole job",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "No room was named before this work"
+                }
+              },
+              "kind": "whole_job"
+            },
+            {
+              "key": "kitchen",
+              "name": {
+                "value": "Kitchen",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 82,
+                    "end": 89
+                  }
+                }
+              },
+              "kind": "room"
+            }
+          ]
+        ],
+        [
+          [
+            "output",
+            "lines"
+          ],
+          [
+            {
+              "description": {
+                "value": "Fit door two hundred pounds and call it ta hundred and twenty pounds instead",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 0,
+                    "end": 76
+                  }
+                }
+              },
+              "quantity": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Corrected when said; never resolved"
+                }
+              },
+              "unit": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Not said; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Corrected when said; never resolved"
+                }
+              },
+              "areaKey": "whole-job",
+              "trade": {
+                "value": "Carpentry",
+                "provenance": {
+                  "kind": "inferred",
+                  "note": "Trade from the word “door”"
+                }
+              },
+              "priceBasis": "none"
+            },
+            {
+              "description": {
+                "value": "fit units",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 90,
+                    "end": 99
+                  }
+                }
+              },
+              "quantity": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Not said; confirm before quoting"
+                }
+              },
+              "unit": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Not said; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": 20000,
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 100,
+                    "end": 110
+                  }
+                }
+              },
+              "areaKey": "kitchen",
+              "trade": {
+                "value": "Kitchen fitting",
+                "provenance": {
+                  "kind": "inferred",
+                  "note": "Trade from the word “units”"
+                }
+              },
+              "priceBasis": "line"
+            }
+          ]
+        ],
+        [
+          [
+            "output",
+            "timeline"
+          ],
+          [
+            {
+              "start": 82,
+              "name": "Kitchen"
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "differential/mix/1907/capture",
+      "finding": "RT-FIX-17-R2-CALL-IT",
+      "replacements": [
+        [
+          [
+            "output",
+            "lines"
+          ],
+          [
+            {
+              "description": {
+                "value": "paint wall £1,200.50 then call it a hundred and twenty pounds instead",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 0,
+                    "end": 69
+                  }
+                }
+              },
+              "quantity": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Spoken correction; confirm the quantity"
+                }
+              },
+              "unit": {
+                "value": "item",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Draft work item; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Rate not stated exactly; never invented"
+                }
+              }
+            },
+            {
+              "description": {
+                "value": "tile floor",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 75,
+                    "end": 85
+                  }
+                }
+              },
+              "quantity": {
+                "value": "1",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "One item per draft line; confirm before quoting"
+                }
+              },
+              "unit": {
+                "value": "item",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Draft work item; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": 20000,
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 86,
+                    "end": 96
+                  }
+                }
+              }
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "differential/mix/1907/reader",
+      "finding": "RT-FIX-17-R2-CALL-IT",
+      "replacements": [
+        [
+          [
+            "output",
+            "lines"
+          ],
+          [
+            {
+              "description": {
+                "value": "paint wall £1,200.50 then call it a hundred and twenty pounds instead",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 0,
+                    "end": 69
+                  }
+                }
+              },
+              "quantity": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Corrected when said; never resolved"
+                }
+              },
+              "unit": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Not said; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Corrected when said; never resolved"
+                }
+              },
+              "areaKey": "whole-job",
+              "trade": {
+                "value": "Decorating",
+                "provenance": {
+                  "kind": "inferred",
+                  "note": "Trade from the word “paint”"
+                }
+              },
+              "priceBasis": "none"
+            },
+            {
+              "description": {
+                "value": "tile floor",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 75,
+                    "end": 85
+                  }
+                }
+              },
+              "quantity": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Not said; confirm before quoting"
+                }
+              },
+              "unit": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Not said; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": 20000,
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 86,
+                    "end": 96
+                  }
+                }
+              },
+              "areaKey": "whole-job",
+              "trade": {
+                "value": "Tiling",
+                "provenance": {
+                  "kind": "inferred",
+                  "note": "Trade from the word “tile”"
+                }
+              },
+              "priceBasis": "line"
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "differential/mix/2565/capture",
+      "finding": "RT-FIX-17-R2-CALL-IT",
+      "replacements": [
+        [
+          [
+            "output",
+            "lines"
+          ],
+          [
+            {
+              "description": {
+                "value": "Kitchen fit units two hundred pounds then call it £200 instead and Kitchen",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 0,
+                    "end": 74
+                  }
+                }
+              },
+              "quantity": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Spoken correction; confirm the quantity"
+                }
+              },
+              "unit": {
+                "value": "item",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Draft work item; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Rate not stated exactly; never invented"
+                }
+              }
+            },
+            {
+              "description": {
+                "value": "fit units a hundred and twenty",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 75,
+                    "end": 105
+                  }
+                }
+              },
+              "quantity": {
+                "value": "1",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "One item per draft line; confirm before quoting"
+                }
+              },
+              "unit": {
+                "value": "item",
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Draft work item; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Rate not stated exactly; never invented"
+                }
+              }
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "differential/mix/2565/reader",
+      "finding": "RT-FIX-17-R2-CALL-IT",
+      "replacements": [
+        [
+          [
+            "output",
+            "lines"
+          ],
+          [
+            {
+              "description": {
+                "value": "fit units two hundred pounds then call it £200 instead",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 8,
+                    "end": 62
+                  }
+                }
+              },
+              "quantity": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Corrected when said; never resolved"
+                }
+              },
+              "unit": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Not said; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Corrected when said; never resolved"
+                }
+              },
+              "areaKey": "kitchen",
+              "trade": {
+                "value": "Kitchen fitting",
+                "provenance": {
+                  "kind": "inferred",
+                  "note": "Trade from the word “units”"
+                }
+              },
+              "priceBasis": "none"
+            },
+            {
+              "description": {
+                "value": "fit units a hundred and twenty",
+                "provenance": {
+                  "kind": "extracted",
+                  "span": {
+                    "sourceId": "s",
+                    "sourceVersion": 1,
+                    "start": 75,
+                    "end": 105
+                  }
+                }
+              },
+              "quantity": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Not said; confirm before quoting"
+                }
+              },
+              "unit": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Not said; confirm before quoting"
+                }
+              },
+              "unitPricePence": {
+                "value": null,
+                "provenance": {
+                  "kind": "defaulted",
+                  "note": "Price not said exactly; never invented"
+                }
+              },
+              "areaKey": "kitchen",
+              "trade": {
+                "value": "Kitchen fitting",
+                "provenance": {
+                  "kind": "inferred",
+                  "note": "Trade from the word “units”"
+                }
+              },
+              "priceBasis": "none"
+            }
+          ]
+        ],
+        [
+          [
+            "output",
+            "timeline"
+          ],
+          [
+            {
+              "start": 0,
+              "name": "Kitchen"
+            },
+            {
+              "start": 67,
+              "name": "Kitchen"
+            }
+          ]
+        ]
+      ]
+    }
+  ],
   "openFindings": [
     {
       "finding": "NOPUNC-D001",
@@ -3673,7 +4315,6 @@
         "differential/mix/298/capture",
         "differential/mix/323/capture",
         "differential/mix/359/capture",
-        "differential/mix/396/capture",
         "differential/mix/422/capture",
         "differential/mix/429/capture",
         "differential/mix/457/capture",
@@ -3750,7 +4391,6 @@
         "differential/mix/1412/capture",
         "differential/mix/1451/capture",
         "differential/mix/1463/capture",
-        "differential/mix/1475/capture",
         "differential/mix/1504/capture",
         "differential/mix/1511/capture",
         "differential/mix/1521/capture",
@@ -3779,7 +4419,6 @@
         "differential/mix/2000/capture",
         "differential/mix/2008/capture",
         "differential/mix/2075/capture",
-        "differential/mix/2088/capture",
         "differential/mix/2096/capture",
         "differential/mix/2100/capture",
         "differential/mix/2109/capture",
@@ -3802,9 +4441,7 @@
         "differential/mix/2295/capture",
         "differential/mix/2301/capture",
         "differential/mix/2317/capture",
-        "differential/mix/2327/capture",
         "differential/mix/2330/capture",
-        "differential/mix/2331/capture",
         "differential/mix/2355/capture",
         "differential/mix/2403/capture",
         "differential/mix/2405/capture",
@@ -3812,7 +4449,6 @@
         "differential/mix/2425/capture",
         "differential/mix/2430/capture",
         "differential/mix/2439/capture",
-        "differential/mix/2440/capture",
         "differential/mix/2448/capture",
         "differential/mix/2458/capture",
         "differential/mix/2464/capture",
@@ -3914,7 +4550,6 @@
         "differential/mix/298/capture",
         "differential/mix/323/capture",
         "differential/mix/359/capture",
-        "differential/mix/396/capture",
         "differential/mix/422/capture",
         "differential/mix/429/capture",
         "differential/mix/485/capture",
@@ -3985,7 +4620,6 @@
         "differential/mix/1412/capture",
         "differential/mix/1451/capture",
         "differential/mix/1463/capture",
-        "differential/mix/1475/capture",
         "differential/mix/1504/capture",
         "differential/mix/1511/capture",
         "differential/mix/1521/capture",
@@ -4012,7 +4646,6 @@
         "differential/mix/2008/capture",
         "differential/mix/2053/capture",
         "differential/mix/2075/capture",
-        "differential/mix/2088/capture",
         "differential/mix/2096/capture",
         "differential/mix/2100/capture",
         "differential/mix/2109/capture",
@@ -4032,16 +4665,13 @@
         "differential/mix/2301/capture",
         "differential/mix/2317/capture",
         "differential/mix/2326/capture",
-        "differential/mix/2327/capture",
         "differential/mix/2330/capture",
-        "differential/mix/2331/capture",
         "differential/mix/2355/capture",
         "differential/mix/2357/capture",
         "differential/mix/2405/capture",
         "differential/mix/2407/capture",
         "differential/mix/2430/capture",
         "differential/mix/2439/capture",
-        "differential/mix/2440/capture",
         "differential/mix/2448/capture",
         "differential/mix/2456/capture",
         "differential/mix/2458/capture",

@@ -786,28 +786,6 @@
     ]
   },
   {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-153/capture",
-    "finding": "NOPUNC-N044",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-153/reader",
-    "finding": "NOPUNC-N044",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-153/checked",
-    "finding": "NOPUNC-N044",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
     "id": "corpus/RT-03-corrections.v1.json/RT-03-154/capture",
     "finding": "NOPUNC-N045",
     "issues": [
@@ -825,28 +803,6 @@
   {
     "id": "corpus/RT-03-corrections.v1.json/RT-03-154/checked",
     "finding": "NOPUNC-N045",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-155/capture",
-    "finding": "NOPUNC-N046",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-155/reader",
-    "finding": "NOPUNC-N046",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-155/checked",
-    "finding": "NOPUNC-N046",
     "issues": [
       "fewer-priced-lines"
     ]
@@ -874,28 +830,6 @@
     ]
   },
   {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-157/capture",
-    "finding": "NOPUNC-N048",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-157/reader",
-    "finding": "NOPUNC-N048",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-157/checked",
-    "finding": "NOPUNC-N048",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
     "id": "corpus/RT-03-corrections.v1.json/RT-03-158/capture",
     "finding": "NOPUNC-N049",
     "issues": [
@@ -913,28 +847,6 @@
   {
     "id": "corpus/RT-03-corrections.v1.json/RT-03-158/checked",
     "finding": "NOPUNC-N049",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-159/capture",
-    "finding": "NOPUNC-N050",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-159/reader",
-    "finding": "NOPUNC-N050",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
-    "id": "corpus/RT-03-corrections.v1.json/RT-03-159/checked",
-    "finding": "NOPUNC-N050",
     "issues": [
       "fewer-priced-lines"
     ]

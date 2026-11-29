@@ -70,7 +70,10 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
   // Reuse the draft's correction targets, including back-references across sentences.
   const check = (candidate: JobUnderstanding) => {
     const output = checkUnderstandingNumbers(candidate, sourceText, spokenNumbers);
-    output.questions.push(...unplacedAmountQuestions(sourceText, output.lines.map(line => line.unitPricePence),
+    const placedPrices = [...output.lines.map(line => line.unitPricePence),
+      ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
+      ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
+    output.questions.push(...unplacedAmountQuestions(sourceText, placedPrices,
       output.questions.map(question => question.text)).map(text => ({ text })));
     if (output.questions.length > 200) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
     return output;
@@ -104,6 +107,7 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
   let wholeJobPrice = understanding.wholeJobPrice;
   const whole = wholeJobPrice && corrected(wholeJobPrice.provenance);
   if (whole) { ask(whole); wholeJobPrice = null; }
+  for (const chunk of corrections) if (total.test(chunk.value)) ask(chunk);
   return check({ ...understanding, lines, areaPrices, wholeJobPrice, questions });
 };
 
@@ -600,6 +604,9 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     if (!keep.length) questions.push({ text: `You said more than one price for ${areas.find(area => area.key === key)?.name.value ?? key}. Check which applies.`.slice(0, 500), areaKey: key });
     areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => price.areaKey !== key || keep.includes(price)));
   }
+  const opening = lines[0];
+  if (opening && unpunctuatedSpeech(text) && !isWork(opening.description.value) && (wholeJobPrice || areaPrices.length))
+    questions.push({ text: `Check the opening work: “${opening.description.value.slice(0, 350)}”. Use Split if this includes more than one item before confirming the total price.`, lineIndex: 0 });
   for (const note of draft.notes) if (/^Confirm timing/u.test(note)) questions.push({ text: note.slice(0, 500) });
   const title = titleCell && titleCell.value && !amounts(titleCell.value).length && (titleCell !== draft.title || !isWork(text))
     && (!unpunctuatedSpeech(text) || namedClause(titleCell.value)) ? titleCell : null;

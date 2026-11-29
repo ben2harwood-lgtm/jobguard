@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { amounts, readInPart, parseCaptureFixture, plainNextItem, plainRecognition, total } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
-import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, priceChanges } from "./plain-draft-oracle.js";
-import { checkRT17Outcome, finishRT17Oracle } from "./plain-draft-rt17-records.js";
+import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, priceChanges, expectHistoricalOutcome } from "./plain-draft-oracle.js";
+import { checkRT17Outcome, expectRT17Outcome, finishRT17Oracle } from "./plain-draft-rt17-records.js";
 import { afterAll } from "vitest";
 afterAll(() => finishRT17Oracle("differential/"));
 
@@ -33,6 +33,27 @@ function generatedCases(): string[] {
 
 
 describe("RT-FIX-14 seeded differential against bb3dd576", () => {
+  it("rejects the desktop mutation even through the existing b6-work open record", () => {
+    const text = "Kitchen fit units 200 pounds.make that two hundred pounds and tile floor £1,200.50";
+    const original = outcome(() => oldCapture("s", text));
+    const actual = { output: parseCaptureFixture("s", text) };
+    expectRT17Outcome("differential/mix/21/capture", actual, original, text);
+    const tile = actual.output.lines[1]!;
+    expect(tile.description.value).toBe("tile floor");
+    expect(tile.unitPricePence.value).toBe(120050);
+    tile.description.value = "Kitchen fit units";
+    if (tile.description.provenance.kind !== "extracted") throw new Error("Expected cited work");
+    tile.description.provenance.span.start = 0;
+    expect(priceChanges(actual, original).gained).toEqual([]);
+    expect(priceChanges(actual, original).newlyAttributed).toHaveLength(1);
+    expect(() => expectRT17Outcome("differential/mix/21/capture", actual, original, text))
+      .toThrow(/no price changes owner or source/u);
+    expect(() => expectHistoricalOutcome("mutation", actual, original, {
+      strictExceptions: [{ id: "mutation", finding: "cannot waive money", replacements: [[["output", "lines"], actual.output.lines]] }],
+      openFindings: [{ finding: "existing work mismatch", check: "b6-work", cases: ["mutation"] }],
+    })).toThrow(/no price changes owner or source/u);
+  });
+
   it("detects added, duplicated, reassigned, room and whole-job prices independently of open findings", () => {
     const original = { output: readSpokenJob("s", "Fit door £200, paint wall £300") };
     const duplicate = structuredClone(original);
