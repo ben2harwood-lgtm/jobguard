@@ -60,6 +60,13 @@ const captureWorkClause = (value: string, alreadyVisible = false) => {
   const rest = room ? visible.slice(room[0].length) : "";
   return !!rest && !/^(?:refit|re-fit|refurb(?:ishment)?|job|conversion|renovation|makeover|works?)\b/iu.test(rest) && workClause(rest, true);
 };
+/** A punctuated work opening before a recognised customer/site clause can name the job. */
+export function punctuatedWorkTitle(text: string, title: Cell): boolean {
+  if (unpunctuatedSpeech(text) || !workClause(title.value) || mentionedAmounts(title.value).length) return false;
+  const party = suggestCapturePartyClause(text);
+  const end = title.start + title.value.length;
+  return !!party && end <= party.start && !text.slice(end, party.start).trim();
+}
 /** Lowercase speech has no capital-letter name cue. Only explicit names,
  * addresses and job/room labels may consume its first clause. */
 export function namedClause(value: string): boolean {
@@ -715,7 +722,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   return {
     title: titleValue && title
       ? { value: titleValue, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4), titleValue.length) }
-      : plainTitle && !captureWorkClause(text) && !captureWorkClause(plainTitle.value) && !amounts(plainTitle.value).length && (!unpunctuatedSpeech(text) || namedClause(plainTitle.value)) ? { value: plainTitle.value, provenance: extracted(plainTitle.start, plainTitle.value.length) }
+      : plainTitle && (punctuatedWorkTitle(text, plainTitle) || !captureWorkClause(text) && !captureWorkClause(plainTitle.value)
+        && !amounts(plainTitle.value).length && (!unpunctuatedSpeech(text) || namedClause(plainTitle.value))) ? { value: plainTitle.value, provenance: extracted(plainTitle.start, plainTitle.value.length) }
       : { value: "Work described in your words", provenance: defaulted("No job title was stated") },
     lines,
     ...(wholeJobPrice ? { wholeJobPrice } : {}),

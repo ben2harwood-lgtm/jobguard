@@ -110,7 +110,7 @@ describe("plain words draft helper", () => {
 it.each(["900 quid", "900 pounds", "£900"])("walk 2 decorating separates work, parties and overall details: %s", amount => {
   const text = `Paint the hall, stairs and landing for Mr Example at 9 Notreal Road, two coats, woodwork in gloss, should be about ${amount}, four days.`;
   const result = citations(text);
-  expect(result.title.value).toBe("Work described in your words");
+  expect(result.title.value).toBe("Paint the hall, stairs and landing");
   expect(result.lines.map(line => line.description.value)).toEqual(["Paint the hall, stairs and landing, two coats", "woodwork in gloss"]);
   expect(result.lines[0]?.description.provenance.kind).toBe("inferred");
   expect(result.lines.map(line => line.unitPricePence.value)).toEqual([null, null]);

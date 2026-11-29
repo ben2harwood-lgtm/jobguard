@@ -73,6 +73,51 @@ const demoInputs = JSON.parse(readFileSync(new URL("../../../../docs/fixtures/sm
 const shadowSource = demoInputs.recipes.find(recipe => recipe.family === "shadow-30000")!.source.text;
 const fixedSource = (title: string) => shadowSource.replace(/^JOB:.*$/mu, `JOB: ${title}`);
 
+// Corpus-shaped golden kept here with RT19's exact all-reader assertions.
+const decoratingGolden = {
+  id: "RT-FIX-19-R2-decorating",
+  transcript: "Paint the hall, stairs and landing for Mr Example at 9 Notreal Road, two coats, woodwork in gloss, should be about 900 quid, four days.",
+  expect: {
+    title: "Paint the hall, stairs and landing",
+    lines: [
+      { description: "Paint the hall, stairs and landing, two coats", unitPricePence: null },
+      { description: "woodwork in gloss", unitPricePence: null },
+    ],
+    questionsInclude: ["900 quid"],
+  },
+};
+
+describe("RT-FIX-19 repair 2 punctuated title golden", () => {
+  it.each(Object.keys(readers) as (keyof typeof readers)[])("%s keeps the title, open work and approximate amount", name => {
+    const output = readers[name](decoratingGolden.transcript);
+    expect(output.title.value).toBe(decoratingGolden.expect.title);
+    expect(output.title.provenance).toEqual({ kind: "extracted", span: {
+      sourceId: "nopunc", sourceVersion: 1, start: 0, end: decoratingGolden.expect.title.length,
+    } });
+    expect(output.lines.map(line => ({ description: line.description.value, unitPricePence: line.unitPricePence.value })))
+      .toEqual(decoratingGolden.expect.lines);
+    expect(output.wholeJobPrice).toBeFalsy();
+    if ("areaPrices" in output) expect(output.areaPrices).toEqual([]);
+    for (const words of decoratingGolden.expect.questionsInclude)
+      expect(questionsOf(output).filter(question => question.includes(words))).toHaveLength(1);
+    if (name === "capture") expect(questionsOf(output)).toContain(
+      "You said “should be about 900 quid”. Add a price to each line, or put it on one line.");
+    expect(amountAccounting(output, decoratingGolden.transcript)).toEqual({
+      said: 1, fixed: 0, open: 1, saidPence: 90000n, fixedPence: 0n, openPence: 90000n, issues: [],
+    });
+  });
+  it.each([
+    "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds and in the hallway paint the walls six hundred pounds",
+    "Paint the hall £900. Paint the stairs £200.",
+    "Paint the hall nine hundred pounds. Paint the stairs £200.",
+    "Paint the hall. Paint the stairs £200.",
+    "Paint the hall £900 for Mr Example at 9 Notreal Road. Paint the stairs £200.",
+    "Paint the hall three grand for Mr Example at 9 Notreal Road. Paint the stairs £200.",
+  ])("keeps room cues and priced opening clauses out of the title: %s", text => {
+    for (const read of Object.values(readers)) expect(read(text).title.value).toBe("Work described in your words");
+  });
+});
+
 describe("RT-FIX-19 repair 1 title total", () => {
   it.each(Object.keys(readers) as (keyof typeof readers)[])("accounts for the matching title once without adding it to review or quote: %s", async name => {
     const { runningTotal } = await import(/* @vite-ignore */ new URL("../../../../apps/web/app/ui/review-pricing.ts", import.meta.url).href);
