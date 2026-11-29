@@ -2,49 +2,32 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { planCi } from "./ci-plan.mjs";
 
-const ready = { event: "pull_request", draft: false, baseRef: "v2/main", headRef: "claude/x", title: "feat: x", labels: [] };
-const heavy = { runDb: true, runWeb: true, runSeed: true };
+const ready = { event: "pull_request", draft: false };
+const strip = ({ reason, ...rest }) => rest;
+const full = { mode: "full", runDb: true, runWeb: true, runSeed: true };
 
-test("pushes, main, trains, the full-ci label and unknown state run everything", () => {
-  assert.deepEqual({ ...planCi({ event: "push", files: [] }), reason: "" }, { mode: "full", ...heavy, reason: "" });
-  for (const input of [
-    { ...ready, baseRef: "main", files: ["apps/web/a.ts"] },
-    { ...ready, title: "V2 train: K5 + FL-JOB", files: ["apps/web/a.ts"] },
-    { ...ready, title: "Train v2-1a: crew", files: ["apps/web/a.ts"] },
-    { ...ready, headRef: "claude/v2-train-3", files: ["apps/web/a.ts"] },
-    { ...ready, labels: ["full-ci"], files: ["apps/web/a.ts"] },
-    { ...ready, draft: undefined, files: ["apps/web/a.ts"] },
-    { ...ready, files: undefined },
-    { ...ready, files: [] },
-  ]) assert.equal(planCi(input).mode, "full", JSON.stringify(input));
-});
-
-test("a word containing train is not a train", () => {
-  assert.equal(planCi({ ...ready, title: "fix: constraint check", files: ["apps/mobile/a.ts"] }).mode, "affected");
+test("pushes and unknown pull request state run everything", () => {
+  assert.deepEqual(strip(planCi({ event: "push", files: [] })), full);
+  for (const input of [{ ...ready, draft: undefined, files: ["README.md"] }, { ...ready, files: undefined }, { ...ready, files: [] }]) {
+    assert.deepEqual(strip(planCi(input)), full, JSON.stringify(input));
+  }
 });
 
 test("drafts run quick checks only", () => {
-  assert.deepEqual({ ...planCi({ ...ready, draft: true, files: ["tools/x.mjs"] }), reason: "" },
-    { mode: "quick", runDb: false, runWeb: false, runSeed: false, reason: "" });
+  assert.deepEqual(strip(planCi({ ...ready, draft: true, files: ["packages/db/migrations/2091.sql"] })),
+    { mode: "quick", runDb: false, runWeb: false, runSeed: false });
 });
 
-test("any code change outside apps/ and packages/ runs everything", () => {
-  for (const file of ["tools/v2/start.mjs", ".github/workflows/ci.yml", "pnpm-lock.yaml", "package.json", "turbo.json", "config/agent-lane-assignments.json"]) {
-    assert.deepEqual(planCi({ ...ready, files: ["apps/web/a.ts", file] }).mode, "full", file);
-  }
+test("every code, contract or fixture change runs everything, Markdown read by tests included", () => {
+  for (const file of [
+    "apps/web/app/api/jobs/[id]/notice-fixtures/route.ts", "apps/web/app/page.tsx", "apps/mobile/src/capture.js",
+    "packages/db/MIGRATIONS.md", "packages/db/migration-notes/0749_x.md", "docs/contracts/lp-0-effective-privileges-v1.json",
+    "docs/contracts/recovery-timing-pin-v1.md", "docs/fixtures/a.json", "tools/v2/start.mjs", "tools/notes.md",
+    ".github/workflows/ci.yml", "pnpm-lock.yaml", "package.json", "config/ops-alerts.v1.json", "docs/diagram.png",
+  ]) assert.deepEqual(strip(planCi({ ...ready, files: ["README.md", file] })), full, file);
 });
 
-test("affected mode keeps the DB shards for every DB input and drops them for web-only changes", () => {
-  for (const file of ["packages/db/migrations/2091.sql", "packages/core/src/a.ts", "packages/storage/a.ts", "packages/ai/a.ts", "packages/config/a.ts", "apps/api/src/a.ts"]) {
-    assert.deepEqual(planCi({ ...ready, files: [file] }), { mode: "affected", ...heavy, reason: "affected packages only" }, file);
-  }
-  assert.deepEqual(planCi({ ...ready, files: ["apps/web/app/page.tsx", "config/lanes/v2-x.json"] }),
-    { mode: "affected", runDb: false, runWeb: true, runSeed: true, reason: "affected packages only" });
-});
-
-test("mobile-only and documentation-only changes skip the heavy suites", () => {
-  assert.deepEqual(planCi({ ...ready, files: ["apps/mobile/a.ts", "docs/x.md"] }),
-    { mode: "affected", runDb: false, runWeb: false, runSeed: false, reason: "affected packages only" });
-  assert.deepEqual(planCi({ ...ready, files: ["README.md", "reviews/v2/x.md", "config/lanes/v2-x.json"] }),
-    { mode: "affected", runDb: false, runWeb: false, runSeed: false, reason: "documentation only" });
+test("plain documentation and lane files skip the heavy suites", () => {
+  assert.deepEqual(strip(planCi({ ...ready, files: ["README.md", "reviews/v2/x.md", "docs/guide.md", "config/lanes/v2-x.json"] })),
+    { mode: "docs", runDb: false, runWeb: false, runSeed: false });
 });

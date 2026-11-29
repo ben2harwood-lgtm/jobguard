@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-wtoyot"
       ],
-      "note": "Workflow change 4 (Ben, 29 Nov 2026): every CI job on GitHub-hosted runners, drafts run quick checks only, ready non-train PRs run only the suites their changes affect, Turbo build cache. Folds in #1053 (Cloudflare bundle hosted) and #1058 (V2 seed on every V2 PR). T2.",
+      "note": "Workflow change 4 (Ben, 29 Nov 2026): every CI job on GitHub-hosted runners, drafts run quick checks only, ready PRs that change only plain documentation or lane files skip the DB, browser and seed suites, Turbo build cache. Folds in #1053 (Cloudflare bundle hosted) and #1058 (V2 seed on every V2 PR). T2.",
       "allow": [
         ".github/workflows/ci.yml",
         ".github/workflows/cloudflare-build.yml",

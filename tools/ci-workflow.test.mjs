@@ -237,7 +237,7 @@ test("no job uses a self-hosted runner, and the plan job only reads event data t
     assert.match(jobs[name], /^    runs-on: ubuntu-latest$/m, name);
   }
   assert.ok(jobs.plan.includes("        run: node tools/ci-plan.mjs\n"));
-  assert.ok(jobs.plan.includes("PR_TITLE: ${{ github.event.pull_request.title }}"));
+  assert.ok(jobs.plan.includes("PR_DRAFT: ${{ github.event.pull_request.draft }}"));
   assert.doesNotMatch(jobs.plan, /^      - run: .*\$\{\{/m);
 });
 
@@ -260,7 +260,7 @@ test("every gate fails a draft (quick) run and any unknown plan, even when every
   // A planned DB or browser skip passes only when the shards really were skipped.
   const core = runScript(jobs.core);
   const run = (env) => spawnSync("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", core], { env, encoding: "utf8" }).status;
-  const ok = { ...planOutputs, MODE: "affected", PLAN: "success", CORE_CHECKS: "success" };
+  const ok = { ...planOutputs, MODE: "docs", PLAN: "success", CORE_CHECKS: "success" };
   assert.equal(run({ ...ok, RUN_DB: "false", CORE_DB: "skipped" }), 0);
   for (const value of ["success", "failure", "cancelled", ""]) assert.equal(run({ ...ok, RUN_DB: "false", CORE_DB: value }), 1, value);
   assert.equal(run({ ...ok, RUN_DB: "true", CORE_DB: "skipped" }), 1);
