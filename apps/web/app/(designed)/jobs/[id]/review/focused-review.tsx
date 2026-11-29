@@ -81,7 +81,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       : <>
         {summary && <Summary summary={summary} where="top"/>}
         {/* Inside Legacy, as on the Work page, so the app's own review styles (touch targets, the Move to… sheet) apply. */}
-        <Legacy label="Itemised quote"><ReviewProposal key={jobId} result={capture} back={() => location.assign(full)} proofStage={null} onSnapshot={setCapture} onScope={setCapture}/></Legacy>
+        <Legacy label="Itemised quote"><ReviewProposal key={jobId} result={capture} back={() => location.assign(full)} proofStage={null} finalAccount={null} practiceTools={null} onSnapshot={setCapture} onScope={setCapture}/></Legacy>
         {summary && <Summary summary={summary} where="bottom"/>}
         <details id="focused-review-words"><summary style={{ minHeight: 44, display: "flex", alignItems: "center" }}>The original words saved with this draft</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{capture.source.text}</pre></details>
         {links}

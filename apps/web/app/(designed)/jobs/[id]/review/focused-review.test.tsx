@@ -61,7 +61,9 @@ describe("V2-SQ-N focused review screen", () => {
     expect(reviews[0]!.props.result).toEqual(capture);
     // Nothing from the Work page's other sections: no proof stage, practice tools or slots are passed in.
     expect(reviews[0]!.props.proofStage).toBeNull();
-    for (const slot of ["beforeProof", "beforeInvoices", "finalAccount", "practiceTools"]) expect(reviews[0]!.props[slot]).toBeUndefined();
+    // The quote editor fills finalAccount and practiceTools with its own panels unless they are explicitly null.
+    for (const slot of ["finalAccount", "practiceTools"]) expect(reviews[0]!.props[slot]).toBeNull();
+    for (const slot of ["beforeProof", "beforeInvoices"]) expect(reviews[0]!.props[slot]).toBeUndefined();
     // The only components on the screen are the shell, the review (inside Legacy, so the app's review styles apply) and the total line.
     const components = new Set(all.map(node => node.type).flatMap(type => typeof type === "function" ? [type.name] : []));
     expect([...components].sort()).toEqual(["Legacy", "ReviewProposal", "Shell", "Summary"]);

@@ -74,4 +74,8 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await rate.fill("700");
   await expect(page.getByTestId("focused-review-total-top")).toHaveCount(0);
   await expect(page.getByTestId("focused-review-total-bottom")).toHaveCount(0);
+  // Pricing keeps the screen focused: no practice tools, prevention checks, proof or final account.
+  await expect(page.getByTestId("prevention-panel")).toHaveCount(0);
+  for (const other of ["Prevention checks", "Final account", "Proof of the work", "Materials"])
+    await expect(page.getByRole("heading", { name: other, exact: true })).toHaveCount(0);
 });
