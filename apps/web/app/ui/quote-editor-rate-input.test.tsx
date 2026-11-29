@@ -8,8 +8,8 @@ vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
   return { ...actual, useState: (initial: unknown) => { if (state.slot === undefined) state.slot = initial; return [state.slot, state.set]; } };
 });
+import { RateInput } from "./quote-editor";
 vi.stubGlobal("React", React);
-const { RateInput } = await import("./quote-editor");
 afterEach(() => { state.slot = undefined; });
 
 type Input = React.ReactElement<{ value: string; onFocus(): void; onBlur(): void; onChange(event: { target: { value: string } }): void;
