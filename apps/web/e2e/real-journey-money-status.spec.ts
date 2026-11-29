@@ -22,6 +22,11 @@ async function createJob(page: Page, text: string, net: number, customer: string
   await click(page, "Make my draft"); await click(page, "Check and edit my draft");
   await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
   const jobId = new URL(page.url()).pathname.split("/")[2]!;
+  // V2-SQ-N: a job started from the design opens on its itemised quote; the customer and site live on the full job.
+  if (new URL(page.url()).pathname.endsWith("/review")) {
+    await page.getByRole("link", { name: "Open the full job", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
+  }
   if (/\bfor\s+.+?\s+at\s+\d/u.test(text)) {
     // The builder's words name the customer and site, so the form suggests them
     // and leaves town and postcode for the builder to enter.

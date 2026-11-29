@@ -30,7 +30,8 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   expect(top).toBeLessThan(viewport);
   for (const other of ["Proof of the work", "Keep the work ready", "Customer and site", "Materials", "Purchase orders"])
     await expect(page.getByRole("heading", { name: other, exact: true })).toHaveCount(0);
-  await expect(page.getByTestId("focused-review-total-top")).toContainText("Total so far £3,100.00");
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("Total so far £3,100.00 · incomplete");
+  await expect(page.getByTestId("focused-review-total-top")).toContainText(/\d+ rows to check/u);
 
   // "Move to…" on an early row opens the app's bottom sheet in view (the review keeps its own styles here).
   await page.getByRole("button", { name: "Move tile the floor", exact: true }).click();
@@ -64,7 +65,13 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   const lines = page.locator(".review-line");
   for (let i = 0; i < await lines.count(); i++) await lines.nth(i).getByRole("button", { name: /^Accept /u }).click();
   const answers = page.getByRole("textbox", { name: /^Answer /u });
+  // Every row priced is not enough: the total says "incomplete" until each row is checked and each question answered.
+  await expect(page.getByTestId("focused-review-total-top")).toContainText("· incomplete");
   for (let i = 0; i < await answers.count(); i++) await answers.nth(i).fill("Builder removes the waste in this practice job.");
+  for (const where of ["top", "bottom"]) {
+    await expect(page.getByTestId(`focused-review-total-${where}`)).toContainText("Total so far £3,150.00 · complete");
+    await expect(page.getByTestId(`focused-review-total-${where}`)).not.toContainText(/to check|to answer/u);
+  }
   await page.getByRole("button", { name: "Save review", exact: true }).click();
   await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
   await page.getByRole("button", { name: "Price the work", exact: true }).click();

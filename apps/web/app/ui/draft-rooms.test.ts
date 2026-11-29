@@ -29,4 +29,11 @@ describe("V2-SQ-N draft rows by room", () => {
       disposition: "accepted" }] } } as unknown as ReviewCaptureResult;
     expect(reviewRows(saved)).toEqual([{ id: line.id, description: "Paint all walls", quantity: "2", unitPricePence: 15000, room: "Lounge", disposition: "accepted" }]);
   });
+  it("shows rows saved under the old fixed labels as the whole job, as the review screen does", () => {
+    const saved = { proposal: { title: "Job", lines: [], questions: [] }, review: { lines: [
+      { id: "a", description: "Old row", quantity: "1", unitPricePence: 100, room: "Practice job", category: "Work", disposition: "accepted" },
+      { id: "b", description: "Named room", quantity: "1", unitPricePence: 100, room: "Practice job", category: "Tiling", disposition: "accepted" },
+    ] } } as unknown as ReviewCaptureResult;
+    expect(reviewRows(saved).map(row => row.room)).toEqual(["Whole job", "Practice job"]);
+  });
 });

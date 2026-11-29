@@ -7,8 +7,10 @@ export type DraftRow = { id: string; description: string; quantity: string | nul
 
 /** The rows the review screen starts from: the saved review if there is one, else the draft as JobGuard made it. */
 export function reviewRows(result: Result): DraftRow[] {
+  // Rows saved with the old fixed labels ("Practice job" / "Work") show as the whole job, as the review screen shows them.
   if (result.review) return result.review.lines.map(line => ({ id: line.id, description: line.description, quantity: line.quantity,
-    unitPricePence: line.unitPricePence, room: line.room, disposition: line.disposition }));
+    unitPricePence: line.unitPricePence, room: line.room === "Practice job" && line.category === "Work" ? WHOLE_JOB : line.room,
+    disposition: line.disposition }));
   // Older drafts (and minimal fixtures) may lack a row id, quantity or room: show them under the whole job.
   return result.proposal.lines.map((line, index) => ({ id: line.id ?? `row-${index}`, description: line.description.value,
     quantity: line.quantity?.value ?? null, unitPricePence: line.unitPricePence.value, room: line.room ?? WHOLE_JOB, disposition: "proposed" }));

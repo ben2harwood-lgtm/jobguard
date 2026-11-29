@@ -15,10 +15,32 @@ export function DesignedReview({ jobId }: { jobId: string }) {
   return <Screen title="Check your quote" active="jobs">{workspace => <FocusedReview key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId}/>}</Screen>;
 }
 
+type Checks = { unchecked: number; open: number };
+type Summary = { total: string; needed: string; unchecked: number; open: number; complete: boolean };
+
 /** "Total so far £x" and how many rows still need a price, for the rows that still count. */
 export function totalSummary(capture: CaptureWorkspaceResponse) {
   const total = draftTotal(reviewRows(capture));
   return { total: `Total so far ${pounds(total.pence)}`, needed: total.unpriced === 0 ? "Every row has a price" : `${total.unpriced} ${total.unpriced === 1 ? "row needs" : "rows need"} a price`, rows: total.counted };
+}
+
+/** Rows not yet checked (still proposed) and questions not yet answered, from the saved draft. */
+export function savedChecks(capture: CaptureWorkspaceResponse): Checks {
+  if (!capture.review) return { unchecked: reviewRows(capture).length, open: capture.proposal.questions.length };
+  return { unchecked: capture.review.lines.filter(line => line.disposition === "proposed").length,
+    open: capture.review.questions.filter(question => question.disposition !== "answered" || !question.answer?.trim()).length };
+}
+
+/** The same counts from the review on screen, so unsaved edits show: each row's status and each empty answer. */
+export function liveChecks(root: ParentNode): Checks {
+  const unchecked = [...root.querySelectorAll(".review-line .review-line-head > strong")].filter(node => node.textContent?.trim() === "proposed").length;
+  const open = [...root.querySelectorAll<HTMLInputElement>('.questions input[aria-label^="Answer "]')].filter(input => !input.value.trim()).length;
+  return { unchecked, open };
+}
+
+/** The quote's own total, still "incomplete" while any row needs a price or a check, or a question is open. */
+export function withChecks(price: { total: string; needed: string }, checks: Checks): Summary {
+  return { ...price, ...checks, complete: price.needed === "Every row has a price" && checks.unchecked === 0 && checks.open === 0 };
 }
 
 /** The review component's own live total ("Total so far £x · complete" or "· incomplete: N rows need a price"), split
@@ -29,10 +51,13 @@ export function summaryFromLabel(label: string): { total: string; needed: string
   return { total: match[1]!, needed: match[2] ? "Every row has a price" : match[3]! };
 }
 
-function Summary({ summary, where }: { summary: { total: string; needed: string }; where: "top" | "bottom" }) {
+function Summary({ summary, where }: { summary: Summary; where: "top" | "bottom" }) {
+  const parts = [summary.needed];
+  if (summary.unchecked) parts.push(`${summary.unchecked} ${summary.unchecked === 1 ? "row" : "rows"} to check`);
+  if (summary.open) parts.push(`${summary.open} ${summary.open === 1 ? "question" : "questions"} to answer`);
   return <p className="focused-review-total" data-testid={`focused-review-total-${where}`} aria-live={where === "top" ? "polite" : undefined}
     style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "4px 12px", margin: "8px 0", fontWeight: 600 }}>
-    <span>{summary.total}</span><span>{summary.needed}</span>
+    <span>{summary.total} · {summary.complete ? "complete" : "incomplete"}</span><span>{parts.join(" · ")}</span>
   </p>;
 }
 
@@ -42,6 +67,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   // The component keeps unsaved edits to itself; its running total shows them, so the two summaries follow that text.
   // Not read yet (undefined), the label's text, or null once the label is gone (the quote editor has its own totals).
   const [live, setLive] = useState<string | null | undefined>(undefined);
+  const [checks, setChecks] = useState<Checks | null>(null);
   const load = useCallback(async () => {
     setFailed(null);
     try {
@@ -57,13 +83,16 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     if (!capture || typeof document === "undefined") return;
     const root = document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
     if (!root) return;
-    const read = () => setLive(root.querySelector("[data-testid=running-total]")?.textContent ?? null);
+    const read = () => { setLive(root.querySelector("[data-testid=running-total]")?.textContent ?? null); setChecks(liveChecks(root)); };
     read();
     const watch = new MutationObserver(read);
     watch.observe(root, { subtree: true, childList: true, characterData: true });
-    return () => watch.disconnect();
+    // Typing an answer changes an input's value, which no DOM mutation reports.
+    root.addEventListener("input", read);
+    return () => { watch.disconnect(); root.removeEventListener("input", read); };
   }, [capture, jobId]);
-  const summary = !capture || live === null ? null : (live ? summaryFromLabel(live) : null) ?? totalSummary(capture);
+  const price = !capture || live === null ? null : (live ? summaryFromLabel(live) : null) ?? totalSummary(capture);
+  const summary = price && capture ? withChecks(price, checks ?? savedChecks(capture)) : null;
   const full = `/jobs/${encodeURIComponent(jobId)}/work`;
   const links = <p className="focused-review-links" data-testid="focused-review-links" style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
     <a className="btn ghost" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href="#focused-review-words">See the original words</a>
@@ -81,7 +110,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       : <>
         {summary && <Summary summary={summary} where="top"/>}
         {/* Inside Legacy, as on the Work page, so the app's own review styles (touch targets, the Move to… sheet) apply. */}
-        <Legacy label="Itemised quote"><ReviewProposal key={jobId} result={capture} back={() => location.assign(full)} proofStage={null} finalAccount={null} practiceTools={null} onSnapshot={setCapture} onScope={setCapture}/></Legacy>
+        <Legacy label="Itemised quote"><ReviewProposal key={jobId} result={capture} back={() => location.assign(full)} proofStage={null} beforeProof={null} beforeInvoices={null} finalAccount={null} practiceTools={null} onSnapshot={setCapture} onScope={setCapture}/></Legacy>
         {summary && <Summary summary={summary} where="bottom"/>}
         <details id="focused-review-words"><summary style={{ minHeight: 44, display: "flex", alignItems: "center" }}>The original words saved with this draft</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{capture.source.text}</pre></details>
         {links}

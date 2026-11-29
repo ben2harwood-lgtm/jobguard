@@ -12,7 +12,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void | (() => void)) => { if (hooks.collecting) hooks.effects.push(effect); },
 }));
-import { FocusedReview, summaryFromLabel, totalSummary } from "./focused-review";
+import { FocusedReview, liveChecks, savedChecks, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { Legacy, Shell } from "../../../designed-ui";
 
@@ -59,11 +59,9 @@ describe("V2-SQ-N focused review screen", () => {
     const reviews = all.filter(node => node.type === ReviewProposal);
     expect(reviews).toHaveLength(1);
     expect(reviews[0]!.props.result).toEqual(capture);
-    // Nothing from the Work page's other sections: no proof stage, practice tools or slots are passed in.
-    expect(reviews[0]!.props.proofStage).toBeNull();
-    // The quote editor fills finalAccount and practiceTools with its own panels unless they are explicitly null.
-    for (const slot of ["finalAccount", "practiceTools"]) expect(reviews[0]!.props[slot]).toBeNull();
-    for (const slot of ["beforeProof", "beforeInvoices"]) expect(reviews[0]!.props[slot]).toBeUndefined();
+    // Nothing from the Work page's other sections: every proof, practice and final-account slot is explicitly empty,
+    // as the quote editor fills finalAccount and practiceTools with its own panels unless they are null.
+    for (const slot of ["proofStage", "beforeProof", "beforeInvoices", "finalAccount", "practiceTools"]) expect(reviews[0]!.props[slot]).toBeNull();
     // The only components on the screen are the shell, the review (inside Legacy, so the app's review styles apply) and the total line.
     const components = new Set(all.map(node => node.type).flatMap(type => typeof type === "function" ? [type.name] : []));
     expect([...components].sort()).toEqual(["Legacy", "ReviewProposal", "Shell", "Summary"]);
@@ -92,7 +90,7 @@ describe("V2-SQ-N focused review screen", () => {
     (review.props.onSnapshot as (snapshot: unknown) => void)(saved);
     const summaries = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
     expect(summaries.map(node => node.props.summary)).toEqual([1, 2].map(() =>
-      ({ total: "Total so far £150.00", needed: "Every row has a price", rows: 3 })));
+      ({ total: "Total so far £150.00", needed: "Every row has a price", rows: 3, unchecked: 0, open: 0, complete: true })));
   });
 
   it("reads the review's live total, so unsaved edits show in both summaries", () => {
@@ -108,5 +106,40 @@ describe("V2-SQ-N focused review screen", () => {
     await vi.waitFor(() => expect(nodes(render()).some(node => node.props.title === "This job has no draft to check")).toBe(true));
     expect(nodes(render()).filter(node => node.type === "a").map(node => node.props.href)).toEqual([`/jobs/${jobId}/work`]);
     expect(nodes(render()).some(node => node.type === ReviewProposal)).toBe(false);
+  });
+  it("stays incomplete while any row is unchecked or a question is open, and says how many", async () => {
+    // A fresh draft: every row is still proposed and its questions are unanswered.
+    const asked = { ...capture, proposal: { ...capture.proposal, questions: [{ question: { value: "Which tiles?" } }] } };
+    expect(savedChecks(asked as never)).toEqual({ unchecked: 3, open: 1 });
+    const priced = { total: "Total so far £10.00", needed: "Every row has a price" };
+    expect(withChecks(priced, { unchecked: 0, open: 0 }).complete).toBe(true);
+    expect(withChecks(priced, { unchecked: 1, open: 0 }).complete).toBe(false);
+    expect(withChecks(priced, { unchecked: 0, open: 1 }).complete).toBe(false);
+    expect(withChecks({ ...priced, needed: "1 row needs a price" }, { unchecked: 0, open: 0 }).complete).toBe(false);
+    request.mockResolvedValue(Response.json(asked));
+    await mount();
+    const [top] = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
+    expect(top!.props.summary).toMatchObject({ unchecked: 3, open: 1, complete: false });
+    const shown = (top!.type as (props: unknown) => React.ReactNode)(top!.props);
+    expect(text(shown)).toBe("Total so far £125.50 · incomplete1 row needs a price · 3 rows to check · 1 question to answer");
+  });
+
+  it("reads unchecked rows and empty answers from the review on screen, so unsaved checks count", () => {
+    const strong = (value: string) => ({ textContent: value });
+    const answer = (value: string) => ({ value });
+    const root = { querySelectorAll: (selector: string) => selector.startsWith(".review-line")
+      ? [strong("proposed"), strong("accepted"), strong(" proposed ")] : [answer(""), answer("Grey"), answer("  ")] };
+    expect(liveChecks(root as never)).toEqual({ unchecked: 2, open: 2 });
+  });
+
+  for (const status of [401, 403, 404]) it(`shows another firm's job (${status}) with no rows and no total`, async () => {
+    request.mockResolvedValue(Response.json({ code: "NOT_FOUND" }, { status }));
+    render(); hooks.collecting = false; hooks.effects.forEach(effect => effect());
+    const title = status === 404 ? "This job has no draft to check" : "You cannot open this job";
+    await vi.waitFor(() => expect(nodes(render()).some(node => node.props.title === title)).toBe(true));
+    const all = nodes(render());
+    expect(all.some(node => node.type === ReviewProposal)).toBe(false);
+    expect(all.some(node => typeof node.type === "function" && node.type.name === "Summary")).toBe(false);
+    expect(text(render())).not.toMatch(/£|Total so far/u);
   });
 });
