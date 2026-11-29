@@ -240,6 +240,9 @@ export { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
 
 export { V2FilesystemStorage, isV2FileVersion } from "@jobguard/storage";
 
+// Q06 V2-K9 RAMS draft (separate registration block).
+export { RamsRepository } from "./v2-rams-repository.js";
+export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
 export * from "./v2-work-plan-templates.js";
@@ -248,3 +251,6 @@ export * from "./v2-work-plan-templates.js";
 export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";
 // V2-F8 who was on site today.
 export * from "./v2-site-attendance-repository.js";
+// V2-K4: fictional automatic chasing; never a production send capability.
+export { V2ChaseRepository } from "./v2-chase-repository.js";
+export { V2ChaseError, requireV2Chasing } from "./v2-chase-policy.js";

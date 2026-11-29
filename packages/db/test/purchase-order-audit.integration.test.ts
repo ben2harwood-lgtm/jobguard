@@ -48,6 +48,9 @@ beforeAll(async () => {
         "_v2_plan_disposition.sql", "_v2_plan_variation_scope.sql", "_v2_measurement.sql",
         // V2-C3C
         "_v2_crew_contact.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+    // Q06 V2-K9: V2-only migration is exercised by the dedicated seed suite.
+    if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
+      && String(values?.[0]).endsWith("_v2_rams_draft.sql")) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);
   await admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [DEMO_TENANT_ID]);
@@ -584,3 +587,8 @@ it("refuses direct manual attestations outside the demo database; dropping the g
   expect((await admin.query("SELECT actor_membership_id FROM app.purchase_order_manual_attestation WHERE id=$1", [fact.attestationId])).rows)
     .toEqual([{ actor_membership_id: f.auth.membershipId }]);
 });
+
+// V2-K4 deferral: 2019_automatic_chasing.sql is a checked local-bootstrap migration,
+// outside MIGRATION_URLS and this production-schema PO upgrade harness. Its real
+// PostgreSQL audit/RLS/upgrade coverage is tools/v2/chasing.integration.test.mjs;
+// expected catalogs are tools/v2/proofs/2019_automatic_chasing.proof.json.
