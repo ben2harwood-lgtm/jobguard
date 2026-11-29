@@ -1,7 +1,8 @@
-import { Module, Inject, Injectable, UnauthorizedException, type CanActivate, type DynamicModule, type ExecutionContext } from "@nestjs/common";
+import { Module, Inject, Injectable, Optional, UnauthorizedException, type CanActivate, type DynamicModule, type ExecutionContext } from "@nestjs/common";
 import { machineRegistrationEnabled } from "@jobguard/config";
 import { Pool } from "pg";
 import { ApplicationAuthGuard } from "../auth/application-auth.guard.js";
+import { LINKED_PRACTICE_PAIR, type LinkedPracticePairCheck } from "../auth/linked-practice-pair.js";
 import { createIdentityApplication } from "../auth/identity.application.js";
 import type { IdentityApplication } from "../auth/identity.application.js";
 import { IDENTITY_APPLICATION } from "../auth/identity-http.js";
@@ -15,8 +16,8 @@ export { machineRegistrationEnabled } from "@jobguard/config";
 @Injectable()
 export class MachineApplicationAuthGuard implements CanActivate {
   private readonly applicationGuard: ApplicationAuthGuard;
-  constructor(@Inject(IDENTITY_APPLICATION) application: () => IdentityApplication) {
-    this.applicationGuard = new ApplicationAuthGuard(application);
+  constructor(@Inject(IDENTITY_APPLICATION) application: () => IdentityApplication, @Optional() @Inject(LINKED_PRACTICE_PAIR) linkedPair?: LinkedPracticePairCheck) {
+    this.applicationGuard = new ApplicationAuthGuard(application, linkedPair);
   }
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<{ path: string; originalUrl: string; method: string; headers: Record<string, unknown> }>();
