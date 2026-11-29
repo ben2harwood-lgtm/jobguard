@@ -3799,8 +3799,11 @@ test("C5 the linked builder marks each non-proof scope item done; the proof item
   assert.equal(done.items.find(item => item.scopeItemId === first.scopeItemId).stage, "complete");
   const [event, ...extra] = await c5Events(jobId);
   assert.equal(extra.length, 0, "one audit event for one press");
-  assert.match(event.actor_ref, /^membership:/u);
-  assert.deepEqual(event.payload.references, { jobId, scopeItemId: first.scopeItemId });
+  // The audit names the builder's real membership; the audit seal adds its own attribution fields beside these.
+  const { rows: [credential] } = await admin.query("SELECT membership_id FROM control_plane.identity_practice_credential WHERE token_digest = $1",
+    [createHash("sha256").update(builder.sessionId).digest("hex")]);
+  assert.equal(event.actor_ref, `membership:${credential.membership_id}`);
+  assert.deepEqual([event.payload.references.jobId, event.payload.references.scopeItemId], [jobId, first.scopeItemId]);
   // Pressing again, even with the old revision, changes nothing and records nothing.
   assert.deepEqual(await json(await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(first) })), done);
   assert.equal((await c5Events(jobId)).length, 1);
