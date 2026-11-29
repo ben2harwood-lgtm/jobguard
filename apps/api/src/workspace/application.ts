@@ -38,6 +38,7 @@ import { SandboxService } from "../sandbox/sandbox.service.js";
 import { CaptureApplication } from "../capture/capture.application.js";
 import { QuoteApplication } from "../quote/quote.application.js";
 import { WorkPlanApplication } from "./work-plan.application.js";
+import { MeasurementApplication } from "./measurement.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-C6
@@ -126,7 +127,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const siteProgress = new SiteProgressApplication(dependencies.pool, dependencies.sessionId);
   // V2-C6 add a line to a quote before it is sent.
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
-  return Object.freeze({
+  return Object.freeze({ measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance, siteProgress, quoteLines, commercialIntegrityV3: Object.freeze({
