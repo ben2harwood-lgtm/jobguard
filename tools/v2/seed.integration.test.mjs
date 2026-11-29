@@ -99,7 +99,7 @@ const counts = async () => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.quote_acceptance) AS acceptances,
   (SELECT count(*)::int FROM app.action_outbox) AS sends`)).rows[0];
 
-let jobId;
+let jobId, firstSession, secondSession;
 before(async () => {
   await verifyDatabaseTarget(admin, systemId, embedded);
   process.env.JOBGUARD_LOCAL_V2 = "1";
@@ -152,7 +152,8 @@ test("SX fixed GET list has working positive controls before checking refusals",
 // End V2-SX positive and refusal block.
 
 test("a fresh owner session reloads the fictional job, both work areas and the exact acceptance", async () => {
-  const { cookies } = await signIn("builder");
+  firstSession = await signIn("builder");
+  const { cookies } = firstSession;
   const first = await json(await request(jobsPath, { cookies }));
   const second = await json(await request(jobsPath, { cookies }));
   assert.deepEqual(second, first);
@@ -202,7 +203,8 @@ test("the checked bootstrap reruns without duplicating or delivering anything", 
 });
 
 test("the second firm's fresh session cannot list or open the job, and forced RLS hides its rows", async () => {
-  const { cookies, realContext, sessionId } = await signIn("second-builder");
+  secondSession = await signIn("second-builder");
+  const { cookies, realContext, sessionId } = secondSession;
   assert.deepEqual((await json(await request(jobsPath, { cookies }))).jobs, []);
   for (const suffix of ["proposal", "quotes", "quotes/acceptance"]) {
     assert.deepEqual(await json(await request(`/api/jobs/${jobId}/${suffix}`, { cookies }), 404),
@@ -1135,6 +1137,253 @@ test("each recorded plan edit appends one audit event in its transaction, and a 
   const { rowCount } = await withTenant(runtime, outsider.realContext, db => db.$client.query(
     "SELECT 1 FROM app.audit_event WHERE subject_ref = $1", [draftJob]));
   assert.equal(rowCount, 0, "the second firm cannot see the edit events");
+});
+
+// Q06 V2-K9 RAMS: own block, using the suite's shared sign-in and real V2 database.
+import { RamsApplication } from "../../apps/api/dist/workspace/index.js";
+import { RamsRepository } from "../../packages/db/dist/index.js";
+
+async function ramsFixture() {
+  const fixture = await draftForPlan();
+  const app = new RamsApplication(runtime, fixture.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, fixture.sessionId);
+  const run = async (action, extra = {}) => {
+    const view = await app.read(fixture.draftJob);
+    return app.command(fixture.draftJob, { version: "rams-command.v1", commandId: randomUUID(), action,
+      expectedVersion: view.drafts.at(-1)?.revision ?? 0, quoteRevisionId: view.plan.quoteRevisionId,
+      expectedPlanVersion: view.plan.planVersion, ...extra });
+  };
+  return { ...fixture, app, context, run };
+}
+const ramsEvents = async job => (await admin.query(`SELECT event_type,actor_ref,payload FROM app.audit_event
+  WHERE subject_ref=$1 AND event_type LIKE 'v2.rams_draft.%' ORDER BY sequence`, [job])).rows;
+const ramsRows = async job => (await admin.query("SELECT snapshot FROM app.v2_rams_draft WHERE job_id=$1 ORDER BY revision", [job])).rows;
+
+test("Q06 RAMS: hazards, completion, signing, persistence and plan regeneration retain the signed version", async () => {
+  const f = await ramsFixture();
+  let draft = await f.run("generate");
+  assert.match(JSON.stringify(draft.sections), /Tile-cutting dust/u);
+  assert.match(JSON.stringify(draft.sections), /Occupied home/u);
+  assert.doesNotMatch(JSON.stringify(draft), /pence|£|signedDeltaPence|shadow/u);
+  await assert.rejects(f.run("sign", { checkedAllSections: true, signerName: "Fictional Builder" }), { code: "RAMS_INCOMPLETE" });
+  const hazard = draft.sections.find(section => section.key.includes(":tiling-tile"));
+  draft = await f.run("edit", { sectionKey: hazard.key, text: "Fictional builder checked the protected cutting area." });
+  for (const section of draft.sections.filter(section => section.required)) {
+    draft = await f.run("edit", { sectionKey: section.key, text: "Fictional site-specific details checked by the builder." });
+  }
+  const signed = await f.run("sign", { checkedAllSections: true, signerName: "Fictional Builder" });
+  assert.equal(signed.status, "signed"); assert.ok(signed.signedBy); assert.ok(signed.signedAt);
+  for (const sql of ["UPDATE app.v2_rams_draft SET revision=revision WHERE job_id=$1 AND snapshot->>'status'='signed'",
+    "DELETE FROM app.v2_rams_draft WHERE job_id=$1 AND snapshot->>'status'='signed'"]) {
+    await assert.rejects(withTenant(runtime, f.context, db => db.$client.query(sql, [f.draftJob])), { code: "42501" });
+  }
+  const frozen = JSON.stringify(signed);
+  assert.deepEqual((await new RamsApplication(runtime, f.sessionId).read(f.draftJob)).drafts.at(-1), signed);
+  await assert.rejects(f.run("sign", { checkedAllSections: true, signerName: "Fictional Builder" }), { code: "RAMS_DRAFT_REQUIRED" });
+  const plan = await f.read();
+  await f.edit(planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { durationMinutes: 300 }));
+  await assert.rejects(f.run("sign", { checkedAllSections: true, signerName: "Fictional Builder" }), { code: "RAMS_PLAN_CHANGED" });
+  const regenerated = await f.run("generate");
+  assert.equal(regenerated.status, "draft"); assert.equal(regenerated.documentVersion, 2);
+  assert.equal(regenerated.planVersion, 1);
+  assert.equal(regenerated.sections.find(section => section.key === hazard.key).text, "Fictional builder checked the protected cutting area.");
+  assert.equal(regenerated.sections.find(section => section.key === hazard.key).needsReview, true);
+  assert.equal(JSON.stringify((await f.app.read(f.draftJob)).drafts.find(row => row.revision === signed.revision)), frozen);
+  await assert.rejects(f.run("sign", { checkedAllSections: true, signerName: "Fictional Builder" }), { code: "RAMS_INCOMPLETE" });
+  const editedAfterSign = await f.run("edit", { sectionKey: hazard.key, text: "Fictional controls checked against the changed task." });
+  assert.equal(editedAfterSign.signedBy, null);
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("Q06 RAMS: a signed version keeps the site address it was signed with after a later correction", async () => {
+  const f = await ramsFixture();
+  const { parties } = createWorkspaceApplication({ pool: runtime, sessionId: f.sessionId });
+  const customer = { version: "customer.v1", type: "person", name: "Fictional RAMS Customer",
+    email: "rams-customer@jobguard-v2.invalid", phone: "+447700900043" };
+  const saveSite = async line => {
+    const view = await parties.view({ sessionId: f.sessionId }, f.draftJob);
+    await parties.command({ sessionId: f.sessionId }, f.draftJob, {
+      version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+      expectedJobRevision: view.jobRevision, expectedBindingId: view.currentIds?.bindingId ?? null, customer, customerRef: null,
+      site: { version: "site.v1", addressLines: [line], town: "Sampleford", postcode: "ZY1 0AA" },
+      savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+      payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+    });
+  };
+  await saveSite("44 Make-Believe Mews");
+  let draft = await f.run("generate");
+  assert.equal(draft.job.address, "44 Make-Believe Mews, Sampleford, ZY1 0AA");
+  for (const section of draft.sections.filter(section => section.required)) {
+    draft = await f.run("edit", { sectionKey: section.key, text: "Fictional site-specific details checked by the builder." });
+  }
+  // A correction between drafting and signing does not slip into the version the builder checked.
+  await saveSite("46 Make-Believe Mews");
+  const signed = await f.run("sign", { checkedAllSections: true, signerName: "Fictional Builder" });
+  assert.deepEqual(signed.job, draft.job, "signing keeps the details shown on the checked draft");
+  await saveSite("45 Make-Believe Mews");
+  const view = await f.app.read(f.draftJob);
+  assert.equal(view.job.address, "45 Make-Believe Mews, Sampleford, ZY1 0AA", "the screen shows the corrected job details");
+  assert.deepEqual(view.drafts.find(row => row.revision === signed.revision), signed, "the signed version is unchanged");
+  assert.equal(view.drafts.find(row => row.revision === signed.revision).job.address, "44 Make-Believe Mews, Sampleford, ZY1 0AA");
+  const fresh = await f.run("generate");
+  assert.equal(fresh.job.address, "45 Make-Believe Mews, Sampleford, ZY1 0AA", "a new draft takes the corrected details");
+});
+
+test("Q06 RAMS: an extra approved without a plan edit blocks signing, even mid-command, until regenerated", async () => {
+  // A real live practice job with a real approved extra (no plan edit, so the plan version stays the same).
+  const { jobId: liveJob, sessionId } = await pxLiveJob();
+  const app = new RamsApplication(runtime, sessionId);
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const { variation } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const run = async (action, extra = {}) => {
+    const view = await app.read(liveJob);
+    return app.command(liveJob, { version: "rams-command.v1", commandId: randomUUID(), action,
+      expectedVersion: view.drafts.at(-1)?.revision ?? 0, quoteRevisionId: view.plan.quoteRevisionId,
+      expectedPlanVersion: view.plan.planVersion, ...extra });
+  };
+  let draft = await run("generate");
+  assert.match(draft.planHash, /^[a-f0-9]{64}$/u);
+  for (const section of draft.sections.filter(section => section.required)) {
+    draft = await run("edit", { sectionKey: section.key, text: "Fictional site-specific details checked by the builder." });
+  }
+  const view = await app.read(liveJob);
+  assert.equal(view.canSign, true);
+  // The caller's plan is read before the command takes the lock (as RamsApplication does).
+  const plans = new WorkPlanRepository(runtime);
+  const stale = await plans.open(context, liveJob);
+  const proposalId = randomUUID(), scopeItemId = randomUUID();
+  const vary = (action, fields) => variation.command(liveJob, { version: "variation-command.v1", action, ...fields });
+  const proposed = await vary("propose", { proposalId, scopeItemId, existingScopeItemId: null, lineageParentScopeItemId: null,
+    description: "Add trim", captureText: "Customer asks about trim",
+    price: { quantity: "1", unit: "item", unitRatePence: 12500, direction: "addition" } });
+  await vary("approve", { variationId: proposalId, revisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId,
+    approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  const fresh = await plans.open(context, liveJob);
+  assert.equal(fresh.version, stale.version, "the approval is not a plan edit");
+  assert.ok(fresh.unplanned.some(item => item.scopeItemId === scopeItemId));
+  const sign = { version: "rams-command.v1", commandId: randomUUID(), action: "sign", expectedVersion: view.drafts.at(-1).revision,
+    quoteRevisionId: stale.quoteRevisionId, expectedPlanVersion: stale.version, checkedAllSections: true, signerName: "Fictional Builder" };
+  const before = (await ramsRows(liveJob)).length;
+  // The approval landed between the caller's read and the lock: the sign re-reads the work under the lock.
+  await assert.rejects(new RamsRepository(runtime).command(context, liveJob, sessionId, sign, stale, view.job),
+    { code: "RAMS_PLAN_CHANGED" });
+  // With the current plan too, the draft no longer matches the work.
+  assert.equal((await app.read(liveJob)).canSign, false);
+  await assert.rejects(run("sign", { checkedAllSections: true, signerName: "Fictional Builder" }), { code: "RAMS_PLAN_CHANGED" });
+  assert.equal((await ramsRows(liveJob)).length, before, "nothing is signed");
+  const regenerated = await run("generate");
+  assert.ok(regenerated.sections.some(section => section.key === `hazards:${scopeItemId}:unplanned` && section.required),
+    "the regenerated draft lists the new work for the builder's own hazards");
+});
+
+
+test("Q06 RAMS: each generate/edit/sign audits once; replay, stale input and forced audit failures", async () => {
+  const f = await ramsFixture();
+  const failing = { async connect() {
+    const client = await runtime.connect();
+    const query = client.query.bind(client), release = client.release.bind(client);
+    client.query = (sql, ...rest) => typeof sql === "string" && sql.includes("app.append_audit(")
+      ? Promise.reject(Object.assign(new Error("forced RAMS audit failure"), { code: "FORCED" })) : query(sql, ...rest);
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  const exercise = async (action, extra = {}) => {
+    const view = await f.app.read(f.draftJob), plan = await f.read();
+    const command = { version: "rams-command.v1", commandId: randomUUID(), action,
+      expectedVersion: view.drafts.at(-1)?.revision ?? 0, quoteRevisionId: plan.quoteRevisionId,
+      expectedPlanVersion: plan.version, ...extra };
+    const before = (await ramsEvents(f.draftJob)).length;
+    const rowCount = (await ramsRows(f.draftJob)).length;
+    await assert.rejects(new RamsRepository(failing).command(f.context, f.draftJob, f.sessionId, command, plan, view.job), { code: "FORCED" });
+    assert.equal((await ramsRows(f.draftJob)).length, rowCount, `${action} snapshot rolls back`);
+    assert.equal((await ramsEvents(f.draftJob)).length, before, `${action} audit rolls back`);
+    const saved = await f.app.command(f.draftJob, command);
+    const replays = await Promise.all([f.app.command(f.draftJob, command), f.app.command(f.draftJob, command)]);
+    for (const replay of replays) assert.deepEqual(replay, saved);
+    assert.equal((await ramsEvents(f.draftJob)).length, before + 1);
+    const event = (await ramsEvents(f.draftJob)).at(-1);
+    assert.equal(event.actor_ref, `membership:${saved.actorMembershipId}`);
+    assert.equal(event.payload.references.commandId, command.commandId);
+    assert.equal("version" in event.payload.references, false);
+    assert.match(event.payload.hashes.snapshot, /^[a-f0-9]{64}$/u);
+    assert.doesNotMatch(JSON.stringify(event.payload), /Fictional|@|To complete|Tile-cutting/u);
+    if (action === "edit") await assert.rejects(f.app.command(f.draftJob, { ...command, text: command.text + " Changed" }), { code: "RAMS_COMMAND_CONFLICT" });
+    if (action === "sign") await assert.rejects(f.app.command(f.draftJob, { ...command, signerName: "Another fictional person" }), { code: "RAMS_COMMAND_CONFLICT" });
+    await assert.rejects(f.app.command(f.draftJob, { ...command, expectedVersion: command.expectedVersion + 1 }), { code: "RAMS_COMMAND_CONFLICT" });
+    await assert.rejects(f.app.command(f.draftJob, { ...command, commandId: randomUUID() }), { code: "RAMS_VERSION_CONFLICT" });
+    return saved;
+  };
+  let draft = await exercise("generate");
+  for (const section of draft.sections.filter(section => section.required)) {
+    draft = await exercise("edit", { sectionKey: section.key, text: "Fictional site details checked." });
+  }
+  const signed = await exercise("sign", { checkedAllSections: true, signerName: "Fictional Builder" });
+  assert.equal(signed.status, "signed");
+  assert.deepEqual(new Set((await ramsEvents(f.draftJob)).map(event => event.event_type)),
+    new Set(["v2.rams_draft.generated", "v2.rams_draft.section_edited", "v2.rams_draft.signed"]));
+  // Editing a signed document appends a new draft, and cannot overwrite its signature.
+  const next = await f.run("edit", { sectionKey: "site-rules", text: "Fictional new site rules." });
+  assert.equal(next.documentVersion, 2); assert.equal(next.status, "draft"); assert.equal(next.signedAt, null);
+  assert.deepEqual((await ramsRows(f.draftJob)).find(row => row.snapshot.revision === signed.revision).snapshot, signed);
+  const old = await f.read();
+  await f.edit(planEdit(old, old.tasks[0], { durationMinutes: 91 }));
+  await assert.rejects(f.app.command(f.draftJob, { version: "rams-command.v1", commandId: randomUUID(), action: "generate",
+    expectedVersion: next.revision, quoteRevisionId: old.quoteRevisionId, expectedPlanVersion: old.version }), { code: "RAMS_PLAN_CHANGED" });
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("Q06 RAMS: forced RLS, append-only grants, second firm and wrong-job FK; migration reapplies without rewriting", async () => {
+  const f = await ramsFixture(), draft = await f.run("generate");
+  const outsider = await signIn("second-builder");
+  const { context: otherPractice } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const { rows: [acl] } = await admin.query(`SELECT relforcerowsecurity AND relrowsecurity AS forced,
+    pg_get_userbyid(relowner) AS owner,
+    has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_worker',oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access
+    FROM pg_class WHERE oid='app.v2_rams_draft'::regclass`);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false, worker_access: false });
+  const insert = `INSERT INTO app.v2_rams_draft
+    (tenant_id,job_id,command_id,revision,quote_revision_id,plan_version,request_hash,snapshot,actor_membership_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`;
+  const values = [f.context.tenantId, f.draftJob, randomUUID(), 2, draft.quoteRevisionId, draft.planVersion,
+    "a".repeat(64), JSON.stringify({ ...draft, revision: 2 }), draft.actorMembershipId];
+  for (const context of [outsider.realContext, otherPractice]) {
+    const query = (sql, args) => withTenant(runtime, context, db => db.$client.query(sql, args));
+    assert.equal((await query("SELECT * FROM app.v2_rams_draft WHERE job_id=$1", [f.draftJob])).rowCount, 0);
+    await assert.rejects(query(insert, values), { code: "42501" });
+    await assert.rejects(query("UPDATE app.v2_rams_draft SET revision=revision WHERE job_id=$1", [f.draftJob]), { code: "42501" });
+    await assert.rejects(query("DELETE FROM app.v2_rams_draft WHERE job_id=$1", [f.draftJob]), { code: "42501" });
+  }
+  assert.equal((await runtime.query("SELECT * FROM app.v2_rams_draft")).rowCount, 0);
+  const ownQuery = (sql, args) => withTenant(runtime, f.context, db => db.$client.query(sql, args));
+  await assert.rejects(ownQuery("UPDATE app.v2_rams_draft SET revision=revision WHERE job_id=$1", [f.draftJob]), { code: "42501" });
+  await assert.rejects(ownQuery("DELETE FROM app.v2_rams_draft WHERE job_id=$1", [f.draftJob]), { code: "42501" });
+  const otherJob = await draftForPlan();
+  const wrong = [...values]; wrong[1] = otherJob.draftJob;
+  wrong[7] = JSON.stringify({ ...draft, jobId: otherJob.draftJob, revision: 2 });
+  await assert.rejects(ownQuery(insert, wrong), { code: "23503" });
+  const before = await ramsRows(f.draftJob);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2068_v2_rams_draft.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await ramsRows(f.draftJob), before);
+  await assert.rejects(new RamsApplication(runtime, outsider.sessionId).read(f.draftJob), { code: "NOT_FOUND" });
+});
+
+test("Q06 RAMS: V2 off and non-synthetic modes refuse before reading or writing", async () => {
+  const { sessionId } = await signIn("builder");
+  const app = new RamsApplication(runtime, sessionId), original = process.env.JOBGUARD_LOCAL_V2;
+  try {
+    process.env.JOBGUARD_LOCAL_V2 = "0";
+    await assert.rejects(app.read(jobId), { code: "SYNTHETIC_MODE_REQUIRED" });
+    await assert.rejects(app.command(jobId, {}), { code: "SYNTHETIC_MODE_REQUIRED" });
+    process.env.JOBGUARD_LOCAL_V2 = "1";
+    for (const mode of ["pilot_no_charge", "production_billing"]) {
+      const saved = process.env.JOBGUARD_ENV; process.env.JOBGUARD_ENV = mode;
+      try { await assert.rejects(app.read(jobId), { code: "SYNTHETIC_MODE_REQUIRED" }); }
+      finally { process.env.JOBGUARD_ENV = saved; }
+    }
+  } finally { process.env.JOBGUARD_LOCAL_V2 = original; }
 });
 
 const generatedEvents = async quoteRevisionId => (await admin.query(`SELECT tenant_id, actor_ref, subject_ref, payload
@@ -2541,6 +2790,108 @@ test("F8: the attendance route answers the signed-in builder and refuses typed c
   assert.equal((await request(`/jobs/${jobId}/records`, { cookies })).status, 200);
 });
 
+test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
+  const { draftJob, read } = await draftForPlan();
+  const { cookies } = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const jar = value => Object.fromEntries(value.split("; ").map(pair => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]));
+  const mine = jar(cookies);
+  const theirs = jar(outsider.cookies);
+  assert.ok(mine.jobguard_session && mine.jg_session && mine.jg_practice_pair, "the builder is a linked practice session");
+  const join = entries => Object.entries(entries).filter(([, value]) => value !== undefined).map(([name, value]) => `${name}=${value}`).join("; ");
+  const tampered = mine.jg_practice_pair.slice(0, -1) + (mine.jg_practice_pair.endsWith("0") ? "1" : "0");
+  const unpaired = {
+    "session only": join({ jg_session: mine.jg_session }),
+    "no pairing receipt": join({ ...mine, jg_practice_pair: undefined }),
+    "no identity sign-in": join({ ...mine, jobguard_session: undefined }),
+    "another firm's receipt": join({ ...mine, jg_practice_pair: theirs.jg_practice_pair }),
+    "another firm's identity": join({ ...mine, jobguard_session: theirs.jobguard_session }),
+    "a stale or altered receipt": join({ ...mine, jg_practice_pair: tampered }),
+    // Next reads the last copy of a cookie and decodes it, so the gate must check that same value.
+    "a copied session behind a decoy copy": `jg_session=invalid; ${join({ jg_session: mine.jg_session })}`,
+    "a percent-encoded copied session": join({ jg_session: `%${mine.jg_session.charCodeAt(0).toString(16)}${mine.jg_session.slice(1)}` }),
+  };
+  const reads = [`/api/v2-backend/jobs/${draftJob}/work-plan`, `/api/v2-backend/jobs/${draftJob}/attendance`,
+    `/api/v2-backend/jobs/${draftJob}/quote-prompts`, "/api/practice-sent", `/api/jobs/${draftJob}/final-account/lock`];
+  // On a phone, Next forwards the rest of /api/v2-backend/* to the API, so the API's own guard checks the pairing
+  // too. This suite calls the API directly, which is the same guard and also covers a caller that skips Next.
+  const api = (path, { body, cookies: cookie } = {}) => fetch(`${settings.NEXT_PUBLIC_API_URL}${path}`, {
+    headers: { origin, "content-type": "application/json", cookie }, ...(body && { method: "POST", body: JSON.stringify(body) }) });
+  const apiReads = [`/jobs/${draftJob}/quotes`, `/jobs/${draftJob}/quotes/acceptance`, `/jobs/${draftJob}/quotes/activation`];
+  for (const path of apiReads) assert.notEqual((await api(path, { cookies })).status, 401, `api ${path}`);
+  // Positive control: the paired builder reads each of them.
+  for (const path of reads) assert.notEqual((await request(path, { cookies })).status, 401, path);
+  const plan = await read();
+  const day = await londonToday();
+  const edits = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan_edit WHERE job_id = $1", [draftJob])).rows[0].n;
+  const before = { edits: await edits(), effects: await effectCounts() };
+  for (const [label, bad] of Object.entries(unpaired)) {
+    for (const path of reads) {
+      const response = await request(path, { cookies: bad });
+      assert.equal(response.status, 401, `${label}: ${path}`);
+      assert.equal((await response.json()).code, "UNAUTHENTICATED", `${label}: ${path}`);
+    }
+    const edit = await request(`/api/v2-backend/jobs/${draftJob}/work-plan`, { cookies: bad,
+      body: planEdit(plan, plan.tasks[0], { durationMinutes: 45 }) });
+    assert.equal(edit.status, 401, `${label}: work-plan edit`);
+    const tap = await request(`/api/v2-backend/jobs/${draftJob}/attendance`, { cookies: bad, body: tapCommand(day) });
+    assert.equal(tap.status, 401, `${label}: attendance tap`);
+    const live = await request(`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { cookies: bad,
+      body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
+    assert.equal(live.status, 401, `${label}: switch live`);
+    const original = await request(`/api/jobs/${draftJob}/quotes/activation`, { cookies: bad,
+      body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
+    assert.equal(original.status, 401, `${label}: switch live on the original URL`);
+    for (const path of apiReads) {
+      const response = await api(path, { cookies: bad });
+      assert.equal(response.status, 401, `${label}: api ${path}`);
+      assert.equal((await response.json()).code, "UNAUTHENTICATED", `${label}: api ${path}`);
+    }
+    const save = await api(`/jobs/${draftJob}/quotes`, { cookies: bad, body: {} });
+    assert.equal(save.status, 401, `${label}: api quote save`);
+    // Routes that build their application directly, not through the workspace helper, are behind the same gate.
+    for (const path of [`/api/jobs/${draftJob}/supplier-lines`, `/api/jobs/${draftJob}/commercial-integrity`]) {
+      const response = await request(path, { cookies: bad });
+      assert.equal(response.status, 401, `${label}: ${path}`);
+    }
+    const discard = await request(`/api/jobs/${draftJob}/discard`, { cookies: bad, body: { version: "draft_discard_v1", revision: 1 } });
+    assert.equal(discard.status, 401, `${label}: discard`);
+    const apiLive = await api(`/jobs/${draftJob}/quotes/activation`, { cookies: bad,
+      body: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
+    assert.equal(apiLive.status, 401, `${label}: api switch live`);
+  }
+  // Every V2 save also needs a configured origin (rule 21); a foreign or missing origin writes nothing.
+  const posts = [[`/api/v2-backend/jobs/${draftJob}/work-plan`, planEdit(plan, plan.tasks[0], { durationMinutes: 45 })],
+    [`/api/v2-backend/jobs/${draftJob}/attendance`, tapCommand(day)],
+    [`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }],
+    [`/api/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }]];
+  // Quote saves too, on the original web route and on the API directly.
+  posts.push([`/api/jobs/${draftJob}/quotes`, {}]);
+  for (const headers of [{ origin: "https://other.example.invalid" }, {}]) {
+    const response = await fetch(`${settings.NEXT_PUBLIC_API_URL}/jobs/${draftJob}/quotes`, { method: "POST",
+      headers: { "content-type": "application/json", cookie: cookies, ...headers }, body: "{}" });
+    assert.equal(response.status, 403, "api quote save");
+    assert.equal((await response.json()).code, "ORIGIN_FORBIDDEN", "api quote save");
+  }
+  // An unconfigured loopback name for the same server is foreign too: no development fallback on V2.
+  const loopback = origin.includes("://127.0.0.1:") ? [{ origin: origin.replace("://127.0.0.1:", "://localhost:") }] : [];
+  for (const [path, body] of posts) {
+    for (const headers of [{ origin: "https://other.example.invalid" }, {}, ...loopback]) {
+      const response = await fetch(`${origin}${path}`, { method: "POST",
+        headers: { "content-type": "application/json", cookie: cookies, ...headers }, body: JSON.stringify(body) });
+      assert.equal(response.status, 403, path);
+      assert.equal((await response.json()).code, "ORIGIN_FORBIDDEN", path);
+    }
+  }
+  assert.deepEqual({ edits: await edits(), effects: await effectCounts() }, before, "nothing written");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_site_attendance WHERE job_id = $1", [draftJob])).rows[0].n, 0,
+    "no attendance tap");
+  assert.notEqual((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "live", "not switched live");
+  // And the paired builder's own save still goes through.
+  await json(await request(`/api/v2-backend/jobs/${draftJob}/work-plan`, { cookies, body: planEdit(plan, plan.tasks[0], { durationMinutes: 45 }) }));
+  assert.equal(await edits(), before.edits + 1);
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
@@ -2613,6 +2964,15 @@ test("FL-1: the core firm lock migration is safe to run twice", async () => {
   const before = await policies();
   await admin.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
+});
+
+// Run last: these synthetic cases add jobs after the seed's exact-count and
+// isolation assertions. They use the two sessions already exercised over HTTP.
+test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
+  Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
+  if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
+  const { runChasingProof } = await import("./chasing.integration.test.mjs");
+  await runChasingProof(t, { admin, runtime, firstSession, secondSession });
 });
 
 // must stay the last test: it signs the cached builder out
