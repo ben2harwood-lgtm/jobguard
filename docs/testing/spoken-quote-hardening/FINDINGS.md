@@ -1705,3 +1705,91 @@ The command-scoped excludes file contains only `.pnpm-store/`. The allow-list
 exactly covers the five changed non-lane files; its own lane file is implicitly
 editable, with no `config/lanes/` grant. `.pnpm-store/` remains untracked and is
 not included in the commit.
+
+## RT-FIX-14 round 1 — exact amount spans and whole-clause totals (#1114)
+
+Repairs GitHub Codex's two P2 findings against `ca6b573e` on
+`codex/sandbox/rt-fix-14`. This supersedes the initial 400-character-window
+implementation described above. Practice data only; commit only.
+
+- P2-a: `amounts(text)` runs once over the complete source and supplies complete
+  start/end spans. A monotonic cursor selects the first span starting at or after
+  the correction's end. Its start before the current boundary answers the
+  correction, even if its end crosses the former window; there is no truncated
+  amount match or growing-prefix amount rescan. The 394-character-details repro
+  again has an open corrected door and a separate wall at 30,000 pence.
+- P2-b: recognition precomputes total-cue flags within whole clauses split on
+  `[,;.!?\r\n]`. The next-item check looks up the suffix at the separator;
+  a cue after 419 characters of inclusion details is retained. The repro again
+  keeps the door at 20,000 pence and emits the baseline total-confirmation note.
+- Full window audit: removed every recognition window. Work/continuous-speech
+  verbs, timing, approximate overall prices, correction prefixes (including
+  em-dashes), disposal and supply/fit cues now read complete suffixes of one
+  precomputed visible-text copy. Raw-to-visible offsets and next-content indices
+  preserve source coordinates and make leading-whitespace skipping constant time.
+  Reader predicates explicitly accept already-visible text so they do not rescan
+  each suffix to normalize it. This also addresses the earlier initial-review
+  LATER / SIMPLICITY observation about repeated normalization on this path.
+- `roomOnly` reads through the actual clause terminator, including trailing words
+  beyond the former window. The approx-decimal check reads its full raw suffix
+  because its whitespace prefix is unbounded. Comments explain these exact
+  boundaries. The context reader shares the precomputed recognition in numeric
+  item clauses and total-clause scans. No 400-character recognition cap remains;
+  existing display/question length limits are unchanged.
+
+`plain-draft-window-edges.test.ts` records 21 complete draft outputs, the two
+reported complete capture outputs, and two complete context-reader outputs
+(25 tests). Expectations were obtained by executing the parser, reader and room
+helper from `git show bb3dd576:packages/ai/src/...` in
+`/tmp/rt-fix-14-r1-baseline`, compiled with this repository's TypeScript and rebuilt
+core dist. Long expected source strings use exact `text.slice` expressions, not
+outputs obtained from the repaired implementation. Additional cases cover late
+replacement amounts, whitespace and invisible characters at/inside verbs and
+cues, false word boundaries at the cutoff, room fillers, trailing room-clause
+words, astral format characters and totals separated by a comma.
+
+Final measurements: Node 24.17.0, pnpm 10.28.1; each input has exactly 50,000
+characters. Compiled parses have one warm-up; Vitest durations include assertions
+and run in the full evaluation with at most two workers.
+
+| Input | Compiled parse ms | Final Vitest duration ms |
+| --- | ---: | ---: |
+| Commas | 11.42 | 42.80 |
+| `fit door, ` repeated | 35.18 | 55.73 |
+| `. ` repeated | 11.39 | 14.54 |
+| `make that, ` repeated, sliced to 50,000 | 39.39 | 35.15 |
+| Existing hostile-comma test (`capture-plain-words`) | 7.31 | 14.51 |
+
+Every four-input perf assertion remains below 500 ms; the long pending-correction
+budget and 100-character call-it regression also pass, unchanged.
+
+Commands and evidence actually executed:
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/core build` before baseline execution | exit 0; core dist rebuilt first |
+| Baseline sources compiled with `node_modules/.bin/tsc -p /tmp/rt-fix-14-r1-baseline/tsconfig.json` | exit 0; exact `bb3dd576` parser/reader sources |
+| `node /tmp/rt-fix-14-r1-baseline-probe.mjs r1-baseline` and `node /tmp/rt-fix-14-probe.mjs r1-final`, with Node deep-equality assertions | all 1,202 cases x capture / reader / checked reader identical, including every output field and typed error |
+| `pnpm eval --maxWorkers=2 --reporter=json --outputFile=/tmp/rt-fix-14-r1-final-eval-tests.json` | exit 0; 35 files, 2,193 tests, zero unexpected failures; all 25 new regressions pass |
+| Per-file assertion-name/status array comparison with `/tmp/rt-fix-14-before-tests.json` | all 2,162 original tests unchanged, including duplicate names and every expected-fail assertion |
+| `pnpm --filter @jobguard/core --filter @jobguard/ai build`, `typecheck`, `lint` | final runs exit 0; initial generated-test implicit-any caught and fixed before final validation |
+| `node tools/lint.mjs` with issued baseline and command-scoped excludes below | exit 0; core purity, lane scope, money, commercial, AI-provider and SQL boundary checks pass |
+| Fresh compiled `runCaptureEvaluation` / `createGoldenRunRecord` compared with the checked-in record | equality after replacing only the parser implementation SHA-256; all predictions, labels, scores and targets unchanged |
+| `git diff --check` | exit 0 |
+
+Corpus pass/open sets remain RT-00 3/2, RT-01 (including RV1) 414/101,
+RT-02 127/48, RT-03 152/0, RT-05 76/159, RT-07 15/105. Golden cases remain
+32/32, scope recall 41/41, citations 119/119, unsupported money 0 and ambiguity
+checks 63/63. The complete current-run corpus snapshots are
+`/tmp/rt-fix-14-r1-{baseline,final}-outputs.json`; final test and timing evidence
+is in `/tmp/rt-fix-14-r1-final-{eval-tests,timings}.json`.
+
+Lane/boundary command uses
+`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0=/tmp/rt-fix-14-excludes LANE_BASE_REF=bb3dd5768de3a314e8a8a9c677b74391ba14463b`.
+The excludes file contains only `.pnpm-store/`; it is untracked and never staged.
+The lane-file change adds only the new regression test to the allow-list.
+
+No migrations, provider/model/prompt, live data, API or web workflow changes.
+DB, browser/native and live-model checks are inapplicable to this deterministic
+parser repair. Evidence is test-executed, not an independent exact-head review
+or merge/release approval. No push, sq-preview alias change or deployment.
