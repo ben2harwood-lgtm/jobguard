@@ -2885,7 +2885,7 @@ test("E5A: the second firm's same-named crew on the same day gives no clash and 
 
 // Issues a booked draft's quote through the app's own commands, as the acceptance test does.
 async function issuedBooking(booked) {
-  const { sessionId, cookies } = await signIn("builder");
+  const { sessionId, cookies, csrfToken } = await signIn("builder");
   const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
   const party = await parties.view({ sessionId }, booked.draftJob);
   const email = "customer@jobguard-v2.invalid";
@@ -2909,7 +2909,9 @@ async function issuedBooking(booked) {
   const accept = () => quote.accept(booked.draftJob, { ...target, version: "quote-acceptance-command.v1",
     commandId: randomUUID(), statedCustomerName: "Fictional Clash Customer", statedMethod: "verbal",
     acceptedAt: new Date().toISOString() });
-  return { dispose, accept };
+  const activate = async () => json(await request(`/api/jobs/${booked.draftJob}/quotes/activation`,
+    { cookies, csrf: csrfToken, body: switchLive() }));
+  return { dispose, accept, activate };
 }
 
 test("E5A: a lost job and a cancelled acceptance book no one; accepting again books the crew again", async () => {
@@ -2918,8 +2920,9 @@ test("E5A: a lost job and a cancelled acceptance book no one; accepting again bo
   const own = await bookedPlan(tiler.crewId, "2027-03-20");
   const declined = await bookedPlan(tiler.crewId, "2027-03-20");
   const accepted = await bookedPlan(tiler.crewId, "2027-03-20");
-  const clashTitles = async () => ((await clashApp(sessionId).read(own.draftJob)).tasks[0]?.clashes ?? [])
+  const titlesFor = async job => ((await clashApp(sessionId).read(job.draftJob)).tasks[0]?.clashes ?? [])
     .map(clash => clash.jobTitle);
+  const clashTitles = () => titlesFor(own);
   const [declinedTitle, acceptedTitle] = [await jobTitle(declined.draftJob), await jobTitle(accepted.draftJob)];
   assert.deepEqual(await clashTitles(), [declinedTitle, acceptedTitle].sort((a, b) => a.localeCompare(b)));
 
@@ -2929,15 +2932,48 @@ test("E5A: a lost job and a cancelled acceptance book no one; accepting again bo
   const quote = await issuedBooking(accepted);
   await quote.accept();
   assert.deepEqual(await clashTitles(), [acceptedTitle], "an accepted job still books its crew");
+  assert.deepEqual(await titlesFor(accepted), [await jobTitle(own.draftJob)]);
   const plans = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan WHERE job_id = $1",
     [accepted.draftJob])).rows[0].n;
   const kept = await plans();
   await quote.dispose("acceptance_cancelled");
   assert.deepEqual(await clashTitles(), [], "a cancelled acceptance books no one");
+  assert.deepEqual(await titlesFor(accepted), [], "and its own card clears too");
   assert.equal(await plans(), kept, "its plan is kept");
   assert.equal((await accepted.read()).tasks[0].assigneeRef, tiler.crewId, "and so is its booking");
   await quote.accept();
   assert.deepEqual(await clashTitles(), [acceptedTitle], "accepting again books the crew again");
+  assert.deepEqual(await titlesFor(accepted), [await jobTitle(own.draftJob)]);
+});
+
+test("E5A: a closed live job books no one on either card, and its plan is kept", async () => {
+  const { sessionId } = await signIn("builder");
+  const { workState } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const own = await bookedPlan(tiler.crewId, "2027-03-25");
+  const live = await bookedPlan(tiler.crewId, "2027-03-25");
+  const quote = await issuedBooking(live);
+  await quote.accept();
+  await quote.activate();
+  const titlesFor = async job => ((await clashApp(sessionId).read(job.draftJob)).tasks[0]?.clashes ?? [])
+    .map(clash => clash.jobTitle);
+  const [ownTitle, liveTitle] = [await jobTitle(own.draftJob), await jobTitle(live.draftJob)];
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[liveTitle], [ownTitle]], "a live job books its crew");
+  const command = async (action, fields) => {
+    const state = await workState.get(live.draftJob);
+    return workState.command(live.draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+      expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action, ...fields(state) });
+  };
+  const closed = await command("close", () => ({ reason: "cancelled_by_customer", note: "Fictional customer cancelled the work" }));
+  assert.equal(closed.events.at(-1).kind, "closed");
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []], "a closed job books no one, on either card");
+  assert.equal((await live.read()).tasks[0].assigneeRef, tiler.crewId, "its plan and booking are kept");
+  // Reopening needs capacity admission, which the practice sandbox does not have yet, so the job stays
+  // closed and still books no one. The check reads the latest closed or reopened event, so a reopened
+  // job counts again once reopening is admitted.
+  await assert.rejects(command("reopen", () => ({ closeEventId: closed.events.at(-1).id })),
+    { code: "CAPACITY_ADMISSION_UNAVAILABLE" });
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []]);
 });
 
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.

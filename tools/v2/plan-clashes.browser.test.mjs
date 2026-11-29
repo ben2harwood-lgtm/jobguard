@@ -118,7 +118,6 @@ for (const [width, day, moved] of [[360, "2027-04-06", "2027-04-07"], [1280, "20
       await returnToKitchen();
       await expect(warning).toHaveCount(0, { timeout: 30_000 });
       await bathroom.move(day);
-      await page.waitForTimeout(1_100); // returns within a second count once
       await returnToKitchen();
       await expect(warning).toContainText(`Also booked that day on E5A bathroom ${width}`, { timeout: 30_000 });
       await bathroom.move(moved);
