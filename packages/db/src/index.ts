@@ -251,3 +251,6 @@ export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-r
 // V2-F8 who was on site today.
 export * from "./v2-site-attendance-repository.js";
 export * from "./v2-proof-requirement.js";
+// V2-K4: fictional automatic chasing; never a production send capability.
+export { V2ChaseRepository } from "./v2-chase-repository.js";
+export { V2ChaseError, requireV2Chasing } from "./v2-chase-policy.js";
