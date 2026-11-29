@@ -475,6 +475,13 @@ it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as o
   expect(byTestId(p.render(), "room-total")).toEqual(["£1,200.00", "£900.00", "£300.00"]);
   expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £2,400.00 · complete"]);
   expect(byTestId(p.render(), "row-origin")).toContain("Itemised incomplete · room price £900.00");
+  // #1132 P1: the two absorbed rows stay as history but offer no Accept, Split, Dismiss or Merge, so nothing is charged twice.
+  const replaced = all(p.render(), n => n.props["data-testid"] === "replaced-row");
+  expect(replaced).toHaveLength(2);
+  for (const name of ["Tile the floor", "Two sockets"]) {
+    expect(all(p.render(), n => n.props["aria-label"] === `Split ${name}` || n.props["aria-label"] === `Dismiss ${name}`)).toHaveLength(0);
+    expect(all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.disabled).toBe(true);
+  }
   // Undo before save restores the rows.
   p.button(p.render(), "Undo one price for Bathroom").props.onClick();
   expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £1,590.00 · incomplete: 1 row needs a price"]);
