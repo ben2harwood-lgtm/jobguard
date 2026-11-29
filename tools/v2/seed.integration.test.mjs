@@ -2949,6 +2949,16 @@ test("SQ-E: a saved revision never gains rooms later, plain or laid out, before 
   assert.equal((await admin.query("SELECT count(*)::int n FROM app.v2_quote_section WHERE quote_revision_id=$1", [plainRevision])).rows[0].n, 0);
 });
 
+test("SQ-E: a preview names the saved revision it shows, and an older or unloaded one is refused (#1132)", async () => {
+  const { app, jobId: roomsJob, ids, save } = await sqeQuote();
+  await save(0, sqeLayout()(ids));
+  await save(1, sqeLayout("itemised")(ids));
+  const ask = expectedRevision => app.quote.preview(roomsJob, { version: "quote-preview-command.v1", recipient: "rooms@jobguard-v2.invalid", expectedRevision });
+  for (const stale of [0, 1]) await assert.rejects(ask(stale), { message: "QUOTE_CHANGED" });
+  const { document } = await ask(2);
+  assert.deepEqual(document.sections, sqeLayout("itemised")(ids));
+});
+
 test("SQ-E: the room layout migration is safe to run twice", async () => {
   const shape = async () => (await admin.query(`SELECT
     (SELECT count(*)::int FROM pg_policy WHERE polrelid='app.v2_quote_section'::regclass) AS policies,

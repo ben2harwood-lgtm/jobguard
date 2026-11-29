@@ -92,7 +92,7 @@ export function originNote<L extends Priced & { scopeItemId: string; parentScope
   const room = (line as L & { room?: string; description?: string }).room;
   // A one-price room row says what the rows came to beside the room price, never "Combined from N rows · £sum".
   if (parents.length > 1 && parents.every(parent => parent.disposition === "merged") && room !== undefined
-    && (line as L & { description?: string }).description === onePriceDescription(room, parents.map(parent => (parent as L & { description?: string }).description ?? ""))
+    && (line as L & { description?: string }).description === onePriceDescription(room, parents.map(parent => ({ description: (parent as L & { description?: string }).description ?? "", quantity: parent.quantity, unit: (parent as L & { unit?: string | null }).unit ?? null })))
     && line.unitPricePence !== null)
     return onePriceNote(combinedPrice(parents), line.unitPricePence);
   if (parents.length > 1 && parents.every(parent => parent.disposition === "merged")) return combineLabel(parents.length, combinedPrice(parents));
@@ -136,21 +136,23 @@ export function renameRoom<L extends Pick<RoomRow, "room">>(lines: readonly L[],
   return lines.map(line => line.room === from ? { ...line, room: to } : line);
 }
 
+/** An absorbed row as the one-price scope names it: its own words, plus its quantity and unit unless it is one item. */
+export function absorbedText(line: { description: string; quantity: string | null; unit: string | null }): string {
+  const description = line.description.trim(), quantity = line.quantity?.trim(), unit = line.unit?.trim();
+  if (!quantity || (quantity === "1" && (!unit || unit === "item"))) return description;
+  return !unit || unit === "item" ? `${description} (× ${quantity})` : `${description} (${quantity} ${unit})`;
+}
+
 /**
- * The one-price row's scope text: the absorbed rows' own descriptions, in order, so the quote still names the work
- * ("Bathroom: tile the floor; fit two sockets"). Only their existing words; as many as fit the 500-character
- * description, then "and N more items". Nothing is dropped without saying so.
+ * The one-price row's scope text: every absorbed row's own words, quantity and unit, in order, so the confirmed
+ * scope and the customer's quote still name all the work ("Bathroom: tile the floor; fit doors (6 door)").
+ * Nothing is ever cut: when it can't fit the 500-character description, this returns null and the room can't be
+ * quoted as one price (use the quote's room-total display, which keeps every row).
  */
-export function onePriceDescription(room: string, descriptions: readonly string[]): string {
-  const items = descriptions.map(description => description.trim()).filter(Boolean);
-  if (!items.length) return `${room}: all work as described`.slice(0, 500);
-  const countItems = (count: number) => `${count} ${count === 1 ? "item" : "items"}`;
-  for (let shown = items.length; shown > 0; shown--) {
-    const rest = items.length - shown;
-    const text = `${room}: ${items.slice(0, shown).join("; ")}${rest ? `; and ${rest} more ${rest === 1 ? "item" : "items"}` : ""}`;
-    if (text.length <= 500) return text;
-  }
-  return `${room}: ${countItems(items.length)}`.slice(0, 500);
+export function onePriceDescription(room: string, rows: readonly { description: string; quantity: string | null; unit: string | null }[]): string | null {
+  const items = rows.map(absorbedText).filter(Boolean);
+  const text = items.length ? `${room}: ${items.join("; ")}` : `${room}: all work as described`;
+  return text.length <= 500 ? text : null;
 }
 
 /**
@@ -162,10 +164,12 @@ export function onePriceForRoom<L extends RoomRow & { origin: "proposal" | "huma
   dismissalReason: string | null; sourceExcerpt: string | null }>(lines: readonly L[], room: string, pence: number, newId: () => string): L[] {
   const absorbed = lines.filter(line => line.room === room && countsTowardTotal(line));
   if (!absorbed.length) return [...lines];
+  const description = absorbed.length > 1 ? onePriceDescription(room, absorbed) : null;
+  if (absorbed.length > 1 && description === null) return [...lines];
   if (absorbed.length === 1) return lines.map(line => line.id === absorbed[0]!.id
     ? { ...line, quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" } : line);
   const first = absorbed[0]!;
-  const child = { ...first, id: newId(), scopeItemId: newId(), origin: "human" as const, description: onePriceDescription(room, absorbed.map(line => line.description)), room,
+  const child = { ...first, id: newId(), scopeItemId: newId(), origin: "human" as const, description: description!, room,
     quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", dismissalReason: null,
     parentScopeItemIds: absorbed.map(line => line.scopeItemId), sourceExcerpt: null } as L;
   return lines.map(line => absorbed.includes(line) ? { ...line, disposition: "merged" } : line).concat(child);

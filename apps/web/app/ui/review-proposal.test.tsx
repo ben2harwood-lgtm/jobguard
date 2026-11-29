@@ -509,7 +509,7 @@ it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as o
   expect(saved.map((l: { room: string; disposition: string; unitPricePence: number | null; parentScopeItemIds: string[] }) => [l.room, l.disposition, l.unitPricePence, l.parentScopeItemIds]))
     .toEqual([["Kitchen", "proposed", 120000, []], ["Bathroom", "merged", null, []], ["Bathroom", "merged", 4500, []], ["Hall", "proposed", 30000, []],
       ["Bathroom", "accepted", 90000, ["scope-b1", "scope-b2"]]]);
-  expect(saved.at(-1).description).toBe("Bathroom: Tile the floor; Two sockets");
+  expect(saved.at(-1).description).toBe("Bathroom: Tile the floor; Two sockets (× 2)");
 });
 it("V2-SQ-D: one price is blocked while a row's inferred room is unchecked, and rooms can be added, renamed and merged", () => {
   const make = (id: string, description: string, room: string) => ({ ...line, id, scopeItemId: `scope-${id}`, description, room, unitPricePence: 1000, disposition: "accepted" });
