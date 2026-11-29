@@ -54,7 +54,7 @@ export class PlanClashRepository {
   async sameFirmClashes(context: VerifiedTenantContext, jobId: string): Promise<PlanClashes> {
     return withTenant(this.pool, context, async ({ $client: client }) => {
       const empty: PlanClashes = { version: "v2-plan-clashes.v1", jobId, tasks: [] };
-      const own = await this.plans.readCurrent(client, context.tenantId, jobId);
+      const own = await this.plans.readCurrentIn(client, context.tenantId, jobId);
       if (!own || !own.tasks.some(slot)) return empty;
       // Only a job with an assigneeRef edit can hold a crew booking, so the rest are not read.
       const { rows: candidates } = await client.query<{ id: string; title: string }>(`
@@ -68,7 +68,7 @@ export class PlanClashRepository {
       const others: OtherPlan[] = [];
       for (const job of candidates) {
         // A plan made from another template is not this screen's plan, so it is left out, not an error.
-        const plan = await this.plans.readCurrent(client, context.tenantId, job.id).catch((error: unknown) => {
+        const plan = await this.plans.readCurrentIn(client, context.tenantId, job.id).catch((error: unknown) => {
           if (error instanceof WorkPlanError && error.code === "WORK_PLAN_TEMPLATE_UNAVAILABLE") return null;
           throw error;
         });

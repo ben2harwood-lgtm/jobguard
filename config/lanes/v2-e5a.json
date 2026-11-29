@@ -19,6 +19,7 @@
         "packages/db/src/v2-plan-clashes.test.ts",
         "packages/db/src/v2-plan-clashes.ts",
         "packages/db/src/v2-work-plan-repository.ts",
+        "tools/v2-refusals.test.mjs",
         "tools/v2/plan-clashes.browser.test.mjs",
         "tools/v2/seed.integration.test.mjs",
         "tools/v2/test/refusals.mjs"
