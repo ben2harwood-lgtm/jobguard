@@ -113,6 +113,16 @@ export class WorkPlanRepository {
     });
   }
 
+  // V2-C9: the current revision's plan as stored, or null when none has been made yet. It never inserts,
+  // takes no draft lock and appends nothing, so a GET can call it.
+  async readCurrent(context: VerifiedTenantContext, jobId: string) {
+    return withTenant(this.pool, context, async ({ $client }) => {
+      const head = await this.planHead($client, context.tenantId, jobId);
+      this.requireCurrentRevision(head);
+      return this.readPlan($client, [context.tenantId, jobId, head.quoteRevisionId], head);
+    });
+  }
+
   // Same as open, inside a caller's transaction (it takes the draft lock again first). Lets a caller that
   // holds the draft lock read the work exactly as it stands under that lock.
   async openIn(database: TenantTransaction, tenantId: string, jobId: string) {

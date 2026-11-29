@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-plan-get-ro": {
+      "branches": [
+        "claude/project-thread-trp08u-planro"
+      ],
+      "note": "T2 C9 (codex-handoff, taken by the Claude builder): the work-plan GET is read-only (repository readCurrent, no insert, no lock, no audit) and answers planMade:false until the plan is made; an explicit POST /work-plan/make (PAIR-1 origin check, idempotent, one plan under concurrency) makes it; the Plan card shows Make the plan; the GET joins SX builderGetRoutes. RAMS and the export still generate on purpose. No SQL, definer or grant change. Base v2/main.",
+      "allow": [
+        "packages/db/src/v2-work-plan-repository.ts",
+        "apps/api/src/workspace/work-plan.application.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/work-plan/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/work-plan/plan-response.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/work-plan/make/route.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.test.tsx",
+        "apps/web/e2e/v2-c4.spec.mts",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/refusals.mjs",
+        "tools/v2-refusals.test.mjs"
+      ]
+    }
+  }
+}
