@@ -1831,3 +1831,107 @@ web workflow changes; DB, browser/native and live-model checks are inapplicable.
 Full workspace build/test suites were not rerun for this test-only addition.
 Practice data only; commit only, no push. `.pnpm-store/` remains untracked and is
 excluded from the commit. The new commit still requires its own review binding.
+
+## RT-FIX-14 round 2 (last) — amounts ending at a separator (#1114)
+
+Repairs Codex's P2 review of `6535fbd47162cb832e0434ad6f667347e43b3f87`
+on `codex/sandbox/rt-fix-14`. `Fit door £100, actually £200,paint wall £300`
+again produces an open corrected door and a separate wall at 30,000 pence.
+Practice data only; local commit, no push, alias change or deployment.
+
+The existing whole-text amount spans and monotonic cursor remain. A second
+whole-text scan reuses the numeric literal grammar with its final lookahead
+replaced by a comma/period boundary. It records end -> start offsets; a replacement
+ending at the candidate boundary also answers the correction, only when its start
+is at or after the correction cue. Grouped digits precede ungrouped digits in the
+shared grammar so the scan records `£1,200.50` at the clause separator rather than
+stopping at its thousands comma. Reordering those alternatives changes no amount
+language or price policy. Rejected/open amounts still answer a correction, exactly
+as in the original prefix reader; no replacement price is chosen.
+
+**K: unnecessary, exact precomputation instead.** A fixed character bound cannot
+cover this grammar: numeric/spoken whitespace, grouped digits, malformed repeated
+dots and rejected spoken-word sequences are unbounded. The supplementary scan
+runs once over complete text and the boundary lookup is constant time. There are
+no growing-prefix rescans and no recognition window or new input limit.
+
+Audit of the other precomputations:
+
+- Total cues now also handle the leading word boundary created by a suffix cut
+  (`xaltogether` -> `altogether`). Overlapping cues (`install in total`, `all in
+  total`) and Unicode case-folded word characters retain the original predicate's
+  meaning. Each clause is filled once, after finding its last complete cue.
+  Direct tests compare the old clause-suffix expression at every raw offset,
+  including comma/period terminators and invisible format characters.
+- Visible suffixes retain complete following text; anchored correction, work,
+  timing, overall-price, disposal and supply/fit predicates therefore retain their
+  original right context. Sticky correction recognition resets its cursor on each
+  call. Room-only recognition still ends at the original clause terminator; the
+  approx-decimal test still uses the full raw suffix. `amountPoints`, party
+  recognition and correction-cue precomputation are unchanged from `bb3dd576`.
+- Spoken amounts with `pounds`/`quid` already accept punctuation as right context;
+  their full spans need no supplemental rule. The bare `actually two hundred,paint
+  wall £300` repro is explicitly tested against both original readers: **both
+  baselines keep one open corrected line, including the wall**, since bare number
+  words are not an `amounts` literal. This existing limitation is preserved.
+  `actually two hundred pounds,paint wall £300` is additionally tested and keeps
+  the separate priced wall. No unsupported bare-number price inference was added.
+
+`plain-draft-differential.test.ts` loads the exact parser, context reader and room
+helper from `git show bb3dd5768de3a314e8a8a9c677b74391ba14463b` into a temporary
+directory, transpiles with the installed TypeScript, executes against rebuilt core
+dist and removes the directory afterwards. Seed `0x14bb3dd5` generates 3,600 mixes,
+plus the two requested repros: **3,602 inputs / 7,204 complete reader outputs**.
+It covers six correction forms, numeric and spoken prices (including bare forms),
+comma/semicolon/period with and without spaces, continuous-speech joins and filler
+of 0–1,200 characters. Node deep equality compares all output fields and typed
+errors. At `6535fbd4`, **112 inputs / 180 reader outputs differed**; all **180 are
+fixed**, with **zero mismatches and zero differential exceptions**. A further
+104-input / 208-output boundary matrix covers grouped, very long, malformed,
+format-corrupted and spoken literals, including 1,200 spaces inside an amount.
+All matrix outputs also match the baseline exactly.
+
+Executed checks (Node 24.17.0, pnpm 10.28.1; at most two Vitest workers):
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/core build` first | exit 0; rebuilt core dist before any baseline/test execution |
+| New differential and existing perf tests, `--maxWorkers=2` | all 12 tests pass; seeded differential plus boundary matrix has zero mismatches |
+| `pnpm eval --maxWorkers=2 --reporter=json --outputFile=/tmp/rt-fix-14-r2-eval-tests.json` | exit 0; 36 files, 2,201 tests; zero unexpected failures |
+| Per-file full test name/status multiset against `/tmp/rt-fix-14-desktop-eval-tests.json` | all 2,195 previous assertions unchanged, including expected failures; six new tests |
+| Exact baseline source verification, fresh temporary baseline compilation, original 1,202-case probe against both versions | 1,202 x capture / reader / checked reader deeply identical, including typed errors |
+| `pnpm --filter @jobguard/ai build`; core + AI `typecheck` and `lint` | exit 0 |
+| Fresh compiled evaluation/golden record comparison | identical predictions, scores, labels and targets; only parser implementation SHA-256 refreshed |
+
+The 1,202-case pass/open sets remain RT-00 3/2, RT-01 (including RV1) 414/101,
+RT-02 127/48, RT-03 152/0, RT-05 76/159, RT-07 15/105. Golden remains 32/32,
+scope recall 41/41, citations 119/119, unsupported money 0, ambiguity checks 63/63.
+Current-run corpus outputs are `/tmp/rt-fix-14-r2-{baseline,final}-outputs.json`;
+original seeded mismatch details are in
+`/tmp/rt-fix-14-r2-6535fbd4-mismatches.json`.
+
+Final 50,000-character timings, one warm-up then one compiled parse per input;
+Vitest durations below include assertions from the full eval:
+
+| Input | Compiled parse ms | Full-eval test ms |
+| --- | ---: | ---: |
+| Commas | 8.46 | 25.92 |
+| `fit door, ` repeated | 30.41 | 39.64 |
+| `. ` repeated | 12.99 | 14.91 |
+| `make that, ` repeated and sliced | 28.43 | 29.25 |
+| Existing hostile-comma input | 7.98 | covered by full eval |
+| 50,000-character pending correction | covered by perf test | 7.59 |
+
+Every perf input remains below 500 ms, with the original typed structure errors
+unchanged. Evidence: `/tmp/rt-fix-14-r2-final-timings.json`,
+`/tmp/rt-fix-14-r2-eval-tests.json`. No migrations, provider/model/prompt, API or web
+workflow changes; DB/browser/native/live-provider suites are inapplicable to this
+parser-only repair. This is test-executed evidence; independent exact-head review,
+merge and release are separate gates. `.pnpm-store/` remains untracked and excluded
+from the commit. Lane changes add only the differential test to the allow-list.
+
+Repository boundary/purity/money/SQL lint passed with the issued `bb3dd576` base
+and the existing command-scoped excludes file containing only `.pnpm-store/`.
+`git diff --check` passed. Scope is the parser, one new red-team test, this receipt,
+the golden parser hash and the lane allow-list; `context-reader.ts` needs no
+additional round-2 edit because it shares the repaired draft and recognition.

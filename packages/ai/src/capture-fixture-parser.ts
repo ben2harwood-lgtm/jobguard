@@ -52,7 +52,13 @@ export const workClause = (value: string, alreadyVisible = false) => {
 export const total = /\b(?:in total|altogether|all in|for the whole job|for the lot|for everything)\b/iu;
 // Keep corrupted literals whole so they produce an open price, never a valid prefix or a second work line.
 export const invisibleFormat = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
-const priceLiteral = /(?<![\p{L}\p{N}£.,])(?:[£€$](?=[\d.,\p{Cf}\p{Default_Ignorable_Code_Point}]*[\p{Cf}\p{Default_Ignorable_Code_Point}])[\d.,\p{Cf}\p{Default_Ignorable_Code_Point}]+|[£€$](?:0|[1-9]\d{0,10}|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2}|\.{2,}\d+)?|(?:0|[1-9]\d{0,10}|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2}|\.{2,}\d+)?\s+(?:pounds|quid|euros?|dollars?))(?:[km½]|ish)?(?=$|[^\p{L}\p{N}.,]|[.,](?:\s|$))/giu;
+const priceLiteral = /(?<![\p{L}\p{N}£.,])(?:[£€$](?=[\d.,\p{Cf}\p{Default_Ignorable_Code_Point}]*[\p{Cf}\p{Default_Ignorable_Code_Point}])[\d.,\p{Cf}\p{Default_Ignorable_Code_Point}]+|[£€$](?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,10})(?:\.\d{1,2}|\.{2,}\d+)?|(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,10})(?:\.\d{1,2}|\.{2,}\d+)?\s+(?:pounds|quid|euros?|dollars?))(?:[km½]|ish)?(?=$|[^\p{L}\p{N}.,]|[.,](?:\s|$))/giu;
+// At a candidate comma/period boundary the old prefix reader sees end-of-input. Reuse the
+// exact literal grammar with that right-context check replaced; grouped digits are tried
+// before ungrouped digits so £1,200 ends at the clause comma, never the thousands comma.
+// Only existence matters here, including rejected/open amounts. Spoken amounts already accept punctuation as right context.
+// No K is needed: the grammar permits unbounded whitespace, digit groups and malformed dots.
+const boundaryPriceLiteral = new RegExp(priceLiteral.source.slice(0, priceLiteral.source.lastIndexOf("(?=$|")) + "(?=[.,])", priceLiteral.flags);
 /** Decimal punctuation, including malformed repeated dots, belongs to the amount rather than a new clause. */
 export function amountPoints(text: string): Set<number> {
   const points = new Set<number>();
@@ -223,9 +229,15 @@ export function plainRecognition(text: string) {
   const at = (from: number) => content[offsets[from]!]!;
   const clauseTotals = new Uint8Array(visible.length + 1);
   for (const clause of visible.matchAll(/[^,;.!?\r\n]+/gu)) {
-    const last = [...clause[0].matchAll(new RegExp(total.source, "giu"))].at(-1);
-    // A suffix sees a total iff a complete cue starts after it in the same whole clause.
-    if (last) clauseTotals.fill(1, clause.index, clause.index + last.index + 1);
+    // Cutting a suffix can create the cue's leading word boundary ("xaltogether" ->
+    // "altogether"). Its trailing boundary is checked against this exact clause.
+    let lastComplete = -1;
+    for (const cue of clause[0].matchAll(new RegExp(`(?=(${total.source.slice(2)}))`, "giu"))) {
+      const end = clause.index + cue.index;
+      if (!/\w/iu.test(clause[0][cue.index - 1] ?? "")) lastComplete = end;
+      else clauseTotals[end] = 1;
+    }
+    if (lastComplete >= 0) clauseTotals.fill(1, clause.index, lastComplete + 1);
   }
   return { next: (from: number) => visible.slice(at(from)), totalAt: (from: number) => !!clauseTotals[at(from)] };
 }
@@ -275,6 +287,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const points = amountPoints(text);
   const recognition = plainRecognition(text);
   const amountSpans = amounts(text).map(amount => ({ start: amount.index, end: amount.index + amount.text.length }));
+  const boundaryAmountStarts = new Map([...hideRoomNumbers(text).matchAll(boundaryPriceLiteral)]
+    .map(match => [match.index + match[0].length, match.index]));
   let amountIndex = 0;
   const add = (start: number, end: number) => {
     // "paint the walls and then paint the ceiling": the "and" before "then" joins the items, it is not work.
@@ -306,7 +320,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     // Withdrawals are complete without a replacement number; the next work item can start after them.
     while (amountIndex < amountSpans.length && amountSpans[amountIndex]!.start < correctionInChunkEnd) amountIndex++;
     const awaitingCorrection = correctionNeedsAmount && correctionInChunkEnd >= start
-      && !(amountSpans[amountIndex] && amountSpans[amountIndex]!.start < i);
+      && !(amountSpans[amountIndex] && amountSpans[amountIndex]!.start < i)
+      && !((boundaryAmountStarts.get(i) ?? -1) >= correctionInChunkEnd);
     // A decimal point or thousands separator belongs to the amount.
     if ((/[.!?;\r\n]/u.test(char) || char === "—" && startsWithCorrection(recognition.next(i + 1))) && !points.has(i)) {
       // This raw prefix test permits unbounded whitespace; use the full suffix, never a window.
