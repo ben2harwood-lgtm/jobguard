@@ -4294,6 +4294,77 @@ test("AUTH-1 a checked progress photo doesn't block a stage that needs an electr
   assert.ok(after.completion);
 });
 
+// One proof path for both transports (b5ee1563 review): on the local V2 stack the Next route and the Nest
+// controller (reached through /api/v2-backend/*) both give V2's refusal for invalidation and write nothing.
+const auth1ProofRows = async jobId => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.evidence_upload WHERE job_id = $1) AS uploads,
+  (SELECT count(*)::int FROM app.evidence_invalidation i JOIN app.evidence_object e ON (e.tenant_id, e.id) = (i.tenant_id, i.evidence_id) WHERE e.job_id = $1) AS invalidations,
+  (SELECT count(*)::int FROM app.stage_review_event r JOIN app.stage_completion c ON (c.tenant_id, c.id) = (r.tenant_id, r.stage_completion_id) WHERE c.job_id = $1) AS reviews,
+  (SELECT count(*)::int FROM app.stage_completion WHERE job_id = $1) AS completions,
+  (SELECT count(*)::int FROM app.audit_event WHERE subject_ref = $1::text) AS events`, [jobId])).rows[0];
+test("AUTH-1 both transports refuse proof invalidation with V2's refusal and leave the evidence, review and audit rows unchanged", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  const before = await auth1ProofRows(jobId);
+  for (const path of [`/api/jobs/${jobId}/proof`, `/api/v2-backend/jobs/${jobId}/proof`]) {
+    const refused = await request(path, { cookies: builder.cookies,
+      body: auth1Command("invalidate", { evidenceId: verified.upload.evidenceId, reasonCode: "verification_invalid" }) });
+    assert.equal(refused.status, 409, `${path} refuses`);
+    assert.equal((await refused.json()).code, "V2_PROOF_ACTION_UNAVAILABLE", `${path} gives V2's refusal`);
+    assert.deepEqual(await auth1ProofRows(jobId), before, `${path} writes nothing`);
+  }
+  // The Nest read is V2's view too (main's refuses the linked builder).
+  const nestRead = await json(await request(`/api/v2-backend/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(nestRead.canInvalidate, false);
+  assert.equal(nestRead.upload.evidenceId, verified.upload.evidenceId);
+});
+
+// Rework after completed proof is invalidated (b5ee1563 review). V2 itself never invalidates, so a test
+// administrator fixture records main's invalidation rows (invalidation, rework review, reopened proof Decision);
+// the builder then attaches, checks and completes a replacement, which supersedes the old completion.
+test("AUTH-1 after completed proof is invalidated the builder completes a checked replacement and the proof Decision closes", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  const first = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.equal(first.completion.reviewRequired, false);
+  const evidenceId = verified.upload.evidenceId;
+  const { rows: [{ tenant_id: tenantId }] } = await admin.query("SELECT tenant_id FROM app.evidence_object WHERE id = $1", [evidenceId]);
+  await auth1Fixture(`WITH inv AS (INSERT INTO app.evidence_invalidation(id, tenant_id, evidence_id, actor_membership_id, reason_code)
+      VALUES (gen_random_uuid(), $1, $2, 'd1500000-0000-4000-8000-000000000003', 'verification_invalid') RETURNING id),
+    review AS (INSERT INTO app.stage_review_event(id, tenant_id, stage_completion_id, evidence_invalidation_id, event_type)
+      SELECT gen_random_uuid(), $1, s.id, inv.id, 'proof_rework_required' FROM inv, app.stage_completion s
+      JOIN app.evidence_link l ON (l.tenant_id, l.id) = (s.tenant_id, s.evidence_link_id) WHERE s.tenant_id = $1 AND l.evidence_id = $2 RETURNING 1),
+    target AS (SELECT e.job_id, e.scope_item_id || ':' || e.evidence_type AS subject_ref, j.revision FROM app.evidence_object e
+      JOIN app.job j ON (j.tenant_id, j.id) = (e.tenant_id, e.job_id) WHERE e.tenant_id = $1 AND e.id = $2),
+    decision AS (INSERT INTO app.decision(id, tenant_id, subject_type, subject_ref, action_type)
+      SELECT gen_random_uuid(), $1, 'finding', subject_ref, 'proof.capture' FROM target RETURNING id)
+    INSERT INTO app.job_finding(id, tenant_id, job_id, decision_id, fingerprint, kind, classification, title, detail, subject_ref, action_type, suggestion_confidence, snapshot_revision)
+    SELECT gen_random_uuid(), $1, target.job_id, decision.id, encode(sha256(convert_to('proof-rework:' || $2::text, 'UTF8')), 'hex'), 'required_proof', 'mandatory',
+      'Required proof missing', 'The supporting synthetic file was invalidated and needs replacement.', target.subject_ref, 'proof.capture', NULL, target.revision
+    FROM target, decision`, [tenantId, evidenceId]);
+  const rework = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([rework.completion.id, rework.completion.reviewRequired, rework.mandatoryDecisionCount], [first.completion.id, true, 1]);
+  assert.equal(rework.upload.replaceable, true, "the invalidated file can be replaced");
+  const again = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId, scopeItemId }));
+  assert.notEqual(again.status, 200, "the invalidated file can't complete the stage again");
+  const replacement = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.notEqual(replacement.upload.id, started.upload.id);
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: replacement.upload.id, objectVersionId: replacement.upload.objectVersionId }));
+  // What the panel offers: the old completion needs review and the checked replacement is eligible.
+  assert.deepEqual([checked.upload.state, checked.upload.replaceable, checked.completion.reviewRequired], ["verified", false, true]);
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.notEqual(done.completion.id, first.completion.id, "a new completion");
+  assert.deepEqual([done.completion.reviewRequired, done.mandatoryDecisionCount], [false, 0], "the proof Decision is closed");
+  const { rows: [superseding] } = await admin.query("SELECT supersedes_completion_id FROM app.stage_completion WHERE id = $1", [done.completion.id]);
+  assert.equal(superseding.supersedes_completion_id, first.completion.id, "it supersedes the invalidated completion, which stays as history");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE id = $1", [first.completion.id])).rows[0].n, 1);
+});
+
 // Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.
 for (const [name, column, broken, restored] of [
   ["revoked", "revoked_at", () => new Date(), () => null],
