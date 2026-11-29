@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-23": {
+      "branches": [
+        "codex/sandbox/rt-fix-23"
+      ],
+      "note": "RT-FIX-23: contain old classic-flow navigation; practice data only; commit only.",
+      "test": "pnpm --filter @jobguard/web test --maxWorkers=2",
+      "allow": [
+        "apps/web/app/ui/workspace-shell.tsx",
+        "apps/web/app/ui/recovery-journey.tsx",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/ui/workspace-shell-jobs-links.test.tsx",
+        "apps/web/app/(designed)/jobs-links.test.tsx",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md"
+      ]
+    }
+  }
+}

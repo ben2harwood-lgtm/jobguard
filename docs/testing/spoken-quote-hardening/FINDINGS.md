@@ -22,6 +22,8 @@ Expected failures and open corpus findings are attack evidence, not product acce
 
 | ID | Lane | Head sha | Case id | Transcript | Expected | Actual | Sev | Status | Fix PR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| RT-ATK3-F001 | RT-FIX-23 | c1bb86fc4 (issued base) | wave 3 / PR #1133 | £600 practice job | Approval persists against the same job | /classic Add extra work shows Approved +£274 but saves nothing; known fault of the old flow; the main path no longer links there after RT-FIX-23 | P1 | known, not fixed; /classic route kept for specs | RT-FIX-23 navigation containment only |
+| RT-ATK3-F002 | RT-FIX-23 | c1bb86fc4 (issued base) | wave 3 / PR #1133 | £600 practice job | Final bill reflects the saved practice job | /classic final bill shows the fixture's £1,000 + £250 = £1,250 for a £600 practice job; known fault of the old flow | P0 | known, not fixed; /classic route kept for specs | RT-FIX-23 navigation containment only |
 | CPU-F001 | RT-FIX-14 | bb3dd576 | RT-FIX-14 long captures | 50,000 commas; repeated `fit door, `, `. ` and `make that, ` to 50,000 characters | Each parse under 500 ms; unchanged corpus outputs | Repeated whole-remainder lookahead and growing correction-amount rescans exhausted CPU; precomputed recognition and amount spans keep recognition exact over the whole text within the CPU budget | P1 | fixed in RT-FIX-14 | RT-FIX-14 (commit only) |
 | RT-00-F001 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-002 | Fit the door for a hundred and fifty pound | One line priced 15000 pence | Capture and Reader A leave the price null; singular pound is not read as exact money | P1 | open | — |
 | RT-00-F002 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-003 | Paint the kitchen £400, no, make that £450 | One open line with a question (or 45000 with a question); never 40000 | Capture keeps 40000 and adds a second “make that” line priced 45000, with no correction question; Reader A safely opens one line | P0 | fixed (local tests; golden gate held) | RT-FIX-2 / #1071 (commit only) |
@@ -2479,3 +2481,75 @@ compiled golden evaluation and exact historical-source comparisons. These are
 deterministic checks, not independent review or merge/release acceptance.
 `.pnpm-store/` remains untracked and is excluded from the commit. No lane
 allow-list change was needed; all changed paths are already permitted.
+
+## RT-FIX-23 — Jobs navigation receipt
+
+Practice data only; branch `codex/sandbox/rt-fix-23`, issued base `c1bb86fc4`
+(`claude/project-thread-trp08u-sqpv`). Four links now return to `/jobs`: Work's
+normal and error panels, recovery's fresh-capture link, and More's practice
+views list (label `Jobs`). No contracts, migrations, fees or permissions change.
+F001/F002 remain known faults of `/classic`; this change contains navigation only.
+
+Before editing, searched `apps/web/e2e`, `apps/web/app` and `apps/web/test` test/spec
+files for all four exact link labels and inspected nearby navigation assertions.
+No targeted link had an old-href/destination assertion. Matches at
+`apps/web/e2e/ENT-1.spec.ts:48` and `ENT-10b.spec.ts:64` concern admin links;
+`SV-3.spec.ts:91` and `SV-5.spec.ts:296` click unrelated Jobs buttons.
+All those controls and tests remain unchanged.
+
+HELD: `apps/web/app/ui/business-value-v3.tsx:84` retains `/classic` because
+`apps/web/e2e/CH-9-business.spec.ts:28` asserts it. Workspace-shell's line 114
+review callback and all other classic links/routes remain unchanged. No review
+implementation files or existing tests were edited. Overlap with #1126 is limited
+to the two explicitly issued workspace-shell link replacements.
+
+Verification gap: this exact base contains no `(designed)/jobs/[id]/review` page
+or focused-review component. New capture points to `/jobs/[id]/work`. Unit coverage
+therefore renders the existing `ReviewProposal`, plus the new-job page, Work's
+normal and both error variants, recovery, and More's Jobs entry. The missing
+focused-review route has not been created or claimed as tested.
+
+Initial review — LATER / SIMPLICITY: `apps/web/app/ui/workspace-shell.tsx` has
+dense JSX containing both navigation and review callbacks. A later scoped
+formatting pass would make individual controls easier to inspect and reduce
+nearby-change conflicts; no formatting/refactor belongs in this packet.
+
+Validation (Node 24.17.0, pnpm 10.28.1, installed Vitest 4.1.12 with explicit
+`--maxWorkers=2`):
+
+- `pnpm exec turbo run build --filter='@jobguard/web^...'`: passed, seven
+  dependency builds restored missing compiled exports. The first focused run
+  could not collect without those exports; the next exposed a new test's wrong
+  heading assertion, corrected to the actual `Walk the job` heading.
+- `pnpm --filter @jobguard/web test --maxWorkers=2`: 264 files / 3,788 tests
+  passed, including all seven new navigation tests; five database-backed files
+  failed PostgreSQL initialization (`Postgres init script exited with code null`),
+  leaving 42 tests skipped. A rerun outside the sandbox showed the same setup
+  failure. `initdb --version` identified missing ICU library aliases in the local
+  embedded PostgreSQL installation; `postgres --version` then identified missing
+  zstd/lz4/z/ICU aliases. Restored local links to the already installed matching
+  libraries inside ignored `node_modules` only; both version checks then passed.
+  The five affected files were rerun with `pnpm --filter @jobguard/web exec vitest
+  run --maxWorkers=2` and explicit paths: auth/practice integration,
+  recovery billability/database, contractor materials integration,
+  subscription-mandate integration, and managed-recovery integration.
+  **All five files / 42 tests passed. Combined coverage: all 269 files / 3,830
+  tests passed**, including seven new navigation checks. No tests were weakened
+  or excluded to obtain this result. Local dependency-link repairs are not tracked.
+- `pnpm --filter @jobguard/web typecheck`: passed.
+- `pnpm --filter @jobguard/web lint`: passed (the existing web script runs tsc).
+- `pnpm --filter @jobguard/web build`: passed, real Next production build.
+- `git diff --check`: passed.
+- `LANE_BASE_REF=c1bb86fc4 node tools/agent-lane-boundary-lint.mjs`: passed
+  against the committed packet, exactly seven allowed files. The pre-commit
+  attempt refused base equal to HEAD.
+
+The React best-practices checklist found no additional change needed for these
+four URL/label replacements. This is a builder check, not independent review.
+Logs: `/tmp/rt-fix-23-unit.log`, `/tmp/rt-fix-23-db-final.log`,
+`/tmp/rt-fix-23-typecheck.log`, `/tmp/rt-fix-23-lint.log` and
+`/tmp/rt-fix-23-build.log`.
+
+No clean dependency install or browser verification is claimed. E2e is explicitly
+excluded by this packet.
+Commit only; no push, deployment, or server on ports 3000/55432.
