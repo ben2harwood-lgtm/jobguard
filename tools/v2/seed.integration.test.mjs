@@ -742,6 +742,28 @@ test("C7 effectCounts counts every app enqueue, even one already drained, and le
   const { rows: [{ by }] } = await admin.query(`SELECT enqueued_by AS by FROM graphile_worker.v2_seed_enqueue_log l
     JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 ORDER BY l.id LIMIT 1`, [probe]);
   assert.equal(by, "jobguard_v2_admin", "the log names the role that enqueued");
+  // Each worker role, through its own login (not SET ROLE): a job it enqueues is logged under that
+  // login and is not counted. A worker login without access to the queue schema can't enqueue directly.
+  const logins = { jobguard_v2_queue: settings.GRAPHILE_DATABASE_URL, jobguard_v2_actions: settings.WORKER_DATABASE_URL,
+    jobguard_v2_shadow: settings.SHADOW_DATABASE_URL };
+  assert.deepEqual(Object.keys(logins).sort(), [...WORKER_ROLES].sort());
+  const enqueuedBy = [];
+  for (const [role, connectionString] of Object.entries(logins)) {
+    const worker = new Pool({ connectionString, max: 1 });
+    try {
+      assert.equal((await worker.query("SELECT session_user::text AS who")).rows[0].who, role, `${role} logs in as itself`);
+      const added = await worker.query("SELECT (graphile_worker.add_job($1, '{}'::json)).id", [probe]).then(result => result.rows[0].id,
+        error => { assert.equal(error.code, "42501", `${role} is refused only for lack of privilege`); return null; });
+      if (added === null) continue;
+      enqueuedBy.push(role);
+      await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [added]);
+    } finally { await worker.end(); }
+  }
+  assert.ok(enqueuedBy.includes("jobguard_v2_queue"), "the queue login, which runs the crontab, can enqueue");
+  const { rows: logged } = await admin.query(`SELECT enqueued_by::text AS by FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 AND NOT l.cron ORDER BY l.id`, [probe]);
+  assert.deepEqual(logged.map(row => row.by), ["jobguard_v2_admin", ...enqueuedBy], "each worker enqueue is logged under its own login");
+  assert.deepEqual(await effectCounts(), drained, "worker enqueues do not count");
 });
 
 test("exact acceptance freezes the issued revision without scheduling, sending, booking, ordering or charging", async () => {
