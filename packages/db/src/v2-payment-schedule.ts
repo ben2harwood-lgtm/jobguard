@@ -70,13 +70,17 @@ export function initialStageAmounts(total: number, stages: PaymentStage[]): numb
     return sum + (stage.split.kind === "fixed" ? value * 10000n : BigInt(total) * value);
   }, 0n);
   if (exact > BigInt(total) * 10000n) throw new PaymentScheduleError("SCHEDULE_INVALID");
+  // Fixed amounts still to come are reserved first, so a penny of half-even rounding on a percentage stage is taken
+  // from that stage, never from a later fixed amount (£100.10 as 15%, 15%, £70.07 and the rest must save).
+  const fixedAfter = stages.map((_, index) => stages.slice(index + 1, -1).reduce((sum, later) =>
+    sum + (later.split.kind === "fixed" ? parsePoundsToPence(later.split.value) : 0), 0));
   let remaining = total;
   return stages.map((stage, index) => {
     const value = parsePoundsToPence(stage.split.value);
     if (stage.split.kind === "percentage" && value > 10000) throw new PaymentScheduleError("SCHEDULE_INVALID");
     // Math.min only absorbs a penny of half-even rounding; the exact check above already refused any real overallocation.
     const amount = index === stages.length - 1 ? remaining : stage.split.kind === "fixed" ? value :
-      Math.min(remaining, Number(multiplyRatio(BigInt(total), BigInt(value), 10000n, "half_even")));
+      Math.min(remaining - fixedAfter[index]!, Number(multiplyRatio(BigInt(total), BigInt(value), 10000n, "half_even")));
     if (amount < 0 || amount > remaining) throw new PaymentScheduleError("SCHEDULE_INVALID");
     remaining -= amount;
     return amount;

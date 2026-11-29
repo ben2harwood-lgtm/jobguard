@@ -3428,9 +3428,12 @@ test("C6 done when: a line added from a prompt is unpriced, blocks preview until
   assert.equal(unpriced.revision, 2);
   assert.equal(unpriced.issuable, false, "an unpriced included line blocks issue");
   assert.equal(unpriced.lines.at(-1).origin, "human");
-  // Plan check: the line reaches the editor unpriced. The scope row stores 0 only because scope revisions need a
-  // number; the saved quote line keeps null, never that 0, and preview stays refused until it is priced or excluded.
-  assert.equal((await quote.get(draftJob)).scope.find(item => item.scopeItemId === receipt.scopeItemId).unitRatePence, 0);
+  // Plan check: the line reaches the editor unpriced. Its scope row holds no price (null), so the workspace never
+  // reports it as a known £0 rate; the saved quote line keeps null too, and preview stays refused until it is priced.
+  assert.equal((await quote.get(draftJob)).scope.find(item => item.scopeItemId === receipt.scopeItemId).unitRatePence, null);
+  const { rows: [stored] } = await admin.query("SELECT unit_price_pence, total_pence FROM app.scope_revision WHERE id = $1",
+    [receipt.scopeRevisionId]);
+  assert.deepEqual(stored, { unit_price_pence: null, total_pence: null }, "the added scope row records no price, not £0");
   assert.equal(unpriced.lines.at(-1).unitRatePence, null, "the added line is saved unpriced, not at the scope's 0");
   assert.equal(unpriced.lines.at(-1).rateProvenance, null);
   await assert.rejects(preview(), error => error.code === "QUOTE_NOT_ISSUABLE");
@@ -4235,6 +4238,31 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.deepEqual(await refused.json(), { code: "V2_PROOF_STATEMENT_UNAVAILABLE",
     message: "On the practice V2 stack, record an electrical certificate photo instead." });
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.job_proof_statement WHERE job_id = $1", [jobId])).rows[0].n, 0);
+});
+
+test("AUTH-1 an upload that expired before its check is offered again: attach, expire, replace and complete", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const first = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.deepEqual([first.upload.state, first.upload.replaceable], ["pending", false]);
+  // The builder comes back after the hour: the upload's window has passed (test administrator, triggers skipped).
+  await auth1Fixture("UPDATE app.evidence_upload SET expires_at = clock_timestamp() - interval '1 minute' WHERE id = $1", [first.upload.id]);
+  const expired = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([expired.upload.id, expired.upload.state, expired.upload.replaceable], [first.upload.id, "pending", true],
+    "the expired upload is shown as needing a fresh attachment");
+  const late = await auth1Post(jobId, builder, auth1Command("finalize", { uploadId: first.upload.id,
+    objectVersionId: first.upload.objectVersionId }));
+  assert.notEqual(late.status, 200, "the expired upload can't be checked");
+  const second = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.notEqual(second.upload.id, first.upload.id);
+  assert.deepEqual([second.upload.state, second.upload.replaceable], ["pending", false]);
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: second.upload.id,
+    objectVersionId: second.upload.objectVersionId }));
+  assert.equal(verified.upload.state, "verified");
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.ok(done.completion, "the stage completes on the fresh attachment");
+  const { rows } = await admin.query("SELECT id FROM app.evidence_upload WHERE job_id = $1 ORDER BY created_at", [jobId]);
+  assert.deepEqual(rows.map(row => row.id), [first.upload.id, second.upload.id], "the earlier record is kept");
 });
 
 // Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.

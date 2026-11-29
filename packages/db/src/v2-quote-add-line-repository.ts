@@ -76,9 +76,9 @@ export class QuoteAddLineRepository {
 
       await client.query("INSERT INTO app.scope_identity(id,tenant_id,job_id,state) VALUES($1,$2,$3,'confirmed')",
         [ids.scopeItemId, context.tenantId, jobId]);
-      // Unpriced: the price is the builder's, on the quote line. Scope revisions require a number, so 0.
+      // Unpriced: the price is the builder's, on the quote line. A scope revision may hold no price (0008), so NULL, never £0.
       await client.query(`INSERT INTO app.scope_revision(id,tenant_id,job_id,scope_item_id,revision,description,quantity_decimal,unit,
-        unit_price_pence,total_pence) VALUES($1,$2,$3,$4,1,$5,'1','item',0,0)`,
+        unit_price_pence,total_pence) VALUES($1,$2,$3,$4,1,$5,'1','item',NULL,NULL)`,
       [ids.scopeRevisionId, context.tenantId, jobId, ids.scopeItemId, command.description]);
       await client.query("INSERT INTO app.scope_progress(tenant_id,job_id,scope_item_id) VALUES($1,$2,$3)",
         [context.tenantId, jobId, ids.scopeItemId]);

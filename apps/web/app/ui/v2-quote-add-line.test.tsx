@@ -39,7 +39,7 @@ describe("V2-C6 add a line to the quote", () => {
 
   it("shows an added line unpriced even though its scope row stores 0", () => {
     // The workspace reports the scope revision's stored 0; the editor line must stay null so preview stays blocked.
-    const fromWorkspace = { ...item, quantity: "1", unit: "item", unitRatePence: 0 };
+    const fromWorkspace = { ...item, quantity: "1", unit: "item", unitRatePence: null };
     expect(withAddedScope([], [fromWorkspace]).map(line => [line.unitRatePence, line.rateProvenance])).toEqual([[null, null]]);
   });
 

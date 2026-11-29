@@ -13,12 +13,17 @@ export function taskLabel(task: { taskKey: string; title?: string; scopeDescript
   const scope = task.scopeDescription?.trim();
   return scope && scope !== title ? `${title} — ${scope}` : title;
 }
+/** The split may be sent for the quote on screen only if editing began on it, or was not begun at all. */
+export function splitBelongsTo(begunOn: string | null, onScreen: string) { return begunOn === null || begunOn === onScreen; }
 export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const [view, setView] = useState<PaymentScheduleView | null>(null);
   const [stages, setStages] = useState(() => [blank(0), blank(1), blank(2)]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef<{ fingerprint: string; commandId: string } | null>(null);
+  // The accepted quote the builder began the split against. A background refresh can bring a replacement; the
+  // split is then only sent once the builder has seen the new total.
+  const editing = useRef<string | null>(null);
   const path = `/api/jobs/${jobId}/payment-schedule`;
   useEffect(() => {
     let active = true;
@@ -43,10 +48,20 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     const timer = setInterval(() => { void load(); }, 30_000);
     return () => { active = false; clearInterval(timer); };
   }, [path]);
-  const change = (index: number, patch: Partial<StageDraft>) => setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  const change = (index: number, patch: Partial<StageDraft>) => {
+    editing.current ??= view?.quoteRevisionId ?? null;
+    setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  };
   const save = async () => {
     if (!view) return;
-    const fingerprint = JSON.stringify(stages);
+    if (!splitBelongsTo(editing.current, view.quoteRevisionId)) {
+      // Press again to use this split for the replacement quote, now that its total is on screen.
+      editing.current = view.quoteRevisionId;
+      setError(`The accepted quote changed while you were editing. Its total is now £${view.acceptedTotal} ex-VAT. Check your split, then press Set payment schedule again.`);
+      return;
+    }
+    editing.current = view.quoteRevisionId;
+    const fingerprint = JSON.stringify([view.quoteRevisionId, stages]);
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, commandId: crypto.randomUUID() };
     const commandId = pending.current.commandId;
     setBusy(true); setError("");

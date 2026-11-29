@@ -147,6 +147,11 @@ describe("K5 train review repairs", () => {
     expect(initialStageAmounts(10000, [split("fixed", "80.00"), split("percentage", "20"), split("percentage", "0")])).toEqual([8000, 2000, 0]);
     expect(initialStageAmounts(3, [split("percentage", "50"), split("percentage", "50"), split("percentage", "0")])).toEqual([2, 1, 0]);
   });
+  it("an exactly funded mixed split saves: rounding pennies come from the percentage stages, not a later fixed amount", () => {
+    // £100.10 as 15%, 15%, £70.07 and the rest: both 15% stages round to £15.02, which would leave £70.06.
+    expect(initialStageAmounts(10010, [split("percentage", "15"), split("percentage", "15"), split("fixed", "70.07"),
+      split("percentage", "0")])).toEqual([1502, 1501, 7007, 0]);
+  });
   it("revising an omission reverses its earlier allocation first: £20 off, then £5 off, leaves £5 to draft", () => {
     const two = [split("fixed", "90.00"), split("percentage", "100")];
     const omission = (pence: number, at: string) => ({ kind: "extra" as const, variationId: "omission", pence, at });
