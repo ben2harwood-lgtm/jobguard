@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ExtraApprovalRepository, SiteExtraRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
 import { approveInput, chainWorld, cluster, command, demoRules, emailOf, newToken, raiseOn, reviseRules, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 import { ContractorRepository } from "../src/index.js";
-import { decideV1, orderRevisionOf, priceV2, reviseV2 } from "./extra-price-v2-fixtures.js";
+import { decideV1, latestDecisionOf, orderRevisionOf, priceV2, reviseV2 } from "./extra-price-v2-fixtures.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 
 let c: Cluster, w: ChainWorld, repo: ExtraApprovalRepository, identity: Pool;
@@ -40,8 +40,10 @@ async function newOrderRevision(n: number) {
 const submit = async (jobId: string, extraId: string) =>
   repo.submitExtra(await as(sup()), sup(), { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId });
 const revisionOf = (jobId: string) => orderRevisionOf(c, jobId);
-const decide = async (i: { jobId: string; extraId: string; bindingId: string; workOrderRevisionId?: string }, outcome: Parameters<typeof decideV1>[1] = "additional", by = surveyor(), reason = "not_on_order") =>
-  repo.decideEntitlement(await as(by), by, decideV1({ ...i, workOrderRevisionId: i.workOrderRevisionId ?? await revisionOf(i.jobId) }, outcome, reason));
+const shown = async (i: { jobId: string; extraId: string; bindingId: string }) => ({ ...i, workOrderRevisionId: await revisionOf(i.jobId), expectedDecisionNumber: await latestDecisionOf(c, i.extraId) });
+const decide = async (i: { jobId: string; extraId: string; bindingId: string; workOrderRevisionId?: string; expectedDecisionNumber?: number }, outcome: Parameters<typeof decideV1>[1] = "additional", by = surveyor(), reason = "not_on_order") =>
+  repo.decideEntitlement(await as(by), by, decideV1({ ...await shown(i), ...(i.workOrderRevisionId ? { workOrderRevisionId: i.workOrderRevisionId } : {}),
+    ...(i.expectedDecisionNumber !== undefined ? { expectedDecisionNumber: i.expectedDecisionNumber } : {}) }, outcome, reason));
 /** A free-text extra, quoted by the surveyor and submitted: flagged no_rate_code and manual_price. */
 async function quoted(net: number, jobId?: string) {
   const j = jobId ?? (await job()).jobId, extraId = await raiseOn(c, w, j);
@@ -176,7 +178,7 @@ describe("the decision", () => {
   beforeAll(async () => { await contract("unknown"); }, 120_000);
 
   it("binds to the exact binding, order revision, contract version and flags; replays and conflicts on its receipt; stores the rationale only in the tenant table", async () => {
-    const s = await quoted(1000), input = decideV1({ ...s, workOrderRevisionId: await revisionOf(s.jobId) }, "additional", "not_on_order", "Fictional: new gutter run, not on the order");
+    const s = await quoted(1000), input = decideV1(await shown(s), "additional", "not_on_order", "Fictional: new gutter run, not on the order");
     const d = await repo.decideEntitlement(await as(surveyor()), surveyor(), input);
     expect(d).toMatchObject({ extraId: s.extraId, bindingId: s.bindingId, outcome: "additional", reasonCode: "not_on_order", decisionNumber: 1,
       flags: ["no_rate_code", "manual_price", "ancillary_rule"], ruleStepRecorded: false, state: "awaiting_approval" });
@@ -187,19 +189,39 @@ describe("the decision", () => {
     const count = async () => (await q("SELECT count(*)::int n FROM app.extra_entitlement_decision WHERE tenant_id=$1", [w.p.tenantId]))[0].n;
     const before = await count();
     expect(await repo.decideEntitlement(await as(surveyor()), surveyor(), input)).toEqual(d);
-    for (const changed of [{ rationale: "Fictional: changed" }, { outcome: "unclear" }, { reasonCode: "separate_visit" }, { workOrderRevisionId: randomUUID() }])
+    for (const changed of [{ rationale: "Fictional: changed" }, { outcome: "unclear" }, { reasonCode: "separate_visit" }, { workOrderRevisionId: randomUUID() }, { expectedDecisionNumber: 7 }])
       expect(await code(repo.decideEntitlement(await as(surveyor()), surveyor(), { ...input, ...changed }))).toBe("COMMAND_CONFLICT");
     expect(await count()).toBe(before);
     // Immutable.
     expect(await code(c.admin.query("UPDATE app.extra_entitlement_decision SET outcome='unclear' WHERE id=$1", [d.decisionId]))).not.toBe("ok");
   });
 
+  it("refuses a draft that has not seen the latest decision, so an old draft never overturns a newer hold", async () => {
+    // Two surveyor screens show the same held request with no decision yet.
+    const s = await quoted(1000), seen = await shown(s);
+    expect(seen.expectedDecisionNumber).toBe(0);
+    await repo.decideEntitlement(await as(surveyor()), surveyor(), decideV1(seen, "included_in_rate", "ancillary_to_ordered_item"));
+    expect(await code(repo.decideEntitlement(await as(surveyor()), surveyor(), decideV1(seen, "additional")))).toBe("STALE_REVISION");
+    expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+    expect((await q("SELECT outcome FROM app.extra_entitlement_decision WHERE variation_id=$1 ORDER BY decision_number", [s.extraId])).map(r => r.outcome)).toEqual(["included_in_rate"]);
+  });
+
+  it("a retried command returns its original receipt and leaves a newer decision current", async () => {
+    const s = await quoted(1000), first = decideV1(await shown(s), "additional");
+    const saved = await repo.decideEntitlement(await as(surveyor()), surveyor(), first);
+    // The response was lost; another surveyor records unclear; the screen retries the same command.
+    await decide(s, "unclear", surveyor(), "needs_client_instruction");
+    expect(await repo.decideEntitlement(await as(surveyor()), surveyor(), first)).toEqual(saved);
+    expect((await q("SELECT outcome FROM app.extra_entitlement_decision WHERE variation_id=$1 ORDER BY decision_number", [s.extraId])).map(r => r.outcome)).toEqual(["additional", "unclear"]);
+    expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+  });
+
   it("refuses non-surveyors, malformed bodies, unknown and stale bindings, decided requests and other states", async () => {
     const s = await quoted(1000);
     expect(await code(decide(s, "additional", sup()))).toBe("PERMISSION_DENIED");
     expect(await code(decide(s, "additional", client()))).toBe("PERMISSION_DENIED");
-    for (const bad of [{ outcome: "extra" }, { reasonCode: "because" }, { rationale: "" }, { rationale: "   " }, { rationale: "x".repeat(501) }, { bindingId: "nope" }, { workOrderRevisionId: "nope" }, { workOrderRevisionId: undefined }, { flags: [] }])
-      expect(await code(repo.decideEntitlement(await as(surveyor()), surveyor(), { ...decideV1({ ...s, workOrderRevisionId: await revisionOf(s.jobId) }), ...bad })), JSON.stringify(bad)).toBe("INVALID_COMMAND");
+    for (const bad of [{ outcome: "extra" }, { reasonCode: "because" }, { rationale: "" }, { rationale: "   " }, { rationale: "x".repeat(501) }, { bindingId: "nope" }, { workOrderRevisionId: "nope" }, { workOrderRevisionId: undefined }, { expectedDecisionNumber: -1 }, { expectedDecisionNumber: 1.5 }, { expectedDecisionNumber: undefined }, { flags: [] }])
+      expect(await code(repo.decideEntitlement(await as(surveyor()), surveyor(), { ...decideV1(await shown(s)), ...bad })), JSON.stringify(bad)).toBe("INVALID_COMMAND");
     expect(await code(decide({ ...s, bindingId: randomUUID() }))).toBe("NOT_FOUND");
     // A new price revision makes the old binding stale.
     await repo.rejectExtra(await as(sup()), sup(), { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_not_agreed" });

@@ -144,6 +144,8 @@ export type NorthsideExtra = {
   linkIssued: boolean; linkClosed: string | null; outcome: string | null; clientApproverMembershipId: string | null; clientApproverEmail: string | null;
   /** EP-CC-S2a: the extra's current priced binding, the order's current revision (the one this screen shows), and the entitlement outcome valid for both, if any. */
   bindingId: string | null; workOrderRevisionId: string | null; entitlement: string | null;
+  /** The number of the extra's latest entitlement decision (0 for none), which a decision must name. */
+  decisionNumber: number | null;
 };
 export async function northsideRole(pool: Pool, member: AuthenticatedMembership, context: VerifiedTenantContext): Promise<string | null> {
   return withTenant(pool, context, async db => (await db.$client.query<{ role: string }>("SELECT role FROM app.membership WHERE tenant_id=$1 AND id=$2 AND app.contractor_member_active(id)", [member.tenantId, member.membershipId])).rows[0]?.role ?? null);
@@ -176,6 +178,7 @@ export async function northsideExtras(pool: Pool, member: AuthenticatedMembershi
           WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id ORDER BY b.logical_revision DESC LIMIT 1) quoted,
         (SELECT b.id FROM app.extra_approval_revision_binding b WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id ORDER BY b.logical_revision DESC LIMIT 1) binding_id,
         (SELECT cur.revision_id FROM app.work_order_current cur WHERE(cur.tenant_id,cur.work_order_id)=(w.tenant_id,w.id)) order_revision_id,
+        (SELECT coalesce(max(d.decision_number),0) FROM app.extra_entitlement_decision d WHERE(d.tenant_id,d.job_id,d.variation_id)=(o.tenant_id,o.job_id,o.variation_id)) decision_number,
         (SELECT d.outcome FROM app.extra_approval_revision_binding b
           JOIN app.extra_entitlement_decision d ON(d.tenant_id,d.job_id,d.variation_id,d.binding_id)=(b.tenant_id,b.job_id,b.variation_id,b.id)
           JOIN app.work_order_current cur ON(cur.tenant_id,cur.work_order_id)=(d.tenant_id,d.work_order_id) AND cur.revision_id=d.work_order_revision_id
@@ -202,8 +205,8 @@ export async function northsideExtras(pool: Pool, member: AuthenticatedMembershi
         steps, nextStepIndex: next?.index ?? null, nextStepRole: next?.role ?? null, clientRequired: steps.some(s => s.role === "client_approver"),
         linkIssued: !!r.link_issued, linkClosed: r.link_closed ?? null, outcome: r.outcome ?? null, clientApproverMembershipId: r.client_member ?? null, clientApproverEmail: r.client_email ?? null,
         // The entitlement step is the covered surveyor's: other roles (operative, client approver, supervisor, ...) never receive its fields.
-        ...(role === "surveyor" ? { bindingId: r.binding_id ?? null, workOrderRevisionId: r.order_revision_id ?? null, entitlement: r.entitlement ?? null }
-          : { bindingId: null, workOrderRevisionId: null, entitlement: null }) };
+        ...(role === "surveyor" ? { bindingId: r.binding_id ?? null, workOrderRevisionId: r.order_revision_id ?? null, entitlement: r.entitlement ?? null, decisionNumber: Number(r.decision_number ?? 0) }
+          : { bindingId: null, workOrderRevisionId: null, entitlement: null, decisionNumber: null }) };
     });
   });
 }

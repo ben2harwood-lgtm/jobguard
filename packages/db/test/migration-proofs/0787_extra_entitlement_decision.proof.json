@@ -78,7 +78,7 @@
       "section": "entries",
       "before": null,
       "after": {
-        "key": "acl|routine|function:app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text)|jobguard_runtime|EXECUTE|-",
+        "key": "acl|routine|function:app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text)|jobguard_runtime|EXECUTE|-",
         "group": "a-extra-entitlement"
       }
     },
@@ -94,7 +94,7 @@
       "section": "entries",
       "before": null,
       "after": {
-        "key": "owner|routine|function:app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text)|jobguard_migration",
+        "key": "owner|routine|function:app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text)|jobguard_migration",
         "group": "a-extra-entitlement"
       }
     },
@@ -227,7 +227,7 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "d4b572f5b542159fbdcc1bb5707272bcdd543102329de1c94e2fc6e1ee333159",
+        "definitionSha256": "0122e18a55fd65e5c4be557af03fdd982ec0d9e7721f5e51b1d29636af0782cd",
         "staticWrites": [],
         "staticCalls": []
       }
@@ -269,7 +269,7 @@
       "section": "routines",
       "before": null,
       "after": {
-        "identity": "function:app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text)",
+        "identity": "function:app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text)",
         "owner": "jobguard_migration",
         "securityDefiner": true,
         "searchPath": "search_path=pg_catalog",
@@ -279,7 +279,7 @@
         "runtimeExecute": true,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "aff04a510ef402fa51fbcb4c79ba5bce06edd83025d7fb0667830986d005c472",
+        "definitionSha256": "8154091f1b97d60860101335a4cb6e80665189f851eabd4ffdbab0487c55d831",
         "staticWrites": [
           "app.extra_approval_outcome",
           "app.extra_approval_step_fact",
@@ -1978,7 +1978,7 @@
       "after": {
         "nspname": "app",
         "proname": "xa_decide_entitlement",
-        "args": "p_job uuid, p_variation uuid, p_command uuid, p_actor uuid, p_binding uuid, p_order_revision uuid, p_outcome text, p_reason text, p_rationale text",
+        "args": "p_job uuid, p_variation uuid, p_command uuid, p_actor uuid, p_binding uuid, p_order_revision uuid, p_expected_decision integer, p_outcome text, p_reason text, p_rationale text",
         "proowner": "jobguard_migration",
         "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
         "prosecdef": true,

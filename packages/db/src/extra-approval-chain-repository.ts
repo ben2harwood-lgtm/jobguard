@@ -73,7 +73,7 @@ export const withdrawExtraV1 = z.object({ version: z.literal("withdraw-extra.v1"
  * against the order revision they saw. The outcome list is core's, so the reads and this command cannot drift. */
 export const entitlementOutcomes = entitlementOutcomesV1;
 export const entitlementReasons = entitlementReasonsV1;
-export const decideExtraEntitlementV1 = z.object({ version: z.literal("decide-extra-entitlement.v1"), ...common, extraId: uuid, bindingId: uuid, workOrderRevisionId: uuid,
+export const decideExtraEntitlementV1 = z.object({ version: z.literal("decide-extra-entitlement.v1"), ...common, extraId: uuid, bindingId: uuid, workOrderRevisionId: uuid, expectedDecisionNumber: z.number().int().min(0).max(1_000_000),
   outcome: z.enum(entitlementOutcomes), reasonCode: z.enum(entitlementReasons), rationale: basisNote }).strict();
 export type DecideExtraEntitlementV1 = z.infer<typeof decideExtraEntitlementV1>;
 export const markDuplicateV1 = z.object({ version: z.literal("mark-duplicate.v1"), ...common, duplicateId: uuid, canonicalId: uuid }).strict();
@@ -300,9 +300,9 @@ export class ExtraApprovalRepository {
    * records that step (and the approval when no other step remains) in the same transaction. The rationale stays in the tenant table; audit carries its hash. */
   async decideEntitlement(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
     const i = this.parse(decideExtraEntitlementV1, raw);
-    const content = { version: i.version, jobId: i.jobId, extraId: i.extraId, bindingId: i.bindingId, workOrderRevisionId: i.workOrderRevisionId, outcome: i.outcome, reasonCode: i.reasonCode, rationale: sha256Hex(i.rationale) };
+    const content = { version: i.version, jobId: i.jobId, extraId: i.extraId, bindingId: i.bindingId, workOrderRevisionId: i.workOrderRevisionId, expectedDecisionNumber: i.expectedDecisionNumber, outcome: i.outcome, reasonCode: i.reasonCode, rationale: sha256Hex(i.rationale) };
     return this.run(context, actor, "DecideExtraEntitlement", i.commandId, `extra-entitlement:${i.jobId}:${i.extraId}:${i.commandId}`, content, async (db, _t, m) => {
-      const r = await this.call(db, "SELECT app.xa_decide_entitlement($1,$2,$3,$4,$5,$6,$7,$8,$9) r", [i.jobId, i.extraId, i.commandId, m, i.bindingId, i.workOrderRevisionId, i.outcome, i.reasonCode, i.rationale]);
+      const r = await this.call(db, "SELECT app.xa_decide_entitlement($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) r", [i.jobId, i.extraId, i.commandId, m, i.bindingId, i.workOrderRevisionId, i.expectedDecisionNumber, i.outcome, i.reasonCode, i.rationale]);
       const refs: Record<string, string> = { command: i.commandId, job: i.jobId, extra: i.extraId, binding: i.bindingId, decision: String(r.decisionId), outcome: i.outcome, reason: i.reasonCode };
       if (r.ruleStepRecorded === true) refs.request = String(r.requestId);
       return { result: r, audits: [audit(m, "contractor.extra.entitlement_decided", i.extraId, refs, { decision: String(r.decisionHash), rationale: sha256Hex(i.rationale) })] };

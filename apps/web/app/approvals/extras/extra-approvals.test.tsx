@@ -130,7 +130,7 @@ it.each(["supervisor", "commercial_manager", "operative"])("keeps pricing and re
 it("does not send an entitlement draft against an order revision that arrived after it was begun", async () => {
   const card = (extraId: string, revision: string) => ({ extraId, jobId: "fictional-job", orderReference: "FICTIONAL-169", description: "Extra fitting", note: "Practice only", state: "awaiting_approval", outcome: null,
     quotedPence: 1000, netPence: 1000, requestId: `${extraId}-request`, revisionHash: null, steps: [], nextStepIndex: 0, nextStepRole: "supervisor", clientRequired: false, linkIssued: false, linkClosed: null,
-    hasPhoto: false, residentConfirmed: false, bindingId: `${extraId}-binding`, workOrderRevisionId: revision, entitlement: null });
+    hasPhoto: false, residentConfirmed: false, bindingId: `${extraId}-binding`, workOrderRevisionId: revision, entitlement: null, decisionNumber: 0 });
   let revision = "order-revision-1";
   const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
@@ -156,4 +156,30 @@ it("does not send an entitlement draft against an order revision that arrived af
   expect(nodes(render()).some(n => n.props["data-testid"] === "entitlement-changed")).toBe(false);
   fill("extra-a"); record("extra-a").props.onClick!(); await settle();
   expect(posts[1]).toMatchObject({ url: "/api/northside/extras/extra-a/entitlement", body: { bindingId: "extra-a-binding", workOrderRevisionId: "order-revision-2" } });
+});
+
+// A retry after an uncertain answer reuses the command (the server replays it); a definite refusal or an edit starts a new one.
+it("retries an entitlement decision with the same command after an uncertain answer, and a new one after a refusal", async () => {
+  const card = { extraId: "extra-a", jobId: "fictional-job", orderReference: "FICTIONAL-169", description: "Extra fitting", note: "Practice only", state: "awaiting_approval", outcome: null,
+    quotedPence: 1000, netPence: 1000, requestId: "extra-a-request", revisionHash: null, steps: [], nextStepIndex: 0, nextStepRole: "supervisor", clientRequired: false, linkIssued: false, linkClosed: null,
+    hasPhoto: false, residentConfirmed: false, bindingId: "extra-a-binding", workOrderRevisionId: "order-revision-1", entitlement: "included_in_rate", decisionNumber: 2 };
+  const answers = [{ ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }, { ok: false, status: 422, code: "INVALID_COMMAND" }, { ok: true, status: 201 }];
+  const posts: Array<Record<string, unknown>> = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, options?: RequestInit) => {
+    if (options?.method === "POST") { posts.push(JSON.parse(options.body as string) as Record<string, unknown>); const a = answers.shift()!; return { ok: a.ok, status: a.status, json: async () => a.ok ? {} : { code: a.code } }; }
+    return { ok: true, json: async () => ({ role: "surveyor", extras: [card], rates: {} }) };
+  }));
+  render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+  for (const [field, value] of [["outcome", "additional"], ["reason", "not_on_order"], ["why", "Fictional: not on the order"]] as const)
+    nodes(render()).find(n => n.props.id === `ent-${field}-extra-a`)!.props.onChange!({ target: { value } });
+  const record = () => nodes(render()).find(n => n.type === "button" && text(n) === "Record decision")!;
+  record().props.onClick!(); await settle();
+  record().props.onClick!(); await settle();
+  record().props.onClick!(); await settle();
+  expect(posts).toHaveLength(3);
+  expect(posts[0]).toMatchObject({ expectedDecisionNumber: 2, bindingId: "extra-a-binding", workOrderRevisionId: "order-revision-1" });
+  // The uncertain 503 is retried with the same command; after the definite 422 the next attempt is a new command.
+  expect(posts[1]!.commandId).toBe(posts[0]!.commandId);
+  expect(posts[2]!.commandId).not.toBe(posts[1]!.commandId);
+  expect(text(render())).toContain("Decision recorded.");
 });

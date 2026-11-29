@@ -9,7 +9,7 @@ import styles from "../../northside/northside.module.css";
 
 type Extra = { extraId: string; jobId: string; orderReference: string; description: string; note: string; state: string; hasPhoto: boolean; residentConfirmed: boolean; quotedPence: number | null; netPence: number | null; requestId: string | null; revisionHash: string | null;
   steps: Array<{ index: number; role: string; done: boolean }>; nextStepIndex: number | null; nextStepRole: string | null; clientRequired: boolean; linkIssued: boolean; linkClosed: string | null; outcome: string | null;
-  bindingId?: string | null; workOrderRevisionId?: string | null; entitlement?: string | null };
+  bindingId?: string | null; workOrderRevisionId?: string | null; entitlement?: string | null; decisionNumber?: number | null };
 type Rate = { code: string; description: string; unit: string; ratePence: number };
 // EP-CC-S2a (docs/contracts/extra-entitlement-v1.md): the surveyor's answer to "is this really extra?". Only "additional" lets approval go on.
 const entitlementWords: Record<string, string> = { additional: "Additional work", included_in_order: "Included in the order", included_in_rate: "Included in the rate", unclear: "Unclear" };
@@ -18,7 +18,7 @@ const reasonWords: Record<string, string> = { not_on_order: "Not on the order", 
 const words: Record<string, string> = { logged: "Logged", awaiting_approval: "Waiting for approval", approved: "Approved", rejected: "Not approved", withdrawn: "Withdrawn" };
 async function act(extra: Extra, action: string, body: Record<string, unknown>) {
   const r = await fetch(`/api/northside/extras/${extra.extraId}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: "northside-command.v1", jobId: extra.jobId, commandId: crypto.randomUUID(), ...((action === "approve" || action === "send" || action === "reject") ? { requestId: extra.requestId, revisionHash: extra.revisionHash, netPence: extra.netPence, ...(action === "approve" || action === "reject" ? { stepIndex: extra.nextStepIndex } : {}) } : {}), ...body }) });
-  return { ok: r.ok, body: await r.json().catch(() => ({})) };
+  return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) };
 }
 
 /** One list for the people who move an extra along: the surveyor prices it, the supervisor submits and approves, the granted surveyor or commercial manager sends it to the client. Each sees only the button for their step. */
@@ -30,17 +30,22 @@ export function ExtraApprovals() {
   const [pick, setPick] = useState<Record<string, { code: string; quantity: string }>>({});
   // An entitlement draft belongs to the priced binding and order revision on screen when the surveyor began it. A reload can bring a newer
   // order (an import) or price: the draft is then not sent, and the surveyor starts again on what is now shown.
-  const [entBasis, setEntBasis] = useState<Record<string, { bindingId: string; workOrderRevisionId: string }>>({});
+  // It also names the latest decision shown (another surveyor's newer decision makes it stale) and keeps one command id, so a retry after an
+  // uncertain answer replays the saved decision instead of making a new one. Editing the draft, or a definite refusal, starts a new command.
+  type Basis = { bindingId: string; workOrderRevisionId: string; expectedDecisionNumber: number; commandId: string };
+  const [entBasis, setEntBasis] = useState<Record<string, Basis>>({});
   const entKeys = (x: Extra) => [`ent-outcome-${x.extraId}`, `ent-reason-${x.extraId}`, `ent-why-${x.extraId}`];
   const editEntitlement = (x: Extra, key: string, value: string) => {
     setReason({ ...reason, [key]: value });
-    if (!entBasis[x.extraId] && x.bindingId && x.workOrderRevisionId) setEntBasis({ ...entBasis, [x.extraId]: { bindingId: x.bindingId, workOrderRevisionId: x.workOrderRevisionId } });
+    const b = entBasis[x.extraId];
+    if (b) setEntBasis({ ...entBasis, [x.extraId]: { ...b, commandId: crypto.randomUUID() } });
+    else if (x.bindingId && x.workOrderRevisionId) setEntBasis({ ...entBasis, [x.extraId]: { bindingId: x.bindingId, workOrderRevisionId: x.workOrderRevisionId, expectedDecisionNumber: x.decisionNumber ?? 0, commandId: crypto.randomUUID() } });
   };
   const clearEntitlement = (x: Extra) => {
     setReason(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !entKeys(x).includes(key))));
     setEntBasis(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== x.extraId)));
   };
-  const entitlementChanged = (x: Extra) => { const b = entBasis[x.extraId]; return !!b && (b.bindingId !== x.bindingId || b.workOrderRevisionId !== x.workOrderRevisionId); };
+  const entitlementChanged = (x: Extra) => { const b = entBasis[x.extraId]; return !!b && (b.bindingId !== x.bindingId || b.workOrderRevisionId !== x.workOrderRevisionId || b.expectedDecisionNumber !== (x.decisionNumber ?? 0)); };
   const load = useCallback(async () => {
     const r = await fetch("/api/northside/extras", { cache: "no-store" });
     if (r.status === 401) { setError("Sign in to the practice first (open the practice hub)."); setExtras([]); setQueue([]); return; }
@@ -62,6 +67,9 @@ export function ExtraApprovals() {
       const r = await act(extra, action, body);
       // A stale entitlement draft: reload so the screen shows the current order and the draft's change notice.
       if (!r.ok && action === "entitlement" && r.body.code === "STALE_REVISION") await load();
+      // A definite refusal (a 4xx answer) was not saved: a new attempt is a new command. An uncertain one keeps the command for its retry.
+      if (!r.ok && action === "entitlement" && r.status >= 400 && r.status < 500)
+        setEntBasis(previous => previous[extra.extraId] ? { ...previous, [extra.extraId]: { ...previous[extra.extraId]!, commandId: crypto.randomUUID() } } : previous);
       if (!r.ok) throw new Error(r.body.code === "ENTITLEMENT_UNDECIDED" ? "That step was refused: the surveyor must first record that this extra is additional work (ENTITLEMENT_UNDECIDED)."
         : action === "entitlement" && r.body.code === "STALE_REVISION" ? "The order or price changed since you started this decision. Check what is shown now, then start again (STALE_REVISION)." : `That step was refused (${r.body.code}).`);
       if (action === "entitlement") clearEntitlement(extra);
@@ -101,11 +109,11 @@ export function ExtraApprovals() {
           <div className={styles.actions}><button disabled={busy || measured === null} onClick={() => { if (!busy && measured !== null) void run(x, "price", { sorCode: card.code, quantity: qty }); }}>Price this extra</button></div></div>}
         {role === "surveyor" && ["logged", "awaiting_approval"].includes(x.state) && !x.outcome && x.bindingId && x.workOrderRevisionId && <div data-testid="entitlement">
           <p>Is this really extra? {x.entitlement ? <>Recorded: <strong data-testid="entitlement-outcome">{entitlementWords[x.entitlement] ?? x.entitlement}</strong>.</> : "Not decided yet."} Approval waits for "Additional work" when the price has a flag (free text, a manual price, more than the order, or a contract that may include it), and after any earlier decision once the order or price changes.</p>
-          {entitlementChanged(x) && <p role="alert" data-testid="entitlement-changed">The order or price changed since you started this decision. Check what is shown now, then start again. <button onClick={() => clearEntitlement(x)}>Start again</button></p>}
+          {entitlementChanged(x) && <p role="alert" data-testid="entitlement-changed">The order, the price or another decision changed since you started this decision. Check what is shown now, then start again. <button onClick={() => clearEntitlement(x)}>Start again</button></p>}
           <div className={styles.row}><label htmlFor={`ent-outcome-${x.extraId}`}>Decision</label><select id={`ent-outcome-${x.extraId}`} value={reason[`ent-outcome-${x.extraId}`] ?? ""} onChange={e => editEntitlement(x, `ent-outcome-${x.extraId}`, e.target.value)}><option value="">Choose a decision</option>{Object.entries(entitlementWords).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           <div className={styles.row}><label htmlFor={`ent-reason-${x.extraId}`}>Reason</label><select id={`ent-reason-${x.extraId}`} value={reason[`ent-reason-${x.extraId}`] ?? ""} onChange={e => editEntitlement(x, `ent-reason-${x.extraId}`, e.target.value)}><option value="">Choose a reason</option>{Object.entries(reasonWords).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           <div className={styles.row}><label htmlFor={`ent-why-${x.extraId}`}>Why (kept with the decision, never shown to the client)</label><input id={`ent-why-${x.extraId}`} maxLength={500} value={reason[`ent-why-${x.extraId}`] ?? ""} onChange={e => editEntitlement(x, `ent-why-${x.extraId}`, e.target.value)} /></div>
-          <button disabled={busy || entitlementChanged(x) || !reason[`ent-outcome-${x.extraId}`] || !reason[`ent-reason-${x.extraId}`] || !(reason[`ent-why-${x.extraId}`] ?? "").trim()} onClick={() => { if (busy || entitlementChanged(x)) return; const b = entBasis[x.extraId] ?? { bindingId: x.bindingId!, workOrderRevisionId: x.workOrderRevisionId! }; void run(x, "entitlement", { bindingId: b.bindingId, workOrderRevisionId: b.workOrderRevisionId, outcome: reason[`ent-outcome-${x.extraId}`], reasonCode: reason[`ent-reason-${x.extraId}`], rationale: reason[`ent-why-${x.extraId}`] }); }}>Record decision</button>
+          <button disabled={busy || entitlementChanged(x) || !reason[`ent-outcome-${x.extraId}`] || !reason[`ent-reason-${x.extraId}`] || !(reason[`ent-why-${x.extraId}`] ?? "").trim()} onClick={() => { if (busy || entitlementChanged(x)) return; const b = entBasis[x.extraId] ?? { bindingId: x.bindingId!, workOrderRevisionId: x.workOrderRevisionId!, expectedDecisionNumber: x.decisionNumber ?? 0, commandId: crypto.randomUUID() }; void run(x, "entitlement", { commandId: b.commandId, bindingId: b.bindingId, workOrderRevisionId: b.workOrderRevisionId, expectedDecisionNumber: b.expectedDecisionNumber, outcome: reason[`ent-outcome-${x.extraId}`], reasonCode: reason[`ent-reason-${x.extraId}`], rationale: reason[`ent-why-${x.extraId}`] }); }}>Record decision</button>
         </div>}
         {role === "supervisor" && x.state === "logged" && x.quotedPence !== null && x.requestId === null && <div className={styles.actions}><button disabled={busy} onClick={() => void run(x, "submit")}>Submit for approval</button></div>}
         {queue.some(q => q.request_id === x.requestId && q.overdue) && <p role="status">Mandatory approval overdue. {queue.some(q => q.request_id === x.requestId && q.escalated) ? "The named backup is now eligible; original approvers remain eligible." : "Waiting for an eligible approver."}</p>}

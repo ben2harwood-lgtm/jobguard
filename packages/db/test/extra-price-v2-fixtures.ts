@@ -43,17 +43,21 @@ export async function entitlementInstalled(c: Admin) {
 export async function orderRevisionOf(c: Admin, jobId: string) {
   return (await c.admin.query("SELECT cur.revision_id FROM app.work_order w JOIN app.work_order_current cur ON(cur.tenant_id,cur.work_order_id)=(w.tenant_id,w.id) WHERE w.job_id=$1", [jobId])).rows[0]!.revision_id as string;
 }
-/** A decide-extra-entitlement.v1 body: the given binding is genuinely additional (or another outcome), against the order revision shown. */
-export const decideV1 = (i: { jobId: string; extraId: string; bindingId: string; workOrderRevisionId: string }, outcome: "additional" | "included_in_order" | "included_in_rate" | "unclear" = "additional",
+/** The number of the extra's latest entitlement decision (0 for none): the one a surveyor's screen shows. */
+export async function latestDecisionOf(c: Admin, extraId: string) {
+  return (await c.admin.query("SELECT coalesce(max(decision_number),0)::int n FROM app.extra_entitlement_decision WHERE variation_id=$1", [extraId])).rows[0]!.n as number;
+}
+/** A decide-extra-entitlement.v1 body: the given binding is genuinely additional (or another outcome), against the order revision and latest decision shown. */
+export const decideV1 = (i: { jobId: string; extraId: string; bindingId: string; workOrderRevisionId: string; expectedDecisionNumber: number }, outcome: "additional" | "included_in_order" | "included_in_rate" | "unclear" = "additional",
   reasonCode = "not_on_order", rationale = "Fictional: the work is not on the order", commandId = randomUUID()) =>
-  ({ version: "decide-extra-entitlement.v1" as const, commandId, jobId: i.jobId, extraId: i.extraId, bindingId: i.bindingId, workOrderRevisionId: i.workOrderRevisionId, outcome, reasonCode, rationale });
+  ({ version: "decide-extra-entitlement.v1" as const, commandId, jobId: i.jobId, extraId: i.extraId, bindingId: i.bindingId, workOrderRevisionId: i.workOrderRevisionId, expectedDecisionNumber: i.expectedDecisionNumber, outcome, reasonCode, rationale });
 /** Shared fixtures that only need "an approvable priced extra": the pricing surveyor also records that the binding is additional (docs/contracts/extra-entitlement-v1.md).
  * On a predecessor schema nothing is recorded. Returns the decision result, or null. */
 export async function fixtureDecideAdditional(c: Admin, repo: Repo, ctx: unknown, actor: Actor, i: { jobId: string; extraId: string; bindingId: string }) {
   if (!repo.decideEntitlement || !await entitlementInstalled(c)) return null;
   // A replayed price or revision returns the same binding: its decision already stands.
   const done = (await c.admin.query("SELECT 1 FROM app.extra_entitlement_decision WHERE variation_id=$1 AND binding_id=$2 AND outcome='additional'", [i.extraId, i.bindingId])).rows.length > 0;
-  return done ? null : repo.decideEntitlement(ctx, actor, decideV1({ ...i, workOrderRevisionId: await orderRevisionOf(c, i.jobId) }));
+  return done ? null : repo.decideEntitlement(ctx, actor, decideV1({ ...i, workOrderRevisionId: await orderRevisionOf(c, i.jobId), expectedDecisionNumber: await latestDecisionOf(c, i.extraId) }));
 }
 /** Price a fixture extra with a quoted basis (or, on a predecessor schema, the way it priced), then decide it additional where 0787 is installed. */
 export async function fixturePrice(c: Admin, repo: Repo, ctx: unknown, actor: Actor, i: Amount) {

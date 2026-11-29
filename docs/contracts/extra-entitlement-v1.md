@@ -29,11 +29,12 @@ Missing inclusion information is never treated as evidence of entitlement. Dupli
 
 ## 3. The decision
 
-`{ version: "decide-extra-entitlement.v1", commandId, jobId, extraId, bindingId, workOrderRevisionId, outcome, reasonCode, rationale }`
+`{ version: "decide-extra-entitlement.v1", commandId, jobId, extraId, bindingId, workOrderRevisionId, expectedDecisionNumber, outcome, reasonCode, rationale }`
 
 | Field | Values |
 |---|---|
 | `workOrderRevisionId` | The work-order revision the surveyor's screen showed. |
+| `expectedDecisionNumber` | The number of the extra's latest decision the screen showed, 0 for none. Any other latest number (someone decided since) is `STALE_REVISION`, so an old draft never overturns a newer decision. Decisions of one extra are serialised by the job lock. |
 | `outcome` | `additional`, `included_in_order`, `included_in_rate`, `unclear` |
 | `reasonCode` | `not_on_order`, `quantity_exceeds_order`, `different_location`, `separate_visit`, `ancillary_to_ordered_item`, `same_as_ordered_item`, `needs_client_instruction` |
 | `rationale` | 1 to 500 characters, not blank. It is stored in the tenant table only; the audit event carries its SHA-256. |
@@ -53,7 +54,7 @@ A decision counts for a request only while:
 
 A binding whose decisions are all stale (made against an older order revision) stays held whatever its flags: a surveyor must reconsider and record a fresh decision. A new price revision is a new binding, judged by its own flags and decisions.
 
-A new price revision, or a new order revision, needs a fresh decision. A screen may pre-fill the last one, but the server never carries it over. The Northside practice approvals screen gives the surveyor this step. Only the surveyor's list carries the binding, order revision and recorded outcome. A draft is tied to the binding and order revision shown when it was begun: if a reload brings a newer one, the draft is not sent and the surveyor starts again.
+A new price revision, or a new order revision, needs a fresh decision. A screen may pre-fill the last one, but the server never carries it over. The Northside practice approvals screen gives the surveyor this step. Only the surveyor's list carries the binding, order revision and recorded outcome. A draft is tied to the binding, order revision and latest decision shown when it was begun: if a reload brings a newer one, the draft is not sent and the surveyor starts again. A draft keeps one command id, so a retry after an uncertain answer replays the saved decision; an edit or a definite refusal starts a new command.
 
 ## 4. The guard on every approval path
 

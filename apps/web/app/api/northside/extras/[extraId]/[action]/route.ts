@@ -21,7 +21,7 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
     const rejectSchema = boundSchema.extend({ stepIndex: z.number().int().min(0).max(20), reasonCode: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/u) });
     const withdrawSchema = z.object({ ...common, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order", "included_in_rate"]) }).strict();
     // EP-CC-S2a: the surveyor says whether the priced binding on screen is really extra (docs/contracts/extra-entitlement-v1.md).
-    const entitlementSchema = z.object({ ...common, bindingId: z.guid({ error: "Invalid uuid" }), workOrderRevisionId: z.guid({ error: "Invalid uuid" }), outcome: z.enum(["additional", "included_in_order", "included_in_rate", "unclear"]),
+    const entitlementSchema = z.object({ ...common, bindingId: z.guid({ error: "Invalid uuid" }), workOrderRevisionId: z.guid({ error: "Invalid uuid" }), expectedDecisionNumber: z.number().int().min(0).max(1_000_000), outcome: z.enum(["additional", "included_in_order", "included_in_rate", "unclear"]),
       reasonCode: z.enum(["not_on_order", "quantity_exceeds_order", "different_location", "separate_visit", "ancillary_to_ordered_item", "same_as_ordered_item", "needs_client_instruction"]),
       rationale: z.string().min(1).max(500).refine(v => v.trim().length > 0) }).strict();
     const priceSchema = z.object({ ...common, quantity: z.number().int().min(1).max(1000), sorCode: z.string().min(1).max(100) }).strict();
@@ -60,7 +60,7 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
       if (role !== "surveyor") throw new DemoError("PERMISSION_DENIED", 403);
       const d = parseDemoBody(entitlementSchema, body);
       return json({ version: "northside-entitlement.v1", environment: "synthetic_demo", realExternalActions: 0,
-        result: await repo.decideEntitlement(tenant, member, { version: "decide-extra-entitlement.v1", commandId, jobId, extraId, bindingId: uuid(d.bindingId), workOrderRevisionId: uuid(d.workOrderRevisionId), outcome: d.outcome, reasonCode: d.reasonCode, rationale: d.rationale }) });
+        result: await repo.decideEntitlement(tenant, member, { version: "decide-extra-entitlement.v1", commandId, jobId, extraId, bindingId: uuid(d.bindingId), workOrderRevisionId: uuid(d.workOrderRevisionId), expectedDecisionNumber: d.expectedDecisionNumber, outcome: d.outcome, reasonCode: d.reasonCode, rationale: d.rationale }) });
     }
     if (action === "withdraw") {
       if (!["supervisor", "surveyor", "commercial_manager"].includes(role)) throw new DemoError("PERMISSION_DENIED", 403);

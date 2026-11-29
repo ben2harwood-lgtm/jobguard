@@ -164,8 +164,10 @@ CREATE TRIGGER outcome_entitlement_guard BEFORE INSERT ON app.extra_approval_out
 
 -- 6. The one writer: DecideExtraEntitlement. Refusal order: binding, receipt, pricing grant, extra, input, binding exists, approved request, current binding, state,
 -- order revision. The command names the order revision the surveyor saw; a different current revision (an import since) is STALE_REVISION, read under a
--- share lock on the order's current pointer so an import cannot move it before this transaction ends. An `additional` decision then resumes a held contract-rule step of the current, still-pending request on the same binding.
-CREATE FUNCTION app.xa_decide_entitlement(p_job uuid,p_variation uuid,p_command uuid,p_actor uuid,p_binding uuid,p_order_revision uuid,p_outcome text,p_reason text,p_rationale text) RETURNS jsonb
+-- share lock on the order's current pointer so an import cannot move it before this transaction ends. It also names the number of the latest
+-- decision the surveyor saw for the extra (0 for none): any other latest number (another surveyor decided since) is STALE_REVISION, so an old
+-- draft can never overturn a newer decision. The job lock taken by app.xa_begin serialises decisions of one extra. An `additional` decision then resumes a held contract-rule step of the current, still-pending request on the same binding.
+CREATE FUNCTION app.xa_decide_entitlement(p_job uuid,p_variation uuid,p_command uuid,p_actor uuid,p_binding uuid,p_order_revision uuid,p_expected_decision integer,p_outcome text,p_reason text,p_rationale text) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  -- LP6D_BOUND: run before original DECLARE initializers and business locks.
@@ -186,7 +188,7 @@ BEGIN
  IF v_origin.variation_id IS NULL OR v_origin.job_track IS DISTINCT FROM 'contractor' OR v_origin.provenance IS DISTINCT FROM 'command' THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
  IF p_outcome IS NULL OR p_outcome NOT IN('additional','included_in_order','included_in_rate','unclear')
   OR p_reason IS NULL OR p_reason NOT IN('not_on_order','quantity_exceeds_order','different_location','separate_visit','ancillary_to_ordered_item','same_as_ordered_item','needs_client_instruction')
-  OR p_rationale IS NULL OR char_length(p_rationale) NOT BETWEEN 1 AND 500 OR btrim(p_rationale)='' OR p_order_revision IS NULL THEN
+  OR p_rationale IS NULL OR char_length(p_rationale) NOT BETWEEN 1 AND 500 OR btrim(p_rationale)='' OR p_order_revision IS NULL OR p_expected_decision IS NULL OR p_expected_decision<0 THEN
   RAISE EXCEPTION 'INVALID_COMMAND' USING ERRCODE='23514';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM app.extra_approval_revision_binding b WHERE(b.tenant_id,b.job_id,b.variation_id,b.id)=(v_tenant,p_job,p_variation,p_binding)) THEN
@@ -207,7 +209,9 @@ BEGIN
  IF v_wo.id IS NULL OR v_rev IS NULL THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
  IF v_rev IS DISTINCT FROM p_order_revision THEN RAISE EXCEPTION 'STALE_REVISION' USING ERRCODE='40001'; END IF;
  v_flags:=app.xa_entitlement_flags(v_tenant,p_job,p_variation,p_binding);
- SELECT coalesce(max(d.decision_number),0)+1 INTO v_no FROM app.extra_entitlement_decision d WHERE(d.tenant_id,d.variation_id)=(v_tenant,p_variation);
+ SELECT coalesce(max(d.decision_number),0) INTO v_no FROM app.extra_entitlement_decision d WHERE(d.tenant_id,d.variation_id)=(v_tenant,p_variation);
+ IF v_no IS DISTINCT FROM p_expected_decision THEN RAISE EXCEPTION 'STALE_REVISION' USING ERRCODE='40001'; END IF;
+ v_no:=v_no+1;
  v_hash:=encode(sha256(convert_to(jsonb_build_array('extra-entitlement-decision.v1',v_tenant,v_id,p_job,p_variation,v_no,p_binding,v_wo.id,v_rev,v_wo.contract_version_id,
   to_jsonb(v_flags),p_outcome,p_reason,encode(sha256(convert_to(p_rationale,'UTF8')),'hex'),p_command,p_actor,v_grant)::text,'UTF8')),'hex');
  INSERT INTO app.extra_entitlement_decision(tenant_id,id,job_id,variation_id,decision_number,binding_id,work_order_id,work_order_revision_id,contract_version_id,flags,
@@ -461,7 +465,7 @@ BEGIN
   IF (c.effect_ref ? 'result') AND EXISTS(SELECT 1 FROM app.extra_entitlement_decision d WHERE d.tenant_id=t AND d.command_id=p_command AND d.job_id=j
     AND d.actor_membership_id=c.actor_membership_id AND d.variation_id=(v->'content'->>'extraId')::uuid AND d.binding_id=(v->'content'->>'bindingId')::uuid
     AND d.work_order_revision_id=(v->'content'->>'workOrderRevisionId')::uuid AND d.outcome=(v->'content'->>'outcome') AND d.reason_code=(v->'content'->>'reasonCode')
-    AND d.rationale_sha256=(v->'content'->>'rationale') AND d.xmin::text=pg_current_xact_id()::text) THEN
+    AND d.rationale_sha256=(v->'content'->>'rationale') AND d.decision_number=(v->'content'->>'expectedDecisionNumber')::integer+1 AND d.xmin::text=pg_current_xact_id()::text) THEN
    value:=(c.effect_ref->'result');
   END IF;
  ELSIF (v ? 'content') THEN
@@ -564,9 +568,9 @@ ALTER FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid) OWNER TO jobguard_m
 ALTER FUNCTION app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_blocked(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_guard() OWNER TO jobguard_migration;
-ALTER FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text) OWNER TO jobguard_migration;
+ALTER FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) OWNER TO jobguard_migration;
 REVOKE ALL ON FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid),app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_blocked(uuid,uuid,uuid,uuid),
  app.xa_entitlement_guard() FROM PUBLIC,jobguard_runtime,jobguard_identity,jobguard_infrastructure;
-REVOKE ALL ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text) FROM PUBLIC,jobguard_identity,jobguard_infrastructure;
-GRANT EXECUTE ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text) TO jobguard_runtime;
+REVOKE ALL ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) FROM PUBLIC,jobguard_identity,jobguard_infrastructure;
+GRANT EXECUTE ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) TO jobguard_runtime;
 COMMIT;
