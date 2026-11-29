@@ -4295,7 +4295,7 @@ test("AUTH-1 a checked progress photo doesn't block a stage that needs an electr
 });
 
 // One proof path for both transports (b5ee1563 review): on the local V2 stack the Next route and the Nest
-// controller (reached through /api/v2-backend/*) both give V2's refusal for invalidation and write nothing.
+// controller both give V2's refusal for invalidation and write nothing.
 const auth1ProofRows = async jobId => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.evidence_upload WHERE job_id = $1) AS uploads,
   (SELECT count(*)::int FROM app.evidence_invalidation i JOIN app.evidence_object e ON (e.tenant_id, e.id) = (i.tenant_id, i.evidence_id) WHERE e.job_id = $1) AS invalidations,
@@ -4309,15 +4309,19 @@ test("AUTH-1 both transports refuse proof invalidation with V2's refusal and lea
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
   const before = await auth1ProofRows(jobId);
-  for (const path of [`/api/jobs/${jobId}/proof`, `/api/v2-backend/jobs/${jobId}/proof`]) {
-    const refused = await request(path, { cookies: builder.cookies,
-      body: auth1Command("invalidate", { evidenceId: verified.upload.evidenceId, reasonCode: "verification_invalid" }) });
+  // Next's route, and the API itself (which Next forwards /api/v2-backend/* to on a phone).
+  const send = (target, path, body) => fetch(`${target}${path}`, { headers: { origin, "content-type": "application/json",
+    cookie: builder.cookies }, ...(body && { method: "POST", body: JSON.stringify(body) }) });
+  const transports = [[origin, `/api/jobs/${jobId}/proof`], [settings.NEXT_PUBLIC_API_URL, `/jobs/${jobId}/proof`]];
+  for (const [target, path] of transports) {
+    const refused = await send(target, path,
+      auth1Command("invalidate", { evidenceId: verified.upload.evidenceId, reasonCode: "verification_invalid" }));
     assert.equal(refused.status, 409, `${path} refuses`);
     assert.equal((await refused.json()).code, "V2_PROOF_ACTION_UNAVAILABLE", `${path} gives V2's refusal`);
     assert.deepEqual(await auth1ProofRows(jobId), before, `${path} writes nothing`);
   }
   // The Nest read is V2's view too (main's refuses the linked builder).
-  const nestRead = await json(await request(`/api/v2-backend/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  const nestRead = await json(await send(settings.NEXT_PUBLIC_API_URL, `/jobs/${jobId}/proof`));
   assert.equal(nestRead.canInvalidate, false);
   assert.equal(nestRead.upload.evidenceId, verified.upload.evidenceId);
 });
