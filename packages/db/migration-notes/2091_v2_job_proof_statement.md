@@ -21,8 +21,9 @@ for line, except:
 - 0734's demo-database check is left out, because this function exists only on the V2 database;
 - `canChange` comes from 2089's `app.v2_job_proof_requirement`, which returns exactly what 0734's
   reader does;
-- the audit event names the builder's real membership, as every V2 proof write does. The statement
-  row and the receipt keep the practice member, as 0734 writes them.
+- a fresh answer also appends a `v2.proof.statement_recorded` event (lower-trust chain) naming the
+  builder's real membership, as every V2 proof write does. 0734's checked event, the statement row and
+  the receipt keep the practice member, as 0734 writes them.
 
 The firm lock is in the function: `jobguard_runtime` has no privilege on `app.job_proof_statement`
 at all, so the only way in is through a definer, and this one refuses a job the bound firm doesn't

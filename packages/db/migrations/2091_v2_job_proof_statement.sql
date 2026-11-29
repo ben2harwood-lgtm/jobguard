@@ -27,9 +27,10 @@ BEGIN
   -- 2. 0734's demo-database check is left out: this function exists only on the V2 database.
   -- 3. canChange is read from 2089's V2 mirror of read_job_proof_statement (main's refuses a linked
   --    session); the mirror returns exactly what main's does.
-  -- 4. The audit event names the builder's real membership (from the linked credential), as every
-  --    V2 proof write does, not the shared practice membership. The statement row and the receipt
-  --    keep the practice member, as 0734 writes them (their foreign keys are to the practice tenant).
+  -- 4. A fresh answer also appends a v2.proof.statement_recorded event naming the builder's real
+  --    membership (from the linked credential), as every V2 proof write does. 0734's own checked audit
+  --    event, the statement row and the receipt keep the practice member, as 0734 writes them (the
+  --    checked seal requires the bound member, and the foreign keys are to the practice tenant).
   -- From "IF c->>'version'" to "RETURN response;" the body is 0734's, line for line, apart from 2 to 4.
   CREATE OR REPLACE FUNCTION app.v2_answer_job_proof_statement(credential_digest text, j uuid, c jsonb)
   RETURNS jsonb
@@ -118,7 +119,10 @@ BEGIN
  -- Existing checked audit writer allocates the audit head last.
  payload:=jsonb_build_object('references',jsonb_build_object('statementId',s.id,'commandId',cid),'hashes',jsonb_build_object('requestHash',digest));
  PERFORM app.lp4_seal_audit(jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'version','audit.v1',
-  'actorRef','membership:'||editor::text,'eventType','proof.statement_recorded','subjectType','job','subjectRef',j::text,'payload',payload)),'checked_operation');
+  'actorRef','membership:'||a::text,'eventType','proof.statement_recorded','subjectType','job','subjectRef',j::text,'payload',payload)),'checked_operation');
+ -- V2: name the builder's real membership too, on the lower-trust chain as every V2 proof write does. Fresh answers only.
+ PERFORM app.append_audit(jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'version','audit.v1','actorRef','membership:'||editor::text,
+  'eventType','v2.proof.statement_recorded','subjectType','job','subjectRef',j::text,'payload',payload)));
  RETURN response;
 END
   $fn$;

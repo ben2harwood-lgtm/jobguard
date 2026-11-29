@@ -3784,7 +3784,7 @@ const q91Statement = jobId => admin.query(`SELECT revision, includes_electrical_
   WHERE job_id = $1 ORDER BY revision`, [jobId]).then(result => result.rows);
 const q91Answer = (includesElectricalWork, commandId = randomUUID()) => auth1Command("answer_statement", { commandId, includesElectricalWork });
 
-test("Q91 parity: the V2 statement writer is 0734's body with only the four stated differences", async () => {
+test("Q91 parity: the V2 statement writer is 0734's body with only the stated differences", async () => {
   const definition = async signature => (await admin.query("SELECT pg_get_functiondef($1::regprocedure) AS d", [signature])).rows[0].d;
   const main = await definition("app.answer_job_proof_statement(uuid,jsonb)");
   const v2 = await definition("app.v2_answer_job_proof_statement(text,uuid,jsonb)");
@@ -3794,7 +3794,10 @@ test("Q91 parity: the V2 statement writer is 0734's body with only the four stat
   const differences = [
     [" IF current_database()<>'jobguard_synthetic_demo' THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;\n", ""],
     [" view:=app.read_job_proof_statement(j);\n", " view:=app.v2_job_proof_requirement(credential_digest,j,NULL);\n"],
-    ["'actorRef','membership:'||a::text", "'actorRef','membership:'||editor::text"],
+    [" RETURN response;\n", ` -- V2: name the builder's real membership too, on the lower-trust chain as every V2 proof write does. Fresh answers only.
+ PERFORM app.append_audit(jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'version','audit.v1','actorRef','membership:'||editor::text,
+  'eventType','v2.proof.statement_recorded','subjectType','job','subjectRef',j::text,'payload',payload)));
+ RETURN response;\n`],
   ];
   let expected = body;
   for (const [mainText, v2Text] of differences) {
@@ -3858,9 +3861,12 @@ test("Q91 a linked builder answers No before any upload, the proof becomes a com
   // The audit names the builder's real membership, once per answer.
   const { rows: [credential] } = await admin.query("SELECT membership_id FROM control_plane.identity_practice_credential WHERE token_digest = $1",
     [auth1Digest(builder.sessionId)]);
-  const { rows: events } = await admin.query(`SELECT actor_ref FROM app.audit_event WHERE subject_type = 'job' AND subject_ref = $1
-    AND event_type = 'proof.statement_recorded' ORDER BY sequence`, [jobId]);
-  assert.deepEqual(events, [1, 2].map(() => ({ actor_ref: `membership:${credential.membership_id}` })));
+  const { rows: events } = await admin.query(`SELECT event_type, actor_ref FROM app.audit_event WHERE subject_type = 'job' AND subject_ref = $1
+    AND event_type IN ('proof.statement_recorded', 'v2.proof.statement_recorded') ORDER BY sequence`, [jobId]);
+  // 0734's checked event for the practice member, then the V2 event naming the real membership; once per fresh answer.
+  assert.deepEqual(events, [1, 2].flatMap(() => [
+    { event_type: "proof.statement_recorded", actor_ref: "membership:d1500000-0000-4000-8000-000000000003" },
+    { event_type: "v2.proof.statement_recorded", actor_ref: `membership:${credential.membership_id}` }]));
 });
 
 test("Q91 the statement writer refuses the other firm, a broken or made-up credential and a signed-out caller, and writes nothing", async () => {
@@ -3885,10 +3891,11 @@ test("Q91 the statement writer refuses the other firm, a broken or made-up crede
   await set(new Date());
   try {
     assert.ok([401, 403].includes((await auth1Post(jobId, builder, q91Answer(false))).status));
-    await assert.rejects(direct(own, digest), { code: "42501" });
+    // Refused at the request binding (FORBIDDEN) or in the writer (42501): either way before any write.
+    await assert.rejects(direct(own, digest), error => error.code === "42501" || error.code === "FORBIDDEN");
   } finally { await set(null); }
   assert.deepEqual(await q91Statement(jobId), [], "nothing written");
-  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref = $1 AND event_type = 'proof.statement_recorded'",
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref = $1 AND event_type LIKE '%proof.statement_recorded'",
     [jobId])).rows[0].n, 0);
   assert.equal((await auth1Post(jobId, builder, q91Answer(false))).status, 200, "restored, the builder can answer");
 });
