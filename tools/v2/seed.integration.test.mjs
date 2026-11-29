@@ -2978,7 +2978,7 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
     await admin.query("BEGIN");
     try {
       await admin.query("SET LOCAL session_replication_role = replica");
-      const { rowCount } = await admin.query(`UPDATE app.v2_crew_brief SET access_window = $5,
+      const { rowCount } = await admin.query(`UPDATE app.v2_crew_brief SET access_window = $5::text,
           content = jsonb_set(content, '{accessWindow}', to_jsonb($5::text))
         WHERE (tenant_id, job_id, trade, expected_version) = ($1, $2, $3, $4)`,
         [DEMO_TENANT_ID, jobId, "tiler", withPhoto.version - 1, stored]);
