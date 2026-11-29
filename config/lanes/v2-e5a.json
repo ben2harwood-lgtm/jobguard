@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-aurk3j"
       ],
-      "note": "T1. Q02 V2-E5A: read-only same-firm double-booking check (crew record + date), no table, no command, plus the Plan-screen warning (E5A-2): one component and one mount line in work-plan.tsx. E5A mount: warning only.",
+      "note": "T1. Q02 V2-E5A: read-only same-firm double-booking check (crew record + date), no table, no command, plus the Plan-screen warning (E5A-2): one component; work-plan.tsx gets its import, one usePlanClashes line (the card owns one clash read per plan read and re-reads the plan on return) and one mount line (E5A-3). E5A mount: warning only.",
       "allow": [
         "apps/api/src/workspace/application.ts",
         "apps/api/src/workspace/index.ts",

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clashesFor, clashText, isClashView, pageReturned, readClashes, watchReturns } from "./plan-clash-warning";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { clashesFor, clashText, gatherReturns, isClashView, PlanClashWarning, readClashes } from "./plan-clash-warning";
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const scopeItemId = "00000000-0000-4000-8000-000000000010";
@@ -8,7 +12,7 @@ const view = { version: "v2-plan-clashes.v1" as const, jobId, tasks: [{ scopeIte
 const shown = { scopeItemId, key: "tile", scheduledDate: "2027-03-01" };
 const request = vi.fn<typeof fetch>();
 
-beforeEach(() => { request.mockReset(); vi.stubGlobal("fetch", request); });
+beforeEach(() => { request.mockReset(); vi.stubGlobal("fetch", request); vi.stubGlobal("React", React); });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("V2-E5A plan clash warning", () => {
@@ -26,62 +30,67 @@ describe("V2-E5A plan clash warning", () => {
     expect(clashesFor(view, { ...shown, scheduledDate: null })).toEqual([]);
   });
 
-  it("shares one uncached read per plan version, and reads afresh later", async () => {
-    vi.useFakeTimers();
+  it("reads the check uncached, once per call, so every plan read gets its own answer", async () => {
     request.mockImplementation(async () => Response.json(view));
-    const [a, b] = [readClashes(jobId, 4), readClashes(jobId, 4)];
-    expect(a).toBe(b);
-    expect(await a).toEqual(view);
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledWith(`/api/v2-backend/jobs/${jobId}/plan-clashes`, { cache: "no-store" });
-    await readClashes(jobId, 5);
+    expect(await readClashes(jobId)).toEqual(view);
+    expect(await readClashes(jobId)).toEqual(view);
     expect(request).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1_000);
-    await readClashes(jobId, 4);
-    expect(request).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledWith(`/api/v2-backend/jobs/${jobId}/plan-clashes`, { cache: "no-store" });
   });
 
-  it("gathers the events of one return into one round, and never drops a later return", async () => {
+  it("gathers the events of one return into one plan refresh, and never drops a later return", async () => {
     vi.useFakeTimers();
-    const rounds: number[] = [];
-    const unwatch = watchReturns(round => rounds.push(round));
-    pageReturned(); pageReturned(); // focus and visibilitychange of one return
+    const refresh = vi.fn();
+    const returns = gatherReturns(refresh);
+    returns.returned(); returns.returned(); // focus and visibilitychange of one return
     await vi.advanceTimersByTimeAsync(50);
-    expect(rounds).toHaveLength(1);
-    pageReturned(); // a quick second return still gets its own round
+    expect(refresh).toHaveBeenCalledTimes(1);
+    returns.returned(); // a quick second return still refreshes again
     await vi.advanceTimersByTimeAsync(50);
-    expect(rounds).toEqual([rounds[0], rounds[0]! + 1]);
-    unwatch();
-    request.mockImplementation(async () => Response.json(view));
-    expect(readClashes(jobId, 11, rounds[0])).not.toBe(readClashes(jobId, 11, rounds[1]));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    returns.returned(); returns.stop();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("is chosen at render time for the day the card shows, so an old answer never sits beside a new day", () => {
+    const markup = (scheduledDate: string) => renderToStaticMarkup(<PlanClashWarning clashes={clashesFor(view, { ...shown, scheduledDate })}/>);
+    expect(markup("2027-03-01")).toContain("Also booked that day on Bathroom refit");
+    // The builder has just moved the task to the 2nd; the answer for the 1st is still the latest one read.
+    expect(markup("2027-03-02")).toBe("");
+  });
+
+  it("is mounted on every task of the Plan card, from the card's own clash read", () => {
+    const card = readFileSync(join(__dirname, "work-plan.tsx"), "utf8");
+    expect(card).toContain("const clashView = usePlanClashes(jobId, plan, refresh);");
+    expect(card).toMatch(/<h3>\{task\.position\}\. \{task\.title\}<\/h3>[\s\S]*<PlanClashWarning clashes=\{clashesFor\(clashView, task\)\}\/>[\s\S]*\{taskEditor\(task\)\}/u);
   });
 
   it("shows nothing when the check is refused or cannot be read", async () => {
     request.mockResolvedValueOnce(Response.json({ code: "NOT_FOUND" }, { status: 404 }));
-    expect(await readClashes(jobId, 7)).toBeNull();
+    expect(await readClashes(jobId)).toBeNull();
     request.mockRejectedValueOnce(new Error("offline"));
-    expect(await readClashes(jobId, 8)).toBeNull();
+    expect(await readClashes(jobId)).toBeNull();
   });
 
   it("shows nothing when a 200 reply is cut off after a good read", async () => {
     request.mockImplementationOnce(async () => Response.json(view));
-    expect(await readClashes(jobId, 9)).toEqual(view);
+    expect(await readClashes(jobId)).toEqual(view);
     const cut = new ReadableStream({ start(controller) {
       controller.enqueue(new TextEncoder().encode('{"tasks":['));
       controller.error(new Error("connection reset"));
     } });
     request.mockResolvedValueOnce(new Response(cut, { status: 200, headers: { "Content-Type": "application/json" } }));
-    expect(await readClashes(jobId, 10)).toBeNull();
+    expect(await readClashes(jobId)).toBeNull();
   });
 
   it("shows nothing for a 200 reply of the wrong shape or for another job, after a good read", async () => {
     request.mockImplementationOnce(async () => Response.json(view));
-    expect(await readClashes(jobId, 12)).toEqual(view);
+    expect(await readClashes(jobId)).toEqual(view);
     for (const [version, body] of [[13, { ...view, tasks: null }], [14, { ...view, version: "v2-plan-clashes.v0" }],
       [15, { ...view, jobId: scopeItemId }], [16, { ...view, tasks: [{ ...view.tasks[0], clashes: [null] }] }], [17, null]] as const) {
       request.mockImplementationOnce(async () => Response.json(body));
-      expect(await readClashes(jobId, version)).toBeNull();
-      expect(clashesFor(await readClashes(jobId, version), shown)).toEqual([]);
+      expect(await readClashes(jobId), `reply ${version}`).toBeNull();
     }
     expect(isClashView(view, jobId)).toBe(true);
   });
