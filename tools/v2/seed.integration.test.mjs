@@ -4265,6 +4265,35 @@ test("AUTH-1 an upload that expired before its check is offered again: attach, e
   assert.deepEqual(rows.map(row => row.id), [first.upload.id, second.upload.id], "the earlier record is kept");
 });
 
+// Desktop P1 on e3036c11: a checked progress photo the stage can't use must not block electrical proof.
+test("AUTH-1 a checked progress photo doesn't block a stage that needs an electrical certificate", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: photo.upload.id,
+    objectVersionId: photo.upload.objectVersionId }));
+  assert.equal(checked.requiredEvidenceType, "electrical_certificate");
+  // Stands in for a progress photo checked before the stage needed a certificate (test administrator, triggers skipped).
+  await auth1Fixture("UPDATE app.evidence_object SET evidence_type = 'completion_photo' WHERE id = $1", [checked.upload.evidenceId]);
+  const view = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([view.upload.id, view.upload.state, view.upload.replaceable], [photo.upload.id, "verified", true],
+    "the progress photo is shown as not the proof this stage needs");
+  const wrong = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.notEqual(wrong.status, 200, "the progress photo can't complete the stage");
+  const certificate = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.notEqual(certificate.upload.id, photo.upload.id, "a fresh attachment is taken");
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: certificate.upload.id,
+    objectVersionId: certificate.upload.objectVersionId }));
+  assert.deepEqual([verified.upload.state, verified.upload.replaceable], ["verified", false]);
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.ok(done.completion, "the stage completes on the certificate");
+  // A newer unusable file doesn't hide the one that proved the stage.
+  await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" })).catch(() => null);
+  const after = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(after.upload.evidenceId, verified.upload.evidenceId);
+  assert.ok(after.completion);
+});
+
 // Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.
 for (const [name, column, broken, restored] of [
   ["revoked", "revoked_at", () => new Date(), () => null],
