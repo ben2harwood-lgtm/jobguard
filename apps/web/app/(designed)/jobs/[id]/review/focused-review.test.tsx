@@ -12,7 +12,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void | (() => void)) => { if (hooks.collecting) hooks.effects.push(effect); },
 }));
-import { FocusedReview, totalSummary } from "./focused-review";
+import { FocusedReview, summaryFromLabel, totalSummary } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { Shell } from "../../../designed-ui";
 
@@ -87,8 +87,15 @@ describe("V2-SQ-N focused review screen", () => {
       questions: [] } };
     (review.props.onSnapshot as (snapshot: unknown) => void)(saved);
     const summaries = nodes(render()).filter(node => typeof node.type === "function" && node.type.name === "Summary");
-    expect(summaries.map(node => totalSummary(node.props.capture as never))).toEqual([1, 2].map(() =>
+    expect(summaries.map(node => node.props.summary)).toEqual([1, 2].map(() =>
       ({ total: "Total so far £150.00", needed: "Every row has a price", rows: 3 })));
+  });
+
+  it("reads the review's live total, so unsaved edits show in both summaries", () => {
+    expect(summaryFromLabel("Total so far £3,150.00 · complete")).toEqual({ total: "Total so far £3,150.00", needed: "Every row has a price" });
+    expect(summaryFromLabel("Total so far £100.00 · incomplete: 1 row needs a price")).toEqual({ total: "Total so far £100.00", needed: "1 row needs a price" });
+    expect(summaryFromLabel("Total so far £0.00 · incomplete: 3 rows need a price")).toEqual({ total: "Total so far £0.00", needed: "3 rows need a price" });
+    expect(summaryFromLabel("Something else")).toBeNull();
   });
 
   it("says plainly when the job has no draft, and links to the full job", async () => {

@@ -34,6 +34,8 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
 
   await page.getByLabel("Price tile the floor").fill("550");
   await expect(page.getByTestId("running-total")).toHaveText("Total so far £3,150.00 · complete");
+  // Both summaries follow the edit before any save.
+  for (const where of ["top", "bottom"]) await expect(page.getByTestId(`focused-review-total-${where}`)).toContainText("Total so far £3,150.00");
   // The phone touch-target rule (as walkButtonsTall): every button, plus this screen's own links and summary.
   const heights = await page.locator("[data-testid=focused-review] button:visible, [data-testid=focused-review-links] a:visible, #focused-review-words > summary").evaluateAll(controls => controls.map(control => [control.textContent?.trim(), control.getBoundingClientRect().height] as const));
   for (const [name, height] of heights) expect(height, `${name} is under 44 px`).toBeGreaterThanOrEqual(44);

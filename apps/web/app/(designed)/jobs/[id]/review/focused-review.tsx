@@ -21,8 +21,15 @@ export function totalSummary(capture: CaptureWorkspaceResponse) {
   return { total: `Total so far ${pounds(total.pence)}`, needed: total.unpriced === 0 ? "Every row has a price" : `${total.unpriced} ${total.unpriced === 1 ? "row needs" : "rows need"} a price`, rows: total.counted };
 }
 
-function Summary({ capture, where }: { capture: CaptureWorkspaceResponse; where: "top" | "bottom" }) {
-  const summary = totalSummary(capture);
+/** The review component's own live total ("Total so far £x · complete" or "· incomplete: N rows need a price"), split
+ * the way this screen shows it. It follows every edit before a save. Null when the text is not that label. */
+export function summaryFromLabel(label: string): { total: string; needed: string } | null {
+  const match = /^(Total so far \S+) · (?:(complete)|incomplete: (\d+ rows? needs? a price))$/u.exec(label.trim());
+  if (!match) return null;
+  return { total: match[1]!, needed: match[2] ? "Every row has a price" : match[3]! };
+}
+
+function Summary({ summary, where }: { summary: { total: string; needed: string }; where: "top" | "bottom" }) {
   return <p className="focused-review-total" data-testid={`focused-review-total-${where}`} aria-live={where === "top" ? "polite" : undefined}
     style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "4px 12px", margin: "8px 0", fontWeight: 600 }}>
     <span>{summary.total}</span><span>{summary.needed}</span>
@@ -32,6 +39,8 @@ function Summary({ capture, where }: { capture: CaptureWorkspaceResponse; where:
 export function FocusedReview({ workspace, jobId }: { workspace: Workspace | null; jobId: string }) {
   const [capture, setCapture] = useState<CaptureWorkspaceResponse | null>(null);
   const [failed, setFailed] = useState<"forbidden" | "missing" | "unavailable" | null>(null);
+  // The component keeps unsaved edits to itself; its running total shows them, so the two summaries follow that text.
+  const [live, setLive] = useState<string | null>(null);
   const load = useCallback(async () => {
     setFailed(null);
     try {
@@ -43,6 +52,17 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     } catch { setFailed("unavailable"); }
   }, [jobId]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!capture || typeof document === "undefined") return;
+    const root = document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
+    if (!root) return;
+    const read = () => setLive(root.querySelector("[data-testid=running-total]")?.textContent ?? null);
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(root, { subtree: true, childList: true, characterData: true });
+    return () => watch.disconnect();
+  }, [capture, jobId]);
+  const summary = capture ? (live ? summaryFromLabel(live) : null) ?? totalSummary(capture) : null;
   const full = `/jobs/${encodeURIComponent(jobId)}/work`;
   const links = <p className="focused-review-links" data-testid="focused-review-links" style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
     <a className="btn ghost" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href="#focused-review-words">See the original words</a>
@@ -57,9 +77,9 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       </div></Card>
       : !capture ? <Empty title="Loading your draft…" text="This takes a moment."/>
       : <>
-        <Summary capture={capture} where="top"/>
+        <Summary summary={summary!} where="top"/>
         <ReviewProposal key={jobId} result={capture} back={() => location.assign(full)} proofStage={null} onSnapshot={setCapture} onScope={setCapture}/>
-        <Summary capture={capture} where="bottom"/>
+        <Summary summary={summary!} where="bottom"/>
         <details id="focused-review-words"><summary style={{ minHeight: 44, display: "flex", alignItems: "center" }}>The original words saved with this draft</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{capture.source.text}</pre></details>
         {links}
       </>}
