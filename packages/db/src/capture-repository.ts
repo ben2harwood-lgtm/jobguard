@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { browserLocalDictationAcquisitionV1, deepgramTranscriptSourceV1, jobRecordProposalV1, type JobRecordProposal } from "@jobguard/core";
+import { PracticeAccessError } from "./practice-session.js";
 import { SpeechAudioError } from "./speech-audio.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 
@@ -18,7 +19,7 @@ export class CaptureRepository {
     return withTenant(this.pool, context, async (db) => {
       if (input.practiceSessionDigest) {
         const auth = (await db.$client.query("SELECT * FROM app.authenticate_practice_session($1)", [input.practiceSessionDigest])).rows[0];
-        if (!auth || auth.tenant_id !== context.tenantId) throw new Error("UNAUTHENTICATED");
+        if (!auth || auth.tenant_id !== context.tenantId) throw new PracticeAccessError("UNAUTHENTICATED");
       }
       // Serialize the tenant/capture identity before looking for a prior result, including
       // the absent-row case. This business lock precedes all inserts and any audit work.
@@ -33,7 +34,7 @@ export class CaptureRepository {
       if (existing) {
         if (input.practiceSessionDigest) {
           const owner = (await db.$client.query("SELECT 1 FROM app.job WHERE tenant_id=$1 AND id=$2 AND practice_session_digest=$3", [context.tenantId,existing.job_id,input.practiceSessionDigest])).rows[0];
-          if (!owner) throw new Error("NOT_FOUND");
+          if (!owner) throw new PracticeAccessError("NOT_FOUND");
         }
         if (existing.source_sha256 !== hash || existing.content_text !== input.text ||
           existing.source_kind !== (input.sourceKind??"text") || !existing.acquisition_matches ||
