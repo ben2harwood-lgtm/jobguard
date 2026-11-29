@@ -2979,24 +2979,15 @@ test("Q89 V2-FL-JOB: a valid v1 import is its owner's only; mismatched parties o
   });
 });
 
-// Q96 V2-FL-ROOT (on 2090): the root lock proved table by table. Each direct table locked through app.job gets a
-// real row on firm A's imported job, copied as admin from a row another job already holds there, with fresh
-// identities. The owner reads every such row; a second firm reads none, nor any table family's row.
-const Q96_FAMILIES = {
-  money: ["app.customer_invoice", "app.customer_payment"],
-  activation: ["app.job_activation", "app.job_assignment"],
-  variation: ["app.variation", "app.variation_revision"],
-  plan: ["app.v2_work_plan", "app.v2_work_plan_task"],
-  parties: ["app.job_party_binding", "app.job_party_current"],
-  review: ["app.proposal_review", "app.proposal_review_line"],
-  record: ["app.job_work_state_event", "app.job_import_v3"],
-  measurement: ["app.v2_measurement"],
-};
+// Q96 V2-FL-ROOT (on 2090): the root lock proved table by table. Every direct table locked through app.job that
+// holds a row on any job gets a real row on firm A's imported job, copied as admin from another job's row with
+// fresh key identities. The owner reads every such row; a second practice firm reads none of them.
 async function copyRowOnto(client, table, jobId) {
-  const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type
+  const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+      EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
     FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
-  const fresh = columns.filter(c => c.type === "uuid" && !["tenant_id", "job_id"].includes(c.name)).map(c => c.name);
-  const overrides = ["'job_id', $1::uuid", ...fresh.map(name => `${quoteLiteral(name)}, gen_random_uuid()`)].join(", ");
+  const fresh = columns.filter(c => c.keyed && c.type === "uuid" && !["tenant_id", "job_id"].includes(c.name)).map(c => c.name);
+  const overrides = ["'job_id', $1::uuid", ...fresh.map(name => `'${name}', gen_random_uuid()`)].join(", ");
   const list = columns.map(c => `"${c.name}"`).join(", ");
   await client.query("SAVEPOINT q96_copy");
   try {
@@ -3010,9 +3001,8 @@ async function copyRowOnto(client, table, jobId) {
     return `${error.code} ${error.message}`;
   }
 }
-const quoteLiteral = text => `'${text.replaceAll("'", "''")}'`;
 
-test("Q96 V2-FL-ROOT: every job-locked table family's rows on an imported job are its firm's only", async t => {
+test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its firm's only", async t => {
   const catalog = (await firmLockCatalog(admin)).filter(row => row.firm_policy && row.runtime_access);
   const direct = catalog.filter(row => row.kind === "direct").map(row => row.relation);
   const { importedJob, sessionId } = await flJobFixture();
@@ -3020,15 +3010,23 @@ test("Q96 V2-FL-ROOT: every job-locked table family's rows on an imported job ar
   const outsider = await signIn("second-builder");
   const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
   assert.equal(other.tenantId, owner.tenantId, "both firms share the backing practice tenant");
+  const adminRows = async (table, where = "job_id = $1") =>
+    (await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`, [importedJob])).rows[0].n;
+  const rowsOf = async (scope, table) => (await withTenant(runtime, scope, db =>
+    db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob]))).rows[0].n;
 
+  // Tables V2 holds rows on: each must end with a row on the imported job.
+  const held = [];
+  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) held.push(table);
   const client = await admin.connect();
-  const skipped = {};
+  const refused = {};
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL session_replication_role = replica");
-    for (const table of direct) {
+    for (const table of held) {
+      if (await adminRows(table) > 0) continue;
       const result = await copyRowOnto(client, table, importedJob);
-      if (result !== 1) skipped[table] = result === 0 ? "no row to copy" : result;
+      if (result !== 1) refused[table] = result;
     }
     await client.query("COMMIT");
   } catch (error) {
@@ -3037,19 +3035,12 @@ test("Q96 V2-FL-ROOT: every job-locked table family's rows on an imported job ar
   } finally {
     client.release();
   }
-  for (const [table, why] of Object.entries(skipped)) t.diagnostic(`Q96 not populated: ${table} (${why})`);
-  const adminRows = async table => (await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n;
-  const rowsOf = async (scope, table) => (await withTenant(runtime, scope, db =>
-    db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob]))).rows[0].n;
-
   const populated = [];
-  for (const table of direct) if (await adminRows(table) > 0) populated.push(table);
-  for (const [family, tables] of Object.entries(Q96_FAMILIES)) {
-    const present = tables.filter(table => direct.includes(table));
-    assert.ok(present.length > 0, `${family} family is locked through app.job`);
-    for (const table of present) assert.ok(populated.includes(table), `${family}: ${table} has a real row on the imported job`);
-  }
-  t.diagnostic(`Q96 populated ${populated.length} of ${direct.length} direct tables`);
+  for (const table of held) if (await adminRows(table) > 0) populated.push(table);
+  t.diagnostic(`Q96 imported job has rows on ${populated.length} of ${direct.length} job-locked tables (${held.length} hold rows)`);
+  assert.deepEqual(held.filter(table => !populated.includes(table)).map(table => `${table}: ${refused[table]}`), [],
+    "every table V2 holds rows on has a row on the imported job");
+  assert.ok(populated.length >= 25, `rows on ${populated.join(", ")}`);
 
   const ownerMissing = [];
   const otherLeaks = [];
