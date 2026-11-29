@@ -2498,10 +2498,11 @@ No targeted link had an old-href/destination assertion. Matches at
 All those controls and tests remain unchanged.
 
 HELD: `apps/web/app/ui/business-value-v3.tsx:84` retains `/classic` because
-`apps/web/e2e/CH-9-business.spec.ts:28` asserts it. Workspace-shell's line 114
-review callback and all other classic links/routes remain unchanged. No review
-implementation files or existing tests were edited. Overlap with #1126 is limited
-to the two explicitly issued workspace-shell link replacements.
+`apps/web/e2e/CH-9-business.spec.ts:28` asserts it. The initial packet left
+workspace-shell's line 114 review callback unchanged; repair round 1 below
+corrects that omission. Other classic links/routes remain unchanged. No review
+implementation files were edited. PR #1126 does not edit workspace-shell.tsx;
+the repair changes only the callback destination in that file.
 
 Verification gap: this exact base contains no `(designed)/jobs/[id]/review` page
 or focused-review component. New capture points to `/jobs/[id]/work`. Unit coverage
@@ -2553,3 +2554,49 @@ Logs: `/tmp/rt-fix-23-unit.log`, `/tmp/rt-fix-23-db-final.log`,
 No clean dependency install or browser verification is claimed. E2e is explicitly
 excluded by this packet.
 Commit only; no push, deployment, or server on ports 3000/55432.
+
+### Repair round 1 — PR #1138, Codex P2 comment 4733385906
+
+Starting head `d8d721b1bedca44cbd87af6ba4f4fd94670ac098`. The sole change in
+`apps/web/app/ui/workspace-shell.tsx` is the review's
+`back={()=>location.assign("/jobs")}` destination on line 114. A byte comparison
+against the starting file confirms nothing else changed, including the rest of
+that line. No lane-file change was needed.
+
+Extended `workspace-shell-jobs-links.test.tsx` using its existing loaded-state
+hook setup. Both draft and live captures render through `WorkspaceShell`; the
+tests find its `ReviewProposal`, invoke the actual `back` prop, and assert the
+stubbed `location.assign` receives exactly one call with `/jobs` and no call with
+`/classic`. The rendered-link assertion also covers those capture states. No
+existing test or assertion was removed or weakened.
+
+Validation (Node 24.17.0, pnpm 10.28.1, Vitest 4.1.12):
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/workspace-shell-jobs-links.test.tsx` before the fix | Exit 1 as expected: both new cases caught `/classic`; the three earlier cases passed. |
+| `pnpm --filter @jobguard/web test --maxWorkers=2` after the fix | Exit 1: 264 files / 3,790 tests passed, including both new cases; five PostgreSQL setup failures left 42 tests skipped (269 files / 3,832 tests total). |
+| `pnpm --filter @jobguard/web exec vitest run --maxWorkers=2` with the five failed database files explicitly listed | Exit 1 outside the sandbox too: the same five initialization failures / 42 skipped tests. |
+| `pnpm --filter @jobguard/web typecheck` | Exit 0. |
+| `pnpm --filter @jobguard/web lint` | Exit 0. |
+| `pnpm --filter @jobguard/web build` | Exit 0, real Next production build. |
+| `LANE_BASE_REF=c1bb86fc4 node tools/agent-lane-boundary-lint.mjs` | Exit 0 with the unchanged lane allow-list. |
+| `git diff --check` and exact callback-only source comparison | Passed. |
+
+The PostgreSQL diagnostic reached bootstrap, then reported `shmget` failure:
+`could not create shared memory segment: No space left on device`. This is a
+shared-memory allocation failure, not a disk-space diagnosis. Both bundled
+PostgreSQL binaries pass `--version`; no dependency, host setting or unrelated
+process was changed. The 42 database tests remain unverified in this repair.
+
+The initial lane check saw pnpm's newly generated `.pnpm-store/`. Preserved that
+cache outside the worktree at `/tmp/rt-fix-23-r1-cache-zzu2jlar/.pnpm-store`, then
+reran the unchanged checker. The store is excluded from the commit.
+
+Logs: `/tmp/rt-fix-23-r1-unit.log`, `/tmp/rt-fix-23-r1-db.log`,
+`/tmp/rt-fix-23-r1-typecheck.log`, `/tmp/rt-fix-23-r1-lint.log`,
+`/tmp/rt-fix-23-r1-build.log` and `/tmp/rt-fix-23-r1-lanes.log`.
+No clean install or browser/E2E run; the original packet excludes E2E. Builder
+checks only; independent review remains separate. No migrations, contracts,
+permissions or commercial behavior changed. Commit only; no push or deployment;
+no server started on ports 3000/55432.

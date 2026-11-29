@@ -1,6 +1,8 @@
 import * as React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { WorkspaceShell } from "./workspace-shell";
+import { ReviewProposal } from "./review-proposal";
+import type { CaptureWorkspaceResponse } from "@jobguard/api/capture-contracts";
 
 const state = vi.hoisted(() => ({ values: [] as unknown[] }));
 vi.mock("react", async original => ({
@@ -29,4 +31,32 @@ it.each([null, "forbidden", "unavailable"])("Work links return to Jobs (%s)", er
   expect(rendered.some(link => link.props.href === "/classic")).toBe(false);
   const back = rendered.find(link => link.props.children === (error ? "Back to Jobs" : "← Jobs"));
   expect(back?.props.href).toBe("/jobs");
+});
+
+function reviews(node: React.ReactNode): React.ReactElement<React.ComponentProps<typeof ReviewProposal>>[] {
+  if (Array.isArray(node)) return node.flatMap(reviews);
+  if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return [];
+  if (node.type === ReviewProposal) return [node as React.ReactElement<React.ComponentProps<typeof ReviewProposal>>];
+  return reviews(node.props.children);
+}
+
+it.each(["draft", "live"] as const)("Work review back returns to Jobs without classic navigation (%s)", status => {
+  vi.stubGlobal("React", React);
+  const assign = vi.fn();
+  vi.stubGlobal("location", { assign });
+  const jobId = "11111111-1111-4111-8111-111111111111";
+  const capture: CaptureWorkspaceResponse = {
+    version: 1, environment: "synthetic_demo", jobId,
+    captureId: jobId, proposalId: jobId, reviewId: jobId, status,
+    source: { text: "Practice job", kind: "text", version: 1, acquisition: null, audioByteLength: 0 },
+    proposal: { title: "Practice job", lines: [], questions: [] }, review: null,
+  };
+  state.values = [null, capture, null, false, ""];
+  const tree = WorkspaceShell({ jobId });
+  expect(links(tree).some(link => link.props.href === "/classic")).toBe(false);
+  const rendered = reviews(tree);
+  expect(rendered).toHaveLength(1);
+  rendered[0]!.props.back();
+  expect(assign).not.toHaveBeenCalledWith("/classic");
+  expect(assign).toHaveBeenCalledExactlyOnceWith("/jobs");
 });
