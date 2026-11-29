@@ -1,4 +1,5 @@
 import { suggestCapturePartyClause, type JobRecordProposal } from "@jobguard/core";
+import { hideRoomNumbers, roomOnly } from "./room-words.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
 const MAX_PENCE = 1_000_000_000_000n;
@@ -67,7 +68,9 @@ export function spokenPounds(words: string): number | null {
   return last === null ? null : totalValue + group;
 }
 export type Amount = { text: string; index: number; pence: number | null };
-export function amounts(value: string): Amount[] {
+export function amounts(said: string): Amount[] {
+  // "Bedroom two £500": a numbered room's ordinal is never part of an amount nor beside one (V2-SQ-L). Same length.
+  const value = hideRoomNumbers(said);
   const found: Amount[] = [...value.matchAll(priceLiteral)].map(match => ({ text: match[0], index: match.index,
     pence: exactRate(`£${match[0].replace(/£|,|\s*(?:pounds|quid)/giu, "")}`) }));
   for (const match of value.matchAll(spokenAmount)) {
@@ -80,8 +83,60 @@ export function amounts(value: string): Amount[] {
     found.push({ text: match[0], index: match.index,
       pence: partial || pounds === null || pence === null || pence > 99 ? null : pounds * 100 + pence });
   }
+  // "half a thousand pounds", "between 400 and 500 pounds", "four to five hundred pounds": only part of what was said is an amount.
+  // Unread number guard: "one thousand and a hundred pounds", "fifty pounds and five": a number said next to the amount
+  // but outside it means the amount was read in part, so it has no price.
+  for (const amount of found) if (readInPart(value.slice(0, amount.index), value.slice(amount.index + amount.text.length))) amount.pence = null;
   return found.sort((a, b) => a.index - b.index);
 }
+// A fraction, multiplier or range word right before an amount. The price stays open; the parser never works out the figure.
+const fractionOrRange = new RegExp(`(?:\\b(?:half|halves|quarters?|thirds?|couple|few)(?:\\s+of)?(?:\\s+an?)?|\\bbetween\\b[^.;!?]{0,60}?\\band|(?:\\d|£|\\b(?:${numberWord}|hundred|thousand|grand|k))\\s*(?:-|–|to|or))\\s*$`, "iu");
+// A number word, digit, fraction or multiplier next to an amount, with only "and", "a", "an", "of", hyphens or spaces between.
+const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|thousand|million|billion|trillion|grand|k|point|half|halves|quarters?|thirds?|couple|few|dozen|score)(?![\\p{L}]))`;
+const unreadBefore = new RegExp(`${unreadNumber}(?:[\\s-]+(?:and|a|an|of))*[\\s-]*$`, "iu");
+const unreadAfter = new RegExp(`^(?:[\\s-]+(?:and|a|an|of)(?![\\p{L}]))*[\\s-]+${unreadNumber}`, "iu");
+/**
+ * The one unread-number guard, for line prices and for room and whole-job totals alike: true when the words just
+ * before or after an amount are a fraction, range, multiplier or another number ("a quarter of a thousand pounds",
+ * "one million two hundred pounds", "fifty pounds and five"). The amount was then read in part, so it has no price.
+ */
+export function readInPart(before: string, after: string): boolean {
+  return fractionOrRange.test(before) || unreadBefore.test(before) || unreadAfter.test(after);
+}
+/** A rate qualifier right after an amount: "a/an/per <noun>" (group 1 is the noun) or "each". The amount is then a rate. */
+const rateQualifier = /^\s+(?:(?:per|an?)\s+([\p{L}-]+)(?![\p{L}])|(?:each|apiece)(?![\p{L}]))/iu;
+export function rateAfter(after: string): RegExpExecArray | null {
+  return rateQualifier.exec(after);
+}
+// The other end of a range or alternative said after the amount: "£400 to £500", "fifty pounds or sixty".
+const rangePhrase = `(?:\\d[\\d,.]*|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand))*)`;
+// Only an amount counts as the other end: "to a high standard" or "to one coat" is not a range. A bare number counts
+// at the end of the clause or before the total words ("five hundred pounds or six for the whole job").
+const rangeAfter = new RegExp(`^\\s*(?:-|–|to|or)\\s*(?:£\\d|${rangePhrase}\\s*(?:pounds|quid|k|grand|hundred|thousand)(?![\\p{L}])|${rangePhrase}\\s*(?:$|(?=(?:for|all in|in total|altogether)(?![\\p{L}]))))`, "iu");
+// A hedge word qualifying the amount itself: "about 500", "roughly £500", "500 or so". "Tile around the bath" is a place.
+const hedgeBefore = /\b(?:about|around|roughly|approximately|approx)\.?\s*$/iu;
+const hedgeAfter = /^\s*(?:-?ish\b|or so\b|(?:roughly|approximately|approx)(?![\p{L}]))/iu;
+// A limit, floor or credit around the amount (V2-SQ-M): a ceiling, a floor or a credit is never a fixed price, and a
+// credit is never read as a charge or worked out as a negative one; the builder is asked. "Paint the ceiling - £200"
+// (a dash with a space after it) is punctuation; "-£50" and "−£50", with the sign against the amount, are a minus.
+const limitBefore = /(?:(?<![\p{L}])(?:up\s+to|at\s+(?:the\s+)?(?:most|least|maximum|minimum|max|min)|no\s+(?:more|less|higher|lower)\s+than|not\s+(?:more|less)\s+than|not\s+(?:over|exceeding)|(?:a\s+|the\s+)?(?:maximum|minimum|max|min)(?:\s+(?:price|cost|charge|budget|spend))?(?:\s+of)?|capped\s+at|starting\s+(?:at|from)|minus|less|(?:a\s+)?credit(?:\s+of)?|under|below|over|above)\s*|(?:^|\s)[-–]|−\s*)$/iu;
+const limitAfter = /^\s*(?:pounds?\s+|quid\s+)?(?:minimum|maximum|min|max|tops|at\s+(?:the\s+)?(?:most|least)|or\s+(?:less|more|under|over|below|above|thereabouts)|credit(?:ed)?|off(?:\s+(?:the\s+)?(?:bill|price|total|invoice|quote))?|discount|refund(?:ed)?|back)(?![\p{L}])/iu;
+/**
+ * The one place that holds every said-amount guard, for line prices (plainPrice) and room and whole-job totals alike.
+ * `before` and `after` are the words of the same clause either side of the amount. The amount stays open, and is asked
+ * about, when: it was read in part (readInPart); pence words or a "p" amount sit beside it (loosePence); a number
+ * follows it (numberAfter); the other end of a range or alternative follows it (rangeAfter: "or six hundred");
+ * a hedge word qualifies it ("about 500", "500 or so"); a limit, floor or credit word qualifies it ("up to £200",
+ * "£200 minimum", "minus fifty pounds", "-£50", "£50 off the bill"); or a rate qualifier follows it (rateAfter).
+ * Line prices read "each" and "per door" rates themselves, so plainPrice passes rates "line" and only the rest apply.
+ */
+export function saidAmountOpen(before: string, after: string, rates: "open" | "line" = "open"): boolean {
+  return readInPart(before, after) || loosePence.test(`${before} ${after}`) || numberAfter.test(after) || rangeAfter.test(after)
+    || hedgeBefore.test(before) || hedgeAfter.test(after) || limitBefore.test(before) || limitAfter.test(after) || (rates === "open" && rateAfter(after) !== null);
+}
+// "plus VAT", "inc VAT", "ex VAT": VAT words never change the stated number, and VAT is asked about, not worked out.
+const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
+const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
 // Continuous speech has no punctuation, so a new work item also starts at one of these verbs
 // unless the word before it ties it to the clause (for example "the", "to" or "and").
 export const spokenVerb = /^(?:strip|rip|remove|fit|install|hang|paint|plaster|skim|tile|lay|build|replace|repair|fix|wire|plumb|prepare|sand|prime|clear|supply|render|decorate|re-?hang|re-?fit)\b/iu;
@@ -158,12 +213,11 @@ export function plainDraft(text: string, isWork: (value: string) => boolean = wo
 
 function plainPrice(chunk: Cell): (Cell & { pence: number; at: number }) | null {
   const matches = amounts(chunk.value);
-  if (matches.length !== 1 || matches[0]!.text === chunk.value || matches[0]!.pence === null || total.test(chunk.value)
-    || /\b(?:about|around|roughly|approximately)\b/iu.test(chunk.value)) return null;
+  if (matches.length !== 1 || matches[0]!.text === chunk.value || matches[0]!.pence === null || total.test(chunk.value)) return null;
   const match = matches[0]!;
-  const rest = chunk.value.slice(match.index + match.text.length);
-  // Never keep part of an amount: unread pence or a trailing number leaves the price open for a question.
-  if (loosePence.test(chunk.value.slice(0, match.index) + " " + rest) || numberAfter.test(rest)) return null;
+  // Never keep part of an amount: every said-amount guard, the same function totals call.
+  const read = hideRoomNumbers(chunk.value);
+  if (saidAmountOpen(read.slice(0, match.index), read.slice(match.index + match.text.length), "line")) return null;
   const originals = amounts(chunk.originalValue ?? chunk.value);
   if (originals.length !== 1 || originals[0]!.text !== match.text) return null;
   return { value: match.text, start: chunk.start + originals[0]!.index, pence: match.pence!, at: match.index };
@@ -222,11 +276,16 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   let plainTitle: Cell | null = null;
   if (!items.length) {
     const draft = plainDraft(text);
+    // V2-SQ-J: a clause that only names a room ("In the kitchen", "Upstairs bathroom") opens that room for the rows
+    // after it (Reader A labels them); it is never a work row itself.
+    // The row decision below still counts the room clause, so "Jones flat. In the kitchen. Fit six doors …" keeps its parsed row.
+    const said = draft.chunks.length;
+    draft.chunks = draft.chunks.filter(chunk => chunk.inferred || !roomOnly.test(chunk.value));
     if (draft.chunks.length && workClause(text.trimStart())) plainTitle = draft.title;
     // One spoken item with a stated price ("supply and fit one door for three hundred pounds") is a line too; an unclear price stays open.
     const single = draft.chunks.length === 1 && workClause(text.trimStart()) && draft.chunks[0]!.start === text.length - text.trimStart().length
       && amounts(draft.chunks[0]!.value).length > 0;
-    if (draft.chunks.length >= 2 || single) {
+    if ((said >= 2 && draft.chunks.length > 0) || single) {
       plainTitle = draft.title;
       questions[0] = question("Confirm disposal and waste allowance");
       questions.push(...draft.notes.map(question));
@@ -235,12 +294,19 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const after = found ? chunk.value.slice(found.at + found.value.length) : "";
         // "fit six doors at fifty pounds each": the price is for one of the counted items.
         // "per door" or "a door" only when it names the counted thing; "per pair" or "a day" leaves the price open.
-        const per = /^\s+(?:per|an?)\s+([\p{L}-]+)$/iu.exec(after);
+        // VAT words after the per-item word ("a door plus VAT") do not hide it.
+        // Rate qualifier guard: "a/an/per <noun>" right after the amount is a rate whatever follows it.
+        const whole = new RegExp(`^\\s+(?:per|an?)\\s+([\\p{L}-]+)${vatTail}?\\.?$`, "iu").exec(after);
+        const qualifier = rateAfter(after);
+        const per = whole ?? (qualifier?.[1] !== undefined ? qualifier : null);
         const perCount = found && per ? spokenQuantity(chunk.value.slice(0, found.at).trimEnd().replace(/\s+(?:for|at)$/iu, "")) : null;
-        const each = /^\s+(?:each|apiece|a piece)$/iu.test(after) || (!!per && !!perCount && sameUnit(perCount.unit, per[1]!));
+        const each = new RegExp(`^\\s+(?:each|apiece|a piece)${vatTail}?\\.?$`, "iu").test(after) || (!!per && !!perCount && !!per[1] && sameUnit(perCount.unit, per[1]));
         // A per-item word anywhere else is not read, so the price stays open rather than becoming a line price.
         const rate = found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
         if (!rate && amounts(chunk.value).length) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
+        // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
+        if (rate && each && per && !whole) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
+        if (rate && vatWords.test(after)) questions.push(question(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`));
         const rateValue = rate ? rate.pence : null;
         // A trailing stated price is separate from the work description, and so is the "for" before it.
         const description = rate && (each || !after)

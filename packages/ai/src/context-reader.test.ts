@@ -1,8 +1,17 @@
 import { toJobRecordProposal } from "@jobguard/core";
 import { describe, expect, it } from "vitest";
 import { checkSpokenNumbers, readSpokenJob, spokenNumbers, understoodLabels } from "./context-reader.js";
+import { readFileSync } from "node:fs";
+import { saidAmountOpen } from "./capture-fixture-parser.js";
 
 const SMITH = "Smith house refurb. In the kitchen rip out the old units and fit new ones for 2400, tile the floor about 12 square metres at 60 a metre. Upstairs bathroom strip out, new suite supply and fit 3200, and get the sparky to move two sockets. Paint the hallway and landing, two coats, 650.";
+/** The words either side of a span within its clause, cut where totals() cuts a clause (never inside "1,200" or "4.5k"). */
+const clauseAround = (text: string, start: number, end: number): [string, string] => {
+  const boundary = (at: number) => /[.!?;\n,]/u.test(text[at] ?? "") && !(/[.,]/u.test(text[at]!) && /\d/u.test(text[at - 1] ?? "") && /\d/u.test(text[at + 1] ?? ""));
+  let from = start; while (from > 0 && !boundary(from - 1)) from--;
+  let to = end; while (to < text.length && !boundary(to)) to++;
+  return [text.slice(from, start), text.slice(end, to)];
+};
 const strip = <T extends { timeline: unknown }>({ timeline: _, ...rest }: T) => rest;
 
 describe("V2-SQ-C Reader A", () => {
@@ -38,6 +47,97 @@ describe("V2-SQ-C Reader A", () => {
     const whole = readSpokenJob("w", "strip out the old kitchen fit the new units paint the walls eight hundred pounds for the whole job");
     expect(whole.wholeJobPrice?.pence).toBe(80000);
     expect(whole.lines.every(line => line.unitPricePence.value === null)).toBe(true);
+  });
+
+  it("room and whole-job totals pass the same guards as line prices: read in part, or a rate", () => {
+    for (const said of ["a quarter of a thousand pounds", "half a thousand pounds", "one million two hundred pounds", "two billion and fifty pounds",
+      "a dozen and sixty pounds", "a score and ten pounds", "four hundred pounds and five", "2k and fifty pounds", "one grand two hundred pounds"]) {
+      const room = readSpokenJob("q", `In the bathroom tile the floor. Bathroom all in ${said}.`);
+      expect(room.areaPrices, said).toEqual([]);
+      const roomQuestions = toJobRecordProposal(strip(room)).questions.map(question => question.question.value);
+      expect(roomQuestions.some(question => question.includes(said)), `${said}: ${roomQuestions.join(" | ")}`).toBe(true);
+      const whole = readSpokenJob("w", `Tile the floor and paint the walls. All in ${said} for the whole job.`);
+      expect(whole.wholeJobPrice?.pence ?? null, said).toBeNull();
+      const wholeQuestions = toJobRecordProposal(strip(whole)).questions.map(question => question.question.value);
+      expect(wholeQuestions.some(question => question.includes(said)), `${said}: ${wholeQuestions.join(" | ")}`).toBe(true);
+    }
+    for (const rate of ["per day", "a day", "an hour", "each", "a room"]) {
+      const said = `500 pounds ${rate}`;
+      const room = readSpokenJob("d", `In the bathroom tile the floor. Bathroom all in ${said}.`);
+      expect(room.areaPrices, said).toEqual([]);
+      expect(toJobRecordProposal(strip(room)).questions.map(question => question.question.value).some(question => question.includes(said)), said).toBe(true);
+      const whole = readSpokenJob("e", `Tile the floor. ${said} for the whole job.`);
+      expect(whole.wholeJobPrice?.pence ?? null, said).toBeNull();
+    }
+    // The other end of a range or alternative, pence beside it, a number after it, or a hedge word: open, as on a line.
+    for (const said of ["five hundred pounds or six hundred", "500 pounds to 600", "five hundred pounds or six", "500 pounds and 50p", "500 pounds 2"]) {
+      const room = readSpokenJob("o", `In the bathroom tile the floor. Bathroom all in ${said}.`);
+      expect(room.areaPrices, said).toEqual([]);
+      expect(toJobRecordProposal(strip(room)).questions.map(question => question.question.value).some(question => question.includes(said)), said).toBe(true);
+      const whole = readSpokenJob("x", `Tile the floor. All in ${said} for the whole job.`);
+      expect(whole.wholeJobPrice?.pence ?? null, said).toBeNull();
+      const line = readSpokenJob("l", `Tile the floor for ${said}.`);
+      expect(line.lines.every(item => item.unitPricePence.value === null), said).toBe(true);
+    }
+    // A hedge counts only when it qualifies the amount: "around the bath" is a place.
+    expect(readSpokenJob("h", "Tile around the bath for 500 pounds all in.").wholeJobPrice?.pence).toBe(50000);
+    for (const said of ["about 500 pounds", "500 pounds or so", "roughly £500"]) {
+      expect(readSpokenJob("j", `Tile the floor. ${said} for the whole job.`).wholeJobPrice ?? null, said).toBeNull();
+    }
+    // Whole amounts said in full are still read exactly.
+    expect(readSpokenJob("r", "In the bathroom tile the floor. Bathroom all in one thousand two hundred pounds.").areaPrices.map(price => price.pence)).toEqual([120000]);
+    expect(readSpokenJob("g", "Tile the floor. Six grand for the whole job.").wholeJobPrice?.pence).toBe(600000);
+  });
+
+  it("two different totals for one room, or for the whole job, offer neither and ask which applies", () => {
+    const room = readSpokenJob("t", "In the bathroom tile the floor. Bathroom all in 500 pounds. Bathroom all in 600 pounds.");
+    expect(room.areaPrices).toEqual([]);
+    expect(room.questions.some(question => /^You said more than one price for bathroom\. Check which applies\.$/iu.test(question.text)
+      && question.areaKey === "bathroom"), JSON.stringify(room.questions)).toBe(true);
+    const same = readSpokenJob("s", "In the bathroom tile the floor. Bathroom all in 500 pounds. Bathroom all in 500 pounds.");
+    expect(same.areaPrices.map(price => price.pence)).toEqual([50000]);
+    const whole = readSpokenJob("w", "Tile the floor. 900 pounds for the whole job. Paint the walls. 1200 pounds for the whole job.");
+    expect(whole.wholeJobPrice).toBeNull();
+    expect(whole.questions.some(question => question.text.startsWith("You said more than one whole-job price"))).toBe(true);
+    expect(readSpokenJob("v", "Tile the floor. 900 pounds for the whole job. Paint the walls. 900 pounds for the whole job.").wholeJobPrice?.pence).toBe(90000);
+  });
+
+  it("a numbered room next to a stated amount is the room, never part of the price (V2-SQ-L)", () => {
+    for (const text of ["In bedroom two paint the walls. Bedroom two £500 all in.", "In bedroom 2 paint the walls. Bedroom 2 £500 all in.",
+      "In bedroom two paint the walls. Bedroom two 500 pounds all in."]) {
+      const job = readSpokenJob("n", text);
+      expect(job.areaPrices.map(price => price.pence), text).toEqual([50000]);
+      expect(/^bedroom (?:two|2)$/iu.test(job.areas.find(area => area.key === job.areaPrices[0]!.areaKey)!.name.value), text).toBe(true);
+      expect(checkSpokenNumbers(strip(job), text), text).toEqual(strip(job));
+    }
+    // Said in words straight after the ordinal, the amount is never read as more than was said: it stays open.
+    const words = readSpokenJob("m", "In bedroom two paint the walls. Bedroom two five hundred pounds all in.");
+    expect(words.areaPrices.map(price => price.pence)).not.toContain(250000);
+    expect(words.areaPrices).toEqual([]);
+    // A line priced next to a numbered room keeps its price and room.
+    const line = readSpokenJob("k", "In bedroom two paint the walls for £300.");
+    expect(line.lines.map(item => item.unitPricePence.value)).toEqual([30000]);
+    expect(readSpokenJob("l", "Paint the walls in bedroom two £300.").lines.map(item => item.unitPricePence.value)).toEqual([30000]);
+    // Guards that stay open: no room, a part amount, a range, a hedge.
+    for (const text of ["Tile the floor. Two £500 all in.", "In bedroom two paint the walls. Bedroom two and a half thousand pounds all in.",
+      "In bedroom two paint the walls. Bedroom two £500 or £600 all in.", "In bedroom two paint the walls. Bedroom two about £500 all in."]) {
+      const job = readSpokenJob("g", text);
+      expect(job.areaPrices, text).toEqual([]);
+      expect(job.wholeJobPrice ?? null, text).toBeNull();
+    }
+  });
+
+  it("line prices and room and whole-job totals call one guard function, saidAmountOpen, and nothing else", () => {
+    const parser = readFileSync(new URL("./capture-fixture-parser.ts", import.meta.url), "utf8");
+    const reader = readFileSync(new URL("./context-reader.ts", import.meta.url), "utf8");
+    const body = (source: string, start: string, end: string) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+    const plain = body(parser, "function plainPrice(", "\n}\n");
+    const totalsBody = body(reader, "function totals(", "\n}\n");
+    for (const source of [plain, totalsBody]) {
+      expect(source).toMatch(/saidAmountOpen\(/u);
+      // No guard is applied beside it, so the two can never drift apart again.
+      expect(source).not.toMatch(/\b(?:readInPart|rangeAfter|numberAfter|loosePence|rateAfter)\b/u);
+    }
   });
 
   it("never reads part of a number: “4.5k” is £4,500 and never “5k”", () => {
@@ -128,13 +228,23 @@ describe("V2-SQ-C Reader A", () => {
     let seed = 20261127;
     const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
     const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!;
-    const rooms = ["kitchen", "the bathroom", "upstairs bathroom", "back bedroom", "the hallway and landing", "out the back", "loft", "bedroom 2"];
+    const rooms = ["kitchen", "the bathroom", "upstairs bathroom", "back bedroom", "the hallway and landing", "out the back", "loft", "bedroom 2", "bedroom two"];
     const work = ["rip out the old units", "fit new units", "tile the floor", "paint the walls", "move two sockets", "fit a new door",
       "skim the ceiling", "lay laminate", "fit six base units", "supply and fit", "replace the slates", "same again", "no, make that three"];
     const money = () => pick([`${Math.floor(random() * 5000)}`, `£${Math.floor(random() * 900)}.${Math.floor(random() * 99)}`, "two hundred pounds",
       "sixty quid", `${Math.floor(random() * 9)}.${Math.floor(random() * 9)}k`, "6 grand", `${Math.floor(random() * 3)},${Math.floor(100 + random() * 899)}`]);
+    const rates = ["per day", "a day", "an hour", "per room", "a metre", "each", "apiece"];
+    const partly = ["a quarter of", "half of", "one million", "two billion and", "a dozen", "a score and", "3k and", "one grand"];
     const tails = [() => "", () => ` for ${money()}`, () => ` ${money()}`, () => ` about ${Math.floor(random() * 40)} square metres at ${money()} a metre`,
-      () => ` ${money()} each`, () => `, the ${pick(rooms)} all in ${money()}`, () => ` ${money()} for the whole job`, () => ` roughly ${money()}`];
+      () => ` ${money()} each`, () => `, the ${pick(rooms)} all in ${money()}`, () => ` ${money()} for the whole job`, () => ` roughly ${money()}`,
+      // Room and whole-job totals said in part: a fraction, multiplier or second number next to the amount.
+      () => `, the ${pick(rooms)} all in ${pick(partly)} ${money()}`, () => ` ${pick(partly)} ${money()} for the whole job`,
+      () => `, the ${pick(rooms)} all in ${money()} and ${pick(["five", "fifty", "2", "a half"])}`,
+      // Totals followed by a rate qualifier: a rate, never a room or whole-job price.
+      () => `, the ${pick(rooms)} all in ${money()} ${pick(rates)}`, () => ` ${money()} ${pick(rates)} for the whole job`,
+      // The other end of a range or alternative: never the first amount alone.
+      () => `, the ${pick(rooms)} all in ${money()} or ${pick(["six hundred", "600", "six", "seven hundred pounds"])}`,
+      () => ` for ${money()} or ${pick(["six hundred", "600", "seven hundred pounds"])}`];
     for (let run = 0; run < 400; run++) {
       const parts: string[] = [];
       const count = 1 + Math.floor(random() * 6);
@@ -146,6 +256,14 @@ describe("V2-SQ-C Reader A", () => {
       const text = parts.join(separator);
       const job = strip(readSpokenJob(`p${run}`, text));
       expect(checkSpokenNumbers(job, text), text).toEqual(job);
+      // A room or whole-job total kept as a price is the exact amount of its own words, never part of a longer number.
+      for (const price of [...job.areaPrices, ...(job.wholeJobPrice ? [job.wholeJobPrice] : [])]) {
+        expect(price.provenance.kind, text).toBe("extracted");
+        if (price.provenance.kind !== "extracted") continue;
+        const { start, end } = price.provenance.span;
+        expect(spokenNumbers.money(text.slice(start, end)), `${text} → ${text.slice(start, end)}`).toBe(price.pence);
+        expect(saidAmountOpen(...clauseAround(text, start, end)), `${text} → ${text.slice(start, end)} was read in part, as a range or as a rate`).toBe(false);
+      }
       for (const line of job.lines) {
         for (const [value, provenance, kind] of [[line.quantity.value, line.quantity.provenance, "count"], [line.unitPricePence.value, line.unitPricePence.provenance, "money"]] as const) {
           if (value === null) continue;
@@ -156,5 +274,70 @@ describe("V2-SQ-C Reader A", () => {
         }
       }
     }
+  });
+});
+
+describe("V2-SQ-M limit and credit words only count beside the amount", () => {
+  it.each([
+    ["Fit the radiator under the window for £150", 15000], ["Paint the hall over the stairs for £300", 30000],
+    ["Lay the floor in the back bedroom for £400", 40000], ["Hang the door - £200", 20000], ["Hang the door – £200", 20000],
+  ])("keeps %s", (text, pence) => {
+    expect(readSpokenJob("00000000-0000-4000-8000-000000000002", text).lines.map(line => line.unitPricePence.value)).toEqual([pence]);
+  });
+  it("leaves a credit room total and whole-job total open", () => {
+    const read = readSpokenJob("00000000-0000-4000-8000-000000000002", "In the kitchen paint the ceiling for £200. The kitchen all in minus £300. For the whole job up to £400.");
+    expect(read.areaPrices).toEqual([]);
+    expect(read.wholeJobPrice).toBeNull();
+  });
+});
+
+describe("V2-SQ-M a digits-only citation still sees the words before its currency sign (Codex P2 on #1064)", () => {
+  it.each(["up to ", "minus ", "a credit of ", "-"])("clears a line, room and whole-job price cited as digits after %s£", words => {
+    const pad = " ".repeat(words.length);
+    const exact = `In the kitchen paint the ceiling for ${pad}£200. The kitchen all in ${pad}£300. For the whole job ${pad}£400.`;
+    const { timeline: _timeline, ...original } = readSpokenJob("00000000-0000-4000-8000-000000000002", exact);
+    expect([original.lines[0]!.unitPricePence.value, original.areaPrices[0]?.pence, original.wholeJobPrice?.pence]).toEqual([20000, 30000, 40000]);
+    // Each citation narrowed to its digits, as another reader may cite them; the sign and the words stay outside.
+    type Cited = { provenance: { kind: string } };
+    const digits = <T extends Cited>(field: T): T => {
+      const provenance = field.provenance as { kind: "extracted"; span: { start: number; end: number } };
+      return { ...field, provenance: { ...provenance, span: { ...provenance.span, start: provenance.span.start + 1 } } };
+    };
+    const narrowed = { ...original, lines: original.lines.map(line => ({ ...line, unitPricePence: digits(line.unitPricePence) })),
+      areaPrices: original.areaPrices.map(digits), wholeJobPrice: original.wholeJobPrice && digits(original.wholeJobPrice) };
+    expect(checkSpokenNumbers(narrowed, exact).lines[0]!.unitPricePence.value).toBe(20000);
+    const checked = checkSpokenNumbers(narrowed, exact.replaceAll(`${pad}£`, `${words}£`));
+    expect(checked.lines[0]!.unitPricePence.value).toBeNull();
+    expect(checked.areaPrices).toEqual([]);
+    expect(checked.wholeJobPrice).toBeNull();
+  });
+});
+
+describe("V2-SQ-L the room-number exception needs a stated amount (Codex P2 on #1063)", () => {
+  it("rejects a supplied room price citing all-word money straight after the room's number", () => {
+    const said = "In bedroom two paint the walls. Bedroom two £500 all in.";
+    const { timeline: _timeline, ...job } = readSpokenJob("00000000-0000-4000-8000-000000000002", said);
+    expect(job.areaPrices.map(price => price.pence)).toEqual([50000]);
+    const words = "In bedroom two paint the walls. Bedroom two five hundred pounds all in.";
+    const start = words.indexOf("five hundred pounds");
+    const supplied = { ...job, areaPrices: job.areaPrices.map(price => ({ ...price,
+      provenance: { kind: "extracted" as const, span: { sourceId: "00000000-0000-4000-8000-000000000002", sourceVersion: 1 as const, start, end: start + "five hundred pounds".length } } })) };
+    expect(checkSpokenNumbers(supplied, words).areaPrices).toEqual([]);
+    // The same supplied price, cited as "£500" after the room, is kept.
+    expect(checkSpokenNumbers(job, said).areaPrices.map(price => price.pence)).toEqual([50000]);
+  });
+});
+
+describe("V2-SQ-M another item's words in the same sentence never open this item's price (Codex P2 on #1064)", () => {
+  it.each(["Paint the walls for £200, fit a handle for twenty pounds and fifty pence",
+    "Paint the walls for £200 and fit a handle for twenty pounds and fifty pence"])("keeps £200 in %s through checkSpokenNumbers", text => {
+    const { timeline: _timeline, ...job } = readSpokenJob("00000000-0000-4000-8000-000000000002", text);
+    const before = job.lines.map(line => line.unitPricePence.value);
+    expect(before[0]).toBe(20000);
+    expect(checkSpokenNumbers(job, text).lines.map(line => line.unitPricePence.value)).toEqual(before);
+  });
+  it("still opens a limit said in the amount's own clause next to another item", () => {
+    const text = "Fit a handle for twenty pounds, paint the walls for up to £200";
+    expect(readSpokenJob("00000000-0000-4000-8000-000000000002", text).lines.map(line => line.unitPricePence.value)).toEqual([2000, null]);
   });
 });

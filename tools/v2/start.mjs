@@ -57,7 +57,10 @@ async function serve(env, phone, onReady) {
     ["web", webArgs, "apps/web"],
   ].map(([name, args, cwd]) => {
     if (cwd) args[0] = fileURLToPath(new URL(`../../${args[0]}`, import.meta.url));
-    const child = spawn(process.execPath, args, { cwd, env, stdio: "inherit", detached: true });
+    // V2-PAIR-1: only the web process preloads the linked-practice gate its proxy calls.
+    const childEnv = name === "web"
+      ? { ...env, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --import=${new URL("./practice-gate.mjs", import.meta.url).href}`.trim() } : env;
+    const child = spawn(process.execPath, args, { cwd, env: childEnv, stdio: "inherit", detached: true });
     return { name, child };
   });
   const readiness = new AbortController();
