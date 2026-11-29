@@ -29,6 +29,11 @@ describe("ENT-5 customer session transport boundary",()=>{
   const response=await extraCustomerHttp(()=>f.app,new Request(`${origin}/api/customer-portal/extra-approvals`,{method:"POST",headers,body:JSON.stringify(input)}));
   expect(response.status).toBe(409);expect(await response.json()).toEqual({code:"STALE_REVISION"});expect(response.headers.get("cache-control")).toBe("no-store");
  });
+ it("returns an entitlement hold as a typed conflict, not an outage",async()=>{
+  const f=fixture();f.query.mockRejectedValueOnce(Object.assign(new Error("ENTITLEMENT_UNDECIDED"),{code:"23514"}));
+  const response=await extraCustomerHttp(()=>f.app,new Request(`${origin}/api/customer-portal/extra-approvals`,{method:"POST",headers,body:JSON.stringify(input)}));
+  expect(response.status).toBe(409);expect(await response.json()).toEqual({code:"ENTITLEMENT_UNDECIDED"});expect(response.headers.get("cache-control")).toBe("no-store");
+ });
 });
 
 // LATER-SAFETY-60: the customer transport must retain the server's proceed facts.

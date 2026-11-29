@@ -1370,18 +1370,23 @@ apply a separately reviewed corrective migration. Upgrade proof:
 include ancillary work (optional `inclusionRule` key, checked by the replaced
 `app.valid_client_contract(jsonb)`, same owner and ACL; versions without it read as
 `unknown`). It adds the append-only, immutable `app.extra_entitlement_decision` (forced
-tenant RLS, runtime SELECT, `jobguard_command_writer` SELECT for completion, and a customer
-read scoped by `app.lp11_extra_customer_tenant`), the writer
+tenant RLS bound by `app.lp11_policy_tenant()`, runtime SELECT, `jobguard_command_writer`
+SELECT for completion under the same bound tenant, and a customer read scoped by
+`app.lp11_extra_customer_tenant`), two more customer reads scoped the same way (the issued
+extra's `app.extra_pricing_basis` rows, and the `app.client_contract_version` its job's order
+points to) so the client path's guard reads what the contractor's reads, the writer
 `app.xa_decide_entitlement(...)` (SECURITY DEFINER, LP-6d prefix, covered surveyor
-`extra.price`, EXECUTE for `jobguard_runtime` only) and the ungranted
+`extra.price`, against the order revision the surveyor saw, else `STALE_REVISION`, EXECUTE for
+`jobguard_runtime` only) and the ungranted
 `app.xa_entitlement_flags`, `app.xa_entitlement_valid_outcome`, `app.xa_entitlement_blocked`
 and `app.xa_entitlement_guard()`. BEFORE INSERT triggers on `app.extra_approval_step_fact`
 and `app.extra_approval_outcome` refuse an approval step or an approved outcome
-(`ENTITLEMENT_UNDECIDED`) while the request's binding is flagged and has no valid
-`additional` decision; anything the guard cannot see reads as flagged or undecided, so it
+(`ENTITLEMENT_UNDECIDED`) while the request's binding has a valid decision other than
+`additional`, or is flagged and has no valid decision; anything the guard cannot see reads as flagged or undecided, so it
 fails closed. It replaces `app.xa_open_request` (a flagged rules-only request is held:
 `entitlementHeld`), `app.xa_withdraw` (adds `included_in_rate`),
-`app.lp5b_contractor_permission` and `app.lp5b_contractor_result` (the new command type);
+`app.lp5b_contractor_permission` and `app.lp5b_contractor_result` (the new command type; its
+completion checks the stored decision against the claimed input);
 owners and ACLs unchanged. Contract: `docs/contracts/extra-entitlement-v1.md`. Forward fix
 only: keep every decision and receipt; if rollback is needed, a separately reviewed
 corrective migration drops the triggers (approval then behaves as before) and keeps the rows.

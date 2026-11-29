@@ -214,7 +214,7 @@ it.each([
 
 // EP-CC-S2a: the surveyor's "is this really extra?" decision passes through unchanged; the database binds it and checks the grant.
 it("passes a surveyor's entitlement decision through and refuses other roles, forged fields and unknown values", async () => {
-  const decision = { bindingId: id(9), outcome: "additional", reasonCode: "not_on_order", rationale: "Fictional: not on the order" };
+  const decision = { bindingId: id(9), workOrderRevisionId: id(8), outcome: "additional", reasonCode: "not_on_order", rationale: "Fictional: not on the order" };
   for (const role of ["supervisor", "commercial_manager", "operative", "owner", "client_approver"]) {
     h.actor.mockResolvedValue({ pool: {}, member, role });
     expect((await call("entitlement", decision)).status).toBe(403);
@@ -223,7 +223,7 @@ it("passes a surveyor's entitlement decision through and refuses other roles, fo
   h.actor.mockResolvedValue({ pool: {}, member, role: "surveyor" }); h.decide.mockResolvedValue({ outcome: "additional" });
   expect((await call("entitlement", decision)).status).toBe(200);
   expect(h.decide).toHaveBeenCalledWith(tenant, member, { ...common, version: "decide-extra-entitlement.v1", extraId: extra.extraId, ...decision });
-  for (const bad of [{ outcome: "extra" }, { reasonCode: "because" }, { rationale: " " }, { rationale: "x".repeat(501) }, { bindingId: "nope" }, { tenantId: id(1) }, { flags: [] }])
+  for (const bad of [{ outcome: "extra" }, { reasonCode: "because" }, { rationale: " " }, { rationale: "x".repeat(501) }, { bindingId: "nope" }, { workOrderRevisionId: "nope" }, { tenantId: id(1) }, { flags: [] }])
     expect((await call("entitlement", { ...decision, ...bad })).status, JSON.stringify(bad)).toBe(422);
   expect(h.decide).toHaveBeenCalledTimes(1);
 });

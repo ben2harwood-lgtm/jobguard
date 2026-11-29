@@ -86,11 +86,13 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const pilotEmail = successors.find(proof => proof.migration === "0778_pilot_commercial_email.sql")!;
   const variationPhoto = successors.find(proof => proof.migration === "0781_variation_revision_photo.sql")!;
   const commercialReads = successors.find(proof => proof.migration === "0786_extra_commercial_reads.sql")!;
+  const entitlement = successors.find(proof => proof.migration === "0787_extra_entitlement_decision.sql")!;
   const lp11Policies = lp11.upgrade.filter(change => change.section === "policies");
   const lp11Relations = lp11.upgrade.filter(change => change.section === "relations");
   // QW-1 (0781) adds only the customer photo read policy on evidence_object; its metadata is in the 0781 proof.
   // EP-CC-R1 (0786) adds only the two lp11_extra_customer_read policies on work_order_line and extra_sor_revision; metadata in the 0786 proof.
-  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade]
+  // EP-CC-S2a (0787) adds only the lp11_extra_customer_read policies on extra_pricing_basis and client_contract_version; metadata in the 0787 proof.
+  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade]
     .filter(change => change.section === "policies" && change.before === null);
   const lp12Relations = lp12.upgrade.filter(change => change.section === "relations");
   const replayCatalog = installedCatalog.map(relation => {

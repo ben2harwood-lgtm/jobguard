@@ -29,19 +29,20 @@ Missing inclusion information is never treated as evidence of entitlement. Dupli
 
 ## 3. The decision
 
-`{ version: "decide-extra-entitlement.v1", commandId, jobId, extraId, bindingId, outcome, reasonCode, rationale }`
+`{ version: "decide-extra-entitlement.v1", commandId, jobId, extraId, bindingId, workOrderRevisionId, outcome, reasonCode, rationale }`
 
 | Field | Values |
 |---|---|
+| `workOrderRevisionId` | The work-order revision the surveyor's screen showed. |
 | `outcome` | `additional`, `included_in_order`, `included_in_rate`, `unclear` |
 | `reasonCode` | `not_on_order`, `quantity_exceeds_order`, `different_location`, `separate_visit`, `ancillary_to_ordered_item`, `same_as_ordered_item`, `needs_client_instruction` |
 | `rationale` | 1 to 500 characters, not blank. It is stored in the tenant table only; the audit event carries its SHA-256. |
 
 - **Who.** A member holding the pricing grant for the job (a covered surveyor, `extra.price`). Anyone else is `PERMISSION_DENIED`.
-- **What it is made against.** The server records the exact binding, the work order and its **current** revision, the contract version and the flags it saw. The decision is append-only: a new decision is a new row, and earlier ones stay as history.
+- **What it is made against.** The server records the exact binding, the work order and its **current** revision, the contract version and the flags it saw. The command names the order revision on screen: if the order's current revision is any other (an import since the screen loaded), the answer is `STALE_REVISION` and nothing is written. The current revision is read under a lock that an import waits on. The decision is append-only: a new decision is a new row, and earlier ones stay as history.
 - **Which binding.** Only the extra's current (latest) binding. An older binding is `STALE_REVISION`; an unknown one is `NOT_FOUND`. An extra must be priced first. A capture-time rate-code price gets its binding when it is submitted, so it is decided after submission.
 - **When.** While the extra is `logged` or `awaiting_approval`. Once any request on that binding is approved, the answer is `REQUEST_DECIDED`. Any other state is `INVALID_TRANSITION`.
-- **Replay.** The same command with the same body replays the stored answer and writes nothing. The same command id with any changed field (the rationale included) is `COMMAND_CONFLICT`.
+- **Replay.** The same command with the same body replays the stored answer and writes nothing. The same command id with any changed field (the rationale and the order revision included) is `COMMAND_CONFLICT`. A first run completes only when the stored decision is the claimed one: the same extra, binding, order revision, outcome, reason code and rationale hash.
 
 ### Validity
 
@@ -50,16 +51,20 @@ A decision counts for a request only while:
 1. its binding is the request's binding, and
 2. its work-order revision is still the order's current revision.
 
+A stale decision (on an older binding or order revision) counts as no decision.
+
 A new price revision, or a new order revision, needs a fresh decision. A screen may pre-fill the last one, but the server never carries it over. The Northside practice approvals screen gives the surveyor this step.
 
 ## 4. The guard on every approval path
 
-A request whose binding is flagged and has no valid `additional` decision:
+A request whose binding has a valid decision other than `additional`, or is flagged and has no valid decision:
 
 - cannot receive a contractor step (`approve-extra-step.v1`) or a client approval (`decide-client-approval.v1`): both are refused `ENTITLEMENT_UNDECIDED`, after the existing checks (so an unpriced request is still `UNPRICED`);
 - is **not** approved automatically by a rules-only contract. The request opens, and its contract-rule step is held (the submit or price answer carries `entitlementHeld: true`).
 
-The guard is enforced by triggers on the step-fact and outcome tables, so it covers every writer, not only these commands. It fails closed: where a writer cannot see a row the flags read (for example the client's approval, which runs without a request binding), that row reads as flagged or undecided. The client path can read the decisions of its issued extra. `included_in_order`, `included_in_rate` and `unclear` never unblock approval.
+The guard is enforced by triggers on the step-fact and outcome tables, so it covers every writer, not only these commands. It fails closed: where a writer cannot see a row the flags read (for example the client's approval, which runs without a request binding), that row reads as flagged or undecided. The client path can read the decisions of its issued extra. `included_in_order`, `included_in_rate` and `unclear` never unblock approval, and a current one blocks it even when the binding has no flag. A binding with no flag and no decision is approved under the rules exactly as before.
+
+The client's approval reads what the contractor's guard reads: the client path can see the issued extra's decisions and recorded pricing basis, and the contract version its job's order points to (read policies scoped to that one link, like the other customer reads). A hold on the client path answers the client `409 ENTITLEMENT_UNDECIDED`, not an outage.
 
 Submission is never blocked: an extra can be submitted before it is priced or decided. Rejection and withdrawal stay available while a request is held, under their existing state and step rules. A held contract-rule step has no human rejection slot, so withdrawal is its way out.
 

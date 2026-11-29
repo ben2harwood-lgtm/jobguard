@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ExtraApprovalRepository, SiteExtraRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
 import { approveInput, chainWorld, cluster, command, demoRules, emailOf, newToken, raiseOn, reviseRules, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 import { ContractorRepository } from "../src/index.js";
-import { decideV1, priceV2, reviseV2 } from "./extra-price-v2-fixtures.js";
+import { decideV1, orderRevisionOf, priceV2, reviseV2 } from "./extra-price-v2-fixtures.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 
 let c: Cluster, w: ChainWorld, repo: ExtraApprovalRepository;
@@ -38,8 +38,9 @@ async function newOrderRevision(n: number) {
 }
 const submit = async (jobId: string, extraId: string) =>
   repo.submitExtra(await as(sup()), sup(), { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId });
-const decide = async (i: { jobId: string; extraId: string; bindingId: string }, outcome: Parameters<typeof decideV1>[1] = "additional", by = surveyor(), reason = "not_on_order") =>
-  repo.decideEntitlement(await as(by), by, decideV1(i, outcome, reason));
+const revisionOf = (jobId: string) => orderRevisionOf(c, jobId);
+const decide = async (i: { jobId: string; extraId: string; bindingId: string; workOrderRevisionId?: string }, outcome: Parameters<typeof decideV1>[1] = "additional", by = surveyor(), reason = "not_on_order") =>
+  repo.decideEntitlement(await as(by), by, decideV1({ ...i, workOrderRevisionId: i.workOrderRevisionId ?? await revisionOf(i.jobId) }, outcome, reason));
 /** A free-text extra, quoted by the surveyor and submitted: flagged no_rate_code and manual_price. */
 async function quoted(net: number, jobId?: string) {
   const j = jobId ?? (await job()).jobId, extraId = await raiseOn(c, w, j);
@@ -105,11 +106,49 @@ describe("flags", () => {
   });
 });
 
+describe("an unflagged extra (coded new item, contract says no)", () => {
+  beforeAll(async () => { await contract("no"); }, 120_000);
+  const coded = async (quantity: string) => {
+    const a = await job(), op = w.members.operative.member;
+    const x = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: a.jobId, sorCode: "CLEAR-GUTTER", quantity, note: "Fictional gutter" });
+    const r = await submit(a.jobId, x.variationId);
+    const bindingId = (await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [r.requestId]))[0].binding_id as string;
+    expect(await flags(a.jobId, x.variationId, bindingId)).toEqual([]);
+    return { jobId: a.jobId, extraId: x.variationId, bindingId, requestId: String(r.requestId), hash: String(r.revisionHash), net: Number(r.netPence) };
+  };
+
+  it("is blocked by a current included or unclear decision, though it has no flag; additional unblocks it again", async () => {
+    for (const o of ["included_in_order", "included_in_rate", "unclear"] as const) {
+      const s = await coded("2");
+      await decide(s, o, surveyor(), o === "unclear" ? "needs_client_instruction" : "same_as_ordered_item");
+      expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0))), o).toBe("ENTITLEMENT_UNDECIDED");
+      if (o === "unclear") {
+        await decide(s, "additional");
+        await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+        expect(await outcome(s.requestId)).toMatchObject({ kind: "approved" });
+      }
+    }
+  });
+
+  it("passes the client's approval with no decision: the client path reads the same contract rule and basis as the contractor's", async () => {
+    const s = await coded("300");
+    expect(s.net).toBeGreaterThan(100000);
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+    await repo.approveExtraStep(await as(sup2()), sup2(), approveInput(s, 1));
+    const token = newToken(), email = await emailOf(c, w, client().membershipId);
+    await repo.issueClientApproval(await as(surveyor()), surveyor(), { version: "issue-client-approval.v1", commandId: randomUUID(), jobId: s.jobId, requestId: s.requestId,
+      approverMembershipId: client().membershipId, recipient: email, linkToken: token, expiresAt: new Date(Date.now() + 3600_000) });
+    await repo.decideClientApproval(await as(client()), client(), { version: "decide-client-approval.v1", commandId: randomUUID(), jobId: s.jobId, requestId: s.requestId,
+      linkToken: token, email, revisionHash: s.hash, netPence: s.net, decision: "approve", fictionalRoleName: "Fictional Housing Approver", actualTesterReference: "tester:practice-ben" });
+    expect(await outcome(s.requestId)).toMatchObject({ kind: "approved", actor_kind: "client_approver" });
+  });
+});
+
 describe("the decision", () => {
   beforeAll(async () => { await contract("unknown"); }, 120_000);
 
   it("binds to the exact binding, order revision, contract version and flags; replays and conflicts on its receipt; stores the rationale only in the tenant table", async () => {
-    const s = await quoted(1000), input = decideV1(s, "additional", "not_on_order", "Fictional: new gutter run, not on the order");
+    const s = await quoted(1000), input = decideV1({ ...s, workOrderRevisionId: await revisionOf(s.jobId) }, "additional", "not_on_order", "Fictional: new gutter run, not on the order");
     const d = await repo.decideEntitlement(await as(surveyor()), surveyor(), input);
     expect(d).toMatchObject({ extraId: s.extraId, bindingId: s.bindingId, outcome: "additional", reasonCode: "not_on_order", decisionNumber: 1,
       flags: ["no_rate_code", "manual_price", "ancillary_rule"], ruleStepRecorded: false, state: "awaiting_approval" });
@@ -120,7 +159,7 @@ describe("the decision", () => {
     const count = async () => (await q("SELECT count(*)::int n FROM app.extra_entitlement_decision WHERE tenant_id=$1", [w.p.tenantId]))[0].n;
     const before = await count();
     expect(await repo.decideEntitlement(await as(surveyor()), surveyor(), input)).toEqual(d);
-    for (const changed of [{ rationale: "Fictional: changed" }, { outcome: "unclear" }, { reasonCode: "separate_visit" }])
+    for (const changed of [{ rationale: "Fictional: changed" }, { outcome: "unclear" }, { reasonCode: "separate_visit" }, { workOrderRevisionId: randomUUID() }])
       expect(await code(repo.decideEntitlement(await as(surveyor()), surveyor(), { ...input, ...changed }))).toBe("COMMAND_CONFLICT");
     expect(await count()).toBe(before);
     // Immutable.
@@ -131,8 +170,8 @@ describe("the decision", () => {
     const s = await quoted(1000);
     expect(await code(decide(s, "additional", sup()))).toBe("PERMISSION_DENIED");
     expect(await code(decide(s, "additional", client()))).toBe("PERMISSION_DENIED");
-    for (const bad of [{ outcome: "extra" }, { reasonCode: "because" }, { rationale: "" }, { rationale: "   " }, { rationale: "x".repeat(501) }, { bindingId: "nope" }, { flags: [] }])
-      expect(await code(repo.decideEntitlement(await as(surveyor()), surveyor(), { ...decideV1(s), ...bad })), JSON.stringify(bad)).toBe("INVALID_COMMAND");
+    for (const bad of [{ outcome: "extra" }, { reasonCode: "because" }, { rationale: "" }, { rationale: "   " }, { rationale: "x".repeat(501) }, { bindingId: "nope" }, { workOrderRevisionId: "nope" }, { workOrderRevisionId: undefined }, { flags: [] }])
+      expect(await code(repo.decideEntitlement(await as(surveyor()), surveyor(), { ...decideV1({ ...s, workOrderRevisionId: await revisionOf(s.jobId) }), ...bad })), JSON.stringify(bad)).toBe("INVALID_COMMAND");
     expect(await code(decide({ ...s, bindingId: randomUUID() }))).toBe("NOT_FOUND");
     // A new price revision makes the old binding stale.
     await repo.rejectExtra(await as(sup()), sup(), { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_not_agreed" });
@@ -181,8 +220,11 @@ describe("the guard on every approval path", () => {
 
   it("needs a fresh decision after a new order revision; a screen may pre-fill, the server never carries it over", async () => {
     const j = await job(), s = await quoted(40000, j.jobId);
+    const shown = await revisionOf(j.jobId);
     await decide(s);
     await newOrderRevision(j.n);
+    // A screen still showing the old order revision is refused, so it cannot authorise the newer order.
+    expect(await code(decide({ ...s, workOrderRevisionId: shown }))).toBe("STALE_REVISION");
     expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
     const again = await decide(s);
     expect(again.decisionNumber).toBe(2);

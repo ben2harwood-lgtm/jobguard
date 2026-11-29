@@ -7,7 +7,7 @@ vi.mock("@jobguard/api/workspace", async original => ({ ...await original<typeof
 import { POST } from "./route";
 // EP-CC-S2a: the entitlement decision adapter (docs/contracts/extra-entitlement-v1.md). Made-up ids only.
 const id = "11111111-1111-4111-8111-111111111111", principal = { version: "contractor-principal.v1", sessionId: id };
-const decide = { version: "decide-extra-entitlement.v1", commandId: id, bindingId: id, outcome: "additional", reasonCode: "not_on_order", rationale: "Fictional: separate room" };
+const decide = { version: "decide-extra-entitlement.v1", commandId: id, bindingId: id, workOrderRevisionId: id, outcome: "additional", reasonCode: "not_on_order", rationale: "Fictional: separate room" };
 const context = { params: Promise.resolve({ id, extraId: id }) };
 const request = (raw: unknown, origin = "http://localhost:3000") => new Request(`http://localhost:3000/api/contractor/jobs/${id}/site-extras/${id}/entitlement`, { method: "POST", headers: { "content-type": "application/json", origin }, body: typeof raw === "string" ? raw : JSON.stringify(raw) });
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); });
