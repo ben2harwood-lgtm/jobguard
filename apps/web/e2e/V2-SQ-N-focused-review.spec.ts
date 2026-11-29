@@ -32,6 +32,13 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
     await expect(page.getByRole("heading", { name: other, exact: true })).toHaveCount(0);
   await expect(page.getByTestId("focused-review-total-top")).toContainText("Total so far £3,100.00");
 
+  // "Move to…" on an early row opens the app's bottom sheet in view (the review keeps its own styles here).
+  await page.getByRole("button", { name: "Move tile the floor", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Move tile the floor" });
+  await expect(sheet).toBeInViewport();
+  expect(await sheet.evaluate(node => getComputedStyle(node).position)).toBe("fixed");
+  await sheet.getByRole("button", { name: "Cancel", exact: true }).click();
+
   await page.getByLabel("Price tile the floor").fill("550");
   await expect(page.getByTestId("running-total")).toHaveText("Total so far £3,150.00 · complete");
   // Both summaries follow the edit before any save.
@@ -51,4 +58,20 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await expect(page.getByTestId("focused-review-total-top")).toContainText("Total so far £3,150.00");
   await expect(page.getByTestId("focused-review-total-bottom")).toContainText("Every row has a price");
   await expect(page.getByRole("link", { name: "Open the full job", exact: true })).toHaveAttribute("href", /\/jobs\/[0-9a-f-]{36}\/work$/u);
+
+  // After Confirm scope, Price the work opens the quote editor with its own totals: the scope summaries go away
+  // rather than show the scope review's prices beside a different quote.
+  const lines = page.locator(".review-line");
+  for (let i = 0; i < await lines.count(); i++) await lines.nth(i).getByRole("button", { name: /^Accept /u }).click();
+  const answers = page.getByRole("textbox", { name: /^Answer /u });
+  for (let i = 0; i < await answers.count(); i++) await answers.nth(i).fill("Builder removes the waste in this practice job.");
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
+  await page.getByRole("button", { name: "Price the work", exact: true }).click();
+  const quote = page.locator(".quote-editor");
+  await expect(quote).toHaveAttribute("data-quote-ready", "true", { timeout: 30_000 });
+  const rate = quote.getByRole("textbox", { name: /^Unit rate /u }).first();
+  await rate.fill("700");
+  await expect(page.getByTestId("focused-review-total-top")).toHaveCount(0);
+  await expect(page.getByTestId("focused-review-total-bottom")).toHaveCount(0);
 });

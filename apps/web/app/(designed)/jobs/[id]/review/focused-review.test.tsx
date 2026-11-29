@@ -14,7 +14,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
 }));
 import { FocusedReview, summaryFromLabel, totalSummary } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
-import { Shell } from "../../../designed-ui";
+import { Legacy, Shell } from "../../../designed-ui";
 
 const jobId = "00000000-0000-4000-8000-0000000000a1";
 const line = (n: number, room: string, pence: number | null) => ({ id: `00000000-0000-4000-8000-00000000010${n}`, scopeItemId: `00000000-0000-4000-8000-00000000020${n}`,
@@ -62,9 +62,11 @@ describe("V2-SQ-N focused review screen", () => {
     // Nothing from the Work page's other sections: no proof stage, practice tools or slots are passed in.
     expect(reviews[0]!.props.proofStage).toBeNull();
     for (const slot of ["beforeProof", "beforeInvoices", "finalAccount", "practiceTools"]) expect(reviews[0]!.props[slot]).toBeUndefined();
-    // The only components on the screen are the shell, the review and the total line.
+    // The only components on the screen are the shell, the review (inside Legacy, so the app's review styles apply) and the total line.
     const components = new Set(all.map(node => node.type).flatMap(type => typeof type === "function" ? [type.name] : []));
-    expect([...components].sort()).toEqual(["ReviewProposal", "Shell", "Summary"]);
+    expect([...components].sort()).toEqual(["Legacy", "ReviewProposal", "Shell", "Summary"]);
+    const legacy = all.find(node => node.type === Legacy)!;
+    expect(nodes(legacy.props.children as React.ReactNode).filter(node => node.type === ReviewProposal)).toHaveLength(1);
     // The total line, once above the review and once below it.
     const order = all.filter(node => node.type === ReviewProposal || (typeof node.type === "function" && node.type.name === "Summary"));
     expect(order.map(node => node.type === ReviewProposal ? "review" : node.props.where)).toEqual(["top", "review", "bottom"]);

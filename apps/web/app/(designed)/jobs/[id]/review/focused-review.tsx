@@ -6,7 +6,7 @@
 // Route: /api/jobs/[id]/proposal (read), then the review component's own saves.
 import { useCallback, useEffect, useState } from "react";
 import { captureWorkspaceResponseV1, type CaptureWorkspaceResponse } from "@jobguard/api/capture-contracts";
-import { Card, Empty, Screen, Shell, type Workspace } from "../../../designed-ui";
+import { Card, Empty, Legacy, Screen, Shell, type Workspace } from "../../../designed-ui";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { draftTotal, reviewRows } from "../../../../ui/draft-rooms";
 import { pounds } from "../../../../ui/review-pricing";
@@ -40,7 +40,8 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   const [capture, setCapture] = useState<CaptureWorkspaceResponse | null>(null);
   const [failed, setFailed] = useState<"forbidden" | "missing" | "unavailable" | null>(null);
   // The component keeps unsaved edits to itself; its running total shows them, so the two summaries follow that text.
-  const [live, setLive] = useState<string | null>(null);
+  // Not read yet (undefined), the label's text, or null once the label is gone (the quote editor has its own totals).
+  const [live, setLive] = useState<string | null | undefined>(undefined);
   const load = useCallback(async () => {
     setFailed(null);
     try {
@@ -62,7 +63,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     watch.observe(root, { subtree: true, childList: true, characterData: true });
     return () => watch.disconnect();
   }, [capture, jobId]);
-  const summary = capture ? (live ? summaryFromLabel(live) : null) ?? totalSummary(capture) : null;
+  const summary = !capture || live === null ? null : (live ? summaryFromLabel(live) : null) ?? totalSummary(capture);
   const full = `/jobs/${encodeURIComponent(jobId)}/work`;
   const links = <p className="focused-review-links" data-testid="focused-review-links" style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
     <a className="btn ghost" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }} href="#focused-review-words">See the original words</a>
@@ -70,16 +71,18 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   </p>;
   return <Shell workspace={workspace} title={capture?.proposal.title ?? "Check your quote"} subtitle="Check each line and its price. Nothing is sent." active="jobs">
     <div data-testid="focused-review" data-job-id={jobId} style={{ maxWidth: "100%", overflowWrap: "anywhere" }}>
-      <style>{"[data-testid=focused-review] .review :is(button,select,summary){min-height:44px}"}</style>
+      {/* The Move to… sheet opens above the designed shell's phone navigation bar (z-index 100), not under it. */}
+      <style>{"[data-testid=focused-review] .move-sheet{z-index:101}"}</style>
       {failed ? <Card title={failed === "forbidden" ? "You cannot open this job" : failed === "missing" ? "This job has no draft to check" : "Your draft could not load"}><div className="card-body">
         <p role="alert">{failed === "forbidden" ? "Use a job available to this practice session." : failed === "missing" ? "Open the full job to see what it has." : "Nothing changed. Try again."}</p>
         {failed === "unavailable" ? <button type="button" className="btn primary" style={{ minHeight: 44 }} onClick={() => void load()}>Try again</button> : <a className="btn" href={full}>Open the full job</a>}
       </div></Card>
       : !capture ? <Empty title="Loading your draft…" text="This takes a moment."/>
       : <>
-        <Summary summary={summary!} where="top"/>
-        <ReviewProposal key={jobId} result={capture} back={() => location.assign(full)} proofStage={null} onSnapshot={setCapture} onScope={setCapture}/>
-        <Summary summary={summary!} where="bottom"/>
+        {summary && <Summary summary={summary} where="top"/>}
+        {/* Inside Legacy, as on the Work page, so the app's own review styles (touch targets, the Move to… sheet) apply. */}
+        <Legacy label="Itemised quote"><ReviewProposal key={jobId} result={capture} back={() => location.assign(full)} proofStage={null} onSnapshot={setCapture} onScope={setCapture}/></Legacy>
+        {summary && <Summary summary={summary} where="bottom"/>}
         <details id="focused-review-words"><summary style={{ minHeight: 44, display: "flex", alignItems: "center" }}>The original words saved with this draft</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{capture.source.text}</pre></details>
         {links}
       </>}
