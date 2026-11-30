@@ -44,7 +44,9 @@ async function persistReview(next:Review){setNotice("");try{const response=await
 // Acquire synchronously, before React disables the buttons. Confirmation owns
 // this guard across both requests; a review save must not unlock it halfway.
 // RT-FIX-24: Save and Confirm only send what the screen shows. Each reason names the row or room to fix.
-const combinedParents=new Set(lines.filter(countsTowardTotal).flatMap(line=>line.parentScopeItemIds));
+// Every ancestor of a counted row, followed through retired rows too (a one price, then a split of it): a counted
+// row that is any counted row's ancestor would count its work twice. The visited set stops a cycle.
+const combinedParents=(()=>{const byScope=new Map(lines.map(line=>[line.scopeItemId,line]));const seen=new Set<string>();const stack=lines.filter(countsTowardTotal).flatMap(line=>line.parentScopeItemIds);while(stack.length){const id=stack.pop()!;if(seen.has(id))continue;seen.add(id);stack.push(...(byScope.get(id)?.parentScopeItemIds??[]))}return seen})();
 const priceReasons:string[]=[
   ...lines.filter(line=>!retired(line)&&priceProblem(priceText[line.id]??"")).map(line=>`Fix the price for ‘${line.description}’, then save.`),
   ...rooms.filter(room=>lines.some(line=>line.room===room&&countsTowardTotal(line))&&(roomMode[room]??"itemised")==="one"&&!undoOne[room]&&priceProblem(roomPriceText[room]??"")).map(room=>`Fix the room price for ${room}, then save.`),

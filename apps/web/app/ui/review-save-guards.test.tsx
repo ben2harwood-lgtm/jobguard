@@ -257,3 +257,16 @@ it("fault 7: switching to Itemised closes an open one-price dialog, so its Apply
   for (let i = 0; i < fetch.mock.calls.length; i++) if (sent(fetch)[i] === "review") expect(countedPence(reviewBody(fetch, i).lines)).not.toBe(180000);
   expect(countedPence(reviewBody(fetch).lines)).toBe(100000);
 });
+it("fault 6 (repair 2): a row absorbed by a one price, then split, can't count again beside the split parts", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }, { id: "b", description: "Paint", room: "Kitchen", pence: 20000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  applyRoomPrice(p, "Kitchen", "900");
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  p.button(p.render(), "Split Kitchen: Fit units; Paint").props.onClick();
+  for (const part of ["part A", "part B"]) p.button(p.render(), `Accept Kitchen: Fit units; Paint — ${part}`).props.onClick();
+  mode(p, "Kitchen", "itemised");
+  p.button(p.render(), "Accept Paint").props.onClick();
+  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("‘Paint’ is already inside a combined row"); }
+  expect(sent(fetch)).toEqual(["review"]);
+});
