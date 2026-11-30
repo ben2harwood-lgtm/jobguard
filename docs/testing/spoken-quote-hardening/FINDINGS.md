@@ -4925,3 +4925,50 @@ Final checks on the existing install (no clean-install claim):
 Final logs: `/private/tmp/rt19-r2-core-build.log`, `/private/tmp/rt19-r2-ai-build.log`, `/private/tmp/rt19-r2-ai-test-final.log`, `/private/tmp/rt19-r2-core-test.log`, `/private/tmp/rt19-r2-db-handoff.log`, `/private/tmp/rt19-r2-focused-final.log`, `/private/tmp/rt19-r2-golden.json`, `/private/tmp/rt19-r2-typecheck.log`, `/private/tmp/rt19-r2-lint.log`, `/private/tmp/rt19-r2-lane-final.log`, `/private/tmp/rt19-r2-audit.log` and `/private/tmp/rt19-r2-audit.json`.
 
 No database migration, provider/prompt/model change, new operational alert or commercial-policy change is introduced. E2e is deliberately **not run**, per Ben's instruction; Ben retains that check. Live evaluation, CI/current-main acceptance, independent exact-head review, merge and release remain separate evidence. No new unresolved finding was introduced by this repair; existing open findings remain LATER. This receipt records deterministic local checks, not independent approval or a production-readiness claim.
+
+### RT-FIX-19 round 4 (Ben allowed, 30 Nov 07:00) — named cancellations, PR #1140
+
+_Note: this section was drafted by an interrupted Codex run on 29 Nov that went past the round cap; it was stopped, left uncommitted and is used here only as part of the round Ben allowed on 30 Nov._ Builds on `6c12f87648e1ce1a1c7ca896aec9fd243b4ba716`; all of that commit's title repair, exact V2-SQ-D socket description and prior protections remain. Addresses GitHub Codex finding **4733575911**. Commit only; no push, merge, deployment, provider call or spending. No service was started on port 3000 or 55432.
+
+**Repair.** A named withdrawal now requires exactly one candidate containing every target content word. Other lines sharing only one word cannot be cleared. Partial names or tied full matches keep their existing prices and produce a `Confirm cancellation` question naming the candidate descriptions. Capture and both reader paths retain this question. Long candidate lists are divided into bounded questions only when needed to satisfy the existing 500-character question schema. Ambiguity does not reach the last-item fallback; that existing fallback remains available when no named candidate matches. Target-name reading stops before numeric text, including malformed amounts, so following work cannot release a price already held by a correction.
+
+**Regression evidence.** The requested back-door/frame and kitchen-door/bathroom-door cases have exact price and amount-accounting assertions separately through capture, reader and checked reader. Back-door cancellation leaves prices `[null, 5000]`, with the spoken correction question and 15000p said = 5000p fixed + 10000p open. Ambiguous door cancellation leaves `[10000, 12000]`, asks which of **fit the kitchen door** and **fit the bathroom door** was meant, and accounts for 22000p said = 22000p fixed + 0p open. An explicit assertion forbids dropping either price without a question. Additional cases cover partial names, two complete matches, no-match/pronoun fallback and malformed correction amounts. Both existing `Fit door £100. Paint wall £300. Cancel that door.` and `... Cancel the door at £100.` tests are unchanged and retain `[null, 30000]` plus the correction question.
+
+**Price comparison against `5a459e6ddaffec8bc222c20423bb0063596e8df9`.** A temporary read-only audit reused the historical loader and citation-aware price comparison across **6,897 sources / 20,691 outputs**: all original golden/corpus/spoken cases and punctuation-stripped counterparts, all 3,602 seeded sources, RT19 work and repair cases, demo recipes and title variants, plus the new cancellation regressions. The same comparison was made against the previous repair-2 commit `6c12f8764`. Against both heads the only fixed-price gains are the following source-backed facts, identical on **capture, reader and checked reader**; **no fixed price is lost**.
+
+| Source / all three paths | Fixed price gained, with source span | Fixed price lost | Reason |
+|---|---|---|---|
+| `Replace the back door £100. Paint the door frame £50. Cancel the back door.` | Door frame £50, `[49,52)` | None | Only the back door contains both target words. Its £100 remains open; the unrelated frame price is retained. |
+| `Fit the kitchen door £100. Fit the bathroom door £120. Cancel the door.` | Kitchen door £100, `[21,25)`; bathroom door £120, `[49,53)` | None | Both lines match `door`; neither is silently cancelled. One question names both candidates. |
+| Same two door lines, ending `Cancel the rear door.` | Kitchen door £100, `[21,25)`; bathroom door £120, `[49,53)` | None | Neither line contains the full target. Partial shared words leave both prices in place with the candidate question. |
+| `Fit the kitchen door £100. Paint the kitchen door £120. Cancel the kitchen door.` | Fit kitchen door £100, `[21,25)`; paint kitchen door £120, `[50,54)` | None | Both complete matches tie; both prices remain and the question names both work lines. |
+
+These are seven gained fixed-price occurrences per path, **21 across the independent outputs**, with no losses or other price/ownership changes. No pre-existing corpus, spoken, golden, seeded or demo source gains or loses a price. The malformed seeded source `differential/mix/823` keeps its existing open prices; only its first correction question additionally carries the withdrawal text. The 15 title-only differences against `5a459e6d` are the unchanged prior repair-2 results. Audit data: `/private/tmp/rt19-r2p2-audit-final.json`; reusable temporary audit source: `/private/tmp/rt19-r2p2-audit-final.test.ts`. Temporary inspection code was removed from the worktree before the final suites. The audit's first non-title-difference count assumption was corrected by inspecting these three question-only outputs; the permanent historical oracle and every recorded exception remain unchanged.
+
+The initial six new assertions reproduced both reported failures before the fix. A preliminary full run also exposed the malformed-correction price regression and stale parser-hash expectations; the numeric target boundary and a real golden-record refresh address those failures. The generator verified that all predictions and metrics remain identical; only `implementationSha256[packages/ai/src/capture-fixture-parser.ts]` changes. No corpus, oracle, expected failure, earlier test expectation or monetary allowance was weakened.
+
+
+### RT-FIX-19 round 4 receipt — PR #1140 (Ben allowed, 30 Nov 07:00 UK)
+
+One round, built by Claude (desktop Codex unavailable), on `6c12f876`. Plan posted before starting; nothing added after. Each fix has a failing-first test in `packages/ai/src/redteam/rt-fix-19-r4.test.ts` (24 cases across capture, reader and checked reader) or `packages/db/test/capture.integration.test.ts`.
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | `real-front-door-keeps-firm:10`: "Paint the hall, stairs and landing. Paint the woodwork in gloss. It should take four days." lost its title | A punctuated first sentence of its own names the job, as on sqpv, only when the text has no amount and the title no number word |
+| 2 | Review 7264373164 P1-1: "Make that price for the same work £200." became a second priced row | Price words (price, figure, amount, cost, rate, total, charge, quote, sum) as the object are always a correction |
+| 3 | P1-2 + Codex 4733575911: "Fit door £100 then paint wall £300 cancel that door" opened the wall; shared-word cancels | A named withdrawal after a complete priced item that names other, earlier work becomes its own correction chunk; the reader's price check ignores a withdrawal naming other work; partial or tied names ask (section above) |
+| 4 | P1-3: sum-match shortcut hid "Paint the ceiling." and lost the Kitchen room | The shortcut applies only when every source line is a JOB or ITEM line; the reader's structured shortcut keeps a room named in the title |
+| 5 | P1-4: exact capture-id retry across parser revisions gave CAPTURE_ID_REUSED | `CaptureRepository.findExactRetry` (session, text, kind, acquisition and pinned versions) lets the capture application replay the stored result before drafting again. `persist` stays as strict as before (L012 unchanged). No schema change, no migration |
+| 6 | P2-5: JSON key order changed the checked amount | Structural comparison (`sameValue`) in the `checkSpokenNumbers` shortcut |
+| 7 | P2-6: "plus materials" / "labour only" titles took the shortcut | Exclusion and qualifier words (plus, extra, excluding, materials, parts, labour/supply/fit only) keep the title amount open |
+| 8 | P2-7 (accounting half): "£100" counted as asked by a "£1000" question | `mentionsAmount` matches whole amounts only, in the parser's unplaced-amount questions and the accounting test |
+| 9 | P2-8: a zero-width prefix crashed capture | The room prefix is matched from the first visible character and never assumed |
+
+**Money.** The bb3dd576 differential is unchanged: 3,602 sources, 28 gains, 2,251 losses, 44 moves, every pinned record exact. Golden results unchanged; only the parser's implementation hash was refreshed.
+
+**LATER (parked, with reasons).**
+- RT-FIX-19-LATER-1 — P2-7 second half: correction questions carrying the original and replacement spans. It changes the question contract the review screen reads; a contract change, not a repair.
+- RT-FIX-19-LATER-2 — pre-existing at sqpv and dbe78d01: the reader reads JOB/ITEM text as speech, so "JOB: Kitchen refit £300 / ITEM: Fit units | £300" gives two £300 rows. Routing all structured input through capture changed 130+ pinned corpus outputs; it needs its own packet.
+- RT-FIX-19-LATER-3 — pre-existing: capture ignores non-JOB/ITEM lines in structured input ("Paint the ceiling." is not asked about). Asking about them changes pinned ITEM outputs (`capture-plain-words` prefix/suffix test) and must not echo injected text.
+- RT-FIX-20 — named corrections after intervening work (unchanged).
+- Simplicity: share the quantity × rate validation used by `fixedLinesMatchTotal` and review's `lineTotalPence`.

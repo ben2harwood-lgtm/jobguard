@@ -63,8 +63,11 @@ const captureWorkClause = (value: string, alreadyVisible = false) => {
 /** A punctuated work opening before a recognised customer/site clause can name the job. */
 export function punctuatedWorkTitle(text: string, title: Cell): boolean {
   if (unpunctuatedSpeech(text) || !workClause(title.value) || mentionedAmounts(title.value).length) return false;
-  const party = suggestCapturePartyClause(text);
   const end = title.start + title.value.length;
+  // A first sentence of its own ("Paint the hall, stairs and landing. Paint the woodwork …") names the job, as on sqpv.
+  if (/^\s*[.!?](?:\s|$)/u.test(text.slice(end)) && !mentionedAmounts(text).length && !amounts(text).length
+    && !new RegExp(`\\d|\\b(?:${numberWord}|hundred|thousand|grand|quid|pounds?)\\b`, "iu").test(title.value)) return true;
+  const party = suggestCapturePartyClause(text);
   return !!party && end <= party.start && !text.slice(end, party.start).trim();
 }
 /** Lowercase speech has no capital-letter name cue. Only explicit names,
@@ -107,7 +110,8 @@ const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b/iu;
 // An object followed by a work predicate is an instruction ("make that wall good").
 // Articles still permit noun-led replacements ("make that a fire door £200");
 // all other correction filler keeps the existing unbounded amount-waiting grammar.
-const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
+// A price word as the object is always a correction subject ("make that price for the same work £200").
+const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|price|prices|figure|amount|cost|rate|total|charge|quote|sum|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
 const ordinaryMakeThat = new RegExp(`^make\\s+that(?=${makeThatWork})`, "iu");
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
 export const spokenCorrection = new RegExp(
@@ -432,7 +436,23 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     const at = amounts(value)[0]?.index ?? value.length;
     return value.slice(0, at).toLowerCase().replace(/^yeah[,\s]+/u, "").replace(/\s+(?:for|at)\s*$/u, "").trim();
   };
-  for (const chunk of chunks) {
+  // A named withdrawal after a complete priced item in the same run ("paint wall £300 cancel that door") is its own
+  // correction chunk, so it resolves against the item it names, never the work it was spoken after.
+  const separated: Cell[] = [];
+  for (const [index, chunk] of chunks.entries()) {
+    const cue = spokenCorrection.exec(chunk.value), head = cue ? chunk.value.slice(0, cue.index) : "";
+    const said = cue ? chunk.value.slice(cue.index + cue[0].length) : "";
+    // The name is the withdrawal's own first clause, up to any punctuation, digit or number word.
+    const named = cue ? subjectWords(said.split(new RegExp(`[,;.!?]|\\d|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!).filter(word => !(word in numberWords)
+      && !/^(?:hundred|thousand|million|pounds?|quid|pence|grand|and|details?|include|includes|including)$/u.test(word)) : [];
+    // Only a withdrawal naming other work moves out ("… wall £300 cancel that door"); one naming this work stays with it.
+    if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length && !amounts(said).length && !mentionedAmounts(said).length
+      && named.length && !named.some(word => subjectWords(description(head)).includes(word))
+      && chunks.slice(0, index).some(earlier => subjectWords(description(earlier.value)).some(word => named.includes(word)))) {
+      separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: chunk.value.slice(cue.index), start: chunk.start + cue.index });
+    } else separated.push(chunk);
+  }
+  for (const chunk of separated) {
     if (/^(?:yeah|yes|okay|ok)[,\s]*$/iu.test(chunk.value)) continue;
     const cue = spokenCorrection.exec(chunk.value);
     if (cue && !isWork(chunk.value.slice(0, cue.index)) && corrected.length) {
@@ -448,13 +468,25 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       };
       // A newly recognised room clause can add a possible correction target,
       // never free a price that the existing correction boundary kept open.
-      const withdrawalSubject = description(chunk.value).split(new RegExp(`[,;.!?]|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!;
+      const withdrawalSubject = description(chunk.value).split(new RegExp(`[,;.!?]|£?\\d|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!;
       const withdrawalNames = subjectWords(withdrawalSubject).filter(word => !(word in numberWords)
         && !/^(?:hundred|thousand|pounds?|quid|pence|and)$/u.test(word));
       const namedWithdrawalTargets = withdrawal.test(cue[0])
         ? candidates.filter(item => subjectWords(description(item.value.slice(0, spokenCorrection.exec(item.value)?.index)))
           .some(word => withdrawalNames.includes(word))) : [];
-      const targets = namedWithdrawalTargets.length ? namedWithdrawalTargets : [...new Set([...resolve(candidates), ...resolve(candidates.filter(originalCandidate)),
+      const completeWithdrawalTargets = namedWithdrawalTargets.filter(item => {
+        const names = subjectWords(description(item.value.slice(0, spokenCorrection.exec(item.value)?.index)));
+        return withdrawalNames.every(word => names.includes(word));
+      });
+      if (namedWithdrawalTargets.length && completeWithdrawalTargets.length !== 1) {
+        // Partial or tied names cannot cancel work or fall back to the last item.
+        const prompt = `Confirm cancellation: “${chunk.value.slice(0, 120)}”. Which line did you mean`;
+        const names = namedWithdrawalTargets.map(item => `“${description(item.value).slice(0, 160)}”`);
+        const question = `${prompt}: ${names.join(" or ")}?`;
+        notes.push(...(question.length <= 500 ? [question] : names.map(name => `${prompt}: ${name}?`)));
+        continue;
+      }
+      const targets = completeWithdrawalTargets.length ? completeWithdrawalTargets : [...new Set([...resolve(candidates), ...resolve(candidates.filter(originalCandidate)),
         ...(!namedCorrection.test(chunk.value) && !backReference && !explicit
           && (mentionedAmounts(chunk.value).length || /^\s+that\b/iu.test(chunk.value.slice(cue.index + cue[0].length))) ? candidates.slice(-1) : [])])];
       if (targets.length) {
@@ -502,8 +534,9 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     });
     const followingMakeWork = ordinaryMakeThat.test(chunks[index + 1]?.value ?? "");
     if (bareRoomOpening && !chunk.correction && followingMakeWork && !unfinishedPrice) {
-      const prefix = roomWorkPrefix.exec(chunk.value)!;
-      chunk.value = chunk.value.slice(prefix[0].length); chunk.start += prefix[0].length;
+      // Match from the first visible character (a pasted zero-width prefix keeps its source offset), never assume a match.
+      const lead = leadingContentOffset(chunk.value), prefix = roomWorkPrefix.exec(chunk.value.slice(lead));
+      if (prefix) { chunk.value = chunk.value.slice(lead + prefix[0].length); chunk.start += lead + prefix[0].length; }
     }
     if (bareRoomOpening && !chunk.correction && (unfinishedPrice || !spokenVerb.test(chunks[index + 1]?.value ?? "") && !followingMakeWork)) {
       notes.push(`Check the opening work and any spoken correction: “${chunk.value.slice(0, 340)}”. Confirm the item, room, quantity and price before quoting.`);
@@ -709,8 +742,11 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   }
   const titleAmounts = titleValue ? mentionedAmounts(titleValue) : [];
   const stated = titleAmounts.length === 1 ? titleAmounts[0] : undefined;
-  const wholeJobPrice = titles.length === 1 && stated?.pence !== null && stated !== undefined
-    && !/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between)\b|[+~–—]|\d\s*-\s*£?\d/iu.test(titleValue!)
+  // A title total stands for the job only when every source line is a JOB or ITEM line (no unpriced work said
+  // around them) and its wording excludes nothing ("plus materials", "labour only").
+  const structuredOnly = text.split(/\r?\n/u).every(line => !line.trim() || /^\s*(?:JOB|ITEM):/u.test(line));
+  const wholeJobPrice = titles.length === 1 && stated?.pence !== null && stated !== undefined && structuredOnly
+    && !/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only)\b|[+~–—]|\d\s*-\s*£?\d/iu.test(titleValue!)
     && !/^\s*to\b/iu.test(titleValue!.slice(stated.index + stated.text.length))
     && !saidAmountOpen(titleValue!.slice(0, stated.index), titleValue!.slice(stated.index + stated.text.length))
     && fixedLinesMatchTotal(lines, stated.pence)
@@ -750,11 +786,16 @@ export function mentionedAmounts(text: string): Amount[] {
 /** A price can be left open, but its words must remain visible in an explicit question.
  * Use source spans rather than equal numeric values: two mentions are two obligations.
  */
+/** The same amount, never a longer one that starts with it: "£100" is not asked about by a question that says "£1000". */
+export function mentionsAmount(question: string, amount: string): boolean {
+  const escaped = amount.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  return new RegExp(`(?<![\\p{N}])${escaped}(?![\\p{N}]|[.,]\\p{N})`, "iu").test(question);
+}
 export function unplacedAmountQuestions(text: string, prices: JobRecordProposal["lines"][number]["unitPricePence"][], questions: string[]): string[] {
   const placed = new Set(prices.flatMap(price => price.value !== null && price.provenance.kind === "extracted"
     ? [`${price.provenance.span.start}:${price.provenance.span.end}`] : []));
-  const asked = questions.join("\n").toLowerCase();
+  const asked = questions.join("\n");
   return mentionedAmounts(text).filter(amount => !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
-    && !asked.includes(amount.text.toLowerCase()))
+    && !mentionsAmount(asked, amount.text))
     .map(amount => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${amount.index + 1}-${amount.index + amount.text.length}). Which work is this price for? Confirm it before quoting.`);
 }

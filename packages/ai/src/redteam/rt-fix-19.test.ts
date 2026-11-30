@@ -44,6 +44,58 @@ describe("RT-FIX-19", () => {
       expect(questionsOf(actual).some(q => /spoken correction/iu.test(q))).toBe(true);
     }
   });
+  it.each(Object.keys(readers) as (keyof typeof readers)[])("%s cancels the back door without clearing the door frame", name => {
+    const text = "Replace the back door £100. Paint the door frame £50. Cancel the back door.";
+    const actual = readers[name](text);
+    expect(actual.lines.map(line => line.unitPricePence.value)).toEqual([null, 5000]);
+    expect(questionsOf(actual).some(question => /spoken correction.*cancel the back door/iu.test(question))).toBe(true);
+    expect(amountAccounting(actual, text)).toEqual({
+      said: 2, fixed: 1, open: 1, saidPence: 15000n, fixedPence: 5000n, openPence: 10000n, issues: [],
+    });
+  });
+  it.each(Object.keys(readers) as (keyof typeof readers)[])("%s asks which door is cancelled without dropping either price", name => {
+    const text = "Fit the kitchen door £100. Fit the bathroom door £120. Cancel the door.";
+    const actual = readers[name](text);
+    expect(actual.lines.map(line => line.unitPricePence.value)).toEqual([10000, 12000]);
+    expect(questionsOf(actual).some(question => /cancel/iu.test(question)
+      && /fit the kitchen door/iu.test(question) && /fit the bathroom door/iu.test(question))).toBe(true);
+    for (const [index, amount] of ["£100", "£120"].entries())
+      expect(actual.lines[index]!.unitPricePence.value !== null || questionsOf(actual).some(question => question.includes(amount))).toBe(true);
+    expect(amountAccounting(actual, text)).toEqual({
+      said: 2, fixed: 2, open: 0, saidPence: 22000n, fixedPence: 22000n, openPence: 0n, issues: [],
+    });
+  });
+  it.each([
+    "Fit the kitchen door £100. Fit the bathroom door £120. Cancel the rear door.",
+    "Fit the kitchen door £100. Paint the kitchen door £120. Cancel the kitchen door.",
+  ])("keeps partial and tied named cancellations open: %s", text => {
+    for (const read of Object.values(readers)) {
+      const actual = read(text);
+      expect(actual.lines.map(line => line.unitPricePence.value)).toEqual([10000, 12000]);
+      const question = questionsOf(actual).find(question => /^Confirm cancellation/u.test(question));
+      expect(question).toContain("fit the kitchen door");
+      expect(question).toContain(text.includes("bathroom") ? "fit the bathroom door" : "paint the kitchen door");
+      expect(amountAccounting(actual, text).issues).toEqual([]);
+    }
+  });
+  it.each(["Cancel that.", "Cancel the fence."])("keeps the last-item fallback when no name matches: %s", cancellation => {
+    for (const read of Object.values(readers)) {
+      const text = `Fit door £100. Paint wall £300. ${cancellation}`;
+      const actual = read(text);
+      expect(actual.lines.map(line => line.unitPricePence.value)).toEqual([10000, null]);
+      expect(questionsOf(actual).some(question => /spoken correction/iu.test(question))).toBe(true);
+      expect(amountAccounting(actual, text).issues).toEqual([]);
+    }
+  });
+  it("does not read work after a malformed correction amount as its named target", () => {
+    const text = "Fit latch £100. Tile floor £120. Scratch that t£200 and tile floor £120.";
+    for (const read of Object.values(readers)) {
+      const actual = read(text);
+      expect(actual.lines.map(line => line.unitPricePence.value)).toEqual([10000, null]);
+      expect(questionsOf(actual).some(question => /spoken correction/iu.test(question))).toBe(true);
+      expect(amountAccounting(actual, text).issues).toEqual([]);
+    }
+  });
   it("holds both corrected amounts in exactly one question through all readers", () => {
     const text = "fit door £100 actually £200 then paint wall £300";
     for (const read of Object.values(readers)) {

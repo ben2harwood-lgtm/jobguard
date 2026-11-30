@@ -61,17 +61,33 @@ export const spokenNumbers: SpokenNumberReader = {
   // The same said-amount guards as the reader's own line prices (V2-SQ-M), on the amount's own work clause only:
   // another item in the same sentence ("…, fit a handle for twenty pounds and fifty pence") never opens this one.
   open: (before, after, unit) => {
-    const ownBefore = itemClauses(before).at(-1) ?? before, ownAfter = itemClauses(after)[0] ?? after;
+    const ownBefore = itemClauses(before).at(-1) ?? before;
+    let ownAfter = itemClauses(after)[0] ?? after;
+    // "paint wall £300 cancel that door": a withdrawal naming other work belongs to that work (the draft resolves
+    // it), never to this amount. One that names this work ("… cancel that wall") still opens it.
+    const named = /^\s*(?:and\s+|then\s+)?(?:scratch|scrap|forget|cancel)\s+(?:that|the|this)?\s*([\p{L}\s'-]+?)\s*(?:[.,;!?]|$)/iu.exec(ownAfter);
+    const stop = new Set(["that", "the", "this", "a", "an", "one", "bit", "item", "line", "price", "it", "and", "then"]);
+    const nouns = (value: string) => (value.toLowerCase().match(/\p{L}+/gu) ?? []).filter(word => !stop.has(word));
+    if (named && nouns(named[1]!).length && !nouns(named[1]!).some(word => nouns(ownBefore).includes(word))) ownAfter = "";
     return saidAmountOpen(ownBefore, ownAfter, unit === undefined ? "open" : "line", unit);
   },
 };
+/** Structural equality: the same values whatever the key order (a re-serialised draft is still the same draft). */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => sameValue(item, b[i]));
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const keys = Object.keys(a).filter(key => (a as Record<string, unknown>)[key] !== undefined);
+  const other = Object.keys(b).filter(key => (b as Record<string, unknown>)[key] !== undefined);
+  return keys.length === other.length && keys.every(key => Object.hasOwn(b, key) && sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
 /** Reader B (SQ-G) passes its output through the same check. */
 export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string) => {
   // Only an exact re-parse of the entire structured result can bypass the speech checker.
   // A mutated draft (including its questions/citations) still takes the normal fail-closed check.
   const provenance = understanding.title.provenance;
   const structured = provenance.kind === "extracted" ? structuredTitleTotal(provenance.span.sourceId, sourceText) : null;
-  if (structured && JSON.stringify(understanding) === JSON.stringify(structured)) return structured;
+  if (structured && sameValue(understanding, structured)) return structured;
   // Reader B must also reject retracted numbers, even when its own proposed output kept them.
   // Reuse the draft's correction targets, including back-references across sentences.
   const check = (candidate: JobUnderstanding) => {
@@ -466,10 +482,16 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
   if (!/^JOB:/mu.test(text) || !/^ITEM:/mu.test(text)) return null;
   const proposal = parseCaptureFixture(sourceId, text);
   if (!proposal.wholeJobPrice) return null;
+  // A room named in the job title ("Kitchen refit") is where the items are, as the speech reader would place them.
+  const titled = proposal.title.provenance.kind === "extracted" ? roomMention.exec(proposal.title.value) : null;
+  const room = titled && proposal.title.provenance.kind === "extracted" ? { name: roomName(titled[0]), start: proposal.title.provenance.span.start + titled.index, length: titled[0].length } : null;
+  const area = room ? { key: keyOf(room.name), name: { value: room.name, provenance: { kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: room.start, end: room.start + room.length } } },
+    kind: room.name === "Whole job" ? "whole_job" as const : OUTSIDE.test(room.name) ? "outside" as const : "room" as const }
+    : { key: "whole-job", name: { value: "Whole job", provenance: { kind: "defaulted" as const, note: "Structured job items" } }, kind: "whole_job" as const };
   return jobUnderstandingV1.parse({ version: JOB_UNDERSTANDING_VERSION,
     title: proposal.title,
-    areas: [{ key: "whole-job", name: { value: "Whole job", provenance: { kind: "defaulted", note: "Structured job items" } }, kind: "whole_job" }],
-    lines: proposal.lines.map(line => ({ ...line, areaKey: "whole-job", priceBasis: "per_unit",
+    areas: [area],
+    lines: proposal.lines.map(line => ({ ...line, areaKey: area.key, priceBasis: "per_unit",
       trade: { value: tradeOf(line.description.value, null).trade, provenance: { kind: "inferred", note: "Check the work trade" } } })),
     areaPrices: [], wholeJobPrice: proposal.wholeJobPrice,
     questions: proposal.questions.map(question => ({ text: question.question.value })),
@@ -635,7 +657,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   const opening = lines[0];
   if (opening && unpunctuatedSpeech(text) && !isWork(opening.description.value) && (wholeJobPrice || areaPrices.length))
     questions.push({ text: `Check the opening work: “${opening.description.value.slice(0, 350)}”. Use Split if this includes more than one item before confirming the total price.`, lineIndex: 0 });
-  for (const note of draft.notes) if (/^Confirm timing/u.test(note)) questions.push({ text: note.slice(0, 500) });
+  for (const note of draft.notes) if (/^Confirm (?:timing|cancellation)/u.test(note)) questions.push({ text: note.slice(0, 500) });
   const title = titleCell && titleCell.value && !amounts(titleCell.value).length && (titleCell !== draft.title || punctuatedWorkTitle(text, titleCell) || !isWork(text))
     && (!unpunctuatedSpeech(text) || namedClause(titleCell.value)) ? titleCell : null;
   const understanding = jobUnderstandingV1.parse({

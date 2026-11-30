@@ -5,7 +5,7 @@
       "branches": [
         "codex/sandbox/rt-fix-19"
       ],
-      "note": "RT-FIX-19: ordinary make-that work, named cancellations and one question per corrected amount. Practice data only; commit only, no push or deployment. Repair 1: exact fixed-line/title sum-match with cited non-additive stated totals. Mechanical move: the bb3dd576 oracle and RT-17 records live under redteam/test/ so the C-OPS-1 audit excludes test-only dynamic imports.",
+      "note": "RT-FIX-19: ordinary make-that work, named cancellations and one question per corrected amount. Practice data only; commit only, no push or deployment. Repair 1: exact fixed-line/title sum-match with cited non-additive stated totals. Mechanical move: the bb3dd576 oracle and RT-17 records live under redteam/test/ so the C-OPS-1 audit excludes test-only dynamic imports. Round 4 (Ben allowed 30 Nov 07:00): sentence titles, price-word corrections, scoped named cancels, guarded sum-match, exact-retry replay before drafting, structural shortcut compare, per-occurrence amount matching, zero-width prefix.",
       "test": "pnpm eval --maxWorkers=2",
       "allow": [
         "apps/web/e2e/V2-SQ-D-rooms.spec.ts",
@@ -28,7 +28,11 @@
         "packages/ai/src/redteam/test/plain-draft-rt17-records.ts",
         "packages/ai/src/redteam/test/plain-draft-rt17-records.v1.json",
         "packages/ai/src/redteam/plain-draft-differential.test.ts",
-        "packages/ai/src/redteam/plain-draft-window-edges.test.ts"
+        "packages/ai/src/redteam/plain-draft-window-edges.test.ts",
+        "packages/ai/src/redteam/rt-fix-19-r4.test.ts",
+        "packages/db/src/capture-repository.ts",
+        "packages/db/test/capture.integration.test.ts",
+        "apps/api/src/capture/capture.application.ts"
       ]
     }
   }

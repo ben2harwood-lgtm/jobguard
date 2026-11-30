@@ -1,0 +1,74 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { parseCaptureFixture } from "../capture-fixture-parser.js";
+import { checkSpokenNumbers, readSpokenJob } from "../context-reader.js";
+import { amountAccounting } from "./amount-accounting.js";
+import { questionsOf, readers } from "./no-punctuation.js";
+
+// RT-FIX-19 round 4 (Ben allowed, 30 Nov 07:00): the desktop review 7264373164 P1s and P2s, Codex 4733575911 and the
+// sentence-split title. Each case failed before the fix.
+const names = Object.keys(readers) as (keyof typeof readers)[];
+const prices = (text: string, name: keyof typeof readers) => readers[name](text).lines.map(line => [line.description.value, line.unitPricePence.value]);
+
+describe("RT-FIX-19 round 4", () => {
+  it("1: a sentence-split first clause keeps its title in capture (as on sqpv)", () => {
+    const text = "Paint the hall, stairs and landing. Paint the woodwork in gloss. It should take four days.";
+    expect(parseCaptureFixture("s", text).title.value).toBe("Paint the hall, stairs and landing");
+  });
+  it.each(names)("2: %s reads 'make that price … £200' as a correction, never new work", name => {
+    const output = readers[name]("Fit the door £100. Make that price for the same work £200.");
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(questionsOf(output).filter(q => /^A spoken correction/u.test(q))).toHaveLength(1);
+  });
+  it.each(names)("3: %s cancels the named door in run-on speech and keeps the wall", name => {
+    expect(prices("Fit door £100 then paint wall £300 cancel that door", name).find(([d]) => /wall/u.test(String(d)))?.[1]).toBe(30000);
+    expect(prices("Fit door £100 then paint wall £300 cancel that door", name).find(([d]) => /door/u.test(String(d)))?.[1] ?? null).toBeNull();
+  });
+  it.each(names)("3: %s 'Cancel the front door' clears only the front door", name => {
+    const rows = prices("Fit the front door £100. Fit the back door £120. Cancel the front door.", name);
+    expect(rows.find(([d]) => /front/u.test(String(d)))?.[1] ?? null).toBeNull();
+    expect(rows.find(([d]) => /back/u.test(String(d)))?.[1]).toBe(12000);
+  });
+  it.each(names)("4: %s keeps unpriced work open instead of matching a title total", name => {
+    const text = "JOB: Kitchen refit £300\nITEM: Fit units | £300\nPaint the ceiling.";
+    const output = readers[name](text);
+    expect("wholeJobPrice" in output ? output.wholeJobPrice : null).toBeNull();
+    const said = [output.lines.map(line => line.description.value).join(" "), ...questionsOf(output)].join(" ");
+    if ("areas" in output) {
+      expect(said).toMatch(/ceiling/iu);
+      expect(output.areas.map(area => area.name.value)).toContain("Kitchen");
+    } else expect(questionsOf(output).some(q => q.includes("£300") && !/Fit units/u.test(q))).toBe(true);
+  });
+  it("6: the structured shortcut compares by structure, so reordered keys keep the £30,000 row total", () => {
+    const text = "JOB: Fictional £30,000 job\nITEM: Paint walls | QTY:5 | UNIT:room | £6000.00";
+    const { timeline: _t, ...understanding } = readSpokenJob("s", text);
+    const reorder = (value: unknown): unknown => Array.isArray(value) ? value.map(reorder)
+      : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, reorder(v)])) : value;
+    const plain = checkSpokenNumbers(understanding, text), shuffled = checkSpokenNumbers(reorder(understanding) as typeof understanding, text);
+    expect(plain.lines.map(l => [l.quantity.value, l.unitPricePence.value])).toEqual([["5", 600000]]);
+    expect(shuffled.lines.map(l => [l.quantity.value, l.unitPricePence.value])).toEqual([["5", 600000]]);
+  });
+  it.each(["plus materials", "+ materials", "materials extra", "labour only"])("7: a title total with %j never takes the sum-match shortcut", words => {
+    const text = `JOB: Kitchen £30,000 ${words}\n${["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"].map(d => `ITEM: ${d} | £6000.00`).join("\n")}`;
+    for (const name of names) {
+      const output = readers[name](text);
+      expect("wholeJobPrice" in output ? output.wholeJobPrice : null, name).toBeNull();
+      expect(questionsOf(output).some(q => q.includes("£30,000")), name).toBe(true);
+    }
+  });
+  it.each(names)("8: %s keeps £100 and £1000 apart: the original price is asked about on its own", name => {
+    const text = "Fit door £100. Make that £1000.";
+    const output = readers[name](text);
+    const accounting = amountAccounting(output, text);
+    expect(accounting.issues).toEqual([]);
+    expect(questionsOf(output).some(q => /£100(?![\d,.])/u.test(q) || q.includes("source characters 10-13"))).toBe(true);
+  });
+  it.each(names)("9: %s survives a zero-width prefix and keeps both prices on their own source text", name => {
+    const text = "​Kitchen fit units £1,200 and make that cupboard door shut properly £50";
+    const output = readers[name](text);
+    const cited = output.lines.map(line => line.unitPricePence.provenance.kind === "extracted"
+      ? text.slice(line.unitPricePence.provenance.span.start, line.unitPricePence.provenance.span.end) : null);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([120000, 5000]);
+    expect(cited).toEqual(["£1,200", "£50"]);
+  });
+});

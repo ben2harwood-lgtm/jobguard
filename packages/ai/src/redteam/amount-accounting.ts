@@ -1,5 +1,5 @@
 import { spokenNumbers } from "../context-reader.js";
-import { mentionedAmounts } from "../capture-fixture-parser.js";
+import { mentionedAmounts, mentionsAmount } from "../capture-fixture-parser.js";
 import { questionsOf, type Output } from "./no-punctuation.js";
 
 /** Account by source occurrence, not just numeric value: two equal prices are two
@@ -27,7 +27,7 @@ export function amountAccounting(output: Output, text: string) {
   const entries = mentions.map(amount => {
     const prices = fixed.filter(price => price.provenance.kind === "extracted"
       && price.provenance.span.start === amount.index && price.provenance.span.end === amount.index + amount.text.length);
-    const holders = questions.filter(question => question.toLowerCase().includes(amount.text.toLowerCase())
+    const holders = questions.filter(question => mentionsAmount(question, amount.text)
       || question.includes(`source characters ${amount.index + 1}-${amount.index + amount.text.length}`));
     // Quantity/VAT/room questions can quote a price as context. Their repeated
     // references do not create more source amounts. A correction and a second
