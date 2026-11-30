@@ -3747,13 +3747,14 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
 // V2-Q93 (migration 2099): a quote line priced from the firm's book is saved through the usual quote save and says
 // its rate came from the book; a line the book cannot price stays open and blocks sending.
 test("Q93: a book price saves as price_book provenance with its observation, and an open line blocks sending", async () => {
-  const { draftJob, sessionId, lines, save } = await draftForPlan(["Electrics", "Tiling"], ["Fit double sockets", "Tile the kitchen"]);
+  const { draftJob, sessionId, lines, save } = await draftForPlan(["Electrics", "Tiling"], ["Fit twin USB sockets", "Tile the kitchen"]);
   const book = bookApp(sessionId);
-  const socket = await book.record(rateCommand({ name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500 }));
+  // A name no other test records, so this book has exactly one rate for the line.
+  const socket = await book.record(rateCommand({ name: "Twin USB socket", trade: "Electrics", unit: "each", pencePerUnit: 6500 }));
   const asked = lines.map(line => ({ description: line.description, unit: line.unit, trade: line.category, unitPricePence: null }));
   const priced = await book.price(asked);
   assert.deepEqual(priced, [
-    { source: "price_book", unitPricePence: 6500, rate: { rateId: socket.rateId, revision: 1, name: "Double socket" } },
+    { source: "price_book", unitPricePence: 6500, rate: { rateId: socket.rateId, revision: 1, name: "Twin USB socket" } },
     { source: "needs_price", unitPricePence: null, reason: "no_rate" },
   ]);
   const fromBook = [{ ...lines[0], unitRatePence: 6500, rateProvenance: "price_book" }, { ...lines[1], unitRatePence: null, rateProvenance: null }];
@@ -3775,7 +3776,7 @@ test("Q93: a book price saves as price_book provenance with its observation, and
     FROM pg_constraint WHERE conname IN ('quote_line_rate_provenance_check', 'rate_book_observation_provenance_check') ORDER BY 1`);
   assert.deepEqual(checks.map(row => row.relation), ["app.quote_line", "app.rate_book_observation"]);
   for (const { definition } of checks) assert.match(definition, /'entered'.*'suggestion_accepted'.*'price_book'/u);
-  await book.record(rateCommand({ rateId: socket.rateId, expectedRevision: 1, name: "Double socket", trade: "Electrics", unit: "each",
+  await book.record(rateCommand({ rateId: socket.rateId, expectedRevision: 1, name: "Twin USB socket", trade: "Electrics", unit: "each",
     pencePerUnit: 6500, retired: true }));
 });
 
