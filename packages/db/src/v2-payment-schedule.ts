@@ -141,6 +141,10 @@ export function approvalsBeforeDue(facts: ScheduleFact[], frozen: FrozenStage[],
 export function replayPaymentSchedule(total: number, stages: PaymentStage[], facts: ScheduleFact[], now: string,
   frozen: FrozenStage[] = []) {
   const amounts = initialStageAmounts(total, stages);
+  // Each stage's share of a change is weighed by its planned split, never by its amount after earlier changes: a
+  // rounded balance (0p and 1p after a £999.99 omission on £1,000) must not decide where a corrected omission goes
+  // (desktop Codex P1 on 107aebfd).
+  const base = [...amounts];
   const due = stages.map(() => false);
   const variations = new Map<string, number>();
   // The part of each variation's latest amount that went outside the stages, so a revision reverses it first.
@@ -152,13 +156,17 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
   // went outside the stages (all of it, or nothing).
   const share = (delta: number) => {
     const planned = amounts.map((_, index) => index).filter(index => !due[index]);
-    const weight = planned.reduce((sum, index) => sum + amounts[index]!, 0);
-    const target = money(weight + delta).pence;
+    const held = planned.reduce((sum, index) => sum + amounts[index]!, 0);
+    const target = money(held + delta).pence;
     if (!planned.length || target < 0) { unallocated = money(unallocated + delta).pence; return delta; }
+    // The planned stages' whole new amount is split again by their planned weights, so every revision lands where the
+    // corrected change applied directly would. Planned weights of zero fall back to the amounts held now.
+    const weights = planned.reduce((sum, index) => sum + base[index]!, 0) > 0 ? base : [...amounts];
+    const weight = planned.reduce((sum, index) => sum + weights[index]!, 0);
     let prefix = 0n;
     let assigned = 0;
     planned.forEach((index, position) => {
-      prefix += BigInt(amounts[index]!);
+      prefix += BigInt(weights[index]!);
       const cumulative = position === planned.length - 1 ? target : weight === 0 ? 0 :
         Number(multiplyRatio(BigInt(target), prefix, BigInt(weight), "half_even"));
       amounts[index] = cumulative - assigned;
