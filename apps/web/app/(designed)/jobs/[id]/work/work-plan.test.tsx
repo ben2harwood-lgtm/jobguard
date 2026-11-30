@@ -120,6 +120,23 @@ describe("Plan card after changes in the job workspace", () => {
     expect(taskKeys()).toEqual([`${scopeItemId}/hang`]);
   });
 
+  it("V2-C9: a plan that is not made yet shows Make the plan; pressing it makes the plan once and shows its tasks", async () => {
+    const makeButton = () => shown().find(node => node.type === "button" && node.props.children === "Make the plan");
+    request.mockResolvedValueOnce(Response.json({ planMade: false }));
+    await mount();
+    await vi.waitFor(() => expect(makeButton()).toBeDefined());
+    expect(empty()).toBe(true);
+    request.mockResolvedValueOnce(Response.json({ planMade: true, ...view("rev-1", "draft", [task("fit", "Fit doors")]) }));
+    (makeButton()!.props.onClick as () => void)();
+    await vi.waitFor(() => expect(taskKeys()).toEqual([`${scopeItemId}/fit`]));
+    const [url, init] = request.mock.calls.at(-1)!;
+    expect(url).toBe(`${planPath}/make`);
+    expect(init).toMatchObject({ method: "POST" });
+    expect(JSON.parse(String(init!.body))).toEqual({ version: "work-plan-make-command.v1" });
+    expect(makeButton()).toBeUndefined();
+    expect(empty()).toBe(false);
+  });
+
   it("stops listening once the card is gone", async () => {
     request.mockResolvedValueOnce(noQuote());
     await mount();

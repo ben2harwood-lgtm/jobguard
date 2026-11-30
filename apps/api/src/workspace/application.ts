@@ -40,6 +40,8 @@ import { ChoiceAllowanceApplication } from "./choice-allowance.application.js";
 import { MaterialsApplication } from "./materials.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
+// V2-E5A
+import { PlanClashApplication } from "./plan-clashes.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
 import { RecoveryApplication } from "./recovery.application.js";
 import { DecisionsApplication } from "../decisions/decisions.application.js";
@@ -115,9 +117,11 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const attribution = new RecoveryAttributionApplication(dependencies.pool,dependencies.sessionId);
   // V2-C3C crew records.
   const crewContacts = new CrewContactApplication(dependencies.pool, dependencies.sessionId);
+  // V2-E5A same-firm double-booking check.
+  const planClashes = new PlanClashApplication(dependencies.pool, dependencies.sessionId);
   // V2-F8 who was on site today.
   const siteAttendance = new SiteAttendanceApplication(dependencies.pool, dependencies.sessionId);
-  return Object.freeze({ measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
+  return Object.freeze({ planClashes, measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
     choiceAllowances: new ChoiceAllowanceApplication(dependencies.pool, dependencies.sessionId), workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
