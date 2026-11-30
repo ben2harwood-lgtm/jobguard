@@ -162,16 +162,44 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     expect(await outcome(s.requestId)).toMatchObject({ kind: "approved" });
   });
 
-  it("is held once an import adds the same item to the order: the price was made against an older order, so it needs a decision", async () => {
-    const s = await coded("2");
-    // The client's next import instructs the same work (CLEAR-GUTTER, same quantity). The extra's price still reads coverage new.
-    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
-      csv: demoFile([demoRow(w.demo, s.n, { expectedRevision: 1, lines: [...(demoRow(w.demo, s.n).lines as unknown[]), { clientLineReference: "L3", sorCode: "CLEAR-GUTTER", quantity: "2" }] })]) });
+  it("is held once an import adds the same item to the order, and no decision clears the old amount: it must be priced again", async () => {
+    const s = await coded("10");
+    // The client's next import instructs 6 of the same work (CLEAR-GUTTER). The extra's price still claims all 10 against the old order.
+    const importLines = async (n: number) => new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
+      csv: demoFile([demoRow(w.demo, n, { expectedRevision: 1, lines: [...(demoRow(w.demo, n).lines as unknown[]), { clientLineReference: "L3", sorCode: "CLEAR-GUTTER", quantity: "6" }] })]) });
+    await importLines(s.n);
     expect(await flags(s.jobId, s.extraId, s.bindingId)).toEqual(["order_revised"]);
     expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
-    await decide(s, "additional");
-    await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
-    expect(await facts(s.requestId)).toHaveLength(1);
+    // Even a truthful "additional, quantity exceeds the order" does not let the old net (10 metres) through.
+    await decide(s, "additional", surveyor(), "quantity_exceeds_order");
+    expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+    // Rejection stays open; the corrected price measures only the 4-metre balance beyond the new order, and is decided and approved on its own.
+    await repo.rejectExtra(await as(sup()), sup(), { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_not_agreed" });
+    const revised = await repo.reviseExtra(await as(surveyor()), surveyor(), { version: "revise-extra.v2", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId,
+      basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "10" }, reason: "response_to_rejection", answersRequestId: s.requestId });
+    expect(revised).toMatchObject({ basis: { pricedQuantity: "4", instructedQuantity: "6", claimedQuantity: "10" } });
+    expect(Number(revised.netPence)).toBeLessThan(s.net);
+    const next = { ...s, bindingId: String(revised.bindingId), requestId: String(revised.requestId), hash: String(revised.revisionHash), net: Number(revised.netPence) };
+    expect(await flags(s.jobId, s.extraId, next.bindingId)).toEqual(["excess_over_order"]);
+    await decide(next, "additional", surveyor(), "quantity_exceeds_order");
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(next, 0));
+    expect(await facts(next.requestId)).toHaveLength(1);
+  });
+
+  it("does not let a rules-only request approve a price made against an older order that now instructs the same item", async () => {
+    await contract("no", { ...structuredClone(demoRules), bands: [{ upToPence: null, steps: [] }] });
+    const a = await job(), op = w.members.operative.member;
+    const x = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: a.jobId, sorCode: "CLEAR-GUTTER", quantity: "10", note: "Fictional gutter" });
+    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
+      csv: demoFile([demoRow(w.demo, a.n, { expectedRevision: 1, lines: [...(demoRow(w.demo, a.n).lines as unknown[]), { clientLineReference: "L3", sorCode: "CLEAR-GUTTER", quantity: "6" }] })]) });
+    const r = await submit(a.jobId, x.variationId);
+    expect(r).toMatchObject({ state: "awaiting_approval", entitlementHeld: true });
+    const s = { jobId: a.jobId, extraId: x.variationId, bindingId: String(r.bindingId ?? (await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [r.requestId]))[0].binding_id) };
+    expect(await decide(s, "additional", surveyor(), "quantity_exceeds_order")).toMatchObject({ ruleStepRecorded: false, state: "awaiting_approval" });
+    expect(await facts(String(r.requestId))).toEqual([]); expect(await outcome(String(r.requestId))).toBeNull();
+    // Withdrawal stays open, so the surveyor can raise the corrected balance instead.
+    await repo.withdrawExtra(await as(sup()), sup(), { version: "withdraw-extra.v1", commandId: randomUUID(), jobId: a.jobId, extraId: x.variationId, reasonCode: "already_on_order" });
+    await contract("no");
   });
 
   it("keeps an unclear hold through rejection and a quantity correction, even when the corrected price falls in a rules-only band", async () => {

@@ -140,6 +140,21 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  WHERE(d.tenant_id,d.job_id,d.variation_id,d.binding_id)=(p_tenant,p_job,p_variation,p_binding) AND d.work_order_revision_id=c.revision_id
  ORDER BY d.decision_number DESC LIMIT 1
 $$;
+-- A rate-code price worked out against an older order revision, when the current order now instructs that same rate code, is out of date in
+-- amount, not only in entitlement: its excess was measured against the old order. No decision clears it (even `additional` with
+-- quantity_exceeds_order would approve the old, overstated net); the surveyor must price it again against the current order, which makes a new binding.
+CREATE FUNCTION app.xa_entitlement_needs_reprice(p_tenant uuid,p_job uuid,p_variation uuid,p_binding uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ WITH b AS(SELECT x.* FROM app.extra_approval_revision_binding x WHERE(x.tenant_id,x.job_id,x.variation_id,x.id)=(p_tenant,p_job,p_variation,p_binding)),
+ priced AS(
+  SELECT p.sor_code,p.work_order_revision_id FROM app.extra_pricing_basis p JOIN b ON(p.tenant_id,p.job_id,p.variation_id,p.binding_id)=(b.tenant_id,b.job_id,b.variation_id,b.id)
+   WHERE p.basis_version='extra-pricing-basis.v2' AND p.pricing_basis='server_sor'
+  UNION ALL
+  SELECT s.sor_code,s.work_order_revision_id FROM app.extra_sor_revision s JOIN b ON b.source_kind='server_sor' AND s.tenant_id=b.tenant_id AND s.job_id=b.job_id AND s.id=b.sor_revision_id),
+ cur AS(SELECT c.revision_id FROM app.work_order w JOIN app.work_order_current c ON(c.tenant_id,c.work_order_id)=(w.tenant_id,w.id) WHERE w.tenant_id=p_tenant AND w.job_id=p_job)
+ SELECT EXISTS(SELECT 1 FROM priced, cur WHERE priced.work_order_revision_id IS DISTINCT FROM cur.revision_id
+  AND EXISTS(SELECT 1 FROM app.work_order_line l WHERE l.tenant_id=p_tenant AND l.revision_id=cur.revision_id AND l.sor_code=priced.sor_code))
+$$;
 -- A repriced extra is a new binding with no decisions of its own. A hold on the binding it replaced must not fall away with the price: the latest
 -- decision on the nearest earlier binding (walking predecessor_binding_id) that has any decision is inherited, so an included or unclear hold
 -- still needs a fresh decision on the new binding. An earlier `additional` (or no earlier decision) leaves the new binding judged by its own flags.
@@ -158,7 +173,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
 $$;
 CREATE FUNCTION app.xa_entitlement_blocked(p_tenant uuid,p_job uuid,p_variation uuid,p_binding uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
- SELECT CASE WHEN o IS NOT NULL THEN o<>'additional'
+ SELECT app.xa_entitlement_needs_reprice(p_tenant,p_job,p_variation,p_binding) OR CASE WHEN o IS NOT NULL THEN o<>'additional'
   WHEN EXISTS(SELECT 1 FROM app.extra_entitlement_decision d WHERE(d.tenant_id,d.job_id,d.variation_id,d.binding_id)=(p_tenant,p_job,p_variation,p_binding)) THEN true
   WHEN coalesce(app.xa_entitlement_inherited_outcome(p_tenant,p_job,p_variation,p_binding),'additional')<>'additional' THEN true
   ELSE cardinality(app.xa_entitlement_flags(p_tenant,p_job,p_variation,p_binding))>0 END
@@ -245,7 +260,8 @@ BEGIN
   v_steps:=v_req.requirement->'steps';
   IF v_req.id IS NOT NULL AND v_req.binding_id=p_binding AND v_req.net_pence IS NOT NULL AND v_latest='awaiting_approval' AND v_steps->0->>'kind'='contract_rule'
    AND NOT EXISTS(SELECT 1 FROM app.extra_approval_outcome o WHERE(o.tenant_id,o.request_id)=(v_tenant,v_req.id))
-   AND NOT EXISTS(SELECT 1 FROM app.extra_approval_step_fact f WHERE(f.tenant_id,f.request_id)=(v_tenant,v_req.id)) THEN
+   AND NOT EXISTS(SELECT 1 FROM app.extra_approval_step_fact f WHERE(f.tenant_id,f.request_id)=(v_tenant,v_req.id))
+   AND NOT app.xa_entitlement_needs_reprice(v_tenant,p_job,p_variation,p_binding) THEN
    INSERT INTO app.extra_approval_step_fact(tenant_id,id,job_id,variation_id,request_id,step_index,step_role,actor_kind,approved_hash,approved_net_pence,command_id)
    VALUES(v_tenant,pg_catalog.gen_random_uuid(),p_job,p_variation,v_req.id,0,'contract_rule','contract_rule',v_req.revision_hash,v_req.net_pence,p_command);
    v_rule_recorded:=true;
@@ -587,10 +603,11 @@ END $$;
 ALTER FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
+ALTER FUNCTION app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_blocked(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_guard() OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) OWNER TO jobguard_migration;
-REVOKE ALL ON FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid),app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_blocked(uuid,uuid,uuid,uuid),
+REVOKE ALL ON FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid),app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid),app.xa_entitlement_blocked(uuid,uuid,uuid,uuid),
  app.xa_entitlement_guard() FROM PUBLIC,jobguard_runtime,jobguard_identity,jobguard_infrastructure;
 REVOKE ALL ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) FROM PUBLIC,jobguard_identity,jobguard_infrastructure;
 GRANT EXECUTE ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) TO jobguard_runtime;

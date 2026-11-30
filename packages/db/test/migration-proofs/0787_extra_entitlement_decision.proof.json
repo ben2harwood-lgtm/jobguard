@@ -279,7 +279,7 @@
         "runtimeExecute": true,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "8154091f1b97d60860101335a4cb6e80665189f851eabd4ffdbab0487c55d831",
+        "definitionSha256": "e8dd9f03d30ca70a1cc16b96b6dc40c91b9cfb149e3f68302429f56eb4c63843",
         "staticWrites": [
           "app.extra_approval_outcome",
           "app.extra_approval_step_fact",
@@ -292,6 +292,7 @@
           "app.xa_begin",
           "app.xa_covers",
           "app.xa_entitlement_flags",
+          "app.xa_entitlement_needs_reprice",
           "app.xa_event",
           "app.xa_latest_kind"
         ]
@@ -311,11 +312,12 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "1d81438b8350d5d07e73a30267c67d19639cb307d110c19a69c595486862da58",
+        "definitionSha256": "d55420cbe08a6cbe4fe87455a4bf5defa4b16848b3f5effe4b045e009852c9e1",
         "staticWrites": [],
         "staticCalls": [
           "app.xa_entitlement_flags",
           "app.xa_entitlement_inherited_outcome",
+          "app.xa_entitlement_needs_reprice",
           "app.xa_entitlement_valid_outcome"
         ]
       }
@@ -394,6 +396,25 @@
         "publicExecute": false,
         "otherExecute": [],
         "definitionSha256": "6fbedf0a8f6eb195cf81df1b2274be62a4211b19ef6b1e607969dfb5c474c1ac",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "81e815201ad02e98ca05e0b8d8de63d38d99c10f756193ec8247df5f27e34776",
         "staticWrites": [],
         "staticCalls": []
       }
@@ -1968,6 +1989,21 @@
       "after": {
         "nspname": "app",
         "proname": "xa_entitlement_inherited_outcome",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_needs_reprice",
         "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
         "proowner": "jobguard_migration",
         "proacl": "{jobguard_migration=X/jobguard_migration}",

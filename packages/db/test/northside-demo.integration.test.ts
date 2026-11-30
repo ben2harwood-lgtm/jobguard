@@ -149,8 +149,10 @@ it("ACTION-ATTRIBUTION durably binds every journey command to the persisted test
   expect(surveyorRow.orderLines!.length).toBeGreaterThan(0);
   for (const line of surveyorRow.orderLines!) expect(line).toEqual({ code: expect.any(String), quantity: expect.stringMatching(/^\d/u) });
   // EP-CC-S2a: the entitlement fields are the surveyor's only.
-  for (const [member, role] of [[op, "operative"], [await act(seed.supervisorMembershipId), "supervisor"]] as const)
+  for (const [target, role] of [[seed.journey.operativeMembershipId, "operative"], [seed.supervisorMembershipId, "supervisor"]] as const) {
+    const member = await act(target);
     expect((await northsideExtras(c.runtime, member, role, await ctx())).find(row => row.extraId === extra.extraId), role).toMatchObject({ bindingId: null, workOrderRevisionId: null, entitlement: null, decisionNumber: null, orderRevision: null, orderLines: null, claim: null, orderChangedSincePrice: null });
+  }
   const sup = await act(seed.supervisorMembershipId), submitId = randomUUID();
   const submitted = await repo.submitExtra(await ctx(), sup, { version: "submit-extra.v1", commandId: submitId, jobId: extra.jobId, extraId: extra.extraId });
   const approveId = randomUUID();
