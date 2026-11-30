@@ -277,7 +277,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       const vat = vatOnly.test(tail);
       const at = rate.index + rate[0].indexOf(rate[1]!);
       // RT-FIX-21 item 10: "30 square metres at 25 a linear metre": the rate is for a different unit, so it stays open.
-      const mismatch = /square|sq|m2|m²/iu.test(m[3]!) ? /\blinear\s/iu.test(rate[0]) : /^linear/iu.test(m[3]!) && /\bsquare\s/iu.test(rate[0]);
+      const mismatch = /square|sq|m2|m²/iu.test(m[3]!) ? /\blinear\s|\bper\s+met(?:re|er)\b/iu.test(rate[0]) : /^linear/iu.test(m[3]!) && /\bsquare\s/iu.test(rate[0]);
       if (pence !== null && mismatch) questions.push(`Confirm the rate and its unit: ${value.slice(0, 430)}`);
       else if (pence !== null && saidAmountOpen(hideRoomNumbers(value).slice(0, at), hideRoomNumbers(value).slice(at + rate[1]!.length), "line")) questions.push(`Confirm the rate: ${value.slice(0, 450)}`);
       else if (pence !== null && !vat && !plainCommaTail.test(`,${tail}`) && tail.trim().replace(/^[.,;]$/u, ""))
@@ -392,9 +392,11 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
   }
   // RT-FIX-21 P1-2: a price said including VAT is a gross figure, never stored as a net rate; it stays open.
   const grossSaid = vatSaid && price.value !== null ? grossVat.exec(value.slice(descriptionEnd)) : null;
-  if (grossSaid) {
+  // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
+  const grossBefore = !grossSaid && price.value !== null && /\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+vat\b/iu.test(value.slice(0, descriptionEnd));
+  if (grossSaid || grossBefore) {
     price = { value: null, provenance: { kind: "defaulted", note: "Said including VAT; the price before VAT was not said" } };
-    questions.push(grossQuestion(value.slice(descriptionEnd, descriptionEnd + grossSaid.index)));
+    questions.push(grossSaid ? grossQuestion(value.slice(descriptionEnd, descriptionEnd + grossSaid.index)) : grossQuestion(value.slice(descriptionEnd)));
   } else if (vatSaid) questions.push(vatQuestion(value));
   const { trade, word } = tradeOf(description, room);
   return {
@@ -421,8 +423,10 @@ function totals(text: string): TotalPrice[] {
   const recognition = plainRecognition(text);
   const nextWork = (next: string) => isWork(next, true);
   // A clause ends at punctuation, never at the point or comma inside a number ("4.5k", "1,200").
+  // RT-FIX-21 repair 2 (P1-5): "inc. VAT" is one phrase, so a total's VAT words reach its gross-price check.
   const boundary = (at: number) => /[.!?;\n,]/u.test(text[at] ?? "") && !points.has(at)
-    && !(text[at] === "," && /\d/u.test(text[at - 1] ?? "") && /\d/u.test(text[at + 1] ?? ""));
+    && !(text[at] === "," && /\d/u.test(text[at - 1] ?? "") && /\d/u.test(text[at + 1] ?? ""))
+    && !(text[at] === "." && /\b(?:inc|incl|ex|excl)$/iu.test(text.slice(Math.max(0, at - 5), at)) && /^\s{0,3}vat\b/iu.test(text.slice(at + 1, at + 8)));
   let previousEnd = -1;
   for (const phrase of text.matchAll(new RegExp(total.source, "giu"))) {
     // Scan an extended clause once: rescanning its tail must never rescue one of several overlapping amounts.

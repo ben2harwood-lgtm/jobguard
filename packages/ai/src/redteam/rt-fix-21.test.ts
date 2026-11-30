@@ -309,3 +309,47 @@ describe("RT-FIX-21 packet items 8, 7, 5, 16 and 1", () => {
     expect(room(text)).toEqual(rooms);
   });
 });
+
+describe("RT-FIX-21 repair 2 (desktop review 7290500549, P1-1..P1-6, P1-10)", () => {
+  const saved = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-r2")).lines.map(line => [line.quantity.value, line.unitPricePence.value]);
+  const money = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-r2")).lines
+    .reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0);
+  it.each(["We won't fit the basin for £150. Paint the hall for £300.", "We will not fit the basin for £150. Paint the hall for £300.", "We're not fitting the basin for £150. Paint the hall for £300."])(
+    "1: negated work never prices, only the hall counts: %s", async text => {
+      expect(await money(text)).toBe(30000);
+      expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value).filter(v => v !== null)).toEqual([30000]);
+    });
+  it("2: a grouped measure is read whole (1,250 m × £20 = £25,000) or left open", async () => {
+    expect(await saved("Lay 1,250 metres at £20 per metre.")).toEqual([["1250", 2000]]);
+    expect(await money("Lay 1,250 metres at £20 per metre.")).toBe(2500000);
+    expect(await saved("Lay 2.5 metres at £20 per metre.")).toEqual([["2.5", 2000]]);
+  });
+  it("3: a noun-led compound count is never priced in part", async () => {
+    const rowsSaved = await saved("Fit a worktop for £600, and twenty one sockets at £85 each.");
+    expect(rowsSaved[0]).toEqual(["1", 60000]);
+    expect(rowsSaved[1]![0] === null || rowsSaved[1]![0] === "21").toBe(true);
+  });
+  it("4: an area at a per-metre rate stays open in both readers; the colloquial 'a metre' is unchanged", async () => {
+    expect((await saved("Tile 20 m² at £25 per metre.")).map(([, pence]) => pence)).toEqual([null]);
+    expect(readSpokenJob("s", "Tile 20 m² at £25 per metre.").lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(await money("Tile the floor, 12 square metres at 60 pounds a metre.")).toBe(72000);
+  });
+  it("5: VAT-inclusive room totals and lines never reach net prices", async () => {
+    const job = readSpokenJob("s", "Kitchen all in £600 inc. VAT. Fit units. Tile floor.");
+    expect(job.areaPrices).toEqual([]);
+    for (const text of ["Paint the walls including VAT for £300.", "Paint the walls inc. VAT for £300."]) {
+      expect((await saved(text)).map(([, pence]) => pence)).toEqual([null]);
+      expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    }
+  });
+  it("6: ', and fifty pence' continues the price: one row, open or £20.50", async () => {
+    const lines = await saved("Fit the latch for £20, and fifty pence.");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]![1] === null || lines[0]![1] === 2050).toBe(true);
+  });
+  it("10: a punctuated list of unpriced counted items reads in linear time", () => {
+    const time = (n: number) => { const text = Array.from({ length: n }, (_, i) => `${i % 2 ? "Paint" : "Fit"} the wall, and two new boards`).join(", "), start = performance.now(); try { capture(text); } catch { /* row limit */ } return performance.now() - start; };
+    time(5); const small = Math.min(time(8), time(8), time(8)), large = Math.min(time(48), time(48), time(48));
+    expect(large).toBeLessThan(Math.max(small, 1) * 20);
+  });
+});

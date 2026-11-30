@@ -308,7 +308,7 @@ export function plainRecognition(text: string) {
   }
   // RT-FIX-21 repair 1 (P1-7): the room-break check asks whether a stretch holds a price; answer from one pass over
   // the amounts, never by re-reading every prefix.
-  const said = leads >= 2 ? amounts(text).map(amount => ({ start: amount.index, end: amount.index + amount.text.length })).sort((a, b) => a.start - b.start) : [];
+  const said = amounts(text).map(amount => ({ start: amount.index, end: amount.index + amount.text.length })).sort((a, b) => a.start - b.start);
   const pricedBetween = (from: number, to: number) => {
     let lo = 0, hi = said.length;
     while (lo < hi) { const mid = (lo + hi) >> 1; if (said[mid]!.start < from) lo = mid + 1; else hi = mid; }
@@ -356,7 +356,9 @@ export function plainItemBoundary(text: string, i: number, start: number,
     // RT-FIX-21 item 17: "New suite supply and fit for £3,600": a closing "supply and fit" before the price describes the work before it.
     if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && (spokenVerb.test(nextAt(i + 1)) || ordinaryMakeThat.test(nextAt(i + 1)))
       && !/^supply\s+(?:and|&)\s+(?:fit|install)(?:ed)?(?:\s*$|\s+(?:for|at)\b|\s*£)/iu.test(nextAt(i + 1))
-      && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2) {
+      && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2
+      // RT-FIX-21 repair 2 (P1-1): "We won't fit the basin …" stays one clause, so the withdrawal sees its own price.
+      && !/(?:\bnot|n['’]t|\bnever)\s*$/iu.test(text.slice(Math.max(start, i - 12), i))) {
       return 1;
     }
     return 0;
@@ -371,7 +373,11 @@ export function plainItemBoundary(text: string, i: number, start: number,
   // RT-FIX-21: a recogniser's past tense right after "and" / "then" ("… and tiled the bathroom floor") is the next item.
   // Only after a spoken join: "the hall painted for £300" stays one item.
   // RT-FIX-21: ", and three new sockets at £85 each" after a priced clause is the next item.
-  if (separator === "," && new RegExp(`^and\\s+(?:\\d+|${numberWord}|an?)\\s+\\p{L}`, "iu").test(next) && amounts(text.slice(start, i)).length) return separator.length;
+  // RT-FIX-21 repair 2 (P1-6): ", and fifty pence" continues the price, never a new item. (P1-10) The priced check uses
+  // the one-pass amount index, never a re-read of the growing prefix.
+  if (separator === "," && new RegExp(`^and\\s+(?:\\d+|${numberWord}|an?)\\s+\\p{L}`, "iu").test(next)
+    && !new RegExp(`^and\\s+(?:\\d+|${numberWord}(?:[\\s-]+${numberWord})?)\\s+(?:pence|p|pee|quid|pounds?)\\b`, "iu").test(next)
+    && (recognition ? recognition.pricedBetween(start, i) : amounts(text.slice(start, i)).length > 0)) return separator.length;
   if (isNext(next, i + separator.length) || separator.trim() !== "," && pastWork.test(next)) {
     return separator.length;
   }
@@ -662,13 +668,14 @@ export function spokenQuantity(description: string): { count: number; said: stri
  * characters only, so a long run of spaces can never make the end-anchored match slow. */
 function measureBefore(text: string): { count: string; unit: "m²" | "m"; index: number; unitAt: number; unitText: string } | null {
   const from = Math.max(0, text.length - 120), tail = text.slice(from);
-  const m = new RegExp(`(\\d+(?:\\.\\d+)?|${numberWord}(?:[\\s-]+${numberWord})?)\\s+(square\\s+met(?:re|er)s?|sq\\.?\\s*m(?:etres?)?|m2|m²|met(?:re|er)s?|m)\\s+(?:at|for|@)?\\s*$`, "iu").exec(tail);
+  const m = new RegExp(`(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?|${numberWord}(?:[\\s-]+${numberWord})?)\\s+(square\\s+met(?:re|er)s?|sq\\.?\\s*m(?:etres?)?|m2|m²|met(?:re|er)s?|m)\\s+(?:at|for|@)?\\s*$`, "iu").exec(tail);
   if (!m) return null;
   // RT-FIX-21 repair 1 (P1-1): "twenty five square metres" is 25. Any other number word left before it ("a hundred and
   // five", "twenty five point five") is not read, so the measure stays open.
-  if (new RegExp(`(?:\\d|\\b(?:${numberWord}|and|point|hundred|thousand))[\\s.-]*$`, "iu").test(tail.slice(0, m.index))) return null;
+  // RT-FIX-21 repair 2 (P1-2): "1,250 metres" is read whole; any digit, comma or point left before the measure leaves it open.
+  if (new RegExp(`(?:\\d|[,.]\\d*$|\\b(?:${numberWord}|and|point|hundred|thousand))[\\s.,-]*$`, "iu").test(tail.slice(0, m.index))) return null;
   const words = m[1]!.toLowerCase().split(/[\s-]+/u);
-  const n = /^\d/u.test(m[1]!) ? Number(m[1]) : words.length === 2 ? (numberWords[words[0]!]! >= 20 && numberWords[words[0]!]! % 10 === 0 && numberWords[words[1]!]! < 10 ? numberWords[words[0]!]! + numberWords[words[1]!]! : 0) : numberWords[words[0]!];
+  const n = /^\d/u.test(m[1]!) ? Number(m[1]!.replace(/,/gu, "")) : words.length === 2 ? (numberWords[words[0]!]! >= 20 && numberWords[words[0]!]! % 10 === 0 && numberWords[words[1]!]! < 10 ? numberWords[words[0]!]! + numberWords[words[1]!]! : 0) : numberWords[words[0]!];
   if (!n || n <= 0) return null;
   return { count: String(n), unit: /square|sq|2|²/iu.test(m[2]!) ? "m²" : "m", index: from + m.index, unitAt: from + m.index + m[0].indexOf(m[2]!, m[1]!.length), unitText: m[2]! };
 }
@@ -766,7 +773,9 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // RT-FIX-21 item 10: "20 m² at £25 per linear metre": the rate's unit is not the measure's, so ask about the unit.
         const measureSaid = found ? measureBefore(chunk.value.slice(0, found.at)) : null;
         const rateUnit = /^\s*(?:(?:a|per)\s+)?(?:\/\s*)?(?:square\s|sq\.?\s*m\b|m2\b|m²)/iu.test(after) ? "m²" : /^\s+(?:a|per)\s+linear\s|^\s+(?:a|per)\s+met(?:re|er)\b/iu.test(after) ? "m" : null;
-        const unitMismatch = !!measureSaid && rateUnit !== null && (measureSaid.unit === "m²" ? /^\s+(?:a|per)\s+linear\s/iu.test(after) : rateUnit === "m²");
+        // RT-FIX-21 repair 2 (P1-4): "20 m² at £25 per metre" names a length rate for an area: open. The colloquial
+        // "12 square metres at £60 a metre" stays a square-metre rate.
+        const unitMismatch = !!measureSaid && rateUnit !== null && (measureSaid.unit === "m²" ? /^\s+(?:a|per)\s+linear\s|^\s+per\s+met(?:re|er)\b/iu.test(after) : rateUnit === "m²");
         if (unitMismatch)
           questions.push(question(`Confirm the unit: you said “${chunk.value.slice(0, 400)}”; the rate is for a different unit from the measure.`));
         const measured = !unitMismatch && found && per?.[1] && !unpunctuatedSpeech(text) && /^(?:square|met(?:re|er)s?|sq|m2|m²|m)$/iu.test(per[1]) ? measureBefore(chunk.value.slice(0, found.at)) : null;
@@ -779,7 +788,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         if (rate && each && per && !whole) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
         if (rate && after.trim() && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
         // RT-FIX-21 P1-2: a price said including VAT is gross; it is never kept as a net rate.
-        const gross = rate ? grossVat.exec(after) : null;
+        // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
+        const gross = rate ? grossVat.exec(after) ?? (/\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+vat\b/iu.test(chunk.value.slice(0, rate.at)) ? { index: 0 } : null) : null;
         if (gross) questions.push(question(grossQuestion(chunk.value.slice(rate!.at, rate!.at + rate!.value.length + gross.index))));
         else if (rate && vatWords.test(after)) questions.push(question(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`));
         const rateValue = rate && !gross ? rate.pence : null;
@@ -795,7 +805,10 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
         // A spoken count is kept when no price is stated, or when the price is for one. A price for several is a line price.
         // RT-FIX-21: "three new sockets at £85 each": a noun-led count is read only when the price is said per item.
-        const nounLed = each && !measured ? new RegExp(`^(\\d{1,4}|${numberWord})\\s+((?:[\\p{L}-]+\\s+){0,2}[\\p{L}-]+)$`, "iu").exec(kept) : null;
+        // RT-FIX-21 repair 2 (P1-3): "twenty one sockets" is never 20 "one sockets": a number word right after the count
+        // leaves the count open.
+        const nounLedRaw = each && !measured ? new RegExp(`^(\\d{1,4}|${numberWord})\\s+((?:[\\p{L}-]+\\s+){0,2}[\\p{L}-]+)$`, "iu").exec(kept) : null;
+        const nounLed = nounLedRaw && !new RegExp(`^(?:${numberWord}|hundred|thousand|and|point)\\b`, "iu").test(nounLedRaw[2]!) ? nounLedRaw : null;
         const counted = chunk.inferred || chunk.correction || measured ? null : spokenQuantity(kept)
           ?? (nounLed && (/^\d/u.test(nounLed[1]!) ? Number(nounLed[1]) : spokenCount[nounLed[1]!.toLowerCase()])
             ? { count: /^\d/u.test(nounLed[1]!) ? Number(nounLed[1]) : spokenCount[nounLed[1]!.toLowerCase()]!, said: nounLed[1]!, unit: nounLed[2]!, unitStart: kept.length - nounLed[2]!.length } : null);
