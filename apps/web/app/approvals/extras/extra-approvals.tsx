@@ -12,9 +12,6 @@ type Extra = { extraId: string; jobId: string; orderReference: string; descripti
   bindingId?: string | null; workOrderRevisionId?: string | null; entitlement?: string | null; decisionNumber?: number | null;
   orderRevision?: number | null; orderLines?: Array<{ code: string; quantity: string }> | null; claim?: { sorCode: string | null; claimedQuantity: string | null } | null; orderChangedSincePrice?: boolean | null };
 type Rate = { code: string; description: string; unit: string; ratePence: number };
-/** A pending rate-code price made against an older order revision: the surveyor may correct it without a rejection (the server decides whether
- * the amount really changed, and refuses the correction if it did not). A held contract-rule step has no rejection to wait for. */
-const correctable = (x: Extra) => x.state === "awaiting_approval" && !x.outcome && !!x.orderChangedSincePrice && !!x.claim?.sorCode;
 // EP-CC-S2a (docs/contracts/extra-entitlement-v1.md): the surveyor's answer to "is this really extra?". Only "additional" lets approval go on.
 const entitlementWords: Record<string, string> = { additional: "Additional work", included_in_order: "Included in the order", included_in_rate: "Included in the rate", unclear: "Unclear" };
 const reasonWords: Record<string, string> = { not_on_order: "Not on the order", quantity_exceeds_order: "Quantity exceeds the order", different_location: "Different location", separate_visit: "Separate visit",
@@ -56,7 +53,7 @@ export function ExtraApprovals() {
     const body = await r.json();
     if (!r.ok) throw new Error(`Extras unavailable (${body.code}).`);
     if (body.role === "surveyor") for (const extra of body.extras as Extra[]) {
-      if (!(["approved", "rejected"].includes(extra.outcome ?? extra.state) || correctable(extra)) || body.rates?.[extra.jobId]) continue;
+      if (!["approved", "rejected"].includes(extra.outcome ?? extra.state) || body.rates?.[extra.jobId]) continue;
       const response = await fetch(`/api/northside/extras/${extra.extraId}/revise`, { cache: "no-store" });
       const revision = await response.json();
       if (!response.ok) throw new Error(`Revision rates unavailable (${revision.code}).`);
@@ -96,15 +93,10 @@ export function ExtraApprovals() {
     {outcome && <p role="status" className={styles.ok}>{outcome}</p>}
     {extras === null ? <p role="status">Loading…</p> : extras.length === 0 ? <p data-testid="no-extras">No extras to show.</p> : extras.map(x => {
       const link = links[x.extraId];
-      // A correction (a pending price made against an older order) starts from the claim the price was made on, its code and quantity.
-      const fix = correctable(x);
-      const card = pick[x.extraId] ?? (fix && x.claim?.sorCode ? { code: x.claim.sorCode, quantity: x.claim.claimedQuantity ?? "1" } : { code: rates[x.jobId]?.[0]?.code ?? "", quantity: "1" });
-      const rate = rates[x.jobId]?.find(r => r.code === card.code), qtyText = card.quantity.trim(), qty = Number(qtyText);
+      const card = pick[x.extraId] ?? { code: rates[x.jobId]?.[0]?.code ?? "", quantity: "1" };
+      const rate = rates[x.jobId]?.find(r => r.code === card.code), qty = Number(card.quantity);
       // Pricing contract v2: the database prices the rate code (excess over the order only, at the tendered adjustment). The screen shows what is sent, never an amount.
-      // A correction keeps the claim's own measure (10.5 m, 1000.5): v2 decimal text up to six places, above 0, sent as text so nothing is
-      // rounded, with the order revision on screen. Everything else stays whole numbers 1 to 1000.
-      const okQty = fix ? /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/u.test(qtyText) && qty > 0 : Number.isInteger(qty) && qty >= 1 && qty <= 1000;
-      const measured = rate && okQty ? `${fix ? qtyText : qty} × ${pounds(rate.ratePence)} per ${rate.unit}` : null;
+      const measured = rate && Number.isInteger(qty) && qty >= 1 && qty <= 1000 ? `${qty} × ${pounds(rate.ratePence)} per ${rate.unit}` : null;
       const status = x.outcome ? words[x.outcome] ?? x.outcome : x.state === "logged" && x.quotedPence !== null ? "Priced - ready to submit" : words[x.state] ?? x.state;
       return <section key={x.extraId} id={`extra-${x.extraId}`} tabIndex={-1} className={styles.card} data-testid="extra-card" aria-label={`Extra on ${x.orderReference}`}>
         <h2>{x.orderReference}: {x.description}</h2>
@@ -121,7 +113,7 @@ export function ExtraApprovals() {
           <div data-testid="entitlement-order">
             <p>Claimed: <strong data-testid="entitlement-claim">{x.claim?.sorCode ? `${x.claim.sorCode} × ${x.claim.claimedQuantity ?? "?"}` : "free text, no rate code"}</strong>. Order {x.orderReference}{x.orderRevision ? `, revision ${x.orderRevision}` : ""} now instructs:</p>
             {x.orderLines?.length ? <ul data-testid="entitlement-order-lines">{x.orderLines.map((l, i) => <li key={i} data-match={x.claim?.sorCode === l.code ? "claimed-code" : undefined}>{l.code} × {l.quantity}{x.claim?.sorCode === l.code && <strong> (same code as the claim)</strong>}</li>)}</ul> : <p>No order lines.</p>}
-            {x.orderChangedSincePrice && <p role="alert" data-testid="entitlement-order-revised">The order has changed since this extra was priced. Check whether the order above now covers this work before you record a decision. If the amount would now be different, this price cannot be approved as it stands: correct it below, and the server prices the claim again against the current order.</p>}
+            {x.orderChangedSincePrice && <p role="alert" data-testid="entitlement-order-revised">The order has changed since this extra was priced. Check whether the order above now covers this work before you record a decision. If the amount would now be different, or the rate list now measures this code in another unit, this price cannot be approved as it stands: withdraw it, or reject it and price it again against the current order.</p>}
           </div>
           {entitlementChanged(x) && <p role="alert" data-testid="entitlement-changed">The order, the price or another decision changed since you started this decision. Check what is shown now, then start again. <button onClick={() => clearEntitlement(x)}>Start again</button></p>}
           <div className={styles.row}><label htmlFor={`ent-outcome-${x.extraId}`}>Decision</label><select id={`ent-outcome-${x.extraId}`} value={reason[`ent-outcome-${x.extraId}`] ?? ""} onChange={e => editEntitlement(x, `ent-outcome-${x.extraId}`, e.target.value)}><option value="">Choose a decision</option>{Object.entries(entitlementWords).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
@@ -140,11 +132,11 @@ export function ExtraApprovals() {
           <div className={styles.row}><label htmlFor={`withdraw-${x.extraId}`}>Reason for withdrawal</label><select id={`withdraw-${x.extraId}`} required value={reason[`withdraw-${x.extraId}`] ?? ""} onChange={e => setReason({ ...reason, [`withdraw-${x.extraId}`]: e.target.value })}><option value="">Choose a reason</option><option value="not_done">Not done</option><option value="raised_in_error">Raised in error</option><option value="resident_cancelled">Resident cancelled</option><option value="already_on_order">Already on order</option><option value="included_in_rate">Included in the rate</option></select></div>
           <button disabled={busy || !reason[`withdraw-${x.extraId}`]} onClick={() => void run(x, "withdraw", { reasonCode: reason[`withdraw-${x.extraId}`] })}>Withdraw this extra</button>
         </div>}
-        {role === "surveyor" && (["approved", "rejected"].includes(x.outcome ?? x.state) || correctable(x)) && rates[x.jobId] && <div data-testid={correctable(x) ? "correct-price" : undefined}>
+        {role === "surveyor" && ["approved", "rejected"].includes(x.outcome ?? x.state) && rates[x.jobId] && <div>
           <div className={styles.row}><label htmlFor={`revise-rate-${x.extraId}`}>Revised rate card item</label><select id={`revise-rate-${x.extraId}`} value={card.code} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, code: e.target.value } })}>{rates[x.jobId]!.map(r => <option key={r.code} value={r.code}>{r.code} - {r.description} ({pounds(r.ratePence)} per {r.unit})</option>)}</select></div>
-          <div className={styles.row}><label htmlFor={`revise-qty-${x.extraId}`}>Revised quantity measured</label><input id={`revise-qty-${x.extraId}`} inputMode={fix ? "decimal" : "numeric"} value={card.quantity} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, quantity: e.target.value } })} /></div>
+          <div className={styles.row}><label htmlFor={`revise-qty-${x.extraId}`}>Revised quantity measured</label><input id={`revise-qty-${x.extraId}`} inputMode="numeric" value={card.quantity} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, quantity: e.target.value } })} /></div>
           <p>Revised measure sent for pricing: <strong data-testid="revision-price-preview">{measured ?? "-"}</strong>. The server prices it from the rate card, beyond the order, with the tendered adjustment.</p>
-          <button disabled={busy || measured === null || x.requestId === null} onClick={() => { if (!busy && measured !== null && x.requestId !== null) void run(x, "revise", { sorCode: card.code, quantity: fix ? qtyText : qty, requestId: x.requestId, ...(fix && x.workOrderRevisionId ? { workOrderRevisionId: x.workOrderRevisionId } : {}) }); }}>{correctable(x) ? "Correct this price against the current order" : "Revise this extra"}</button>
+          <button disabled={busy || measured === null || x.requestId === null} onClick={() => { if (!busy && measured !== null && x.requestId !== null) void run(x, "revise", { sorCode: card.code, quantity: qty, requestId: x.requestId }); }}>Revise this extra</button>
         </div>}
         {(role === "surveyor" || role === "commercial_manager") && x.state === "awaiting_approval" && x.nextStepRole === "client_approver" && <div className={styles.actions}><button disabled={busy} onClick={() => void run(x, "send")}>{x.linkIssued ? "Replace client approval request (practice)" : "Approve sending to the client (practice)"}</button></div>}
         {x.linkIssued && x.state === "awaiting_approval" && <p data-testid="link-issued">Local client link prepared (practice - nothing was emailed).</p>}

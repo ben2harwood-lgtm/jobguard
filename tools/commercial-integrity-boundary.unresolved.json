@@ -72,8 +72,8 @@
   {
     "code": "UNRESOLVED_COVERED_EDGE",
     "file": "packages/db/src/extra-approval-chain-repository.ts",
-    "line": 126,
-    "fingerprint": "4798e7ca3bb93e75ed6e0cdd5a36bd934d770375f15592985a17bd31b5ca1468",
-    "reason": "Generic local call helper receives runtime sql/args; all callers pass literal SELECT app.xa_* calls and none reads advisory results. (LP-6d r11, 14 Nov 2026: escalateOverdue now calls app.lp6d_escalate_overdue_worker(); helper unchanged) (EP-CC-S1, 28 Nov 2026: PriceExtra/ReviseExtra now pass literal SELECT app.xa_price_v2 calls; helper unchanged, still nine literal callers) (EP-CC-S2a, 29 Nov 2026: decideEntitlement adds a tenth literal caller, SELECT app.xa_decide_entitlement; helper unchanged) (EP-CC-S2a r11, 30 Nov 2026: reviseExtraV2 schema gains workOrderRevisionId, moving the helper two lines; xa_price_v2 calls gain one argument; helper unchanged)"
+    "line": 124,
+    "fingerprint": "02675454039d9b0bedb2bcc2800bab77ecd488d24758e3fd051f85e1565759e4",
+    "reason": "Generic local call helper receives runtime sql/args; all callers pass literal SELECT app.xa_* calls and none reads advisory results. (LP-6d r11, 14 Nov 2026: escalateOverdue now calls app.lp6d_escalate_overdue_worker(); helper unchanged) (EP-CC-S1, 28 Nov 2026: PriceExtra/ReviseExtra now pass literal SELECT app.xa_price_v2 calls; helper unchanged, still nine literal callers) (EP-CC-S2a, 29 Nov 2026: decideEntitlement adds a tenth literal caller, SELECT app.xa_decide_entitlement; helper unchanged)"
   }
 ]

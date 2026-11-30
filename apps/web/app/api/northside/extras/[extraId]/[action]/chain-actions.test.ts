@@ -76,14 +76,6 @@ it("sends a revised rate-code basis answering the request the browser sent; the 
     basis: { kind: "server_sor", sorCode: "CLEAR-VOID", claimedQuantity: "2" }, reason: "quantity_corrected", answersRequestId: extra.requestId });
   expect(h.query).toHaveBeenCalledWith(expect.stringContaining("extra_approval_outcome"), [tenant.tenantId, extra.requestId, extra.jobId, extra.extraId]);
   expect(h.rates).not.toHaveBeenCalled(); expect(h.extras).not.toHaveBeenCalled();
-  // A correction may keep a fractional claim as decimal text; it reaches the database unchanged. Bad text or zero is refused.
-  expect((await call("revise", { sorCode: "CLEAR-VOID", quantity: "10.5", requestId: extra.requestId })).status).toBe(200);
-  expect(h.revise).toHaveBeenLastCalledWith(tenant, member, expect.objectContaining({ basis: { kind: "server_sor", sorCode: "CLEAR-VOID", claimedQuantity: "10.5" } }));
-  for (const bad of ["0", "1.1234567", "01.5", "1e2", " 2"]) expect((await call("revise", { sorCode: "CLEAR-VOID", quantity: bad, requestId: extra.requestId })).status, bad).toBe(422);
-  // A correction may exceed 1000 (the v2 bound) and names the order revision on screen, which reaches the database unchanged.
-  expect((await call("revise", { sorCode: "CLEAR-VOID", quantity: "1000.5", requestId: extra.requestId, workOrderRevisionId: id(7) })).status).toBe(200);
-  expect(h.revise).toHaveBeenLastCalledWith(tenant, member, expect.objectContaining({ basis: { kind: "server_sor", sorCode: "CLEAR-VOID", claimedQuantity: "1000.5" }, workOrderRevisionId: id(7) }));
-  expect((await call("revise", { sorCode: "CLEAR-VOID", quantity: "2", requestId: extra.requestId, workOrderRevisionId: "not-a-uuid" })).status).toBe(422);
   outcome = "rejected";
   expect((await call("revise", { sorCode: "CLEAR-VOID", quantity: 2, requestId: extra.requestId })).status).toBe(200);
   expect(h.revise).toHaveBeenLastCalledWith(tenant, member, expect.objectContaining({ reason: "response_to_rejection", answersRequestId: extra.requestId }));
