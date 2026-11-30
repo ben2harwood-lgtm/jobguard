@@ -246,6 +246,8 @@ export { RamsRepository } from "./v2-rams-repository.js";
 export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
+// V2-Q92 price book.
+export * from "./v2-price-book-repository.js";
 export * from "./v2-work-plan-templates.js";
 
 // V2-SQ-A practice Sent list (read only).
@@ -255,3 +257,9 @@ export * from "./v2-site-attendance-repository.js";
 // V2-K4: fictional automatic chasing; never a production send capability.
 export { V2ChaseRepository } from "./v2-chase-repository.js";
 export { V2ChaseError, requireV2Chasing } from "./v2-chase-policy.js";
+
+// V2-E5A same-firm double-booking check (read-only).
+export * from "./v2-plan-clashes.js";
+// V2-K2A: builder-only calendar link.
+export * from "./v2-calendar-feed.js";
+export * from "./v2-calendar-feed-repository.js";
