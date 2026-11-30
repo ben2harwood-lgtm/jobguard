@@ -3066,7 +3066,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
       if (type === "jsonb" && value && typeof value === "object" && !Array.isArray(value)) {
         value = { ...value };
         if ("jobId" in value) value.jobId = jobId;
-        for (const id of mapped) if (camel(id) in value && old[id] != null) value[camel(id)] = q96Uuid(old[id], salt);
+        for (const id of mapped) if (camel(id) in value && old[id] != null) value[camel(id)] = valueOf(mapped, id, old[id]);
       }
       row[name] = value;
     }
