@@ -4430,11 +4430,10 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
     .map(event_type => ({ event_type, actor_ref: `membership:${credential.membership_id}` })));
   assert.notEqual(credential.membership_id, "d1500000-0000-4000-8000-000000000003");
 
-  // "No electrical work" stays refused on V2, with the message the builder sees.
+  // Q91: the statement can be answered on V2 now, but as on main only before any upload, so here it is refused.
   const refused = await auth1Post(jobId, builder, auth1Command("answer_statement", { includesElectricalWork: false }));
   assert.equal(refused.status, 409);
-  assert.deepEqual(await refused.json(), { code: "V2_PROOF_STATEMENT_UNAVAILABLE",
-    message: "On the practice V2 stack, record an electrical certificate photo instead." });
+  assert.deepEqual(await refused.json(), { code: "PROOF_STATEMENT_FROZEN" });
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.job_proof_statement WHERE job_id = $1", [jobId])).rows[0].n, 0);
 });
 
@@ -4643,6 +4642,134 @@ test("AUTH-1 the 2089 migration is safe to run twice", async () => {
   assert.deepEqual(before.map(row => row.relation), ["app.stage_completion", "app.stage_review_event"]);
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2089_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
+});
+
+// Q91 V2-PROOF-STMT (migration 2101): the linked builder answers "Does this job include electrical work?".
+const q91Statement = jobId => admin.query(`SELECT revision, includes_electrical_work, membership_id FROM app.job_proof_statement
+  WHERE job_id = $1 ORDER BY revision`, [jobId]).then(result => result.rows);
+const q91Answer = (includesElectricalWork, commandId = randomUUID()) => auth1Command("answer_statement", { commandId, includesElectricalWork });
+
+test("Q91 parity: the V2 statement writer is 0734's body with only the stated differences", async () => {
+  const definition = async signature => (await admin.query("SELECT pg_get_functiondef($1::regprocedure) AS d", [signature])).rows[0].d;
+  const main = await definition("app.answer_job_proof_statement(uuid,jsonb)");
+  const v2 = await definition("app.v2_answer_job_proof_statement(text,uuid,jsonb)");
+  const from = " IF c->>'version' IS DISTINCT FROM 'practice-proof-command.v1'", to = " RETURN response;\n";
+  const body = main.slice(main.indexOf(from), main.indexOf(to) + to.length);
+  assert.ok(body.length > 2000 && main.indexOf(from) > 0, "main's body was found");
+  const differences = [
+    [" IF current_database()<>'jobguard_synthetic_demo' THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;\n", ""],
+    [" view:=app.read_job_proof_statement(j);\n", " view:=app.v2_job_proof_requirement(credential_digest,j,NULL);\n"],
+    [" RETURN response;\n", ` -- V2: name the builder's real membership too, on the lower-trust chain as every V2 proof write does. Fresh answers only.
+ PERFORM app.append_audit(jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'version','audit.v1','actorRef','membership:'||editor::text,
+  'eventType','v2.proof.statement_recorded','subjectType','job','subjectRef',j::text,'payload',payload)));
+ RETURN response;\n`],
+  ];
+  let expected = body;
+  for (const [mainText, v2Text] of differences) {
+    assert.equal(expected.split(mainText).length, 2, `main has exactly one ${JSON.stringify(mainText)}`);
+    expected = expected.replace(mainText, v2Text);
+  }
+  assert.ok(v2.includes(expected), "from the command check to the answer, the V2 body is main's with only those changes");
+  // Main's writer itself is unchanged and still refuses the linked builder (its demo-database check).
+  assert.ok(main.includes(differences[0][0]) && main.includes("PERFORM app.job_proof_authority(j,true)"));
+  // The fourth difference, the authority, is checked by behaviour in the tests below.
+  const { rows: [shape] } = await admin.query(`SELECT p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.proconfig AS config,
+    has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime, has_function_privilege('jobguard_worker', p.oid, 'EXECUTE') AS worker,
+    has_function_privilege('jobguard_identity', p.oid, 'EXECUTE') AS identity, has_table_privilege('jobguard_runtime', 'app.job_proof_statement', 'SELECT') AS table_read,
+    has_table_privilege('jobguard_runtime', 'app.job_proof_statement', 'INSERT') AS table_write
+    FROM pg_proc p WHERE p.oid = 'app.v2_answer_job_proof_statement(text,uuid,jsonb)'::regprocedure`);
+  assert.deepEqual(shape, { definer: true, owner: "jobguard_migration", config: ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
+    runtime: true, worker: false, identity: false, table_read: false, table_write: false });
+});
+
+test("Q91 a linked builder answers No before any upload, the proof becomes a completion photo, and replays return the same answer", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, builder.sessionId);
+  const first = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([first.statement, first.requiredEvidenceType, first.canChange], [null, "electrical_certificate", true]);
+
+  const yes = q91Answer(true);
+  const answeredYes = await auth1Proof(jobId, builder, yes);
+  assert.equal(answeredYes.version, "practice-proof-statement-result.v1");
+  assert.equal(answeredYes.statement.includesElectricalWork, true);
+  assert.deepEqual(await auth1Proof(jobId, builder, yes), answeredYes, "a replay returns the same answer");
+  assert.equal((await auth1Post(jobId, builder, { ...yes, includesElectricalWork: false })).status, 409, "the same command id with another answer is refused");
+  const no = q91Answer(false);
+  const answeredNo = await auth1Proof(jobId, builder, no);
+  assert.equal(answeredNo.statement.includesElectricalWork, false);
+  assert.deepEqual(await auth1Proof(jobId, builder, no), answeredNo);
+  // As main: one row per change, recorded for the practice member; a replay adds nothing.
+  assert.deepEqual(await q91Statement(jobId), [
+    { revision: 1, includes_electrical_work: true, membership_id: "d1500000-0000-4000-8000-000000000003" },
+    { revision: 2, includes_electrical_work: false, membership_id: "d1500000-0000-4000-8000-000000000003" },
+  ]);
+  const read = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([read.statement.includesElectricalWork, read.requiredEvidenceType, read.canChange], [false, "completion_photo", true]);
+  assert.deepEqual(await auth1V2Read(builder, context, jobId), await auth1MainRead(jobId), "the V2 read still matches main's");
+
+  // The photo is now stored as a completion photo, which the handover shows, and the stage is the photo stage.
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  const { rows: [evidence] } = await admin.query("SELECT evidence_type FROM app.evidence_object WHERE id = $1", [verified.upload.evidenceId]);
+  assert.equal(evidence.evidence_type, "completion_photo");
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.deepEqual((await admin.query("SELECT stage FROM app.stage_completion WHERE job_id = $1", [jobId])).rows, [{ stage: "completion-photo-stage" }]);
+
+  // After the upload the answer is frozen, as on main, and nothing is written.
+  const frozen = await auth1Post(jobId, builder, q91Answer(true));
+  assert.equal(frozen.status, 409);
+  assert.deepEqual(await frozen.json(), { code: "PROOF_STATEMENT_FROZEN" });
+  assert.equal((await q91Statement(jobId)).length, 2);
+  assert.deepEqual(await auth1Proof(jobId, builder, no), answeredNo, "an earlier answer still replays");
+
+  // The audit names the builder's real membership, once per answer.
+  const { rows: [credential] } = await admin.query("SELECT membership_id FROM control_plane.identity_practice_credential WHERE token_digest = $1",
+    [auth1Digest(builder.sessionId)]);
+  const { rows: events } = await admin.query(`SELECT event_type, actor_ref FROM app.audit_event WHERE subject_type = 'job' AND subject_ref = $1
+    AND event_type IN ('proof.statement_recorded', 'v2.proof.statement_recorded') ORDER BY sequence`, [jobId]);
+  // 0734's checked event for the practice member, then the V2 event naming the real membership; once per fresh answer.
+  assert.deepEqual(events, [1, 2].flatMap(() => [
+    { event_type: "proof.statement_recorded", actor_ref: "membership:d1500000-0000-4000-8000-000000000003" },
+    { event_type: "v2.proof.statement_recorded", actor_ref: `membership:${credential.membership_id}` }]));
+});
+
+test("Q91 the statement writer refuses the other firm, a broken or made-up credential and a signed-out caller, and writes nothing", async () => {
+  const { jobId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
+  const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal((await auth1Post(jobId, outsider, q91Answer(false))).status, 404, "the other firm gets 404");
+  assert.ok([401, 403].includes((await request(`/api/jobs/${jobId}/proof`, { body: q91Answer(false) })).status), "signed out");
+  const direct = (context, digest, command = q91Answer(false)) => withTenant(runtime, context, db =>
+    db.$client.query("SELECT app.v2_answer_job_proof_statement($1,$2,$3::jsonb)", [digest, jobId, JSON.stringify(command)]));
+  await assert.rejects(direct(other, auth1Digest(outsider.sessionId)), error => error.code === "42501" && error.message === "NOT_FOUND");
+  await assert.rejects(direct(other, auth1Digest(builder.sessionId)), error => error.code === "42501" && error.message === "FORBIDDEN");
+  await assert.rejects(direct(own, "0".repeat(64)), error => error.code === "42501" && error.message === "FORBIDDEN");
+  // The runtime can't reach main's writer path for a linked builder either.
+  await assert.rejects(withTenant(runtime, own, db => db.$client.query("SELECT app.answer_job_proof_statement($1,$2::jsonb)",
+    [jobId, JSON.stringify(q91Answer(false))])), { code: "42501" });
+  // Revoked: the builder's own credential stops working at once.
+  const digest = auth1Digest(builder.sessionId);
+  const set = value => auth1Fixture("UPDATE control_plane.practice_session SET revoked_at = $2 WHERE token_digest = $1", [digest, value]);
+  await set(new Date());
+  try {
+    assert.ok([401, 403].includes((await auth1Post(jobId, builder, q91Answer(false))).status));
+    // Refused at the request binding (FORBIDDEN) or in the writer (42501): either way before any write.
+    await assert.rejects(direct(own, digest), error => error.code === "42501" || error.code === "FORBIDDEN");
+  } finally { await set(null); }
+  assert.deepEqual(await q91Statement(jobId), [], "nothing written");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref = $1 AND event_type LIKE '%proof.statement_recorded'",
+    [jobId])).rows[0].n, 0);
+  assert.equal((await auth1Post(jobId, builder, q91Answer(false))).status, 200, "restored, the builder can answer");
+});
+
+test("Q91 the 2101 migration is safe to run twice", async () => {
+  const definition = async () => (await admin.query("SELECT pg_get_functiondef('app.v2_answer_job_proof_statement(text,uuid,jsonb)'::regprocedure) AS d")).rows[0].d;
+  const before = await definition();
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2101_v2_job_proof_statement.sql", import.meta.url), "utf8"));
+  assert.equal(await definition(), before);
 });
 
 // Desktop Codex P1 on 107aebfd: a V2 quote sent before V2 documents listed only their own exclusions (it still lists
