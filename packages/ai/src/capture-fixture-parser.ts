@@ -336,11 +336,14 @@ export function plainItemBoundary(text: string, i: number, start: number,
   if (separator.trim().toLowerCase() === "and" && /^take it away\b/iu.test(next)) return 0;
   // "supply and fit one door" is one item.
   if (separator.trim().toLowerCase() === "and" && /(?:^|\s)supply$/iu.test(text.slice(start, i)) && /^(?:fit|install)\b/iu.test(next)) return 0;
-  if (isNext(next, i + separator.length)) {
+  // RT-FIX-21: a recogniser's past tense right after "and" / "then" ("… and tiled the bathroom floor") is the next item.
+  // Only after a spoken join: "the hall painted for £300" stays one item.
+  if (isNext(next, i + separator.length) || separator.trim() !== "," && pastWork.test(next)) {
     return separator.length;
   }
   return 0;
 }
+const pastWork = /^(?:removed|fitted|tiled|painted|plastered|skimmed|laid|built|replaced|repaired|rewired|installed|hung|stripped|ripped|sanded|primed|decorated|rendered|boarded|sealed|supplied)\s+(?:the|a|an|new|old|six|two|three|four|\p{L}+)\b/iu;
 
 /** The draft's next-item predicate, shared with numeric checks. */
 export function plainNextItem(next: string, isWork: (value: string, alreadyVisible?: boolean) => boolean,
@@ -671,7 +674,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const per = whole ?? (qualifier?.[1] !== undefined ? qualifier : null);
         // Punctuated text only: unpunctuated speech keeps asking (a per-unit price is never read from run-on words).
         const measured = found && per?.[1] && !unpunctuatedSpeech(text) && /^(?:square|met(?:re|er)s?|sq|m2|m²|m)$/iu.test(per[1]) ? measureBefore(chunk.value.slice(0, found.at)) : null;
-        const perCount = found && per ? spokenQuantity(chunk.value.slice(0, found.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[\s,;:]+$/u, "")) : null;
+        const perCount = found && per ? spokenQuantity(chunk.value.slice(0, found.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[,;:]$/u, "").trimEnd()) : null;
         const each = !!measured || new RegExp(`^\\s+(?:each|apiece|a piece)${vatTail}?\\.?$`, "iu").test(after) || (!!per && !!perCount && !!per[1] && sameUnit(perCount.unit, per[1]));
         // A per-item word anywhere else is not read, so the price stays open rather than becoming a line price.
         const rate = found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
@@ -684,7 +687,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // A trailing stated price is separate from the work description, and so is the "for" before it.
         // RT-FIX-21 item 17: no trailing comma or colon is left on a description ("Tile the floor,").
         const description = rate && (each || !after)
-          ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[\s,;:]+$/u, "") : chunk.value;
+          ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[,;:]$/u, "").trimEnd() : chunk.value;
         const kept = description.slice(0, 500);
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
         // A spoken count is kept when no price is stated, or when the price is for one. A price for several is a line price.

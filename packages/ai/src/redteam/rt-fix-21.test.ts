@@ -41,3 +41,13 @@ describe("RT-FIX-21 item 13: take out / take down are work, never timing", () =>
     expect(lines.reduce((sum, row) => sum + (row.total ?? 0), 0)).toBe(55000);
   });
 });
+
+describe("RT-FIX-21 item 13 (recogniser variants): past-tense verbs are work", () => {
+  const firsts = ["remove the old kitchen", "removed the old kitchen"], thirds = ["tile the bathroom floor", "tiled the bathroom floor", "tile the bathroom fly"];
+  it.each(firsts.flatMap(first => thirds.map(third => [first, third] as const)))("SPOKEN-QUOTE-REAL accepted variant: %s / %s", (first, third) => {
+    const text = `${first} for four hundred pounds fit six new doors and ${third} for two hundred pounds`;
+    const lines = rows(text);
+    expect(lines.map(row => [row.description, row.price])).toEqual([[first, 40000], ["fit six new doors", null], [third, 20000]]);
+    expect(capture(text).title.value).not.toMatch(/kitchen/iu);
+  });
+});

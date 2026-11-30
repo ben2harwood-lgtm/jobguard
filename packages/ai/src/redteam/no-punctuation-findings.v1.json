@@ -290,10 +290,7 @@
     "finding": "NOPUNC-N017",
     "issues": [
       "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count",
-      "open-work"
+      "fewer-priced-lines"
     ]
   },
   {
@@ -301,8 +298,6 @@
     "finding": "NOPUNC-N017",
     "issues": [
       "description",
-      "fields",
-      "line-count",
       "open-work"
     ]
   },
@@ -311,8 +306,6 @@
     "finding": "NOPUNC-N017",
     "issues": [
       "description",
-      "fields",
-      "line-count",
       "open-work"
     ]
   },
