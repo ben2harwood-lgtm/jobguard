@@ -3033,18 +3033,25 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
   const alias = new Map();
   const valueOf = (mapped, name, value) => name === "job_id" ? jobId : value != null && alias.has(value) ? alias.get(value)
     : value != null && mapped.has(name) ? q96Uuid(value, salt) : value;
-  const copied = new Set();
+  // Each source row is copied once: a later reference gets the first attempt's outcome (a failure stays a failure),
+  // and a reference back to a row still being copied (a cycle, or a row naming itself) is left to that copy.
+  const copied = new Map();
   const copy = async (table, where, params) => {
-    const { columns, keys, mapped } = await shape(table);
     const { rows: [source] } = await client.query(`SELECT to_jsonb(r) AS row FROM ${table} r WHERE ${where}
       ORDER BY r.job_id, r.ctid LIMIT 1`, params);
     if (!source) return `no ${table} row where ${where}`;
-    const old = source.row;
-    const identity = `${table} ${JSON.stringify(old)}`;
-    if (copied.has(identity)) return 1;
-    copied.add(identity);
+    const identity = `${table} ${JSON.stringify(source.row)}`;
+    if (copied.has(identity)) return copied.get(identity) ?? 1;
+    copied.set(identity, undefined);
+    const result = await write(table, source.row);
+    copied.set(identity, result);
+    return result;
+  };
+  const write = async (table, old) => {
+    const { columns, keys, mapped } = await shape(table);
+    // A row's own table can be its parent too (a revision naming the revision before it).
     for (const { parent, pairs } of keys) {
-      if (parent === table || !jobBound.has(parent) || pairs.some(([child]) => old[child] == null)) continue;
+      if (!jobBound.has(parent) || pairs.some(([child]) => old[child] == null)) continue;
       const parentShape = await shape(parent);
       const target = pairs.map(([child, key]) => [key, valueOf(parentShape.mapped, key, old[child])]);
       const { rowCount } = await client.query(`SELECT 1 FROM ${parent} p WHERE ${target.map(([key], i) => `p."${key}"::text = $${i + 1}`).join(" AND ")}`,
