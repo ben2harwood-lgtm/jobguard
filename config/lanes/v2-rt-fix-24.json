@@ -12,7 +12,8 @@
         "apps/web/app/ui/review-save-guards.test.tsx",
         "apps/web/app/ui/review-proposal.test.tsx",
         "apps/web/app/(designed)/jobs/[id]/review/focused-review.tsx",
-        "docs/testing/spoken-quote-hardening/FINDINGS.md"
+        "docs/testing/spoken-quote-hardening/FINDINGS.md",
+        "apps/web/app/ui/review-pricing.ts"
       ]
     }
   }
