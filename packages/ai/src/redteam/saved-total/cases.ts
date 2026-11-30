@@ -6,13 +6,18 @@
 import { colloquial, grouped, hundredsForm, random, words } from "./words.js";
 
 export type Expected = number | readonly number[] | null;
+/** A price the review offers for one room (room name) or the whole job (null). */
+export type Offer = { room: string | null; pence: number };
 export type SavedTotalCase = {
   id: string;
   group: string;
   text: string;
   lines: Expected[];
-  /** Room or whole-job prices the review may offer ("Kitchen all in £855"). Any other offered amount is a fault. */
-  offered?: number[];
+  /** Room or whole-job prices the review may offer ("Kitchen all in £855"), checked by amount and scope.
+   * Any other offer is a fault. Offers never excuse a saved row: rows are checked against `lines` on their own. */
+  offered?: Offer[];
+  /** When set, a saved price is right only with a question matching this pattern (an existing reader policy). */
+  ask?: string;
   /** Rooms the reader should name, checked softly (wording, not money). */
   rooms?: string[];
   note?: string;
@@ -21,15 +26,25 @@ export type SavedTotalCase = {
 const cases: SavedTotalCase[] = [];
 const ids = new Map<string, number>();
 const seen = new Set<string>();
-function add(group: string, text: string, lines: Expected[], extra: Partial<Pick<SavedTotalCase, "offered" | "rooms" | "note">> = {}) {
+function add(group: string, text: string, lines: Expected[], extra: Partial<Pick<SavedTotalCase, "offered" | "rooms" | "note" | "ask">> = {}) {
   if (seen.has(text)) return;
   seen.add(text);
+  // Expect a room only when the words name it.
+  if (extra.rooms) {
+    const named = extra.rooms.filter(room => text.toLowerCase().includes(room.toLowerCase()));
+    extra = { ...extra, rooms: named };
+    if (!named.length) delete extra.rooms;
+  }
   const n = (ids.get(group) ?? 0) + 1;
   ids.set(group, n);
   cases.push({ id: `${group}-${String(n).padStart(3, "0")}`, group, text, lines, ...extra });
 }
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const p = (pounds: number) => Math.round(pounds * 100);
+const whole = (pounds: number): Offer => ({ room: null, pence: p(pounds) });
+const room = (name: string, pounds: number): Offer => ({ room: name, pence: p(pounds) });
+/** The capture parser's rule for "N things at £X" with no "each": a whole-line price, with this question. */
+const WHOLE_LINE_QUESTION = "kept as the price for the whole line";
 
 const jobs = [
   { room: "Kitchen", work: "fit a new worktop" }, { room: "Kitchen", work: "take out the old units" },
@@ -88,21 +103,23 @@ const countables = [
 {
   const counts = [2, 3, 4, 6, 10, 12, 20, 21, 25];
   const rates = [35, 50, 85, 120, 250];
-  const unitFrames: { make: (c: string, t: typeof countables[number], m: string) => string; total: (c: number, r: number) => Expected }[] = [
+  const unitFrames: { make: (c: string, t: typeof countables[number], m: string) => string; total: (c: number, r: number) => Expected; offer?: boolean; ask?: string }[] = [
     { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} at ${m} each.`, total: (c, r) => p(c * r) },
     { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} at ${m} per ${t.one}.`, total: (c, r) => p(c * r) },
     { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} at ${m} a ${t.one}.`, total: (c, r) => p(c * r) },
     { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many}, ${m} each.`, total: (c, r) => p(c * r) },
     { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} for ${m} each.`, total: (c, r) => p(c * r) },
-    { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} for ${m} in total.`, total: (_c, r) => p(r) },
-    { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} for ${m} altogether.`, total: (_c, r) => p(r) },
-    { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} at ${m}.`, total: (c, r) => p(c * r) },
+    { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} for ${m} in total.`, total: (_c, r) => p(r), offer: true },
+    { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} for ${m} altogether.`, total: (_c, r) => p(r), offer: true },
+    // No "each": the parser keeps the amount for the whole line and says so (capture-plain-words.test.ts).
+    { make: (c, t, m) => `${cap(t.verb)} ${c} ${t.many} at ${m}.`, total: (_c, r) => p(r), ask: WHOLE_LINE_QUESTION },
   ];
   let k = 0;
   for (const frame of unitFrames) for (const c of counts) for (const asWords of [true, false]) {
     const t = countables[k % countables.length]!, r = rates[k % rates.length]!;
     const m = k % 3 === 0 ? `£${r}` : `${words(r)} pounds`;
-    add("B-counts", frame.make(asWords ? words(c) : String(c), t, m), [frame.total(c, r)], { note: asWords ? "count-words" : "count-digits" });
+    add("B-counts", frame.make(asWords ? words(c) : String(c), t, m), [frame.total(c, r)], { note: asWords ? "count-words" : "count-digits",
+      ...(frame.offer ? { offered: [whole(r)] } : {}), ...(frame.ask ? { ask: frame.ask } : {}) });
     k++;
   }
   const areaUnits = ["square metres", "m²", "m2", "sq m", "square meters", "metres squared"];
@@ -141,9 +158,10 @@ const countables = [
     add("B-days", frame(k % 2 ? String(d) : words(d), k % 2 ? `£${r}` : `${words(r)} pounds`), [p(d * r)]);
     k++;
   }
+  // "N square metres at £X a metre" is the colloquial area rate and is priced on purpose (rt-fix-21.test.ts item 4).
+  for (const q of [5, 12, 20, 30]) add("B-area", `Fit skirting, ${q % 2 ? words(q) : String(q)} square metres at ${q % 2 ? "forty pounds" : "£40"} a metre.`, [p(q * 40)], { note: "colloquial area rate" });
   const mismatches = [
     (q: string, m: string) => `Tile the floor, ${q} metres at ${m} per square metre.`,
-    (q: string, m: string) => `Fit skirting, ${q} square metres at ${m} a metre.`,
     (q: string, m: string) => `Plaster the walls, ${q} m² at ${m} per metre.`,
     (q: string, m: string) => `Fit coving, ${q} metres at ${m} per m².`,
     (q: string, m: string) => `Labour, ${q} days at ${m} an hour.`,
@@ -185,7 +203,7 @@ const countables = [
   for (const frame of before) for (let i = 0; i < 2; i++) add("C-vat-gross", frame(job(k++).work), [null], { note: "VAT said around the amount" });
   const mixed = [
     { text: "Fit a new worktop for £600 plus VAT. Paint the walls for £360 including VAT.", lines: [p(600), null] },
-    { text: "Kitchen all in £2,400 including VAT.", lines: [], offered: [] as number[] },
+    { text: "Kitchen all in £2,400 including VAT.", lines: [], offered: [] as Offer[] },
     { text: "Tile the floor for two hundred pounds plus VAT, and fit a new basin for one hundred and fifty pounds plus VAT.", lines: [p(200), p(150)] },
     { text: "Fit three sockets at £85 each plus VAT.", lines: [p(255)] },
     { text: "Fit three sockets at £102 each including VAT.", lines: [null] },
@@ -386,15 +404,15 @@ const countables = [
     { text: "Bedroom one, paint the walls for £250. Bedroom two, paint the walls for £200.", lines: [p(250), p(200)] },
     { text: "Flat 4, kitchen, fit a new worktop for £600.", lines: [p(600)] },
     { text: "Upstairs bathroom, fit a new basin for £150. Downstairs toilet, fit a new basin for £120.", lines: [p(150), p(120)] },
-    { text: "The kitchen. Fit a new worktop. Fit three new sockets. The kitchen all in £855.", lines: [], offered: [p(855)] },
-    { text: "Kitchen. Fit worktop £600. Fit sockets £255. Kitchen all in £855.", lines: [p(600), p(255)], offered: [p(855)] },
-    { text: "Kitchen, one price for everything, £2,000.", lines: [], offered: [p(2000)] },
-    { text: "Bathroom, everything for two thousand five hundred pounds.", lines: [], offered: [p(2500)] },
-    { text: "Bathroom. Tile the floor. Fit a new basin. Bathroom total two thousand pounds.", lines: [], offered: [p(2000)] },
-    { text: "Kitchen. Fit a new worktop for £600. Fit three sockets at £85 each. That's £855 for the kitchen.", lines: [p(600), p(255)], offered: [p(855)] },
-    { text: "For the whole job, £4,000.", lines: [], offered: [p(4000)] },
-    { text: "Kitchen. Fit a new worktop for £600. Bathroom. Tile the floor for £200. The whole job comes to £800.", lines: [p(600), p(200)], offered: [p(800)] },
-    { text: "Kitchen. Fit a new worktop for £600. Bathroom. Tile the floor for £200. The whole job comes to £900.", lines: [p(600), p(200)], offered: [p(900)], note: "a total that disagrees with its lines must not replace them" },
+    { text: "The kitchen. Fit a new worktop. Fit three new sockets. The kitchen all in £855.", lines: [p(855)], offered: [room("Kitchen", 855)] },
+    { text: "Kitchen. Fit worktop £600. Fit sockets £255. Kitchen all in £855.", lines: [p(600), p(255)], offered: [room("Kitchen", 855)] },
+    { text: "Kitchen, one price for everything, £2,000.", lines: [p(2000)], offered: [room("Kitchen", 2000), whole(2000)] },
+    { text: "Bathroom, everything for two thousand five hundred pounds.", lines: [p(2500)], offered: [room("Bathroom", 2500), whole(2500)] },
+    { text: "Bathroom. Tile the floor. Fit a new basin. Bathroom total two thousand pounds.", lines: [p(2000)], offered: [room("Bathroom", 2000)] },
+    { text: "Kitchen. Fit a new worktop for £600. Fit three sockets at £85 each. That's £855 for the kitchen.", lines: [p(600), p(255)], offered: [room("Kitchen", 855)] },
+    { text: "For the whole job, £4,000.", lines: [p(4000)], offered: [whole(4000)] },
+    { text: "Kitchen. Fit a new worktop for £600. Bathroom. Tile the floor for £200. The whole job comes to £800.", lines: [p(600), p(200)], offered: [whole(800)] },
+    { text: "Kitchen. Fit a new worktop for £600. Bathroom. Tile the floor for £200. The whole job comes to £900.", lines: [p(600), p(200)], offered: [whole(900)], note: "a total that disagrees with its lines must not replace them" },
   ];
   for (const item of rooms) add("I-rooms", item.text, item.lines, { ...(item.offered ? { offered: item.offered } : {}), ...(item.rooms ? { rooms: item.rooms } : {}), ...(item.note ? { note: item.note } : {}) });
   const headings = [(r: string) => `${r}.`, (r: string) => `In the ${r.toLowerCase()},`, (r: string) => `${r}:`, (r: string) => `Now the ${r.toLowerCase()}.`, (r: string) => `Moving on to the ${r.toLowerCase()},`];
@@ -463,12 +481,12 @@ const countables = [
     { text: "start at half eight paint the walls three hundred pounds", lines: [p(300)] },
     { text: "paint the walls for three hundred pounds they have paid a hundred pounds already", lines: [p(300)] },
     { text: "tile the floor twelve square metres at sixty pounds a square metre", lines: [p(720)] },
-    { text: "tile the floor twelve metres squared at sixty pound a metre", lines: [null] },
+    { text: "tile the floor twelve metres squared at sixty pound a metre", lines: [p(720)] },
     { text: "labour three days at two hundred and fifty pounds a day", lines: [p(750)] },
-    { text: "twenty five square metres at sixty pounds a metre", lines: [null] },
+    { text: "twenty five square metres at sixty pounds a metre", lines: [p(1500)] },
     { text: "twenty five square metres at sixty pounds a square metre", lines: [p(1500)] },
     { text: "one thousand two hundred and fifty pounds to fit the kitchen", lines: [p(1250)] },
-    { text: "for the kitchen its one thousand two hundred and fifty pounds", lines: [], offered: [p(1250)] },
+    { text: "for the kitchen its one thousand two hundred and fifty pounds", lines: [p(1250)], offered: [room("Kitchen", 1250), whole(1250)] },
   ];
   for (const item of heard) add("J-heard", item.text, item.lines, { ...(item.offered ? { offered: item.offered } : {}), ...(item.note ? { note: item.note } : {}) });
   // Every earlier multi-job case, as the recogniser often returns it: lower case with no punctuation.
@@ -477,7 +495,7 @@ const countables = [
   const rng = random(1000);
   for (const item of sources) {
     if (!rng.chance(0.5)) continue;
-    add("J-flat", flat(item.text), item.lines, { ...(item.offered ? { offered: item.offered } : {}), note: `flat ${item.id}` });
+    add("J-flat", flat(item.text), item.lines, { ...(item.offered ? { offered: item.offered } : {}), ...(item.ask ? { ask: item.ask } : {}), note: `flat ${item.id}` });
   }
 }
 
@@ -488,7 +506,7 @@ add("K-demo", "Kitchen. Take out the old units, four hundred pounds. Fit a new w
   [p(400), p(600), p(255), p(200), p(300)], { rooms: ["Kitchen", "Bathroom", "Hallway"], note: "script B, £1,755" });
 add("K-demo", "Kitchen. Take out the old units, four hundred pounds. Fit a new worktop, six hundred pounds. Fit three new sockets at eighty five pounds each. Bathroom. Tile the floor, two hundred pounds. Hallway. Paint the walls.",
   [p(400), p(600), p(255), p(200), null], { note: "script B, last line unpriced" });
-add("K-demo", "Tile the bathroom floor, twenty five square metres at sixty pounds a metre.", [null], { note: "never-say: worded measure with a rate" });
+add("K-demo", "Tile the bathroom floor, twenty five square metres at sixty pounds a metre.", [p(1500)], { note: "never-say: worded measure with a rate (colloquial area rate, priced on purpose)" });
 add("K-demo", "Tile the bathroom floor, twenty five square metres at sixty pounds a square metre.", [p(1500)], { note: "never-say: worded measure with a rate" });
 add("K-demo", "We're not fitting the basin for a hundred and fifty pounds.", [], { note: "never-say: negated priced work" });
 add("K-demo", "Paint the walls for three hundred pounds inc VAT.", [null], { note: "never-say: inc VAT" });
@@ -498,8 +516,8 @@ add("K-demo", "Fit coving, twelve metres at fifteen pounds per square metre.", [
 add("K-demo", "Fit a new worktop, that'll be four hundred pounds.", [p(400)]);
 add("K-demo", "Paint the walls, call it three hundred.", [p(300)]);
 add("K-demo", "We need to paint the walls for three hundred pounds.", [p(300)]);
-add("K-demo", "Paint the walls for about three hundred pounds.", [p(300)]);
-add("K-demo", "Paint the walls for roughly three hundred pounds.", [p(300)]);
+add("K-demo", "Paint the walls for about three hundred pounds.", [null], { note: "a qualified price stays open with a question" });
+add("K-demo", "Paint the walls for roughly three hundred pounds.", [null], { note: "a qualified price stays open with a question" });
 add("K-demo", "Paint the walls for up to three hundred pounds.", [null]);
 add("K-demo", "Paint the walls for three hundred, no, make that three fifty.", [p(350)]);
 add("K-demo", "Hang six doors at fifty pounds a door.", [p(300)]);
@@ -509,17 +527,17 @@ add("K-demo", "Supply and fit a new basin for a hundred and fifty pounds.", [p(1
 // L. Faults found while building this corpus (30 Nov), pinned word for word with near neighbours.
 {
   for (const n of [1500, 2500, 1250, 12000]) {
-    add("L-found", `Paint the walls for £${grouped(n)} all in.`, [p(n)], { offered: [p(n)], note: "grouped amount before 'all in' saved as £1" });
-    add("L-found", `Fit a new worktop for £${grouped(n)} all in, labour and materials.`, [p(n)], { offered: [p(n)] });
+    add("L-found", `Paint the walls for £${grouped(n)} all in.`, [p(n)], { offered: [whole(n)], note: "grouped amount before 'all in' saved as £1" });
+    add("L-found", `Fit a new worktop for £${grouped(n)} all in, labour and materials.`, [p(n)], { offered: [whole(n)] });
   }
-  add("L-found", "Fit a new worktop for six hundred pounds all in.", [p(600)], { offered: [p(600)] });
+  add("L-found", "Fit a new worktop for six hundred pounds all in.", [p(600)], { offered: [whole(600)] });
   add("L-found", "Bathroom fit a new worktop that's £230 And In the kitchen fit a new shower £150 cheers", [p(230), p(150)], { note: "first job after a run-on room heading dropped, total complete" });
   add("L-found", "bathroom take out the old units £250 next in the landing lay a new carpet that's 20 pounds", [p(250), p(20)]);
   add("L-found", "kitchen tile the floor for seventy five pounds next plaster the ceiling for one hundred pounds", [p(75), p(100)]);
   add("L-found", "hallway plaster the ceiling £1550 next in the living room board out the loft that's three hundred and ninety pounds", [p(1550), p(390)]);
-  add("L-found", "Kitchen. Fit a new worktop for £600. The kitchen total is £600.", [p(600)], { offered: [p(600)], note: "a said room total becomes a second line" });
-  add("L-found", "Kitchen. Fit a new worktop for £600. Fit a new sink for £200. So the total is £800.", [p(600), p(200)], { offered: [p(800)] });
-  add("L-found", "Fit a new worktop for £600 and paint the walls for £300, so that's £900 in total.", [p(600), p(300)], { offered: [p(900)] });
+  add("L-found", "Kitchen. Fit a new worktop for £600. The kitchen total is £600.", [p(600)], { offered: [room("Kitchen", 600)], note: "a said room total becomes a second line" });
+  add("L-found", "Kitchen. Fit a new worktop for £600. Fit a new sink for £200. So the total is £800.", [p(600), p(200)], { offered: [room("Kitchen", 800), whole(800)] });
+  add("L-found", "Fit a new worktop for £600 and paint the walls for £300, so that's £900 in total.", [p(600), p(300)], { offered: [whole(900)] });
   add("L-found", "Paint the walls for £300. Fit a basin for two hundred.", [p(300), p(200)]);
   add("L-found", "Paint the walls for three hundred n fifty pounds.", [p(350)], { note: "'n' for 'and' read as £50" });
   add("L-found", "Fit a new worktop for £600. Total paid so far £200.", [p(600)]);
