@@ -20,6 +20,7 @@ type Source={id:string;scopeItemId:string;description:string;quantity:string;uni
 const revisionId=(id:string)=>id;
 function initialLines(source:Source[]):QuoteLine[]{return source.filter(x=>x.status==="accepted").map(x=>({id:crypto.randomUUID(),scopeItemId:x.scopeItemId,scopeRevisionId:revisionId(x.scopeItemId),description:x.description,origin:x.origin==="human"?"human":"captured",included:x.status!=="dismissed",exclusionReason:x.status==="dismissed"?(x.reason||"Excluded during scope review"):null,quantity:x.quantity||null,unit:x.unit||null,unitRatePence:x.rate,discountPercent:"0",taxTreatment:"standard_rate_20",rateProvenance:x.rate===null?null:"entered",category:x.category||null,region:null}));}
 const PARTIES_CHANGED="The customer or site changed. Preview and approve it again.";
+const STALE_PREVIEW="This quote was saved again in another window. Reload the page to see the saved prices, then preview it.";
 function poundsToPence(value:string):number|null{if(!/^(?:0|[1-9]\d*)(?:\.\d{0,2})?$/.test(value))return null;const[a,b=""]=value.split(".");const result=BigInt(a!)*100n+BigInt(b.padEnd(2,"0"));return result<=1000000000000n?Number(result):null;}
 /** Desktop P1 on e3036c11: the typed text stays as typed while the field has focus (4 then 5 is 45, not 4.005),
  * and is formatted on blur. Text that isn't a price stays visible and marked until it is fixed or cleared. */
@@ -214,9 +215,12 @@ function makeDocument(version:number){return{schemaVersion:"quote-document.v1" a
  if(unsavedQuote){setNotice("Save this draft first, then preview it. The preview shows the saved quote.");return;}
  previewingRef.current=true;setPreviewing(true);setNotice("");
  try{
-  const response=await fetch(`/api/jobs/${jobId}/quotes/preview`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({version:"quote-preview-command.v1",recipient})});
-  if(!currentJob())return;if(!response.ok){setNotice("The quote changed. Preview and approve it again.");return;}
+  const response=await fetch(`/api/jobs/${jobId}/quotes/preview`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({version:"quote-preview-command.v1",recipient,...(v2AddLine?{quoteRevision:revision}:{})})});
+  if(!currentJob())return;if(!response.ok){setNotice(v2AddLine?STALE_PREVIEW:"The quote changed. Preview and approve it again.");return;}
   const data=await response.json();if(!currentJob())return;
+  // V2: the server refuses a preview of any revision but the one shown here. Check the document's own total as well,
+  // so this editor never pairs a document with a price it does not print.
+  if(v2AddLine&&data.document?.totalPence!==result.totals.total.pence){setNotice(STALE_PREVIEW);return;}
   setSavedDocument(previous=>({...data.view,acceptedDocumentReferences:previous?.acceptedDocumentReferences,reference:data.document?.documentVersion===data.view.documentVersion?data.document?.reference:undefined,documentVersion:data.document?.documentVersion??data.view.documentVersion}));
   savedForm.current=JSON.stringify({lines,recipient,blocking});
   setPreview({version:data.document?.documentVersion??data.view.documentVersion,reference:data.document?.documentVersion===data.view.documentVersion?data.document?.reference:undefined,signature,documentId:data.view.documentId,hash:data.view.contentHash,bindingId:data.document?.jobParties?.bindingId??null,partyName:data.document?.customer?.name??"",issuerName:data.document?.issuer?.name??"A Builder Ltd"});

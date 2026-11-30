@@ -4464,3 +4464,54 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
 });
+
+test("C6 preview: a tab showing an older revision is refused, and an exclusion saved before the upgrade gets a new document", async () => {
+  const { draftJob, lines, save, sessionId } = await draftForPlan(["Joinery", "Decorating"], ["Fit a shelf", "Paint a door"]);
+  const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const partyView = await parties.view({ sessionId }, draftJob);
+  const recipient = "customer@jobguard-v2.invalid";
+  await parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Two-Tab Customer", email: recipient, phone: "+447700900043" },
+    customerRef: null,
+    site: { version: "site.v1", addressLines: ["44 Make-Believe Mews"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const preview = quoteRevision => quote.preview(draftJob, { version: "quote-preview-command.v1", recipient, quoteRevision });
+  const documents = async () => (await admin.query(
+    "SELECT count(*)::int AS n FROM app.quote_document_version WHERE job_id=$1", [draftJob])).rows[0].n;
+
+  // Tab A shows revision 1 (two lines at £95) and previews it.
+  const tabA = await preview(1);
+  assert.equal(tabA.document.netPence, 19000);
+  // Tab B prices the shelf at £190 and saves revision 2.
+  await save(1, lines.map((line, index) => index === 0 ? { ...line, unitRatePence: 19000 } : line));
+  const before = await documents();
+  // Tab A still shows revision 1, so its next preview is refused and no document is made.
+  await assert.rejects(preview(1), { message: "QUOTE_CHANGED" });
+  assert.equal(await documents(), before);
+  const tabB = await preview(2);
+  assert.equal(tabB.document.netPence, 28500);
+  assert.notEqual(tabB.view.documentId, tabA.view.documentId);
+
+  // An unsent preview made before excluded lines reached V2 documents is not reused once they do.
+  await save(2, lines.map((line, index) => index === 0 ? { ...line, unitRatePence: 19000 }
+    : { ...line, included: false, exclusionReason: "Customer will paint it" }));
+  const exclusion = "Paint a door: Customer will paint it";
+  const original = process.env.JOBGUARD_LOCAL_V2;
+  let old;
+  try {
+    process.env.JOBGUARD_LOCAL_V2 = "0";
+    old = await preview(3);
+  } finally { process.env.JOBGUARD_LOCAL_V2 = original; }
+  assert.ok(!old.document.exclusions.includes(exclusion));
+  const upgraded = await preview(3);
+  assert.notEqual(upgraded.view.documentId, old.view.documentId);
+  assert.ok(upgraded.document.exclusions.includes(exclusion));
+  assert.equal(upgraded.document.netPence, 19000);
+  const { rows: [kept] } = await admin.query("SELECT content_hash FROM app.quote_document_version WHERE id=$1", [old.view.documentId]);
+  assert.equal(kept.content_hash, old.view.contentHash);
+  assert.deepEqual(await preview(3).then(again => again.view.documentId), upgraded.view.documentId);
+});
