@@ -20,7 +20,8 @@
         "tools/v2/prices.browser.test.mjs",
         "tools/v2/test/browser-session.mjs",
         "tools/v2-browser-session.test.mjs",
-        ".github/workflows/ci.yml"
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs"
       ]
     }
   }

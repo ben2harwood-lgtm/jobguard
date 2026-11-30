@@ -211,7 +211,8 @@ jobs:
     # Keep the scope part identical to V2_SEED_REQUIRED in the checks gate.
     needs: [plan]
     if: ${{ needs.plan.outputs.run_seed == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main') }}
-    runs-on: ubuntu-24.04 # Playwright Chromium has no build for newer images yet (same pin as web)
+    # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4.2.2
