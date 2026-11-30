@@ -326,7 +326,10 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
   // Desktop P1 on 3134ded1: a one price applied and saved on a one-row room, then that row dismissed. The room stays
   // with no pricing choice and its price covers nothing, so Save review goes through; accepting the row again does too.
-  await applyHallway();
+  await hallway.getByRole("radio", { name: "One price for the room" }).check();
+  await hallway.getByLabel("Room price Hallway", { exact: true }).fill("600");
+  await hallway.getByRole("button", { name: /^Set one price/u }).click();
+  await page.getByRole("dialog", { name: "One price for Hallway" }).getByRole("button", { name: "Apply one price", exact: true }).click();
   await saveNow();
   await page.getByRole("button", { name: "Dismiss paint the walls", exact: true }).click();
   await expect(hallway.locator("fieldset.room-quote")).toHaveCount(0);
