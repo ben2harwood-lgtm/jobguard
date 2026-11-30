@@ -55,6 +55,16 @@ describe("V2-Q92 price book", () => {
     }
   });
 
+  it("a name of several words is one phrase, with only stop words inside it", () => {
+    const screws = rate({ name: "Box of screws", trade: "Carpentry", unit: "box", pencePerUnit: 800 });
+    for (const description of ["Two boxes of screws", "Box of the screws, for the shelves"]) {
+      expect(priceFromBook([line({ description, trade: "Carpentry", unit: "boxes" })], [screws])[0])
+        .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 800 }));
+    }
+    expect(priceFromBook([line({ description: "Box out the pipes, then screws", trade: "Carpentry", unit: "boxes" })], [screws])[0])
+      .toEqual(expect.objectContaining({ source: "needs_price" }));
+  });
+
   it("a material adds its markup once, rounded half-even to the penny", () => {
     const board = rate({ kind: "material", name: "Plasterboard sheet", trade: "Plastering", unit: "sheet", pencePerUnit: 1_099,
       markupBasisPoints: 1_500 });
@@ -70,7 +80,10 @@ describe("V2-Q92 price book", () => {
     for (const unpriced of [line({ trade: "Plumbing" }), line({ unit: "m" }), line({ description: "Fit six single sockets" }),
       // A time or length unit is not the item's noun, even when the line also names the item (Codex P1 on #1129).
       line({ description: "Fit double sockets over two days", unit: "days" }),
-      line({ description: "Fit double sockets along 5 m of wall", unit: "m" })]) {
+      line({ description: "Fit double sockets along 5 m of wall", unit: "m" }),
+      // A qualifier must sit with the item's own noun, not elsewhere in the line (Codex P2 on #1129).
+      line({ description: "Fit single sockets in the double bedroom" }), line({ description: "Fit double gang sockets" }),
+      line({ description: "Double-check the sockets" })]) {
       expect(priceFromBook([unpriced], [socket])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
     }
     expect(priceFromBook([line()], [])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
@@ -80,8 +93,8 @@ describe("V2-Q92 price book", () => {
     const plain = rate({ name: "Socket", pencePerUnit: 5_000 });
     const double = rate({ name: "Double socket", pencePerUnit: 6_500 });
     expect(priceFromBook([line()], [plain, double])[0]).toEqual(expect.objectContaining({ unitPricePence: 6_500 }));
-    const gang = rate({ name: "Gang socket", pencePerUnit: 6_000 });
-    expect(priceFromBook([line({ description: "Fit six double gang sockets" })], [double, gang]))
+    const single = rate({ name: "Single socket", pencePerUnit: 6_000 });
+    expect(priceFromBook([line({ description: "Fit double sockets and single sockets" })], [double, single]))
       .toEqual([{ source: "needs_price", unitPricePence: null, reason: "two_rates_fit" }]);
     const crew = [rate({ kind: "labour", name: "Electrician day", unit: "day" }), rate({ kind: "labour", name: "Electrician rate", unit: "day" })];
     expect(priceFromBook([line({ description: "Electrician to fit sockets", unit: "day" })], crew)[0])

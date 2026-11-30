@@ -85,22 +85,32 @@ function tokens(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) ?? []).map(token => /[\p{L}\p{N}]/u.test(token) ? singular(token) : "|");
 }
 /**
- * The rate's last name word must end the item in the line: "Door" prices "hang two doors in the hall" but not
- * "door handle" or "door lining", where another content word follows it.
+ * The rate's name must be one phrase in the line that ends the item: "Door" prices "hang two doors in the hall" but not
+ * "door handle" (another content word follows it), and "Double socket" prices "six double sockets" but not
+ * "single sockets in the double bedroom" (its qualifier belongs to another noun). Only stop words may sit inside the
+ * phrase ("box of screws"); punctuation or any other word breaks it.
  */
-function headEndsItem(head: string, lineTokens: readonly string[]): boolean {
+function phraseEndsItem(nameTokens: readonly string[], lineTokens: readonly string[]): boolean {
+  if (nameTokens.length === 0) return false;
   return lineTokens.some((token, index) => {
-    if (token !== head) return false;
+    if (token !== nameTokens.at(-1)) return false;
     const next = lineTokens[index + 1];
-    return next === undefined || next === "|" || STOP_WORDS.has(next) || /^\p{N}+$/u.test(next);
+    if (!(next === undefined || next === "|" || STOP_WORDS.has(next) || /^\p{N}+$/u.test(next))) return false;
+    let at = index - 1;
+    for (let wanted = nameTokens.length - 2; wanted >= 0; wanted -= 1) {
+      while (at >= 0 && STOP_WORDS.has(lineTokens[at]!)) at -= 1;
+      if (lineTokens[at] !== nameTokens[wanted]) return false;
+      at -= 1;
+    }
+    return true;
   });
 }
 
 /**
  * How well a rate fits a line, or null when it does not. Trade must match, and every word of the rate's name must
  * be in the line's words. A labour rate also needs the line measured in its own unit (day or hour); its unit words
- * ("day", "rate") are not part of the match. An item or material also needs its last name word to end the item in
- * the line (see headEndsItem) and the units to agree; a line without a unit fits an "each" rate.
+ * ("day", "rate") are not part of the match. An item or material also needs its name to be one phrase that ends the
+ * item in the line (see phraseEndsItem) and the units to agree; a line without a unit fits an "each" rate.
  */
 function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, lineTokens: readonly string[]): number | null {
   if (rate.trade !== line.trade) return null;
@@ -109,7 +119,7 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   const nameFits = named.length > 0 && named.every(word => lineWords.has(word));
   if (!nameFits) return null;
   if (rate.kind === "labour") return lineUnit === rateUnit ? named.length : null;
-  if (!headEndsItem(singular([...(rate.name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].at(-1) ?? ""), lineTokens)) return null;
+  if (!phraseEndsItem(tokens(rate.name).filter(token => token !== "|" && !STOP_WORDS.has(token)), lineTokens)) return null;
   // "6 sockets" has unit "socket" or none; both meet a "Double socket, each" rate. Only the item's own noun counts:
   // "days" or "m" is a different unit even when the line also names the item.
   const unitFits = lineUnit === rateUnit || (rateUnit === "each" && (lineUnit === "" || lineUnit === "each" || named.includes(lineUnit)));
