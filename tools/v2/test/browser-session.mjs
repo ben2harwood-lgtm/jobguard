@@ -5,7 +5,10 @@ export function v2Origin() {
   const origin = process.env.V2_TEST_ORIGIN;
   assert.ok(origin, "V2_TEST_ORIGIN must name the launcher's HTTPS phone origin");
   const url = new URL(origin);
-  assert.equal(url.protocol, "https:", "V2_TEST_ORIGIN must use HTTPS for Secure session cookies");
+  // Only with V2_TEST_LOOPBACK=1 (the CI v2-seed job): Chromium treats plain-HTTP loopback as a secure context, so
+  // Secure session cookies still hold there. Every other run needs the HTTPS phone origin.
+  const loopback = process.env.V2_TEST_LOOPBACK === "1" && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
+  assert.ok(url.protocol === "https:" || loopback, "V2_TEST_ORIGIN must use HTTPS for Secure session cookies, or plain HTTP on loopback");
   return url.origin;
 }
 

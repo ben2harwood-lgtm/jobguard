@@ -1,8 +1,9 @@
 import { PRICE_BOOK_MAX_MARKUP_BASIS_POINTS, PRICE_BOOK_MAX_PENCE, PRICE_BOOK_TRADES, sellPencePerUnit,
-  type PriceBookKind, type PriceBookRate, type PriceBookTrade } from "@jobguard/core";
+  type PriceBookKind, type PriceBookTrade, type PricedLine } from "@jobguard/core";
 
 /** One current rate as GET /api/v2-backend/price-book returns it. */
-export type Rate = PriceBookRate & { retired: boolean; recordedAt: string };
+export type Rate = { rateId: string; revision: number; kind: PriceBookKind; name: string; trade: PriceBookTrade; unit: string;
+  pencePerUnit: number; markupBasisPoints: number; retired: boolean; recordedAt: string };
 export type Draft = { rateId: string | null; revision: number; kind: PriceBookKind; trade: PriceBookTrade; name: string;
   unit: string; price: string; markup: string };
 
@@ -18,6 +19,22 @@ export function toPence(text: string): number | null {
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
 
+const PERCENT = /^(\d{1,3})(?:\.(\d{1,2}))?$/u;
+/** "20", "12.5", "12.25" to whole basis points; null when it is not a plain percentage. Never rounds. */
+export function toBasisPoints(text: string): number | null {
+  const match = PERCENT.exec(text.trim().replace(/%$/u, "").trim());
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
+/** 1250 to "12.5", 2000 to "20": the exact percentage, with no trailing zeros. */
+export function percentText(basisPoints: number): string {
+  const whole = Math.trunc(basisPoints / 100), part = String(basisPoints % 100).padStart(2, "0").replace(/0+$/u, "");
+  return part ? `${whole}.${part}` : String(whole);
+}
+
+/** The names the price book reads as a day or an hour (packages/core UNIT_ALIASES); the form offers only the two. */
+const LABOUR_UNITS: Readonly<Record<string, "day" | "hour">> = { day: "day", days: "day", hour: "hour", hours: "hour", hr: "hour", hrs: "hour" };
+
 /** The checks price-book-rate.v1 makes, in plain words, before anything is sent. */
 export function problems(draft: Draft): string[] {
   const out: string[] = [];
@@ -31,8 +48,9 @@ export function problems(draft: Draft): string[] {
   if (pence === null) out.push("Type the price in pounds and pence, such as 65 or 65.50.");
   else if (pence < 1) out.push("A price must be more than £0.00.");
   else if (pence > PRICE_BOOK_MAX_PENCE) out.push("A price can be at most £100,000 a unit.");
-  if (draft.kind === "material" && (!/^\d{1,3}$/u.test(draft.markup.trim()) || Number(draft.markup) * 100 > PRICE_BOOK_MAX_MARKUP_BASIS_POINTS)) {
-    out.push("Markup is a whole percentage from 0 to 500.");
+  const markup = toBasisPoints(draft.markup);
+  if (draft.kind === "material" && (markup === null || markup > PRICE_BOOK_MAX_MARKUP_BASIS_POINTS)) {
+    out.push("Markup is a percentage from 0 to 500, such as 20 or 12.5.");
   }
   return out;
 }
@@ -43,13 +61,26 @@ export function commandFor(draft: Draft, ids: { commandId: string; rateId: strin
     version: "price-book-rate.v1" as const, commandId: ids.commandId, rateId: draft.rateId ?? ids.rateId,
     expectedRevision: draft.rateId ? draft.revision : 0, kind: draft.kind, name: draft.name.trim(), trade: draft.trade,
     unit: draft.unit.trim().toLowerCase(), pencePerUnit: toPence(draft.price)!,
-    markupBasisPoints: draft.kind === "material" ? Number(draft.markup) * 100 : 0, retired,
+    markupBasisPoints: draft.kind === "material" ? toBasisPoints(draft.markup)! : 0, retired,
   };
 }
 
+/** A saved rate as the form shows it. A labour "hrs" or "days" opens as the hour or day the price book already reads it as. */
 export function draftOf(rate: Rate): Draft {
-  return { rateId: rate.rateId, revision: rate.revision, kind: rate.kind, trade: rate.trade, name: rate.name, unit: rate.unit,
-    price: (rate.pencePerUnit / 100).toFixed(2), markup: String(rate.markupBasisPoints / 100) };
+  const unit = rate.kind === "labour" ? LABOUR_UNITS[rate.unit.trim().toLowerCase()] ?? rate.unit : rate.unit;
+  return { rateId: rate.rateId, revision: rate.revision, kind: rate.kind, trade: rate.trade, name: rate.name, unit,
+    price: (rate.pencePerUnit / 100).toFixed(2), markup: percentText(rate.markupBasisPoints) };
+}
+
+export type Ids = { commandId: string; rateId: string };
+export type Attempt = { key: string; ids: Ids };
+/**
+ * The ids for saving this draft. Trying the same change again reuses the last attempt's ids, so a save whose answer was
+ * lost is replayed by the price book instead of adding the rate twice; a different change gets new ids.
+ */
+export function attemptFor(last: Attempt | null, draft: Draft, retired: boolean, newId: () => string): Attempt {
+  const key = JSON.stringify(commandFor(draft, { commandId: "", rateId: "" }, retired));
+  return last?.key === key ? last : { key, ids: { commandId: newId(), rateId: newId() } };
 }
 
 export function pounds(pence: number): string {
@@ -57,11 +88,13 @@ export function pounds(pence: number): string {
 }
 
 /** "£240.00 a day", "£65.00 each", "£18.00 cost + 20% = £21.60 per bag": the sell price is the one quotes use. */
-export function priceText(rate: Pick<Rate, "kind" | "unit" | "pencePerUnit" | "markupBasisPoints"> & Partial<Rate>): string {
+export function priceText(rate: Pick<Rate, "kind" | "unit" | "pencePerUnit" | "markupBasisPoints">): string {
   const per = rate.kind === "labour" ? `a ${rate.unit}` : rate.unit === "each" ? "each" : `per ${rate.unit}`;
   if (rate.kind === "material" && rate.markupBasisPoints > 0) {
-    const sell = sellPencePerUnit({ rateId: "00000000-0000-4000-8000-000000000000", revision: 1, name: "x", trade: "Other", ...rate } as PriceBookRate);
-    return `${pounds(rate.pencePerUnit)} cost + ${rate.markupBasisPoints / 100}% = ${pounds(sell)} ${per}`;
+    // Only the pricing fields: the calculator's schema is strict, and a listed rate also carries retired and recordedAt.
+    const sell = sellPencePerUnit({ rateId: "00000000-0000-4000-8000-000000000000", revision: 1, name: "x", trade: "Other",
+      kind: "material", unit: rate.unit, pencePerUnit: rate.pencePerUnit, markupBasisPoints: rate.markupBasisPoints });
+    return `${pounds(rate.pencePerUnit)} cost + ${percentText(rate.markupBasisPoints)}% = ${pounds(sell)} ${per}`;
   }
   return `${pounds(rate.pencePerUnit)} ${per}`;
 }
@@ -76,4 +109,23 @@ const codes: Record<string, string> = {
 };
 export function problemText(code: string | undefined): string {
   return codes[code ?? ""] ?? "Your prices could not be reached. Nothing was changed. Try again in a moment.";
+}
+/** True when a save got no clear answer (no response, or one JobGuard does not name): it may have been kept. */
+export function unconfirmed(code: string | undefined): boolean {
+  return !Object.hasOwn(codes, code ?? "");
+}
+/** A save that got no clear answer may still have been kept, so it never says "nothing was changed". */
+export function saveProblemText(code: string | undefined): string {
+  return unconfirmed(code) ? "JobGuard could not confirm the save. Your prices have been reloaded: check the list. Saving the same thing again will not add it twice." : codes[code!]!;
+}
+
+/** What the checker shows for one priced line: tag tone, tag, and the plain reason. */
+export function explain(result: PricedLine): [string, string, string] {
+  if (result.source === "price_book") return ["blue", "From your prices", `Priced from your prices: ${result.rate.name}, ${pounds(result.unitPricePence)}.`];
+  if (result.source === "said") return ["", "Your price", `You said ${pounds(result.unitPricePence)}, so your said price is used.`];
+  return ["amber", "Needs a price", result.reason === "two_rates_fit"
+    ? "Needs a price: two of your prices fit this line equally well, so neither is picked. Make one name more specific."
+    : result.reason === "several_items"
+      ? "Needs a price: this line names more than one item. Split it into one line per item."
+      : "Needs a price: none of your prices fits this line. Nothing is guessed."];
 }

@@ -17,7 +17,10 @@
         "apps/web/app/api/v2-backend/price-book/route.ts",
         "apps/web/app/api/v2-backend/price-book/route.test.ts",
         "apps/web/app/api/v2-backend/price-book/price/route.ts",
-        "tools/v2/prices.browser.test.mjs"
+        "tools/v2/prices.browser.test.mjs",
+        "tools/v2/test/browser-session.mjs",
+        "tools/v2-browser-session.test.mjs",
+        ".github/workflows/ci.yml"
       ]
     }
   }

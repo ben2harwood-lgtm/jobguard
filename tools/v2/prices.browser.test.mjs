@@ -1,5 +1,6 @@
 // V2-Q92-UI: Your prices, against the checked V2 server (including the HTTPS phone-mode server).
 // A rate added on the screen prices a quote line through the same price book rule a quote uses.
+// CI runs it in the v2-seed job against the loopback launcher (.github/workflows/ci.yml).
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -19,7 +20,7 @@ for (const width of [360, 1280]) {
   test(`Q92-UI add a price, see it price a quote line, change it, stop using it at ${width}px`, { timeout: 120_000 }, async () => {
     // A made-up word keeps this run's rate apart from any other rate in the shared practice firm.
     const tag = `zq${randomBytes(3).toString("hex").replace(/[0-9]/gu, "x")}`;
-    const name = `Socket ${tag}`, line = `Fit six socket ${tag} in the kitchen`;
+    const name = `Socket ${tag}`, line = `Fit six socket ${tag} in the kitchen`, material = `Adhesive ${tag}`;
     const context = await v2Context(browser, storageState, width);
     try {
       const page = await context.newPage(), foreign = [], errors = [];
@@ -31,11 +32,12 @@ for (const width of [360, 1280]) {
       await expect(main.getByRole("heading", { name: "Your prices", exact: true }).first()).toBeVisible();
       await expect(content.getByRole("button", { name: "Add a price", exact: true })).toBeVisible();
 
-      async function check(expected) {
+      async function check(expected, { said = "", text = line } = {}) {
         const checker = content.getByTestId("check-line");
-        await checker.getByLabel("Quote line", { exact: true }).fill(line);
+        await checker.getByLabel("Quote line", { exact: true }).fill(text);
         await checker.getByRole("combobox", { name: /^Trade/u }).selectOption("Electrics");
         await checker.getByLabel("Priced by", { exact: true }).fill("each");
+        await checker.getByLabel("Price you said (£, optional)", { exact: true }).fill(said);
         await checker.getByRole("button", { name: "Check this line", exact: true }).click();
         await expect(checker.getByTestId("check-result")).toContainText(expected);
       }
@@ -54,11 +56,37 @@ for (const width of [360, 1280]) {
       const row = content.getByTestId("rate-row").filter({ hasText: name });
       await expect(row).toContainText("£65.00 each");
       await check(`Priced from your prices: ${name}, £65.00.`);
+      await check("You said £75.00, so your said price is used.", { said: "75" });
+      await check("this line names more than one item. Split it", { text: `Fit socket ${tag} and switches` });
+      await check(`Priced from your prices: ${name}, £65.00.`);
+
+      // A material with a fractional markup lists its sell price, survives a reload, and opens for a change unaltered.
+      await content.getByRole("button", { name: "Add a price", exact: true }).click();
+      const materialForm = content.getByTestId("rate-form");
+      await materialForm.getByRole("radio", { name: /^Material/u }).check();
+      await materialForm.getByRole("combobox", { name: /^Trade/u }).selectOption("Tiling");
+      await materialForm.getByLabel("Name", { exact: true }).fill(material);
+      await materialForm.getByLabel("Priced by", { exact: true }).fill("bag");
+      await materialForm.getByLabel("Your cost (£)", { exact: true }).fill("18");
+      await materialForm.getByLabel("Markup (%)", { exact: true }).fill("12.5");
+      await materialForm.getByRole("button", { name: "Add this price", exact: true }).click();
+      await expect(content.getByRole("status").first()).toContainText(`Added “${material}”`);
+      await expect(content.getByTestId("rate-row").filter({ hasText: material })).toContainText("£18.00 cost + 12.5% = £20.25 per bag");
+      await page.reload();
+      const materialRow = content.getByTestId("rate-row").filter({ hasText: material });
+      await expect(materialRow).toContainText("£20.25 per bag");
+      await materialRow.getByRole("button", { name: `Change ${material}`, exact: true }).click();
+      await expect(content.getByTestId("rate-form").getByLabel("Markup (%)", { exact: true })).toHaveValue("12.5");
+      await content.getByRole("button", { name: "Keep the change", exact: true }).click();
+      await expect(content.getByTestId("rate-row").filter({ hasText: material })).toContainText("£20.25 per bag");
+      await check(`Priced from your prices: ${name}, £65.00.`);
 
       await row.getByRole("button", { name: `Change ${name}`, exact: true }).click();
       await content.getByTestId("rate-form").getByLabel("Price (£)", { exact: true }).fill("70");
       await content.getByRole("button", { name: "Keep the change", exact: true }).click();
       await expect(row).toContainText("£70.00 each");
+      // The £65 answer came from the old book, so it is gone rather than shown beside the new price.
+      await expect(content.getByTestId("check-result")).toHaveCount(0);
       await page.reload();
       await expect(content.getByTestId("rate-row").filter({ hasText: name })).toContainText("£70.00 each");
       await check(`Priced from your prices: ${name}, £70.00.`);
@@ -77,6 +105,9 @@ for (const width of [360, 1280]) {
       await content.getByRole("dialog", { name: `Stop using ${name}` }).getByRole("button", { name: "Stop using it", exact: true }).click();
       await expect(content.getByRole("status").first()).toContainText(`Stopped using “${name}”`);
       await expect(content.getByTestId("rate-row").filter({ hasText: name })).toHaveCount(0);
+      await content.getByTestId("rate-row").filter({ hasText: material }).getByRole("button", { name: `Stop using ${material}`, exact: true }).click();
+      await content.getByRole("dialog", { name: `Stop using ${material}` }).getByRole("button", { name: "Stop using it", exact: true }).click();
+      await expect(content.getByTestId("rate-row").filter({ hasText: material })).toHaveCount(0);
       await check("Needs a price: none of your prices fits this line.");
 
       assert.deepEqual(foreign, []);
