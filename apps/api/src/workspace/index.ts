@@ -144,3 +144,5 @@ export { ConnectorPromotionApplication } from "../connectors/promotion.applicati
 
 // Q06 V2-K9 RAMS draft (separate registration block).
 export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.js";
+// V2-K2A: builder-only calendar link application.
+export { CalendarFeedApplication, type CalendarFeed } from "./calendar-feed.application.js";

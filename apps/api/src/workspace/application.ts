@@ -1,3 +1,5 @@
+// V2-K2A
+import { CalendarFeedApplication } from "./calendar-feed.application.js";
 import { CommercialIntegrityV3Application } from "../commercial-integrity-v3.application.js";
 import { PaymentFeeApplication } from "../payment-fee.application.js";
 import { OidcApplication } from "../auth/sso/oidc.application.js";
@@ -121,9 +123,13 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const planClashes = new PlanClashApplication(dependencies.pool, dependencies.sessionId);
   // V2-F8 who was on site today.
   const siteAttendance = new SiteAttendanceApplication(dependencies.pool, dependencies.sessionId);
-  return Object.freeze({ planClashes, measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
+  return Object.freeze({ planClashes,
+    // V2-K2A: builder calendar link; no outbound actions.
+    calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
+    measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
-    choiceAllowances: new ChoiceAllowanceApplication(dependencies.pool, dependencies.sessionId), workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance,
+    choiceAllowances: new ChoiceAllowanceApplication(dependencies.pool, dependencies.sessionId),
+    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
     view: (jobId:string,query:unknown) => commercialIntegrityV3.view(dependencies.sessionId,jobId,query),
