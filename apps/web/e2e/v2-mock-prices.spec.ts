@@ -85,6 +85,9 @@ if (process.env.JOBGUARD_LOCAL_V2 !== "1") {
     await content.getByRole("button", { name: "Keep the change" }).click();
     await expect(content).toContainText("£70.00 each");
     await expect(content.getByRole("status")).toContainText("quotes already sent keep the old price");
+    const earlier = content.getByTestId("rate-row").filter({ hasText: "Double socket" }).getByTestId("earlier-prices");
+    await earlier.getByText(/Earlier prices \(2\)/).click();
+    await expect(earlier).toContainText("£65.00 each · kept for quotes that used it");
 
     await content.getByRole("button", { name: "Stop using Downlight" }).click();
     await expect(content.getByRole("dialog", { name: "Stop using Downlight" })).toBeVisible();

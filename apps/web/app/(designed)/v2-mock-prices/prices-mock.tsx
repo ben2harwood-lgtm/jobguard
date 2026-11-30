@@ -72,7 +72,7 @@ function Prices({ start, failing }: { start: readonly Rate[]; failing: boolean }
     const pence = Math.round(Number(draft.price) * 100), markupPercent = draft.kind === "material" ? Number(draft.markup) : 0;
     const values = { kind: draft.kind, trade: draft.trade, name: draft.name.trim(), unit: draft.unit.trim().toLowerCase(), pence, markupPercent };
     if (draft.id) {
-      setRates(all => all.map(r => r.id === draft.id ? { ...r, ...values, revision: r.revision + 1 } : r));
+      setRates(all => all.map(r => r.id === draft.id ? { ...r, ...values, revision: r.revision + 1, earlier: [...(r.earlier ?? []), priceText(r)] } : r));
       setDone(`Changed “${values.name}” in this preview. The earlier price stays in its history, and quotes already sent keep the old price.`);
     } else {
       setRates(all => [...all, { id: `new-${all.length + 1}`, revision: 1, retired: false, ...values }]);
@@ -93,12 +93,15 @@ function Prices({ start, failing }: { start: readonly Rate[]; failing: boolean }
     {groups.map(([trade, list]) => <Card key={trade} title={trade} sub={`${list.length} ${list.length === 1 ? "price" : "prices"}`}>
       {list.map(rate => <article className="card-body" data-testid="rate-row" key={rate.id} style={{ borderTop: "1px solid var(--line)" }}>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
-          <div><h3 style={{ margin: 0 }}>{rate.name}</h3><p style={{ margin: "4px 0" }}><strong>{priceText(rate)}</strong></p><Tag tone={rate.kind === "labour" ? "blue" : rate.kind === "material" ? "amber" : ""}>{kindLabel[rate.kind]}</Tag>{rate.revision > 1 && <small> · changed {rate.revision - 1} {rate.revision === 2 ? "time" : "times"}</small>}</div>
+          <div><h3 style={{ margin: 0 }}>{rate.name}</h3><p style={{ margin: "4px 0" }}><strong>{priceText(rate)}</strong></p><Tag tone={rate.kind === "labour" ? "blue" : rate.kind === "material" ? "amber" : ""}>{kindLabel[rate.kind]}</Tag></div>
           <div className="form-actions" style={{ flexWrap: "wrap" }}>
             <Action label={`Change ${rate.name}`} onClick={() => { setDone(""); setDraft({ id: rate.id, kind: rate.kind, trade: rate.trade, name: rate.name, unit: rate.unit, price: (rate.pence / 100).toFixed(2), markup: String(rate.markupPercent) }); }}>Change</Action>
             <Action label={`Stop using ${rate.name}`} onClick={() => setRetiring(rate.id)}>Stop using</Action>
           </div>
         </div>
+        {(rate.earlier?.length ?? 0) > 0 && <details data-testid="earlier-prices"><summary style={{ minHeight: 44, display: "flex", alignItems: "center" }}>Earlier prices ({rate.earlier!.length})<span className="sr-only"> for {rate.name}</span></summary>
+          {[...rate.earlier!].reverse().map((text, i) => <p key={i}>{text} · kept for quotes that used it</p>)}
+        </details>}
         {retiring === rate.id && <div role="dialog" aria-label={`Stop using ${rate.name}`} className="form" style={{ marginTop: 8 }}>
           <Note tone="warning">New quote lines will no longer get this price. Quotes that already used it keep it.</Note>
           <div className="form-actions" style={{ flexWrap: "wrap" }}>

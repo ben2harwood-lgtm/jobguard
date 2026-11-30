@@ -9,19 +9,19 @@ export type Trade = (typeof trades)[number];
 export type Kind = "labour" | "item" | "material";
 export const kindLabel: Record<Kind, string> = { labour: "Labour", item: "Fitted item", material: "Material" };
 
-export type Rate = { id: string; revision: number; kind: Kind; name: string; trade: Trade; unit: string; pence: number; markupPercent: number; retired: boolean };
+export type Rate = { id: string; revision: number; kind: Kind; name: string; trade: Trade; unit: string; pence: number; markupPercent: number; retired: boolean; earlier?: readonly string[] };
 
 export const exampleRates: readonly Rate[] = [
   { id: "r1", revision: 1, kind: "labour", name: "Electrician", trade: "Electrics", unit: "day", pence: 24000, markupPercent: 0, retired: false },
-  { id: "r2", revision: 2, kind: "item", name: "Double socket", trade: "Electrics", unit: "each", pence: 6500, markupPercent: 0, retired: false },
+  { id: "r2", revision: 2, kind: "item", name: "Double socket", trade: "Electrics", unit: "each", pence: 6500, markupPercent: 0, retired: false, earlier: ["£60.00 each"] },
   { id: "r3", revision: 1, kind: "item", name: "Downlight", trade: "Electrics", unit: "each", pence: 4500, markupPercent: 0, retired: false },
   { id: "r4", revision: 1, kind: "labour", name: "Plumber", trade: "Plumbing", unit: "day", pence: 26000, markupPercent: 0, retired: false },
   { id: "r5", revision: 1, kind: "item", name: "Radiator swap", trade: "Plumbing", unit: "each", pence: 18000, markupPercent: 0, retired: false },
   { id: "r6", revision: 1, kind: "item", name: "Wall tiling", trade: "Tiling", unit: "m2", pence: 5500, markupPercent: 0, retired: false },
   { id: "r7", revision: 1, kind: "material", name: "Wall tile adhesive", trade: "Tiling", unit: "bag", pence: 1800, markupPercent: 20, retired: false },
   { id: "r8", revision: 1, kind: "labour", name: "Decorator", trade: "Decorating", unit: "day", pence: 20000, markupPercent: 0, retired: false },
-  { id: "r9", revision: 3, kind: "item", name: "Internal door hang", trade: "Carpentry", unit: "each", pence: 9500, markupPercent: 0, retired: false },
-  { id: "r10", revision: 2, kind: "labour", name: "Labourer", trade: "Other", unit: "day", pence: 14000, markupPercent: 0, retired: true },
+  { id: "r9", revision: 3, kind: "item", name: "Internal door hang", trade: "Carpentry", unit: "each", pence: 9500, markupPercent: 0, retired: false, earlier: ["£85.00 each", "£90.00 each"] },
+  { id: "r10", revision: 2, kind: "labour", name: "Labourer", trade: "Other", unit: "day", pence: 14000, markupPercent: 0, retired: true, earlier: ["£140.00 a day"] },
 ];
 
 /** Fixed examples of how a quote line gets its price. They show the #1129 rule; the screen does not compute them. */
