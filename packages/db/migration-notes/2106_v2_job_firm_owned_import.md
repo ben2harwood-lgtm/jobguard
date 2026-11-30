@@ -149,6 +149,9 @@ view, no job data, or a contractor table with no practice rows (checked at the
 end of the seed run). An unclassified relation fails the seed. It found
 `app.customer_revision` (the customer's name and contact details) and
 `app.site_revision` (the address) open tenant-wide. `v2_practice_party` now
-hides a revision when every job bound to it is hidden
-(`app.v2_party_revision_hidden`); a revision no job is bound to yet stays
-readable, as a job not created yet does.
+decides per customer or site, across all its revisions, by the repository's
+identityScope rule (`app.v2_party_hidden`): the party is the firm's when a job
+it can see binds it (as customer or payer), or when the job.parties command
+that created or revised it names such a job. Create, revise and bind are
+separate commands, so an unbound party is normal (pre-review P1 on 582c31f6);
+a party no visible job reaches is hidden, failing closed.

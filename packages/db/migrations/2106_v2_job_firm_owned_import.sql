@@ -331,33 +331,53 @@ BEGIN
   GRANT EXECUTE ON FUNCTION app.v2_audit_chain(uuid) TO jobguard_runtime;
 
   -- Q98's catalog (tools/v2/firm-lock/practice-catalog.json) found the party revisions open: a customer revision holds
-  -- the customer's name and contact details and a site revision the address, both read tenant-wide. A revision is
-  -- hidden when every job bound to it is hidden from the current firm. A revision no job is bound to yet (one being
-  -- written in the same command) is not hidden.
-  CREATE INDEX IF NOT EXISTS v2_party_binding_customer_revision ON app.job_party_binding (tenant_id, customer_revision_id);
-  CREATE INDEX IF NOT EXISTS v2_party_binding_paying_revision ON app.job_party_binding (tenant_id, paying_party_revision_id);
-  CREATE INDEX IF NOT EXISTS v2_party_binding_site_revision ON app.job_party_binding (tenant_id, site_revision_id);
-  CREATE OR REPLACE FUNCTION app.v2_party_revision_hidden(t uuid, r uuid)
+  -- the customer's name and contact details and a site revision the address, both read tenant-wide. Visibility is
+  -- decided per customer or site, across all its revisions, by identityScope's rule (job-parties-repository.ts): the
+  -- party is the firm's when a job it can see binds it (as customer or payer), or when the job.parties command that
+  -- created or revised it names a job the firm can see. Creating, revising and binding are separate commands, so a
+  -- party can sit unbound for good (pre-review P1 on 582c31f6). A party no visible job reaches is hidden: fail closed.
+  -- The creating command's own INSERT needs no read, so it still writes.
+  CREATE INDEX IF NOT EXISTS v2_party_binding_customer ON app.job_party_binding (tenant_id, customer_id);
+  CREATE INDEX IF NOT EXISTS v2_party_binding_payer ON app.job_party_binding (tenant_id, paying_party_id);
+  CREATE INDEX IF NOT EXISTS v2_party_binding_site ON app.job_party_binding (tenant_id, site_id);
+  CREATE INDEX IF NOT EXISTS v2_audit_party_identity ON app.audit_event (tenant_id, ((payload -> 'references' ->> 'identityId')))
+    WHERE event_type IN ('job.parties.create_customer', 'job.parties.revise_customer', 'job.parties.create_site');
+  CREATE OR REPLACE FUNCTION app.v2_party_hidden(t uuid, kind text, party uuid)
   RETURNS boolean
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
   AS $fn$
   DECLARE
     jobs uuid[];
+    firm text;
   BEGIN
-    SELECT array_agg(DISTINCT b.job_id) INTO jobs FROM app.job_party_binding b
-      WHERE b.tenant_id = t AND (b.customer_revision_id = r OR b.paying_party_revision_id = r OR b.site_revision_id = r);
-    IF jobs IS NULL THEN RETURN false; END IF;
-    RETURN NOT EXISTS (SELECT 1 FROM unnest(jobs) j(id) WHERE NOT app.v2_job_hidden(t, j.id::text));
+    SELECT array_agg(DISTINCT j.id) INTO jobs FROM (
+      SELECT b.job_id AS id FROM app.job_party_binding b WHERE kind = 'customer' AND b.tenant_id = t AND b.customer_id = party
+      UNION SELECT b.job_id FROM app.job_party_binding b WHERE kind = 'customer' AND b.tenant_id = t AND b.paying_party_id = party
+      UNION SELECT b.job_id FROM app.job_party_binding b WHERE kind = 'site' AND b.tenant_id = t AND b.site_id = party
+      UNION SELECT e.subject_ref::uuid FROM app.audit_event e WHERE e.tenant_id = t
+        AND e.event_type IN ('job.parties.create_customer', 'job.parties.revise_customer', 'job.parties.create_site')
+        AND (e.payload -> 'references' ->> 'identityId') = party::text
+        AND (kind = 'site') = (e.event_type = 'job.parties.create_site')
+        AND e.subject_type = 'job' AND e.subject_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') j;
+    IF jobs IS NULL THEN RETURN true; END IF;
+    firm := app.current_firm_profile_key();
+    -- v2_job_hidden's rule, with the firm read once: hidden unless one of the jobs is visible.
+    RETURN NOT EXISTS (SELECT 1 FROM app.job x WHERE x.tenant_id = t AND x.id = ANY (jobs)
+      AND (CASE WHEN x.practice_session_digest IS NOT NULL
+          THEN coalesce(firm = 'practice:' || x.practice_session_digest, false)
+        WHEN x.provenance = 'imported' AND x.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
+          THEN app.v2_firm_owns_imported_job(x.tenant_id, x.id)
+        ELSE true END));
   END
   $fn$;
-  REVOKE ALL ON FUNCTION app.v2_party_revision_hidden(uuid, uuid) FROM PUBLIC;
-  GRANT EXECUTE ON FUNCTION app.v2_party_revision_hidden(uuid, uuid) TO jobguard_runtime;
+  REVOKE ALL ON FUNCTION app.v2_party_hidden(uuid, text, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_party_hidden(uuid, text, uuid) TO jobguard_runtime;
   DROP POLICY IF EXISTS v2_practice_party ON app.customer_revision;
   CREATE POLICY v2_practice_party ON app.customer_revision AS RESTRICTIVE FOR SELECT TO jobguard_runtime
-    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_party_revision_hidden(tenant_id, id));
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_party_hidden(tenant_id, 'customer', customer_id));
   DROP POLICY IF EXISTS v2_practice_party ON app.site_revision;
   CREATE POLICY v2_practice_party ON app.site_revision AS RESTRICTIVE FOR SELECT TO jobguard_runtime
-    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_party_revision_hidden(tenant_id, id));
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_party_hidden(tenant_id, 'site', site_id));
 
   -- A source claimed before the one-firm trigger by proposals on two firms' jobs fails closed: while any claim sits on
   -- a job the current firm can't see, the source is hidden from that firm too. Nothing is deleted, so the rows stay

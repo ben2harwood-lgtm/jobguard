@@ -7,7 +7,7 @@
     "app.audit_event": "2106 (Q100): an event naming a hidden job, or a quote document, decision, authorization or outbox action of one (v2_audit_hidden)",
     "app.capture_source": "2106: a source claimed by a hidden job's proposal (v2_capture_source_hidden_claim)",
     "app.command_receipt": "2106: a receipt naming a hidden job, quote document or decision (v2_receipt_hidden)",
-    "app.customer_revision": "2106 (found by this catalog): the customer's name and contact details, hidden when every job bound to it is (v2_party_revision_hidden)",
+    "app.customer_revision": "2106 (found by this catalog): the customer's name and contact details, the firm's only when a job it can see binds the customer or the job.parties command that made it names one (v2_party_hidden)",
     "app.decision": "2106: a decision whose subject is a hidden job or a row of one (v2_decision_subject_hidden)",
     "app.decision_resolution": "2106: follows its decision (v2_decision_hidden)",
     "app.final_check_terms_acceptance": "the bound practice session's own acceptance (final_check_request_scope)",
@@ -17,7 +17,7 @@
     "app.merchant": "the bound practice session's own materials (practice_material_digest)",
     "app.merchant_sku": "the bound practice session's own materials (practice_material_digest)",
     "app.merchant_sku_alias": "the bound practice session's own materials (practice_material_digest)",
-    "app.site_revision": "2106 (found by this catalog): the site address, hidden when every job bound to it is (v2_party_revision_hidden)",
+    "app.site_revision": "2106 (found by this catalog): the site address, by the same rule as the customer (v2_party_hidden)",
     "app.v2_chase_setting": "keyed by the bound firm (current_firm_profile_key)",
     "app.v2_crew_contact": "keyed by the bound firm (current_firm_profile_key)",
     "app.v2_price_book_rate": "keyed by the bound firm (current_firm_profile_key)"

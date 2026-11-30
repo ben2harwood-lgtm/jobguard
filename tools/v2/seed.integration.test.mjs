@@ -3077,6 +3077,32 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
     (await db.$client.query("SELECT count(*)::int AS n FROM app.site_revision WHERE id = $1", [binding.site_revision_id])).rows[0].n]);
   assert.deepEqual(await partyRows(owner), [1, 1], "the owner reads its imported job's customer and site");
   assert.deepEqual(await partyRows(other), [0, 0], "the other firm reads neither");
+  // Pre-review P1 on 582c31f6: creating, revising and binding are separate commands, so a party can stay unbound. A
+  // customer created on the imported job, then revised, and a site created there, none of them bound: each is the
+  // owner's through the job.parties event that names the job, and the other firm reads none. A party nothing links to a
+  // job is nobody's.
+  const [loneCustomer, loneSite, strayCustomer] = [randomUUID(), randomUUID(), randomUUID()];
+  const [firstRevision, secondRevision, siteRevision, strayRevision] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await asAdmin(`WITH c AS (INSERT INTO app.customer (tenant_id, id) VALUES ($1, $2), ($1, $6) RETURNING id),
+      cr AS (INSERT INTO app.customer_revision (tenant_id, id, customer_id, revision, payload) VALUES
+        ($1, $3, $2, 1, '{"version":"customer.v1","name":"Fictional Unbound Customer","type":"person","email":"unbound@jobguard-v2.invalid"}'),
+        ($1, $4, $2, 2, '{"version":"customer.v1","name":"Fictional Unbound Customer","type":"person","email":"revised@jobguard-v2.invalid"}'),
+        ($1, $7, $6, 1, '{"version":"customer.v1","name":"Fictional Stray Customer","type":"person","email":"stray@jobguard-v2.invalid"}') RETURNING id),
+      s AS (INSERT INTO app.site (tenant_id, id) VALUES ($1, $5) RETURNING id)
+    INSERT INTO app.site_revision (tenant_id, id, site_id, revision, payload, match_key) VALUES ($1, $8, $5, 1,
+      '{"version":"site.v1","addressLines":["3 Fictional Unbound Lane"],"town":"London","postcode":"SW1A 1AA"}', '[]')`,
+  [DEMO_TENANT_ID, loneCustomer, firstRevision, secondRevision, loneSite, strayCustomer, strayRevision, siteRevision]);
+  const partyEvent = (action, identityId) => ({ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actorId}`,
+    eventType: `job.parties.${action}`, subjectType: "job", subjectRef: importedJob,
+    payload: { references: { commandId: randomUUID(), identityId }, hashes: { request: "b".repeat(64) }, classifications: { action: "operational" } } });
+  await withTenant(runtime, owner, db => appendAuditBatch(db, [partyEvent("create_customer", loneCustomer),
+    partyEvent("revise_customer", loneCustomer), partyEvent("create_site", loneSite)]));
+  const unbound = async scope => withTenant(runtime, scope, async db => [
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE customer_id = $1", [loneCustomer])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.site_revision WHERE site_id = $1", [loneSite])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE customer_id = $1", [strayCustomer])).rows[0].n]);
+  assert.deepEqual(await unbound(owner), [2, 1, 0], "the owner reads its unbound customer's two revisions and its unbound site; nobody reads the stray");
+  assert.deepEqual(await unbound(other), [0, 0, 0], "the other firm reads none of them");
   // An imported job no firm imported is visible to no practice firm, its "importer" included.
   assert.equal(await jobRow(owner, orphanJob), 0);
   for (const table of populated) assert.equal(await rowsOf(owner, table, orphanJob), 0, `${table} orphan rows`);
