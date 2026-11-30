@@ -137,3 +137,128 @@ describe("K5A-1 every approved extra counts", () => {
     expect(result.amounts.reduce((a, b) => a + b, 0) + result.unscheduledExtras).toBe(13000);
   });
 });
+
+describe("K5 train review repairs", () => {
+  const split = (kind: "fixed" | "percentage", value: string): PaymentStage => ({ ...stages[0]!, split: { kind, value } });
+  it("an overallocated split is refused before rounding, never saved with clipped amounts", () => {
+    expect(() => initialStageAmounts(10000, [split("fixed", "80.00"), split("percentage", "50"), split("percentage", "0")]))
+      .toThrow("SCHEDULE_INVALID");
+    // Exactly full is still allowed, and a penny of half-even rounding is still absorbed by the remainder.
+    expect(initialStageAmounts(10000, [split("fixed", "80.00"), split("percentage", "20"), split("percentage", "0")])).toEqual([8000, 2000, 0]);
+    expect(initialStageAmounts(3, [split("percentage", "50"), split("percentage", "50"), split("percentage", "0")])).toEqual([2, 1, 0]);
+  });
+  it("an exactly funded mixed split saves: rounding pennies come from the percentage stages, not a later fixed amount", () => {
+    // £100.10 as 15%, 15%, £70.07 and the rest: both 15% stages round to £15.02, which would leave £70.06.
+    expect(initialStageAmounts(10010, [split("percentage", "15"), split("percentage", "15"), split("fixed", "70.07"),
+      split("percentage", "0")])).toEqual([1502, 1501, 7007, 0]);
+  });
+  it("revising an omission reverses its earlier allocation first: £20 off, then £5 off, leaves £5 to draft", () => {
+    const two = [split("fixed", "90.00"), split("percentage", "100")];
+    const omission = (pence: number, at: string) => ({ kind: "extra" as const, variationId: "omission", pence, at });
+    const first = replayPaymentSchedule(10000, two, [due(0), omission(-2000, "2026-11-24T13:00:00.000Z")], now);
+    expect(first.amounts).toEqual([9000, 1000]);
+    expect(first.unscheduledExtras).toBe(-2000);
+    const revised = replayPaymentSchedule(10000, two, [due(0), omission(-2000, "2026-11-24T13:00:00.000Z"),
+      omission(-500, "2026-11-24T14:00:00.000Z")], now);
+    expect(revised.amounts).toEqual([9000, 500]);
+    expect(revised.unscheduledExtras).toBe(0);
+    expect(revised.extrasSinceSchedule).toBe(-500);
+    expect(revised.amounts.reduce((a, b) => a + b, 0) + revised.unscheduledExtras).toBe(9500);
+  });
+  it("revising an omission up past the stages left lands where the same omission approved directly would (desktop Codex P1 on 844748a1)", () => {
+    const two = [split("fixed", "90.00"), split("percentage", "100")];
+    const omission = (pence: number, at: string) => ({ kind: "extra" as const, variationId: "omission", pence, at });
+    const first = replayPaymentSchedule(10000, two, [due(0), omission(-500, "2026-11-24T13:00:00.000Z")], now);
+    expect(first.amounts).toEqual([9000, 500]);
+    const revised = replayPaymentSchedule(10000, two, [due(0), omission(-500, "2026-11-24T13:00:00.000Z"),
+      omission(-2000, "2026-11-24T14:00:00.000Z")], now);
+    const direct = replayPaymentSchedule(10000, two, [due(0), omission(-2000, "2026-11-24T14:00:00.000Z")], now);
+    expect(revised.amounts).toEqual([9000, 1000]);
+    expect(revised.unscheduledExtras).toBe(-2000);
+    expect([revised.amounts, revised.unscheduledExtras]).toEqual([direct.amounts, direct.unscheduledExtras]);
+    // And back down again: the £5 it ends at is drafted from the open stage, with nothing left outside.
+    const back = replayPaymentSchedule(10000, two, [due(0), omission(-500, "2026-11-24T13:00:00.000Z"),
+      omission(-2000, "2026-11-24T14:00:00.000Z"), omission(-500, "2026-11-24T15:00:00.000Z")], now);
+    expect([back.amounts, back.unscheduledExtras]).toEqual([[9000, 500], 0]);
+  });
+  it("revising an extra after a stage froze keeps the frozen share and drafts only the rest (desktop Codex P1 on 86329aa0)", () => {
+    // £1,000 as 90/10. A £200 extra makes £1,080 and £120; stage 0 freezes at £1,080; the extra is revised to £210.
+    const split90 = [split("percentage", "90"), split("percentage", "10")];
+    const change = (pence: number, at: string) => ({ kind: "extra" as const, variationId: "extra", pence, at });
+    const freeze = { index: 0, at: "2026-11-24T13:30:00.000Z", countedApprovalIds: ["a200"], amountPence: 108000 };
+    const approved = { ...change(20000, "2026-11-24T13:00:00.000Z"), approvalId: "a200" };
+    const first = replayPaymentSchedule(100000, split90, [approved], now);
+    expect(first.amounts).toEqual([108000, 12000]);
+    const revised = replayPaymentSchedule(100000, split90, [approved, change(21000, "2026-11-24T14:00:00.000Z")], now, [freeze]);
+    expect(revised.amounts).toEqual([108000, 13000]);
+    expect(revised.unscheduledExtras).toBe(0);
+    expect(revised.extrasSinceSchedule).toBe(21000);
+    expect(revised.amounts.reduce((a, b) => a + b, 0) + revised.unscheduledExtras).toBe(121000);
+    // Down below the frozen share: stage 1 can't go under nothing, so the rest waits outside the stages.
+    const down = replayPaymentSchedule(100000, split90, [approved, change(5000, "2026-11-24T14:00:00.000Z")], now, [freeze]);
+    expect([down.amounts, down.unscheduledExtras]).toEqual([[108000, 10000], -13000]);
+  });
+  it("revising an extra after another variation used the open balance changes only by the difference (desktop Codex P1 on 06b20d92)", () => {
+    // £1,000 as £900 (due) and £100. A £200 extra makes the open stage £300; a £250 omission takes it to £50; the extra
+    // is then revised to £210: £60 to draft and nothing outside, not £260 and -£200.
+    const two = [split("fixed", "900.00"), split("percentage", "100")];
+    const change = (id: string, pence: number, at: string) => ({ kind: "extra" as const, variationId: id, pence, at });
+    const facts = [due(0), change("extra", 20000, "2026-11-24T13:00:00.000Z"), change("omission", -25000, "2026-11-24T13:30:00.000Z")];
+    expect(replayPaymentSchedule(100000, two, facts, now).amounts).toEqual([90000, 5000]);
+    const revised = replayPaymentSchedule(100000, two, [...facts, change("extra", 21000, "2026-11-24T14:00:00.000Z")], now);
+    expect([revised.amounts, revised.unscheduledExtras]).toEqual([[90000, 6000], 0]);
+    expect(revised.extrasSinceSchedule).toBe(-4000);
+  });
+  it("a revision whose earlier share can't come off the stages leaves them as they are (desktop Codex P1 on 3ff23923)", () => {
+    // £900 due and £100 open. A £200 extra and a £250 omission leave £50 open. The extra is revised down to £100, then
+    // revised again at the same £100 with only its description changed. The open stage stays £50 through both, with
+    // -£100 outside, and a freeze takes that £50, not £250.
+    const two = [split("fixed", "900.00"), split("percentage", "100")];
+    const change = (id: string, pence: number, at: string) => ({ kind: "extra" as const, variationId: id, pence, at });
+    const facts = [due(0), change("extra", 20000, "2026-11-24T13:00:00.000Z"), change("omission", -25000, "2026-11-24T13:30:00.000Z"),
+      change("extra", 10000, "2026-11-24T14:00:00.000Z")];
+    const down = replayPaymentSchedule(100000, two, facts, now);
+    expect([down.amounts, down.unscheduledExtras]).toEqual([[90000, 5000], -10000]);
+    const same = [...facts, change("extra", 10000, "2026-11-24T14:30:00.000Z")];
+    const neutral = replayPaymentSchedule(100000, two, same, now);
+    expect([neutral.amounts, neutral.unscheduledExtras]).toEqual([[90000, 5000], -10000]);
+    const drafted = replayPaymentSchedule(100000, two, same, now,
+      [{ index: 1, at: "2026-11-24T15:00:00.000Z", countedApprovalIds: [], amountPence: neutral.amounts[1]! }]);
+    expect([drafted.amounts, drafted.unscheduledExtras, drafted.due]).toEqual([[90000, 5000], -10000, [true, true]]);
+    expect(drafted.amounts.reduce((a, b) => a + b, 0) + drafted.unscheduledExtras).toBe(85000);
+  });
+  it("re-approving a variation at the same amount leaves it where it sits (desktop Codex P1 on 89fd2f32)", () => {
+    // £900 due and £100 open. A £200 omission can't fit and waits outside; a £300 extra makes the open stage £400. The
+    // omission is re-approved at £200 with a new description: the stage stays £400 and freezes there, with -£200 outside.
+    const two = [split("fixed", "900.00"), split("percentage", "100")];
+    const change = (id: string, pence: number, at: string) => ({ kind: "extra" as const, variationId: id, pence, at });
+    const facts = [due(0), change("omission", -20000, "2026-11-24T13:00:00.000Z"), change("extra", 30000, "2026-11-24T13:30:00.000Z"),
+      change("omission", -20000, "2026-11-24T14:00:00.000Z")];
+    const same = replayPaymentSchedule(100000, two, facts, now);
+    expect([same.amounts, same.unscheduledExtras]).toEqual([[90000, 40000], -20000]);
+    const drafted = replayPaymentSchedule(100000, two, facts, now,
+      [{ index: 1, at: "2026-11-24T15:00:00.000Z", countedApprovalIds: [], amountPence: same.amounts[1]! }]);
+    expect([drafted.amounts, drafted.unscheduledExtras]).toEqual([[90000, 40000], -20000]);
+  });
+  it("a corrected omission is shared by the planned split, not by the rounded balances the first one left (desktop Codex P1 on 107aebfd)", () => {
+    const halves = [{ label: "First half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "acceptance" as const } },
+      { label: "Second half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "date" as const, date: "2099-01-01" } }];
+    const omission = (pence: number, at: string) => ({ kind: "extra" as const, variationId: "omission", pence, at });
+    const first = replayPaymentSchedule(100000, halves, [omission(-99999, "2026-11-24T13:00:00.000Z")], now);
+    expect(first.amounts).toEqual([0, 1]);
+    const corrected = replayPaymentSchedule(100000, halves, [omission(-99999, "2026-11-24T13:00:00.000Z"),
+      omission(-10000, "2026-11-24T14:00:00.000Z")], now);
+    const direct = replayPaymentSchedule(100000, halves, [omission(-10000, "2026-11-24T14:00:00.000Z")], now);
+    expect(corrected.amounts).toEqual([45000, 45000]);
+    expect(corrected.amounts).toEqual(direct.amounts);
+    // The projection a draft freezes from shows the same stage amounts.
+    expect(projectPaymentSchedule(100000, halves, [omission(-99999, "2026-11-24T13:00:00.000Z"),
+      omission(-10000, "2026-11-24T14:00:00.000Z")], now).stages.map(stage => stage.amount)).toEqual(["450.00", "450.00"]);
+  });
+
+  it("a revision of an extra that was shared across the stages still applies only its difference", () => {
+    const result = replayPaymentSchedule(10000, stages, [extra(700), extra(800, "2026-11-24T14:00:00.000Z")], now);
+    expect(result.amounts.reduce((a, b) => a + b, 0)).toBe(10800);
+    expect(result.unscheduledExtras).toBe(0);
+  });
+});

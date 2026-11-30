@@ -33,9 +33,17 @@ async function v2Exclusions(db:TenantTransaction,quoteRevisionId:string){
   WHERE quote_revision_id=$1 AND NOT included AND nullif(exclusion_reason,'') IS NOT NULL ORDER BY ordinal`,[quoteRevisionId])).rows;
  return rows.flatMap(row=>v2ExclusionEntries(row.description,row.exclusion_reason));
 }
+// The exclusions a document of this revision must list now. V2 lists only this quote's own excluded lines with their
+// reasons, so a priced "Replace shelves" line is never also listed as excluded (desktop Codex P1 on f84ee361); the
+// fixture's fixed line stays for the V1 practice journey.
+const documentExclusions=async(db:TenantTransaction,quoteRevisionId:string)=>process.env.JOBGUARD_LOCAL_V2==="1"?await v2Exclusions(db,quoteRevisionId):["Replace shelves — not in this practice quote"];
+// V2: the newest document of the job that was sent. Only that one can still be accepted (0743), so a sent document is
+// reused only while it is the newest sent one (desktop Codex P1 on 86329aa0: after a later send to another recipient,
+// reopening for the first makes a fresh preview to approve and send rather than one acceptance refuses).
+async function newestSent(db:TenantTransaction,jobId:string){return Number((await db.$client.query(`SELECT coalesce(max(d.document_version),0) newest FROM app.quote_document_version d JOIN app.quote_send s ON (s.tenant_id,s.document_id)=(d.tenant_id,d.id) WHERE d.job_id=$1`,[jobId])).rows[0]?.newest??0);}
 export class QuoteDeliveryRepository{
  constructor(private readonly pool:Pool){}
- async preview(context:VerifiedTenantContext,jobId:string,recipient:string){
+ async preview(context:VerifiedTenantContext,jobId:string,recipient:string,expectedRevision?:number){
   if(!recipient.endsWith(".invalid"))throw new Error("SYNTHETIC_RECIPIENT_REQUIRED");
   return withTenant(this.pool,context,async db=>{
    await lockQuoteScope(db,jobId);
@@ -47,15 +55,27 @@ export class QuoteDeliveryRepository{
    const r=(await db.$client.query<any>(`SELECT qr.*,coalesce(json_agg(json_build_object('id',ql.id,'scopeItemId',ql.scope_item_id,'scopeRevisionId',ql.scope_revision_id,'description',ql.description,'origin',ql.origin,'included',ql.included,'exclusionReason',ql.exclusion_reason,'quantity',ql.quantity_decimal,'unit',ql.unit,'unitRatePence',ql.unit_rate_pence,'discountPercent',ql.discount_decimal,'taxTreatment',ql.tax_treatment,'rateProvenance',ql.rate_provenance,'category',ql.category,'region',ql.region) ORDER BY ql.ordinal) FILTER(WHERE ql.included),'[]') lines FROM app.quote_revision qr JOIN app.quote_draft qd ON(qd.tenant_id,qd.current_revision_id)=(qr.tenant_id,qr.id) LEFT JOIN app.quote_line ql ON(ql.tenant_id,ql.quote_revision_id)=(qr.tenant_id,qr.id) WHERE qr.job_id=$1 AND qr.issuable=true GROUP BY qr.tenant_id,qr.id`,[jobId])).rows[0];
    // The same code as the coverage refusal (quote-repository), so callers can read it the same way.
    if(!r)throw Object.assign(new Error("QUOTE_NOT_ISSUABLE"),{code:"QUOTE_NOT_ISSUABLE"});
+   // A caller that names the revision it shows (the V2 editor) gets a refusal when another tab saved since, so it
+   // never pairs a newer document with the prices it still displays. The refusal rolls back the reference too.
+   if(expectedRevision!==undefined&&Number(r.revision)!==expectedRevision)throw Object.assign(new Error("QUOTE_CHANGED"),{code:"QUOTE_CHANGED"});
    await assertQuoteScopeCoverage(db,context.tenantId,jobId,r.id);
-   const excluded=await v2Exclusions(db,r.id);
+   const exclusions=await documentExclusions(db,r.id);
    const lines=(r.lines as QuoteLine[]).map(line=>({scopeItemId:line.scopeItemId,description:line.description,quantity:line.quantity,unit:line.unit,netPence:evaluateDraftQuote({currency:r.currency,taxPolicyVersion:r.tax_policy_version,lines:[line]}).totals.net.pence}));
    if(lines.reduce((total,line)=>total+line.netPence,0)!==Number(r.net_pence))throw new Error("QUOTE_LINE_TOTALS_MISMATCH");
    const issuer=await firmProfileIssuer(db,jobId);
-   const old=(await db.$client.query<any>(`SELECT id,content_hash,snapshot FROM app.quote_document_version WHERE job_id=$1 AND quote_revision_id=$2 AND customer->>'email'=$3 AND parties_snapshot->>'bindingId'=$4 AND reference=$5 ORDER BY document_version DESC LIMIT 1`,[jobId,r.id,recipient,parties.bindingId,reference])).rows[0];
-   if(old){const document=quoteDocumentV1.parse(old.snapshot),pdf=renderQuotePdf(document),hash=createHash("sha256").update(pdf).digest("hex");if(old.content_hash!==hash)throw new Error("QUOTE_CHANGED");if(JSON.stringify(document.issuer)===JSON.stringify(issuer)&&document.lines.length===lines.length&&document.lines.every((line,index)=>line.netPence===lines[index]!.netPence))return{documentId:old.id,document,hash,pdf};}
-   const maximum=Number((await db.$client.query(`SELECT coalesce(max(document_version),0) maximum FROM app.quote_document_version WHERE job_id=$1`,[jobId])).rows[0]?.maximum??0),documentVersion=Math.max(r.revision,maximum+1);
-   const document=quoteDocumentV1.parse(attachCancellationKit({jobParties:parties,schemaVersion:"quote-document.v1",documentVersion,reference,quoteRevisionId:r.id,currency:"GBP",issuer,customer:{name:parties.customer.name,address:[...parties.site.addressLines,parties.site.town,parties.site.postcode],email:recipient},lines,exclusions:["Replace shelves — not in this practice quote",...excluded],qualifications:["Synthetic fixture only; subject to clear site access"],subtotalPence:Number(r.subtotal_pence),discountPence:Number(r.discount_pence),netPence:Number(r.net_pence),taxPence:Number(r.tax_pence),totalPence:Number(r.total_pence)},process.env.JOBGUARD_ENV));
+   const maximum=Number((await db.$client.query(`SELECT coalesce(max(document_version),0) maximum FROM app.quote_document_version WHERE job_id=$1`,[jobId])).rows[0]?.maximum??0);
+   // A document already sent is immutable: a preview of the same revision returns it even if this version would list
+   // other exclusions, so its customer's acceptance can still be recorded against its own id and hash (desktop Codex P1
+   // on 107aebfd: a quote sent before the exclusions change). Editing the quote makes a new revision and a new document.
+   // V2 sends only the job's newest document, so a V2 preview reuses a document only while it is the newest one
+   // (after a preview for another recipient, going back makes a new document rather than an unsendable old one).
+   // A document already sent stays reusable while it is the newest sent one: its acceptance is recorded against it, and
+   // nothing is sent again (desktop Codex P1 on 844748a1: an unsent preview for another recipient must not hide the
+   // quote the customer received). See newestSent for a later send to someone else.
+   const old=(await db.$client.query<any>(`SELECT id,content_hash,snapshot,document_version,EXISTS(SELECT FROM app.quote_send s WHERE (s.tenant_id,s.document_id)=(quote_document_version.tenant_id,quote_document_version.id)) sent FROM app.quote_document_version WHERE job_id=$1 AND quote_revision_id=$2 AND customer->>'email'=$3 AND parties_snapshot->>'bindingId'=$4 AND reference=$5 ORDER BY document_version DESC LIMIT 1`,[jobId,r.id,recipient,parties.bindingId,reference])).rows[0];
+   if(old){const document=quoteDocumentV1.parse(old.snapshot),pdf=renderQuotePdf(document),hash=createHash("sha256").update(pdf).digest("hex");if(old.content_hash!==hash)throw new Error("QUOTE_CHANGED");if((process.env.JOBGUARD_LOCAL_V2!=="1"||Number(old.document_version)===(old.sent?await newestSent(db,jobId):maximum))&&JSON.stringify(document.issuer)===JSON.stringify(issuer)&&(old.sent||JSON.stringify(document.exclusions)===JSON.stringify(exclusions))&&document.lines.length===lines.length&&document.lines.every((line,index)=>line.netPence===lines[index]!.netPence))return{documentId:old.id,document,hash,pdf};}
+   const documentVersion=Math.max(r.revision,maximum+1);
+   const document=quoteDocumentV1.parse(attachCancellationKit({jobParties:parties,schemaVersion:"quote-document.v1",documentVersion,reference,quoteRevisionId:r.id,currency:"GBP",issuer,customer:{name:parties.customer.name,address:[...parties.site.addressLines,parties.site.town,parties.site.postcode],email:recipient},lines,exclusions,qualifications:["Synthetic fixture only; subject to clear site access"],subtotalPence:Number(r.subtotal_pence),discountPence:Number(r.discount_pence),netPence:Number(r.net_pence),taxPence:Number(r.tax_pence),totalPence:Number(r.total_pence)},process.env.JOBGUARD_ENV));
    const pdf=renderQuotePdf(document),hash=createHash("sha256").update(pdf).digest("hex");
    const id=randomUUID();await db.$client.query(`INSERT INTO app.quote_document_version(id,tenant_id,job_id,quote_revision_id,document_version,reference,content_hash,object_key,object_version_id,pdf_byte_length,issuer,customer,snapshot)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[id,context.tenantId,jobId,r.id,document.documentVersion,document.reference,hash,`runtime/quotes/${id}.pdf`,hash,pdf.byteLength,JSON.stringify(document.issuer),JSON.stringify(document.customer),JSON.stringify(document)]);return{documentId:id,document,hash,pdf};
   });
@@ -74,6 +94,16 @@ export class QuoteDeliveryRepository{
     const prior=(await db.$client.query<{content_hash:string;recipients:string[]}>(`SELECT content_hash,recipients FROM app.quote_send WHERE job_id=$1 AND document_id=$2`,[jobId,input.documentId])).rows[0];
     if(prior&&(prior.content_hash!==input.contentHash||JSON.stringify(prior.recipients)!==JSON.stringify([input.recipient])))throw new Error("COMMAND_CONFLICT");
     if(artifact.content_hash!==input.contentHash||artifact.snapshot.customer.email!==input.recipient)throw new Error("QUOTE_CHANGED");
+    // V2: a first send must be of the draft's current revision and its newest document, checked under the draft row lock
+    // that saving takes, so a tab still holding an older preview can't send a price another tab has replaced, nor a PDF a
+    // later preview of the same revision replaced (an exclusion added). A replay of a send is unchanged.
+    if(!prior&&process.env.JOBGUARD_LOCAL_V2==="1"){
+     const current=(await db.$client.query<{id:string|null;newest:number|null}>(`SELECT current_revision_id::text AS id,(SELECT max(d.document_version) FROM app.quote_document_version d WHERE d.tenant_id=$1 AND d.job_id=$2) AS newest FROM app.quote_draft WHERE tenant_id=$1 AND job_id=$2 FOR UPDATE`,[context.tenantId,jobId])).rows[0];
+     const sent=quoteDocumentV1.parse(artifact.snapshot);
+     if(current?.id!==sent.quoteRevisionId||Number(current?.newest)!==Number(artifact.document_version))throw new Error("QUOTE_CHANGED");
+     // A document made before its revision's exclusions reached V2 PDFs (an unsent pre-upgrade preview) is refused too.
+     if(JSON.stringify(sent.exclusions)!==JSON.stringify(await documentExclusions(db,sent.quoteRevisionId)))throw new Error("QUOTE_CHANGED");
+    }
     if(!prior)currentIssuer=await firmProfileIssuer(db,jobId,expectedIssuer);
    },
    mutate:async(db,command)=>{

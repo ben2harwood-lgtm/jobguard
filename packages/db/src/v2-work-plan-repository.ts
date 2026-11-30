@@ -113,12 +113,31 @@ export class WorkPlanRepository {
     });
   }
 
+  // V2-C9: the current revision's plan as stored, or null when none has been made yet. It never inserts,
+  // takes no draft lock and appends nothing, so a GET can call it.
+  async readCurrent(context: VerifiedTenantContext, jobId: string) {
+    return withTenant(this.pool, context, async ({ $client }) => {
+      const head = await this.planHead($client, context.tenantId, jobId);
+      this.requireCurrentRevision(head);
+      return this.readPlan($client, [context.tenantId, jobId, head.quoteRevisionId], head);
+    });
+  }
+
   // Same as open, inside a caller's transaction (it takes the draft lock again first). Lets a caller that
   // holds the draft lock read the work exactly as it stands under that lock.
   async openIn(database: TenantTransaction, tenantId: string, jobId: string) {
     const head = await this.planHead(database.$client, tenantId, jobId, true);
     this.requireCurrentRevision(head);
     return this.generatePlan(database, [tenantId, jobId, head.quoteRevisionId], head);
+  }
+
+  // V2-E5A: read-only. The current effective plan in the caller's transaction, or null if none exists yet.
+  // Unlike open(), it never generates a plan, so it writes nothing and appends no audit event. Unlike
+  // readCurrent (C9), it runs in the caller's transaction and answers null instead of refusing.
+  async readCurrentIn(client: PoolClient, tenantId: string, jobId: string) {
+    const head = await this.planHead(client, tenantId, jobId);
+    if (!head?.quoteRevisionId) return null;
+    return this.readPlan(client, [tenantId, jobId, head.quoteRevisionId], head);
   }
 
   // Called inside quote save, under the same draft lock and before the audit append.

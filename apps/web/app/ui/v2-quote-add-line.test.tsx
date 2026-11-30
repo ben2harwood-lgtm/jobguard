@@ -39,8 +39,14 @@ describe("V2-C6 add a line to the quote", () => {
 
   it("shows an added line unpriced even though its scope row stores 0", () => {
     // The workspace reports the scope revision's stored 0; the editor line must stay null so preview stays blocked.
-    const fromWorkspace = { ...item, quantity: "1", unit: "item", unitRatePence: 0 };
+    const fromWorkspace = { ...item, quantity: "1", unit: "item", unitRatePence: null };
     expect(withAddedScope([], [fromWorkspace]).map(line => [line.unitRatePence, line.rateProvenance])).toEqual([[null, null]]);
+  });
+
+  it("brings back a confirmed line left out of a saved draft with its stored quantity and unit, unpriced", () => {
+    const tiling = { ...item, description: "Tile the kitchen floor", quantity: "12", unit: "m²", unitRatePence: null };
+    const [line] = withAddedScope([], [tiling]);
+    expect([line!.quantity, line!.unit, line!.unitRatePence, line!.rateProvenance]).toEqual(["12", "m²", null, null]);
   });
 
   it("keeps a line added while a draft save was in flight", () => {

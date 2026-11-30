@@ -88,7 +88,8 @@ export class PaymentScheduleRepository {
       if (!actor?.id) throw new PaymentScheduleError("SCHEDULE_BUILDER_REQUIRED");
       // Serialize this tenant's two schedule commands, including cross-job replay identities.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
-      const head = await this.head(client, context.tenantId, jobId);
+      // An exact replay returns its receipt before acceptance is required, so a lost response survives a
+      // cancelled acceptance (desktop Codex P2 on the K5 train). Fresh writes still need an active acceptance.
       const { rows: [existing] } = await client.query<Saved>(`SELECT * FROM app.v2_payment_schedule
         WHERE tenant_id=$1 AND command_id=$2`, [context.tenantId, command.commandId]);
       if (existing) {
@@ -101,6 +102,7 @@ export class PaymentScheduleRepository {
       }
       // A command id is tenant-wide: a task-done, draft or withdrawal command with this id refuses (K5B-1, both directions).
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+      const head = await this.head(client, context.tenantId, jobId, true);
       if (command.expectedVersion !== 0 || head.revision !== command.quoteRevisionId ||
         (await client.query(`SELECT 1 FROM app.v2_payment_schedule WHERE (tenant_id,job_id,quote_revision_id)=($1,$2,$3)`,
           [context.tenantId, jobId, head.revision])).rowCount) throw new PaymentScheduleError("SCHEDULE_STALE");
@@ -145,7 +147,6 @@ export class PaymentScheduleRepository {
         [createHash("sha256").update(sessionId).digest("hex")]);
       if (!actor?.id) throw new PaymentScheduleError("SCHEDULE_BUILDER_REQUIRED");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
-      const head = await this.head(client, context.tenantId, jobId);
       const values = [context.tenantId, jobId, command.quoteRevisionId, command.commandId, command.expectedVersion,
         command.scopeItemId, command.taskKey, actor.id];
       const { rows: [replay] } = await client.query<{matches:boolean; recordedAt:Date}>(`SELECT
@@ -157,6 +158,7 @@ export class PaymentScheduleRepository {
         return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:replay.recordedAt.toISOString()};
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+      const head = await this.head(client, context.tenantId, jobId, true);
       const schedule = await this.schedule(client, context.tenantId, jobId, command.quoteRevisionId);
       if (!schedule || head.revision !== command.quoteRevisionId ||
         await this.currentVersion(client,context.tenantId,jobId,head.revision) !== command.expectedVersion) {
@@ -166,6 +168,12 @@ export class PaymentScheduleRepository {
         stage.trigger.scopeItemId === command.scopeItemId && stage.trigger.taskKey === command.taskKey)) {
         throw new PaymentScheduleError("SCHEDULE_INVALID");
       }
+      // An approval locks its variation row FOR UPDATE. Holding the task's own extra (if it is one) FOR SHARE from here
+      // to commit means no approval of that extra commits between reading the plan and freezing the stage, so the task
+      // read and the frozen amount see the same approvals (desktop Codex P1 on 844748a1: an omission approved between
+      // the two reads). An approval of any other extra is not waited on.
+      await client.query(`SELECT 1 FROM app.variation WHERE tenant_id=$1 AND job_id=$2
+        AND $3::uuid IN (scope_item_id, existing_scope_item_id) FOR SHARE`, [context.tenantId, jobId, command.scopeItemId]);
       // K5A-2: the task must still be in the effective plan, read in this transaction under the lock.
       if (!hasTask(await this.effectiveTasks(client, context.tenantId, jobId, head.revision), command.scopeItemId, command.taskKey)) {
         throw new PaymentScheduleError("SCHEDULE_INVALID");
@@ -205,7 +213,6 @@ export class PaymentScheduleRepository {
       const client = db.$client;
       const actor = await this.actor(client, sessionId);
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
-      const head = await this.head(client, context.tenantId, jobId);
       const requestDigest = digest({ jobId, actor, command });
       const prior = await this.draftByCommand(client, context.tenantId, command.commandId);
       if (prior) {
@@ -213,6 +220,9 @@ export class PaymentScheduleRepository {
         return publicDraft(prior);
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
+      const head = await this.head(client, context.tenantId, jobId, true);
+      // Checked under the schedule lock: the screen's accepted revision must still be the accepted one.
+      if (command.quoteRevisionId !== head.revision) throw new PaymentScheduleError("SCHEDULE_STALE");
       const saved = await this.schedule(client, context.tenantId, jobId, head.revision);
       if (!saved || command.stageIndex >= saved.stages.length) throw new PaymentScheduleError("SCHEDULE_INVALID");
       const key = [context.tenantId, jobId, saved.quote_revision_id] as const;
@@ -225,6 +235,10 @@ export class PaymentScheduleRepository {
         await this.freeze(db, Number(head.net), saved, [command.stageIndex], due.at, command.commandId, actor);
         frozen = (await this.frozenRows(client, ...key)).find(row => row.index === command.stageIndex)!;
       }
+      // The screen's amount must be the one frozen (desktop Codex P1 on f84ee361): an approval that committed after
+      // the screen read, before this stage froze, changes it, and the builder must see the new amount first.
+      // Refused before anything is written, so the freeze above rolls back too.
+      if (pounds(frozen.amountPence!) !== command.amount) throw new PaymentScheduleError("SCHEDULE_STALE");
       const drafts = (await this.drafts(client, ...key)).filter(draft => draft.stageIndex === command.stageIndex);
       if (drafts.some(draft => !draft.withdrawnAt)) throw new PaymentScheduleError("STAGE_DRAFT_LIVE");
       const draftNo = drafts.length + 1;
@@ -253,7 +267,6 @@ export class PaymentScheduleRepository {
       const client = db.$client;
       const actor = await this.actor(client, sessionId);
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
-      const head = await this.head(client, context.tenantId, jobId);
       const requestDigest = digest({ jobId, actor, command });
       const { rows: [prior] } = await client.query<{ requestDigest: string; quoteRevisionId: string }>(`SELECT request_digest AS "requestDigest",
         quote_revision_id AS "quoteRevisionId" FROM app.v2_stage_invoice_draft_withdrawal WHERE (tenant_id,command_id)=($1,$2)`,
@@ -262,6 +275,8 @@ export class PaymentScheduleRepository {
         if (prior.requestDigest !== requestDigest) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
       } else {
         if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
+        const head = await this.head(client, context.tenantId, jobId, true);
+        if (command.quoteRevisionId !== head.revision) throw new PaymentScheduleError("SCHEDULE_STALE");
         const draft = (await this.drafts(client, context.tenantId, jobId, head.revision))
           .find(row => row.stageIndex === command.stageIndex && row.draftNo === command.draftNo);
         if (!draft) throw new PaymentScheduleError("STAGE_DRAFT_NOT_FOUND");
@@ -275,7 +290,7 @@ export class PaymentScheduleRepository {
             draftNo: String(command.draftNo) }, hashes: { request: requestDigest, reason: digest(command.reason) },
           classifications: { action: "operational" } } }]);
       }
-      const draft = (await this.drafts(client, context.tenantId, jobId, prior?.quoteRevisionId ?? head.revision))
+      const draft = (await this.drafts(client, context.tenantId, jobId, prior?.quoteRevisionId ?? command.quoteRevisionId))
         .find(row => row.stageIndex === command.stageIndex && row.draftNo === command.draftNo)!;
       return publicDraft(draft);
     });
@@ -314,7 +329,13 @@ export class PaymentScheduleRepository {
       environment: "synthetic_demo", realExternalActions: 0 };
   }
 
-  private async head(client: PoolClient, tenantId: string, jobId: string) {
+  /**
+   * The accepted quote this job is billed against. A fresh write passes lock: it first takes the job row's share lock
+   * (inside app.require_current_job_parties, the same row lock a cancelled acceptance takes FOR UPDATE), so a
+   * cancellation either commits before this read or waits for this write (desktop Codex P1 on f84ee361).
+   */
+  private async head(client: PoolClient, tenantId: string, jobId: string, lock = false) {
+    if (lock) await client.query("SELECT app.require_current_job_parties($1,$2)", [tenantId, jobId]);
     const { rows: [head] } = await client.query<{revision: string; net: string}>(`
       SELECT q.quote_revision_id AS revision, q.snapshot->>'netPence' AS net
       FROM app.job j JOIN app.quote_document_version q
@@ -391,7 +412,10 @@ export class PaymentScheduleRepository {
 
   private async effectiveTasks(client: PoolClient, tenantId: string, jobId: string, revision: string) {
     const plan = await this.plans.readEffectivePlan(client, [tenantId, jobId, revision]);
-    return (plan?.tasks ?? []).map(task => ({ scopeItemId: task.scopeItemId, taskKey: task.key }));
+    // The title and its scope line let the builder tell two custom-scope-item tasks apart (desktop Codex P2).
+    const scope = new Map((plan?.scopeItems ?? []).map(item => [item.scopeItemId, item.description]));
+    return (plan?.tasks ?? []).map(task => ({ scopeItemId: task.scopeItemId, taskKey: task.key, title: task.title,
+      scopeDescription: scope.get(task.scopeItemId) ?? null }));
   }
 
   private async frozenRows(client: PoolClient, tenantId: string, jobId: string, revision: string): Promise<FrozenStage[]> {

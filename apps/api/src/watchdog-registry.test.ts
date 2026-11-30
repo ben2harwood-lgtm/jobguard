@@ -446,7 +446,10 @@ describe("CH-2 command coverage and lock order", () => {
       const responses=spec.paths[path]?.post?.responses;
       expect(responses,path).toBeDefined();
       expect(responses["201"],path).toBeDefined();
-      expect(responses["409"].content["application/json"].schema.properties.code.enum).toEqual(["JOB_NOT_LIVE", "IDEMPOTENCY_CONFLICT"]);
+      // Proof also documents V2's typed refusals: on the local V2 stack both transports pick V2's proof application.
+      const codes = path === "/jobs/{id}/proof" ? ["JOB_NOT_LIVE", "IDEMPOTENCY_CONFLICT", "V2_PROOF_ACTION_UNAVAILABLE", "V2_PROOF_STATEMENT_UNAVAILABLE"]
+        : ["JOB_NOT_LIVE", "IDEMPOTENCY_CONFLICT"];
+      expect(responses["409"].content["application/json"].schema.properties.code.enum, path).toEqual(codes);
     }
   });
   it("maps the typed guard failure in the standalone API", () => {

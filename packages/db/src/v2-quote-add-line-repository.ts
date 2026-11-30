@@ -12,7 +12,8 @@ import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 // an older revision is refused on the server (missing_scope), because coverage is checked under the same job lock.
 export const quoteAddLineCommandV1 = z.object({
   version: z.literal("v2-quote-add-line.v1"),
-  commandId: z.guid({ error: "Invalid uuid" }),
+  // Lower-cased here, so a retry that only changes the letter case is the same command for the lock, ids and hash.
+  commandId: z.guid({ error: "Invalid uuid" }).transform(id => id.toLowerCase()),
   description: z.string().trim().min(1).max(500),
   promptId: z.string().regex(/^[a-z0-9-]{1,40}$/u).optional(),
 }).strict();
@@ -58,6 +59,7 @@ export class QuoteAddLineRepository {
     const parsed = quoteAddLineCommandV1.safeParse(input);
     if (!parsed.success) throw new QuoteAddLineError("QUOTE_ADD_LINE_INVALID");
     const command = parsed.data;
+    jobId = jobId.toLowerCase();
     const ids = quoteAddLineIds(context.tenantId, jobId, command);
     return withTenant(this.pool, context, async database => {
       const { $client: client } = database;
@@ -74,9 +76,9 @@ export class QuoteAddLineRepository {
 
       await client.query("INSERT INTO app.scope_identity(id,tenant_id,job_id,state) VALUES($1,$2,$3,'confirmed')",
         [ids.scopeItemId, context.tenantId, jobId]);
-      // Unpriced: the price is the builder's, on the quote line. Scope revisions require a number, so 0.
+      // Unpriced: the price is the builder's, on the quote line. A scope revision may hold no price (0008), so NULL, never £0.
       await client.query(`INSERT INTO app.scope_revision(id,tenant_id,job_id,scope_item_id,revision,description,quantity_decimal,unit,
-        unit_price_pence,total_pence) VALUES($1,$2,$3,$4,1,$5,'1','item',0,0)`,
+        unit_price_pence,total_pence) VALUES($1,$2,$3,$4,1,$5,'1','item',NULL,NULL)`,
       [ids.scopeRevisionId, context.tenantId, jobId, ids.scopeItemId, command.description]);
       await client.query("INSERT INTO app.scope_progress(tenant_id,job_id,scope_item_id) VALUES($1,$2,$3)",
         [context.tenantId, jobId, ids.scopeItemId]);

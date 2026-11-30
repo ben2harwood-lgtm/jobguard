@@ -142,11 +142,22 @@ export class V2ProofApplication {
     if (!job) throw new ProofApplicationError("NOT_FOUND");
     const scope = (await listConfirmedPracticeScopes(db, DEMO_TENANT_ID, jobId, 1))[0];
     if (!scope) throw new ProofApplicationError("NOT_FOUND");
-    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null }>(
-      `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id FROM app.evidence_upload u
+    // An upload that expired before its integrity check, or was refused, can't finish: the screen offers a fresh
+    // attachment, and the earlier record stays as it is. So can a checked file the stage can't use (desktop P1 on
+    // e3036c11): a progress photo checked before the stage needed an electrical certificate, or an invalidated
+    // one. The view shows the newest file completion would accept, with complete's own test, before any other.
+    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null;
+      replaceable: boolean }>(
+      `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id,
+       CASE WHEN e.id IS NULL THEN u.state='rejected' OR (u.state IN ('pending','quarantined') AND u.expires_at<=clock_timestamp())
+         ELSE NOT x.eligible END replaceable
+       FROM app.evidence_upload u
        LEFT JOIN app.synthetic_evidence_original s ON(s.tenant_id,s.upload_id)=(u.tenant_id,u.id)
        LEFT JOIN app.evidence_object e ON(e.tenant_id,e.upload_id)=(u.tenant_id,u.id)
-       WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 ORDER BY u.created_at DESC LIMIT 1`, [DEMO_TENANT_ID, jobId, scope.id])).rows[0];
+       CROSS JOIN LATERAL (SELECT COALESCE(e.id IS NOT NULL AND e.evidence_type=$4 AND e.kind='original' AND u.state='verified'
+         AND NOT EXISTS(SELECT 1 FROM app.evidence_invalidation i WHERE (i.tenant_id,i.evidence_id)=(e.tenant_id,e.id)),false) eligible) x
+       WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 ORDER BY x.eligible DESC,u.created_at DESC LIMIT 1`,
+      [DEMO_TENANT_ID, jobId, scope.id, requiredType])).rows[0];
     const completion = (await db.$client.query<{ id: string; review: boolean }>(
       `SELECT s.id,EXISTS(SELECT 1 FROM app.stage_review_event r WHERE (r.tenant_id,r.stage_completion_id)=(s.tenant_id,s.id)) review
        FROM app.stage_completion s WHERE s.tenant_id=$1 AND s.job_id=$2 AND s.scope_item_id=$3 AND s.stage=$4
@@ -158,7 +169,8 @@ export class V2ProofApplication {
       [DEMO_TENANT_ID, jobId, `${scope.id}:${requiredType}`])).rows[0];
     return { version: "practice-proof-view.v1", environment: "synthetic_demo", jobId, scopeItemId: scope.id, ...statement,
       requiredEvidenceType: requiredType,
-      upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id } : null,
+      upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id,
+        replaceable: upload.replaceable } : null,
       completion: completion ? { id: completion.id, reviewRequired: completion.review } : null,
       decisionId: decision?.id ?? null, mandatoryDecisionCount: completion && !completion.review ? 0 : 1, realExternalActions: 0,
       // V2 refuses "invalidate" (V2_PROOF_ACTION_UNAVAILABLE), so the UI must not offer it.

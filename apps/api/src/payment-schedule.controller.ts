@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, HttpException, Param, Post } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
-import { PaymentScheduleError, PracticeAccessError } from "@jobguard/db";
+import { PaymentScheduleError, PracticeAccessError, paymentScheduleStatus } from "@jobguard/db";
 import { Pool } from "pg";
 import { practiceCookie } from "./practice-access.js";
 import { PaymentScheduleApplication } from "./workspace/payment-schedule.application.js";
@@ -14,7 +14,7 @@ export class PaymentScheduleController {
     catch (error) {
       if (error instanceof PracticeAccessError) throw error;
       if (error instanceof PaymentScheduleError) {
-        throw new HttpException({code:error.code}, error.code === "SCHEDULE_STALE" || error.code === "SCHEDULE_REPLAY_CONFLICT" ? 409 : 400);
+        throw new HttpException({code:error.code}, paymentScheduleStatus(error.code));
       }
       throw error;
     }

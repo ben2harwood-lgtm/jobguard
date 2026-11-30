@@ -14,6 +14,9 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   use: {
     baseURL: origin,
+    // V2-PAIR-1: the local V2 proxy refuses a non-GET without the configured origin, and the specs' fixture
+    // requests (page.request) send none of their own.
+    extraHTTPHeaders: { origin },
     ignoreHTTPSErrors: true,
     locale: "en-GB",
     timezoneId: "Europe/London",
