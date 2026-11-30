@@ -1,4 +1,5 @@
-// EP-CC-S1: contractor HTTP adapter for pricing contract v2 (docs/contracts/extra-price-rules-v2.md). Thin: the session names the actor,
+// EP-CC-S1: contractor HTTP adapter for pricing contract v2 (docs/contracts/extra-price-rules-v2.md), and EP-CC-S2a's entitlement decision
+// (docs/contracts/extra-entitlement-v1.md). Thin: the session names the actor,
 // the path names the job and extra, and the repository and database do everything else (basis, money, permission, state). No amount is computed here.
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -16,6 +17,7 @@ export function assertExtraPricingMode(): void {
 }
 const refused = new Set<ExtraPricingErrorCode>(["MODE_FORBIDDEN", "ORIGIN_FORBIDDEN", "PERMISSION_DENIED"]);
 const missing = new Set<ExtraPricingErrorCode>(["NOT_FOUND", "RATE_NOT_FOUND", "EVIDENCE_NOT_FOUND"]);
+// ENTITLEMENT_UNDECIDED and REQUEST_DECIDED are state conflicts (409), like INVALID_TRANSITION.
 const malformed = new Set<ExtraPricingErrorCode>(["INVALID_COMMAND", "BASIS_REQUIRED", "INVALID_BASIS", "INVALID_QUANTITY", "REVISION_REASON_REQUIRED", "MONEY_OUT_OF_RANGE"]);
 export function extraPricingHttpStatus(code: ExtraPricingErrorCode): number {
  return code === "UNAUTHENTICATED" ? 401 : refused.has(code) ? 403 : missing.has(code) ? 404 : malformed.has(code) ? 422 : code === "DATABASE_UNAVAILABLE" ? 503 : 409;
@@ -31,7 +33,7 @@ const pathIds = (jobId: string, extraId: string) => {
  return { jobId: job.data.toLowerCase(), extraId: extra.data.toLowerCase() };
 };
 /** The body names its version and its own fields; the job and extra come only from the path. The repository parses the rest strictly. */
-const bodyOf = (raw: unknown, version: "price-extra.v2" | "revise-extra.v2") => {
+const bodyOf = (raw: unknown, version: "price-extra.v2" | "revise-extra.v2" | "decide-extra-entitlement.v1") => {
  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new ExtraPricingError("INVALID_COMMAND");
  const body = raw as Record<string, unknown>;
  if (body.version !== version || "jobId" in body || "extraId" in body) throw new ExtraPricingError("INVALID_COMMAND");
@@ -67,6 +69,13 @@ export class ExtraPricingApplication {
   const ids = pathIds(jobId, extraId), body = bodyOf(raw, "revise-extra.v2");
   const context = await this.resolveContext(sessionId, member);
   return this.repository.reviseExtra(context, member, { ...body, ...ids });
+ }
+ /** POST decide-extra-entitlement.v1: the surveyor's reasoned decision on the extra's current priced binding. */
+ async decide(principal: unknown, jobId: string, extraId: string, raw: unknown) {
+  const { member, sessionId } = await this.session(principal);
+  const ids = pathIds(jobId, extraId), body = bodyOf(raw, "decide-extra-entitlement.v1");
+  const context = await this.resolveContext(sessionId, member);
+  return this.repository.decideEntitlement(context, member, { ...body, ...ids });
  }
  /** GET: each price's recorded basis, or "basis_not_recorded" for a price made before v2 without one. */
  async basis(principal: unknown, jobId: string, extraId: string) {

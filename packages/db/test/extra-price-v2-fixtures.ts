@@ -16,7 +16,8 @@ export async function reviseV2(c: Admin, i: Amount) {
 }
 
 type Actor = { tenantId: string; membershipId: string };
-type Repo = { priceExtra: (ctx: any, actor: any, raw: unknown) => Promise<Record<string, unknown>>; reviseExtra: (ctx: any, actor: any, raw: unknown) => Promise<Record<string, unknown>> };
+type Repo = { priceExtra: (ctx: any, actor: any, raw: unknown) => Promise<Record<string, unknown>>; reviseExtra: (ctx: any, actor: any, raw: unknown) => Promise<Record<string, unknown>>;
+  decideEntitlement?: (ctx: any, actor: any, raw: unknown) => Promise<Record<string, unknown>> };
 type Runner = { run: (...args: unknown[]) => Promise<Record<string, unknown>> };
 type Db = { $client: { query: (s: string, a: unknown[]) => Promise<{ rows: Array<{ r: Record<string, unknown> }> }> } };
 /** True once 0784 is installed. Upgrade fixtures that seed a predecessor schema price the way that schema did. */
@@ -34,10 +35,48 @@ export async function legacyPriceV1(repo: Repo, ctx: unknown, actor: Actor, revi
         payload: { references: { command: i.commandId, job: i.jobId, extra: i.extraId, ...refs, environment: "synthetic_demo" }, hashes: { revision: String(r.revisionHash) }, classifications: { action: "commercial" } } }] };
     });
 }
-/** Price a fixture extra with a quoted basis (or, on a predecessor schema, the way it priced). */
+/** True once 0787 (entitlement decisions) is installed. */
+export async function entitlementInstalled(c: Admin) {
+  return (await c.admin.query("SELECT to_regproc('app.xa_decide_entitlement') IS NOT NULL installed")).rows[0].installed as boolean;
+}
+/** The job's current work-order revision: the one a surveyor's screen shows. */
+export async function orderRevisionOf(c: Admin, jobId: string) {
+  return (await c.admin.query("SELECT cur.revision_id FROM app.work_order w JOIN app.work_order_current cur ON(cur.tenant_id,cur.work_order_id)=(w.tenant_id,w.id) WHERE w.job_id=$1", [jobId])).rows[0]!.revision_id as string;
+}
+/** The number of the extra's latest entitlement decision (0 for none): the one a surveyor's screen shows. */
+export async function latestDecisionOf(c: Admin, extraId: string) {
+  return (await c.admin.query("SELECT coalesce(max(decision_number),0)::int n FROM app.extra_entitlement_decision WHERE variation_id=$1", [extraId])).rows[0]!.n as number;
+}
+/** A decide-extra-entitlement.v1 body: the given binding is genuinely additional (or another outcome), against the order revision and latest decision shown. */
+export const decideV1 = (i: { jobId: string; extraId: string; bindingId: string; workOrderRevisionId: string; expectedDecisionNumber: number }, outcome: "additional" | "included_in_order" | "included_in_rate" | "unclear" = "additional",
+  reasonCode = "not_on_order", rationale = "Fictional: the work is not on the order", commandId = randomUUID()) =>
+  ({ version: "decide-extra-entitlement.v1" as const, commandId, jobId: i.jobId, extraId: i.extraId, bindingId: i.bindingId, workOrderRevisionId: i.workOrderRevisionId, expectedDecisionNumber: i.expectedDecisionNumber, outcome, reasonCode, rationale });
+/** Shared fixtures that only need "an approvable priced extra": the pricing surveyor also records that the binding is additional (docs/contracts/extra-entitlement-v1.md).
+ * On a predecessor schema nothing is recorded. Returns the decision result, or null. */
+export async function fixtureDecideAdditional(c: Admin, repo: Repo, ctx: unknown, actor: Actor, i: { jobId: string; extraId: string; bindingId: string }) {
+  if (!repo.decideEntitlement || !await entitlementInstalled(c)) return null;
+  // A replayed price or revision returns the same binding: its decision already stands.
+  const done = (await c.admin.query("SELECT 1 FROM app.extra_entitlement_decision WHERE variation_id=$1 AND binding_id=$2 AND outcome='additional'", [i.extraId, i.bindingId])).rows.length > 0;
+  return done ? null : repo.decideEntitlement(ctx, actor, decideV1({ ...i, workOrderRevisionId: await orderRevisionOf(c, i.jobId), expectedDecisionNumber: await latestDecisionOf(c, i.extraId) }));
+}
+/** Price a fixture extra with a quoted basis (or, on a predecessor schema, the way it priced), then decide it additional where 0787 is installed. */
 export async function fixturePrice(c: Admin, repo: Repo, ctx: unknown, actor: Actor, i: Amount) {
-  return await pricingV2Installed(c) ? repo.priceExtra(ctx, actor, priceV2(i)) : legacyPriceV1(repo, ctx, actor, false, i);
+  if (!await pricingV2Installed(c)) return legacyPriceV1(repo, ctx, actor, false, i);
+  const r = await repo.priceExtra(ctx, actor, priceV2(i));
+  const d = await fixtureDecideAdditional(c, repo, ctx, actor, { jobId: i.jobId, extraId: i.extraId, bindingId: String(r.bindingId) });
+  // Late pricing of a submitted, unpriced extra opens a request: an additional decision may complete its held rule step.
+  return d?.ruleStepRecorded === true ? { ...r, state: d.state } : r;
 }
 export async function fixtureRevise(c: Admin, repo: Repo, ctx: unknown, actor: Actor, i: Amount) {
-  return await pricingV2Installed(c) ? repo.reviseExtra(ctx, actor, await reviseV2(c, i)) : legacyPriceV1(repo, ctx, actor, true, i);
+  if (!await pricingV2Installed(c)) return legacyPriceV1(repo, ctx, actor, true, i);
+  const r = await repo.reviseExtra(ctx, actor, await reviseV2(c, i));
+  const d = await fixtureDecideAdditional(c, repo, ctx, actor, { jobId: i.jobId, extraId: i.extraId, bindingId: String(r.bindingId) });
+  return d?.ruleStepRecorded === true ? { ...r, state: d.state } : r;
+}
+/** Record "additional" against the extra's current binding, for fixtures whose pricing is itself under test (raw priceExtra/reviseExtra, or a
+ * capture-time rate-code binding created at submission). A no-op on a predecessor schema or when that binding is already decided additional. */
+export async function fixtureDecideLatest(c: Admin, repo: Repo, ctx: unknown, actor: Actor, i: { jobId: string; extraId: string }) {
+  if (!await entitlementInstalled(c)) return null;
+  const binding = (await c.admin.query("SELECT id FROM app.extra_approval_revision_binding WHERE variation_id=$1 ORDER BY logical_revision DESC LIMIT 1", [i.extraId])).rows[0]?.id as string | undefined;
+  return binding ? fixtureDecideAdditional(c, repo, ctx, actor, { ...i, bindingId: binding }) : null;
 }

@@ -1363,3 +1363,33 @@ Contract: `docs/contracts/extra-price-rules-v2.md`. Forward fix only: keep every
 price, binding, basis and receipt; if rollback is needed, refuse v2 at the repository and
 apply a separately reviewed corrective migration. Upgrade proof:
 `test/extra-price-rules-v2-upgrade.integration.test.ts`.
+
+### 0787 — EP-CC-S2a extra entitlement decision (Enterprise R1 F, RED approval authority)
+
+`0787_extra_entitlement_decision.sql` lets a client contract version say whether its rates
+include ancillary work (optional `inclusionRule` key, checked by the replaced
+`app.valid_client_contract(jsonb)`, same owner and ACL; versions without it read as
+`unknown`). It adds the append-only, immutable `app.extra_entitlement_decision` (forced
+tenant RLS bound by `app.lp11_policy_tenant()`, runtime SELECT, `jobguard_command_writer`
+SELECT for completion under the same bound tenant, and a customer read scoped by
+`app.lp11_extra_customer_tenant`), two more customer reads scoped the same way (the issued
+extra's `app.extra_pricing_basis` rows, and the `app.client_contract_version` its job's order
+points to) so the client path's guard reads what the contractor's reads, the writer
+`app.xa_decide_entitlement(...)` (SECURITY DEFINER, LP-6d prefix, covered surveyor
+`extra.price`, against the order revision the surveyor saw, else `STALE_REVISION`, EXECUTE for
+`jobguard_runtime` only) and the ungranted
+`app.xa_entitlement_flags`, `app.xa_entitlement_valid_outcome`, `app.xa_entitlement_blocked`
+and `app.xa_entitlement_guard()`. BEFORE INSERT triggers on `app.extra_approval_step_fact`
+and `app.extra_approval_outcome` refuse an approval step or an approved outcome
+(`ENTITLEMENT_UNDECIDED`) while the request's binding has a valid decision other than
+`additional`, has decisions but none still valid (an order revision since), or is flagged and has
+never been decided; anything the guard cannot see reads as flagged or undecided, so it
+fails closed. It replaces `app.xa_open_request` (a flagged rules-only request is held:
+`entitlementHeld`), `app.xa_withdraw` (adds `included_in_rate`),
+`app.lp5b_contractor_permission` and `app.lp5b_contractor_result` (the new command type; its
+completion checks the stored decision against the claimed input) and
+`identity.extra_customer_entitlement` (the client projection names the valid decision's outcome and
+reason code, never the rationale);
+owners and ACLs unchanged. Contract: `docs/contracts/extra-entitlement-v1.md`. Forward fix
+only: keep every decision and receipt; if rollback is needed, a separately reviewed
+corrective migration drops the triggers (approval then behaves as before) and keeps the rows.

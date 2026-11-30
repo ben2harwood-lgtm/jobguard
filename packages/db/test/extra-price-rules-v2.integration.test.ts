@@ -1,3 +1,4 @@
+import { fixtureDecideLatest } from "./extra-price-v2-fixtures.js";
 // EP-CC-S1: pricing contract v2 (docs/contracts/extra-price-rules-v2.md) on real PostgreSQL 16. Made-up data only.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -212,6 +213,7 @@ describe("revise-extra.v2", () => {
   it("revises an approved manual price with a quoted basis; response_to_rejection is refused for an approved request", async () => {
     const s = await submitted(c, w, null);
     await repo.priceExtra(await as(surveyor()), surveyor(), price(s.jobId, s.extraId, quoted(30000)));
+    await fixtureDecideLatest(c, repo, await as(surveyor()), surveyor(), s);
     const latest = (await c.admin.query("SELECT id,revision_hash,net_pence::int net FROM app.extra_approval_request WHERE variation_id=$1 ORDER BY request_revision DESC LIMIT 1", [s.extraId])).rows[0];
     await repo.approveExtraStep(await as(supervisor()), supervisor(), approveInput({ jobId: s.jobId, requestId: latest.id, hash: latest.revision_hash, net: 30000 }, 0));
     expect(await code(repo.reviseExtra(await as(surveyor()), surveyor(), revise(s.jobId, s.extraId, quoted(28000), latest.id)))).toBe("INVALID_TRANSITION");

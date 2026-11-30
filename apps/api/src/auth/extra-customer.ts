@@ -46,7 +46,7 @@ export async function extraCustomerHttp(application: () => ExtraCustomerApplicat
   try { return Response.json(await application().run(await request.json(), { headers: Object.fromEntries(request.headers.entries()) }), { headers }); }
   catch (error) {
     const message = (error as Error)?.message;
-    if (["STALE_REVISION", "HASH_MISMATCH", "ALREADY_DECIDED", "LINK_REPLAYED", "LINK_EXPIRED", "LINK_REVOKED", "COMMAND_CONFLICT"].includes(message)) {
+    if (["STALE_REVISION", "HASH_MISMATCH", "ALREADY_DECIDED", "LINK_REPLAYED", "LINK_EXPIRED", "LINK_REVOKED", "COMMAND_CONFLICT", "ENTITLEMENT_UNDECIDED"].includes(message)) {
       return Response.json({ code: message }, { status: 409, headers });
     }
     const failure = customerRefusal(error);
