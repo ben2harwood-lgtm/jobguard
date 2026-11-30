@@ -67,7 +67,7 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     WHERE s.tenant_id=$1 AND s.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR s.variation_id=$3)`, "t.variation_id,t.id"],
   ["bindings", `SELECT b.variation_id,b.id,b.logical_revision,b.source_kind,b.sor_revision_id,b.actor_membership_id,b.server_recorded_at,
      coalesce(s.net_pence,r.signed_delta_pence) net_pence,coalesce(v2.server_recorded_at,p.server_recorded_at) basis_at,
-     coalesce(v2.pricing_basis,p.pricing_basis) basis_kind,v2.quote_method basis_method
+     coalesce(v2.pricing_basis,p.pricing_basis) basis_kind,v2.quote_method basis_method,v2.sor_version_id basis_sor_version_id,v2.sor_code basis_sor_code
     FROM app.extra_approval_revision_binding b
     LEFT JOIN app.extra_sor_revision s ON(s.tenant_id,s.id)=(b.tenant_id,b.sor_revision_id)
     LEFT JOIN app.variation_revision r ON(r.tenant_id,r.job_id,r.id)=(b.tenant_id,b.job_id,b.variation_revision_id)
@@ -97,9 +97,11 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     JOIN app.approval_rule_version rv ON(rv.tenant_id,rv.id)=(cv.tenant_id,cv.rule_version_id) WHERE cv.tenant_id=$1 AND cv.id IN(SELECT contract_version_id FROM extras)`, "t.id"],
   ["rate_items", `SELECT i.version_id,i.code,i.description,i.unit,i.rate_pence,s.reference,s.effective_from::text effective_from FROM app.sor_item i
     JOIN app.sor_version s ON(s.tenant_id,s.id)=(i.tenant_id,i.version_id)
-    WHERE i.tenant_id=$1 AND (i.version_id,i.code) IN(SELECT sor_version_id,sor_code FROM extras WHERE sor_code IS NOT NULL)`, "t.version_id,t.code"],
+    WHERE i.tenant_id=$1 AND (i.version_id,i.code) IN(SELECT sor_version_id,sor_code FROM extras WHERE sor_code IS NOT NULL
+     UNION SELECT basis_sor_version_id,basis_sor_code FROM bindings WHERE basis_sor_code IS NOT NULL)`, "t.version_id,t.code"],
   ["rate_includes", `SELECT x.version_id,x.code,x.includes_text FROM app.sor_item_includes x
-    WHERE x.tenant_id=$1 AND (x.version_id,x.code) IN(SELECT sor_version_id,sor_code FROM extras WHERE sor_code IS NOT NULL)`, "t.version_id,t.code"],
+    WHERE x.tenant_id=$1 AND (x.version_id,x.code) IN(SELECT sor_version_id,sor_code FROM extras WHERE sor_code IS NOT NULL
+     UNION SELECT basis_sor_version_id,basis_sor_code FROM bindings WHERE basis_sor_code IS NOT NULL)`, "t.version_id,t.code"],
   ["export_lines", `SELECT l.id,l.extra_id,l.batch_id,l.approval_request_id,l.approved_net_pence,b.server_recorded_at exported_at FROM app.billing_export_line l
     JOIN app.billing_export_batch b ON(b.tenant_id,b.id)=(l.tenant_id,l.batch_id) WHERE l.tenant_id=$1 AND l.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR l.extra_id=$3)`, "t.id"],
   ["matches", `SELECT m.export_line_id,f.source,f.invoice_number,m.external_invoice_line_id,f.job_id FROM app.billing_line_match m
@@ -133,14 +135,19 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
   return {
     extras: extras.map(e => {
       const id = e.extra_id as string, exportLine = ex.get(id)?.[0] ?? null;
+      // The rate item the extra is priced against: the current binding's v2 rate-code basis (a free-text extra priced
+      // against a selected code), otherwise the code and version captured on the extra.
+      const current = bi.get(id)?.at(-1);
+      const rate = current?.basis_sor_code ? { version: current.basis_sor_version_id as string, code: current.basis_sor_code as string }
+        : e.sor_code ? { version: e.sor_version_id as string, code: e.sor_code as string } : null;
       const lineMatches = exportLine ? matches.filter(m => m.export_line_id === exportLine.id) : [];
       return { row: e, id, jobId: e.job_id as string, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null,
         requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [] }) as Row & { steps: Row[]; escalations: Row[] }), links: lk.get(id) ?? [],
         duplicateLinks: duplicateLinks.filter(l => l.duplicate_id === id || l.canonical_id === id),
         originRevision: revisions.get(e.origin_revision_id as string) ?? null, currentRevision: revisions.get(e.current_revision_id as string) ?? null,
         contract: contractVersions.find(c => c.id === e.contract_version_id) ?? null,
-        rateItem: e.sor_code ? rateItems.find(i => i.version_id === e.sor_version_id && i.code === e.sor_code) ?? null : null,
-        rateIncludes: e.sor_code ? (rateIncludes.find(i => i.version_id === e.sor_version_id && i.code === e.sor_code)?.includes_text as string | undefined) ?? null : null,
+        rateItem: rate ? rateItems.find(i => i.version_id === rate.version && i.code === rate.code) ?? null : null,
+        rateIncludes: rate ? (rateIncludes.find(i => i.version_id === rate.version && i.code === rate.code)?.includes_text as string | undefined) ?? null : null,
         exportLine, invoiceLines: lineMatches.map(m => ({ match: m, run: runs.find(r => r.source === m.source && r.invoice_number === m.invoice_number && r.job_id === m.job_id) ?? null })),
         allocations: exportLine ? allocations.filter(x => x.export_line_id === exportLine.id) : [],
         billingFacts: billingFacts.filter(f => lineMatches.some(m => m.job_id === f.job_id && m.source === f.source && m.invoice_number === f.invoice_number)) };

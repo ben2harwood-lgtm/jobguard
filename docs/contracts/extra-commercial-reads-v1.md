@@ -88,7 +88,7 @@ Rules for query parameters:
 
 **Not recorded until CC-S2:** `inclusionRule`, `flags`, `decision`, `requestEvidence`.
 
-**Rate includes (CC-R1b):** `rateIncludes` is the bound rate list's "what this rate includes" text for the extra's claimed rate code and version (CC-I1, migration 0785): `{ recorded: true, text }`, `{ recorded: false }` when that item has none, or `null` when the extra has no rate item.
+**Rate includes (CC-R1b):** `rateIncludes` is the bound rate list's "what this rate includes" text for the rate item the extra is priced against (CC-I1, migration 0785): the current binding's v2 rate-code basis when it has one, otherwise the extra's captured rate code and version. Shape: `{ recorded: true, text }`, `{ recorded: false }` when that item has none, or `null` when the extra has no rate item. `rateItem` resolves the same way.
 
 **Basis (CC-R1b):** a binding's `basis` is `server_sor` (ENT-3c or v2 rate-code basis), `surveyor_quoted` with its `method` (v2, 0784; the basis note stays internal), or `basis_not_recorded`.
 

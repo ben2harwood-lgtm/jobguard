@@ -122,6 +122,20 @@ describe("acceptance families 1-3 on stored rows", () => {
       { raisedFrom: new Date(Date.now() + 86_400_000).toISOString() }, { states: ["part_paid"] }]) expect(await itemOf(sup, priced.variationId, q), JSON.stringify(q)).toBeUndefined();
   });
 
+  it("CC-R1b: a free-text extra priced against a selected rate code reads that code's rate item and includes text (v2 basis)", async () => {
+    const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
+    await c.admin.query(`INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256)
+      VALUES($1,$2,'CLEAR-GUTTER',$3,encode(public.digest(convert_to($3,'UTF8'),'sha256'),'hex')) ON CONFLICT DO NOTHING`, [w.p.tenantId, w.demo.sorVersionId, "Fictional: includes clearing downpipes"]);
+    const text = (await c.admin.query<{ includes_text: string }>(`SELECT includes_text FROM app.sor_item_includes WHERE tenant_id=$1 AND version_id=$2 AND code='CLEAR-GUTTER'`,
+      [w.p.tenantId, w.demo.sorVersionId])).rows[0]!.includes_text;
+    expect((await all(sur, jobId, extraId).entitlement())).toMatchObject({ extra: { rateCode: null }, rateItem: null, rateIncludes: null });
+    await approvals().priceExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member,
+      { version: "price-extra.v2", commandId: randomUUID(), jobId, extraId, basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "2" } });
+    const ctx = await all(sur, jobId, extraId).entitlement();
+    expect(ctx).toMatchObject({ extra: { rateCode: null }, rateItem: { code: "CLEAR-GUTTER" }, rateIncludes: { recorded: true, text },
+      currentBinding: { basis: { kind: "server_sor" } } });
+  });
+
   it("client step: the work list owner is the client approver, and pending stays apart from approved", async () => {
     const s = await submitted(c, w, 150000);
     await approvals().approveExtraStep(await act(w, w.members.supervisor.member), w.members.supervisor.member, approveInput(s, 0));
