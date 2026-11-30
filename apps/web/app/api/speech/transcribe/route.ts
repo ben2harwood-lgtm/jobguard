@@ -51,7 +51,9 @@ async function readLimited(request: Request, maxBytes: number): Promise<Uint8Arr
 
 export async function GET() {
   const enabled = hostedSpeechEnabled(process.env);
-  const answer = hostedSpeechStatus(process.env, enabled ? await aiBinding() : null);
+  // Offer recording only to a verified session that still has clips left this hour.
+  const principal = enabled ? await practicePrincipal() : null;
+  const answer = hostedSpeechStatus(process.env, enabled ? await aiBinding() : null, typeof principal === "string" ? principal : null);
   return NextResponse.json(answer.body, { status: answer.status, headers });
 }
 

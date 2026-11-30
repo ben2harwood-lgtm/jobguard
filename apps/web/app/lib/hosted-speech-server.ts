@@ -8,6 +8,8 @@
 
 export const HOSTED_SPEECH_FLAG = "workers-ai";
 export const HOSTED_SPEECH_MAX_BYTES = 2 * 1024 * 1024;
+// Opus clips are recorded at 32 kbit/s, so two minutes is about 480 KB; only Safari's AAC (mp4) needs the larger cap.
+const MAX_BYTES_BY_TYPE: Record<string, number> = { "audio/webm": 640 * 1024, "audio/ogg": 640 * 1024, "audio/mp4": HOSTED_SPEECH_MAX_BYTES };
 export const HOSTED_SPEECH_MAX_SECONDS = 120;
 export const HOSTED_SPEECH_CLIPS_PER_HOUR = 20;
 /** Our own daily ceiling, below the 10,000 free Neurons. */
@@ -44,11 +46,12 @@ const fits = (extra: number) => usage.neurons + extra <= HOSTED_SPEECH_DAILY_NEU
 const unavailable = (status: number, code: string): SpeechAnswer => ({ status, body: { code, fallback: true } });
 export const hostedSpeechEnabled = (env: SpeechEnv) => env.JOBGUARD_ENV === "synthetic_demo" && env.JOBGUARD_HOSTED_SPEECH === HOSTED_SPEECH_FLAG;
 
-/** Whether the screen should record for the hosted service now (no model call). */
-export function hostedSpeechStatus(env: SpeechEnv, ai: AiBinding | null, now = Date.now()): SpeechAnswer {
+/** Whether the screen should record for this verified session now (no model call). `principal` is null when unverified. */
+export function hostedSpeechStatus(env: SpeechEnv, ai: AiBinding | null, principal: string | null, now = Date.now()): SpeechAnswer {
   if (!hostedSpeechEnabled(env)) return unavailable(404, "NOT_AVAILABLE");
   rollDay(now);
-  const available = ai !== null && fits(cost(WHISPER_MODEL, HOSTED_SPEECH_MAX_SECONDS));
+  const used = principal === null ? HOSTED_SPEECH_CLIPS_PER_HOUR : (usage.sessions.get(principal) ?? []).filter(at => now - at < 3_600_000).length;
+  const available = ai !== null && used < HOSTED_SPEECH_CLIPS_PER_HOUR && fits(cost(WHISPER_MODEL, HOSTED_SPEECH_MAX_SECONDS));
   return { status: 200, body: { available, maxSeconds: HOSTED_SPEECH_MAX_SECONDS, maxBytes: HOSTED_SPEECH_MAX_BYTES } };
 }
 
@@ -126,6 +129,7 @@ export async function transcribeClip(input: {
   if (bytes === "too_large") return refuse(unavailable(413, "CLIP_TOO_LARGE"));
   if (bytes.byteLength === 0) return refuse(unavailable(400, "INVALID_CLIP"));
   if (sniffAudio(bytes) !== type) return refuse(unavailable(415, "UNSUPPORTED_AUDIO"));
+  if (bytes.byteLength > MAX_BYTES_BY_TYPE[type]!) return refuse(unavailable(413, "CLIP_TOO_LARGE"));
   // Charge the longer of what the browser says and what the size implies; never under one second.
   const seconds = Math.max(1, Math.ceil(declared), Math.ceil(bytes.byteLength / MAX_BYTES_PER_SECOND));
   if (seconds > HOSTED_SPEECH_MAX_SECONDS) return refuse(unavailable(413, "CLIP_TOO_LONG"));
@@ -135,7 +139,7 @@ export async function transcribeClip(input: {
 
   // Nova-3 first (better on accents and trade words); Whisper turbo if Nova-3 refuses, answers in another shape,
   // runs past the deadline, or the allowance left is short.
-  let spent = 0;
+  let spent = 0, timedOut = false;
   if (usage.neurons - reserved + cost(NOVA3_MODEL, seconds) <= HOSTED_SPEECH_DAILY_NEURONS) {
     settle(cost(NOVA3_MODEL, seconds));
     try {
@@ -145,9 +149,11 @@ export async function transcribeClip(input: {
         language: "en-GB", smart_format: true, punctuate: true, numerals: true,
       }), deadline));
       if (heard !== null && heard.text.trim()) { settle(charge(NOVA3_MODEL, heard.seconds)); return { status: 200, body: { text: heard.text.trim(), engine: "nova-3" } }; }
-    } catch { /* fall through to Whisper; nothing from the clip or the error is logged */ }
+    } catch (error) { timedOut = (error as Error | null)?.message === "deadline"; /* nothing from the clip or the error is logged */ }
     spent = reserved;
   }
+  // A Nova-3 call past the deadline may still be running: never send the same clip to a second model alongside it.
+  if (timedOut) { settle(spent); return unavailable(504, "SPEECH_TIMED_OUT"); }
   if (cancelled()) { settle(spent); return unavailable(499, "CANCELLED"); }
   if (usage.neurons - reserved + spent + cost(WHISPER_MODEL, seconds) > HOSTED_SPEECH_DAILY_NEURONS) { settle(spent); return unavailable(429, "DAILY_ALLOWANCE_USED"); }
   settle(spent + cost(WHISPER_MODEL, seconds));

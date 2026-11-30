@@ -4,6 +4,7 @@ import { HOSTED_SPEECH_CLIPS_PER_HOUR, HOSTED_SPEECH_MAX_BYTES, NOVA3_MODEL, WHI
 const practice = { JOBGUARD_ENV: "synthetic_demo", JOBGUARD_HOSTED_SPEECH: "workers-ai" };
 const webm = (size = 8_000) => { const bytes = new Uint8Array(size).fill(7); bytes.set([0x1a, 0x45, 0xdf, 0xa3]); return bytes; };
 const clip = webm();
+const mp4 = (size: number) => { const bytes = new Uint8Array(size).fill(7); bytes.set(new TextEncoder().encode("\0\0\0\x20ftyp")); return bytes; };
 const body = (bytes: Uint8Array): ReadLimited => async max => bytes.byteLength > max ? "too_large" : bytes.slice();
 const nova = (text: string, end = 3) => ({ results: { channels: [{ alternatives: [{ transcript: text, confidence: 0.9, words: [{ word: "x", start: 0, end }] }] }] } });
 const NOON = Date.UTC(2026, 10, 30, 12);
@@ -37,7 +38,7 @@ describe("hosted speech route rules", () => {
       // No declared length: the streamed read stops at the cap.
       [{ contentLength: null, readBody: body(webm(HOSTED_SPEECH_MAX_BYTES + 1)) }, 413, "CLIP_TOO_LARGE"],
       // Size implies more than 120 seconds even though the browser said 10.
-      [{ declaredSeconds: "10", contentLength: null, readBody: body(webm(16_000 * 121)) }, 413, "CLIP_TOO_LONG"],
+      [{ declaredSeconds: "10", contentType: "audio/mp4", contentLength: null, readBody: body(mp4(16_000 * 121)) }, 413, "CLIP_TOO_LONG"],
       [{ readBody: body(new Uint8Array(0)) }, 400, "INVALID_CLIP"],
       // Bytes that are not the declared container.
       [{ readBody: body(new Uint8Array(8_000).fill(1)) }, 415, "UNSUPPORTED_AUDIO"],
@@ -75,8 +76,22 @@ describe("hosted speech route rules", () => {
     expect(input).toMatchObject({ language: "en-GB", smart_format: true, punctuate: true, numerals: true, audio: { contentType: "audio/webm" } });
   });
 
-  it("falls back to Whisper turbo when Nova-3 refuses, answers in another shape, or passes the deadline", async () => {
-    for (const first of [async () => { throw new Error("language not supported"); }, async () => ({ unexpected: true }), () => new Promise(() => {})]) {
+  it("a Nova-3 call past the deadline is not followed by a second model call on the same clip", async () => {
+    const model = ai(async (name: string) => name === NOVA3_MODEL ? new Promise(() => {}) : { text: "w" });
+    expect(await call({ ai: model, deadlineMs: 20 })).toEqual({ status: 504, body: { code: "SPEECH_TIMED_OUT", fallback: true } });
+    expect(model.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps Opus clips near two minutes at 32 kbit/s, and offers no recording to a session with no clips left this hour", async () => {
+    expect(await call({ ai: ai(async () => nova("x")), contentLength: null, declaredSeconds: "100", readBody: body(webm(700 * 1024)) })).toEqual({ status: 413, body: { code: "CLIP_TOO_LARGE", fallback: true } });
+    const model = ai(async (name: string) => ok(name));
+    for (let i = 0; i < HOSTED_SPEECH_CLIPS_PER_HOUR; i++) await call({ ai: model, declaredSeconds: "1" });
+    expect(hostedSpeechStatus(practice, model, "principal-1", NOON).body.available).toBe(false);
+    expect(hostedSpeechStatus(practice, model, "principal-2", NOON).body.available).toBe(true);
+  });
+
+  it("falls back to Whisper turbo when Nova-3 refuses or answers in another shape", async () => {
+    for (const first of [async () => { throw new Error("language not supported"); }, async () => ({ unexpected: true })]) {
       resetHostedSpeechUsage();
       const model = ai(async (name: string) => name === NOVA3_MODEL ? first() : { text: "Bathroom, new suite supply and fit, 85 pounds each." });
       const answer = await call({ ai: model, deadlineMs: 20 });
@@ -129,8 +144,8 @@ describe("hosted speech route rules", () => {
     expect(engines.at(-1)).toBe("DAILY_ALLOWANCE_USED");
     const novaClips = engines.filter(e => e === "nova-3").length, whisperClips = engines.filter(e => e === "whisper-large-v3-turbo").length;
     expect(novaClips * Math.ceil(472.73 * 2) + whisperClips * Math.ceil(46.63 * 2)).toBeLessThan(10_000);
-    expect(hostedSpeechStatus(practice, model, Date.UTC(2026, 10, 30, 23)).body.available).toBe(false);
-    expect(hostedSpeechStatus(practice, model, Date.UTC(2026, 11, 1, 0, 1)).body.available).toBe(true);
+    expect(hostedSpeechStatus(practice, model, "fresh", Date.UTC(2026, 10, 30, 23)).body.available).toBe(false);
+    expect(hostedSpeechStatus(practice, model, "fresh", Date.UTC(2026, 11, 1, 0, 1)).body.available).toBe(true);
     expect((await call({ ai: model, declaredSeconds: "120", authenticate: async () => "next", now: Date.UTC(2026, 11, 1, 0, 2) })).body.engine).toBe("nova-3");
   });
 
@@ -143,9 +158,10 @@ describe("hosted speech route rules", () => {
   });
 
   it("status says unavailable without the binding, and not found unless the deployment opted in", () => {
-    expect(hostedSpeechStatus(practice, null).body).toMatchObject({ available: false });
-    expect(hostedSpeechStatus({ JOBGUARD_ENV: "synthetic_demo" }, { run: async () => ({}) }).status).toBe(404);
-    expect(hostedSpeechStatus({ JOBGUARD_ENV: "production", JOBGUARD_HOSTED_SPEECH: "workers-ai" }, { run: async () => ({}) }).status).toBe(404);
-    expect(hostedSpeechStatus(practice, { run: async () => ({}) }).body).toEqual({ available: true, maxSeconds: 120, maxBytes: HOSTED_SPEECH_MAX_BYTES });
+    expect(hostedSpeechStatus(practice, null, "p").body).toMatchObject({ available: false });
+    expect(hostedSpeechStatus(practice, { run: async () => ({}) }, null).body).toMatchObject({ available: false });
+    expect(hostedSpeechStatus({ JOBGUARD_ENV: "synthetic_demo" }, { run: async () => ({}) }, "p").status).toBe(404);
+    expect(hostedSpeechStatus({ JOBGUARD_ENV: "production", JOBGUARD_HOSTED_SPEECH: "workers-ai" }, { run: async () => ({}) }, "p").status).toBe(404);
+    expect(hostedSpeechStatus(practice, { run: async () => ({}) }, "p").body).toEqual({ available: true, maxSeconds: 120, maxBytes: HOSTED_SPEECH_MAX_BYTES });
   });
 });

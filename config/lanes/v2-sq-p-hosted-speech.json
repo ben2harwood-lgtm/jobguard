@@ -17,7 +17,10 @@
         "apps/web/app/ui/jobguard-app.tsx",
         "apps/web/app/(designed)/jobs-screens.tsx",
         "apps/web/app/(designed)/jobs/new/page.tsx",
-        "apps/web/app/ui/walk-it-retry.test.tsx"
+        "apps/web/app/ui/walk-it-retry.test.tsx",
+        "apps/web/worker-entry.mjs",
+        "apps/web/worker-speech-gate.mjs",
+        "apps/web/worker-speech-gate.test.ts"
       ]
     }
   }

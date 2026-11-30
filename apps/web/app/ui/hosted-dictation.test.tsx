@@ -58,7 +58,7 @@ function text(tree: React.ReactNode): string {
   return typeof tree === "string" || typeof tree === "number" ? String(tree) : "";
 }
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
-const HOSTED_NOTICE = "Your recording is sent to JobGuard's speech service to be turned into words, and is not kept. The words you check are sent to JobGuard when you press Make my draft.";
+const HOSTED_NOTICE = "Your recording is sent to Cloudflare's speech service to be turned into words. JobGuard does not keep the recording. The words you check are sent to JobGuard when you press Make my draft.";
 const LOCAL_NOTICE = "Your voice is turned into words on this device and no audio leaves it.";
 
 function solo(hostedSpeech = true) {
@@ -195,4 +195,17 @@ it("at the time limit the recording stops and is sent only if the person chooses
   s.button("Turn into words")!.props.onClick(); await flush();
   expect(hosted.calls.transcribe).toBe(1);
   expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £600.");
+});
+
+it("Discard after the time limit drops only that clip and keeps edits to the words already there", async () => {
+  const s = solo();
+  s.render(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  hosted.onLimit!(); await flush();
+  all(s.render(), node => node.type === "textarea")[0]!.props.onChange({ target: { value: "Kitchen. New worktop, £650." } });
+  s.button("Discard recording")!.props.onClick(); await flush();
+  expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £650.");
+  expect(hosted.calls.transcribe).toBe(1);
 });
