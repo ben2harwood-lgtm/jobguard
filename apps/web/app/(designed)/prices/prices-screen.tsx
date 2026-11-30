@@ -61,7 +61,7 @@ function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict }:
         </fieldset>
         <label>Trade<select style={tap} value={draft.trade} onChange={e => set({ trade: e.target.value as PriceBookTrade })}>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
         <label>Name<input style={tap} value={draft.name} maxLength={100} placeholder="Double socket" onChange={e => set({ name: e.target.value })}/></label>
-        <p className="helper">A quote line gets this price only when it uses every word of the name.</p>
+        <p className="helper">A quote line gets this price only when the line is this name, perhaps with “fit” and a number first, such as “Fit six double sockets”.</p>
         {draft.kind === "labour"
           ? <label>Priced by<select style={tap} value={draft.unit} onChange={e => set({ unit: e.target.value })}><option value="day">Day</option><option value="hour">Hour</option></select></label>
           : <label>Priced by<input style={tap} value={draft.unit} maxLength={40} placeholder="each, m2, m, bag" onChange={e => set({ unit: e.target.value })}/></label>}
@@ -112,8 +112,8 @@ function CheckLine({ book, session, onStale }: { book: number; session: string |
   const shown = result && explain(result);
   return <Card title="Preview: how your prices will fill in a quote" sub="Try a line. Nothing is saved, and quotes do not use your prices yet.">
     <div className="card-body form" data-testid="check-line">
-      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise, one of your prices fits a line when it has the same trade and unit and every word of its name is in the line. When several fit, the one whose name matches the most words is used, so “Double socket” beats “Socket”.</li><li>If none fits, two fit equally well, or the line names more than one item (such as “sockets and switches”), it stays “needs a price” for you to fill in. JobGuard never guesses.</li></ol>
-      <label>Quote line<input style={tap} value={description} maxLength={500} placeholder="Fit six double sockets in the kitchen" onChange={e => edit(setDescription)(e.target.value)}/></label>
+      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise, one of your prices fits a line only when the line is just that price’s name, with the same trade and unit. It may start with “fit”, “install” or “supply and fit” and a number, such as “Fit six double sockets”.</li><li>Anything more, such as a room, a size, other work or a second item (“sockets and switches”), and the line stays “needs a price” for you to fill in. So does a line two prices fit equally. JobGuard never guesses.</li></ol>
+      <label>Quote line<input style={tap} value={description} maxLength={500} placeholder="Fit six double sockets" onChange={e => edit(setDescription)(e.target.value)}/></label>
       <label>Trade<select style={tap} value={trade} onChange={e => edit(v => setTrade(v as PriceBookTrade))(e.target.value)}>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
       <label>Priced by<input style={tap} value={unit} maxLength={40} onChange={e => edit(setUnit)(e.target.value)}/></label>
       <label>Price you said (£, optional)<input style={tap} inputMode="decimal" value={said} placeholder="Leave empty to use your prices" onChange={e => edit(setSaid)(e.target.value)}/></label>
