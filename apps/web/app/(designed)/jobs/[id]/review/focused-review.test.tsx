@@ -12,7 +12,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void | (() => void)) => { if (hooks.collecting) hooks.effects.push(effect); },
 }));
-import { editorState, FocusedReview, leavesReview, liveChecks, pendingRoomChange, renameRoom, savedChecks, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
+import { editorState, FocusedReview, leavesReview, liveChecks, pendingRoomChange, renameRoom, savedChecks, staleRoomPrice, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { Legacy, Shell } from "../../../designed-ui";
 
@@ -515,12 +515,23 @@ describe("V2-SQ-N focused review screen", () => {
   // Desktop P1 on 80a2df11: renaming a priced room carries its applied price, so the guard follows the rows.
   it("moves a room's applied one price to its new name, and holds a row move typed but not made", () => {
     const nav = { applied: new Map([["Kitchen", "£900.00"]]), covered: new Map<string, string | null>([["Kitchen", "[rows]"]]),
-      recover: new Set(["Kitchen"]) };
+      recover: new Set(["Kitchen"]), renamed: new Set<string>() };
     renameRoom(nav, "Kitchen", "Utility");
-    expect([[...nav.applied], [...nav.covered], [...nav.recover]]).toEqual([[["Utility", "£900.00"]], [["Utility", "[rows]"]], ["Utility"]]);
+    expect([[...nav.applied], [...nav.covered], [...nav.recover], [...nav.renamed]]).toEqual([[["Utility", "£900.00"]], [["Utility", "[rows]"]], ["Utility"], ["Utility"]]);
     renameRoom(nav, "Utility", "");
     renameRoom(nav, "Utility", "Utility");
     expect([...nav.applied.keys()]).toEqual(["Utility"]);
+    // Desktop P1s on cbfc159b: a renamed room's price is checked even though the editor reset it to Itemised, until a
+    // choice is pressed there; and a room every row moved out of is gone, so its price covers nothing.
+    const group = (room: string, itemised: boolean) => ({ getAttribute: (name: string) => name === "aria-label" ? room : null,
+      querySelector: (selector: string) => selector.includes("radio") ? { checked: itemised } : null,
+      querySelectorAll: () => [] });
+    const rooms = (...groups: ReturnType<typeof group>[]) => ({ querySelectorAll: (selector: string) =>
+      selector === "section.room-group" ? groups : [] }) as unknown as ParentNode;
+    const covered = new Map<string, string | null>([["Utility", "[old rows]"]]);
+    expect(staleRoomPrice(rooms(group("Utility", true)), covered, new Set(["Utility"]))).toBe("Utility");
+    expect(staleRoomPrice(rooms(group("Utility", true)), covered, new Set())).toBeNull();
+    expect(staleRoomPrice(rooms(), covered, new Set(["Utility"]))).toBeNull();
     // Desktop P2 on 80a2df11: Move to… with a new room's name typed is a change Save would not keep.
     const moveField = { value: "Utility" };
     const root = { querySelectorAll: (selector: string) => selector === 'input[aria-label="New room name"]' ? [moveField] : [] } as unknown as ParentNode;

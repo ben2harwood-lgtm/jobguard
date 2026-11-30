@@ -91,20 +91,27 @@ export function roomRows(root: ParentNode, room: string) {
 }
 /** A room whose rows changed after its one price was applied (a quantity edited while Undo shows, or a row moved in),
  * so the applied price no longer covers what is shown. A room the builder switched to Itemised is priced by its rows. */
-export function staleRoomPrice(root: ParentNode, covered: ReadonlyMap<string, string | null>) {
+export function staleRoomPrice(root: ParentNode, covered: ReadonlyMap<string, string | null>, renamed: ReadonlySet<string> = new Set()) {
   for (const [room, rows] of covered) {
     if (rows === null) continue;
     const group = [...root.querySelectorAll<HTMLElement>("section.room-group")].find(section => section.getAttribute("aria-label") === room);
-    if (group?.querySelector<HTMLInputElement>("fieldset.room-quote input[type=radio]")?.checked) continue;
+    // A room every row moved out of is gone: its price covers nothing now (desktop P1 on cbfc159b). Rows moved into
+    // another priced room are checked against that room's own price.
+    if (!group) continue;
+    // Itemised is the builder's choice only once they pick it: a rename or merge resets the editor's choice to
+    // Itemised, so a renamed room keeps its check until a choice is pressed there (desktop P1 on cbfc159b).
+    if (!renamed.has(room) && group.querySelector<HTMLInputElement>("fieldset.room-quote input[type=radio]")?.checked) continue;
     if (roomRows(root, room) !== rows) return room;
   }
   return null;
 }
 /** A room renamed (or merged into another) keeps its applied one price under its new name, so the price guard
  * follows the rows rather than looking for a room that no longer exists (desktop P1 on 80a2df11). */
-export function renameRoom(nav: { applied: Map<string, string>; covered: Map<string, string | null>; recover: Set<string> },
-  from: string, to: string) {
+export function renameRoom(nav: { applied: Map<string, string>; covered: Map<string, string | null>; recover: Set<string>;
+  renamed: Set<string> }, from: string, to: string) {
   if (!to || to === from) return;
+  if (nav.covered.has(from)) nav.renamed.add(to);
+  nav.renamed.delete(from);
   for (const map of [nav.applied, nav.covered] as Map<string, unknown>[]) {
     if (map.has(from)) { map.set(to, map.get(from)); map.delete(from); }
   }
@@ -142,7 +149,7 @@ export function liveChecks(root: ParentNode): Checks {
 export function editorState(root: ParentNode) {
   const editor = root.querySelector("[data-focused-review-editor]") ?? root;
   const fields = [...editor.querySelectorAll<HTMLInputElement>("input, select, textarea")]
-    .filter(field => !(field.getAttribute("aria-label") ?? "").startsWith("Select "))
+    .filter(field => !(field.getAttribute("aria-label") ?? "").startsWith("Select ") && field.getAttribute("aria-label") !== "New room name")
     .map(field => `${field.getAttribute("aria-label") ?? field.name}=${field.type === "checkbox" || field.type === "radio" ? String(field.checked) : field.value}`);
   const rows = [...editor.querySelectorAll(".review-line .review-line-head > strong")].map(node => node.textContent?.trim() ?? "");
   const rooms = [...editor.querySelectorAll(".room-head h2")].map(node => node.textContent?.trim() ?? "");
@@ -178,7 +185,8 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   // Unsaved edits: what the review shows now, against what it showed when it last loaded or saved. Leaving with
   // unsaved edits never saves for the builder; the screen stays and says to save first.
   const [nav] = useState(() => ({ base: null as string | null, pending: null as string | null, dirty: false,
-    onCopy: false, applied: new Map<string, string>(), covered: new Map<string, string | null>(), recover: new Set<string>() }));
+    onCopy: false, applied: new Map<string, string>(), covered: new Map<string, string | null>(), recover: new Set<string>(),
+    renamed: new Set<string>() }));
   const [unsaved, setUnsaved] = useState(false);
   const [leaveProblem, setLeaveProblem] = useState("");
   const tenantId = workspace?.tenantId ?? null;
@@ -225,7 +233,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   /** Open the full job, unless the review has unsaved edits: then stay, keep them, and say to save first. */
   const leave = () => {
     const at = root();
-    if (at && ((nav.base !== null && editorState(at) !== nav.base) || pendingRoomChange(at, nav.applied) || staleRoomPrice(at, nav.covered))) { stay(); return; }
+    if (at && ((nav.base !== null && editorState(at) !== nav.base) || pendingRoomChange(at, nav.applied) || staleRoomPrice(at, nav.covered, nav.renamed))) { stay(); return; }
     location.assign(full);
   };
   // replace, so browser Back does not return to a confirmed review that would only redirect again.
@@ -246,7 +254,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       // A one price just applied: record the rows it covers, as the editor now shows them.
       for (const [room, rows] of nav.covered) if (rows === null) nav.covered.set(room, roomRows(root, room));
       nav.dirty = (nav.base !== null && editorState(root) !== nav.base) || pendingRoomChange(root, nav.applied) !== null
-        || staleRoomPrice(root, nav.covered) !== null;
+        || staleRoomPrice(root, nav.covered, nav.renamed) !== null;
       // Browser Back and Forward between app routes change the page without unloading it. While edits are unsaved,
       // a copy of this entry is pushed once: that drops any Forward entries, and Back lands on this same page.
       // Nothing is stepped over when the edits are saved (that would race a reload); Back does it, below.
@@ -287,8 +295,17 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       if (label === "Rename") {
         const from = (event.target as Element).closest("section.room-group")?.getAttribute("aria-label");
         const to = from == null ? "" : root.querySelector<HTMLInputElement>(`input[aria-label="Rename ${CSS.escape(from)}"]`)?.value.trim() ?? "";
-        if (from != null) renameRoom(nav, from, to);
-        later();
+        // Only once the editor has renamed it (a name it refuses, such as one over 100 characters, leaves the room as
+        // it was): the room shows under its new name and no longer under the old one (desktop P2 on cbfc159b).
+        if (from != null) {
+          const timer = setTimeout(() => {
+            timers.delete(timer);
+            const named = (room: string) => [...root.querySelectorAll("section.room-group")].some(section => section.getAttribute("aria-label") === room);
+            if (named(to) && !named(from)) renameRoom(nav, from, to);
+            read();
+          }, 0);
+          timers.add(timer);
+        }
         return;
       }
       if (label?.startsWith("Undo one price")) {
@@ -313,7 +330,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
           : "A room name above is not renamed yet. Press Rename, or put the name back, then save.");
         return;
       }
-      const stale = staleRoomPrice(root, nav.covered);
+      const stale = staleRoomPrice(root, nav.covered, nav.renamed);
       if (stale !== null) {
         event.preventDefault(); event.stopPropagation();
         stay(`The rows in ${stale} changed after its one price was applied. Undo it, or press Set one price to apply it again, or choose Itemised, then save.`);
@@ -351,6 +368,13 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       const room = target?.closest?.("section.room-group")?.getAttribute("aria-label");
       if (/^(?:Price|Quantity|Unit) /u.test(label) && room != null) nav.applied.delete(room);
     };
+    const pricingChoice = (event: Event) => {
+      const target = event.target as HTMLInputElement | null;
+      if (target?.type !== "radio" || !target.closest?.("fieldset.room-quote")) return;
+      const room = target.closest("section.room-group")?.getAttribute("aria-label");
+      if (room != null) nav.renamed.delete(room);
+    };
+    root.addEventListener("change", pricingChoice, true);
     const mergeRoom = (event: Event) => {
       const target = event.target as HTMLSelectElement | null;
       const label = target?.getAttribute?.("aria-label") ?? "";
@@ -367,7 +391,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     window.addEventListener("beforeunload", unload);
     return () => {
       watch.disconnect(); timers.forEach(clearTimeout);
-      root.removeEventListener("change", mergeRoom, true); root.removeEventListener("input", rowPrice, true); root.removeEventListener("input", later); root.removeEventListener("change", later); root.removeEventListener("click", later);
+      root.removeEventListener("change", mergeRoom, true); root.removeEventListener("change", pricingChoice, true); root.removeEventListener("input", rowPrice, true); root.removeEventListener("input", later); root.removeEventListener("change", later); root.removeEventListener("click", later);
       root.removeEventListener("click", saving, true); document.removeEventListener("click", elsewhere, true);
       window.removeEventListener("beforeunload", unload); window.removeEventListener("popstate", back);
     };
