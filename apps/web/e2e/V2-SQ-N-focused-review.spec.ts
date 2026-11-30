@@ -262,6 +262,44 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await page.getByRole("dialog", { name: "Move tile the floor" }).getByRole("button", { name: "Move to new room", exact: true }).click();
   await expect(stalePrice).toHaveCount(0);
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+  // Desktop P1s on 60a9014e. Hallway saved as Itemised with a row moved in keeps the rows of its last Apply one price,
+  // so switching back to One price can't let the £950 cover the extra row. And a row the price absorbed, accepted
+  // again after Apply one price, changes what the price covers too.
+  const hallway = page.getByRole("region", { name: "Hallway", exact: true });
+  const moveTile = async (to: string) => {
+    await page.getByRole("button", { name: "Move tile the floor", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Move tile the floor" });
+    if (to === "Hallway") await sheet.getByRole("button", { name: to, exact: true }).click();
+    else { await sheet.getByLabel("New room name").fill(to); await sheet.getByRole("button", { name: "Move to new room", exact: true }).click(); }
+  };
+  const saveNow = async () => {
+    const saved = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
+    await page.getByRole("button", { name: "Save review", exact: true }).click();
+    expect((await saved).status()).toBe(200);
+    await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+  };
+  const confirmStopped = async () => {
+    page.on("request", countRoomPost);
+    await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
+    await expect(stalePrice).toBeVisible();
+    await expect(page).toHaveURL(/\/review$/u);
+    expect(roomPosts).toBe(0);
+    page.off("request", countRoomPost);
+  };
+  await hallway.getByRole("radio", { name: "Itemised" }).check();
+  await moveTile("Hallway");
+  await saveNow();
+  await hallway.getByRole("radio", { name: "One price for the room" }).check();
+  await confirmStopped();
+  await hallway.getByRole("button", { name: /^Set one price/u }).click();
+  await page.getByRole("dialog", { name: "One price for Hallway" }).getByRole("button", { name: "Apply one price", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Undo one price for Hallway", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Accept tile the floor", exact: true }).click();
+  await confirmStopped();
+  await page.getByRole("button", { name: "Undo one price for Hallway", exact: true }).click();
+  await moveTile("Bathroom");
+  await saveNow();
+  await expect(stalePrice).toHaveCount(0);
   const totalAt950 = await totalPence();
   await page.reload();
   await expect(page.getByTestId("focused-review")).toBeVisible({ timeout: 30_000 });

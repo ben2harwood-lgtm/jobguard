@@ -390,8 +390,9 @@ describe("V2-SQ-N focused review screen", () => {
       expect(press("Save review").preventDefault).not.toHaveBeenCalled();
     });
 
-    const kitchenDialog = (amount: string) => ({ getAttribute: (name: string) => name === "aria-label" ? "One price for Kitchen" : null,
-      querySelector: (selector: string) => selector === "strong" ? { textContent: `${amount} for Kitchen` } : null });
+    const roomDialog = (room: string, amount: string) => ({ getAttribute: (name: string) => name === "aria-label" ? `One price for ${room}` : null,
+      querySelector: (selector: string) => selector === "strong" ? { textContent: `${amount} for ${room}` } : null });
+    const kitchenDialog = (amount: string) => roomDialog("Kitchen", amount);
     const pressIn = (label: string, dialog: unknown = null) => {
       const event = { preventDefault: vi.fn(), stopPropagation: vi.fn(), target: {
         closest: (selector: string) => selector === "button" ? { textContent: label } : selector.startsWith('[role="dialog"]') ? dialog : null } };
@@ -431,9 +432,19 @@ describe("V2-SQ-N focused review screen", () => {
       expect(alert()).toBe("A room price above is not applied yet. Press Apply one price, or clear it, then save.");
       pressIn("Apply one price", kitchenDialog("£900.00"));
       expect(press("Save review").preventDefault).not.toHaveBeenCalled();
-      // A row's own price typed after the room price was applied: the room price no longer stands.
-      fire("input", { target: { closest: () => null, getAttribute: (name: string) => name === "aria-label" ? "Price Item 1" : null } });
+      // A row's own price typed in Kitchen after its room price was applied: Kitchen's price no longer stands, while
+      // another room's applied price is kept (desktop P1 on 60a9014e).
+      roomPrices.push(field("Room price Bathroom", "300"));
+      pressIn("Apply one price", roomDialog("Bathroom", "£300.00"));
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
+      const inRoom = (room: string) => ({ target: { getAttribute: (name: string) => name === "aria-label" ? "Price Item 1" : null,
+        closest: (selector: string) => selector === "section.room-group" ? { getAttribute: (name: string) => name === "aria-label" ? room : null } : null } });
+      fire("input", inRoom("Kitchen"));
       expect(press("Save review").preventDefault).toHaveBeenCalled();
+      expect(alert()).toBe("A room price above is not applied yet. Press Apply one price, or clear it, then save.");
+      // Clearing Kitchen's box itemises it; Bathroom's £300 still stands, so Save goes ahead.
+      roomPrices[0]!.value = "";
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
     });
 
     it("never matches a spelling the editor refuses: 12,50 is not £1,250 (desktop P1 on 99b31afc)", () => {

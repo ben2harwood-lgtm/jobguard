@@ -76,13 +76,16 @@ export function pendingRoomChange(root: ParentNode, applied: ReadonlyMap<string,
   for (const input of root.querySelectorAll<HTMLInputElement>('input[aria-label="Add a room"]')) if (input.value.trim()) return "room";
   return null;
 }
-/** What a room's applied one price covers: its rows' wording, quantity, unit and price as the editor shows them. */
+/** What a room's applied one price covers: each row's state (accepted, merged, …) and its wording, quantity, unit and
+ * price as the editor shows them, so re-accepting a row the price absorbed changes it too. */
 export function roomRows(root: ParentNode, room: string) {
   const group = [...root.querySelectorAll<HTMLElement>("section.room-group")].find(section => section.getAttribute("aria-label") === room);
   if (!group) return null;
-  return JSON.stringify([...group.querySelectorAll("article.review-line")].map(row => [...row.querySelectorAll<HTMLInputElement>(
-    'input[aria-label^="Description "], input[aria-label^="Quantity "], input[aria-label^="Unit "], input[aria-label^="Price "]')]
-    .map(input => input.value)));
+  return JSON.stringify([...group.querySelectorAll("article.review-line")].map(row => [
+    row.querySelector(".review-line-head strong")?.textContent ?? "",
+    ...[...row.querySelectorAll<HTMLInputElement>(
+      'input[aria-label^="Description "], input[aria-label^="Quantity "], input[aria-label^="Unit "], input[aria-label^="Price "]')]
+      .map(input => input.value)]));
 }
 /** A room whose rows changed after its one price was applied (a quantity edited while Undo shows, or a row moved in),
  * so the applied price no longer covers what is shown. A room the builder switched to Itemised is priced by its rows. */
@@ -163,7 +166,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   // Unsaved edits: what the review shows now, against what it showed when it last loaded or saved. Leaving with
   // unsaved edits never saves for the builder; the screen stays and says to save first.
   const [nav] = useState(() => ({ base: null as string | null, pending: null as string | null, dirty: false,
-    onCopy: false, applied: new Map<string, string>(), covered: new Map<string, string | null>() }));
+    onCopy: false, applied: new Map<string, string>(), covered: new Map<string, string | null>(), recover: new Set<string>() }));
   const [unsaved, setUnsaved] = useState(false);
   const [leaveProblem, setLeaveProblem] = useState("");
   const tenantId = workspace?.tenantId ?? null;
@@ -195,8 +198,11 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     const at = root();
     nav.base = nav.pending !== null && at && editorState(at) !== nav.pending ? nav.pending : null;
     nav.pending = null;
-    // What a saved one price covers is read again once the saved review shows.
-    if (nav.base === null) for (const room of nav.covered.keys()) nav.covered.set(room, null);
+    // What a saved one price covers is read again once the saved review shows, for a room whose rows were still the
+    // ones it was applied to when Save was pressed. A room saved with other rows (itemised) keeps the rows of the
+    // last Apply one price, so switching back to One price can't make the old amount cover more work.
+    if (nav.base === null) for (const room of nav.recover) if (nav.covered.has(room)) nav.covered.set(room, null);
+    nav.recover.clear();
     setCapture(next);
   };
   const root = () => typeof document === "undefined" ? null : document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
@@ -294,6 +300,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         return;
       }
       nav.pending = editorState(root);
+      nav.recover = new Set([...nav.covered].filter(([room, rows]) => rows !== null && roomRows(root, room) === rows).map(([room]) => room));
       editor?.setAttribute("inert", "");
       editor?.setAttribute("aria-busy", "true");
       // If the review does not start saving (its buttons stay enabled), the next read unlocks it at once.
