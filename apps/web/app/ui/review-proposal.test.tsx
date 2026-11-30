@@ -1,3 +1,4 @@
+import { proposalReviewV1 } from "@jobguard/core";
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { captureWorkspaceResponseV1 } from "@jobguard/api/capture-contracts";
@@ -404,6 +405,19 @@ it("combines 20 m² of flooring and 15 m of skirting into one row that still nam
   expect(all(p.render(), n => n.props["aria-label"] === "Description Lay flooring (20 m²) + Fit skirting (15 m)")).toHaveLength(1);
 });
 // V2-SQ2: combine keeps the known sum, split never guesses, and the running total says when it is incomplete.
+// Fifth desktop review P1-6: Dismiss then Split saves, because the split row carries no dismissal reason.
+it("a dismissed row that is split saves as split with no dismissal reason", async () => {
+  const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));
+  vi.stubGlobal("fetch", fetch);
+  const walls = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description: "paint the walls", disposition: "accepted" };
+  const p = panel({ ...fixture, review: { ...fixture.review!, lines: [walls] } } as ReviewCaptureResult);
+  p.button(p.render(), "Dismiss paint the walls").props.onClick();
+  p.button(p.render(), "Split paint the walls").props.onClick();
+  await p.button(p.render(), "Save review").props.onClick(); await settle();
+  const review = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).review;
+  expect(review.lines[0]).toMatchObject({ disposition: "split", dismissalReason: null });
+  expect((proposalReviewV1.safeParse(review).error?.issues ?? []).filter(issue => issue.path[0] === "lines")).toEqual([]);
+});
 it("combines two priced rows, splits the result blank, and saves the prices typed into each part", async () => {
   const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));
   vi.stubGlobal("fetch", fetch);

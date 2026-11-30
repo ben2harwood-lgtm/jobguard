@@ -2971,7 +2971,7 @@ const sqeSnapshot = async documentId => (await admin.query(
 
 test("#1132 review: a bathroom shown as one figure is never previewed while a line's wording says its price", async () => {
   // Second desktop review P1-5: the typed Smith example's bare figure ("fit new ones for 2400") counts as a price too.
-  for (const priced of ["Tile the bathroom walls eight hundred pounds", "fit new ones for 2400"]) {
+  for (const priced of ["Tile the bathroom walls eight hundred pounds", "fit new ones for 2400", "Fit tap 80 cash"]) {
     const said = sqeRooms.map(([description, room, rate]) => [description === "Tile the bathroom walls" ? priced : description, room, rate]);
     const { context, jobId, ids, lines, save, preview } = await sqeQuote("builder", "customer@jobguard-v2.invalid", said);
     await save(0, sqeLayout()(ids));
@@ -2986,8 +2986,8 @@ test("#1132 review: a bathroom shown as one figure is never previewed while a li
     assert.ok(!document.lines.some(line => line.description === priced));
     const pdf = new TextDecoder().decode((await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId)).pdf);
     assert.match(pdf, /\(Room total GBP 1300\.00\) Tj/u);
-    assert.doesNotMatch(pdf, /2400|eight hundred/u);
-    assert.doesNotMatch(JSON.stringify((await sqeSnapshot(view.documentId)).snapshot), /2400|eight hundred/u);
+    assert.doesNotMatch(pdf, /2400|eight hundred|80 cash/u);
+    assert.doesNotMatch(JSON.stringify((await sqeSnapshot(view.documentId)).snapshot), /2400|eight hundred|80 cash/u);
   }
 });
 test("second desktop review P2-8: an exclusion with 500-character words and a 200-character reason previews and prints in full", async () => {
@@ -4032,8 +4032,10 @@ test("fourth desktop review P1-4: a flat quote issued before the upgrade reopens
   await save(0);
   const first = await preview();
   assert.equal(first.document.sections, undefined);
-  // Set-up only: the preview as the build before round 10 froze it (no layout mark), written with triggers off.
-  const { pdfLayout: _layout, ...legacy } = first.document;
+  // Set-up only: the preview as the build before round 10 froze it (no layout mark), written with triggers off. Fifth desktop
+  // review P1-5: it also names the firm's old contact email, as if the firm edited its profile after sending.
+  const { pdfLayout: _layout, ...unmarked } = first.document;
+  const legacy = { ...unmarked, issuer: { ...unmarked.issuer, email: "old-contact@jobguard-v2.invalid" } };
   const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(legacy))).digest("hex");
   const setup = await admin.connect();
   try {
@@ -4049,6 +4051,14 @@ test("fourth desktop review P1-4: a flat quote issued before the upgrade reopens
   const reopened = await preview();
   assert.equal(reopened.view.documentId, first.view.documentId, "the issued document is reopened, not remade");
   assert.equal(reopened.view.contentHash, hash);
+  // The customer's link still opens the copy they were sent.
+  const { rows: [{ customer_id: customerId }] } = await admin.query(`SELECT b.customer_id
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [job]);
+  const signedIn = await q99SignIn(q99Credential((await json(await q99Issue({ job, customerId, documentId: first.view.documentId, cookies }))).path));
+  assert.equal(signedIn.status, 200);
+  const seen = await json(await q99Read(signedIn.cookie, job));
+  assert.deepEqual([seen.quote.id, seen.quote.hash], [first.view.documentId, hash]);
   await app.quote.accept(job, { version: "quote-acceptance-command.v1", commandId: randomUUID(), documentId: first.view.documentId,
     documentVersion: legacy.documentVersion, documentHash: hash, statedCustomerName: "Fictional Link Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
   assert.equal((await admin.query("SELECT accepted_quote_version_id FROM app.job WHERE id = $1", [job])).rows[0].accepted_quote_version_id, first.view.documentId);

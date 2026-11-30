@@ -38,14 +38,14 @@
     "code": "UNRESOLVED_COVERED_EDGE",
     "file": "packages/db/src/quote-delivery-repository.ts",
     "line": 86,
-    "fingerprint": "481f47242fe897d1e070d2763bf36d1b68af3d991d1a8bae0b35f4928db8da7d",
+    "fingerprint": "7fc9acb2945aa4a96377af95b9f083f2f409fc4842ad9f0ec5766f2399ba9e35",
     "reason": "Business ActionExecutor.execute(context,id) is a terminal execute call; its first argument is not static SQL."
   },
   {
     "code": "UNRESOLVED_COVERED_EDGE",
     "file": "packages/db/src/quote-delivery-repository.ts",
     "line": 87,
-    "fingerprint": "847d366b243e9285a100049a79937a9b382f683d973cf43482aa5539e185830b",
+    "fingerprint": "b7cb649f2fc699957a21abd8169c35450e70ccbc88fe66650da5a4cbbd0a86c3",
     "reason": "Second business ActionExecutor.execute(context,id) call has the same unresolved syntactic boundary."
   },
   {
