@@ -40,6 +40,7 @@ import { MeasurementApplication } from "./measurement.application.js";
 import { MaterialsApplication } from "./materials.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
+import { PriceBookApplication } from "./price-book.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-E5A
 import { PlanClashApplication } from "./plan-clashes.application.js";
@@ -118,6 +119,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const attribution = new RecoveryAttributionApplication(dependencies.pool,dependencies.sessionId);
   // V2-C3C crew records.
   const crewContacts = new CrewContactApplication(dependencies.pool, dependencies.sessionId);
+  // V2-Q92 price book.
+  const priceBook = new PriceBookApplication(dependencies.pool, dependencies.sessionId);
   // V2-E5A same-firm double-booking check.
   const planClashes = new PlanClashApplication(dependencies.pool, dependencies.sessionId);
   // V2-F8 who was on site today.
@@ -126,7 +129,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     // V2-K2A: builder calendar link; no outbound actions.
     calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
-    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance,
+    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
     view: (jobId:string,query:unknown) => commercialIntegrityV3.view(dependencies.sessionId,jobId,query),
