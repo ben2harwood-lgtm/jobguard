@@ -9,7 +9,7 @@ import { PLAN_SAVED_EVENT } from "./work-plan";
 import { BriefLanguage } from "./brief-language";
 
 type Brief = CrewBrief & { current?: boolean };
-type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" };
+type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" | "WORK_PLAN_NOT_MADE" };
 async function read<T>(path: string, command?: CrewBriefCommand): Promise<T> {
   const response = await fetch(path, { cache: "no-store", ...(command ? {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command),
@@ -116,7 +116,8 @@ export function Briefs({ jobId }: { jobId: string }) {
         <button type="button" className="btn" onClick={() => setReload(value => value + 1)}>Try again</button></div>
         : !view ? <p className="card-body" role="status">Loading briefs…</p>
         : !trades.length ? <Empty title="No briefs yet" text={view.code === "QUOTE_REVISION_NOT_FOUND"
-          ? "Accept a quote to plan the work first" : "Assign a planned task to a trade first."}/>
+          ? "Accept a quote to plan the work first" : view.code === "WORK_PLAN_NOT_MADE"
+          ? "Make the plan first." : "Assign a planned task to a trade first."}/>
         : <div className="card-body form">{trades.map(trade => <TradeBrief key={`${jobId}/${trade}`} path={path} trade={trade}
           planned={view.trades.includes(trade)} brief={view.briefs.find(brief => brief.trade === trade)}
           saved={brief => setView(previous => previous && { ...previous,

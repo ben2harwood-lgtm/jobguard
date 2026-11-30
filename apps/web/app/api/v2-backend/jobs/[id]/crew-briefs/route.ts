@@ -28,8 +28,10 @@ export async function GET(request: Request, { params }: Route) {
       headers: { "Cache-Control": "no-store", "Content-Type": "application/json",
         "Content-Disposition": 'attachment; filename="crew-brief-internal.json"' },
     });
-    const plan = await workPlan.read(id, { version: "work-plan-query.v1" }).catch((error: unknown) => {
-      if (error instanceof WorkPlanError && error.code === "QUOTE_REVISION_NOT_FOUND") return null;
+    // V2-C9: discovering trades must never make the plan, so read the stored plan only (null until it is made).
+    let noQuote = false;
+    const plan = await workPlan.view(id, { version: "work-plan-query.v1" }).catch((error: unknown) => {
+      if (error instanceof WorkPlanError && error.code === "QUOTE_REVISION_NOT_FOUND") { noQuote = true; return null; }
       throw error;
     });
     // Codex P2 4702417612: D4's brief generator builds tasks from quote lines only, so a trade whose tasks are all
@@ -39,7 +41,7 @@ export async function GET(request: Request, { params }: Route) {
     const trades = [...new Set(plan?.tasks.filter(task => !extraScope.has(task.scopeItemId)).map(task => task.trade) ?? [])]
       .filter(trade => !query.data.trade || trade === query.data.trade);
     return reply({ trades, briefs: await crewBriefs.read(id, query.data),
-      ...(plan ? {} : { code: "QUOTE_REVISION_NOT_FOUND" }) });
+      ...(plan ? {} : { code: noQuote ? "QUOTE_REVISION_NOT_FOUND" : "WORK_PLAN_NOT_MADE" }) });
   } catch (error) { return failure(error); }
 }
 

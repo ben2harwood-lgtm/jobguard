@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ read: vi.fn(), plan: vi.fn(), generate: vi.fn(), exportInternal: vi.fn(), workspace: vi.fn(), failure: vi.fn() }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), plan: vi.fn(), makesPlan: vi.fn(), generate: vi.fn(), exportInternal: vi.fn(), workspace: vi.fn(), failure: vi.fn() }));
 vi.mock("../../../../../lib/workspace-server", () => ({ workspaceApplication: mocks.workspace }));
 vi.mock("../../../../../lib/synthetic-server", () => ({ practiceFailure: mocks.failure }));
 import { CrewBriefError, WorkPlanError } from "@jobguard/db";
@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.resetAllMocks(); vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
   vi.stubEnv("JOBGUARD_ALLOWED_ORIGINS", origin); vi.stubEnv("NODE_ENV", "production");
   for (const key of ["VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL", "CF_PAGES_URL", "AUTH_ALLOWED_ORIGIN"]) vi.stubEnv(key, "");
-  mocks.workspace.mockResolvedValue({ crewBriefs: mocks, workPlan: { read: mocks.plan } });
+  mocks.workspace.mockResolvedValue({ crewBriefs: mocks, workPlan: { view: mocks.plan, read: mocks.makesPlan } });
   mocks.plan.mockResolvedValue({ tasks: [{ trade: "tiler" }, { trade: "decorator" }, { trade: "tiler" }] });
   mocks.read.mockResolvedValue([]); mocks.generate.mockResolvedValue(brief()); mocks.failure.mockReturnValue(null);
   mocks.exportInternal.mockResolvedValue(JSON.stringify({ version: "v2-crew-brief-export.v1", brief: brief().content }));
@@ -52,6 +52,12 @@ describe("V2-D5B-B crew briefs boundary", () => {
     mocks.plan.mockRejectedValue(new WorkPlanError("QUOTE_REVISION_NOT_FOUND"));
     const response = await get(); expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ trades: [], briefs: [], code: "QUOTE_REVISION_NOT_FOUND" });
+  });
+  it("never makes the plan: an unmade plan offers no trades and says to make it first (V2-C9)", async () => {
+    mocks.plan.mockResolvedValue(null);
+    const response = await get(); expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ trades: [], briefs: [], code: "WORK_PLAN_NOT_MADE" });
+    expect(mocks.makesPlan).not.toHaveBeenCalled();
   });
   it("keeps a generated brief and a brief for a trade dropped from the plan", async () => {
     mocks.read.mockResolvedValue([brief(), brief("plumber")]);
