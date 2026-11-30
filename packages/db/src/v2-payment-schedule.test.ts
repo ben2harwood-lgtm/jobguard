@@ -181,6 +181,23 @@ describe("K5 train review repairs", () => {
       omission(-2000, "2026-11-24T14:00:00.000Z"), omission(-500, "2026-11-24T15:00:00.000Z")], now);
     expect([back.amounts, back.unscheduledExtras]).toEqual([[9000, 500], 0]);
   });
+  it("revising an extra after a stage froze keeps the frozen share and drafts only the rest (desktop Codex P1 on 86329aa0)", () => {
+    // £1,000 as 90/10. A £200 extra makes £1,080 and £120; stage 0 freezes at £1,080; the extra is revised to £210.
+    const split90 = [split("percentage", "90"), split("percentage", "10")];
+    const change = (pence: number, at: string) => ({ kind: "extra" as const, variationId: "extra", pence, at });
+    const freeze = { index: 0, at: "2026-11-24T13:30:00.000Z", countedApprovalIds: ["a200"], amountPence: 108000 };
+    const approved = { ...change(20000, "2026-11-24T13:00:00.000Z"), approvalId: "a200" };
+    const first = replayPaymentSchedule(100000, split90, [approved], now);
+    expect(first.amounts).toEqual([108000, 12000]);
+    const revised = replayPaymentSchedule(100000, split90, [approved, change(21000, "2026-11-24T14:00:00.000Z")], now, [freeze]);
+    expect(revised.amounts).toEqual([108000, 13000]);
+    expect(revised.unscheduledExtras).toBe(0);
+    expect(revised.extrasSinceSchedule).toBe(21000);
+    expect(revised.amounts.reduce((a, b) => a + b, 0) + revised.unscheduledExtras).toBe(121000);
+    // Down below the frozen share: stage 1 can't go under nothing, so the rest waits outside the stages.
+    const down = replayPaymentSchedule(100000, split90, [approved, change(5000, "2026-11-24T14:00:00.000Z")], now, [freeze]);
+    expect([down.amounts, down.unscheduledExtras]).toEqual([[108000, 10000], -13000]);
+  });
   it("a corrected omission is shared by the planned split, not by the rounded balances the first one left (desktop Codex P1 on 107aebfd)", () => {
     const halves = [{ label: "First half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "acceptance" as const } },
       { label: "Second half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "date" as const, date: "2099-01-01" } }];

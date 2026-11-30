@@ -37,6 +37,10 @@ async function v2Exclusions(db:TenantTransaction,quoteRevisionId:string){
 // reasons, so a priced "Replace shelves" line is never also listed as excluded (desktop Codex P1 on f84ee361); the
 // fixture's fixed line stays for the V1 practice journey.
 const documentExclusions=async(db:TenantTransaction,quoteRevisionId:string)=>process.env.JOBGUARD_LOCAL_V2==="1"?await v2Exclusions(db,quoteRevisionId):["Replace shelves — not in this practice quote"];
+// V2: the newest document of the job that was sent. Only that one can still be accepted (0743), so a sent document is
+// reused only while it is the newest sent one (desktop Codex P1 on 86329aa0: after a later send to another recipient,
+// reopening for the first makes a fresh preview to approve and send rather than one acceptance refuses).
+async function newestSent(db:TenantTransaction,jobId:string){return Number((await db.$client.query(`SELECT coalesce(max(d.document_version),0) newest FROM app.quote_document_version d JOIN app.quote_send s ON (s.tenant_id,s.document_id)=(d.tenant_id,d.id) WHERE d.job_id=$1`,[jobId])).rows[0]?.newest??0);}
 export class QuoteDeliveryRepository{
  constructor(private readonly pool:Pool){}
  async preview(context:VerifiedTenantContext,jobId:string,recipient:string,expectedRevision?:number){
@@ -65,10 +69,11 @@ export class QuoteDeliveryRepository{
    // on 107aebfd: a quote sent before the exclusions change). Editing the quote makes a new revision and a new document.
    // V2 sends only the job's newest document, so a V2 preview reuses a document only while it is the newest one
    // (after a preview for another recipient, going back makes a new document rather than an unsendable old one).
-   // A document already sent stays reusable: its acceptance is recorded against it, and nothing is sent again (desktop
-   // Codex P1 on 844748a1: an unsent preview for another recipient must not hide the quote the customer received).
+   // A document already sent stays reusable while it is the newest sent one: its acceptance is recorded against it, and
+   // nothing is sent again (desktop Codex P1 on 844748a1: an unsent preview for another recipient must not hide the
+   // quote the customer received). See newestSent for a later send to someone else.
    const old=(await db.$client.query<any>(`SELECT id,content_hash,snapshot,document_version,EXISTS(SELECT FROM app.quote_send s WHERE (s.tenant_id,s.document_id)=(quote_document_version.tenant_id,quote_document_version.id)) sent FROM app.quote_document_version WHERE job_id=$1 AND quote_revision_id=$2 AND customer->>'email'=$3 AND parties_snapshot->>'bindingId'=$4 AND reference=$5 ORDER BY document_version DESC LIMIT 1`,[jobId,r.id,recipient,parties.bindingId,reference])).rows[0];
-   if(old){const document=quoteDocumentV1.parse(old.snapshot),pdf=renderQuotePdf(document),hash=createHash("sha256").update(pdf).digest("hex");if(old.content_hash!==hash)throw new Error("QUOTE_CHANGED");if((process.env.JOBGUARD_LOCAL_V2!=="1"||old.sent||Number(old.document_version)===maximum)&&JSON.stringify(document.issuer)===JSON.stringify(issuer)&&(old.sent||JSON.stringify(document.exclusions)===JSON.stringify(exclusions))&&document.lines.length===lines.length&&document.lines.every((line,index)=>line.netPence===lines[index]!.netPence))return{documentId:old.id,document,hash,pdf};}
+   if(old){const document=quoteDocumentV1.parse(old.snapshot),pdf=renderQuotePdf(document),hash=createHash("sha256").update(pdf).digest("hex");if(old.content_hash!==hash)throw new Error("QUOTE_CHANGED");if((process.env.JOBGUARD_LOCAL_V2!=="1"||Number(old.document_version)===(old.sent?await newestSent(db,jobId):maximum))&&JSON.stringify(document.issuer)===JSON.stringify(issuer)&&(old.sent||JSON.stringify(document.exclusions)===JSON.stringify(exclusions))&&document.lines.length===lines.length&&document.lines.every((line,index)=>line.netPence===lines[index]!.netPence))return{documentId:old.id,document,hash,pdf};}
    const documentVersion=Math.max(r.revision,maximum+1);
    const document=quoteDocumentV1.parse(attachCancellationKit({jobParties:parties,schemaVersion:"quote-document.v1",documentVersion,reference,quoteRevisionId:r.id,currency:"GBP",issuer,customer:{name:parties.customer.name,address:[...parties.site.addressLines,parties.site.town,parties.site.postcode],email:recipient},lines,exclusions,qualifications:["Synthetic fixture only; subject to clear site access"],subtotalPence:Number(r.subtotal_pence),discountPence:Number(r.discount_pence),netPence:Number(r.net_pence),taxPence:Number(r.tax_pence),totalPence:Number(r.total_pence)},process.env.JOBGUARD_ENV));
    const pdf=renderQuotePdf(document),hash=createHash("sha256").update(pdf).digest("hex");
