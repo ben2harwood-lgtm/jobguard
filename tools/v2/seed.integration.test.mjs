@@ -4447,24 +4447,6 @@ test("AUTH-1 the 2089 migration is safe to run twice", async () => {
   assert.deepEqual(await policies(), before);
 });
 
-// Run last: these synthetic cases add jobs after the seed's exact-count and
-// isolation assertions. They use the two sessions already exercised over HTTP.
-test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
-  Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
-  if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
-  const { runChasingProof } = await import("./chasing.integration.test.mjs");
-  await runChasingProof(t, { admin, runtime, firstSession, secondSession });
-});
-
-// must stay the last test: it signs the cached builder out
-// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
-});
-
 test("C6 preview: a tab showing an older revision is refused, and an exclusion saved before the upgrade gets a new document", async () => {
   const { draftJob, lines, save, sessionId } = await draftForPlan(["Joinery", "Decorating"], ["Fit a shelf", "Paint a door"]);
   const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
@@ -4515,3 +4497,22 @@ test("C6 preview: a tab showing an older revision is refused, and an exclusion s
   assert.equal(kept.content_hash, old.view.contentHash);
   assert.deepEqual(await preview(3).then(again => again.view.documentId), upgraded.view.documentId);
 });
+
+// Run last: these synthetic cases add jobs after the seed's exact-count and
+// isolation assertions. They use the two sessions already exercised over HTTP.
+test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
+  Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
+  if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
+  const { runChasingProof } = await import("./chasing.integration.test.mjs");
+  await runChasingProof(t, { admin, runtime, firstSession, secondSession });
+});
+
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
+});
+
