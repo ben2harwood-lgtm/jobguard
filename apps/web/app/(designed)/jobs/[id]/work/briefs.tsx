@@ -24,7 +24,7 @@ const ACCESS_EXAMPLE = "Weekdays 08:30 to 16:00";
 function TradeBrief({ path, trade, brief, planned, saved }: {
   path: string; trade: string; brief: Brief | undefined; planned: boolean; saved: (brief: Brief) => void;
 }) {
-  const [accessWindow, setAccessWindow] = useState(brief?.content.accessWindow ?? "");
+  const [accessWindow, setAccessWindow] = useState(brief?.content?.accessWindow ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
@@ -37,7 +37,7 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true); setProblem(""); setNotice("");
     const input = { version: "v2-crew-brief-command.v1" as const, trade, expectedVersion: brief?.version ?? 0,
-      accessWindow: accessWindow.trim(), photoIds: brief?.content.photos.map(photo => photo.evidenceId) ?? [] };
+      accessWindow: accessWindow.trim(), photoIds: brief?.content?.photos.map(photo => photo.evidenceId) ?? [] };
     const payload = JSON.stringify(input);
     if (editReplay.current?.payload !== payload) editReplay.current = { payload,
       command: { ...input, commandId: crypto.randomUUID() } };
@@ -72,8 +72,9 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
   return <article aria-label={`${trade} brief`} className="card">
     <div className="card-head"><h3>{trade}</h3><Tag>{brief ? `Version ${brief.version}` : "No brief yet"}</Tag></div>
     {!planned && <p className="card-body">No longer in the plan</p>}
-    {brief?.current === false && planned && <div className="card-body"><Note tone="warning">Out of date · The plan changed. Make a new version before using this brief.</Note></div>}
-    {content && brief && <BriefLanguage key={brief.version} path={`${path}/translation`} brief={brief}/>}
+    {brief?.regenerationRequired && <div className="card-body"><Note tone="warning">Make again · This brief was made under older brief rules{planned ? ". Make a new version before using it." : "."}</Note></div>}
+    {brief?.current === false && !brief.regenerationRequired && planned && <div className="card-body"><Note tone="warning">Out of date · The plan changed. Make a new version before using this brief.</Note></div>}
+    {content && brief && <BriefLanguage key={brief.version} path={`${path}/translation`} brief={{ ...brief, content }}/>}
     <div className="card-body form">
       {planned && <form className="form" onSubmit={event => void generate(event)}>
         <label>Access window<input required maxLength={200} value={accessWindow} disabled={busy || stale}
@@ -82,7 +83,7 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
           {busy ? "Working…" : brief ? "Make a new version" : "Make brief"}</button></div>
       </form>}
       {/* D4 (#1139) refuses to export an out-of-date brief, so the copy is offered only for a current one. */}
-      {brief && brief.current !== false && <div><button type="button" className="btn" disabled={busy} onClick={() => void download()}>Internal copy</button></div>}
+      {brief?.content && brief.current !== false && <div><button type="button" className="btn" disabled={busy} onClick={() => void download()}>Internal copy</button></div>}
       {notice && <p role="status">{notice}</p>}
       {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
       {stale && <div><button type="button" className="btn" onClick={() => window.location.reload()}>Reload briefs</button></div>}

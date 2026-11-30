@@ -3,7 +3,8 @@ import { useRef, useState } from "react";
 import { briefDisplayText, briefLanguages, type CrewBrief, type CrewBriefTranslation, type CrewBriefTranslationCommand,
   type Lang } from "../../../../lib/brief-display-text";
 
-export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief & { current?: boolean } }) {
+// Shown only for a brief with content: one made under older brief rules (content null) has to be made again first.
+export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief & { current?: boolean; content: NonNullable<CrewBrief["content"]> } }) {
   const [language, setLanguage] = useState<Lang | "">("");
   const [translation, setTranslation] = useState<CrewBriefTranslation | null>(null);
   const [busy, setBusy] = useState(false);

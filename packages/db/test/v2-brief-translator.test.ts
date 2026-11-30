@@ -4,7 +4,7 @@ import { briefLanguages, briefTextsForTranslation, FakeTranslator, translatedBri
 import { crewBriefTranslationCommandV1 } from "../src/v2-crew-brief-translation-repository.js";
 
 const source: CrewBriefContent = {
-  version: "v2-crew-brief.v2", trade: "Tiler", quoteRevisionId: "quote-id-private", accessWindow: "Mornings",
+  version: "v2-crew-brief.v3", trade: "Tiler", quoteRevisionId: "quote-id-private", accessWindow: "Mornings",
   tasks: [{ position: 1, taskKey: "private-task", scopeItemId: "private-scope", title: "Lay tiles",
     scope: { quantity: "91827", unit: "private-unit" },
     durationMinutes: 177, visit: "Monday", owner: "private-owner", proofNeeded: ["Before", "After"] },

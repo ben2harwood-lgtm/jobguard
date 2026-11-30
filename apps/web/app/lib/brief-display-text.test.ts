@@ -3,7 +3,7 @@ import type { CrewBriefContent } from "@jobguard/db";
 import { briefDisplayText } from "./brief-display-text";
 
 describe("V2-D4B brief display", () => {
-  const content: CrewBriefContent = { version: "v2-crew-brief.v2", trade: "tiler", quoteRevisionId: "id",
+  const content: CrewBriefContent = { version: "v2-crew-brief.v3", trade: "tiler", quoteRevisionId: "id",
     accessWindow: "Mornings", tasks: [], photos: [], proofNeeded: [] };
   it("renders English when there is no translation", () => {
     expect(briefDisplayText(content, null)).toBe(content);
