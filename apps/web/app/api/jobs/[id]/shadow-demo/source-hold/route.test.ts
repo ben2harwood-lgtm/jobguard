@@ -30,7 +30,7 @@ it("the customer link refuses another origin and never caches", async () => {
  state.link.mockResolvedValue({ path: "/customer/sign-in#x" });
  expect((await link.POST(post(), params)).status).toBe(200); expect(state.link).toHaveBeenCalledWith("saved-job", {}, expect.any(Function));
  expect(state.pair).toHaveBeenCalledWith(state.pool(), "session");
- expect(state.pair.mock.invocationCallOrder[0]).toBeLessThan(state.link.mock.invocationCallOrder[0]);
+ expect(state.pair.mock.invocationCallOrder[0]!).toBeLessThan(state.link.mock.invocationCallOrder[0]!);
 });
 it("Q99: a linked practice session without its browser pairing issues no customer link", async () => {
  state.pair.mockRejectedValue(Object.assign(new Error("UNAUTHENTICATED"), { code: "UNAUTHENTICATED" }));
