@@ -216,11 +216,11 @@ function makeDocument(version:number){return{schemaVersion:"quote-document.v1" a
  previewingRef.current=true;setPreviewing(true);setNotice("");
  try{
   const response=await fetch(`/api/jobs/${jobId}/quotes/preview`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({version:"quote-preview-command.v1",recipient,...(v2AddLine?{quoteRevision:revision}:{})})});
-  if(!currentJob())return;if(!response.ok){setNotice(v2AddLine?STALE_PREVIEW:"The quote changed. Preview and approve it again.");return;}
+  if(!currentJob())return;if(!response.ok){if(v2AddLine){setPreview(null);setPracticeLink("");setNotice(STALE_PREVIEW);}else setNotice("The quote changed. Preview and approve it again.");return;}
   const data=await response.json();if(!currentJob())return;
   // V2: the server refuses a preview of any revision but the one shown here. Check the document's own total as well,
   // so this editor never pairs a document with a price it does not print.
-  if(v2AddLine&&data.document?.totalPence!==result.totals.total.pence){setNotice(STALE_PREVIEW);return;}
+  if(v2AddLine&&data.document?.totalPence!==result.totals.total.pence){setPreview(null);setPracticeLink("");setNotice(STALE_PREVIEW);return;}
   setSavedDocument(previous=>({...data.view,acceptedDocumentReferences:previous?.acceptedDocumentReferences,reference:data.document?.documentVersion===data.view.documentVersion?data.document?.reference:undefined,documentVersion:data.document?.documentVersion??data.view.documentVersion}));
   savedForm.current=JSON.stringify({lines,recipient,blocking});
   setPreview({version:data.document?.documentVersion??data.view.documentVersion,reference:data.document?.documentVersion===data.view.documentVersion?data.document?.reference:undefined,signature,documentId:data.view.documentId,hash:data.view.contentHash,bindingId:data.document?.jobParties?.bindingId??null,partyName:data.document?.customer?.name??"",issuerName:data.document?.issuer?.name??"A Builder Ltd"});

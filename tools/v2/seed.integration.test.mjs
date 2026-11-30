@@ -4601,6 +4601,13 @@ test("C6 preview: a tab showing an older revision is refused, and an exclusion s
   // Tab A still shows revision 1, so its next preview is refused and no document is made.
   await assert.rejects(preview(1), { message: "QUOTE_CHANGED" });
   assert.equal(await documents(), before);
+  // Desktop P1 on bf82a9c5: nor can tab A send the revision 1 preview it still holds. No send or outbox row is made.
+  const sends = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.quote_send WHERE job_id=$1) AS sends,
+    (SELECT count(*)::int FROM app.action_outbox o JOIN app.quote_send s ON (s.tenant_id, s.outbox_action_id) = (o.tenant_id, o.id)
+      WHERE s.job_id=$1) AS outbox`, [draftJob])).rows[0];
+  await assert.rejects(quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId: tabA.view.documentId, contentHash: tabA.view.contentHash, recipient }), /QUOTE_CHANGED/u);
+  assert.deepEqual(await sends(), { sends: 0, outbox: 0 });
   const tabB = await preview(2);
   assert.equal(tabB.document.netPence, 28500);
   assert.notEqual(tabB.view.documentId, tabA.view.documentId);
@@ -4623,6 +4630,16 @@ test("C6 preview: a tab showing an older revision is refused, and an exclusion s
   const { rows: [kept] } = await admin.query("SELECT content_hash FROM app.quote_document_version WHERE id=$1", [old.view.documentId]);
   assert.equal(kept.content_hash, old.view.contentHash);
   assert.deepEqual(await preview(3).then(again => again.view.documentId), upgraded.view.documentId);
+  // Desktop P1 on e86cd537: the older PDF of the same revision (without the exclusion) can't be sent; only its
+  // replacement queues a practice delivery.
+  const issue = view => quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, contentHash: view.contentHash, recipient });
+  await assert.rejects(issue(old.view), /QUOTE_CHANGED/u);
+  assert.deepEqual(await sends(), { sends: 0, outbox: 0 });
+  await issue(upgraded.view);
+  assert.deepEqual(await sends(), { sends: 1, outbox: 1 });
+  const { rows: sent } = await admin.query("SELECT document_id::text AS id FROM app.quote_send WHERE job_id=$1", [draftJob]);
+  assert.deepEqual(sent.map(row => row.id), [upgraded.view.documentId]);
 });
 
 // Run last: these synthetic cases add jobs after the seed's exact-count and
