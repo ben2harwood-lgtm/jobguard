@@ -43,6 +43,12 @@ describe("V2-C6 add a line to the quote", () => {
     expect(withAddedScope([], [fromWorkspace]).map(line => [line.unitRatePence, line.rateProvenance])).toEqual([[null, null]]);
   });
 
+  it("brings back a confirmed line left out of a saved draft with its stored quantity and unit, unpriced", () => {
+    const tiling = { ...item, description: "Tile the kitchen floor", quantity: "12", unit: "m²", unitRatePence: null };
+    const [line] = withAddedScope([], [tiling]);
+    expect([line!.quantity, line!.unit, line!.unitRatePence, line!.rateProvenance]).toEqual(["12", "m²", null, null]);
+  });
+
   it("keeps a line added while a draft save was in flight", () => {
     const savedLine = { ...addedLine(item), scopeItemId: "10000000-0000-8000-8000-000000000003", unitRatePence: 4500 };
     const lateItem = { ...item, scopeItemId: "10000000-0000-8000-8000-000000000004", description: "Parking permit" };
