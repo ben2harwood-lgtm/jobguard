@@ -10,7 +10,7 @@ export const quoteLineV1 = z.object({
   origin:z.enum(["captured","human"]), included:z.boolean(), exclusionReason:z.string().min(1).max(200).nullable(),
   quantity:z.string().regex(decimal).nullable(), unit:z.string().min(1).max(40).nullable(), unitRatePence:z.number().int().min(0).nullable(),
   discountPercent:z.string().regex(/^(?:0|[1-9]\d?)(?:\.\d{1,4})?$|^100(?:\.0{1,4})?$/), taxTreatment:z.string(),
-  rateProvenance:z.enum(["entered","suggestion_accepted"]).nullable(), category:z.string().max(100).nullable(), region:z.string().max(100).nullable(),
+  rateProvenance:z.enum(["entered","suggestion_accepted","price_book"]).nullable(), category:z.string().max(100).nullable(), region:z.string().max(100).nullable(),
 });
 export type QuoteLine = z.infer<typeof quoteLineV1>;
 export type QuoteBlocker={code:"missing_quantity"|"missing_rate"|"missing_unit"|"unsupported_tax"|"unresolved_question"|"missing_exclusion_reason"|"missing_scope";scopeItemId?:string;message:string};

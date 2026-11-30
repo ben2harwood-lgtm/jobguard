@@ -3744,6 +3744,41 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+// V2-Q93 (migration 2099): a quote line priced from the firm's book is saved through the usual quote save and says
+// its rate came from the book; a line the book cannot price stays open and blocks sending.
+test("Q93: a book price saves as price_book provenance with its observation, and an open line blocks sending", async () => {
+  const { draftJob, sessionId, lines, save } = await draftForPlan(["Electrics", "Tiling"], ["Fit double sockets", "Tile the kitchen"]);
+  const book = bookApp(sessionId);
+  const socket = await book.record(rateCommand({ name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500 }));
+  const asked = lines.map(line => ({ description: line.description, unit: line.unit, trade: line.category, unitPricePence: null }));
+  const priced = await book.price(asked);
+  assert.deepEqual(priced, [
+    { source: "price_book", unitPricePence: 6500, rate: { rateId: socket.rateId, revision: 1, name: "Double socket" } },
+    { source: "needs_price", unitPricePence: null, reason: "no_rate" },
+  ]);
+  const fromBook = [{ ...lines[0], unitRatePence: 6500, rateProvenance: "price_book" }, { ...lines[1], unitRatePence: null, rateProvenance: null }];
+  const saved = await save(1, fromBook);
+  const open = saved.revisions.at(-1);
+  assert.equal(open.revision, 2);
+  assert.deepEqual(open.lines.map(line => [line.rateProvenance, line.unitRatePence]), [["price_book", 6500], [null, null]]);
+  assert.equal(open.issuable, false);
+  assert.ok(open.blockers.some(blocker => blocker.code === "missing_rate"));
+  const { rows: observed } = await admin.query(`SELECT provenance, rate_principal_pence FROM app.rate_book_observation
+    WHERE job_id = $1 AND scope_item_id = $2 AND provenance = 'price_book'`, [draftJob, lines[0].scopeItemId]);
+  assert.deepEqual(observed, [{ provenance: "price_book", rate_principal_pence: "6500" }]);
+  // Pricing the open line by hand makes the revision's total the sum of its priced lines.
+  const done = (await save(2, [fromBook[0], { ...lines[1], unitRatePence: 9500, rateProvenance: "entered" }])).revisions.at(-1);
+  assert.equal(done.netPence, 6500 + 9500);
+  assert.ok(!done.blockers.some(blocker => blocker.code === "missing_rate"));
+  // The database still refuses any other source of a rate.
+  const { rows: checks } = await admin.query(`SELECT conrelid::regclass::text AS relation, pg_get_constraintdef(oid) AS definition
+    FROM pg_constraint WHERE conname IN ('quote_line_rate_provenance_check', 'rate_book_observation_provenance_check') ORDER BY 1`);
+  assert.deepEqual(checks.map(row => row.relation), ["app.quote_line", "app.rate_book_observation"]);
+  for (const { definition } of checks) assert.match(definition, /'entered'.*'suggestion_accepted'.*'price_book'/u);
+  await book.record(rateCommand({ rateId: socket.rateId, expectedRevision: 1, name: "Double socket", trade: "Electrics", unit: "each",
+    pencePerUnit: 6500, retired: true }));
+});
+
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
