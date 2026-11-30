@@ -198,10 +198,14 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     expect(await decide(s, "additional", surveyor(), "quantity_exceeds_order")).toMatchObject({ ruleStepRecorded: false, state: "awaiting_approval" });
     expect(await facts(held)).toEqual([]); expect(await outcome(held)).toBeNull();
     // A held contract-rule step has no rejection: the surveyor corrects the pending request itself. response_to_rejection is still refused.
-    const body = (reason: string) => ({ version: "revise-extra.v2", commandId: randomUUID(), jobId: a.jobId, extraId: x.variationId,
-      basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "10" }, reason, answersRequestId: held });
+    const body = (reason: string, workOrderRevisionId?: string) => ({ version: "revise-extra.v2", commandId: randomUUID(), jobId: a.jobId, extraId: x.variationId,
+      basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "10" }, reason, answersRequestId: held, ...(workOrderRevisionId ? { workOrderRevisionId } : {}) });
     expect(await code(repo.reviseExtra(await as(surveyor()), surveyor(), body("response_to_rejection")))).toBe("INVALID_TRANSITION");
-    const revised = await repo.reviseExtra(await as(surveyor()), surveyor(), body("quantity_corrected"));
+    // A correction names the order revision the surveyor measured against: none is refused, an older one is stale.
+    expect(await code(repo.reviseExtra(await as(surveyor()), surveyor(), body("quantity_corrected")))).toBe("INVALID_COMMAND");
+    const older = (await q(`SELECT r.id FROM app.work_order w JOIN app.work_order_revision r ON(r.tenant_id,r.work_order_id)=(w.tenant_id,w.id) WHERE w.job_id=$1 AND r.revision=1`, [a.jobId]))[0]!.id as string;
+    expect(await code(repo.reviseExtra(await as(surveyor()), surveyor(), body("quantity_corrected", older)))).toBe("STALE_REVISION");
+    const revised = await repo.reviseExtra(await as(surveyor()), surveyor(), body("quantity_corrected", await revisionOf(a.jobId)));
     expect(revised).toMatchObject({ supersededRequestId: held, entitlementHeld: true, basis: { pricedQuantity: "4", instructedQuantity: "6", claimedQuantity: "10" } });
     // The origin and its evidence are unchanged; the new binding is judged on its own flag and decided; the rule step then approves the balance.
     const next = { jobId: a.jobId, extraId: x.variationId, bindingId: String(revised.bindingId) };
@@ -259,6 +263,19 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
       csv: demoFile([demoRow(w.demo, t.n, { expectedRevision: 1, lines: [{ clientLineReference: "L1", sorCode: "REPAIR-DOOR", quantity: "3" }, ...(demoRow(w.demo, t.n).lines as unknown[]).slice(1)] })]) });
     expect(await q("SELECT app.xa_entitlement_needs_reprice($1,$2,$3,$4) v", [w.p.tenantId, t.jobId, y.variationId, by])).toEqual([{ v: true }]);
+    // Two same-code lines (2 and 4), a claim of 10 against the first; the first is raised to 3. The correction prices the 7 beyond that line, not 3.
+    const m = w.nextOrder++;
+    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv", csv: demoFile([demoRow(w.demo, m, { lines })]) });
+    const mJob = (await q("SELECT job_id FROM app.work_order WHERE tenant_id=$1 AND reference=$2", [w.p.tenantId, `WO-DEMO-${String(m).padStart(4, "0")}`]))[0]!.job_id as string;
+    const mLine = (await q(`SELECT l.scope_item_id FROM app.work_order w JOIN app.work_order_current k ON(k.tenant_id,k.work_order_id)=(w.tenant_id,w.id)
+      JOIN app.work_order_line l ON(l.tenant_id,l.revision_id)=(k.tenant_id,k.revision_id) WHERE w.job_id=$1 AND l.client_line_reference='L1'`, [mJob]))[0]!.scope_item_id as string;
+    const z = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: mJob, sorCode: "REPAIR-DOOR", quantity: "10", orderLineScopeItemId: mLine, note: "Fictional doors" });
+    const rz = await submit(mJob, z.variationId);
+    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
+      csv: demoFile([demoRow(w.demo, m, { expectedRevision: 1, lines: [{ ...lines[0]!, quantity: "3" }, lines[1]!] })]) });
+    const corrected = await repo.reviseExtra(await as(surveyor()), surveyor(), { version: "revise-extra.v2", commandId: randomUUID(), jobId: mJob, extraId: z.variationId,
+      basis: { kind: "server_sor", sorCode: "REPAIR-DOOR", claimedQuantity: "10" }, reason: "quantity_corrected", answersRequestId: String(rz.requestId), workOrderRevisionId: await revisionOf(mJob) });
+    expect(corrected).toMatchObject({ supersededRequestId: String(rz.requestId), basis: { instructedQuantity: "3", claimedQuantity: "10", pricedQuantity: "7" } });
   });
 
   it("holds a rate-code price when the rate list now measures the same code in another unit, even at the same net", async () => {
@@ -285,6 +302,15 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
       expect(await q("SELECT app.xa_entitlement_needs_reprice($1,$2,$3,$4) v", [w.p.tenantId, a.jobId, s.extraId, s.bindingId])).toEqual([{ v: true }]);
       await decide(s, "additional", surveyor(), "quantity_exceeds_order");
       expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+      // The surveyor re-measures in packs. The total is the same, but it is a new measurement against the current list: it replaces the held request.
+      const fixed = await repo.reviseExtra(await as(surveyor()), surveyor(), { version: "revise-extra.v2", commandId: randomUUID(), jobId: a.jobId, extraId: s.extraId,
+        basis: { kind: "server_sor", sorCode: "REPAIR-DOOR", claimedQuantity: "3" }, reason: "quantity_corrected", answersRequestId: s.requestId, workOrderRevisionId: await revisionOf(a.jobId) });
+      expect(fixed).toMatchObject({ supersededRequestId: s.requestId, basis: { unit: "pack of ten" } });
+      expect(Number(fixed.netPence)).toBe(s.net);
+      const next = { ...s, bindingId: String(fixed.bindingId), requestId: String(fixed.requestId), hash: String(fixed.revisionHash), net: Number(fixed.netPence) };
+      await decide(next, "additional", surveyor(), "quantity_exceeds_order");
+      await repo.approveExtraStep(await as(sup()), sup(), approveInput(next, 0));
+      expect(await facts(next.requestId)).toHaveLength(1);
     } finally {
       await command(c, w, { kind: "contract.revise", clientId: w.demo.clientId, contractId: w.demo.contractId, rules: latest.rules ?? demoRules,
         document: { ...document, sorVersionIds: [w.demo.sorVersionId], reference: `S2A ${randomUUID()}`.slice(0, 40) } });

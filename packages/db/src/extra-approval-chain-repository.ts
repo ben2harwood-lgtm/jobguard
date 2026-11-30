@@ -60,7 +60,9 @@ export const extraPricingBasisV2 = z.discriminatedUnion("kind", [serverSorBasisV
 export const revisionReasons = ["response_to_rejection", "quantity_corrected", "rate_corrected", "pricing_error"] as const;
 export const priceExtraV2 = z.object({ version: z.literal("price-extra.v2"), ...common, extraId: uuid, basis: extraPricingBasisV2 }).strict();
 export const reviseExtraV2 = z.object({ version: z.literal("revise-extra.v2"), ...common, extraId: uuid, basis: extraPricingBasisV2,
-  reason: z.enum(revisionReasons), reasonNote: basisNote.optional(), answersRequestId: uuid }).strict();
+  reason: z.enum(revisionReasons), reasonNote: basisNote.optional(), answersRequestId: uuid,
+  // EP-CC-S2a: the order revision the surveyor priced against. Required by the database for a held correction; checked whenever named.
+  workOrderRevisionId: uuid.optional() }).strict();
 export type ExtraPricingBasisV2 = z.infer<typeof extraPricingBasisV2>;
 export type PriceExtraV2 = z.infer<typeof priceExtraV2>;
 export type ReviseExtraV2 = z.infer<typeof reviseExtraV2>;
@@ -205,7 +207,7 @@ export class ExtraApprovalRepository {
     if (legacy.success) return this.legacyPrice(context, actor, "PriceExtra", legacy.data);
     const i = this.parseV2(priceExtraV2, "price-extra.v2", raw);
     return this.run(context, actor, "PriceExtra", i.commandId, `extra-price:${i.jobId}:${i.extraId}:${i.commandId}`, { version: i.version, jobId: i.jobId, extraId: i.extraId, basis: this.basisContent(i.basis) }, async (db, _t, m) => {
-      const r = await this.call(db, "SELECT app.xa_price_v2($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10,$11,NULL,NULL,NULL) r", [i.jobId, i.extraId, i.commandId, m, ...this.basisArgs(i.basis)]);
+      const r = await this.call(db, "SELECT app.xa_price_v2($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10,$11,NULL,NULL,NULL,NULL) r", [i.jobId, i.extraId, i.commandId, m, ...this.basisArgs(i.basis)]);
       const basis = r.basis as { basisId: string; basisHash: string };
       return { result: r, audits: [audit(m, "contractor.extra.priced", i.extraId, { command: i.commandId, job: i.jobId, extra: i.extraId, binding: String(r.bindingId), basis: basis.basisId }, { revision: String(r.revisionHash), basis: basis.basisHash })] };
     });
@@ -214,10 +216,11 @@ export class ExtraApprovalRepository {
     const legacy = reviseExtraV1.safeParse(raw);
     if (legacy.success) return this.legacyPrice(context, actor, "ReviseExtra", legacy.data);
     const i = this.parseV2(reviseExtraV2, "revise-extra.v2", raw);
-    const content = { version: i.version, jobId: i.jobId, extraId: i.extraId, basis: this.basisContent(i.basis), reason: i.reason, reasonNote: i.reasonNote ?? null, answersRequestId: i.answersRequestId };
+    const content = { version: i.version, jobId: i.jobId, extraId: i.extraId, basis: this.basisContent(i.basis), reason: i.reason, reasonNote: i.reasonNote ?? null, answersRequestId: i.answersRequestId,
+      ...(i.workOrderRevisionId ? { workOrderRevisionId: i.workOrderRevisionId } : {}) };
     return this.run(context, actor, "ReviseExtra", i.commandId, `extra-revise:${i.jobId}:${i.extraId}:${i.commandId}`, content, async (db, _t, m) => {
-      const r = await this.call(db, "SELECT app.xa_price_v2($1,$2,$3,$4,true,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) r",
-        [i.jobId, i.extraId, i.commandId, m, ...this.basisArgs(i.basis), i.reason, i.reasonNote ?? null, i.answersRequestId]);
+      const r = await this.call(db, "SELECT app.xa_price_v2($1,$2,$3,$4,true,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) r",
+        [i.jobId, i.extraId, i.commandId, m, ...this.basisArgs(i.basis), i.reason, i.reasonNote ?? null, i.answersRequestId, i.workOrderRevisionId ?? null]);
       const basis = r.basis as { basisId: string; basisHash: string };
       return { result: r, audits: [audit(m, "contractor.extra.revised", i.extraId, { command: i.commandId, job: i.jobId, extra: i.extraId, request: String(r.requestId), answers: i.answersRequestId, reason: i.reason, basis: basis.basisId }, { revision: String(r.revisionHash), basis: basis.basisHash })] };
     });

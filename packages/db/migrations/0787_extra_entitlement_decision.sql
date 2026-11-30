@@ -154,38 +154,44 @@ $$;
 -- changed. No decision clears such a binding (even `additional` with quantity_exceeds_order would approve the old, overstated net); the surveyor
 -- prices it again (section 12), which makes a new binding. A revision that leaves the amount unchanged (a due-date-only import) needs only a
 -- decision. Pricing the claim now, by the same rule as app.xa_price_v2: the claim above everything the current revision instructs under the code.
+-- What a revision of the order instructs for an extra's code, by the one rule every pricing writer and the reprice check share: an extra raised
+-- against one order line (variation.excess_of_scope_item_id) is measured against that line while it is still on the order under the same code;
+-- otherwise, against every line with the code. NULL when nothing with the code is on the order.
+CREATE FUNCTION app.xa_instructed_quantity(p_tenant uuid,p_job uuid,p_variation uuid,p_revision uuid,p_code text) RETURNS numeric
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT CASE WHEN bool_or(l.scope_item_id=v.excess_of_scope_item_id) THEN max(l.quantity::numeric) FILTER(WHERE l.scope_item_id=v.excess_of_scope_item_id)
+  ELSE sum(l.quantity::numeric) END
+ FROM app.work_order_line l LEFT JOIN app.variation v ON(v.tenant_id,v.job_id,v.id)=(p_tenant,p_job,p_variation)
+ WHERE l.tenant_id=p_tenant AND l.revision_id=p_revision AND l.sor_code=p_code
+$$;
 CREATE FUNCTION app.xa_entitlement_needs_reprice(p_tenant uuid,p_job uuid,p_variation uuid,p_binding uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  WITH b AS(SELECT x.* FROM app.extra_approval_revision_binding x WHERE(x.tenant_id,x.job_id,x.variation_id,x.id)=(p_tenant,p_job,p_variation,p_binding)),
  priced AS(
-  SELECT p.sor_code,p.unit,p.work_order_revision_id,p.claimed_quantity::numeric claimed,p.net_pence net,NULL::uuid scope_item FROM app.extra_pricing_basis p
+  SELECT p.sor_code,p.unit,p.work_order_revision_id,p.claimed_quantity::numeric claimed,p.net_pence net FROM app.extra_pricing_basis p
    JOIN b ON(p.tenant_id,p.job_id,p.variation_id,p.binding_id)=(b.tenant_id,b.job_id,b.variation_id,b.id)
    WHERE p.basis_version='extra-pricing-basis.v2' AND p.pricing_basis='server_sor'
   UNION ALL
-  -- A capture-time price against one order line (excess) is measured against that same scope item only, never every line with its code.
-  SELECT s.sor_code,s.unit,s.work_order_revision_id,s.claimed_quantity::numeric,s.net_pence,s.excess_of_scope_item_id FROM app.extra_sor_revision s
+  SELECT s.sor_code,s.unit,s.work_order_revision_id,s.claimed_quantity::numeric,s.net_pence FROM app.extra_sor_revision s
    JOIN b ON b.source_kind='server_sor' AND s.tenant_id=b.tenant_id AND s.job_id=b.job_id AND s.id=b.sor_revision_id),
  cur AS(SELECT r.* FROM app.work_order w JOIN app.work_order_current c ON(c.tenant_id,c.work_order_id)=(w.tenant_id,w.id)
   JOIN app.work_order_revision r ON(r.tenant_id,r.work_order_id,r.id)=(c.tenant_id,c.work_order_id,c.revision_id) WHERE w.tenant_id=p_tenant AND w.job_id=p_job),
  -- Fail closed: a missing current revision or rate item (unreadable or gone), a cancelled order, an amount out of range or nothing left to bill all
  -- count as "must be priced again". The LEFT JOINs keep a priced row whose current revision cannot be read.
  now AS(SELECT priced.net old_net,cur.id cur_id,cur.status,i.rate_pence,cur.adjustment_numerator,cur.adjustment_denominator,
-   greatest(priced.claimed-coalesce((SELECT sum(l.quantity::numeric) FROM app.work_order_line l WHERE l.tenant_id=p_tenant AND l.revision_id=cur.id AND l.sor_code=priced.sor_code
-   AND (priced.scope_item IS NULL OR l.scope_item_id=priced.scope_item)),0),0) qty,
+   greatest(priced.claimed-coalesce(app.xa_instructed_quantity(p_tenant,p_job,p_variation,cur.id,priced.sor_code),0),0) qty,
   -- A different unit on the same code (each vs packs of ten) can give the same net for different work, so it always needs measuring again.
-  i.unit IS DISTINCT FROM priced.unit unit_changed,
-  -- The line the excess was measured against is gone or now carries another code.
-  (priced.scope_item IS NOT NULL AND NOT EXISTS(SELECT 1 FROM app.work_order_line l WHERE l.tenant_id=p_tenant AND l.revision_id=cur.id
-   AND l.scope_item_id=priced.scope_item AND l.sor_code=priced.sor_code)) line_gone
+  i.unit IS DISTINCT FROM priced.unit unit_changed
   FROM priced LEFT JOIN cur ON true
   LEFT JOIN app.sor_item i ON i.tenant_id=p_tenant AND i.version_id=cur.sor_version_id AND i.code=priced.sor_code
   WHERE priced.work_order_revision_id IS DISTINCT FROM cur.id)
  -- CASE, not OR, so the net is computed only for an in-range amount (sor_line_net_pence raises MONEY_OUT_OF_RANGE). The range uses the pricing
--- routine's own multiplier, (denominator+numerator)/denominator, so a zero adjustment still checks the base amount.
+-- routine's own multiplier, (denominator+numerator)/denominator, so a zero adjustment still checks the base amount, and its rounded result:
+-- half-even keeps anything up to 1,000,000,000,000.5 pence at the permitted maximum.
  SELECT EXISTS(SELECT 1 FROM now WHERE CASE WHEN now.cur_id IS NULL OR now.status IS DISTINCT FROM 'ordered' OR now.qty=0 OR now.rate_pence IS NULL
-   OR now.unit_changed OR now.line_gone
+   OR now.unit_changed
    OR now.adjustment_numerator IS NULL OR now.adjustment_denominator IS NULL OR now.adjustment_denominator<=0 OR now.adjustment_denominator+now.adjustment_numerator<0
-   OR now.qty*now.rate_pence*(now.adjustment_denominator+now.adjustment_numerator)/now.adjustment_denominator>1000000000000 THEN true
+   OR now.qty*now.rate_pence*(now.adjustment_denominator+now.adjustment_numerator)/now.adjustment_denominator>1000000000000.5 THEN true
   ELSE app.sor_line_net_pence(trim_scale(now.qty)::text,now.rate_pence,now.adjustment_numerator,now.adjustment_denominator) IS DISTINCT FROM now.old_net END)
 $$;
 -- A repriced extra is a new binding with no decisions of its own. A hold on the binding it replaced must not fall away with the price: the latest
@@ -636,8 +642,11 @@ END $$;
 -- 12. A held price can be corrected (latest body 0784; only the revision precondition, its response_to_rejection check and the superseding arm are
 -- new). When the current request's binding must be priced again (section 4), ReviseExtra with quantity_corrected, rate_corrected or pricing_error is
 -- accepted on that pending request, answering it, and supersedes it; every other state rule is unchanged. Same owner, ACL and LP-6d prefix.
-CREATE OR REPLACE FUNCTION app.xa_price_v2(p_job uuid, p_variation uuid, p_command uuid, p_actor uuid, p_revise boolean, p_kind text, p_sor_code text, p_claimed_quantity text,
- p_net bigint, p_method text, p_note text, p_evidence uuid, p_reason text, p_reason_note text, p_answers_request uuid) RETURNS jsonb
+-- The routine gains one last argument, the order revision the surveyor priced against (p_order_revision): a correction must name it, and any
+-- named revision is checked under a share lock on the order's current pointer, so an import between screen and command is STALE_REVISION.
+DROP FUNCTION app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid);
+CREATE FUNCTION app.xa_price_v2(p_job uuid, p_variation uuid, p_command uuid, p_actor uuid, p_revise boolean, p_kind text, p_sor_code text, p_claimed_quantity text,
+ p_net bigint, p_method text, p_note text, p_evidence uuid, p_reason text, p_reason_note text, p_answers_request uuid, p_order_revision uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  -- LP6D_BOUND: run before original DECLARE initializers and business locks.
@@ -649,7 +658,7 @@ BEGIN
 DECLARE lp5_result jsonb; v_tenant uuid; v_origin app.extra_origin; v_var app.variation; v_prev app.extra_approval_revision_binding; v_req app.extra_approval_request; v_outcome text; v_latest text;
  v_rev_id uuid:=pg_catalog.gen_random_uuid(); v_rev_no integer; v_prev_rev uuid; v_hash text; v_bid uuid:=pg_catalog.gen_random_uuid(); v_ref text; v_late boolean:=false; v_old_n integer;
  v_net bigint; v_wo app.work_order; v_wor app.work_order_revision; v_item app.sor_item; v_claimed numeric; v_instructed numeric; v_lines integer; v_priced text; v_cover text;
- v_basis_id uuid:=pg_catalog.gen_random_uuid(); v_basis_hash text; v_basis jsonb; v_held boolean:=false;
+ v_basis_id uuid:=pg_catalog.gen_random_uuid(); v_basis_hash text; v_basis jsonb; v_held boolean:=false; v_seen uuid;
 BEGIN
  v_tenant:=app.xa_begin(p_job,p_command,ARRAY[CASE WHEN p_revise THEN 'ReviseExtra' ELSE 'PriceExtra' END],p_actor);
  -- Ben, 13 Oct 2026 (answer 12): surveyors price. Revising a price is pricing.
@@ -701,6 +710,13 @@ BEGIN
   IF p_answers_request IS DISTINCT FROM v_req.id THEN RAISE EXCEPTION 'STALE_REVISION' USING ERRCODE='40001'; END IF;
   IF p_reason='response_to_rejection' AND v_outcome IS DISTINCT FROM 'rejected' THEN RAISE EXCEPTION 'INVALID_TRANSITION' USING ERRCODE='23514'; END IF;
  END IF;
+ -- The order revision the surveyor measured against: required for a held correction, checked whenever named.
+ IF v_held AND p_order_revision IS NULL THEN RAISE EXCEPTION 'INVALID_COMMAND' USING ERRCODE='23514'; END IF;
+ IF p_order_revision IS NOT NULL THEN
+  SELECT c.revision_id INTO v_seen FROM app.work_order w JOIN app.work_order_current c ON(c.tenant_id,c.work_order_id)=(w.tenant_id,w.id)
+   WHERE w.tenant_id=v_tenant AND w.job_id=p_job FOR SHARE OF c;
+  IF v_seen IS DISTINCT FROM p_order_revision THEN RAISE EXCEPTION 'STALE_REVISION' USING ERRCODE='40001'; END IF;
+ END IF;
  -- Optional basis evidence: verified, current, original evidence of THIS job only.
  IF p_evidence IS NOT NULL AND NOT EXISTS(SELECT 1 FROM app.evidence_object e WHERE e.tenant_id=v_tenant AND e.job_id=p_job AND e.id=p_evidence AND e.kind='original'
    AND EXISTS(SELECT 1 FROM app.evidence_upload u WHERE(u.tenant_id,u.job_id,u.id)=(e.tenant_id,e.job_id,e.upload_id) AND u.state='verified' AND u.object_version_id=e.object_version_id)
@@ -716,7 +732,8 @@ BEGIN
   SELECT i.* INTO v_item FROM app.sor_item i WHERE i.tenant_id=v_tenant AND i.version_id=v_wor.sor_version_id AND i.code=p_sor_code;
   IF v_item.code IS NULL THEN RAISE EXCEPTION 'RATE_NOT_FOUND' USING ERRCODE='23514'; END IF;
   -- The order check, from the current revision's own lines: a code on the order prices only the claim above everything instructed under that code.
-  SELECT count(*),sum(l.quantity::numeric) INTO v_lines,v_instructed FROM app.work_order_line l WHERE l.tenant_id=v_tenant AND l.revision_id=v_wor.id AND l.sor_code=p_sor_code;
+  -- EP-CC-S2a: an extra raised against one order line is measured against that line (app.xa_instructed_quantity), like the reprice check.
+  v_instructed:=app.xa_instructed_quantity(v_tenant,p_job,p_variation,v_wor.id,p_sor_code); v_lines:=CASE WHEN v_instructed IS NULL THEN 0 ELSE 1 END;
   IF v_lines>0 THEN
    IF v_claimed<=v_instructed THEN RAISE EXCEPTION 'ALREADY_ON_ORDER' USING ERRCODE='23514'; END IF;
    v_cover:='excess'; v_priced:=trim_scale(v_claimed-v_instructed)::text;
@@ -729,7 +746,8 @@ BEGIN
  ELSE
   v_net:=p_net;
  END IF;
- IF p_revise AND v_req.net_pence IS NOT DISTINCT FROM v_net THEN RAISE EXCEPTION 'INVALID_TRANSITION' USING ERRCODE='23514'; END IF;
+ -- A held correction may keep the same net: the old price must be made again (another unit or line), so an equal total is a new measurement.
+ IF p_revise AND NOT v_held AND v_req.net_pence IS NOT DISTINCT FROM v_net THEN RAISE EXCEPTION 'INVALID_TRANSITION' USING ERRCODE='23514'; END IF;
  SELECT v.* INTO v_var FROM app.variation v WHERE(v.tenant_id,v.job_id,v.id)=(v_tenant,p_job,p_variation);
  SELECT r.revision,r.id INTO v_rev_no,v_prev_rev FROM app.variation_revision r WHERE(r.tenant_id,r.variation_id)=(v_tenant,p_variation) ORDER BY r.revision DESC LIMIT 1;
  v_rev_no:=coalesce(v_rev_no,0)+1;
@@ -820,7 +838,7 @@ BEGIN
    OR wor.adjustment_numerator IS DISTINCT FROM NEW.adjustment_numerator OR wor.adjustment_denominator IS DISTINCT FROM NEW.adjustment_denominator THEN
    RAISE EXCEPTION 'INVALID_COMMAND' USING ERRCODE='23514';
   END IF;
-  SELECT count(*),sum(l.quantity::numeric) INTO v_lines,instructed FROM app.work_order_line l WHERE l.tenant_id=NEW.tenant_id AND l.revision_id=wor.id AND l.sor_code=NEW.sor_code;
+  instructed:=app.xa_instructed_quantity(NEW.tenant_id,NEW.job_id,NEW.variation_id,wor.id,NEW.sor_code); v_lines:=CASE WHEN instructed IS NULL THEN 0 ELSE 1 END;
   IF (v_lines>0) IS DISTINCT FROM (NEW.coverage='excess')
    OR (NEW.coverage='excess' AND (NEW.instructed_quantity::numeric IS DISTINCT FROM instructed OR NEW.claimed_quantity::numeric-instructed IS DISTINCT FROM NEW.priced_quantity::numeric))
    OR (NEW.coverage='new' AND NEW.claimed_quantity::numeric IS DISTINCT FROM NEW.priced_quantity::numeric)
@@ -864,12 +882,16 @@ END $$;
 ALTER FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
+ALTER FUNCTION app.xa_instructed_quantity(uuid,uuid,uuid,uuid,text) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_blocked(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_guard() OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) OWNER TO jobguard_migration;
 REVOKE ALL ON FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid),app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid),app.xa_entitlement_blocked(uuid,uuid,uuid,uuid),
- app.xa_entitlement_guard() FROM PUBLIC,jobguard_runtime,jobguard_identity,jobguard_infrastructure;
+ app.xa_entitlement_guard(),app.xa_instructed_quantity(uuid,uuid,uuid,uuid,text) FROM PUBLIC,jobguard_runtime,jobguard_identity,jobguard_infrastructure;
 REVOKE ALL ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) FROM PUBLIC,jobguard_identity,jobguard_infrastructure;
 GRANT EXECUTE ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) TO jobguard_runtime;
+ALTER FUNCTION app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid,uuid) OWNER TO jobguard_migration;
+REVOKE ALL ON FUNCTION app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid,uuid) FROM PUBLIC,jobguard_infrastructure;
+GRANT EXECUTE ON FUNCTION app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid,uuid) TO jobguard_runtime;
 COMMIT;

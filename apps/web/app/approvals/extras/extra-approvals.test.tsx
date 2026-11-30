@@ -227,7 +227,7 @@ it("offers the surveyor a correction of a pending price made against an older or
   const button = nodes(render()).find(n => n.type === "button" && text(n) === "Correct this price against the current order")!;
   expect(button.props.disabled).toBe(false);
   button.props.onClick!(); await settle();
-  expect(posts).toEqual([{ url: "/api/northside/extras/extra-a/revise", body: expect.objectContaining({ sorCode: "CLEAR-GUTTER", quantity: "10.5", requestId: "extra-a-request" }) }]);
+  expect(posts).toEqual([{ url: "/api/northside/extras/extra-a/revise", body: expect.objectContaining({ sorCode: "CLEAR-GUTTER", quantity: "10.5", requestId: "extra-a-request", workOrderRevisionId: "order-revision-2" }) }]);
   // Without an order change (or for a free-text price) the pending card offers no correction.
   expect(await correctableShownAsync({ ...card, orderChangedSincePrice: false })).toBe(false);
   expect(await correctableShownAsync({ ...card, claim: { sorCode: null, claimedQuantity: null } })).toBe(false);
