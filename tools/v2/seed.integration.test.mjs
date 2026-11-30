@@ -2909,13 +2909,13 @@ const sqeLayout = (bathroom = "room_total") => ids => [
   { name: "Bathroom", mode: bathroom, scopeItemIds: [ids[0], ids[1]] },
   { name: "Kitchen", mode: "itemised", scopeItemIds: [ids[2]] },
   { name: "Hallway", mode: "itemised", scopeItemIds: [ids[4], ids[5]] }];
-async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invalid") {
+async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invalid", rooms = sqeRooms) {
   const { sessionId } = await signIn(localPart);
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await app.capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(), fixtureId: "v2-sq-e-rooms",
     source: { kind: "text", text: ["JOB: Three fictional rooms",
-      ...sqeRooms.map(([description, , rate]) => `ITEM: ${description} | QTY: 1 | UNIT: job | RATE: ${rate}`)].join("\n") },
+      ...rooms.map(([description, , rate]) => `ITEM: ${description} | QTY: 1 | UNIT: job | RATE: ${rate}`)].join("\n") },
   });
   const review = await app.capture.save(saved.jobId, {
     contractVersion: "proposal_review_command_v1", expectedRevision: 0,
@@ -2923,7 +2923,7 @@ async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invali
       questions: saved.proposal.questions.map(({ question }) => ({ id: randomUUID(), question: question.value, blocking: true,
         disposition: "answered", answer: "The fictional builder will clear each room." })),
       lines: saved.proposal.lines.map(line => ({ id: line.id, scopeItemId: line.scopeItemId, origin: "proposal",
-        description: line.description.value, room: sqeRooms.find(([d]) => d === line.description.value)[1], category: "Other",
+        description: line.description.value, room: rooms.find(([d]) => d === line.description.value)[1], category: "Other",
         quantity: line.quantity.value, unit: line.unit.value, unitPricePence: line.unitPricePence.value, disposition: "accepted",
         dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: line.sourceExcerpt })) },
   });
@@ -2939,7 +2939,7 @@ async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invali
   });
   const { scope } = await app.quote.get(saved.jobId);
   // The kitchen shelves are excluded on the quote: they stay in Exclusions and never sit in a room.
-  const lines = sqeRooms.map(([description]) => ({ ...scope.find(line => line.description === description), id: randomUUID(),
+  const lines = rooms.map(([description]) => ({ ...scope.find(line => line.description === description), id: randomUUID(),
     origin: "captured", included: description !== "Replace the kitchen shelves",
     exclusionReason: description === "Replace the kitchen shelves" ? "Customer is keeping the shelves" : null,
     discountPercent: "0", taxTreatment: M1_QUOTE_POLICY.taxTreatment, rateProvenance: "entered", category: "Other", region: null }));
@@ -2953,6 +2953,15 @@ async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invali
 const sqeSnapshot = async documentId => (await admin.query(
   "SELECT snapshot, content_hash FROM app.quote_document_version WHERE id=$1", [documentId])).rows[0];
 
+test("#1132 review: a bathroom shown as one figure is never previewed while a line's wording says its price", async () => {
+  const said = sqeRooms.map(([description, room, rate]) => [description === "Tile the bathroom walls" ? "Tile the bathroom walls eight hundred pounds" : description, room, rate]);
+  const { ids, save, preview } = await sqeQuote("builder", "customer@jobguard-v2.invalid", said);
+  await save(0, sqeLayout()(ids));
+  await assert.rejects(preview(), { message: "QUOTE_ROOM_PRICE_IN_WORDING" });
+  await save(1, sqeLayout("itemised")(ids));
+  const shown = await preview();
+  assert.ok(shown.document.lines.some(line => line.description === "Tile the bathroom walls eight hundred pounds"));
+});
 test("SQ-E done when: the customer's quote is laid out by room, the bathroom as one figure, and reopening keeps it", async () => {
   const { app, context, jobId: roomsJob, ids, save, preview } = await sqeQuote();
   const layout = sqeLayout()(ids);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customerQuoteDocument, quoteDocumentV1, quotePdfText, renderQuotePdf, roomTotals } from "./quote-document.js";
+import { assertNoRoomTotalPriceWording, customerQuoteDocument, quoteDocumentV1, quotePdfText, renderQuotePdf, roomTotalPriceWording, roomTotals, statesPrice } from "./quote-document.js";
 import { sha256 } from "./evidence-pack.js";
 import { attachCancellationKit } from "./cancellation-kit.js";
 
@@ -87,5 +87,26 @@ describe("#1132 review: the customer's copy of a room-total quote", () => {
   expect(sent.totalPence).toBe(54000);
   const plain = quoteDocumentV1.parse(base(2));
   expect(customerQuoteDocument(plain)).toEqual(plain);
+ });
+});
+
+describe("#1132 review: a one-total room never states a line price in its wording", () => {
+ const withWords = (words: string[], mode: "room_total" | "itemised" = "room_total") => quoteDocumentV1.parse({ ...base(2), lines: base(2).lines.map((line, i) => ({ ...line, description: words[i]! })),
+  sections: [{ name: "Bathroom", mode, scopeItemIds: [id(10), id(11)] }] });
+ it("finds prices in figures, in words and in shorthand", () => {
+  for (const said of ["move two sockets ninety pounds", "Move sockets £90", "move sockets 90 quid", "sockets for 2k", "sockets 90p each", "sockets GBP 90", "sockets one pound", "a grand for the sockets", "sockets fifty pence"])
+   expect(statesPrice(said), said).toBe(true);
+  for (const plain of ["Move two sockets", "Tile the floor 20 m²", "Fit 2 kitchen units", "Paint 3 walls", "Fit skirting 10 m", "Replace 4 pipes"])
+   expect(statesPrice(plain), plain).toBe(false);
+ });
+ it("lists only lines in one-total rooms, and the gate refuses that document", () => {
+  const leaking = withWords(["Tile the floor", "move two sockets ninety pounds"]);
+  expect(roomTotalPriceWording(leaking.lines, leaking.sections)).toEqual([{ room: "Bathroom", scopeItemId: id(11), description: "move two sockets ninety pounds" }]);
+  expect(() => assertNoRoomTotalPriceWording(leaking)).toThrow("QUOTE_ROOM_PRICE_IN_WORDING");
+  const itemised = withWords(["Tile the floor", "move two sockets ninety pounds"], "itemised");
+  expect(roomTotalPriceWording(itemised.lines, itemised.sections)).toEqual([]);
+  expect(() => assertNoRoomTotalPriceWording(itemised)).not.toThrow();
+  expect(() => assertNoRoomTotalPriceWording(withWords(["Tile the floor", "Move two sockets"]))).not.toThrow();
+  expect(() => assertNoRoomTotalPriceWording(quoteDocumentV1.parse(base(2)))).not.toThrow();
  });
 });

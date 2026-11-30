@@ -147,6 +147,22 @@ describe("LATER-B8 capture provenance and review races (real PostgreSQL)", () =>
       FROM app.capture_source WHERE tenant_id=$1 AND id=$2`, [tenantId, original.captureId, legacyAcquisition])).rows[0].unchanged).toBe(true);
   });
 
+  it("#1132 an identical retry replays the stored capture even when a newer parser would derive a different proposal", async () => {
+    const original = input(), repo = new CaptureRepository(runtime);
+    const first = await capture(original);
+    const before = await repo.readByJob(context, first.job_id);
+    const source = { captureId: original.captureId, text: original.text, sourceKind: original.sourceKind, acquisition: original.acquisition };
+    // The stored proposal came from the older parser; the newer one would now read a different title.
+    const upgraded = structuredClone(original); upgraded.proposal.title.value = "Kitchen refit";
+    await expect(capture(upgraded)).rejects.toMatchObject({ code: "CAPTURE_ID_REUSED" });
+    const replay = await repo.replay(context, source);
+    expect(replay).toMatchObject({ id: first.id, job_id: first.job_id });
+    expect(replay!.proposal.title.value).toBe("Kitchen");
+    expect(await repo.replay(context, { ...source, captureId: randomUUID() })).toBeNull();
+    await expect(repo.replay(context, { ...source, text: `${original.text} changed` })).rejects.toMatchObject({ code: "CAPTURE_ID_REUSED" });
+    await expect(repo.replay(context, { ...source, acquisition: { ...original.acquisition, humanEdited: true } })).rejects.toMatchObject({ code: "CAPTURE_ID_REUSED" });
+    expect(await repo.readByJob(context, first.job_id)).toEqual(before);
+  });
   it("L013 validly shaped stale review reaches the stored revision guard", async () => {
     const review = await reviewFixture(), repo = new ProposalReviewRepository(runtime);
     const saved = await repo.save(context, review, 0);

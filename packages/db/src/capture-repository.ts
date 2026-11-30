@@ -9,6 +9,35 @@ export type PersistCapture = { practiceSessionDigest?: string; captureId: string
 
 export class CaptureRepository {
   constructor(private readonly pool: Pool) {}
+  /** #1132 review: a retried capture is the same request when its owner and source match.
+   * Replay the stored result before deriving a proposal, so a parser upgrade between the
+   * first send and its retry cannot turn an identical retry into CAPTURE_ID_REUSED.
+   * Returns null when no capture has this id yet; persist() stays strict for new rows. */
+  async replay(context: VerifiedTenantContext, input: Pick<PersistCapture,"practiceSessionDigest"|"captureId"|"text"|"sourceKind"|"acquisition">) {
+    const acquisition = input.acquisition == null ? null : browserLocalDictationAcquisitionV1.parse(input.acquisition);
+    const hash = createHash("sha256").update(Buffer.from(input.text, "utf8")).digest("hex");
+    return withTenant(this.pool, context, async (db) => {
+      if (input.practiceSessionDigest) {
+        const auth = (await db.$client.query("SELECT * FROM app.authenticate_practice_session($1)", [input.practiceSessionDigest])).rows[0];
+        if (!auth || auth.tenant_id !== context.tenantId) throw new Error("UNAUTHENTICATED");
+      }
+      await db.$client.query("SELECT pg_advisory_xact_lock(hashtext($1::uuid::text),hashtext('capture:' || $2::uuid::text))", [context.tenantId, input.captureId]);
+      const existing = (await db.$client.query(`SELECT p.*,s.content_text,s.kind AS source_kind,
+        (s.acquisition_metadata - 'rawFinalText') IS NOT DISTINCT FROM $3::jsonb AS acquisition_matches
+        FROM app.job_record_proposal p JOIN app.capture_source s ON (s.tenant_id,s.id)=(p.tenant_id,p.source_id)
+        WHERE p.tenant_id=$1 AND p.capture_id=$2`, [context.tenantId,input.captureId,acquisition])).rows[0];
+      if (!existing) return null;
+      if (input.practiceSessionDigest) {
+        const owner = (await db.$client.query("SELECT 1 FROM app.job WHERE tenant_id=$1 AND id=$2 AND practice_session_digest=$3", [context.tenantId,existing.job_id,input.practiceSessionDigest])).rows[0];
+        if (!owner) throw new Error("NOT_FOUND");
+      }
+      if (existing.source_sha256 !== hash || existing.content_text !== input.text ||
+        existing.source_kind !== (input.sourceKind??"text") || !existing.acquisition_matches) {
+        throw new CaptureConflictError("A capture id cannot be reused for different source data");
+      }
+      return existing;
+    });
+  }
   async persist(context: VerifiedTenantContext, input: PersistCapture) {
     const proposal = jobRecordProposalV1.parse(input.proposal);
     const acquisition = input.acquisition == null ? null : browserLocalDictationAcquisitionV1.parse(input.acquisition);

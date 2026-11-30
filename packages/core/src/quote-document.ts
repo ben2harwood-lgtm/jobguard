@@ -45,6 +45,18 @@ export function quotePdfText(document:Readonly<QuoteDocument>):string[]{const d=
 /** Small deterministic PDF 1.4 writer. Text is paginated at 45 rows and generated only at runtime. */
 export function renderQuotePdf(document:Readonly<QuoteDocument>):Uint8Array{const rows=quotePdfText(document).map(ascii),pages=Array.from({length:Math.ceil(rows.length/45)},(_,i)=>rows.slice(i*45,(i+1)*45));const objects:string[]=[];objects[1]="<< /Type /Catalog /Pages 2 0 R >>";const pageIds=pages.map((_,i)=>3+i*2);objects[2]=`<< /Type /Pages /Kids [${pageIds.map(x=>`${x} 0 R`).join(" ")}] /Count ${pages.length} >>`;pages.forEach((lines,i)=>{const pageId=pageIds[i]!,contentId=pageId+1,commands=["BT /F1 10 Tf 48 790 Td 13 TL",...lines.map((line,index)=>`${index?"T* ":""}(${line}) Tj`),"ET"].join("\n");objects[pageId]=`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${3+pages.length*2} 0 R >> >> /Contents ${contentId} 0 R >>`;objects[contentId]=`<< /Length ${commands.length} >>\nstream\n${commands}\nendstream`;});objects[3+pages.length*2]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";let pdf="%PDF-1.4\n",offsets=[0];for(let i=1;i<objects.length;i++){offsets[i]=pdf.length;pdf+=`${i} 0 obj\n${objects[i]}\nendobj\n`;}const xref=pdf.length;pdf+=`xref\n0 ${objects.length}\n0000000000 65535 f \n${offsets.slice(1).map(x=>String(x).padStart(10,"0")+" 00000 n ").join("\n")}\ntrailer << /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;return new TextEncoder().encode(pdf);}
 
+/** #1132 review: wording that states a price. A room shown as one total must not carry one, or the customer reads the line price from the words.
+ * Fails closed: any currency sign or money word counts, written in figures or in words. */
+const PRICE_WORDING=/[£$€]|\bgbp\b|\b(?:pounds?|quid|pence|grand)\b|\d\s*p\b|\d\s*k\b/iu;
+export function statesPrice(description:string):boolean{return PRICE_WORDING.test(description);}
+/** The lines of rooms shown as one total whose wording states a price, in room order. */
+export function roomTotalPriceWording(lines:ReadonlyArray<{scopeItemId:string;description:string}>,sections:readonly QuoteSection[]|undefined):Array<{room:string;scopeItemId:string;description:string}>{
+  if(!sections)return [];const byId=new Map(lines.map(line=>[line.scopeItemId,line]));
+  return sections.filter(section=>section.mode==="room_total").flatMap(section=>section.scopeItemIds.map(id=>byId.get(id)).filter((line):line is {scopeItemId:string;description:string}=>!!line&&statesPrice(line.description)).map(line=>({room:section.name,scopeItemId:line.scopeItemId,description:line.description})));
+}
+export class QuoteRoomPriceWordingError extends Error{readonly code="QUOTE_ROOM_PRICE_IN_WORDING";constructor(){super("QUOTE_ROOM_PRICE_IN_WORDING");}}
+/** Refuses a document whose one-total rooms state a line price in their wording. */
+export function assertNoRoomTotalPriceWording(document:Readonly<QuoteDocument>):void{if(roomTotalPriceWording(document.lines,document.sections).length)throw new QuoteRoomPriceWordingError();}
 /** What the customer is sent. A room shown as one total carries that total, and its lines carry no price of their own (#1132 review). */
 export type CustomerQuoteLine=Omit<QuoteDocument["lines"][number],"netPence">&{netPence?:number};
 export type CustomerQuoteSection=QuoteSection&{totalPence?:number};
