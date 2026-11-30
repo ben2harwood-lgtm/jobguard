@@ -1,5 +1,5 @@
-// EP-CC-S1: contractor HTTP adapter for pricing contract v2 (docs/contracts/extra-price-rules-v2.md), and EP-CC-S2a's entitlement decision
-// (docs/contracts/extra-entitlement-v1.md). Thin: the session names the actor,
+// EP-CC-S1: contractor HTTP adapter for pricing contract v2 (docs/contracts/extra-price-rules-v2.md), EP-CC-S2a's entitlement decision and
+// EP-CC-S2b's rejection with a reason and note, and the requests' evidence lists (docs/contracts/extra-entitlement-v1.md). Thin: the session names the actor,
 // the path names the job and extra, and the repository and database do everything else (basis, money, permission, state). No amount is computed here.
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -33,7 +33,7 @@ const pathIds = (jobId: string, extraId: string) => {
  return { jobId: job.data.toLowerCase(), extraId: extra.data.toLowerCase() };
 };
 /** The body names its version and its own fields; the job and extra come only from the path. The repository parses the rest strictly. */
-const bodyOf = (raw: unknown, version: "price-extra.v2" | "revise-extra.v2" | "decide-extra-entitlement.v1") => {
+const bodyOf = (raw: unknown, version: "price-extra.v2" | "revise-extra.v2" | "decide-extra-entitlement.v1" | "reject-extra.v2") => {
  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new ExtraPricingError("INVALID_COMMAND");
  const body = raw as Record<string, unknown>;
  if (body.version !== version || "jobId" in body || "extraId" in body) throw new ExtraPricingError("INVALID_COMMAND");
@@ -76,6 +76,20 @@ export class ExtraPricingApplication {
   const ids = pathIds(jobId, extraId), body = bodyOf(raw, "decide-extra-entitlement.v1");
   const context = await this.resolveContext(sessionId, member);
   return this.repository.decideEntitlement(context, member, { ...body, ...ids });
+ }
+ /** POST reject-extra.v2: reject the named request's current step with one of the seven reasons and an optional note. */
+ async reject(principal: unknown, jobId: string, extraId: string, raw: unknown) {
+  const { member, sessionId } = await this.session(principal);
+  const ids = pathIds(jobId, extraId), body = bodyOf(raw, "reject-extra.v2");
+  const context = await this.resolveContext(sessionId, member);
+  return this.repository.rejectExtra(context, member, { ...body, ...ids });
+ }
+ /** GET: each request's evidence list as stored when it opened, and the reason and note of a rejection. */
+ async evidence(principal: unknown, jobId: string, extraId: string) {
+  const { member, sessionId } = await this.session(principal);
+  const ids = pathIds(jobId, extraId);
+  const context = await this.resolveContext(sessionId, member);
+  return this.repository.requestEvidence(context, member, { version: "extra-request-evidence-query.v1", ...ids });
  }
  /** GET: each price's recorded basis, or "basis_not_recorded" for a price made before v2 without one. */
  async basis(principal: unknown, jobId: string, extraId: string) {

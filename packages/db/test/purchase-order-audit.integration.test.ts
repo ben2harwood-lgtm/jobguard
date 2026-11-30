@@ -57,7 +57,9 @@ beforeAll(async () => {
         // 0786 (EP-CC-R1) adds LP-11 customer-scope read policies and calls LP-11's scope helper, so it is deferred with LP-11.
         "_extra_commercial_reads.sql",
         // 0787 (EP-CC-S2a) adds LP-11 customer-scope read policies and replaces 0786 reads, so it is deferred with LP-11.
-        "_extra_entitlement_decision.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_extra_entitlement_decision.sql",
+        // 0788 (EP-CC-S2b) adds an LP-11 customer-scope insert policy and replaces an LP-11 customer routine, so it is deferred with LP-11.
+        "_extra_evidence_and_rejection_reasons.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);
   await admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [DEMO_TENANT_ID]);

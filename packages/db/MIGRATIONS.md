@@ -1393,3 +1393,23 @@ reason code, never the rationale);
 owners and ACLs unchanged. Contract: `docs/contracts/extra-entitlement-v1.md`. Forward fix
 only: keep every decision and receipt; if rollback is needed, a separately reviewed
 corrective migration drops the triggers (approval then behaves as before) and keeps the rows.
+
+### 0788 — EP-CC-S2b evidence list and rejection reasons (Enterprise R1 F, RED approval authority)
+
+`0788_extra_evidence_and_rejection_reasons.sql` adds three append-only, immutable tables under
+forced tenant RLS bound by `app.lp11_policy_tenant()` with runtime SELECT only:
+`app.extra_request_evidence_list` and `app.extra_request_evidence` (the evidence current when a
+request opened, written by the new AFTER INSERT trigger `request_evidence_list` on
+`app.extra_approval_request` through the ungranted `app.xa_record_request_evidence()`), and
+`app.extra_rejection_note` (a rejection's optional note, bound by foreign key to the exact rejected
+outcome through the new unique index `app.extra_approval_outcome_rejection_key`, with one
+customer-path INSERT policy scoped by `app.lp11_extra_customer_tenant`). It adds the writers
+`app.xa_reject_v2(...)` and `app.xa_client_decide_v2(...)` (SECURITY DEFINER wrappers over the
+LP-6d checked `app.xa_approve` and `app.xa_client_decide`, EXECUTE for `jobguard_runtime` only)
+and the ungranted `app.xa_record_rejection_note(...)` and `app.xa_rejection_reason_valid(text)`.
+It replaces `identity.extra_customer_approval` (decide takes optional `reasonCode` and `note`; without
+them input, content and reason are unchanged); owner and ACL unchanged. Contract:
+`docs/contracts/extra-entitlement-v1.md` section 9. Forward fix only: keep every list, note and
+receipt; if rollback is needed, a separately reviewed corrective migration drops the trigger and the
+two wrappers and keeps the rows.
+

@@ -1,4 +1,4 @@
-import { deriveVisitApprovalTiming, type VisitTimingSource, type TimingRequest, type ApprovalTimingFact, type OperativeWorkStatus } from "@jobguard/db";
+import { deriveVisitApprovalTiming, rejectionReasons, type VisitTimingSource, type TimingRequest, type ApprovalTimingFact, type OperativeWorkStatus } from "@jobguard/db";
 import { z } from "zod";
 import { clientEntitlementProjectionV1 } from "@jobguard/core";
 import type { IdentityApplication } from "./identity.application.js";
@@ -12,7 +12,10 @@ export const extraCustomerInput = z.discriminatedUnion("action", [
   /** EP-CC-R1: the narrow client entitlement projection for the linked request (contract extra-commercial-reads-v1). */
   z.object({ ...common, action: z.literal("entitlement"), requestId: uuid }).strict(),
   z.object({ ...common, action: z.literal("decide"), requestId: uuid, commandId: uuid,
-    revisionHash: z.string().regex(/^[a-f0-9]{64}$/u), netPence: z.number().int().min(1).max(1_000_000_000_000), decision: z.enum(["approve", "reject"]) }).strict(),
+    revisionHash: z.string().regex(/^[a-f0-9]{64}$/u), netPence: z.number().int().min(1).max(1_000_000_000_000), decision: z.enum(["approve", "reject"]),
+    /** EP-CC-S2b: a rejection may name one of the seven reasons and add a note; the database refuses either on an approval. Never an amount. */
+    reasonCode: z.enum(rejectionReasons).optional(), note: z.string().min(1).max(500).refine(s => s.trim().length > 0).optional() }).strict()
+    .refine(i => i.decision === "reject" || (i.reasonCode === undefined && i.note === undefined)),
 ]);
 export class ExtraCustomerApplication {
   constructor(private readonly identity: IdentityApplication, private readonly environment: string | undefined) {}

@@ -395,7 +395,9 @@ it("0556 preserves all populated tables and routine ACLs, installs only the adap
     .split("CREATE OR REPLACE FUNCTION app.ent3c_pricing_basis_guard(")[1]!.split("AS $$")[1]!.split("$$;")[0]!;
   // EP-CC-S2a (0787) succeeds the contract document check, the request opener, withdrawal and the LP-5b contractor adapters.
   const entitlementBodies = new Map<string, string>();
-  for (const match of (await readFile(new URL("../migrations/0787_extra_entitlement_decision.sql", import.meta.url), "utf8"))
+  // EP-CC-S2b (0788) succeeds the customer session's approval routine the same way.
+  for (const match of [await readFile(new URL("../migrations/0787_extra_entitlement_decision.sql", import.meta.url), "utf8"),
+    await readFile(new URL("../migrations/0788_extra_evidence_and_rejection_reasons.sql", import.meta.url), "utf8")].join("\n")
     .matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     entitlementBodies.set(`${match[1]}(${match[2]!.split(",").map(a => a.trim()).join(", ")})`, match[3]!);
   const receiptDedupBody = receiptDedupSql.split("CREATE OR REPLACE FUNCTION app.record_practice_customer_receipt(")[1]!
