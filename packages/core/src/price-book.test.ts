@@ -138,6 +138,24 @@ describe("V2-Q92 price book", () => {
       .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 1_800 }));
     expect(priceFromBook([line({ description: "Supply and fit double sockets" })], [rate()])[0])
       .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 6_500 }));
+    // Bare "supply" is the material, never the fitted item (desktop review on #1149).
+    expect(priceFromBook([line({ description: "Supply six double sockets" })], [rate()])[0])
+      .toEqual(expect.objectContaining({ source: "needs_price" }));
+    expect(priceFromBook([line({ description: "Supply six double sockets" })], [rate(), material])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 1_800 }));
+  });
+
+  it("a labour rate never prices a line that supplies something, and a product code is not a plural (desktop review on #1149)", () => {
+    const fencing = rate({ kind: "labour", name: "Fencing day", trade: "Carpentry", unit: "day", pencePerUnit: 20_000 });
+    expect(priceFromBook([line({ description: "Supply and fit fencing", trade: "Carpentry", unit: "days" })], [fencing])[0])
+      .toEqual(expect.objectContaining({ source: "needs_price" }));
+    expect(priceFromBook([line({ description: "Fencing", trade: "Carpentry", unit: "days" })], [fencing])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 20_000 }));
+    const fd30 = rate({ name: "FD30 fire door", trade: "Carpentry", pencePerUnit: 30_000 });
+    const fd30s = rate({ name: "FD30S fire door", trade: "Carpentry", pencePerUnit: 34_000 });
+    const doors = line({ description: "Supply and fit FD30S fire doors", trade: "Carpentry", unit: null });
+    expect(priceFromBook([doors], [fd30])[0]).toEqual(expect.objectContaining({ source: "needs_price" }));
+    expect(priceFromBook([doors], [fd30, fd30s])[0]).toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 34_000 }));
   });
 
   it("a material adds its markup once, rounded half-even to the penny", () => {

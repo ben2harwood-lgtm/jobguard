@@ -66,7 +66,8 @@ function normalUnit(unit: string | null): string {
 
 /** A plain English plural to its singular: "sockets", "boxes", "brushes"; "glass" and "pipes" stay whole words. */
 function singular(word: string): string {
-  if (/(?:ss|us|is)$/u.test(word) || word.length < 4) return word;
+  // A code such as "FD30S" is a different product from "FD30", not its plural.
+  if (/(?:ss|us|is)$/u.test(word) || word.length < 4 || /\p{N}/u.test(word)) return word;
   if (/(?:s|x|z|ch|sh)es$/u.test(word)) return word.slice(0, -2);
   return word.endsWith("s") ? word.slice(0, -1) : word;
 }
@@ -90,7 +91,8 @@ const NUMBER_WORDS = new Set(["one", "two", "three", "four", "five", "six", "sev
   "sixty", "seventy", "eighty", "ninety", "hundred", "thousand"]);
 const isNumber = (token: string): boolean => /^\p{N}+$/u.test(token) || NUMBER_WORDS.has(token);
 /** The only ways a line may start before its quantity and name. A material is a cost, so only "supply" leads it. */
-const ITEM_LEADS: readonly (readonly string[])[] = [[], ["supply"], ["fit"], ["install"], ["hang"], ["lay"], ["supply", "and", "fit"],
+// Bare "supply" never leads an item: a fitted price covers fitting the builder did not say.
+const ITEM_LEADS: readonly (readonly string[])[] = [[], ["fit"], ["install"], ["hang"], ["lay"], ["supply", "and", "fit"],
   ["supply", "and", "install"]];
 const MATERIAL_LEADS: readonly (readonly string[])[] = [[], ["supply"]];
 
@@ -133,7 +135,8 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   const named = [...words(plain(rate.name))].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
   const nameFits = named.length > 0 && named.every(word => lineWords.has(word));
   if (!nameFits) return null;
-  if (rate.kind === "labour") return lineUnit === rateUnit ? named.length : null;
+  // "Supply and fit fencing" includes materials, so a labour rate never prices a line that supplies something.
+  if (rate.kind === "labour") return lineUnit === rateUnit && !/^supply\b/u.test(plain(line.description)) ? named.length : null;
   if (!nameIsTheLine(rate, lineTokens)) return null;
   // "6 sockets" has unit "socket" or none; both meet a "Double socket, each" rate. Only the item's own noun counts:
   // "days" or "m" is a different unit even when the line also names the item.
