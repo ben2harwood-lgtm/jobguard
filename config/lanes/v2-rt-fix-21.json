@@ -5,7 +5,7 @@
       "branches": [
         "codex/sandbox/rt-fix-21"
       ],
-      "note": "RT-FIX-21: spoken-quote hardening for the voice demo (room sentences, take out/down, per-unit and slash rates, VAT basis, structured double count, ReDoS and timing). Practice data only; no migration. The two review UI files arrive only by merging #1148's head (RT-FIX-24 repair 3); this lane does not edit them itself.",
+      "note": "RT-FIX-21: spoken-quote hardening for the voice demo (room sentences, take out/down, per-unit and slash rates, VAT basis, structured double count, ReDoS and timing). Practice data only; no migration. The review UI files (review-proposal, review-pricing, review-save-guards test) arrive only by merging #1148's head (RT-FIX-24 repair 3); this lane does not edit them itself.",
       "test": "pnpm eval --maxWorkers=2",
       "allow": [
         "packages/ai/src/capture-fixture-parser.ts",
@@ -26,7 +26,8 @@
         "apps/web/app/ui/local-speech.ts",
         "apps/web/app/ui/local-speech-no-speech.test.ts",
         "apps/web/app/ui/review-proposal.tsx",
-        "apps/web/app/ui/review-save-guards.test.tsx"
+        "apps/web/app/ui/review-save-guards.test.tsx",
+        "apps/web/app/ui/review-pricing.ts"
       ]
     }
   }
