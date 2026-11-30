@@ -92,7 +92,18 @@ async function completeJ3(page: Page, browser: Browser, testInfo: TestInfo) {
  await refusedEarly(page.request.post(`/api/jobs/${jobId}/shadow-demo/source-hold`, { data: {} }), "DEMO_SOURCE_HOLD_LOCKED");
  // Ask the actual scheduled practice worker to freeze, examine, reconcile and publish.
  const request = { version: "final-check-run.request.v1" };
- await post("final-check/runs", request); await post("final-check/runs", request);
+ // Locking already queued attempt 1 (final_check_request_after_lock), and the scheduled worker runs every minute.
+ // When a tick lands between the lock and these requests, the worker has already frozen this lock's manifest, so a
+ // request is refused as FINAL_CHECK_PENDING (still running) or FINAL_CHECK_SOURCE_CHANGED (done, nothing to re-run).
+ // Either way the scheduled worker is running this lock's check, which is what this step asks for.
+ const requestRun = async () => {
+  const response = await page.request.post(`/api/jobs/${jobId}/final-check/runs`, { data: request });
+  if (response.ok()) return;
+  expect(response.status()).toBe(400);
+  expect(["FINAL_CHECK_PENDING", "FINAL_CHECK_SOURCE_CHANGED"]).toContain((await response.json()).code);
+  expect((await read("final-check")).state).not.toBe("unlocked");
+ };
+ await requestRun(); await requestRun();
  await expect.poll(async () => (await read("final-check")).state, { timeout: 180_000, intervals: [5000] }).toBe("completed");
  const reveal = await read("final-check") as FinalCheckRead;
  expect(reveal.items.map(item => item.description).sort()).toEqual(["fitted garden drainage", "fitted loft hatch"]);
