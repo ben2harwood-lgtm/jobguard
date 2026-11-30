@@ -100,3 +100,18 @@ Corpus: 1,553 cases. Exact 746 (48.0%), asks instead of pricing 683 (44.0%), mon
 - Every spoken correction ("no, make that £350") asks, by design (45 of 45).
 - Chatty speech with a filler opening ("So, um, …") mostly asks (71 of 76).
 - Areas in m² said in words, and lengths, ask in about half the cases.
+
+## Batch 2: fuzz families (d40a272c)
+
+Plain fuzz (`fuzzCase`, 20,000 quotes at seed 777): 160 money wrong (0.8%), all one family.
+Hostile fuzz (`hostileCase`: the plain quote plus one spoken distractor sentence, 2,000 quotes): 434 money wrong (21.7%), three distractors only.
+
+| Family | Rate | Minimal transcript | Saved | Should be |
+| --- | ---: | --- | --- | --- |
+| FZ-1 (SQK-04) | 160 / 20,000 | "Loft plaster the ceiling that's twenty pounds in the living room tile the floor that's 1430 pounds" | £1,430 only, shown complete | £1,450, or ask |
+| FZ-2 (new) | 119 / 132 | "Plaster the ceiling for £975. Leave the radiators, that would be £350." | £975 + £350 | £975 |
+| FZ-3 (SQK-02) | 315 / 378 | "...They've already paid £100." / "She's paid a £250 deposit." / "I'll need £200 up front." in any position | adds £100 / £250 / £200 | no line |
+
+FZ-1 needs all three: no punctuation, the quote opens with a bare room word ("Loft", "kitchen"), and a later "in the <room>" (with or without "and"). A full stop after the first job, or no opening room word, keeps the first job.
+
+Safe in every position (0 faults): "Start at 8:30", "back on the 12th", "It'll take 2 days", "Done by 5pm", "The house is number 42", "It's a 3 metre run", "Two coats on everything", "All prices are plus VAT", "We won't do the ceiling for £90", "Not doing the shed, that was £400", "no £180 for that", "Ignore the bit about the garage".

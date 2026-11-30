@@ -1,5 +1,12 @@
 {
- "seed": 20261130,
- "runs": 2000,
- "faults": 14
+ "fuzz": {
+  "seed": 20261130,
+  "runs": 2000,
+  "faults": 14
+ },
+ "hostile": {
+  "seed": 20261130,
+  "runs": 2000,
+  "faults": 434
+ }
 }

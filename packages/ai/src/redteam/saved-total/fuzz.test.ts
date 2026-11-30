@@ -49,18 +49,36 @@ export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
   return { id: `fuzz-${seed}-${index}`, group: "fuzz", text, lines };
 }
 
+// Distractors: words a builder says between jobs that must never add money (times, payments, negated work,
+// house numbers, sizes, VAT notes on before-VAT prices). Each one is spoken as its own sentence.
+const distractors = ["Start at 8:30", "We'll be back on the 12th", "It'll take 2 days", "They've already paid £100", "She's paid a £250 deposit",
+  "We won't do the ceiling for £90", "Not doing the shed, that was £400", "The house is number 42", "It's a 3 metre run",
+  "All prices are plus VAT", "I'll need £200 up front", "Leave the radiators, that would be £350", "Two coats on everything",
+  "The skip is the customer's, so no £180 for that", "Done by 5pm", "Ignore the bit about the garage"];
+
+export function hostileCase(index: number, seed = SEED): SavedTotalCase {
+  const base = fuzzCase(index, seed), rng = random(seed ^ (index * 104729));
+  const sentences = base.text.split(/(?<=\.) /u);
+  const at = rng.int(0, sentences.length), said = rng.pick(distractors);
+  const flat = base.text === base.text.toLowerCase();
+  sentences.splice(at, 0, `${flat ? said.toLowerCase() : said}.`);
+  return { ...base, id: `hostile-${seed}-${index}`, group: "hostile", text: sentences.join(" ") };
+}
+
 describe("SQ-1000 seeded property test", () => {
-  it(`${RUNS} random quotes never save a wrong total beyond the known baseline`, () => {
+  for (const [kind, make] of [["fuzz", fuzzCase], ["hostile", hostileCase]] as const) it(`${RUNS} ${kind} quotes never save a wrong total beyond the known baseline`, () => {
     const faults: string[] = [];
     const verdicts = new Map<string, number>();
     for (let i = 0; i < RUNS; i++) {
-      const item = fuzzCase(i), judged = judge(item);
+      const item = make(i), judged = judge(item);
       verdicts.set(judged.verdict, (verdicts.get(judged.verdict) ?? 0) + 1);
       if (MONEY_FAULTS.includes(judged.verdict)) faults.push(`${item.id} | ${item.text} | expected ${JSON.stringify(item.lines)} | ${judged.reasons.join("; ")}`);
     }
-    process.stdout.write(`SQ-1000 fuzz (${RUNS} runs, seed ${SEED}): ${JSON.stringify(Object.fromEntries(verdicts))}\n${faults.slice(0, 15).join("\n")}\n`);
-    const known = (() => { try { return JSON.parse(readFileSync(baselineUrl, "utf8")) as { seed: number; runs: number; faults: number }; } catch { return null; } })();
-    if (process.env.SQ1000_UPDATE === "1") { writeFileSync(baselineUrl, `${JSON.stringify({ seed: SEED, runs: RUNS, faults: faults.length }, null, 1)}\n`); return; }
+    process.stdout.write(`SQ-1000 ${kind} (${RUNS} runs, seed ${SEED}): ${JSON.stringify(Object.fromEntries(verdicts))}\n${faults.slice(0, 15).join("\n")}\n`);
+    type Known = { seed: number; runs: number; faults: number };
+    const all = (() => { try { return JSON.parse(readFileSync(baselineUrl, "utf8")) as Record<string, Known>; } catch { return {}; } })();
+    const known = all[kind];
+    if (process.env.SQ1000_UPDATE === "1") { all[kind] = { seed: SEED, runs: RUNS, faults: faults.length }; writeFileSync(baselineUrl, `${JSON.stringify(all, null, 1)}\n`); return; }
     if (known && known.seed === SEED && known.runs === RUNS) {
       expect(faults.length, `more money faults than the baseline:\n${faults.join("\n")}`).toBeLessThanOrEqual(known.faults);
       if (faults.length < known.faults) process.stdout.write(`Fewer faults than the baseline (${known.faults}): lower fuzz-baseline.v1.json\n`);
