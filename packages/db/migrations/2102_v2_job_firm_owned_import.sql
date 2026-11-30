@@ -149,8 +149,9 @@ BEGIN
   CREATE INDEX IF NOT EXISTS v2_job_finding_decision ON app.job_finding (tenant_id, decision_id);
 
   -- A decision is about a hidden job when its subject is that job, a quote document of it (a quote send or acceptance
-  -- names the recipient, customer and price), or it is a finding's decision on that job. Takes the decision's own
-  -- fields, so the decision policy below never reads app.decision.
+  -- names the recipient, customer and price), a purchase order revision or recovery message on it (desktop P1 on
+  -- bb463056: a merchant order's approval named the supplier and amount), or it is a finding's decision on that job.
+  -- Takes the decision's own fields, so the decision policy below never reads app.decision.
   CREATE OR REPLACE FUNCTION app.v2_decision_subject_hidden(t uuid, st text, sr text, d uuid)
   RETURNS boolean
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -158,6 +159,12 @@ BEGIN
     OR (st = 'quote_document' AND EXISTS (SELECT 1 FROM app.quote_document_version q
       WHERE q.tenant_id = t AND q.id = CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         THEN sr::uuid END AND app.v2_job_hidden(q.tenant_id, q.job_id::text)))
+    OR (st = 'purchase_order' AND EXISTS (SELECT 1 FROM app.purchase_order_revision p
+      WHERE p.tenant_id = t AND p.id = CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN sr::uuid END AND app.v2_job_hidden(p.tenant_id, p.job_id::text)))
+    OR (st = 'recovery_message' AND EXISTS (SELECT 1 FROM app.recovery_message m
+      WHERE m.tenant_id = t AND m.id = CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN sr::uuid END AND app.v2_job_hidden(m.tenant_id, m.job_id::text)))
     OR EXISTS (SELECT 1 FROM app.job_finding f WHERE f.tenant_id = t AND f.decision_id = d
       AND app.v2_job_hidden(f.tenant_id, f.job_id::text))); END $fn$;
   REVOKE ALL ON FUNCTION app.v2_decision_subject_hidden(uuid, text, text, uuid) FROM PUBLIC;
@@ -174,7 +181,8 @@ BEGIN
   -- Any receipt that names a hidden job, whatever the command and wherever it names it: a diary entry's receipt holds
   -- the job id in its result, and a finding evaluation's holds it in its semantic key with the findings in its result.
   -- A quote send's receipt names the quote document instead, so an id that is a hidden job's quote document counts too.
-  -- Every id in the key or the result is checked, so receipts written before this migration are covered too.
+  -- Every id in the key or the result is checked, so receipts written before this migration are covered too. A
+  -- dismissal's receipt names only the decision (desktop P1 on bb463056), so a decision id counts through its subject.
   CREATE OR REPLACE FUNCTION app.v2_receipt_hidden(t uuid, k text, r jsonb)
   RETURNS boolean
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -183,6 +191,12 @@ BEGIN
     named uuid[];
     firm text;
   BEGIN
+    IF EXISTS (SELECT 1 FROM app.decision d WHERE d.tenant_id = t AND d.id IN (
+        SELECT lower(m.id[1])::uuid FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
+          '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id))
+      AND app.v2_decision_subject_hidden(d.tenant_id, d.subject_type, d.subject_ref, d.id)) THEN
+      RETURN true;
+    END IF;
     -- The jobs this receipt names, directly or through a quote document. Most ids in a result are not jobs, so the job
     -- rows are found first and the firm is read once, rather than v2_job_hidden per id (a seed run made 20 per receipt).
     SELECT array_agg(DISTINCT x.id) INTO named FROM app.job x
@@ -219,6 +233,29 @@ BEGIN
   DROP POLICY IF EXISTS v2_practice_job_decision ON app.action_authorization;
   CREATE POLICY v2_practice_job_decision ON app.action_authorization AS RESTRICTIVE FOR SELECT TO jobguard_runtime
     USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_decision_hidden(tenant_id, decision_id));
+
+  -- The outbox row holds the action itself (a quote send's recipient and rendered document, an order's amount) and has
+  -- its own read grant, so it and its attempts follow their authorization (desktop P1 on bb463056).
+  CREATE OR REPLACE FUNCTION app.v2_authorization_hidden(t uuid, a uuid)
+  RETURNS boolean
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN RETURN (EXISTS (SELECT 1 FROM app.action_authorization x WHERE x.tenant_id = t AND x.id = a
+    AND app.v2_decision_hidden(x.tenant_id, x.decision_id))); END $fn$;
+  REVOKE ALL ON FUNCTION app.v2_authorization_hidden(uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_authorization_hidden(uuid, uuid) TO jobguard_runtime;
+  CREATE OR REPLACE FUNCTION app.v2_outbox_hidden(t uuid, o uuid)
+  RETURNS boolean
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN RETURN (EXISTS (SELECT 1 FROM app.action_outbox x WHERE x.tenant_id = t AND x.id = o
+    AND app.v2_authorization_hidden(x.tenant_id, x.authorization_id))); END $fn$;
+  REVOKE ALL ON FUNCTION app.v2_outbox_hidden(uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_outbox_hidden(uuid, uuid) TO jobguard_runtime;
+  DROP POLICY IF EXISTS v2_practice_job_decision ON app.action_outbox;
+  CREATE POLICY v2_practice_job_decision ON app.action_outbox AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_authorization_hidden(tenant_id, authorization_id));
+  DROP POLICY IF EXISTS v2_practice_job_decision ON app.action_attempt;
+  CREATE POLICY v2_practice_job_decision ON app.action_attempt AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_outbox_hidden(tenant_id, action_id));
 
   -- A source claimed before the one-firm trigger by proposals on two firms' jobs fails closed: while any claim sits on
   -- a job the current firm can't see, the source is hidden from that firm too. Nothing is deleted, so the rows stay

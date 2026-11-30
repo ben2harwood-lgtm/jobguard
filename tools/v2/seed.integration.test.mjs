@@ -2914,6 +2914,74 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
     });
     assert.deepEqual(await quoteRows(owner), [1, 1, 1], `the owner reads its ${action} decision, resolution and authorization`);
     assert.deepEqual(await quoteRows(other), [0, 0, 0], `the other firm reads none of the ${action} rows`);
+    if (action !== "quote.send") continue;
+    // Desktop P1 on bb463056: the send's outbox row holds the recipient and the rendered document, and has its own read
+    // grant. Planted in the shape a quote send leaves, with one attempt.
+    const [outboxId, attemptId] = [randomUUID(), randomUUID()];
+    await asAdmin(`WITH o AS (INSERT INTO app.action_outbox (id, tenant_id, authorization_id, adapter, provider_effect_key,
+        action_type, recipient, content_hash, immutable_content, aggregate_revision, policy_version, authorization_expires_at,
+        status) VALUES ($1, $3, $4, 'fake_email', $5, 'quote.send', 'customer@jobguard-v2.invalid', $6,
+        'Fictional rendered quote for the owner firm', 0, 'synthetic_demo.v1', now() + interval '1 minute', 'succeeded')
+        RETURNING id)
+      INSERT INTO app.action_attempt (id, tenant_id, action_id, attempt_number, outcome, provider_reference)
+      VALUES ($2, $3, $1, 1, 'succeeded', 'fake-provider-reference')`,
+    [outboxId, attemptId, DEMO_TENANT_ID, quoteAuthorization, `quote-send:${outboxId}`, "a".repeat(64)]);
+    const sendRows = async scope => withTenant(runtime, scope, async db => {
+      const count = async (table, id) => (await db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE id = $1`, [id])).rows[0].n;
+      return [await count("app.action_outbox", outboxId), await count("app.action_attempt", attemptId)];
+    });
+    assert.deepEqual(await sendRows(owner), [1, 1], "the owner reads its quote send's outbox row and attempt");
+    assert.deepEqual(await sendRows(other), [0, 0], "the other firm reads neither");
+  }
+  // Desktop P1 on bb463056: a finding dismissal's receipt is keyed by the fingerprint and names only the decision.
+  const [findingDecision, findingId] = [randomUUID(), randomUUID()];
+  const fingerprint = "9".repeat(64);
+  await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+      VALUES ($1, $3, 'job_finding', $2, 'finding.resolve') RETURNING id)
+    INSERT INTO app.job_finding (id, tenant_id, job_id, decision_id, fingerprint, kind, classification, title, detail,
+      subject_ref, action_type, snapshot_revision) VALUES ($2, $3, $4, $1, $5, 'required_proof', 'mandatory',
+      'Required proof missing', 'Fictional finding on the imported job', $4, 'finding.resolve', 0)`,
+  [findingDecision, findingId, DEMO_TENANT_ID, importedJob, fingerprint]);
+  const dismissCommand = randomUUID();
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) VALUES ($1, $2, 'finding.resolve', $3, $4, 'succeeded', $5, $6, now())`,
+  [dismissCommand, DEMO_TENANT_ID, `dismiss:${fingerprint}`, "8".repeat(64),
+    { decisionId: findingDecision, resolution: "dismissed", authorizedAction: false }, actorId]);
+  const dismissReceipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", [dismissCommand]))).rows[0].n;
+  assert.deepEqual([await dismissReceipts(owner), await dismissReceipts(other)], [1, 0],
+    "a finding dismissal's receipt is the owner's only");
+  // Desktop P1 on bb463056: a merchant order's and a recovery message's approval name the order revision or the message,
+  // not the job. Planted on the imported job, with the approval's decision, resolution and authorization.
+  const [orderDraft, orderRevision, recoveryMessage] = [randomUUID(), randomUUID(), randomUUID()];
+  await asAdmin(`WITH d AS (INSERT INTO app.purchase_order_draft (id, tenant_id, job_id, requirement_id)
+      VALUES ($1, $3, $4, $5) RETURNING id)
+    INSERT INTO app.purchase_order_revision (id, tenant_id, job_id, draft_id, revision, quantity_decimal, unit_price_pence,
+      order_net_pence, agreed_net_pence, recipient, required_date, authority_hash)
+    VALUES ($2, $3, $4, $1, 1, '12', 450, 5400, 5400, 'merchant@jobguard-v2.invalid', current_date + 7, $6)`,
+  [orderDraft, orderRevision, DEMO_TENANT_ID, importedJob, randomUUID(), "7".repeat(64)]);
+  const { rows: [message] } = await admin.query("SELECT * FROM app.recovery_message LIMIT 1");
+  for (const [subjectType, subjectRef] of [["purchase_order", orderRevision], ...(message ? [["recovery_message", recoveryMessage]] : [])]) {
+    if (subjectType === "recovery_message") {
+      await asAdmin(`INSERT INTO app.recovery_message SELECT (jsonb_populate_record(m, jsonb_build_object('id', $1::uuid,
+        'job_id', $2::uuid, 'command_id', $5::uuid, 'case_id', $6::uuid))).* FROM app.recovery_message m WHERE m.tenant_id = $3 AND m.id = $4`,
+      [recoveryMessage, importedJob, message.tenant_id, message.id, randomUUID(), randomUUID()]);
+    }
+    const [d, r, a] = [randomUUID(), randomUUID(), randomUUID()];
+    await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+        VALUES ($1, $4, $5, $6, $5 || '.approve') RETURNING id),
+      r AS (INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+        VALUES ($2, $4, $1, 'approved', $7) RETURNING id)
+      INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, content_hash,
+        aggregate_revision, amount_pence, currency, policy_version, expires_at)
+      VALUES ($3, $4, $1, $2, $7, $5 || '.approve', $8, 0, 5400, 'GBP', 'synthetic_demo.v1', now() + interval '1 minute')`,
+    [d, r, a, DEMO_TENANT_ID, subjectType, subjectRef, actorId, "6".repeat(64)]);
+    const rows = async scope => withTenant(runtime, scope, async db => {
+      const count = async (table, id) => (await db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE id = $1`, [id])).rows[0].n;
+      return [await count("app.decision", d), await count("app.decision_resolution", r), await count("app.action_authorization", a)];
+    });
+    assert.deepEqual(await rows(owner), [1, 1, 1], `the owner reads its ${subjectType} approval`);
+    assert.deepEqual(await rows(other), [0, 0, 0], `the other firm reads none of the ${subjectType} approval rows`);
   }
   const sendCommand = randomUUID();
   await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
