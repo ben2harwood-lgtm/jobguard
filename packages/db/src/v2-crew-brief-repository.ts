@@ -28,8 +28,16 @@ const WORD = String.raw`(?:(?:pounds?|quid|pence|euros?|dollars?|grand|${CODE})\
 const TAIL = String.raw`(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?`;
 // A bare amount per unit of labour time is a rate even without a currency ("250/day", "250 a day"); a measurement isn't.
 const LABOUR = String.raw`(?:half[- ]?day|day|hr|hour|week|wk|visit|shift)s?`;
+const VAT = String.raw`\s*(?:\+|plus\b|inc\b\.?|incl\b\.?|including\b|inclusive\s+of\b|ex\b\.?|excl?\b\.?|excluding\b|exclusive\s+of\b|no\b)?\s*vat\b`;
+// A price marked by its currency, a per-unit-of-time rate or VAT, once the amount is read.
+const MARK = String.raw`(?:\s*${WORD}|\s*${SYMBOL}(?!\s*\d)|\s*(?:\/|per\b|an?\b)\s*${LABOUR}\b|${VAT})`;
 const MONEY = new RegExp(
-  String.raw`(?:(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}(?:${RANGE}(?:${SYMBOL}|\b${CODE})?\s*${AMOUNT})?(?:\s*(?:k\b|(?-i:p)\b(?!\.\s*m\b)))?${TAIL}` +
+  // Both ends of "between £40 and 50" or "between 40 and 50 pounds".
+  String.raw`(?:\bbetween\s+(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}\s+and\s+(?:${SYMBOL}|\b${CODE})?\s*${AMOUNT}(?:${MARK})?${TAIL}` +
+  String.raw`|\bbetween\s+${AMOUNT}\s+and\s+${AMOUNT}${MARK}${TAIL}` +
+  // An amount qualified by VAT ("250 + VAT") is a price even without a currency.
+  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?${VAT}` +
+  String.raw`|(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}(?:${RANGE}(?:${SYMBOL}|\b${CODE})?\s*${AMOUNT})?(?:\s*(?:k\b|(?-i:p)\b(?!\.\s*m\b)))?${TAIL}` +
   String.raw`|\b(?:${AMOUNT}(?:${RANGE}${AMOUNT})?|${WRITTEN})\s*${WORD}${TAIL}` +
   // An amount then its currency mark ("40€/m²"); a mark followed by digits belongs to the next price instead.
   String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*${SYMBOL}(?!\s*\d)${TAIL}` +
@@ -40,10 +48,11 @@ export const PRICE_LEFT_OUT = "(price left out)";
 export const hasPricedWording = (text: string) => new RegExp(MONEY.source, MONEY.flags).test(text);
 export const withoutPrices = (text: string) => text.replace(MONEY, PRICE_LEFT_OUT);
 const unpriced = (text: string | null | undefined) => text == null ? null : withoutPrices(text);
-// A quantity and unit that together read as money ("500 pounds", a cash allowance) are both left out; a physical
-// quantity such as "500 mm" stays as it is.
+// A quantity and unit that together read as money ("500 pounds", or a unit that is itself a currency such as "GBP"
+// or "£", a cash allowance) are both left out; a physical quantity such as "500 mm" or "m² @ £5" keeps its quantity.
 const unpricedQuantity = (quantity: string | null, unit: string | null) =>
-  quantity != null && unit != null && hasPricedWording(`${quantity} ${withoutPrices(unit)}`)
+  quantity != null && unit != null && (withoutPrices(unit).trimStart().startsWith(PRICE_LEFT_OUT)
+    || hasPricedWording(`${quantity} ${withoutPrices(unit)}`))
     ? { quantity: PRICE_LEFT_OUT, unit: PRICE_LEFT_OUT }
     : { quantity, unit: unpriced(unit) };
 // Only the brief's own refusals mean the plan no longer produces it; any other failure is raised, not shown as stale.
