@@ -43,39 +43,126 @@ describe("V2-Q92 price book", () => {
       [bricklayer])[0]).toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 25_000 }));
   });
 
-  it("an item name must end the item in the line: Door prices doors, not a door handle (plan check P2)", () => {
+  it("an item prices a line that is its lead, a count and its name, and nothing else (desktop review on #1149)", () => {
     const door = rate({ name: "Door", trade: "Carpentry", pencePerUnit: 9_000 });
-    for (const description of ["Hang two doors in the hall", "Hang doors, for the loft", "Door 2 to the loft"]) {
+    for (const description of ["Hang two doors", "Doors", "Supply and fit 3 doors", "Fit doors."]) {
       expect(priceFromBook([line({ description, trade: "Carpentry", unit: null })], [door])[0])
         .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 9_000 }));
     }
-    for (const description of ["Fit a new door handle", "Door lining in the hall", "Replace the door frame"]) {
-      expect(priceFromBook([line({ description, trade: "Carpentry", unit: null })], [door]))
-        .toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
+    // Places, parts, other work and checks are left for the builder: a place can hide a second item or other work.
+    for (const description of ["Fit a new door handle", "Door lining in the hall", "Replace the door frame", "Hang two doors in the hall",
+      "Door 2 to the loft", "Fit a door check", "Remove and refit a door", "Hang a pair of doors"]) {
+      expect(priceFromBook([line({ description, trade: "Carpentry", unit: null })], [door])[0])
+        .toEqual(expect.objectContaining({ source: "needs_price", unitPricePence: null }));
     }
   });
 
-  it("a name of several words is one phrase, with only stop words inside it", () => {
+  it("a name of several words is matched word for word", () => {
     const screws = rate({ name: "Box of screws", trade: "Carpentry", unit: "box", pencePerUnit: 800 });
-    for (const description of ["Two boxes of screws", "Box of the screws, for the shelves"]) {
+    expect(priceFromBook([line({ description: "Two boxes of screws", trade: "Carpentry", unit: "boxes" })], [screws])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 800 }));
+    for (const description of ["Box of the screws", "Box out the pipes, then screws"]) {
       expect(priceFromBook([line({ description, trade: "Carpentry", unit: "boxes" })], [screws])[0])
-        .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 800 }));
+        .toEqual(expect.objectContaining({ source: "needs_price" }));
     }
-    expect(priceFromBook([line({ description: "Box out the pipes, then screws", trade: "Carpentry", unit: "boxes" })], [screws])[0])
-      .toEqual(expect.objectContaining({ source: "needs_price" }));
   });
 
-  it("a line that joins several items is never priced from one rate (Codex P2 on #1129)", () => {
+  it("a line that joins anything after its lead is never priced from one rate (Codex P2 on #1129, desktop review on #1149)", () => {
     const socket = rate();
     for (const description of ["Fit double sockets and single sockets", "Fit double sockets plus a fused spur",
-      "Fit double sockets, then test", "Fit double sockets & switches", "Double sockets + switches"]) {
+      "Fit double sockets, then skirting", "Fit double sockets & switches", "Double sockets + switches",
+      "Fit double sockets, single sockets", "Fit double sockets; two USB points", "Fit double sockets,2 switches",
+      "Fit double sockets and outside lights", "Supply the wire and fit six double sockets", "Supply double sockets and wire",
+      "Chase, wire and fit double sockets", "Fit double sockets, then test", "Test and commission double sockets"]) {
       expect(priceFromBook([line({ description })], [socket]))
         .toEqual([{ source: "needs_price", unitPricePence: null, reason: "several_items" }]);
     }
     expect(priceFromBook([line({ description: "Fit double sockets and single sockets", unitPricePence: 9_000 })], [socket]))
       .toEqual([{ source: "said", unitPricePence: 9_000 }]);
-    expect(priceFromBook([line({ description: "Fit double sockets in the sandpit hall" })], [socket])[0])
-      .toEqual(expect.objectContaining({ source: "price_book" }));
+    const labourer = rate({ kind: "labour", name: "Labourer day", trade: "Brickwork", unit: "day", pencePerUnit: 15_000 });
+    const plumber = rate({ kind: "labour", name: "Plumber day", trade: "Plumbing", unit: "day", pencePerUnit: 20_000 });
+    expect(priceFromBook([line({ description: "Hire a labourer and a drill", trade: "Brickwork", unit: "days" })], [labourer])[0])
+      .toEqual(expect.objectContaining({ reason: "several_items" }));
+    expect(priceFromBook([line({ description: "Plumber and fittings", trade: "Plumbing", unit: "days" })], [plumber])[0])
+      .toEqual(expect.objectContaining({ reason: "several_items" }));
+  });
+
+  it("supplying and fitting one item still prices it (Q92-FIX)", () => {
+    const socket = rate();
+    for (const description of ["Supply and fit double sockets", "Supply & fit double sockets", "Install double sockets",
+      "Fit 1,200 double sockets", "Fit thirteen double sockets", "Supply and install six double sockets"]) {
+      expect(priceFromBook([line({ description })], [socket])[0]).toEqual(expect.objectContaining({ source: "price_book" }));
+    }
+  });
+
+  it("other work, a rating or a size beyond the name leaves the line for the builder (Q92-FIX, desktop review on #1149)", () => {
+    const socket = rate(), plain = rate({ name: "Socket", pencePerUnit: 5_000 });
+    for (const description of ["Remove double sockets", "Move two double sockets", "Repair double sockets", "Take out double sockets",
+      "Removing double sockets", "Stripped out double sockets", "Fit double sockets with USB", "Fit a double socket in the service cupboard",
+      "Double sockets under the stairs to be removed", "Supply a mount and fit a TV"]) {
+      expect(priceFromBook([line({ description })], [socket])[0]).toEqual(expect.objectContaining({ source: "needs_price", unitPricePence: null }));
+    }
+    for (const description of ["Supply and fit a 32 A socket", "Supply and fit 32A sockets"]) {
+      expect(priceFromBook([line({ description })], [plain])[0]).toEqual(expect.objectContaining({ source: "needs_price" }));
+    }
+    const strip = rate({ name: "LED strip", pencePerUnit: 3_000 });
+    expect(priceFromBook([line({ description: "Strip out LED strip", unit: null })], [strip])[0])
+      .toEqual(expect.objectContaining({ source: "needs_price" }));
+    expect(priceFromBook([line({ description: "Fit LED strip", unit: null })], [strip])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 3_000 }));
+    const removal = rate({ name: "Remove radiator", trade: "Plumbing", pencePerUnit: 4_000 });
+    expect(priceFromBook([line({ description: "Remove radiators", trade: "Plumbing", unit: null })], [removal])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 4_000 }));
+  });
+
+  it("a size names its own rate and never falls through to a plainer one (desktop review on #1149)", () => {
+    const sized = rate({ name: "4 x 2 timber", trade: "Carpentry", unit: "m", pencePerUnit: 450 });
+    const plain = rate({ name: "Timber", trade: "Carpentry", unit: "m", pencePerUnit: 300 });
+    for (const description of ["Supply and fit 4 x 2 timber", "Supply and fit 4 × 2 timber", "Supply and fit 4x2 timber"]) {
+      expect(priceFromBook([line({ description, trade: "Carpentry", unit: "m" })], [plain, sized])[0])
+        .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 450 }));
+      expect(priceFromBook([line({ description, trade: "Carpentry", unit: "m" })], [plain])[0])
+        .toEqual(expect.objectContaining({ source: "needs_price" }));
+    }
+    expect(priceFromBook([line({ description: "Supply and fit timber", trade: "Carpentry", unit: "m" })], [plain, sized])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 300 }));
+  });
+
+  it("a material is a cost, so a line that also fits it needs a fitted-item rate (desktop review on #1149)", () => {
+    const material = rate({ kind: "material", name: "Double socket", pencePerUnit: 1_500, markupBasisPoints: 2_000 });
+    for (const description of ["Supply and fit double sockets", "Fit double sockets"]) {
+      expect(priceFromBook([line({ description })], [material]))
+        .toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
+    }
+    expect(priceFromBook([line({ description: "Supply six double sockets" })], [material])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 1_800 }));
+    expect(priceFromBook([line({ description: "Supply and fit double sockets" })], [rate()])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 6_500 }));
+    // Bare "supply" is the material, never the fitted item (desktop review on #1149).
+    expect(priceFromBook([line({ description: "Supply six double sockets" })], [rate()])[0])
+      .toEqual(expect.objectContaining({ source: "needs_price" }));
+    expect(priceFromBook([line({ description: "Supply six double sockets" })], [rate(), material])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 1_800 }));
+  });
+
+  it("a labour rate never prices a line that supplies something, and a product code is not a plural (desktop review on #1149)", () => {
+    const fencing = rate({ kind: "labour", name: "Fencing day", trade: "Carpentry", unit: "day", pencePerUnit: 20_000 });
+    expect(priceFromBook([line({ description: "Supply and fit fencing", trade: "Carpentry", unit: "days" })], [fencing])[0])
+      .toEqual(expect.objectContaining({ source: "needs_price" }));
+    const panels = rate({ name: "Fencing including supply of panels", trade: "Carpentry", unit: "day", pencePerUnit: 45_000 });
+    expect(priceFromBook([line({ description: "Fencing including supply of panels in the rear garden", trade: "Carpentry", unit: "days" })],
+      [fencing, panels])[0]).toEqual(expect.objectContaining({ source: "needs_price" }));
+    expect(priceFromBook([line({ description: "Fencing", trade: "Carpentry", unit: "days" })], [fencing])[0])
+      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 20_000 }));
+    // A closer rate that fails its exact match never hands the line to a looser one (desktop review on #1149).
+    const included = rate({ name: "Fencing including panels", trade: "Carpentry", unit: "day", pencePerUnit: 45_000 });
+    expect(priceFromBook([line({ description: "Fencing including panels in the rear garden", trade: "Carpentry", unit: "days" })],
+      [fencing, included])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
+    const fd30 = rate({ name: "FD30 fire door", trade: "Carpentry", pencePerUnit: 30_000 });
+    const fd30s = rate({ name: "FD30S fire door", trade: "Carpentry", pencePerUnit: 34_000 });
+    const doors = line({ description: "Supply and fit FD30S fire doors", trade: "Carpentry", unit: null });
+    expect(priceFromBook([doors], [fd30])[0]).toEqual(expect.objectContaining({ source: "needs_price" }));
+    expect(priceFromBook([doors], [fd30, fd30s])[0]).toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 34_000 }));
   });
 
   it("a material adds its markup once, rounded half-even to the penny", () => {

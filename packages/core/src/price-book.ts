@@ -66,7 +66,8 @@ function normalUnit(unit: string | null): string {
 
 /** A plain English plural to its singular: "sockets", "boxes", "brushes"; "glass" and "pipes" stay whole words. */
 function singular(word: string): string {
-  if (/(?:ss|us|is)$/u.test(word) || word.length < 4) return word;
+  // A code such as "FD30S" is a different product from "FD30", not its plural.
+  if (/(?:ss|us|is)$/u.test(word) || word.length < 4 || /\p{N}/u.test(word)) return word;
   if (/(?:s|x|z|ch|sh)es$/u.test(word)) return word.slice(0, -2);
   return word.endsWith("s") ? word.slice(0, -1) : word;
 }
@@ -84,50 +85,74 @@ function words(text: string): Set<string> {
 function tokens(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) ?? []).map(token => /[\p{L}\p{N}]/u.test(token) ? singular(token) : "|");
 }
+/** Quantities said as words: "thirteen double sockets". */
+const NUMBER_WORDS = new Set(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+  "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty",
+  "sixty", "seventy", "eighty", "ninety", "hundred", "thousand"]);
+const isNumber = (token: string): boolean => /^\p{N}+$/u.test(token) || NUMBER_WORDS.has(token);
+/** The only ways a line may start before its quantity and name. A material is a cost, so only "supply" leads it. */
+// Bare "supply" never leads an item: a fitted price covers fitting the builder did not say.
+const ITEM_LEADS: readonly (readonly string[])[] = [[], ["fit"], ["install"], ["hang"], ["lay"], ["supply", "and", "fit"],
+  ["supply", "and", "install"]];
+const MATERIAL_LEADS: readonly (readonly string[])[] = [[], ["supply"]];
+
+/** One spelling for a line: "1,200" is one number, "4 × 2" is "4 x 2", and "&" is "and". */
+function plain(text: string): string {
+  return text.toLowerCase().replace(/(\p{N}),(?=\p{N}{3}(?!\p{N}))/gu, "$1").replace(/(\p{N})\s*[×x]\s*(?=\p{N})/gu, "$1 x ")
+    .replace(/&/gu, " and ").replace(/\s+/gu, " ").trim();
+}
+
 /**
- * The rate's name must be one phrase in the line that ends the item: "Door" prices "hang two doors in the hall" but not
- * "door handle" (another content word follows it), and "Double socket" prices "six double sockets" but not
- * "single sockets in the double bedroom" (its qualifier belongs to another noun). Only stop words may sit inside the
- * phrase ("box of screws"); punctuation or any other word breaks it.
+ * An item or material rate prices a line only when the line is exactly: an allowed lead ("supply and fit"), an
+ * optional count ("six", "12"), then the rate's name, word for word with plurals dropped. Anything else, such as a
+ * place, a size or rating, a second thing or other work, leaves the line needing a price. A missed match only costs
+ * the builder a typed price; a wrong one would price work the rate does not cover.
  */
-function phraseEndsItem(nameTokens: readonly string[], lineTokens: readonly string[]): boolean {
-  if (nameTokens.length === 0) return false;
-  return lineTokens.some((token, index) => {
-    if (token !== nameTokens.at(-1)) return false;
-    const next = lineTokens[index + 1];
-    if (!(next === undefined || next === "|" || STOP_WORDS.has(next) || /^\p{N}+$/u.test(next))) return false;
-    let at = index - 1;
-    for (let wanted = nameTokens.length - 2; wanted >= 0; wanted -= 1) {
-      while (at >= 0 && STOP_WORDS.has(lineTokens[at]!)) at -= 1;
-      if (lineTokens[at] !== nameTokens[wanted]) return false;
-      at -= 1;
-    }
-    return true;
+function nameIsTheLine(rate: PriceBookRate, lineTokens: readonly string[]): boolean {
+  const name = tokens(plain(rate.name));
+  if (name.length === 0 || name.includes("|")) return false;
+  const leads = rate.kind === "material" ? MATERIAL_LEADS : ITEM_LEADS;
+  const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((token, i) => token === b[i]);
+  let end = lineTokens.length;
+  while (end > 0 && lineTokens[end - 1] === "|") end -= 1; // a full stop at the end changes nothing
+  const line = lineTokens.slice(0, end);
+  return leads.some(lead => {
+    if (!same(line.slice(0, lead.length), lead)) return false;
+    const rest = line.slice(lead.length);
+    return same(rest, name) || (rest.length > 0 && isNumber(rest[0]!) && same(rest.slice(1), name));
   });
 }
 
 /**
  * How well a rate fits a line, or null when it does not. Trade must match, and every word of the rate's name must
  * be in the line's words. A labour rate also needs the line measured in its own unit (day or hour); its unit words
- * ("day", "rate") are not part of the match. An item or material also needs its name to be one phrase that ends the
- * item in the line (see phraseEndsItem) and the units to agree; a line without a unit fits an "each" rate.
+ * ("day", "rate") are not part of the match. An item or material also needs the line to be its name and nothing else
+ * (see nameIsTheLine) and the units to agree; a line without a unit fits an "each" rate.
  */
 function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, lineTokens: readonly string[]): number | null {
   if (rate.trade !== line.trade) return null;
   const lineUnit = normalUnit(line.unit), rateUnit = normalUnit(rate.unit);
-  const named = [...words(rate.name)].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
+  const named = [...words(plain(rate.name))].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
   const nameFits = named.length > 0 && named.every(word => lineWords.has(word));
   if (!nameFits) return null;
-  if (rate.kind === "labour") return lineUnit === rateUnit ? named.length : null;
-  if (!phraseEndsItem(tokens(rate.name).filter(token => token !== "|" && !STOP_WORDS.has(token)), lineTokens)) return null;
+  // "Supply and fit fencing" includes materials, so a labour rate never prices a line that supplies anything, anywhere.
+  if (rate.kind === "labour") return lineUnit === rateUnit && !/\bsuppl(?:y|ied|ying|ies)\b/u.test(plain(line.description)) ? named.length : null;
+  if (!nameIsTheLine(rate, lineTokens)) return null;
   // "6 sockets" has unit "socket" or none; both meet a "Double socket, each" rate. Only the item's own noun counts:
   // "days" or "m" is a different unit even when the line also names the item.
   const unitFits = lineUnit === rateUnit || (rateUnit === "each" && (lineUnit === "" || lineUnit === "each" || named.includes(lineUnit)));
   return unitFits ? named.length : null;
 }
 
-/** A line that joins items ("sockets and switches", "doors, then skirting") holds more than one price; one rate never covers it. */
-const JOINS_ITEMS = /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[&+]/u;
+/**
+ * A line names several items when anything is joined after its lead: "and", "plus", "then", a comma, a semicolon or
+ * "+". Only "supply and fit" (or "supply and install") at the start is one piece of work. One rate never prices several
+ * items, so the builder prices a joined line.
+ */
+function namesSeveralItems(description: string): boolean {
+  const text = plain(description).trim().replace(/^supply and (?:fit|install)\b/u, "");
+  return /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[;,+]/u.test(text);
+}
 
 /**
  * Fills each line's unit price. A said price is kept exactly. Otherwise the single best-fitting rate (the one whose
@@ -143,11 +168,19 @@ export function priceFromBook(lines: readonly PriceableLine[], rates: readonly P
     if (!parsed.success) throw new RangeError("A line is plain text with a whole, non-negative pence price or none");
     const line = parsed.data;
     if (line.unitPricePence !== null) return { source: "said", unitPricePence: line.unitPricePence };
-    if (JOINS_ITEMS.test(line.description.toLowerCase())) return { source: "needs_price", unitPricePence: null, reason: "several_items" };
-    const lineWords = words(line.description), lineTokens = tokens(line.description);
+    if (namesSeveralItems(line.description)) return { source: "needs_price", unitPricePence: null, reason: "several_items" };
+    const text = plain(line.description), lineWords = words(text), lineTokens = tokens(text);
     const scored = book.flatMap(rate => { const score = fit(rate, line, lineWords, lineTokens); return score === null ? [] : [{ rate, score }]; });
     if (scored.length === 0) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };
     const best = Math.max(...scored.map(item => item.score));
+    // A closer rate that names more of the line but does not fit it exactly means the line is not what the looser rate
+    // covers ("Fencing including panels in the garden" against a "Fencing including panels" rate and a "Fencing day"
+    // rate): it needs a price, never the looser rate.
+    const closer = book.some(rate => rate.trade === line.trade && !scored.some(item => item.rate === rate) && (() => {
+      const named = [...words(plain(rate.name))].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
+      return named.length > best && named.every(word => lineWords.has(word));
+    })());
+    if (closer) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };
     const top = scored.filter(item => item.score === best);
     if (top.length > 1) return { source: "needs_price", unitPricePence: null, reason: "two_rates_fit" };
     const { rate } = top[0]!;
