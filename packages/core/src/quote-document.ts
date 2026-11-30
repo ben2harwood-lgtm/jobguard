@@ -66,7 +66,7 @@ const BIG_FIGURE=new RegExp(String.raw`(?:\b\d{3,}|\b\d{1,3}(?:,\d{3})+|\b\d+\.\
 const TRAILING_FIGURE=/[,;]\s*\d+(?:\.\d+)?\s*(?:[.;,!?]|$)/u;
 const MAGNITUDE=new RegExp(String.raw`\b(?:hundred|thousand)\b(?!\s*${MEASURE})`,"iu");
 /** Fifth desktop review P1-7: a figure said as cash ("Fit tap 80 cash", "cash 80", "eighty in cash"). */
-const CASH=new RegExp(String.raw`(?<![\w.,])${NUMBER}\s+(?:in\s+)?cash\b|\bcash\s+(?:price\s+|only\s+)?(?:of\s+)?${NUMBER}(?![\w.,])`,"iu");
+const CASH=new RegExp(String.raw`(?<![\w.,])${NUMBER}\s+(?:in\s+)?cash\b|\bcash(?:\s*:\s*|\s+)(?:price\s+|only\s+)?(?:of\s+)?${NUMBER}(?!\w|[.,]\d)`,"iu");
 /** Fails closed: a builder can always reword a row; a customer can never unread a price. */
 export function statesPrice(description:string):boolean{return [PRICE_WORDING,AFTER_PRICE_WORD,RATE,BIG_FIGURE,TRAILING_FIGURE,MAGNITUDE,CASH].some(pattern=>pattern.test(description));}
 /** The lines of rooms shown as one total whose wording or unit states a price, in room order. A flagged unit is returned as `unit` (third desktop review P2-6). */

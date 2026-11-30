@@ -18,7 +18,7 @@ export class CaptureRepository {
     return withTenant(this.pool, context, async (db) => {
       if (input.practiceSessionDigest) {
         const auth = (await db.$client.query("SELECT * FROM app.authenticate_practice_session($1)", [input.practiceSessionDigest])).rows[0];
-        if (!auth || auth.tenant_id !== context.tenantId) throw new Error("UNAUTHENTICATED");
+        if (!auth || auth.tenant_id !== context.tenantId) throw new PracticeAccessError("UNAUTHENTICATED");
       }
       await db.$client.query("SELECT pg_advisory_xact_lock(hashtext($1::uuid::text),hashtext('capture:' || $2::uuid::text))", [context.tenantId, input.captureId]);
       const existing = (await db.$client.query(`SELECT p.*,s.content_text,s.kind AS source_kind,
