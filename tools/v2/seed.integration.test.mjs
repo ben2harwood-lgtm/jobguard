@@ -3287,6 +3287,47 @@ test("e9: closing the site work (job still 'live') shuts a choice's extras like 
   assert.equal(kept.draft.variationId, over.draft.variationId);
 });
 
+async function e9CloseWork(app, jobId) {
+  const state = await app.workState.get(jobId);
+  const closed = await app.workState.command(jobId, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [jobId])).rows[0].status, "live");
+}
+
+test("e9: closing site work after a change is recorded but before the £36 is withdrawn leaves the £36 alone", async () => {
+  const { jobId, choices, command, sessionId, app } = await e9Setup();
+  const { choices: [over] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  const broken = new ChoiceAllowanceApplication(runtime, sessionId, e9Seam(app.variation, "before:reject"));
+  await assert.rejects(broken.command(jobId, command(1, { chosen: { item: "Fictional plain tile", amount: "20.00" } })), { code: "SEAM" });
+  await e9CloseWork(app, jobId);
+  const before = await e9Rows(jobId);
+  const pending = async () => (await app.variation.get(jobId)).variations.find(item => item.id === over.draft.variationId);
+  // Neither resume nor the next save withdraws the £36 once site work is closed, though main's Extras would still allow it.
+  assert.equal((await choices.resume(jobId))[0].unfinished, "JOB_CLOSED");
+  await assert.rejects(choices.command(jobId, command(2, { chosen: { item: "Fictional plain tile", amount: "20.00" } })),
+    { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
+  assert.deepEqual(await e9Rows(jobId), before);
+  assert.equal((await pending()).state, "priced");
+  // A correction that keeps the £36 (same choice, new decide-by day) still saves and finishes.
+  const { choices: [kept] } = await choices.command(jobId, command(2, { decideBy: "2099-02-01", chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  assert.equal(kept.unfinished, null);
+  assert.deepEqual([kept.draft.variationId, kept.draft.amount], [over.draft.variationId, "36.00"]);
+  assert.equal((await pending()).state, "priced");
+  assert.equal((await e9Rows(jobId)).rejections, before.rejections);
+});
+
+test("e9: closing site work stops resume withdrawing a revived extra", async () => {
+  const { jobId, choices, app, oldId, revisionId } = await e9ReviveWithdrawn(false);
+  await e9CloseWork(app, jobId);
+  const before = await e9Rows(jobId);
+  await choices.resume(jobId);
+  assert.deepEqual(await e9Rows(jobId), before);
+  const old = (await app.variation.get(jobId)).variations.find(item => item.id === oldId);
+  assert.equal(old.revisions.find(revision => revision.id === revisionId).rejected, false);
+});
+
 test("e9: invoicing before a replaced extra is withdrawn keeps that extra on the card and the next save on the latest version", async () => {
   const { jobId, choices, command, sessionId, app } = await e9Setup();
   const { choices: [over] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));

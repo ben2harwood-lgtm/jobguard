@@ -98,6 +98,10 @@ export class ChoiceAllowanceApplication {
 
   private async reconcile(context: Parameters<ChoiceAllowanceRepository["read"]>[0], jobId: string, strictFor: unknown = null) {
     const unfinished = new Map<string, string>();
+    // Once the job's extras are shut (invoiced, site work closed, or final account locked), recovery changes nothing in
+    // Extras: main's own commands check only job.status, so finish() checks before each Extras command and the
+    // revived sweep is skipped. A step that needs no Extras command (a carried draft) still finishes.
+    const live = await this.choices.jobLive(context, jobId);
     for (const fact of await this.choices.read(context, jobId)) {
       const latest = fact.versions.at(-1);
       if (!latest || choiceVersionFinished(latest)) continue;
@@ -109,7 +113,7 @@ export class ChoiceAllowanceApplication {
         unfinished.set(fact.factId, errorCode(error));
       }
     }
-    await this.sweepRevived(context, jobId, unfinished);
+    if (live) await this.sweepRevived(context, jobId, unfinished);
     return unfinished;
   }
 
@@ -127,6 +131,7 @@ export class ChoiceAllowanceApplication {
       const variation = workspace.variations.find(item => item.id === entry.variationId);
       const live = variation?.revisions.find(revision => revision.id === variation.currentRevisionId);
       if (!variation || !live || live.rejected || live.approved) continue;
+      if (!(await this.choices.jobLive(context, jobId))) return;
       try {
         await this.variations.command(jobId, { version: "variation-command.v1", action: "reject", variationId: variation.id,
           revisionId: live.id, rejectionId: choiceUuid(entry.rejectionId, `revived:${live.id}`) });
@@ -143,18 +148,22 @@ export class ChoiceAllowanceApplication {
   private async finish(context: Parameters<ChoiceAllowanceRepository["read"]>[0], jobId: string,
     fact: ChoiceAllowanceFact, version: ChoiceAllowanceVersion) {
     const sessionId = this.sessionId!;
+    const open = async () => {
+      if (!(await this.choices.jobLive(context, jobId))) throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_JOB_CLOSED");
+    };
     const step = (name: "current" | "proposed" | "priced", outcome: ChoiceOutcome | null = null) =>
       this.choices.step(context, jobId, sessionId, { factId: fact.factId, version: version.version, step: name, outcome });
     let outcome = version.steps.find(entry => entry.step === "current")?.outcome ?? null;
     if (!version.steps.some(entry => entry.step === "current")) {
       // Withdraw first, so an old excess can't stay approvable once the new choice is current.
-      outcome = version.withdrawVariationId ? await this.withdraw(jobId, version.withdrawVariationId, version.rejectionId!) : null;
+      outcome = version.withdrawVariationId ? await this.withdraw(jobId, version.withdrawVariationId, version.rejectionId!, open) : null;
       await step("current", outcome);
     }
     if (version.draftKind !== "new" || outcome === "kept_agreed") return;
     const proposalId = version.proposalId!, revisionId = version.revisionId!;
     const description = `Over allowance: ${fact.question}`.slice(0, 500);
     if (!version.steps.some(entry => entry.step === "proposed")) {
+      await open();
       const rate = version.basis === "per_unit" ? ` per ${version.unit}` : "";
       await this.variations.command(jobId, { version: "variation-command.v1", action: "propose", proposalId,
         scopeItemId: choiceUuid(proposalId, "scope"), existingScopeItemId: null, lineageParentScopeItemId: null, description,
@@ -167,6 +176,7 @@ export class ChoiceAllowanceApplication {
     const before = await current();
     // If the builder priced the draft in Extras before E9 could, their revision stands: E9 never overwrites it.
     if (before === null || before === undefined) {
+      await open();
       try {
         await this.variations.command(jobId, { version: "variation-command.v1", action: "revise", variationId: proposalId, revisionId,
           expectedRevisionId: null, description, price: { quantity: version.quantity, unit: version.unit,
@@ -180,7 +190,7 @@ export class ChoiceAllowanceApplication {
     await step("priced");
   }
 
-  private async withdraw(jobId: string, variationId: string, rejectionId: string): Promise<ChoiceOutcome> {
+  private async withdraw(jobId: string, variationId: string, rejectionId: string, open: () => Promise<void>): Promise<ChoiceOutcome> {
     const find = async () => {
       const variation = (await this.variations.get(jobId)).variations.find(item => item.id === variationId);
       if (!variation) throw new PracticeAccessError("NOT_FOUND");
@@ -190,8 +200,10 @@ export class ChoiceAllowanceApplication {
     if (approved(before)) return "kept_agreed";
     if (withdrawnNow(before)) return "withdrawn";
     // The variation's current revision is read back, never assumed.
-    const reject = (revisionId: string | null, id: string) => this.variations.command(jobId, { version: "variation-command.v1",
-      action: "reject", variationId, revisionId, rejectionId: id });
+    const reject = async (revisionId: string | null, id: string) => {
+      await open();
+      return this.variations.command(jobId, { version: "variation-command.v1", action: "reject", variationId, revisionId, rejectionId: id });
+    };
     try {
       await reject(before.currentRevisionId, rejectionId);
     } catch (error) {
