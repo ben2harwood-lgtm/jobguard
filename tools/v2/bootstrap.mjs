@@ -88,8 +88,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2099_v2_price_book_provenance.sql", import.meta.url), "utf8"));
   // V2-K4: local-only chasing tables, after the checked V2 boundary.
   await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
-  // V2-SQ-E quote laid out by room (2087).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2087_v2_quote_section.sql", import.meta.url), "utf8"));
+  // V2-SQ-E quote laid out by room (2105).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2105_v2_quote_section.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

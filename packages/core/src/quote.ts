@@ -17,7 +17,7 @@ export type QuoteBlocker={code:"missing_quantity"|"missing_rate"|"missing_unit"|
 export type CoverageDiff={unpricedCaptured:Array<{scopeItemId:string;description:string}>;excluded:Array<{scopeItemId:string;description:string;reason:string}>;unresolvedBlockingQuestions:string[];humanAddedExtras:Array<{scopeItemId:string;description:string}>};
 export type QuoteTotals={subtotal:Money;discount:Money;net:Money;taxGroups:ReadonlyArray<{treatment:"standard_rate_20";net:Money;tax:Money}>;tax:Money;total:Money};
 
-function decimalRatio(value:string){const [whole,fraction=""]=value.split(".");const scale=10n**BigInt(fraction.length);return{numerator:BigInt(whole!)*scale+BigInt(fraction||"0"),denominator:100n*scale};}
+function decimalRatio(value:string){if(!/^\d+(?:\.\d+)?$/.test(value))throw new RangeError("discount is not a percentage");const [whole,fraction=""]=value.split(".");const scale=10n**BigInt(fraction.length);return{numerator:BigInt(whole!)*scale+BigInt(fraction||"0"),denominator:100n*scale};}
 export function evaluateDraftQuote(input:{currency:string;taxPolicyVersion:string;lines:readonly QuoteLine[];blockingQuestions?:readonly string[]}):{issuable:boolean;blockers:QuoteBlocker[];totals:QuoteTotals;coverage:CoverageDiff;amountProblem?:true}{
   const blockers:QuoteBlocker[]=[];let amountProblem=false;const amountError=(error:unknown)=>{if(error instanceof RangeError||error instanceof MoneyError){amountProblem=true;return true;}return false;};let subtotal=money(0),discount=money(0),net=money(0);
   const coverage:CoverageDiff={unpricedCaptured:[],excluded:[],unresolvedBlockingQuestions:[...(input.blockingQuestions??[])],humanAddedExtras:[]};
@@ -32,7 +32,7 @@ export function evaluateDraftQuote(input:{currency:string;taxPolicyVersion:strin
     if(line.unitRatePence===null){blockers.push({code:"missing_rate",scopeItemId:line.scopeItemId,message:`${line.description} needs a confirmed unit rate before issue.`});if(line.origin==="captured")coverage.unpricedCaptured.push({scopeItemId:line.scopeItemId,description:line.description});}
     if(!line.quantity||line.unitRatePence===null)continue;
     // A half-typed or out-of-range amount is a blocker the editor can show, never a crash (#1133 F001/F002/F004).
-    let quantity,rate,ratio;try{quantity=parseQuantity(line.quantity);rate=money(line.unitRatePence);ratio=decimalRatio(line.discountPercent);}catch(error){if(!amountError(error))throw error;blockers.push({code:"missing_quantity",scopeItemId:line.scopeItemId,message:`${line.description}: the quantity or rate is not a usable amount. Check it before issue.`});continue;}
+    let quantity,rate,ratio;try{quantity=parseQuantity(line.quantity);rate=money(line.unitRatePence);ratio=decimalRatio(line.discountPercent);}catch(error){if(!amountError(error))throw error;blockers.push({code:"missing_quantity",scopeItemId:line.scopeItemId,message:quantity!==undefined&&rate!==undefined?`${line.description}: the discount is not a usable percentage. Enter a number such as 10, without the % sign.`:`${line.description}: the quantity or rate is not a usable amount. Check it before issue.`});continue;}
     if(/^0(?:\.0+)?$/.test(line.quantity)){blockers.push({code:"missing_quantity",scopeItemId:line.scopeItemId,message:`${line.description} has a quantity of 0. Enter the real quantity, or exclude the line.`});continue;}
     // Round the exact discounted line once; the displayed discount reconciles subtotal to net.
     try{const gross=calculateNetLine(quantity,rate),lineNet=calculateNetLine(quantity,rate,ratio);

@@ -33,3 +33,19 @@ it("shows the room switch on local V2", () => {
  expect(on).toContain('aria-label="Show Bathroom as"');
  expect(on).toContain('aria-label="Price Bathroom"');
 });
+const ROOM_MODES = 28; // the 29th useState: roomModes, set this session
+it("#1132 review: a one-total room whose wording says a price is held back from preview, with the reason", () => {
+ const priced = [{ ...source[0]!, description: "move two sockets ninety pounds" }];
+ const render = (modes: Record<string, string>, rows = priced) => { vi.stubGlobal("React", React); hooks.cursor = 0; hooks.at.set(ROOM_LAYOUT, true); hooks.at.set(ROOM_MODES, modes);
+  return renderToStaticMarkup(<QuoteEditor jobId={jobId} source={rows as never} questions={[]} back={() => undefined}/>); };
+ const held = render({ Bathroom: "room_total" });
+ expect(held).toContain('data-testid="room-price-wording"');
+ expect(held).toContain("Bathroom is shown as one total, but “move two sockets ninety pounds” says a price.");
+ expect(held).toContain("Reword “move two sockets ninety pounds”</button>");
+ expect(render({ Bathroom: "itemised" })).not.toContain("room-price-wording");
+ expect(render({ Bathroom: "room_total" }, [{ ...source[0]!, description: "Move two sockets" }])).not.toContain("room-price-wording");
+ // Third desktop review P2-6: a unit that states a rate is named, and the fix is the unit (no reword button for the words).
+ const unit = render({ Bathroom: "room_total" }, [{ ...source[0]!, description: "Labour", unit: "day (£180/day)" }]);
+ expect(unit).toContain("Bathroom is shown as one total, but the unit “day (£180/day)” for “Labour” says a price. Change the unit, or show Bathroom item by item.");
+ expect(unit).not.toContain("Reword “Labour”");
+});

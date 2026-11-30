@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-quote-train-1132": {
+      "branches": [
+        "claude/project-thread-k47n38"
+      ],
+      "note": "Hand-merged V2 quote-first train #1132 into v2/main: SQ-J..SQ-N, NUM, SQ-E, SQ-D and #1132 review rounds. Exact branch only; paths limited to what the train changes. The pieces' own lane files stay on their branches. Ben asked to fix CI, 30 Nov 2026.",
+      "allow": [
+        "apps/**",
+        "packages/**",
+        "docs/fixtures/ai/**",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json"
+      ]
+    }
+  }
+}

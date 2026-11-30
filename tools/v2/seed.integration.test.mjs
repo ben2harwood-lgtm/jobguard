@@ -505,6 +505,19 @@ test("SQ-F a spoken bathroom job plans in stage order with no splashback or hall
   assert.equal(refreshed.tasks.at(-1).scopeItemId, other, "the custom task follows the refresh");
 });
 
+test("third desktop review P2-8: captured tiling and decorating keep their trade and get trades.v1 tasks", async () => {
+  const { sessionId } = await signIn("builder");
+  const { capture } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const saved = await capture.create({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
+    fixtureId: "v2-p2-8-trades", source: { kind: "text", text: "In the bathroom tile the floor for four hundred pounds and in the bedroom paint the walls for three hundred pounds" } });
+  const categories = saved.proposal.lines.map(line => line.category);
+  assert.ok(categories.includes("Tiling"), JSON.stringify(categories));
+  assert.ok(categories.includes("Decorating"), JSON.stringify(categories));
+  const { read } = await draftForPlan(categories, saved.proposal.lines.map(line => line.description.value));
+  const plan = await read();
+  assert.equal(plan.templateKey, "trades.v1");
+  assert.ok(plan.tasks.some(task => task.key === "tiling-tile") && plan.tasks.some(task => task.key === "decorating-paint"));
+});
 test("SQ-F a plan stored under the splashback template reads back identically and its refresh stays on it", async () => {
   const { draftJob, sessionId, save, read } = await draftForPlan();
   const { context } = await authenticatePracticeSession(runtime, sessionId);
@@ -2909,13 +2922,13 @@ const sqeLayout = (bathroom = "room_total") => ids => [
   { name: "Bathroom", mode: bathroom, scopeItemIds: [ids[0], ids[1]] },
   { name: "Kitchen", mode: "itemised", scopeItemIds: [ids[2]] },
   { name: "Hallway", mode: "itemised", scopeItemIds: [ids[4], ids[5]] }];
-async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invalid") {
+async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invalid", rooms = sqeRooms) {
   const { sessionId } = await signIn(localPart);
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await app.capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(), fixtureId: "v2-sq-e-rooms",
     source: { kind: "text", text: ["JOB: Three fictional rooms",
-      ...sqeRooms.map(([description, , rate]) => `ITEM: ${description} | QTY: 1 | UNIT: job | RATE: ${rate}`)].join("\n") },
+      ...rooms.map(([description, , rate]) => `ITEM: ${description} | QTY: 1 | UNIT: job | RATE: ${rate}`)].join("\n") },
   });
   const review = await app.capture.save(saved.jobId, {
     contractVersion: "proposal_review_command_v1", expectedRevision: 0,
@@ -2923,7 +2936,7 @@ async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invali
       questions: saved.proposal.questions.map(({ question }) => ({ id: randomUUID(), question: question.value, blocking: true,
         disposition: "answered", answer: "The fictional builder will clear each room." })),
       lines: saved.proposal.lines.map(line => ({ id: line.id, scopeItemId: line.scopeItemId, origin: "proposal",
-        description: line.description.value, room: sqeRooms.find(([d]) => d === line.description.value)[1], category: "Other",
+        description: line.description.value, room: rooms.find(([d]) => d === line.description.value)[1], category: "Other",
         quantity: line.quantity.value, unit: line.unit.value, unitPricePence: line.unitPricePence.value, disposition: "accepted",
         dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: line.sourceExcerpt })) },
   });
@@ -2939,7 +2952,7 @@ async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invali
   });
   const { scope } = await app.quote.get(saved.jobId);
   // The kitchen shelves are excluded on the quote: they stay in Exclusions and never sit in a room.
-  const lines = sqeRooms.map(([description]) => ({ ...scope.find(line => line.description === description), id: randomUUID(),
+  const lines = rooms.map(([description]) => ({ ...scope.find(line => line.description === description), id: randomUUID(),
     origin: "captured", included: description !== "Replace the kitchen shelves",
     exclusionReason: description === "Replace the kitchen shelves" ? "Customer is keeping the shelves" : null,
     discountPercent: "0", taxTreatment: M1_QUOTE_POLICY.taxTreatment, rateProvenance: "entered", category: "Other", region: null }));
@@ -2953,6 +2966,56 @@ async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invali
 const sqeSnapshot = async documentId => (await admin.query(
   "SELECT snapshot, content_hash FROM app.quote_document_version WHERE id=$1", [documentId])).rows[0];
 
+test("#1132 review: a bathroom shown as one figure is never previewed while a line's wording says its price", async () => {
+  // Second desktop review P1-5: the typed Smith example's bare figure ("fit new ones for 2400") counts as a price too.
+  for (const priced of ["Tile the bathroom walls eight hundred pounds", "fit new ones for 2400"]) {
+    const said = sqeRooms.map(([description, room, rate]) => [description === "Tile the bathroom walls" ? priced : description, room, rate]);
+    const { context, jobId, ids, lines, save, preview } = await sqeQuote("builder", "customer@jobguard-v2.invalid", said);
+    await save(0, sqeLayout()(ids));
+    await assert.rejects(preview(), { message: "QUOTE_ROOM_PRICE_IN_WORDING" }, priced);
+    await save(1, sqeLayout("itemised")(ids));
+    const shown = await preview();
+    assert.ok(shown.document.lines.some(line => line.description === priced));
+    // Reworded for the customer, the room is one figure again, and neither the PDF nor the customer's page carries the line price.
+    lines[1].description = "Tile the bathroom walls";
+    await save(2, sqeLayout()(ids));
+    const { view, document } = await preview();
+    assert.ok(!document.lines.some(line => line.description === priced));
+    const pdf = new TextDecoder().decode((await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId)).pdf);
+    assert.match(pdf, /\(Room total GBP 1300\.00\) Tj/u);
+    assert.doesNotMatch(pdf, /2400|eight hundred/u);
+    assert.doesNotMatch(JSON.stringify((await sqeSnapshot(view.documentId)).snapshot), /2400|eight hundred/u);
+  }
+});
+test("second desktop review P2-8: an exclusion with 500-character words and a 200-character reason previews and prints in full", async () => {
+  const { context, jobId, ids, lines, save, preview } = await sqeQuote();
+  lines[3].description = "Replace the kitchen shelves ".repeat(20).slice(0, 500).trim().padEnd(500, "s");
+  lines[3].exclusionReason = "Customer is keeping the shelves ".repeat(8).slice(0, 200).trim().padEnd(200, "k");
+  await save(0, sqeLayout()(ids));
+  const { view, document } = await preview();
+  assert.deepEqual(document.exclusions, [`${lines[3].description}: ${lines[3].exclusionReason}`]);
+  assert.equal(document.exclusions[0].length, 702);
+  const { pdf } = await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId);
+  assert.match(new TextDecoder().decode(pdf), /\(EXCLUSIONS\) Tj/u);
+});
+test("third desktop review P2-7: an unissued preview made before V2 exclusions is not reused for the same revision", async () => {
+  const { ids, save, preview } = await sqeQuote();
+  await save(0, sqeLayout()(ids));
+  const first = await preview();
+  const legacy = { ...first.document, exclusions: ["Replace shelves — not in this practice quote"] };
+  const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(legacy))).digest("hex");
+  // Set-up only: the preview as an older build froze it, written with triggers off (stored previews are immutable).
+  const setup = await admin.connect();
+  try {
+    await setup.query("BEGIN");
+    await setup.query("SET LOCAL session_replication_role = replica");
+    await setup.query("UPDATE app.quote_document_version SET snapshot=$2, content_hash=$3 WHERE id=$1", [first.view.documentId, JSON.stringify(legacy), hash]);
+    await setup.query("COMMIT");
+  } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
+  const again = await preview();
+  assert.notEqual(again.view.documentId, first.view.documentId);
+  assert.deepEqual(again.document.exclusions, ["Replace the kitchen shelves: Customer is keeping the shelves"]);
+});
 test("SQ-E done when: the customer's quote is laid out by room, the bathroom as one figure, and reopening keeps it", async () => {
   const { app, context, jobId: roomsJob, ids, save, preview } = await sqeQuote();
   const layout = sqeLayout()(ids);
@@ -2973,7 +3036,7 @@ test("SQ-E done when: the customer's quote is laid out by room, the bathroom as 
   assert.match(text, /\(TOTAL GBP 2604\.00\) Tj/u, "the total is unchanged by the layout");
   assert.equal(document.totalPence, 260400);
   assert.ok(!layout.flatMap(room => room.scopeItemIds).includes(ids[3]));
-  assert.ok(document.exclusions.length > 0);
+  assert.deepEqual(document.exclusions, ["Replace the kitchen shelves: Customer is keeping the shelves"]); // #1132 review: the saved revision's own exclusion, not a fixed line
   const reopened = await app.quote.get(roomsJob);
   assert.deepEqual(reopened.revisions.at(-1).sections, layout);
   // The customer's page reads this frozen snapshot.
@@ -3166,7 +3229,7 @@ test("SQ-E: the room layout migration is safe to run twice", async () => {
       WHERE table_schema='app' AND table_name='v2_quote_section' AND grantee='jobguard_runtime') AS grants`)).rows[0];
   const before = await shape();
   assert.deepEqual({ policies: before.policies, triggers: before.triggers, grants: before.grants }, { policies: 2, triggers: 2, grants: "INSERT,SELECT" });
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2087_v2_quote_section.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2105_v2_quote_section.sql", import.meta.url), "utf8"));
   assert.deepEqual(await shape(), before);
 });
 
