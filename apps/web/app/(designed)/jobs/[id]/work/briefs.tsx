@@ -7,7 +7,7 @@ import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
 import { PLAN_SAVED_EVENT } from "./work-plan";
 
 type Brief = CrewBrief & { current?: boolean };
-type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" | "WORK_PLAN_NOT_MADE" };
+type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" | "WORK_PLAN_NOT_MADE" | "QUOTE_NOT_ACCEPTED" };
 async function read<T>(path: string, command?: CrewBriefCommand): Promise<T> {
   const response = await fetch(path, { cache: "no-store", ...(command ? {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command),
@@ -47,8 +47,10 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
       const conflict = error instanceof Error && /CREW_BRIEF_(VERSION|COMMAND)_CONFLICT/u.test(error.message);
       // D4 (#1139) takes the access window only as days and times; the rest of the command is built here.
       const invalid = error instanceof Error && error.message === "CREW_BRIEF_INVALID_COMMAND";
+      const unaccepted = error instanceof Error && error.message === "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED";
       setStale(conflict);
       setProblem(conflict ? "The brief changed since you opened it. Reload before making another version."
+        : unaccepted ? "Accept the quote before making crew briefs. The job is unchanged."
         : invalid ? `Write the access window as days and times, for example "${ACCESS_EXAMPLE}".`
         : "Could not confirm the save. Try the same action again.");
     } finally { inFlight.current = false; setBusy(false); }
@@ -134,7 +136,8 @@ export function Briefs({ jobId }: { jobId: string }) {
         : !view ? <p className="card-body" role="status">Loading briefs…</p>
         : !trades.length ? <Empty title="No briefs yet" text={view.code === "QUOTE_REVISION_NOT_FOUND"
           ? "Accept a quote to plan the work first" : view.code === "WORK_PLAN_NOT_MADE"
-          ? "Make the plan first." : "Assign a planned task to a trade first."}/>
+          ? "Make the plan first." : view.code === "QUOTE_NOT_ACCEPTED"
+          ? "Accept the quote before making crew briefs." : "Assign a planned task to a trade first."}/>
         : <div className="card-body form">{trades.map(trade => <TradeBrief key={`${jobId}/${trade}`} path={path} trade={trade}
           planned={view.trades.includes(trade)} brief={view.briefs.find(brief => brief.trade === trade)}
           saved={brief => setView(previous => previous && { ...previous,

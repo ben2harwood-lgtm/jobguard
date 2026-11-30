@@ -59,6 +59,11 @@ describe("V2-D5B-B crew briefs boundary", () => {
     expect(await response.json()).toEqual({ trades: [], briefs: [], code: "WORK_PLAN_NOT_MADE" });
     expect(mocks.makesPlan).not.toHaveBeenCalled();
   });
+  it("offers no Make brief on a plan made from a draft quote, which D4 can't brief until acceptance", async () => {
+    mocks.plan.mockResolvedValue({ state: "draft", tasks: [{ trade: "tiler" }, { trade: "decorator" }] });
+    const response = await get(); expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ trades: [], briefs: [], code: "QUOTE_NOT_ACCEPTED" });
+  });
   it("keeps a generated brief and a brief for a trade dropped from the plan", async () => {
     mocks.read.mockResolvedValue([brief(), brief("plumber")]);
     expect(await (await get()).json()).toEqual({ trades: ["tiler", "decorator"], briefs: [brief(), brief("plumber")] });
