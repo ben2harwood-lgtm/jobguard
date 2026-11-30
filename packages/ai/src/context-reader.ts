@@ -139,6 +139,7 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
 // ---- Rooms ---------------------------------------------------------------------------------------------------
 const OUTSIDE = /^(?:.*\s)?(?:garden|roof|back|front|outside)$/iu;
 const roomMention = new RegExp(`(?<![\\p{L}])(?:out the (?:back|front)|${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?)(?![\\p{L}])(?!\\s+(?:walls?|fences?|gates?|sheds?|paths?|taps?)\\b)`, "iu");
+const indoorSurface = new RegExp(`(?<![\\p{L}])(${roomPart})\\s+(?:walls?|ceilings?)(?![\\p{L}])`, "iu");
 const leadingRoom = new RegExp(`^${roomLead}(${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?|back|front)[\\s,:-]+`, "iu");
 /** "new suite supply and fit 3200": a verb with no object of its own finishes the item before it. */
 const bareVerb = /^(?:supply and fit|supply and install|supply|fit|install|fitted|supplied)(?:\s+(?:£?\d[\d,.]*(?:\s*(?:grand|k))?|for\b.*|at\b.*))?$/iu;
@@ -582,7 +583,10 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
       current = { key: openArea(lead.room, chunk.start, roomAt, lead.room.length), name: lead.room };
       chunk = { ...chunk, value: lead.rest, start: chunk.start + lead.offset };
     } else {
-      const mention = roomMention.exec(chunk.value);
+      // RT-FIX-21: "paint the hallway walls": an indoor room's own walls or ceiling place the work in that room
+      // (outdoor "garden walls" and "bathroom taps" keep the existing rule).
+      const ownSurface = indoorSurface.exec(chunk.value);
+      const mention = roomMention.exec(chunk.value) ?? (ownSurface && !OUTSIDE.test(roomName(ownSurface[1]!)) ? Object.assign([ownSurface[1]!], { index: ownSurface.index, input: chunk.value }) as RegExpExecArray : null);
       if (mention && !trailingRoom(chunk.value)) {
         const name = roomName(mention[0]);
         current = { key: openArea(name, chunk.start, chunk.start + mention.index, mention[0].length), name };

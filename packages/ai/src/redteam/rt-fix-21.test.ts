@@ -51,3 +51,15 @@ describe("RT-FIX-21 item 13 (recogniser variants): past-tense verbs are work", (
     expect(capture(text).title.value).not.toMatch(/kitchen/iu);
   });
 });
+
+describe("RT-FIX-21 hosted speech: chatty punctuated sentences with pound signs", () => {
+  const chatty = "Right, so in the kitchen we're fitting a new worktop, that's £600, and three new sockets at £85 each. In the bathroom, tile the floor for £200 and fit a new basin for £150. Then paint the hallway walls for £300.";
+  it("gives five priced rows in their rooms, £1,505 in total", () => {
+    const lines = rows(chatty);
+    expect(lines.map(row => row.total)).toEqual([60000, 25500, 20000, 15000, 30000]);
+    expect(lines.reduce((sum, row) => sum + (row.total ?? 0), 0)).toBe(150500);
+    expect(lines.map(row => row.description)).toEqual([expect.stringMatching(/worktop$/u), expect.stringMatching(/sockets$/u), "tile the floor", "fit a new basin", "paint the hallway walls"]);
+    for (const row of lines) expect(row.description).not.toMatch(/^(?:right|so|and|then|in the|we're)\b|£|that's|,$/iu);
+    expect(room(chatty)).toEqual(["Kitchen", "Kitchen", "Bathroom", "Bathroom", "Hallway"]);
+  });
+});

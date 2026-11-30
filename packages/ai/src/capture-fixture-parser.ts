@@ -338,6 +338,8 @@ export function plainItemBoundary(text: string, i: number, start: number,
   if (separator.trim().toLowerCase() === "and" && /(?:^|\s)supply$/iu.test(text.slice(start, i)) && /^(?:fit|install)\b/iu.test(next)) return 0;
   // RT-FIX-21: a recogniser's past tense right after "and" / "then" ("… and tiled the bathroom floor") is the next item.
   // Only after a spoken join: "the hall painted for £300" stays one item.
+  // RT-FIX-21: ", and three new sockets at £85 each" after a priced clause is the next item.
+  if (separator === "," && new RegExp(`^and\\s+(?:\\d+|${numberWord}|an?)\\s+\\p{L}`, "iu").test(next) && amounts(text.slice(start, i)).length) return separator.length;
   if (isNext(next, i + separator.length) || separator.trim() !== "," && pastWork.test(next)) {
     return separator.length;
   }
@@ -370,9 +372,26 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const add = (start: number, end: number) => {
     // "paint the walls and then paint the ceiling": the "and" before "then" joins the items, it is not work.
     // U+FEFF is both whitespace and a format character: retain it for the price guard and the source span.
-    const raw = text.slice(start, end), value = trimSourceText(raw).replace(/\s+and$/iu, "");
+    const raw = text.slice(start, end);
+    let value = trimSourceText(raw).replace(/\s+and$/iu, "");
     if (!value) return;
-    const at = start + raw.indexOf(value);
+    let at = start + raw.indexOf(value);
+    // RT-FIX-21: punctuated hosted speech. A chatty opener ("Right, so", "and") is not work, a leading "in the kitchen,"
+    // opens that room for what follows, and "we're" before the work is not part of its description.
+    if (!recognition.unpunctuated) {
+      const opener = /^(?:(?:right|ok(?:ay)?|so|well|now|and|then)\b[,\s]+)+/iu.exec(value);
+      if (opener && value.length > opener[0].length) { value = value.slice(opener[0].length); at += opener[0].length; }
+      // Only chatty speech moves the room out: after an opener, or before "we're …". Plain "In the kitchen fit …" is unchanged.
+      const lead = new RegExp(`^(?:in|on)\\s+(?:the\\s+)?${roomPart}(?![\\p{L}])[,\\s]+`, "iu").exec(value);
+      if (lead && /\p{L}/u.test(value.slice(lead[0].length))
+        && (!!opener || /^(?:we're|we are|we'll|we will|i'm|i am|i'll|i will|we need to|we have to)\s/iu.test(value.slice(lead[0].length)))) {
+        chunks.push({ value: value.slice(0, lead[0].length).replace(/[,\s]+$/u, ""), start: at });
+        value = value.slice(lead[0].length); at += lead[0].length;
+      }
+      // Never before "not" ("We are not doing the basin" is a withdrawal, kept whole).
+      const subject = /^(?:we're|we are|we'll|we will|i'm|i am|i'll|i will|we need to|we have to)\s+(?!not\b|n't\b)(?=\p{L})/iu.exec(value);
+      if (subject) { value = value.slice(subject[0].length); at += subject[0].length; }
+    }
     const room = recognition.unpunctuated ? workRoomPrefix.exec(value) : null;
     if (room && workClause(value.slice(room[0].length))) {
       const heading = room[0].trimEnd();
@@ -687,11 +706,15 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // A trailing stated price is separate from the work description, and so is the "for" before it.
         // RT-FIX-21 item 17: no trailing comma or colon is left on a description ("Tile the floor,").
         const description = rate && (each || !after)
-          ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[,;:]$/u, "").trimEnd() : chunk.value;
+          ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/,?\s*\b(?:that['’]?s|that is|which is|it['’]?s)$/iu, "").replace(/[,;:]$/u, "").trimEnd() : chunk.value;
         const kept = description.slice(0, 500);
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
         // A spoken count is kept when no price is stated, or when the price is for one. A price for several is a line price.
-        const counted = chunk.inferred || chunk.correction || measured ? null : spokenQuantity(kept);
+        // RT-FIX-21: "three new sockets at £85 each": a noun-led count is read only when the price is said per item.
+        const nounLed = each && !measured ? new RegExp(`^(\\d{1,4}|${numberWord})\\s+((?:[\\p{L}-]+\\s+){0,2}[\\p{L}-]+)$`, "iu").exec(kept) : null;
+        const counted = chunk.inferred || chunk.correction || measured ? null : spokenQuantity(kept)
+          ?? (nounLed && (/^\d/u.test(nounLed[1]!) ? Number(nounLed[1]) : spokenCount[nounLed[1]!.toLowerCase()])
+            ? { count: /^\d/u.test(nounLed[1]!) ? Number(nounLed[1]) : spokenCount[nounLed[1]!.toLowerCase()]!, said: nounLed[1]!, unit: nounLed[2]!, unitStart: kept.length - nounLed[2]!.length } : null);
         if (each && !counted && !measured) questions.push(question(`Confirm how many: “${kept.slice(0, 200)}” is priced at ${rate!.value} each.`));
         if (counted && rate && !each && counted.count > 1) {
           questions.push(question(`Check “${kept.slice(0, 200)}”: ${rate.value} is kept as the price for the whole line, not for each.`));
