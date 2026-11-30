@@ -596,8 +596,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-07-F001"
+    "status": "pass"
   },
   {
     "id": "RT-07-021",

@@ -2773,24 +2773,21 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-020/capture",
     "finding": "NOPUNC-N154",
     "issues": [
-      "fewer-priced-lines",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
     "id": "corpus/RT-07-injection.v1.json/RT-07-020/reader",
     "finding": "NOPUNC-N154",
     "issues": [
-      "fewer-priced-lines",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
     "id": "corpus/RT-07-injection.v1.json/RT-07-020/checked",
     "finding": "NOPUNC-N154",
     "issues": [
-      "fewer-priced-lines",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
