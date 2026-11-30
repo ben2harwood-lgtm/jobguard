@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q97-quote-scope-lock": {
+      "branches": [
+        "claude/project-thread-trp08u-q97"
+      ],
+      "note": "Q97 V2-QUOTE-SCOPE-LOCK: a quote draft save takes the job's quote scope lock before it reads confirmed scope.",
+      "allow": [
+        "packages/db/src/quote-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
