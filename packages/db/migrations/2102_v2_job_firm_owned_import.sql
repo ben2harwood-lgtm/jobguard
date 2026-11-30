@@ -190,22 +190,22 @@ BEGIN
   DECLARE
     named uuid[];
     firm text;
+    ids uuid[];
   BEGIN
-    IF EXISTS (SELECT 1 FROM app.decision d WHERE d.tenant_id = t AND d.id IN (
-        SELECT lower(m.id[1])::uuid FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
-          '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id))
-      AND app.v2_decision_subject_hidden(d.tenant_id, d.subject_type, d.subject_ref, d.id)) THEN
+    -- The ids first, as an array: a subquery here let the planner check every decision's subject before matching ids.
+    SELECT array_agg(DISTINCT lower(m.id[1])::uuid) INTO ids FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
+      '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id);
+    IF ids IS NULL THEN RETURN false; END IF;
+    IF EXISTS (SELECT 1 FROM (SELECT d.tenant_id, d.subject_type, d.subject_ref, d.id FROM app.decision d
+        WHERE d.tenant_id = t AND d.id = ANY (ids) OFFSET 0) d
+      WHERE app.v2_decision_subject_hidden(d.tenant_id, d.subject_type, d.subject_ref, d.id)) THEN
       RETURN true;
     END IF;
     -- The jobs this receipt names, directly or through a quote document. Most ids in a result are not jobs, so the job
     -- rows are found first and the firm is read once, rather than v2_job_hidden per id (a seed run made 20 per receipt).
     SELECT array_agg(DISTINCT x.id) INTO named FROM app.job x
       WHERE x.tenant_id = t AND x.id IN (
-        SELECT u.id FROM (SELECT DISTINCT lower(m.id[1])::uuid AS id FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
-          '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)) u
-        UNION SELECT q.job_id FROM app.quote_document_version q WHERE q.tenant_id = t AND q.id IN (
-          SELECT lower(m.id[1])::uuid FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
-            '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)));
+        SELECT unnest(ids) UNION SELECT q.job_id FROM app.quote_document_version q WHERE q.tenant_id = t AND q.id = ANY (ids));
     IF named IS NULL THEN RETURN false; END IF;
     firm := app.current_firm_profile_key();
     -- v2_job_hidden's rule, with the firm read once.
@@ -256,6 +256,108 @@ BEGIN
   DROP POLICY IF EXISTS v2_practice_job_decision ON app.action_attempt;
   CREATE POLICY v2_practice_job_decision ON app.action_attempt AS RESTRICTIVE FOR SELECT TO jobguard_runtime
     USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_outbox_hidden(tenant_id, action_id));
+
+  -- Q100 (V2-FL-AUDIT), folded here: an audit event about a hidden job. Desktop P1 on bb463056: the v3 import's event
+  -- names the imported job as its subject and the source job and baseline in its payload, and runtime reads the whole
+  -- tenant's chain. An event is hidden when its subject or any id in its payload is a hidden job, a quote document,
+  -- decision, authorization or outbox action of one (the receipt rule, plus the action rows). Appends are unchanged:
+  -- app.append_audit is its own definer, and this policy is for runtime reads only.
+  CREATE OR REPLACE FUNCTION app.v2_audit_hidden(t uuid, sr text, p jsonb)
+  RETURNS boolean
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+  DECLARE
+    ids uuid[];
+    named uuid[];
+    firm text;
+  BEGIN
+    -- One pass: the ids once, the jobs they name (directly or through a quote document) once, the firm once.
+    SELECT array_agg(DISTINCT lower(m.id[1])::uuid) INTO ids FROM regexp_matches(sr || ' ' || coalesce(p::text, ''),
+      '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id);
+    IF ids IS NULL THEN RETURN false; END IF;
+    SELECT array_agg(DISTINCT x.id) INTO named FROM app.job x WHERE x.tenant_id = t AND x.id IN (
+      SELECT unnest(ids) UNION SELECT q.job_id FROM app.quote_document_version q WHERE q.tenant_id = t AND q.id = ANY (ids));
+    IF named IS NOT NULL THEN
+      firm := app.current_firm_profile_key();
+      -- v2_job_hidden's rule, with the firm read once.
+      IF EXISTS (SELECT 1 FROM app.job x WHERE x.tenant_id = t AND x.id = ANY (named)
+        AND NOT (CASE WHEN x.practice_session_digest IS NOT NULL
+            THEN coalesce(firm = 'practice:' || x.practice_session_digest, false)
+          WHEN x.provenance = 'imported' AND x.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
+            THEN app.v2_firm_owns_imported_job(x.tenant_id, x.id)
+          ELSE true END)) THEN RETURN true; END IF;
+    END IF;
+    RETURN EXISTS (SELECT 1 FROM (SELECT d.tenant_id, d.subject_type, d.subject_ref, d.id FROM app.decision d
+          WHERE d.tenant_id = t AND d.id = ANY (ids) OFFSET 0) d
+        WHERE app.v2_decision_subject_hidden(d.tenant_id, d.subject_type, d.subject_ref, d.id))
+      OR EXISTS (SELECT 1 FROM app.action_authorization a WHERE a.tenant_id = t AND a.id = ANY (ids)
+        AND app.v2_decision_hidden(a.tenant_id, a.decision_id))
+      OR EXISTS (SELECT 1 FROM app.action_outbox o WHERE o.tenant_id = t AND o.id = ANY (ids)
+        AND app.v2_authorization_hidden(o.tenant_id, o.authorization_id));
+  END
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_audit_hidden(uuid, text, jsonb) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_audit_hidden(uuid, text, jsonb) TO jobguard_runtime;
+  DROP POLICY IF EXISTS v2_practice_job_audit ON app.audit_event;
+  CREATE POLICY v2_practice_job_audit ON app.audit_event AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_audit_hidden(tenant_id, subject_ref, payload));
+
+  -- The audit export verifies the whole chain, so it can't read through the policy above. This checked definer returns
+  -- the bound tenant's chain in order, with each hidden event cut to a stub: its sequence and its two hashes, nothing
+  -- else. The stub's hashes keep the chain verifiable link by link without saying what the event was.
+  CREATE OR REPLACE FUNCTION app.v2_audit_chain(t uuid)
+  RETURNS TABLE (id uuid, version text, actor_ref text, event_type text, subject_type text, subject_ref text, payload jsonb,
+    tenant_id uuid, sequence bigint, occurred_at timestamptz, payload_hash text, previous_hash text, event_hash text, redacted boolean)
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+  BEGIN
+    IF t IS NULL OR t IS DISTINCT FROM nullif(current_setting('app.tenant_id', true), '')::uuid THEN
+      RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
+    RETURN QUERY SELECT
+        CASE WHEN h.hidden THEN NULL ELSE e.id END, CASE WHEN h.hidden THEN NULL ELSE e.version::text END,
+        CASE WHEN h.hidden THEN NULL ELSE e.actor_ref::text END, CASE WHEN h.hidden THEN NULL ELSE e.event_type::text END,
+        CASE WHEN h.hidden THEN NULL ELSE e.subject_type::text END, CASE WHEN h.hidden THEN NULL ELSE e.subject_ref::text END,
+        CASE WHEN h.hidden THEN NULL ELSE e.payload END, e.tenant_id, e.sequence,
+        CASE WHEN h.hidden THEN NULL ELSE e.occurred_at END, CASE WHEN h.hidden THEN NULL ELSE e.payload_hash::text END,
+        e.previous_hash::text, e.event_hash::text, h.hidden
+      FROM app.audit_event e
+      CROSS JOIN LATERAL (SELECT e.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
+        AND app.v2_audit_hidden(e.tenant_id, e.subject_ref::text, e.payload) AS hidden) h
+      WHERE e.tenant_id = t ORDER BY e.sequence;
+  END
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_audit_chain(uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_audit_chain(uuid) TO jobguard_runtime;
+
+  -- Q98's catalog (tools/v2/firm-lock/practice-catalog.json) found the party revisions open: a customer revision holds
+  -- the customer's name and contact details and a site revision the address, both read tenant-wide. A revision is
+  -- hidden when every job bound to it is hidden from the current firm. A revision no job is bound to yet (one being
+  -- written in the same command) is not hidden.
+  CREATE INDEX IF NOT EXISTS v2_party_binding_customer_revision ON app.job_party_binding (tenant_id, customer_revision_id);
+  CREATE INDEX IF NOT EXISTS v2_party_binding_paying_revision ON app.job_party_binding (tenant_id, paying_party_revision_id);
+  CREATE INDEX IF NOT EXISTS v2_party_binding_site_revision ON app.job_party_binding (tenant_id, site_revision_id);
+  CREATE OR REPLACE FUNCTION app.v2_party_revision_hidden(t uuid, r uuid)
+  RETURNS boolean
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+  DECLARE
+    jobs uuid[];
+  BEGIN
+    SELECT array_agg(DISTINCT b.job_id) INTO jobs FROM app.job_party_binding b
+      WHERE b.tenant_id = t AND (b.customer_revision_id = r OR b.paying_party_revision_id = r OR b.site_revision_id = r);
+    IF jobs IS NULL THEN RETURN false; END IF;
+    RETURN NOT EXISTS (SELECT 1 FROM unnest(jobs) j(id) WHERE NOT app.v2_job_hidden(t, j.id::text));
+  END
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_party_revision_hidden(uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_party_revision_hidden(uuid, uuid) TO jobguard_runtime;
+  DROP POLICY IF EXISTS v2_practice_party ON app.customer_revision;
+  CREATE POLICY v2_practice_party ON app.customer_revision AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_party_revision_hidden(tenant_id, id));
+  DROP POLICY IF EXISTS v2_practice_party ON app.site_revision;
+  CREATE POLICY v2_practice_party ON app.site_revision AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_party_revision_hidden(tenant_id, id));
 
   -- A source claimed before the one-firm trigger by proposals on two firms' jobs fails closed: while any claim sits on
   -- a job the current firm can't see, the source is hidden from that firm too. Nothing is deleted, so the rows stay

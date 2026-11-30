@@ -113,3 +113,42 @@ only covered import keys.
 
 Other tenants are unaffected: each policy passes any tenant other than the
 practice tenant.
+
+## The send, the dismissal, orders and recovery messages (desktop P1s on bb463056)
+
+- `app.action_outbox` holds a quote send's recipient and rendered document and
+  has its own read grant. It and `app.action_attempt` now follow their
+  authorization (`app.v2_authorization_hidden`, `app.v2_outbox_hidden`).
+- A finding dismissal's receipt names only the decision. `v2_receipt_hidden`
+  now also counts an id that is a decision about a hidden job.
+- A merchant order's approval names the purchase order revision, and a
+  recovery message's approval the message. `v2_decision_subject_hidden` now
+  resolves both to their job.
+
+## The audit chain, folded from Q100 (desktop P1 on bb463056)
+
+- `v2_practice_job_audit` (restrictive runtime `SELECT` on `app.audit_event`):
+  in the practice tenant an event is hidden when its subject or any id in its
+  payload is a hidden job, or a quote document, decision, authorization or
+  outbox action of one (`app.v2_audit_hidden`). The v3 import's event names
+  the imported job and its source. Appends are unchanged: `app.append_audit` is
+  its own definer.
+- The audit export verifies the whole chain, so it reads it through
+  `app.v2_audit_chain(tenant)`: a checked definer (the bound tenant only,
+  otherwise `42501`) that returns hidden events as stubs with their sequence,
+  previous hash and event hash only. `verifyAuditChain` checks a stub's place
+  and link, and every full event as before; the signed export accepts stubs.
+  Other tenants' exports read `app.audit_event` directly, as before.
+
+## The practice catalog, folded from Q98
+
+`tools/v2/firm-lock/practice-catalog.json` classifies every relation runtime can
+read that the job-bound firm-lock catalog doesn't reach: a runtime read rule
+that names the bound firm (checked in the policy text), a security_invoker
+view, no job data, or a contractor table with no practice rows (checked at the
+end of the seed run). An unclassified relation fails the seed. It found
+`app.customer_revision` (the customer's name and contact details) and
+`app.site_revision` (the address) open tenant-wide. `v2_practice_party` now
+hides a revision when every job bound to it is hidden
+(`app.v2_party_revision_hidden`); a revision no job is bound to yet stays
+readable, as a job not created yet does.

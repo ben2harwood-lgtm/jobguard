@@ -166,3 +166,59 @@ export async function firmLockFailures(admin) {
     .map(row => ({ relation: row.relation, kind: row.kind, problems: lockProblems(row, lockedParents, jobBound) }))
     .filter(row => row.problems.length > 0);
 }
+
+// Q98 V2-FL-CATALOG: every relation runtime can read, beyond the job-bound catalog above.
+export function practiceCatalogClasses() {
+  const { about: _about, ...classes } = JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8"));
+  return classes;
+}
+
+export async function runtimeReadable(admin) {
+  const { rows } = await admin.query(`
+    SELECT c.oid::regclass::text AS relation, c.relkind::text AS kind,
+      coalesce('security_invoker=true' = ANY (c.reloptions), false) AS invoker,
+      coalesce((SELECT array_agg(pg_get_expr(p.polqual, p.polrelid)) FROM pg_policy p WHERE p.polrelid = c.oid
+        AND NOT p.polpermissive AND p.polcmd IN ('r', '*') AND 'jobguard_runtime'::regrole::oid = ANY (p.polroles)), '{}') AS restrictive,
+      coalesce((SELECT array_agg(pg_get_expr(p.polqual, p.polrelid)) FROM pg_policy p WHERE p.polrelid = c.oid
+        AND p.polpermissive AND p.polcmd IN ('r', '*') AND ('jobguard_runtime'::regrole::oid = ANY (p.polroles) OR p.polroles = '{0}')), '{}') AS permissive
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND (has_table_privilege('jobguard_runtime', c.oid, 'SELECT') OR has_any_column_privilege('jobguard_runtime', c.oid, 'SELECT'))
+    ORDER BY 1`);
+  return rows;
+}
+
+// A runtime read rule names the bound firm when its text calls one of these.
+const firmRule = /current_firm_profile_key|firm_profile_access|practice_material_digest|final_check_request_scope|app\.v2_\w+_hidden/u;
+
+/** The reasons the catalog doesn't hold (empty when it does). practiceRows(relation) counts a relation's practice rows. */
+export async function practiceCatalogProblems(rows, jobBound, classes, practiceRows) {
+  const problems = [];
+  const named = new Map();
+  for (const [kind, entries] of Object.entries(classes)) {
+    for (const relation of Object.keys(entries)) {
+      if (named.has(relation)) problems.push(`${relation}: in both ${named.get(relation)} and ${kind}`);
+      named.set(relation, kind);
+    }
+  }
+  const seen = new Set();
+  for (const row of rows) {
+    seen.add(row.relation);
+    const kind = named.get(row.relation);
+    if (jobBound.has(row.relation)) {
+      if (kind) problems.push(`${row.relation}: job-bound, so the firm-lock guard checks it; drop it from ${kind}`);
+      continue;
+    }
+    if (!kind) problems.push(`${row.relation}: unclassified`);
+    else if (kind === "views" && !(row.kind === "v" && row.invoker)) problems.push(`${row.relation}: not a security_invoker view`);
+    else if (kind === "firm" && !(row.restrictive.some(rule => firmRule.test(rule))
+      || (row.permissive.length > 0 && row.permissive.every(rule => firmRule.test(rule))))) {
+      problems.push(`${row.relation}: no runtime read rule names the bound firm`);
+    } else if (kind === "practiceEmpty") {
+      const n = await practiceRows(row.relation);
+      if (n !== 0) problems.push(`${row.relation}: ${n} practice rows`);
+    }
+  }
+  for (const [relation, kind] of named) if (!seen.has(relation)) problems.push(`${relation}: in ${kind} but runtime can't read it`);
+  return problems;
+}
