@@ -66,6 +66,28 @@ BEGIN
       WHEN provenance = 'imported' AND tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
         THEN app.v2_firm_owns_imported_job(tenant_id, id)
       ELSE true END);
+
+  -- Desktop P1 on aee9200f: two reads that skipped app.job's lock. app.imported_job_baseline (named in FL-3, brought
+  -- in here) holds an imported job's description and accepted value under tenant isolation only; it now needs a
+  -- visible job, the standard lock. app.capture_source has no job_id (the proposal points at it), and 2001 let every
+  -- source but one seed id through. A source that a proposal claims is now visible only through a visible proposal,
+  -- and so a visible job. The claim check is a definer so it sees every firm's proposals; it reads only.
+  IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = 'app.imported_job_baseline'::regclass AND polname = 'v2_practice_firm') THEN
+    CREATE POLICY v2_practice_firm ON app.imported_job_baseline AS RESTRICTIVE FOR ALL TO jobguard_runtime
+      USING (EXISTS (SELECT FROM app.job j WHERE (j.tenant_id, j.id) = (imported_job_baseline.tenant_id, imported_job_baseline.job_id)));
+  END IF;
+
+  CREATE OR REPLACE FUNCTION app.v2_capture_source_claimed(t uuid, s uuid)
+  RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.job_record_proposal p WHERE p.tenant_id = t AND p.source_id = s) $fn$;
+  REVOKE ALL ON FUNCTION app.v2_capture_source_claimed(uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_capture_source_claimed(uuid, uuid) TO jobguard_runtime;
+
+  DROP POLICY IF EXISTS v2_practice_firm ON app.capture_source;
+  CREATE POLICY v2_practice_firm ON app.capture_source AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (NOT app.v2_capture_source_claimed(tenant_id, id)
+      OR EXISTS (SELECT FROM app.job_record_proposal p WHERE (p.tenant_id, p.source_id) = (capture_source.tenant_id, capture_source.id)));
 END
 $v2$;
 COMMIT;

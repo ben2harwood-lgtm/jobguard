@@ -37,3 +37,19 @@ one; with 2090 it reads none, on any direct or indirect locked table, and can't
 update or delete the job. The owner still reads every row of its imported job and
 its session job; the ownerless job is hidden from it too. Running 2090 twice
 changes nothing.
+
+## Two reads that skipped the job lock (desktop P1 on aee9200f)
+
+- `app.imported_job_baseline` holds an imported job's description and accepted
+  net value. It had tenant isolation only, so a second firm in the practice
+  tenant could read it. 2090 gives it the standard `v2_practice_firm` lock
+  (restrictive, `FOR ALL`, runtime only, a visible job). The table is taken out
+  of FL-3's pending list; FL-3 must not lock it again.
+- `app.capture_source` has no `job_id`: the proposal points at the source, so
+  the FL catalog doesn't reach it. 2001 let every source but one seed id
+  through. 2090 replaces that policy: a source a proposal claims is visible
+  only through a visible proposal (and so a visible job). The claim check
+  `app.v2_capture_source_claimed(tenant, source)` is SQL, STABLE, SECURITY
+  DEFINER owned by `jobguard_migration`, read-only, runtime-only EXECUTE. A
+  source no proposal claims yet (mid-capture) stays readable by its tenant, as
+  before.

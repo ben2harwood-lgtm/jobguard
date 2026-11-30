@@ -2702,6 +2702,18 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
     assert.equal(await rowsOf(owner, table, sourceJob), await adminRows(table, sourceJob), `${table} session rows`);
     assert.equal(await rowsOf(other, table, sourceJob), 0, `${table} session rows hidden`);
   }
+  // Desktop P1 on aee9200f: the imported job's original capture text. The proposal points at the source, so the
+  // catalog's job-bound walk doesn't reach app.capture_source; check the fixture's own source ids under both firms.
+  const sourceIds = async job => (await admin.query("SELECT source_id FROM app.job_record_proposal WHERE job_id = $1", [job]))
+    .rows.map(row => row.source_id);
+  const sourcesSeen = async (scope, ids) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT count(*)::int AS n FROM app.capture_source WHERE id = ANY($1::uuid[])", [ids]))).rows[0].n;
+  const importedSources = await sourceIds(importedJob), orphanSources = await sourceIds(orphanJob);
+  assert.ok(importedSources.length > 0 && orphanSources.length > 0, "both imported jobs have capture sources");
+  assert.equal(await sourcesSeen(owner, importedSources), importedSources.length, "the owner reads its imported job's source");
+  assert.equal(await sourcesSeen(other, importedSources), 0, "the other firm can't read the imported job's source");
+  assert.equal(await sourcesSeen(owner, orphanSources), 0, "nobody reads the ownerless job's source");
+  assert.equal(await sourcesSeen(other, await sourceIds(sourceJob)), 0, "nor another firm's session job's source");
   // An imported job no firm imported is visible to no practice firm, its "importer" included.
   assert.equal(await jobRow(owner, orphanJob), 0);
   for (const table of populated) assert.equal(await rowsOf(owner, table, orphanJob), 0, `${table} orphan rows`);
@@ -2964,25 +2976,59 @@ test("Q89 V2-FL-JOB: a valid v1 import is its owner's only; mismatched parties o
   const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
   const sees = async (scope, job) => (await withTenant(runtime, scope, db =>
     db.$client.query("SELECT 1 FROM app.job WHERE id = $1", [job]))).rowCount === 1;
+  // Desktop P1 on aee9200f: the v1 baseline (description, accepted value) follows the job's visibility too.
+  const baselines = async (scope, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT count(*)::int AS n FROM app.imported_job_baseline WHERE job_id = $1", [job]))).rows[0].n;
   const results = {};
   for (const fault of ["none", "parties", "no receipt", "unfinished receipt"]) {
     const { sourceJob, importedJob, sessionId } = await flJobV1Fixture(fault);
     const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
     assert.equal(await sees(owner, sourceJob), true, "the owner still sees its own source job");
-    results[fault] = { owner: await sees(owner, importedJob), other: await sees(other, importedJob) };
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.imported_job_baseline WHERE job_id = $1",
+      [importedJob])).rows[0].n, 1, "the v1 fixture has its baseline row");
+    results[fault] = { owner: await sees(owner, importedJob), other: await sees(other, importedJob),
+      ownerBaseline: await baselines(owner, importedJob), otherBaseline: await baselines(other, importedJob) };
   }
   assert.deepEqual(results, {
-    none: { owner: true, other: false },
-    parties: { owner: false, other: false },
-    "no receipt": { owner: false, other: false },
-    "unfinished receipt": { owner: false, other: false },
+    none: { owner: true, other: false, ownerBaseline: 1, otherBaseline: 0 },
+    parties: { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0 },
+    "no receipt": { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0 },
+    "unfinished receipt": { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0 },
   });
 });
 
 // Q96 V2-FL-ROOT (on 2090): the root lock proved table by table. Every direct table locked through app.job that
 // holds a row on any job gets a real row on firm A's imported job, copied as admin from another job's row with
 // fresh key identities. The owner reads every such row; a second practice firm reads none of them.
-async function copyRowOnto(client, table, jobId, salt) {
+// A copied row's foreign keys into job-bound parents (desktop P2 on aee9200f) point at a parent row on the same
+// imported job: the copy of that parent (copied first, in key order) or the job's own row. Each key's columns are
+// set together from one parent row, so composite keys stay whole; the copy is then checked against every key.
+async function parentKeysOn(client, foreignKeys, jobBound, jobId) {
+  const values = {};
+  for (const { parent, pairs } of foreignKeys ?? []) {
+    if (!jobBound.has(parent)) continue;
+    const own = pairs.filter(([child]) => !["tenant_id", "job_id"].includes(child));
+    if (own.length === 0) continue;
+    const { rows: [row] } = await client.query(`SELECT ${own.map(([, key]) => `p."${key}"::text AS "${key}"`).join(", ")}
+      FROM ${parent} p WHERE p.job_id = $1 ORDER BY p.ctid LIMIT 1`, [jobId]);
+    if (row) for (const [child, key] of own) values[child] = row[key];
+  }
+  return values;
+}
+
+async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
+  const orphans = [];
+  for (const { parent, pairs } of foreignKeys ?? []) {
+    if (!jobBound.has(parent)) continue;
+    const { rows: [{ n }] } = await client.query(`SELECT count(*)::int AS n FROM ${table} c WHERE c.job_id = $1
+      AND ${pairs.map(([child]) => `c."${child}" IS NOT NULL`).join(" AND ")}
+      AND NOT EXISTS (SELECT FROM ${parent} p WHERE ${pairs.map(([child, key]) => `p."${key}" = c."${child}"`).join(" AND ")})`, [jobId]);
+    if (n > 0) orphans.push(`${table}(${pairs.map(([child]) => child).join(", ")}) -> ${parent}`);
+  }
+  return orphans;
+}
+
+async function copyRowOnto(client, table, jobId, salt, parentKeys = {}) {
   const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
       EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
     FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
@@ -2991,7 +3037,7 @@ async function copyRowOnto(client, table, jobId, salt) {
   // builder") and across tables (a copied draft still points at its copied plan); a NULL stays NULL. A JSON
   // snapshot naming the job or a mapped id is rewritten to match. Keyed text changes only if the first copy
   // collides on it.
-  const keyed = columns.filter(c => c.keyed && !["tenant_id", "job_id"].includes(c.name));
+  const keyed = columns.filter(c => c.keyed && !["tenant_id", "job_id"].includes(c.name) && !(c.name in parentKeys));
   const fresh = keyed.filter(c => c.type === "uuid").map(c => c.name);
   const text = keyed.filter(c => c.type === "text" || c.type.startsWith("character varying"));
   const camel = name => name.replace(/_([a-z])/gu, (_, letter) => letter.toUpperCase());
@@ -3003,8 +3049,10 @@ async function copyRowOnto(client, table, jobId, salt) {
     return `'${c.name}', ${value}`;
   });
   const attempt = async withText => {
+    const typeOf = Object.fromEntries(columns.map(c => [c.name, c.type]));
     const overrides = ["'job_id', $1::uuid",
       ...fresh.map(name => `'${name}', md5(r."${name}"::text || '${salt}')::uuid`),
+      ...Object.entries(parentKeys).map(([name, value]) => `'${name}', ${value === null ? "NULL" : `'${value.replace(/'/gu, "''")}'`}::${typeOf[name]}`),
       ...json,
       ...(withText ? text.map(({ name, type }) => {
         const max = Number(type.match(/\((\d+)\)/u)?.[1] ?? 0);
@@ -3015,7 +3063,7 @@ async function copyRowOnto(client, table, jobId, salt) {
     try {
       const { rowCount } = await client.query(`INSERT INTO ${table} (${list}) SELECT ${columns.map(c => `x."${c.name}"`).join(", ")}
         FROM (SELECT (jsonb_populate_record(NULL::${table}, to_jsonb(r) || jsonb_build_object(${overrides}))).*
-          FROM ${table} r WHERE r.job_id <> $1 ORDER BY r.job_id LIMIT 1) x`, [jobId]);
+          FROM ${table} r WHERE r.job_id <> $1 ORDER BY r.job_id, r.ctid LIMIT 1) x`, [jobId]);
       await client.query("RELEASE SAVEPOINT q96_copy");
       return rowCount;
     } catch (error) {
@@ -3028,9 +3076,21 @@ async function copyRowOnto(client, table, jobId, salt) {
   return typeof result === "number" ? result : `${result.code} ${result.message}`;
 }
 
+// Run last: these synthetic cases add jobs after the seed's exact-count and
+// isolation assertions. They use the two sessions already exercised over HTTP.
+test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
+  Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
+  if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
+  const { runChasingProof } = await import("./chasing.integration.test.mjs");
+  await runChasingProof(t, { admin, runtime, firstSession, secondSession });
+});
+
+// Desktop P2 on aee9200f: after the chasing rehearsal, so its chase rows are on the inventory too.
 test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its firm's only", async t => {
   const catalog = (await firmLockCatalog(admin)).filter(row => row.firm_policy && row.runtime_access);
   const direct = catalog.filter(row => row.kind === "direct").map(row => row.relation);
+  const keysOf = Object.fromEntries(catalog.map(row => [row.relation, row.foreign_keys ?? []]));
+  const jobBound = new Set(direct);
   const { importedJob, sessionId } = await flJobFixture();
   const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
   const outsider = await signIn("second-builder");
@@ -3042,8 +3102,16 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
     db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob]))).rows[0].n;
 
   // Tables V2 holds rows on: each must end with a row on the imported job.
+  const unordered = [];
+  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) unordered.push(table);
+  // Parents before children, so a child's key can point at its parent's copy.
   const held = [];
-  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) held.push(table);
+  while (held.length < unordered.length) {
+    const ready = unordered.filter(table => !held.includes(table) && keysOf[table].every(({ parent }) =>
+      parent === table || held.includes(parent) || !unordered.includes(parent)));
+    held.push(...(ready.length ? ready : unordered.filter(table => !held.includes(table)).slice(0, 1)));
+  }
+  const orphans = [];
   const client = await admin.connect();
   const refused = {};
   const salt = randomUUID();
@@ -3053,9 +3121,11 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
     for (const table of held) {
       // The admin pool's one connection is this transaction's, so the check reads through it.
       if ((await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n > 0) continue;
-      const result = await copyRowOnto(client, table, importedJob, salt);
+      const result = await copyRowOnto(client, table, importedJob, salt,
+        await parentKeysOn(client, keysOf[table].filter(({ parent }) => parent !== table), jobBound, importedJob));
       if (result !== 1) refused[table] = result;
     }
+    for (const table of held) orphans.push(...await orphanKeys(client, table, keysOf[table], jobBound, importedJob));
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
@@ -3069,6 +3139,7 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
   assert.deepEqual(held.filter(table => !populated.includes(table)).map(table => `${table}: ${refused[table]}`), [],
     "every table V2 holds rows on has a row on the imported job");
   assert.ok(populated.length >= 25, `rows on ${populated.join(", ")}`);
+  assert.deepEqual(orphans, [], "copied rows whose key names no parent row (foreign-key triggers were off for the copy)");
 
   const ownerMissing = [];
   const otherLeaks = [];
@@ -3079,15 +3150,6 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
   }
   assert.deepEqual(otherLeaks, [], "tables where the second firm reads the imported job's rows");
   assert.deepEqual(ownerMissing, [], "tables where the owner doesn't read every row of its imported job");
-});
-
-// Run last: these synthetic cases add jobs after the seed's exact-count and
-// isolation assertions. They use the two sessions already exercised over HTTP.
-test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
-  Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
-  if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
-  const { runChasingProof } = await import("./chasing.integration.test.mjs");
-  await runChasingProof(t, { admin, runtime, firstSession, secondSession });
 });
 
 // must stay the last test: it signs the cached builder out
