@@ -1,6 +1,8 @@
 # 2103 — Q99 V2-CUST-LINK: the V2 rehearsal issues a customer link, and the customer reads and accepts the quote (RED)
 
-Local V2 only: a no-op outside `jobguard_v2_local` or without 2001's `v2_practice_firm` policy.
+Local V2 only: a no-op outside `jobguard_v2_local`, without 2001's `v2_practice_firm` policy, or when not run by
+the V2 bootstrap's administrator. The shared migration runner (as `jobguard_migration`) records it and skips it,
+on a fresh rehearsal and on an upgraded one alike; the bootstrap's own pass applies it (round 2, review P1).
 Bootstrap applies it after the firm lock (2047, 2059), the materials enquiry (2079) and the price book (2095).
 Numbered from the V2 migration register; the merge renumbers it if needed.
 
@@ -22,7 +24,8 @@ practice tenant (`11111111-1111-4111-8111-111111111111`):
 `app.customer_portal_issuer` is left alone: the practice link never calls it (Q99 dry-check, 30 Nov).
 
 `CREATE OR REPLACE` keeps each routine's owner, SECURITY DEFINER, search_path and grants. 2103 has no
-ALTER, OWNER TO, SET ROLE or DROP, and its only GRANT and REVOKE lines are on the V2 objects it creates.
+SET ROLE or DROP. Its OWNER TO, GRANT and REVOKE lines touch only the V2 objects it creates, plus the read
+grants its own issuer role needs.
 Main's migration files are not changed.
 
 ## Issuing builder (desktop review P1 #1, round 1)
@@ -43,6 +46,22 @@ expired, main's `customer_portal_current` still passed. In V2 only, 2103 adds:
   no contractor revocation) and still linked to this job's firm. Main's sign-in, read and accept all call it,
   so a builder who leaves stops the link before and after the customer signs in.
 
+## Round 2 (desktop review at 0bb2469b)
+
+- **Owner.** The issuer table and its three routines belong to `jobguard_v2_link_issuer`: NOLOGIN, NOINHERIT,
+  BYPASSRLS (it reads the builder's own membership in the builder's identity tenant), with SELECT on
+  `app.job`, `app.membership`, `app.contractor_membership_revocation`,
+  `control_plane.identity_practice_company` and `control_plane.identity_practice_credential`, and EXECUTE on
+  `app.linked_practice_authority`. Nothing else.
+- **No locks in the recheck.** `app.v2_customer_link_issuer_current` is one read with no row locks, like the rest
+  of main's grant check. It can't wait after `customer_portal_use` has read its clock, and it adds nothing to the
+  lock order a firm reset uses (firm link, then practice session).
+- **Builder revoke.** Main's revoke needs a real-tenant issuer, which a linked V2 builder isn't.
+  `app.v2_customer_link_revoke(t, j, session_digest)` (owner `jobguard_migration`, EXECUTE to `jobguard_runtime`)
+  uses main's issue-time request-bound check and job ownership, revokes every live grant on the job, cancels any
+  unsent sign-in message and audits `customer_portal.revoked`. The route is `DELETE
+  /api/jobs/[id]/shadow-demo/customer-link`, V2 rehearsal only, with the same origin and pairing checks as issue.
+
 Parity: `tools/v2-customer-link.test.mjs` checks 2103's text against main's latest definition (one line
 differs, by the predicate only). "Q99 parity" in `tools/v2/seed.integration.test.mjs` checks the live V2
 catalog the same way, plus owner, SECURITY DEFINER, config and grants, and runs 2103 in a scratch database
@@ -53,6 +72,6 @@ database-name check of their own and use these routines, so in V2 they open for 
 in to that job, with main's checks unchanged. The seed suite proves a customer of one firm's job can't
 reach another firm's job through any of them, and that pay-now writes nothing.
 
-Expand-only: one new V2 table, no change to main's tables or data. Restart bootstrap is safe. Roll back by removing the bootstrap
+Expand-only: one new V2 table and one NOLOGIN V2 role, no change to main's tables or data. Restart bootstrap is safe. Roll back by removing the bootstrap
 line and restarting the V2 rehearsal from a fresh `.jobguard/v2` (the routines then return to main's bodies
 on the next fresh build). Forward fix preferred.

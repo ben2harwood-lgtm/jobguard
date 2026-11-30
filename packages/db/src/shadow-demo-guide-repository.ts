@@ -16,6 +16,10 @@ export class ShadowDemoGuideRepository {
  reviewInputs(context: VerifiedTenantContext, jobId: string, digest: string) {
   return this.call(context, "SELECT app.demo_shadow_review_inputs($1,$2,$3) result", [context.tenantId, jobId, digest]);
  }
+ /** Q99 round 2: the V2 rehearsal's own withdrawal of every live customer link on the firm's job (migration 2103). */
+ revokeCustomerLinks(context: VerifiedTenantContext, jobId: string, digest: string) {
+  return this.call(context, "SELECT app.v2_customer_link_revoke($1,$2,$3) result", [context.tenantId, jobId, digest]);
+ }
  /**
   * Q99: issuingCredential is the digest of the builder's own practice cookie. In the V2 rehearsal, migration 2103
   * records that builder against the grant (and refuses a grant without one); main's databases never read it.

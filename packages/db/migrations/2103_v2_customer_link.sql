@@ -13,14 +13,18 @@
 -- membership, so main's grant check can't see that builder leave. Each V2 grant records the issuing builder's own
 -- owner membership from the builder's verified linked credential, and customer_portal_current (main's body plus one
 -- appended conjunct) rechecks it on every sign-in, read and acceptance. A grant with no recorded builder refuses.
+-- Round 2: one least-privilege owner (jobguard_v2_link_issuer) for the issuer objects, applied only by the V2
+-- administrator pass; a lock-free recheck; and app.v2_customer_link_revoke for the builder's own withdrawal.
 -- Main's databases: a no-op. Main's migration files are not changed.
 BEGIN;
 
 DO $v2$
 BEGIN
+  -- Only the V2 bootstrap's administrator pass applies it. The shared migration runner (jobguard_migration) skips
+  -- it on a fresh and on an upgraded rehearsal alike, so every object has the same owner on both paths.
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
     SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
-  ) THEN
+  ) OR NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     RETURN;
   END IF;
 
@@ -395,8 +399,19 @@ BEGIN
  RETURN true;
 END $$;
 
-  -- Q99 round 1: the issuing builder of each V2 grant. Written only by the grant trigger below; never updated or
-  -- deleted. It holds no credential, only the builder's own owner membership in the builder's identity tenant.
+  -- Round 2: the issuer objects belong to one least-privilege owner on every path. jobguard_v2_link_issuer
+  -- can't log in; it bypasses RLS only to read the builder's own membership and firm link across tenants,
+  -- and it is granted only what the recorder and the recheck read.
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'jobguard_v2_link_issuer') THEN
+    CREATE ROLE jobguard_v2_link_issuer NOLOGIN NOINHERIT BYPASSRLS;
+  END IF;
+  GRANT USAGE ON SCHEMA app, control_plane TO jobguard_v2_link_issuer;
+  GRANT SELECT ON app.job, app.membership, app.contractor_membership_revocation,
+    control_plane.identity_practice_company, control_plane.identity_practice_credential TO jobguard_v2_link_issuer;
+  GRANT EXECUTE ON FUNCTION app.linked_practice_authority(text) TO jobguard_v2_link_issuer;
+
+  -- The issuing builder of each V2 grant. Written only by the grant trigger below; never updated or deleted.
+  -- It holds no credential, only the builder's own owner membership in the builder's identity tenant.
   CREATE TABLE IF NOT EXISTS app.v2_customer_link_issuer (
     tenant_id uuid NOT NULL,
     grant_id uuid NOT NULL,
@@ -409,11 +424,12 @@ END $$;
     FOREIGN KEY (tenant_id, job_id) REFERENCES app.job (tenant_id, id),
     FOREIGN KEY (identity_tenant_id, identity_membership_id) REFERENCES app.membership (tenant_id, id)
   );
+  ALTER TABLE app.v2_customer_link_issuer OWNER TO jobguard_v2_link_issuer;
   ALTER TABLE app.v2_customer_link_issuer ENABLE ROW LEVEL SECURITY;
   ALTER TABLE app.v2_customer_link_issuer FORCE ROW LEVEL SECURITY;
   REVOKE ALL ON app.v2_customer_link_issuer FROM PUBLIC, jobguard_runtime, jobguard_identity, jobguard_migration,
     jobguard_worker, jobguard_shadow, jobguard_infrastructure;
-  -- Firm lock, as on every V2 table. No role is granted the table; only the V2 routines below read or write it.
+  -- Firm lock, as on every V2 table. No application role is granted the table.
   IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = 'app.v2_customer_link_issuer'::regclass AND polname = 'v2_practice_firm') THEN
     CREATE POLICY v2_practice_firm ON app.v2_customer_link_issuer AS RESTRICTIVE FOR ALL TO jobguard_runtime
       USING (EXISTS (SELECT FROM app.job j WHERE (j.tenant_id,j.id)=(v2_customer_link_issuer.tenant_id,v2_customer_link_issuer.job_id)));
@@ -424,6 +440,7 @@ END $$;
   BEGIN
    RAISE EXCEPTION 'V2_CUSTOMER_LINK_ISSUER_IMMUTABLE' USING ERRCODE='42501';
   END $immutable$;
+  ALTER FUNCTION app.v2_customer_link_issuer_immutable() OWNER TO jobguard_v2_link_issuer;
   REVOKE ALL ON FUNCTION app.v2_customer_link_issuer_immutable() FROM PUBLIC;
   CREATE OR REPLACE TRIGGER v2_customer_link_issuer_immutable BEFORE UPDATE OR DELETE ON app.v2_customer_link_issuer
     FOR EACH ROW EXECUTE FUNCTION app.v2_customer_link_issuer_immutable();
@@ -451,31 +468,61 @@ END $$;
    VALUES (NEW.tenant_id, NEW.id, NEW.job_id, c.identity_tenant_id, c.membership_id);
    RETURN NULL;
   END $record$;
+  ALTER FUNCTION app.v2_customer_link_issuer_record() OWNER TO jobguard_v2_link_issuer;
   REVOKE ALL ON FUNCTION app.v2_customer_link_issuer_record() FROM PUBLIC;
   CREATE OR REPLACE TRIGGER v2_customer_link_issuer_record AFTER INSERT ON app.customer_portal_grant
     FOR EACH ROW EXECUTE FUNCTION app.v2_customer_link_issuer_record();
 
   -- The recheck: the issuing builder is still an owner (not revoked, not expired, not a revoked contractor) and the
-  -- builder's firm is still this job's firm. It locks the membership and firm link first, then reads them fresh.
+  -- builder's firm is still this job's firm. One read and no row locks, like the rest of main's grant check, so it
+  -- never waits after the caller has read its clock and never changes main's lock order.
   CREATE OR REPLACE FUNCTION app.v2_customer_link_issuer_current(g app.customer_portal_grant) RETURNS boolean
-   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $current$
-  DECLARE i app.v2_customer_link_issuer;
-  BEGIN
-   SELECT * INTO i FROM app.v2_customer_link_issuer x WHERE (x.tenant_id, x.grant_id, x.job_id) = (g.tenant_id, g.id, g.job_id);
-   IF NOT FOUND THEN RETURN false; END IF;
-   PERFORM 1 FROM app.membership m WHERE (m.tenant_id, m.id) = (i.identity_tenant_id, i.identity_membership_id) FOR SHARE;
-   PERFORM 1 FROM control_plane.identity_practice_company f WHERE f.identity_tenant_id = i.identity_tenant_id FOR SHARE;
-   RETURN EXISTS (SELECT FROM app.membership m
+   LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $current$
+   SELECT EXISTS (SELECT FROM app.v2_customer_link_issuer i
+    JOIN app.membership m ON (m.tenant_id, m.id) = (i.identity_tenant_id, i.identity_membership_id)
     JOIN app.job own_job ON (own_job.tenant_id, own_job.id) = (i.tenant_id, i.job_id)
     JOIN control_plane.identity_practice_company f ON f.identity_tenant_id = m.tenant_id
      AND f.owner_digest::text = own_job.practice_session_digest::text
-    WHERE (m.tenant_id, m.id) = (i.identity_tenant_id, i.identity_membership_id)
+    WHERE (i.tenant_id, i.grant_id, i.job_id) = (g.tenant_id, g.id, g.job_id)
      AND m.role = 'owner' AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > clock_timestamp())
-     AND NOT EXISTS (SELECT FROM app.contractor_membership_revocation r WHERE (r.tenant_id, r.membership_id) = (m.tenant_id, m.id)));
-  END $current$;
+     AND NOT EXISTS (SELECT FROM app.contractor_membership_revocation r WHERE (r.tenant_id, r.membership_id) = (m.tenant_id, m.id)))
+  $current$;
+  ALTER FUNCTION app.v2_customer_link_issuer_current(app.customer_portal_grant) OWNER TO jobguard_v2_link_issuer;
   REVOKE ALL ON FUNCTION app.v2_customer_link_issuer_current(app.customer_portal_grant) FROM PUBLIC;
   -- customer_portal_current runs inside main's definers, all owned by jobguard_migration.
   GRANT EXECUTE ON FUNCTION app.v2_customer_link_issuer_current(app.customer_portal_grant) TO jobguard_migration;
+
+  -- Round 2 (desktop review P2 #4): the builder can withdraw a misdirected link at once. Main's revoke needs a
+  -- real-tenant issuer, which a linked V2 builder isn't. This revokes every live grant on the firm's own job (the
+  -- same request-bound check as main's issue), cancels any unsent sign-in message, and audits each revocation.
+  -- A revoked grant fails main's grant check, so an unused link and a signed-in customer session both stop.
+  CREATE OR REPLACE FUNCTION app.v2_customer_link_revoke(t uuid, j uuid, session_digest text) RETURNS integer
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $revoke$
+  DECLARE g record; n integer := 0; ts timestamptz;
+  BEGIN
+   IF current_database() <> 'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid
+   THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
+   PERFORM app.current_actor();
+   IF app.current_actor() IS NULL OR lower(nullif(current_setting('app.tenant_id',true),'')) IS DISTINCT FROM app.current_tenant()::text
+    OR t IS DISTINCT FROM app.current_tenant()
+    OR (SELECT membership_id FROM app.authenticate_practice_session(session_digest,t)) IS DISTINCT FROM app.current_actor() THEN
+    RAISE EXCEPTION 'REQUEST_BINDING_REFUSED' USING ERRCODE='42501';
+   END IF;
+   PERFORM pg_advisory_xact_lock(hashtextextended(t::text||':'||j::text,387));
+   IF NOT EXISTS (SELECT 1 FROM app.job WHERE tenant_id=t AND id=j AND practice_session_digest=session_digest)
+   THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
+   ts := clock_timestamp();
+   FOR g IN SELECT id, outbox_id FROM app.customer_portal_grant WHERE tenant_id=t AND job_id=j AND revoked_at IS NULL ORDER BY id FOR UPDATE LOOP
+    UPDATE app.customer_portal_grant SET revoked_at=ts WHERE tenant_id=t AND id=g.id;
+    UPDATE app.action_outbox SET status='cancelled',updated_at=ts WHERE tenant_id=t AND id=g.outbox_id AND status IN('pending','retryable');
+    PERFORM app.customer_portal_audit(t,g.id,'revoked');
+    n := n + 1;
+   END LOOP;
+   RETURN n;
+  END $revoke$;
+  ALTER FUNCTION app.v2_customer_link_revoke(uuid,uuid,text) OWNER TO jobguard_migration;
+  REVOKE ALL ON FUNCTION app.v2_customer_link_revoke(uuid,uuid,text) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_customer_link_revoke(uuid,uuid,text) TO jobguard_runtime;
 
   -- app.customer_portal_current: main's latest body is packages/db/migrations/0733_real_customer_link_own_quote.sql, with one conjunct appended: the issuing builder's recheck.
 CREATE OR REPLACE FUNCTION app.customer_portal_current(g app.customer_portal_grant) RETURNS boolean

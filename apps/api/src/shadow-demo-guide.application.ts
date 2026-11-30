@@ -21,6 +21,12 @@ export class ShadowDemoGuideApplication {
  async requestSourceHold(jobId: string) { const auth = await this.authorize(jobId); return this.repository.requestSourceHold(auth.context, jobId, auth.digest); }
  async sourceHoldState(jobId: string) { const auth = await this.authorize(jobId); return this.repository.sourceHoldState(auth.context, jobId, auth.digest); }
  async reviewInputs(jobId: string) { const auth = await this.authorize(jobId); return this.repository.reviewInputs(auth.context, jobId, auth.digest); }
+ /** Q99 round 2, V2 rehearsal only: withdraw every live customer link on this firm's job, at once. */
+ async revokeCustomerLinks(jobId: string) {
+  const auth = await this.authorize(jobId);
+  const revoked = await this.repository.revokeCustomerLinks(auth.context, jobId, auth.digest);
+  return { version: "shadow-guide-customer-links-revoked.v1" as const, revoked: z.number().int().min(0).parse(revoked) };
+ }
  /** Fake delivery: the practice builder is shown the one link it just asked for. */
  async issueCustomerLink(jobId: string, raw: unknown, linkDigest: (secret: string) => string) {
   const auth = await this.authorize(jobId), input = linkCommandV1.safeParse(raw);

@@ -36,13 +36,20 @@ test("Q99 parity: 2103's customer_portal_current is main's latest, with only the
   assert.equal(v2.body.slice(main.body.length), issuerConjunct);
 });
 
-test("Q99: 2103 is V2-gated, changes no owner, grants only on its own V2 objects, and leaves app.customer_portal_issuer alone", () => {
-  assert.match(migration, /IF current_database\(\) <> 'jobguard_v2_local' OR NOT EXISTS \(\n\s+SELECT FROM pg_policy WHERE polrelid = 'app\.job'::regclass AND polname = 'v2_practice_firm'\n\s+\) THEN\n\s+RETURN;/u);
-  assert.doesNotMatch(migration, /\b(ALTER FUNCTION|OWNER TO|SET (LOCAL )?ROLE|DROP)\b/u);
-  // Every GRANT and REVOKE names only the issuer table or routines 2103 itself creates.
+test("Q99: 2103 runs only in the V2 administrator pass, leaves main's routines' owners and grants alone, and app.customer_portal_issuer too", () => {
+  assert.match(migration, /IF current_database\(\) <> 'jobguard_v2_local' OR NOT EXISTS \(\n\s+SELECT FROM pg_policy WHERE polrelid = 'app\.job'::regclass AND polname = 'v2_practice_firm'\n\s+\) OR NOT \(SELECT rolsuper FROM pg_roles WHERE rolname = current_user\) THEN\n\s+RETURN;/u);
+  assert.doesNotMatch(migration, /\b(SET (LOCAL )?ROLE|DROP)\b/u);
+  // Owners change only on the objects 2103 creates.
+  const owners = migration.match(/^\s*ALTER (TABLE|FUNCTION) [^\n]* OWNER TO [a-z_0-9]+;/gmu);
+  assert.equal(owners.length, 5);
+  for (const statement of owners) assert.match(statement, /ALTER (TABLE|FUNCTION) app\.v2_customer_link_(issuer|issuer_immutable|issuer_record|issuer_current|revoke)\b/u, statement);
+  // Every GRANT and REVOKE either names one of 2103's own objects or grants the issuer role what it reads.
   const privileges = migration.match(/^\s*(GRANT|REVOKE)\b[^;]*;/gmu);
-  assert.equal(privileges.length, 5);
-  for (const statement of privileges) assert.match(statement, /\bON (FUNCTION )?app\.v2_customer_link_issuer(_immutable|_record|_current)?\b/u, statement);
+  assert.equal(privileges.length, 10);
+  for (const statement of privileges) {
+    assert.ok(/\bON (FUNCTION )?app\.v2_customer_link_(issuer|issuer_immutable|issuer_record|issuer_current|revoke)\b/u.test(statement)
+      || /\bTO jobguard_v2_link_issuer;$/u.test(statement), statement);
+  }
   assert.doesNotMatch(migration, /customer_portal_issuer\(t uuid/u);
   for (const name of [...customerLinkRoutines, issuerRoutine]) {
     assert.equal(migration.split(`CREATE OR REPLACE FUNCTION ${name}(`).length, 2, name);
@@ -53,11 +60,17 @@ test("Q99: every V2 grant needs its issuing builder, and the issuer table is fir
   assert.match(migration, /CREATE OR REPLACE TRIGGER v2_customer_link_issuer_record AFTER INSERT ON app\.customer_portal_grant/u);
   assert.match(migration, /CREATE OR REPLACE TRIGGER v2_customer_link_issuer_immutable BEFORE UPDATE OR DELETE ON app\.v2_customer_link_issuer/u);
   assert.match(migration, /CREATE POLICY v2_practice_firm ON app\.v2_customer_link_issuer AS RESTRICTIVE/u);
+  assert.match(migration, /CREATE ROLE jobguard_v2_link_issuer NOLOGIN NOINHERIT BYPASSRLS;/u);
   // The recorder verifies the builder's own linked credential and clears the setting before anything else.
   const record = migration.slice(migration.indexOf("FUNCTION app.v2_customer_link_issuer_record()"));
   assert.ok(record.indexOf("set_config('app.v2_link_issuer_credential', '', true)") < record.indexOf("linked_practice_authority(presented)"));
-  // A grant with no recorded builder is not current.
-  assert.match(migration, /IF NOT FOUND THEN RETURN false; END IF;/u);
+});
+
+test("Q99 round 2: the issuer recheck takes no lock, so the caller's clock and main's lock order both hold", () => {
+  const start = migration.indexOf("FUNCTION app.v2_customer_link_issuer_current(");
+  const body = migration.slice(start, migration.indexOf("$current$;", start));
+  assert.doesNotMatch(body, /\bFOR (SHARE|UPDATE|NO KEY UPDATE|KEY SHARE)\b|pg_advisory|LOCK TABLE/u);
+  assert.match(body, /LANGUAGE sql VOLATILE SECURITY DEFINER/u);
 });
 
 test("Q99: the V2 predicate never turns NULL, so a NULL tenant can't skip the refusal", () => {
