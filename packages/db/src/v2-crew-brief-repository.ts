@@ -10,7 +10,35 @@ import { applyWorkPlanEdits, type WorkPlanEditRow, type WorkPlanScopeRow, type W
 import type { WorkPlanTemplate } from "./v2-work-plan-repository.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
-const trade = z.string().trim().min(1).max(100);
+const trade = z.string().trim().min(1).max(100).refine(text => !text.includes("\0"));
+
+// The brief carries structured fields only: the template's own task names, the trade, a quantity with a known unit,
+// dates, an access window in a fixed form, crew names and picked photos. No quote-line or scope wording reaches it,
+// so a price written into that wording can't either. This is a deliberate scope cut: the brief no longer reads free
+// text and pattern-matches prices out of it.
+// Measurement and count units a quantity may carry. Any other unit (a currency, "m² @ £5") leaves both out.
+const UNITS = new Set(["mm", "cm", "m", "m2", "m²", "sq m", "m3", "m³", "lm", "linear m", "kg", "t", "l", "litre", "litres",
+  "each", "item", "items", "nr", "no.", "unit", "units", "roll", "rolls", "tile", "tiles", "sheet", "sheets", "bag", "bags",
+  "length", "lengths", "point", "points", "door", "doors", "window", "windows", "room", "rooms"]);
+const measured = (quantity: string | null, unit: string | null) =>
+  quantity != null && unit != null && UNITS.has(unit.trim().toLowerCase())
+    ? { quantity, unit: unit.trim() } : { quantity: null, unit: null };
+// A person's or trade's name: letters, spaces and . ' - only, so no amount or currency mark can ride along.
+const NAME = /^\p{L}[\p{L}\p{M} .'’-]{0,99}$/u;
+const named = (text: string | null | undefined) => text != null && NAME.test(text) ? text : null;
+// The access window in a fixed form: days, part of day or a 24-hour time range, up to four parts
+// ("Weekdays 08:30 to 16:00", "Mondays to Fridays mornings only; Saturdays 09:00 to 12:00").
+const DAY = String.raw`(?:mon|tues|wednes|thurs|fri|satur|sun)days?`;
+const DAYS = String.raw`(?:weekdays|weekends|any\s+weekday|any\s+day|every\s+day|${DAY}(?:\s+(?:to|-|–)\s+${DAY})?)`;
+const PART = String.raw`(?:mornings?|afternoons?|evenings?|all\s+day)(?:\s+only)?`;
+const TIME = String.raw`(?:[01]\d|2[0-3]):[0-5]\d`;
+const SPAN = String.raw`${TIME}\s+to\s+${TIME}`;
+const SEGMENT = String.raw`(?:${DAYS}|${PART}|${SPAN})(?:\s+(?:${PART}|${SPAN}))?`;
+const ACCESS_WINDOW = new RegExp(String.raw`^${SEGMENT}(?:[,;]\s+${SEGMENT}){0,3}$`, "iu");
+export const isAccessWindow = (text: string) => ACCESS_WINDOW.test(text);
+const CUSTOM_TITLE = "Task from the quote";
+// Only the brief's own refusals mean the plan no longer produces it; any other failure is raised, not shown as stale.
+const staleOnly = (error: unknown) => { if (error instanceof CrewBriefError) return null; throw error; };
 export const crewBriefQueryV1 = z.strictObject({
   version: z.literal("v2-crew-brief-query.v1"),
   trade: trade.optional(),
@@ -18,19 +46,20 @@ export const crewBriefQueryV1 = z.strictObject({
 export const crewBriefCommandV1 = z.strictObject({
   version: z.literal("v2-crew-brief-command.v1"),
   commandId: uuid,
-  trade,
+  trade: trade.refine(text => NAME.test(text)),
   expectedVersion: z.number().int().min(0).max(2_147_483_646),
-  accessWindow: z.string().trim().min(1).max(200).refine(text => !text.includes("\0")),
+  // Days and times in a fixed form, never free wording.
+  accessWindow: z.string().trim().min(1).max(200).refine(isAccessWindow),
   photoIds: z.array(uuid).max(20).refine(ids => new Set(ids).size === ids.length),
 });
 
 export type CrewBriefQuery = z.infer<typeof crewBriefQueryV1>;
 export type CrewBriefCommand = z.infer<typeof crewBriefCommandV1>;
 
-// Everything a trade receives. Built only from plan tasks, scope wording and the
-// builder's chosen access window and photos: no price, value or finding source.
+// Everything a trade receives. Built only from structured plan fields and the builder's chosen access window and
+// photos: no quote-line wording, price, value or finding source.
 export type CrewBriefContent = {
-  version: "v2-crew-brief.v1";
+  version: "v2-crew-brief.v2";
   trade: string;
   quoteRevisionId: string;
   accessWindow: string;
@@ -40,12 +69,15 @@ export type CrewBriefContent = {
     // The plan task's key, so progress against this brief can name the exact task.
     taskKey: string;
     title: string;
-    scope: { description: string; quantity: string | null; unit: string | null };
+    scope: { quantity: string | null; unit: string | null };
     durationMinutes: number;
     visit: string | null;
     owner: string | null;
     // C3C's linked crew record, only when the task is assigned to one (older briefs stay byte-identical).
     ownerRef?: string;
+    // The plan flags a task whose approved variation changed after the builder planned it; the brief
+    // keeps that flag until the builder re-plans the task (older briefs stay byte-identical).
+    needsReview?: true;
     proofNeeded: string[];
   }[];
   photos: { evidenceId: string; scopeItemId: string | null; contentType: string }[];
@@ -64,7 +96,8 @@ export type CrewBrief = {
 export class CrewBriefError extends Error {
   constructor(readonly code: "CREW_BRIEF_INVALID_QUERY" | "CREW_BRIEF_INVALID_COMMAND" | "CREW_BRIEF_EDITOR_REQUIRED" |
     "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED" | "CREW_BRIEF_TEMPLATE_UNAVAILABLE" | "CREW_BRIEF_TRADE_NOT_FOUND" |
-    "CREW_BRIEF_PHOTO_NOT_FOUND" | "CREW_BRIEF_VERSION_CONFLICT" | "CREW_BRIEF_COMMAND_CONFLICT") {
+    "CREW_BRIEF_PHOTO_NOT_FOUND" | "CREW_BRIEF_VERSION_CONFLICT" | "CREW_BRIEF_COMMAND_CONFLICT" |
+    "CREW_BRIEF_OUT_OF_DATE") {
     super(code);
   }
 }
@@ -102,10 +135,10 @@ export class CrewBriefRepository {
         WHERE (tenant_id, job_id) = ($1, $2) AND ($3::text IS NULL OR trade = $3)
         ORDER BY trade, expected_version DESC
       `, [context.tenantId, jobId, query.trade ?? null]);
-      const tasks = rows.length ? await this.planTasks($client, context.tenantId, jobId).catch(() => null) : null;
+      const tasks = rows.length ? await this.planTasks($client, context.tenantId, jobId).catch(staleOnly) : null;
       return Promise.all(rows.map(async row => {
         const rebuilt = tasks && await this.compose($client, tasks, row.trade, row.accessWindow, row.photoIds)
-          .catch(() => null);
+          .catch(staleOnly);
         return { ...publicBrief(row), current: rebuilt !== null && canonical(rebuilt) === canonical(row.content) };
       }));
     });
@@ -207,8 +240,9 @@ export class CrewBriefRepository {
   // The accepted plan's tasks, approved extras included, with every builder edit applied. This reads only
   // identifiers, scope wording, edits and whether an approved change adds work: never an amount.
   private async planTasks(client: PoolClient, tenantId: string, jobId: string) {
-    const { rows: [head] } = await client.query<{ quoteRevisionId: string | null; templateKey: string | null }>(`
-      SELECT q.quote_revision_id AS "quoteRevisionId", p.template_key AS "templateKey"
+    const { rows: [head] } = await client.query<{ quoteRevisionId: string | null; templateKey: string | null; active: boolean }>(`
+      SELECT q.quote_revision_id AS "quoteRevisionId", p.template_key AS "templateKey",
+        (a.id IS NOT NULL OR j.accepted_quote_version_id IS NOT NULL) AS active
       FROM app.job j
       LEFT JOIN app.job_activation a ON (a.tenant_id, a.job_id) = (j.tenant_id, j.id)
       LEFT JOIN app.quote_document_version q ON (q.tenant_id, q.job_id, q.id) = (j.tenant_id, j.id,
@@ -219,7 +253,9 @@ export class CrewBriefRepository {
       LEFT JOIN app.v2_work_plan p ON (p.tenant_id, p.job_id, p.quote_revision_id) = (j.tenant_id, j.id, q.quote_revision_id)
       WHERE (j.tenant_id, j.id) = ($1, $2)
     `, [tenantId, jobId]);
-    if (!head?.quoteRevisionId || !head.templateKey) throw new CrewBriefError("CREW_BRIEF_ACCEPTED_PLAN_REQUIRED");
+    // A cancelled acceptance still anchors the plan, but a crew is only briefed while the job has an active
+    // acceptance or has started: after cancellation the kept brief reads as out of date and can't be exported.
+    if (!head?.quoteRevisionId || !head.templateKey || !head.active) throw new CrewBriefError("CREW_BRIEF_ACCEPTED_PLAN_REQUIRED");
     // V2-SQ-F: a stored plan reads through the template its row names, as the work plan does.
     const template = head.templateKey === this.template.key ? this.template : workPlanTemplates.get(head.templateKey);
     if (!template) throw new CrewBriefError("CREW_BRIEF_TEMPLATE_UNAVAILABLE");
@@ -296,11 +332,14 @@ export class CrewBriefRepository {
       ORDER BY h.distance DESC, e.expected_version
     `, key);
     const { tasks, sources } = applyWorkPlanEdits([...scope, ...extras], [...base, ...extraTasks], edits);
-    return { tenantId, jobId, quoteRevisionId: head.quoteRevisionId, tasks, sources };
+    return { tenantId, jobId, quoteRevisionId: head.quoteRevisionId, template, tasks, sources };
   }
 
   private async compose(client: PoolClient, plan: Awaited<ReturnType<CrewBriefRepository["planTasks"]>>,
     trade: string, accessWindow: string, photoIds: string[]): Promise<CrewBriefContent> {
+    // An access window saved before the fixed form (for example "Key deposit GBP20") no longer rebuilds, so its
+    // brief reads stale and can't be exported.
+    if (!isAccessWindow(accessWindow)) throw new CrewBriefError("CREW_BRIEF_OUT_OF_DATE");
     const tasks = plan.tasks.filter(task => task.trade === trade);
     if (!tasks.length) throw new CrewBriefError("CREW_BRIEF_TRADE_NOT_FOUND");
     const { rows: found } = await client.query<CrewBriefContent["photos"][number]>(`
@@ -308,6 +347,11 @@ export class CrewBriefRepository {
       FROM app.evidence_object o JOIN app.job j ON (j.tenant_id, j.id) = (o.tenant_id, o.job_id)
       WHERE o.tenant_id = $1 AND o.job_id = $2 AND o.id = ANY($3::uuid[])
         AND o.kind = 'original' AND o.content_type LIKE 'image/%'
+        -- A site photo only: a certificate or other document stored as an image is not a photo for the crew.
+        AND o.evidence_type = ANY(ARRAY['site_photo', 'pre_cover_photo', 'completion_photo', 'excavation_photo'])
+        -- A photo marked wrong subject, revoked or failing verification is no longer evidence: it can't be
+        -- picked, and a brief that holds one no longer rebuilds, so it reads as out of date.
+        AND NOT EXISTS (SELECT FROM app.evidence_invalidation i WHERE (i.tenant_id, i.evidence_id) = (o.tenant_id, o.id))
     `, [plan.tenantId, plan.jobId, photoIds]);
     const photos = photoIds.map(id => found.find(photo => photo.evidenceId === id));
     if (photos.some(photo => !photo)) throw new CrewBriefError("CREW_BRIEF_PHOTO_NOT_FOUND");
@@ -321,15 +365,18 @@ export class CrewBriefRepository {
     `, [plan.tenantId, refs]) : { rows: [] };
     const crewName = new Map(crew.map(row => [row.crewId, row.displayName]));
     const owner = (task: (typeof tasks)[number]) =>
-      task.assigneeRef ? crewName.get(task.assigneeRef) ?? null : task.assignee ?? null;
+      named(task.assigneeRef ? crewName.get(task.assigneeRef) : task.assignee);
+    // A template task's own name; a custom task's title is the quote line's wording, so it gets a fixed one.
+    const title = (key: string) => plan.template.tasks.find(entry => entry.key === key)?.title ?? CUSTOM_TITLE;
     return {
-      version: "v2-crew-brief.v1", trade, quoteRevisionId: plan.quoteRevisionId, accessWindow,
+      version: "v2-crew-brief.v2", trade, quoteRevisionId: plan.quoteRevisionId, accessWindow,
       tasks: tasks.map((task, index) => {
         const source = plan.sources.get(task.scopeItemId)!;
-        return { position: index + 1, scopeItemId: task.scopeItemId, taskKey: task.key, title: task.title,
-          scope: { description: source.description, quantity: source.quantity, unit: source.unit },
+        return { position: index + 1, scopeItemId: task.scopeItemId, taskKey: task.key, title: title(task.key),
+          scope: measured(source.quantity, source.unit),
           durationMinutes: task.durationMinutes, visit: task.scheduledDate ?? null, owner: owner(task),
           ...(task.assigneeRef && { ownerRef: task.assigneeRef }),
+          ...(task.needsReview && { needsReview: true as const }),
           proofNeeded: [...task.proofPoints] };
       }),
       photos: photos as CrewBriefContent["photos"],

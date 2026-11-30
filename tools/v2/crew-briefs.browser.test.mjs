@@ -135,7 +135,10 @@ for (const width of [360, 1280]) {
       const versionText = await tiler.locator(".tag").innerText();
       const initialVersion = versionText === "No brief yet" ? 0 : Number(versionText.replace("Version ", ""));
       const initialButton = initialVersion ? "Make a new version" : "Make brief";
-      const window = `Weekday mornings · ${width}px · ${Date.now()}`;
+      // D4 (#1139) takes the access window only as days and times, so each run varies the start time to make a new version.
+      const second = Math.floor(Date.now() / 1000) % 600;
+      const start = `${String(6 + Math.floor(second / 60)).padStart(2, "0")}:${String(second % 60).padStart(2, "0")}`;
+      const window = `${width === 360 ? "Weekdays" : "Weekends"} ${start} to 16:00`;
       await access.fill(window);
       await tiler.getByRole("button", { name: initialButton, exact: true }).click();
       await expect(tiler.getByRole("alert")).toContainText("Could not confirm the save");
@@ -148,7 +151,7 @@ for (const width of [360, 1280]) {
       await expect(tiler.locator(".tag")).toHaveText(`Version ${initialVersion + 1}`);
       await expect(access).toHaveValue(window);
       await expect(tiler).toContainText("Proof needed");
-      const revisedWindow = `${window} · afternoons by agreement`;
+      const revisedWindow = `${window}; Saturdays 09:00 to 12:00`;
       await access.fill(revisedWindow);
       await tiler.getByRole("button", { name: "Make a new version", exact: true }).click();
       await expect(tiler.locator(".tag")).toHaveText(`Version ${initialVersion + 2}`);

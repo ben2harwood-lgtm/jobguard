@@ -9,7 +9,7 @@ const enabled = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGU
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 function failure(error: unknown) {
   if (error instanceof CrewBriefError || error instanceof WorkPlanError) return reply({ code: error.code },
-    error.code.endsWith("CONFLICT") ? 409 : error.code.endsWith("EDITOR_REQUIRED") ? 403 : 400);
+    error.code.endsWith("CONFLICT") || error.code === "CREW_BRIEF_OUT_OF_DATE" ? 409 : error.code.endsWith("EDITOR_REQUIRED") ? 403 : 400);
   return practiceFailure(error) ?? reply({ code: "CREW_BRIEFS_UNAVAILABLE" }, 503);
 }
 

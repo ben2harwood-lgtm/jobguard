@@ -17,6 +17,8 @@ async function read<T>(path: string, command?: CrewBriefCommand): Promise<T> {
   return data;
 }
 
+const ACCESS_EXAMPLE = "Weekdays 08:30 to 16:00";
+
 function TradeBrief({ path, trade, brief, planned, saved }: {
   path: string; trade: string; brief: Brief | undefined; planned: boolean; saved: (brief: Brief) => void;
 }) {
@@ -43,8 +45,11 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
       setNotice(brief?.version === result.version ? "Brief unchanged. Nothing was sent." : "Brief saved. Nothing was sent.");
     } catch (error) {
       const conflict = error instanceof Error && /CREW_BRIEF_(VERSION|COMMAND)_CONFLICT/u.test(error.message);
+      // D4 (#1139) takes the access window only as days and times; the rest of the command is built here.
+      const invalid = error instanceof Error && error.message === "CREW_BRIEF_INVALID_COMMAND";
       setStale(conflict);
       setProblem(conflict ? "The brief changed since you opened it. Reload before making another version."
+        : invalid ? `Write the access window as days and times, for example "${ACCESS_EXAMPLE}".`
         : "Could not confirm the save. Try the same action again.");
     } finally { inFlight.current = false; setBusy(false); }
   }
@@ -70,8 +75,8 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
       <p><strong>Access</strong> · {content.accessWindow}</p>
       <ol>{content.tasks.map(task => <li key={`${task.scopeItemId}/${task.taskKey}`}>
         <h4>{task.title}</h4>
-        <p><strong>What to do</strong> · {task.scope.description}
-          {task.scope.quantity !== null && ` · ${task.scope.quantity} ${task.scope.unit ?? ""}`}</p>
+        {/* D4 (#1139): a brief carries no quote wording, only a quantity in an allowed unit. */}
+        {task.scope.quantity !== null && <p><strong>Quantity</strong> · {task.scope.quantity} {task.scope.unit ?? ""}</p>}
         <p><strong>Duration</strong> · {task.durationMinutes} minutes</p>
         <p><strong>When</strong> · {task.visit ?? "To be agreed"}{task.owner && ` · ${task.owner}`}</p>
         <p><strong>Proof needed</strong> · {task.proofNeeded.join("; ") || "None recorded"}</p>
@@ -82,11 +87,12 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
     <div className="card-body form">
       {planned && <form className="form" onSubmit={event => void generate(event)}>
         <label>Access window<input required maxLength={200} value={accessWindow} disabled={busy || stale}
-          onChange={event => setAccessWindow(event.target.value)}/></label>
+          placeholder={ACCESS_EXAMPLE} onChange={event => setAccessWindow(event.target.value)}/></label>
         <div><button type="submit" className="btn primary" disabled={busy || stale || !accessWindow.trim()}>
           {busy ? "Working…" : brief ? "Make a new version" : "Make brief"}</button></div>
       </form>}
-      {brief && <div><button type="button" className="btn" disabled={busy} onClick={() => void download()}>Internal copy</button></div>}
+      {/* D4 (#1139) refuses to export an out-of-date brief, so the copy is offered only for a current one. */}
+      {brief && brief.current !== false && <div><button type="button" className="btn" disabled={busy} onClick={() => void download()}>Internal copy</button></div>}
       {notice && <p role="status">{notice}</p>}
       {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
       {stale && <div><button type="button" className="btn" onClick={() => window.location.reload()}>Reload briefs</button></div>}

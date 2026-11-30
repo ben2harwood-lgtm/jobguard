@@ -10,7 +10,7 @@ const params = { params: Promise.resolve({ id: jobId }) };
 const origin = "https://phone.fictional.invalid";
 const get = (query = "") => GET(new Request(`http://127.0.0.1:3400/crew-briefs${query}`), params);
 const command = () => ({ version: "v2-crew-brief-command.v1", commandId: crypto.randomUUID(), trade: "tiler",
-  expectedVersion: 0, accessWindow: "Weekday mornings", photoIds: [] });
+  expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] });
 const post = (body: unknown, headers: Record<string, string> = { origin }) => POST(new Request("http://127.0.0.1:3400/crew-briefs", {
   method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers },
 }), params);
@@ -96,7 +96,8 @@ describe("V2-D5B-B crew briefs boundary", () => {
     expect(mocks.workspace).not.toHaveBeenCalled();
   });
   it.each([{}, { ...command(), expectedVersion: -1 }, { ...command(), tenantId: jobId },
-    { ...command(), actorMembershipId: jobId }, { ...command(), photoIds: ["invalid"] }])("refuses malformed commands and authority overrides", async input => {
+    { ...command(), actorMembershipId: jobId }, { ...command(), photoIds: ["invalid"] },
+    { ...command(), accessWindow: "Mornings, £250 extra" }, { ...command(), trade: "tiler £250" }])("refuses malformed commands and authority overrides", async input => {
     expect((await post(input)).status).toBe(400); expect(mocks.workspace).not.toHaveBeenCalled();
   });
   it("refuses malformed JSON before calling the application", async () => {
@@ -107,6 +108,12 @@ describe("V2-D5B-B crew briefs boundary", () => {
     ["CREW_BRIEF_EDITOR_REQUIRED", 403], ["CREW_BRIEF_ACCEPTED_PLAN_REQUIRED", 400]] as const)("passes %s as a code", async (code, status) => {
     mocks.generate.mockRejectedValue(new CrewBriefError(code));
     const response = await post(command()); expect(response.status).toBe(status); expect(await response.json()).toEqual({ code });
+  });
+  it("refuses to download a brief D4 says is out of date", async () => {
+    mocks.exportInternal.mockRejectedValue(new CrewBriefError("CREW_BRIEF_OUT_OF_DATE"));
+    const response = await get("?trade=tiler&export=internal");
+    expect(response.status).toBe(409); expect(response.headers.get("content-disposition")).toBeNull();
+    expect(await response.json()).toEqual({ code: "CREW_BRIEF_OUT_OF_DATE" });
   });
   it("preserves access failures from D4 on read, generate and export", async () => {
     const denied = new Error("private session details"); mocks.workspace.mockRejectedValue(denied);

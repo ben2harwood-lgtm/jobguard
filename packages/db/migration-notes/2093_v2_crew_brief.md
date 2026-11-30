@@ -12,8 +12,10 @@ editor, server time and the brief revision it returned. A command that finds
 the current brief unchanged gets a receipt but no new revision, so a replay
 returns the same result and a changed replay is refused. Each recorded command
 also appends one tenant audit event in the same transaction (identifiers,
-counts and hashes only); a replay appends nothing. The brief is built only from plan tasks, scope wording and the picked
-photos. It stores no price or value, and no commercial-integrity source is read.
+counts and hashes only); a replay appends nothing. The brief is built only from structured plan fields (template task
+names, trade, a quantity with a known unit, dates, crew names), an access window in a fixed days-and-times form and the
+picked photos. No quote-line or scope wording reaches it. It stores no price or value, and no commercial-integrity
+source is read.
 Composite foreign keys bind each brief to its job's plan revision and each photo
 to an original image of the same job. Runtime can only read and append to
 visible jobs.
