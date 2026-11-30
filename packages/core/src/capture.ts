@@ -50,7 +50,8 @@ export function suggestCapturePartyClause(text: string): {
   customer: { text: string; start: number; end: number };
   site: { text: string; start: number; end: number };
 } | null {
-  const clauses = [...text.matchAll(/\bfor\s+([^,;!?\r\n]+?)\s+at\s+/giu)];
+  // RT-FIX-21 item 6: a customer name is at most a title and four words, so the scan is bounded (linear on long notes).
+  const clauses = [...text.matchAll(/\bfor\s+([^,;!?\r\n]{1,80}?)\s+at\s+/giu)];
   if (clauses.length !== 1) return null;
   const clause = clauses[0]!;
   const name = clause[1]!;

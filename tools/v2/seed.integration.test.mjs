@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
-import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf } from "../../packages/core/dist/index.js";
+import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, statesPrice } from "../../packages/core/dist/index.js";
 import { DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewContactRepository } from "../../packages/db/dist/index.js";
@@ -2989,6 +2989,52 @@ test("#1132 review: a bathroom shown as one figure is never previewed while a li
     assert.doesNotMatch(pdf, /2400|eight hundred|80 cash/u);
     assert.doesNotMatch(JSON.stringify((await sqeSnapshot(view.documentId)).snapshot), /2400|eight hundred|80 cash/u);
   }
+});
+test("#1132 + RT-FIX-21: the typed Smith job with the kitchen shown as one total is never previewed while a kitchen row says its price", async () => {
+  const smith = JSON.parse(readFileSync(new URL("../../docs/fixtures/ai/spoken-quote-understanding/capture-typed-rooms.v1.json", import.meta.url), "utf8"))
+    .cases.find(c => c.id === "smith-typed").text;
+  const { sessionId } = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const saved = await app.capture.create({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
+    fixtureId: "v2-smith-typed", source: { kind: "text", text: smith } });
+  const roomOf = new Map(saved.proposal.lines.map(line => [line.scopeItemId, line.room]));
+  const kitchen = saved.proposal.lines.filter(line => line.room === "Kitchen");
+  // The reader leaves the bare figure in the words ("fit new ones for 2400") and the price box empty, as typed.
+  assert.ok(kitchen.some(line => statesPrice(line.description.value)), JSON.stringify(kitchen.map(line => line.description.value)));
+  const review = await app.capture.save(saved.jobId, {
+    contractVersion: "proposal_review_command_v1", expectedRevision: 0,
+    review: { version: "proposal_review_v1", jobId: saved.jobId, proposalId: saved.proposalId, reviewId: saved.reviewId, revision: 0,
+      questions: saved.proposal.questions.map(({ question }) => ({ id: randomUUID(), question: question.value, blocking: true,
+        disposition: "answered", answer: "The fictional builder will clear each room." })),
+      lines: saved.proposal.lines.map(line => ({ id: line.id, scopeItemId: line.scopeItemId, origin: "proposal", description: line.description.value,
+        room: line.room, category: "Other", quantity: "1", unit: "item", unitPricePence: 10000, disposition: "accepted",
+        dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: line.sourceExcerpt })) },
+  });
+  await app.capture.confirm(saved.jobId, { contractVersion: "proposal_review_confirm_v1", commandId: randomUUID(), expectedRevision: review.review.revision });
+  const partyView = await app.parties.view({ sessionId }, saved.jobId);
+  await app.parties.command({ sessionId }, saved.jobId, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(), expectedJobRevision: partyView.jobRevision,
+    expectedBindingId: null, customerRef: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Smith Customer", email: "smith@jobguard-v2.invalid", phone: "+447700900044" },
+    site: { version: "site.v1", addressLines: ["9 Pretend Row"], town: "Sampleford", postcode: "ZY1 0AB" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { scope } = await app.quote.get(saved.jobId);
+  const lines = scope.map(line => ({ ...line, id: randomUUID(), origin: "captured", included: true, exclusionReason: null,
+    discountPercent: "0", taxTreatment: M1_QUOTE_POLICY.taxTreatment, rateProvenance: "entered", category: "Other", region: null }));
+  const rooms = [...new Set(lines.map(line => roomOf.get(line.scopeItemId)))];
+  const layout = kitchenMode => rooms.map(name => ({ name, mode: name === "Kitchen" ? kitchenMode : "itemised",
+    scopeItemIds: lines.filter(line => roomOf.get(line.scopeItemId) === name).map(line => line.scopeItemId) }));
+  const draftId = randomUUID();
+  const save = (expectedRevision, sections) => app.quote.save(saved.jobId, { contractVersion: "quote_draft_command_v1", draftId, expectedRevision,
+    currency: M1_QUOTE_POLICY.currency, taxPolicyVersion: M1_QUOTE_POLICY.taxPolicyVersion, lines, sections });
+  const preview = () => app.quote.preview(saved.jobId, { version: "quote-preview-command.v1", recipient: "smith@jobguard-v2.invalid" });
+  await save(0, layout("room_total"));
+  await assert.rejects(preview(), { message: "QUOTE_ROOM_PRICE_IN_WORDING" });
+  // Itemised, every row shows its own price, so the same words may be previewed.
+  await save(1, layout("itemised"));
+  assert.ok((await preview()).document.lines.some(line => line.description === "fit new ones for 2400"));
 });
 test("second desktop review P2-8: an exclusion with 500-character words and a 200-character reason previews and prints in full", async () => {
   const { context, jobId, ids, lines, save, preview } = await sqeQuote();
