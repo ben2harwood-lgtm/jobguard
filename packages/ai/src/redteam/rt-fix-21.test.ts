@@ -183,3 +183,22 @@ describe("RT-FIX-21 pre-review and desktop review 7282058581: inc VAT, slash cou
       expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
     });
 });
+
+describe("RT-FIX-21 demo variant: kitchen first, that'll be, we need to, wants painting, call it", () => {
+  const text = "So we've got the kitchen first. We need to take out the old units, that'll be £400. Then we're fitting a new worktop for £600. In the bathroom we need to tile the floor, £200. And the hallway wants painting, call it £300.";
+  it("keeps each price on its own work, in its room, with the default title", () => {
+    expect(rows(text).map(row => [row.description, row.price])).toEqual([
+      ["take out the old units", 40000], ["fitting a new worktop", 60000], ["tile the floor", 20000], ["the hallway wants painting, call it £300", null]]);
+    expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([40000, 60000, 20000, null]);
+    expect(room(text)).toEqual(["Kitchen", "Kitchen", "Bathroom", "Hallway"]);
+    expect(capture(text).title.value).toBe("Work described in your words");
+  });
+  it("\"call it £300\" is a hedged price for the hallway: asked about, never a correction of the bathroom floor", () => {
+    const asked = capture(text).questions.map(q => q.question.value);
+    expect(asked).toContain("Confirm price: the hallway wants painting, call it £300");
+    expect(asked.some(q => /correction/iu.test(q))).toBe(false);
+  });
+  it("\"call it\" after an earlier price in the same sentence stays a correction (price open)", () => {
+    expect(capture("Paint the hallway for £250, call it £300.").lines.map(line => line.unitPricePence.value)).toEqual([null]);
+  });
+});

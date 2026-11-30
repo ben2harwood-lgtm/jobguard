@@ -338,7 +338,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
   while (trimEnd > 0) {
     if (/[\s,]/u.test(description[trimEnd - 1]!)) { trimEnd--; continue; }
     // RT-FIX-21: "tiling the floor, that's £200": the "that's" before a price is a price word too.
-    const priceWord = /\s(?:for|at|that['’]?s|that is|which is|it['’]s)$/iu.exec(description.slice(Math.max(0, trimEnd - 9), trimEnd));
+    const priceWord = /\s(?:for|at|that['’]?s|that is|which is|it['’]s|that['’]ll be|that will be|call it)$/iu.exec(description.slice(Math.max(0, trimEnd - 13), trimEnd));
     if (!priceWord) break;
     trimEnd -= priceWord[0].length;
   }

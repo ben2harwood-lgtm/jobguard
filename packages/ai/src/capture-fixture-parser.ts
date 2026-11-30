@@ -125,7 +125,9 @@ export const spokenCorrection = new RegExp(
   `|(?:change|revise|replace)\\s+(?:(?:that|the|first)\\s+)*(?:price|figure|amount|first\\s+item|room)\\b|change\\s+the\\s+first\\s+item|change\\s+that\\s+to|revise\\b[^.;!?\\r\\n]{0,60}?\\bprice|the\\b[^.;!?\\r\\n]{0,60}?\\bfigure\\s+was\\s+wrong` +
   `|that\\s+(?:should\\s+be|was\\s+euros|figure\\s+is\\s+a\\s+credit)` +
   `|(?:do\\s+not|don't)\\s+(?:use|bother)|we\\s+are\\s+not\\s+doing|leave\\b[^.;!?\\r\\n]{0,60}?\\bout|cannot\\s+give\\s+a\\s+figure` +
-  `|or\\s+rather|call\\s+it(?:\\s+[^;!?\\r\\n]{1,100}?\\binstead|(?=\\s)))\\b`, "iu");
+  // RT-FIX-21: ", call it £300" right after work words with no earlier amount in the sentence ("the hallway wants
+  // painting, call it £300") is that item's own (hedged) price, not a correction; anywhere else "call it" stays a correction.
+  `|or\\s+rather|call\\s+it(?:\\s+[^;!?\\r\\n]{1,100}?\\binstead|(?<=(?:[£€$\\d]|\\b(?:pounds?|quid|grand|hundred|thousand|k)\\b)[^.!?;\\r\\n]{0,300}call\\s+it)(?=\\s)|(?<!\\p{L}\\s*,\\s*call\\s+it)(?=\\s)))\\b`, "iu");
 const correctionAtStart = new RegExp(spokenCorrection.source, "iuy");
 export function startsWithCorrection(value: string): boolean {
   correctionAtStart.lastIndex = 0;
@@ -403,6 +405,13 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     if (!recognition.unpunctuated) {
       const opener = /^(?:(?:right|ok(?:ay)?|so|well|now|and|then)\b[,\s]+)+/iu.exec(value);
       if (opener && value.length > opener[0].length) { value = value.slice(opener[0].length); at += opener[0].length; }
+      // RT-FIX-21: "So we've got the kitchen first." names the room the next work is in; it is never the job title.
+      const got = new RegExp(`^(?:we['’]ve\\s+got|we\\s+have(?:\\s+got)?|starting\\s+(?:with|in)|start\\s+(?:with|in))\\s+(?=(?:the\\s+)?${roomPart}(?:\\s+first)?[\\s,]*$)`, "iu").exec(value);
+      if (got) {
+        chunks.push({ value: value.slice(got[0].length).replace(/(?:\s+first)?[\s,]*$/iu, ""), start: at + got[0].length });
+        spokenJoins = true;
+        return;
+      }
       // Only chatty speech moves the room out: after an opener, or before "we're …". Plain "In the kitchen fit …" is unchanged.
       const lead = new RegExp(`^(?:in|on)\\s+(?:the\\s+)?${roomPart}(?![\\p{L}])[,\\s]+`, "iu").exec(value);
       if (lead && /\p{L}/u.test(value.slice(lead[0].length))
@@ -748,7 +757,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // A trailing stated price is separate from the work description, and so is the "for" before it.
         // RT-FIX-21 item 17: no trailing comma or colon is left on a description ("Tile the floor,").
         const description = rate && (each || !after)
-          ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/,?\s*\b(?:that['’]?s|that is|which is|it['’]?s)$/iu, "").replace(/[,;:]$/u, "").trimEnd() : chunk.value;
+          ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/,?\s*\b(?:that['’]?s|that is|which is|it['’]?s|that['’]ll be|that will be|call it)$/iu, "").replace(/[,;:]$/u, "").trimEnd() : chunk.value;
         const kept = description.slice(0, 500);
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
         // A spoken count is kept when no price is stated, or when the price is for one. A price for several is a line price.
