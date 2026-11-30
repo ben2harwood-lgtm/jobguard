@@ -87,15 +87,18 @@ describe("V2-Q92 price book", () => {
 
   it("work that is not fitting never takes a fitted price, unless the rate names that work (Q92-FIX)", () => {
     const socket = rate(), door = rate({ name: "Door", trade: "Carpentry", pencePerUnit: 9_000 });
-    for (const description of ["Remove double sockets", "Move two double sockets", "Repair double sockets", "Take out double sockets"]) {
+    for (const description of ["Remove double sockets", "Move two double sockets", "Repair double sockets", "Take out double sockets",
+      "Removing double sockets", "Removed double sockets", "Stripped out double sockets", "Moving two double sockets", "Took out double sockets"]) {
       expect(priceFromBook([line({ description })], [socket]))
         .toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
     }
     expect(priceFromBook([line({ description: "Remove and refit a door", trade: "Carpentry", unit: null })], [door]))
       .toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
     const removal = rate({ name: "Remove radiator", trade: "Plumbing", pencePerUnit: 4_000 });
-    expect(priceFromBook([line({ description: "Remove the radiators", trade: "Plumbing", unit: null })], [removal])[0])
-      .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 4_000 }));
+    for (const description of ["Remove the radiators"]) {
+      expect(priceFromBook([line({ description, trade: "Plumbing", unit: null })], [removal])[0])
+        .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 4_000 }));
+    }
   });
 
   it("a material adds its markup once, rounded half-even to the penny", () => {

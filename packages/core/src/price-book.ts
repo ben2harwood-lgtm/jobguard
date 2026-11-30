@@ -120,8 +120,8 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   if (!nameFits) return null;
   if (rate.kind === "labour") return lineUnit === rateUnit ? named.length : null;
   // "Remove double sockets" is not fitting them: the fitted price does not apply unless the rate names that work.
-  const rateWords = words(rate.name);
-  if ([...lineWords].some(word => NOT_FITTING.has(word) && !rateWords.has(word))) return null;
+  const rateWork = new Set([...words(rate.name)].map(notFittingBase));
+  if ([...lineWords].some(word => { const base = notFittingBase(word); return base !== null && !rateWork.has(base); })) return null;
   if (!phraseEndsItem(tokens(rate.name).filter(token => token !== "|" && !STOP_WORDS.has(token)), lineTokens)) return null;
   // "6 sockets" has unit "socket" or none; both meet a "Double socket, each" rate. Only the item's own noun counts:
   // "days" or "m" is a different unit even when the line also names the item.
@@ -141,6 +141,19 @@ const WORK_VERBS = new Set(["install", "hang", "rehang", "refit", "reinstall", "
  */
 const NOT_FITTING = new Set(["remove", "removal", "strip", "disconnect", "dispose", "move", "relocate", "repair", "refit", "rehang",
   "reinstall", "reuse", "take", "clear", "demolish", "service", "overhaul", "refurbish", "reposition", "lift"]);
+const NOT_FITTING_IRREGULAR: Record<string, string> = { took: "take", taken: "take", taking: "take" };
+
+/** The not-fitting work a word names, in any verb form ("removing", "removed", "stripped"), or null. */
+function notFittingBase(word: string): string | null {
+  if (NOT_FITTING.has(word)) return word;
+  if (NOT_FITTING_IRREGULAR[word]) return NOT_FITTING_IRREGULAR[word];
+  for (const suffix of ["ing", "ed", "es", "s"]) {
+    if (!word.endsWith(suffix)) continue;
+    const stem = word.slice(0, -suffix.length);
+    for (const base of [stem, `${stem}e`, stem.slice(0, -1)]) if (NOT_FITTING.has(base)) return base;
+  }
+  return null;
+}
 
 /**
  * A line names several items when two or more of its joined parts hold a word that is not a work word: "double sockets
