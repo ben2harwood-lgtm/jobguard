@@ -98,6 +98,9 @@ export function staleRoomPrice(root: ParentNode, covered: ReadonlyMap<string, st
     // A room every row moved out of is gone: its price covers nothing now (desktop P1 on cbfc159b). Rows moved into
     // another priced room are checked against that room's own price.
     if (!group) continue;
+    // A room with no row counted toward the total (its last row dismissed, or moved out of a room made with Add room)
+    // shows no pricing choice, so its price covers nothing until a row counts there again (desktop P1 on 3134ded1).
+    if (!group.querySelector("fieldset.room-quote")) continue;
     // Itemised is the builder's choice only once they pick it: a rename or merge resets the editor's choice to
     // Itemised, so a renamed room keeps its check until a choice is pressed there (desktop P1 on cbfc159b).
     if (!renamed.has(room) && group.querySelector<HTMLInputElement>("fieldset.room-quote input[type=radio]")?.checked) continue;

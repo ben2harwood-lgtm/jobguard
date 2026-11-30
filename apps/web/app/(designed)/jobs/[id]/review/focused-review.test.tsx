@@ -523,8 +523,9 @@ describe("V2-SQ-N focused review screen", () => {
     expect([...nav.applied.keys()]).toEqual(["Utility"]);
     // Desktop P1s on cbfc159b: a renamed room's price is checked even though the editor reset it to Itemised, until a
     // choice is pressed there; and a room every row moved out of is gone, so its price covers nothing.
-    const group = (room: string, itemised: boolean) => ({ getAttribute: (name: string) => name === "aria-label" ? room : null,
-      querySelector: (selector: string) => selector.includes("radio") ? { checked: itemised } : null,
+    const group = (room: string, itemised: boolean, counted = true) => ({ getAttribute: (name: string) => name === "aria-label" ? room : null,
+      querySelector: (selector: string) => !counted ? null : selector.includes("radio") ? { checked: itemised }
+        : selector === "fieldset.room-quote" ? {} : null,
       querySelectorAll: () => [] });
     const rooms = (...groups: ReturnType<typeof group>[]) => ({ querySelectorAll: (selector: string) =>
       selector === "section.room-group" ? groups : [] }) as unknown as ParentNode;
@@ -532,6 +533,13 @@ describe("V2-SQ-N focused review screen", () => {
     expect(staleRoomPrice(rooms(group("Utility", true)), covered, new Set(["Utility"]))).toBe("Utility");
     expect(staleRoomPrice(rooms(group("Utility", true)), covered, new Set())).toBeNull();
     expect(staleRoomPrice(rooms(), covered, new Set(["Utility"]))).toBeNull();
+    // Desktop P1 on 3134ded1: a room whose last counted row was dismissed (or moved out of a room made with Add room)
+    // still shows, with no pricing choice; its price covers nothing, so it can't block Save. A priced room that still
+    // counts rows is checked as before.
+    expect(staleRoomPrice(rooms(group("Utility", true, false)), covered, new Set(["Utility"]))).toBeNull();
+    expect(staleRoomPrice(rooms(group("Utility", false, false)), covered)).toBeNull();
+    expect(staleRoomPrice(rooms(group("Utility", false, false), group("Hall", false)),
+      new Map<string, string | null>([["Utility", "[old rows]"], ["Hall", "[old rows]"]]))).toBe("Hall");
     // Desktop P2 on 80a2df11: Move to… with a new room's name typed is a change Save would not keep.
     const moveField = { value: "Utility" };
     const root = { querySelectorAll: (selector: string) => selector === 'input[aria-label="New room name"]' ? [moveField] : [] } as unknown as ParentNode;

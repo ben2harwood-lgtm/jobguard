@@ -324,6 +324,17 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await expect(page.getByTestId("focused-review-total-top")).toContainText("Total so far", { timeout: 30_000 });
   expect(await totalPence()).toBe(totalAt950);
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+  // Desktop P1 on 3134ded1: a one price applied and saved on a one-row room, then that row dismissed. The room stays
+  // with no pricing choice and its price covers nothing, so Save review goes through; accepting the row again does too.
+  await applyHallway();
+  await saveNow();
+  await page.getByRole("button", { name: "Dismiss paint the walls", exact: true }).click();
+  await expect(hallway.locator("fieldset.room-quote")).toHaveCount(0);
+  await saveNow();
+  await expect(stalePrice).toHaveCount(0);
+  await page.getByRole("button", { name: "Accept paint the walls", exact: true }).click();
+  await saveNow();
+  await expect(stalePrice).toHaveCount(0);
 
   // Confirm scope saves, then hands off to the full job's quote, where the customer and site, pricing and the
   // preview live. Nothing is priced on this screen, so no typed rate can be left behind.
