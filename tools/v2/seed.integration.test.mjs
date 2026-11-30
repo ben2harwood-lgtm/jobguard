@@ -1878,8 +1878,10 @@ test("each sum input takes current off the enquiry and regenerating gives the co
     assert.ok(tiles.changed.includes(input), `${input}: ${JSON.stringify(tiles)}`);
     assert.equal(tiles.quantities, true, input);
 
-    const commandId = randomUUID();
-    const [regenerated, retried] = await Promise.all([generate(commandId), generate(commandId)]);
+    // One command sent twice at once. Each generate() reads the version first, so under load the second read could
+    // land after the first commit and send a different expected version: a changed replay, refused as a conflict.
+    const retry = { version: "v2-material-enquiry-generate.v1", commandId: randomUUID(), expectedVersion: old.version };
+    const [regenerated, retried] = await Promise.all([materials.generate(jobId, retry), materials.generate(jobId, retry)]);
     assert.equal(regenerated.enquiry.version, old.version + 1, input);
     assert.deepEqual(retried.enquiry, regenerated.enquiry);
     assert.equal(regenerated.enquiry.current, true, input);
