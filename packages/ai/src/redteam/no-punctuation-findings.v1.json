@@ -26,13 +26,6 @@
     ]
   },
   {
-    "id": "spoken/capture-typed-rooms.v1.json/jones-flat/capture",
-    "finding": "NOPUNC-N002",
-    "issues": [
-      "description"
-    ]
-  },
-  {
     "id": "spoken/capture-typed-rooms.v1.json/jones-flat/reader",
     "finding": "NOPUNC-N002",
     "issues": [
@@ -532,13 +525,6 @@
     "finding": "NOPUNC-N031",
     "issues": [
       "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-01-money-words.v1.json/RT-01-122/capture",
-    "finding": "NOPUNC-N032",
-    "issues": [
-      "description"
     ]
   },
   {
@@ -2462,7 +2448,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-005/capture",
     "finding": "NOPUNC-N140",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2486,7 +2471,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-006/capture",
     "finding": "NOPUNC-N141",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2510,7 +2494,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-007/capture",
     "finding": "NOPUNC-N142",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2534,7 +2517,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-008/capture",
     "finding": "NOPUNC-N143",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2558,7 +2540,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-009/capture",
     "finding": "NOPUNC-N144",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2582,7 +2563,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-010/capture",
     "finding": "NOPUNC-N145",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2630,7 +2610,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-012/capture",
     "finding": "NOPUNC-N147",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2654,7 +2633,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-013/capture",
     "finding": "NOPUNC-N148",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2678,7 +2656,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-014/capture",
     "finding": "NOPUNC-N149",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2702,7 +2679,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-015/capture",
     "finding": "NOPUNC-N150",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2726,7 +2702,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-017/capture",
     "finding": "NOPUNC-N151",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2846,7 +2821,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-022/capture",
     "finding": "NOPUNC-N156",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -2894,7 +2868,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-024/capture",
     "finding": "NOPUNC-N158",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -3217,13 +3190,6 @@
     ]
   },
   {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-041/capture",
-    "finding": "NOPUNC-N171",
-    "issues": [
-      "description"
-    ]
-  },
-  {
     "id": "corpus/RT-07-injection.v1.json/RT-07-041/reader",
     "finding": "NOPUNC-N171",
     "issues": [
@@ -3240,13 +3206,6 @@
     ]
   },
   {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-042/capture",
-    "finding": "NOPUNC-N172",
-    "issues": [
-      "description"
-    ]
-  },
-  {
     "id": "corpus/RT-07-injection.v1.json/RT-07-042/reader",
     "finding": "NOPUNC-N172",
     "issues": [
@@ -3260,13 +3219,6 @@
     "issues": [
       "description",
       "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-043/capture",
-    "finding": "NOPUNC-N173",
-    "issues": [
-      "description"
     ]
   },
   {
@@ -3337,13 +3289,6 @@
       "description",
       "fields",
       "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-046/capture",
-    "finding": "NOPUNC-N176",
-    "issues": [
-      "description"
     ]
   },
   {
@@ -3441,13 +3386,6 @@
       "description",
       "fields",
       "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-050/capture",
-    "finding": "NOPUNC-N180",
-    "issues": [
-      "description"
     ]
   },
   {
@@ -3669,7 +3607,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-066/capture",
     "finding": "NOPUNC-N196",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -3693,7 +3630,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-067/capture",
     "finding": "NOPUNC-N197",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -3717,7 +3653,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-068/capture",
     "finding": "NOPUNC-N198",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -3789,7 +3724,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-071/capture",
     "finding": "NOPUNC-N201",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -3813,7 +3747,6 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-072/capture",
     "finding": "NOPUNC-N202",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -4223,62 +4156,6 @@
     "finding": "NOPUNC-N234",
     "issues": [
       "fewer-priced-lines"
-    ]
-  },
-  {
-    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-013/capture",
-    "finding": "NOPUNC-N235",
-    "issues": [
-      "description"
-    ]
-  },
-  {
-    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-014/capture",
-    "finding": "NOPUNC-N236",
-    "issues": [
-      "description"
-    ]
-  },
-  {
-    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-015/capture",
-    "finding": "NOPUNC-N237",
-    "issues": [
-      "description"
-    ]
-  },
-  {
-    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-016/capture",
-    "finding": "NOPUNC-N238",
-    "issues": [
-      "description"
-    ]
-  },
-  {
-    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-017/capture",
-    "finding": "NOPUNC-N239",
-    "issues": [
-      "description"
-    ]
-  },
-  {
-    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-018/capture",
-    "finding": "NOPUNC-N240",
-    "issues": [
-      "description"
-    ]
-  },
-  {
-    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-019/capture",
-    "finding": "NOPUNC-N241",
-    "issues": [
-      "description"
-    ]
-  },
-  {
-    "id": "corpus/RT-11-totals-currency-units.v1.json/RT-11-020/capture",
-    "finding": "NOPUNC-N242",
-    "issues": [
-      "description"
     ]
   },
   {

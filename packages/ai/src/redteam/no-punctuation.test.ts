@@ -11,8 +11,9 @@ const observations: { id: string; issues: string[] }[] = [];
 describe("RT-FIX-17 no-punctuation lane", () => {
   it("loads every source and rejects stale or duplicate findings", () => {
     expect(cases).toHaveLength(1607);
-    // RT-FIX-21 item 11 closed NOPUNC-N117..N130 RT-04 room-sentence capture findings (10 rows): fewer expected failures.
-    expect(findings).toHaveLength(693);
+    // RT-FIX-21 item 11 closed NOPUNC-N117..N130 RT-04 room-sentence capture findings (10 rows); item 8 (priced words out of
+    // capture descriptions) closed 15 more and narrowed 18: fewer expected failures.
+    expect(findings).toHaveLength(678);
     expect(new Set(cases.map(row => row.id)).size).toBe(cases.length);
     expect(new Set(findings.map(row => row.id)).size).toBe(findings.length);
     expect(cases.some(row => row.id.includes("held-out-2.v1.json"))).toBe(true);

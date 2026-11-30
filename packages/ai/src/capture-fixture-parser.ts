@@ -395,6 +395,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const chunks: Cell[] = [], notes: string[] = [];
   const points = amountPoints(text);
   const recognition = plainRecognition(text);
+  // Any spoken correction keeps the earlier clause reading (corrections resolve against whole clauses).
+  const correctionSaid = new RegExp(spokenCorrection.source, "iu").test(text);
   const amountSpans = [...hideRoomNumbers(text).matchAll(amountToken)]
     .map(match => ({ start: match.index, end: match.index + match[0].length }));
   const boundaryAmountStarts = new Map([...hideRoomNumbers(text).matchAll(boundaryPriceLiteral)]
@@ -439,12 +441,16 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     }
     // RT-FIX-21: a bare room word before a work verb ("kitchen fit a new worktop …") opens that room too.
     const bare = recognition.roomLeads && !workRoomPrefix.test(value) ? new RegExp(`^${roomPart}(?![\\p{L}])\\s+`, "iu").exec(value) : null;
-    const room = recognition.unpunctuated ? workRoomPrefix.exec(value) ?? (bare && spokenVerb.test(value.slice(bare[0].length)) ? bare : null) : null;
+    // RT-FIX-21 item 1: a punctuated sentence led by a bare room word and a priced work verb ("Kitchen fit six doors for
+    // £300.") opens that room for its own row; the row never keeps the room word.
+    const punctuatedRoom = !recognition.unpunctuated && !correctionSaid && amounts(value).length ? new RegExp(`^${roomPart}(?![\\p{L}])\\s+`, "iu").exec(value) : null;
+    const room = recognition.unpunctuated ? workRoomPrefix.exec(value) ?? (bare && spokenVerb.test(value.slice(bare[0].length)) ? bare : null)
+      : punctuatedRoom && spokenVerb.test(value.slice(punctuatedRoom[0].length)) ? punctuatedRoom : null;
     if (room && workClause(value.slice(room[0].length))) {
       const heading = room[0].trimEnd();
       chunks.push({ value: heading, start: at });
       chunks.push({ value: value.slice(room[0].length), start: at + room[0].length });
-      spokenJoins = true;
+      if (recognition.unpunctuated) spokenJoins = true;
       return;
     }
     const tail = wholeJobTail.exec(value);
@@ -779,7 +785,11 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const rateValue = rate && !gross ? rate.pence : null;
         // A trailing stated price is separate from the work description, and so is the "for" before it.
         // RT-FIX-21 item 17: no trailing comma or colon is left on a description ("Tile the floor,").
-        const description = rate && (each || !after)
+        // RT-FIX-21 item 8: "paint the walls for £500 to a high standard": the description ends before the priced words
+        // (still the cited source text), so a rate edit never shows two prices; the words after are asked about.
+        // Only a short qualifier comes out ("to a high standard"); words that join more work ("and get the sparky to …")
+        // keep the line whole.
+        const description = rate && (each || !after || /^\s*[,;:]?\s*(?![^.!?]*\b(?:and|then|also|plus|but)\b)[^.!?]{1,40}[.!?]?$/iu.test(after) && !/[\d%]/u.test(after) && !/^\s*(?:a\s+|per\s+)?(?:day|days|hour|hours|week|weeks|visit|visits|night|month)\s*[.!?]?$/iu.test(after))
           ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/,?\s*\b(?:that['’]?s|that is|which is|it['’]?s|that['’]ll be|that will be|call it)$/iu, "").replace(/[,;:]$/u, "").trimEnd() : chunk.value;
         const kept = description.slice(0, 500);
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
@@ -795,7 +805,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         }
         const keepCount = counted && (!rate || each || counted.count === 1);
         return {
-          description: { value: kept, provenance: chunk.inferred ? { kind: "inferred", note: "Work description assembled around the customer and site clause; check the original source" } : extracted(chunk.start, kept.length) },
+          description: { value: kept, provenance: chunk.inferred ? { kind: "inferred", note: "Work description assembled around the customer and site clause; check the original source" }
+            : extracted(chunk.start, kept.length) },
           quantity: chunk.correction ? { value: null, provenance: defaulted("Spoken correction; confirm the quantity") }
             : measured ? { value: measured.count, provenance: { kind: "inferred", note: `Measured as said: ${measured.count} ${measured.unit}; confirm before quoting` } } : keepCount ? { value: String(counted.count), provenance: { kind: "inferred", note: `Spoken as “${counted.said}”; confirm before quoting` } }
             : each ? { value: null, provenance: defaulted("Priced each, but the count was not read; confirm how many") }

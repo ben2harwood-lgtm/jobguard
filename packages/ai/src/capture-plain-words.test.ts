@@ -265,7 +265,10 @@ describe("continuous spoken quotes", () => {
       expect(result.questions.some(q => q.question.value.startsWith("Confirm price: paint the walls"))).toBe(true);
     });
   it("reads only an amount as the other end of a range", () => {
-    expect(rows("paint the walls for £500 to a high standard")).toEqual([["paint the walls for £500 to a high standard", "1", "item", 50000]]);
+    // RT-FIX-21 item 8 (desktop review 7262985393 item 7): the priced words come out of the description, so a rate edit
+    // never shows two prices; the words after it are asked about.
+    expect(rows("paint the walls for £500 to a high standard")).toEqual([["paint the walls", "1", "item", 50000]]);
+    expect(citations("paint the walls for £500 to a high standard").questions.map(q => q.question.value)).toContain("Confirm price: paint the walls for £500 to a high standard; confirm what the stated amount includes.");
     for (const text of ["paint the walls for fifty pounds or sixty", "paint the walls for £400 to a thousand pounds"]) {
       expect(citations(text).lines[0]!.unitPricePence.value).toBeNull();
     }

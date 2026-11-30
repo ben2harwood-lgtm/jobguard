@@ -264,3 +264,48 @@ describe("RT-FIX-21 repair 1 (desktop review 7289434413) and pins from 728918282
     expect(large).toBeLessThan(Math.max(small, 1) * 20);
   });
 });
+
+describe("RT-FIX-21 packet items 8, 7, 5, 16 and 1", () => {
+  const saved = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-items")).lines;
+  it.each(["paint the walls for £500 to a high standard", "Paint the walls for £500 to a high standard."])("8: the saved description never keeps the price: %s", async text => {
+    const lines = await saved(text);
+    expect(lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([[text.startsWith("p") ? "paint the walls" : "Paint the walls", 50000]]);
+    expect(lines[0]!.description.value).not.toMatch(/£|\d/u);
+  });
+  it("8: words that join more work keep the line whole", () => {
+    expect(rows("supply and fit for £3,200 and get the sparky to move two sockets")[0]!.description).toMatch(/move two sockets/u);
+  });
+  it.each(["Fit the door £400 or 500 depending on the finish.", "fit the door £400 or 500 depending on the finish", "Paint the hall £200 or £300.", "paint the hall two hundred or three hundred pounds"])(
+    "7 and 5: an 'or' between two amounts leaves both open with a question: %s", async text => {
+      expect((await saved(text)).map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(capture(text).questions.map(q => q.question.value).join(" ")).toMatch(/Confirm price/u);
+    });
+  it("16: a title total matching its one item is counted once, in both readers", async () => {
+    const text = "JOB: Kitchen refit £300\nITEM: Fit units | £300";
+    const lines = await saved(text);
+    expect(lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+    const job = readSpokenJob("s", text);
+    expect(job.lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+    expect(job.wholeJobPrice?.pence ?? null).toBe(30000);
+  });
+  it("16: a plain line in a structured record becomes a row or a question, never dropped", () => {
+    const text = "JOB: Kitchen refit\nITEM: Fit units | £300\nPaint the ceiling for £100.";
+    const output = capture(text);
+    const said = [...output.lines.map(line => line.description.value), ...output.questions.map(q => q.question.value)].join(" ");
+    expect(said).toMatch(/£100|Paint the ceiling/u);
+    expect(output.lines.some(line => line.unitPricePence.value === 10000 && !/ceiling/iu.test(line.description.value))).toBe(false);
+  });
+  it.each([
+    ["In the kitchen fit six doors at £50 each. In the bathroom replace the taps for £200.", [["fit six doors", "6", 5000], ["replace the taps", "1", 20000]], ["Kitchen", "Bathroom"]],
+    ["Kitchen fit six doors for £300. Tile the bathroom floor for £500. Paint the hall for £200.", [["fit six doors", "1", 30000], ["Tile the bathroom floor", "1", 50000], ["Paint the hall", "1", 20000]], ["Kitchen", "Bathroom", "Hall"]],
+    ["kitchen fit six doors for three hundred pounds tile the bathroom floor for five hundred pounds paint the hall for two hundred pounds", null, ["Kitchen", "Bathroom", "Hall"]],
+  ] as const)("1: saved rows per room, the first priced clause is work and never the title: %s", async (text, want, rooms) => {
+    const lines = await saved(text);
+    if (want) expect(lines.map(line => [line.description.value, line.quantity.value, line.unitPricePence.value])).toEqual(want);
+    if (want) expect(lines.every(line => !/^kitchen\b/iu.test(line.description.value))).toBe(true);
+    else expect(lines.map(line => line.unitPricePence.value)).toEqual([30000, 50000, 20000]);
+    expect(capture(text).title.value).not.toMatch(/doors|£|pounds/iu);
+    expect(room(text)).toEqual(rooms);
+  });
+});
