@@ -235,7 +235,11 @@ describe("credits, reversals and part payments", () => {
     expect(ids["invoice-2"]?.match_valid).toBe(true);
     expect(ids["payment-dup"]).toBeDefined();
     // The second extra reads no projected amounts; the first keeps its own.
-    expect((await all(fin, jobId, extra2).claim()).billing.invoiceLines).toEqual([]);
+    const secondClaim = (await all(fin, jobId, extra2).claim()).billing;
+    expect(secondClaim.invoiceLines).toEqual([]);
+    expect(secondClaim.allocations).toEqual([]);
+    const firstAllocations = (await all(fin, jobId, b.s.extraId).claim()).billing.allocations;
+    expect(firstAllocations.filter(a => a.current).map(a => a.sourceRef)).toEqual(["receipt"]);
     // (A later carry-forward run holds the same amounts under a new run id.)
     const strip = (lines: typeof first) => lines.map(({ runId: _, ...rest }) => rest);
     expect(strip((await all(fin, jobId, b.s.extraId).claim()).billing.invoiceLines)).toEqual(strip(first));

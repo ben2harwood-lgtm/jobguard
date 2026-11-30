@@ -112,8 +112,9 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     AND NOT EXISTS(SELECT 1 FROM app.billing_allocation_run n WHERE n.tenant_id=r.tenant_id AND n.predecessor_id=r.id)`, "t.id"],
   ["allocations", `SELECT a.id,a.run_id,a.export_line_id,a.source_ref,a.rule,a.matched_extra_numerator::text n,a.matched_extra_denominator::text d,
      NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current,
-     r.server_recorded_at run_at,coalesce(r.projection->'held','[]'::jsonb) run_held
-    FROM app.contractor_receipt_line_allocation a JOIN app.billing_allocation_run r ON(r.tenant_id,r.id)=(a.tenant_id,a.run_id) WHERE a.tenant_id=$1 AND a.export_line_id IN(SELECT id FROM export_lines)`, "t.run_id,t.id"],
+     r.server_recorded_at run_at,coalesce(r.projection->'held','[]'::jsonb) run_held,r.job_id run_job_id,r.source run_source,r.invoice_number run_invoice_number,a.external_invoice_line_id
+    FROM app.contractor_receipt_line_allocation a JOIN app.billing_allocation_run r ON(r.tenant_id,r.id)=(a.tenant_id,a.run_id)
+    WHERE a.tenant_id=$1 AND (r.job_id,r.source,r.invoice_number,a.external_invoice_line_id) IN(SELECT job_id,source,invoice_number,external_invoice_line_id FROM matches)`, "t.run_id,t.id"],
   ["billing_facts", `SELECT f.id,f.job_id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at,
      f.payload->>'reconciliationId' reconciliation_id,f.payload->>'originalEventId' original_event_id,
      (SELECT coalesce(jsonb_agg(x->>'externalInvoiceLineId'),'[]'::jsonb) FROM jsonb_array_elements(coalesce(f.payload->'lineAdjustments','[]'::jsonb)) x) adjusted_lines
@@ -172,7 +173,12 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
       const rate = current?.basis_sor_code ? { version: current.basis_sor_version_id as string, code: current.basis_sor_code as string }
         : e.sor_code ? { version: e.sor_version_id as string, code: e.sor_code as string } : null;
       const lineMatches = exportLine ? matches.filter(m => m.export_line_id === exportLine.id) : [];
-      const lineAllocations = exportLine ? allocations.filter(x => x.export_line_id === exportLine.id) : [];
+      // Allocations are found by the invoice line they were derived for, not by the export line the writer attached: when
+      // observations compete for a line id that attachment is not reliable. Only a line matched through the invoice observation
+      // the amounts were derived from owns them (as for the projected amounts below).
+      const ownMatches = lineMatches.filter(m => derivationInvoice(billingFacts, m) === m.fact_id);
+      const lineAllocations = allocations.filter(a => ownMatches.some(m => a.run_job_id === m.job_id && a.run_source === m.source
+        && a.run_invoice_number === m.invoice_number && a.external_invoice_line_id === m.external_invoice_line_id));
       return { row: e, id, jobId: e.job_id as string, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null,
         requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [] }) as Row & { steps: Row[]; escalations: Row[] }), links: lk.get(id) ?? [],
         duplicateLinks: duplicateLinks.filter(l => l.duplicate_id === id || l.canonical_id === id),
