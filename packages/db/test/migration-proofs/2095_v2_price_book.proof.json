@@ -1,0 +1,6 @@
+{
+  "migration": "2095_v2_price_book.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
