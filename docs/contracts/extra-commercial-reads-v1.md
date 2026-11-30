@@ -4,7 +4,7 @@ These reads are RED and read-only. They are scoped by the caller's permissions a
 
 Every field whose source rows do not exist on main yet is returned as `{"status":"not_recorded","source":"CC-S1"|"CC-S2"|"D5"}`. It is never left out, defaulted or guessed. A field the caller's role may not see is returned as `{"status":"not_disclosed_to_role"}`. That marker is different from `not_recorded`, because the row may exist.
 
-**Release gates.** Gate G1 stays closed. Only made-up data is used. A full pass needs CC-S1, CC-S2 and D5. See "Full-pass dependencies" below.
+**Release gates.** Gate G1 stays closed. Only made-up data is used. A full pass needs CC-S1 and D5 (CC-S2 is read since CC-S2c, except the client projection's inclusion rule). See "Full-pass dependencies" below.
 
 **Code locations:**
 
@@ -86,7 +86,12 @@ Rules for query parameters:
 
 **Duplicates.** Unresolved duplicate candidate groups come from the existing `app.extra_duplicate_unresolved`. Origin evidence ids are included.
 
-**Not recorded until CC-S2:** `inclusionRule`, `flags`, `decision`, `requestEvidence`.
+**Entitlement (CC-S2c, migration 0789).** The context reads the entitlement state that the 0787 guard enforces, by calling the guard's own read routines (`app.xa_entitlement_flags`, `app.xa_entitlement_valid_outcome`, `app.xa_entitlement_needs_reprice`, `app.xa_entitlement_inherited_outcome`, EXECUTE for the runtime since 0789; invoker routines under the caller's tenant RLS) in the same single-statement snapshot as every other fact:
+
+- `inclusionRule`: the job's contract-version rule, `{ recorded, ratesIncludeAncillaries: yes|no|unknown, clause }`. A version without one reads `{ recorded: false, ratesIncludeAncillaries: "unknown", clause: null }`.
+- `flags`: the flags of the extra's current (latest) binding; with no binding yet, the capture-only flags (`no_rate_code`, `ancillary_rule`).
+- `decision`: `{ bindingId, flags, latestDecisionNumber, validDecision, staleDecision, inheritedOutcome, needsReprice, blocked }`. `latestDecisionNumber` is the `expectedDecisionNumber` the next decide-extra-entitlement.v1 command must name (0 for none). `validDecision` is the latest decision on the current binding made against the order's current revision, with its outcome, reason code, rationale (the contractor's own; never on the client projection), flags, actor and time. `staleDecision` is true when the binding has decisions but none is valid any more. `blocked` is what `app.xa_entitlement_blocked` returns for the binding (false with no binding: the guard has nothing to hold).
+- `requestEvidence`: the latest request's evidence list (0788), `{ status: "recorded", requestId, requestRevision, items }` (an empty list is recorded), `{ status: "not_recorded", requestId, requestRevision }` for a request opened before 0788, or `null` while the extra has no request.
 
 **Rate includes (CC-R1b):** `rateIncludes` is the bound rate list's "what this rate includes" text for the rate item the extra is priced against (CC-I1, migration 0785): the current binding's v2 rate-code basis when it has one, otherwise the extra's captured rate code and version. Shape: `{ recorded: true, text }`, `{ recorded: false }` when that item has none, or `null` when the extra has no rate item. `rateItem` resolves the same way.
 
@@ -159,7 +164,7 @@ The state machine is `classifyExtraWork(extra-work-input.v1)`. It is a pure func
 
 **Billing.** Billed, credited and paid figures are exact rationals. They come only from the stored current allocation projection.
 
-**States that depend on CC-S2.** In the database feed, `flags` is `null` (not recorded), so `waiting_for_entitlement_decision`, `held_unclear` and `included_withdraw` are entered only through a held contract-rule step. The pure tests feed synthetic CC-S2 inputs to cover every state.
+**Entitlement states (CC-S2c).** The database feed gives the classifier the current binding's flags and valid decision, plus two inputs that mirror the guard: `reconsider` (the guard holds the binding without a flag: a decision made before an order revision, an inherited included or unclear hold, or a current non-additional decision) and `needsReprice`. A price that no longer matches the current order reads `waiting_for_pricing` for the surveyor whatever the decision says, because no decision clears it. An extra with no binding yet (a capture-time price) is fed no flags: a decision needs a binding, so its next action is `submit`, which binds it and holds the rule step. Before CC-S2c the feed sent `null` flags, so a held extra read as waiting for the supervisor (#1152 item 2).
 
 **The evidence gate** is not fed from the database: main has no command to add evidence to an extra. `evidence` is `null`, which means the rules could not be read. It never means the evidence is missing.
 
@@ -177,7 +182,7 @@ The claim record is contractor-only. It is assembled from existing rows and incl
 
 The fee trail is taken from `app.cr_fee_trail` for finance only. It gives the derivations, allocations, rule, qualifying principal and statements, with supersession. For every other role it is `not_disclosed_to_role`.
 
-**Not recorded until CC-S2:** entitlement flags and decisions, and request evidence.
+**Entitlement (CC-S2c):** `entitlement` is `{ inclusionRule, current, decisions }`: the inclusion rule, the current binding's state as in the context, and every decision on the extra in number order (with its rationale). `requestEvidence` lists every request's evidence list in request order. Each decision is also an `entitlement_decided` history event (number, outcome, reason code, binding).
 
 **Not recorded until D5:** `billing.realConnection`. The invoice and payment chain passes in full only with a real connection.
 
@@ -219,5 +224,5 @@ They match only inside an open LP-11 customer scope for that job or variation. T
 | Waits on | What it provides |
 |---|---|
 | CC-S1 | Pricing basis v2 and structured revision reasons: `claimed` for ordinary extras, `revisionReason`, `answersRequest`, and the client `rateItem` for non-SOR extras |
-| CC-S2 | Entitlement flags, decisions, the inclusion rule, rate inclusions and the request evidence list; this is what feeds the work-list entitlement states from the database |
+| CC-S2 | Entitlement flags, decisions, the inclusion rule, rate inclusions and the request evidence list (read since CC-S2c; the client projection's `inclusionRule` is still `not_recorded(CC-S2)`) |
 | D5 | The real invoice and payment connection behind `billing.realConnection` |

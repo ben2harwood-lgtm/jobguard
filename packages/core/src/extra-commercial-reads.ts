@@ -4,9 +4,8 @@ import { addExactPence, compareExactPence, exactPence, exactPenceV1, parseExactP
 /**
  * EP-CC-R1: read-only commercial reads over a contractor extra (entitlement context, asked against approved,
  * work list, claim record) and the narrow client projection. Pure: no database, no clock, no network.
- * Fields whose source rows do not exist yet (CC-S1 pricing basis v2 and revision reasons; CC-S2 entitlement
- * flags, decisions, inclusion rule and request evidence list) are returned as an explicit `not_recorded`
- * marker, never inferred. See docs/contracts/extra-commercial-reads-v1.md.
+ * Fields whose source rows do not exist yet (CC-S1 revision reasons) are returned as an explicit `not_recorded`
+ * marker, never inferred. The CC-S2 entitlement flags, decisions, inclusion rule and request evidence list are read (CC-S2c). See docs/contracts/extra-commercial-reads-v1.md.
  */
 
 export const extraCommercialReadErrorCodes = ["INVALID_QUERY", "UNAUTHENTICATED", "PERMISSION_DENIED", "NOT_FOUND", "MODE_FORBIDDEN", "INCONSISTENT_WORK_INPUT", "DATABASE_UNAVAILABLE"] as const;
@@ -90,6 +89,11 @@ export const extraWorkInputV1 = z.object({
     flags: z.array(z.enum(entitlementFlagsV1)).nullable(),
     /** The decision valid for the current binding and order revision, if any. */
     validDecision: z.enum(entitlementOutcomesV1).nullable(),
+    /** CC-S2c: the guard holds approval even without a flag (a decision made before an order revision, an inherited included or unclear hold, or a
+     * current non-additional decision). Absent = false. */
+    reconsider: z.boolean().optional(),
+    /** CC-S2c: app.xa_entitlement_needs_reprice: the price no longer matches the current order, and no decision clears it. Absent = false. */
+    needsReprice: z.boolean().optional(),
   }).strict(),
   duplicate: z.object({ unresolved: z.boolean(), excludedMembershipIds: z.array(uuid) }).strict(),
   /** null until an export line exists. Exact rationals from the stored allocation projection. */
@@ -148,9 +152,10 @@ export function classifyExtraWork(raw: unknown): ExtraWorkClassification {
     if (e && ((e.photoRequired && !e.photoPresent) || (e.residentConfirmationRequired && !e.residentConfirmationPresent))) return open("waiting_for_evidence");
     // Unpriced comes before any rule step. A band with `steps: []` gives a contract_rule step that xa_open_request (0158)
     // completes only once a net amount exists, so an unpriced submission legitimately waits on it: the next action is pricing.
-    if (!i.priced) return open("waiting_for_pricing");
+    // A price that no longer matches the current order blocks every approval until it is priced again (0787 §4): no decision clears it.
+    if (!i.priced || i.entitlement.needsReprice === true) return open("waiting_for_pricing");
     const held = i.request?.nextStep?.kind === "contract_rule";
-    const flagged = held || (i.entitlement.flags !== null && i.entitlement.flags.length > 0);
+    const flagged = held || (i.entitlement.flags !== null && (i.entitlement.flags.length > 0 || i.entitlement.reconsider === true));
     if (flagged) {
       const d = i.entitlement.validDecision;
       if (d === "unclear") return open("held_unclear");
@@ -267,6 +272,29 @@ const claimedV1 = z.object({ coverage: z.enum(["new", "excess"]), rateCode: z.st
   adjustment: z.object({ numerator: z.string(), denominator: z.string() }).strict(), netPence: pence }).strict();
 const duplicateGroupV1 = z.object({ groupId: uuid, extras: z.array(z.object({ extraId: uuid, description: z.string() }).strict()) }).strict();
 
+/** The job's contract-version inclusion rule (0787); a version without one reads `unknown` with `recorded: false`. */
+const inclusionRuleV1 = z.object({ recorded: z.boolean(), ratesIncludeAncillaries: z.enum(["yes", "no", "unknown"]), clause: z.string().min(1).max(1000).nullable() }).strict();
+const entitlementFlagListV1 = z.array(z.enum(entitlementFlagsV1));
+/** One app.extra_entitlement_decision row. The rationale is the contractor's own and never reaches the client projection. */
+export const entitlementDecisionV1 = z.object({ decisionNumber: z.number().int().positive(), bindingId: uuid, workOrderRevisionId: uuid, outcome: z.enum(entitlementOutcomesV1),
+  reasonCode: z.enum(entitlementReasonsV1), rationale: z.string().min(1).max(500), flags: entitlementFlagListV1, actorMembershipId: uuid, decidedAt: instant }).strict();
+/**
+ * The entitlement state of the extra's current binding, as app.xa_entitlement_guard judges it (CC-S2c). `latestDecisionNumber` is the
+ * `expectedDecisionNumber` a decide-extra-entitlement.v1 command must name (0 for none). `blocked` is app.xa_entitlement_blocked.
+ */
+const entitlementStateV1 = z.object({
+  bindingId: uuid.nullable(), flags: entitlementFlagListV1, latestDecisionNumber: z.number().int().min(0),
+  validDecision: entitlementDecisionV1.nullable(), staleDecision: z.boolean(), inheritedOutcome: z.enum(entitlementOutcomesV1).nullable(),
+  needsReprice: z.boolean(), blocked: z.boolean(),
+}).strict();
+/** The evidence list recorded with a request (0788), or not_recorded for a request opened before it existed. */
+export const requestEvidenceListV1 = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("recorded"), requestId: uuid, requestRevision: z.number().int().positive(),
+    items: z.array(z.object({ ordinal: z.number().int().min(1).max(3), role: z.enum(["origin_photo", "resident_confirmation", "basis_evidence"]), evidenceId: uuid,
+      sha256: z.string().regex(/^[0-9a-f]{64}$/u) }).strict()).max(3) }).strict(),
+  z.object({ status: z.literal("not_recorded"), requestId: uuid, requestRevision: z.number().int().positive() }).strict(),
+]);
+
 export const extraEntitlementContextV1 = z.object({
   version: z.literal("extra-entitlement-context.v1"), environment: z.literal("synthetic_demo"), jobId: uuid, extraId: uuid,
   extra: z.object({ description: z.string().max(500), rateCode: z.string().nullable(), raisedAt: instant }).strict(),
@@ -276,22 +304,25 @@ export const extraEntitlementContextV1 = z.object({
   rateItem: rateItemV1.nullable(),
   contract: z.object({ clientContractId: uuid, versionId: uuid, revision: z.number().int().positive(), ruleVersionId: uuid, ruleRevision: z.number().int().positive() }).strict(),
   currentBinding: z.object({ bindingId: uuid, logicalRevision: z.number().int().positive(), sourceKind: z.enum(["server_sor", "ordinary"]), netPence: pence.nullable(), basis: basisV1 }).strict().nullable(),
-  inclusionRule: notRecordedV1, rateIncludes: rateIncludesV1, flags: notRecordedV1, decision: notRecordedV1, requestEvidence: notRecordedV1,
+  inclusionRule: inclusionRuleV1, rateIncludes: rateIncludesV1, flags: entitlementFlagListV1, decision: entitlementStateV1,
+  /** The latest request's evidence list; null while the extra has no request. */
+  requestEvidence: requestEvidenceListV1.nullable(),
   originEvidence: z.object({ photoEvidenceId: uuid.nullable(), residentConfirmationEvidenceId: uuid.nullable() }).strict(),
   duplicateCandidates: z.array(duplicateGroupV1),
 }).strict();
 
 export const claimEventKindsV1 = ["order_revision", "raised", "event", "priced", "request_opened", "step_approved", "outcome", "client_link_issued", "client_link_closed",
-  "escalated", "duplicate_link", "exported", "billing_fact", "fee_contribution"] as const;
+  "escalated", "duplicate_link", "exported", "billing_fact", "fee_contribution", "entitlement_decided"] as const;
 export const extraClaimRecordV1 = z.object({
   version: z.literal("extra-claim-record.v1"), environment: z.literal("synthetic_demo"), jobId: uuid, extraId: uuid,
   order: z.object({ originRevision: orderRevisionV1, currentRevision: orderRevisionV1 }).strict(),
   origin: z.object({ kind: z.string(), description: z.string(), rateCode: z.string().nullable(), raisedAt: instant, raisedByMembershipId: uuid.nullable(),
     siteVisitId: uuid.nullable(), photoEvidenceId: uuid.nullable(), residentConfirmationEvidenceId: uuid.nullable() }).strict(),
   pricing: z.array(z.object({ bindingId: uuid, logicalRevision: z.number().int().positive(), sourceKind: z.enum(["server_sor", "ordinary"]), netPence: pence.nullable(), basis: basisV1, recordedAt: instant }).strict()),
-  entitlement: z.object({ flags: notRecordedV1, decisions: notRecordedV1 }).strict(),
+  entitlement: z.object({ inclusionRule: inclusionRuleV1, current: entitlementStateV1, decisions: z.array(entitlementDecisionV1) }).strict(),
   requests: askedAgainstApprovedV1.shape.revisions,
-  requestEvidence: notRecordedV1,
+  /** One per request, in request order. */
+  requestEvidence: z.array(requestEvidenceListV1),
   duplicates: z.object({ links: z.array(z.object({ linkId: uuid, kind: z.string(), duplicateId: uuid, canonicalId: uuid, recordedAt: instant }).strict()),
     unresolvedCandidates: z.union([z.array(duplicateGroupV1), notDisclosedV1]) }).strict(),
   billing: z.object({

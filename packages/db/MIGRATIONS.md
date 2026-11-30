@@ -1413,3 +1413,15 @@ them input, content and reason are unchanged); owner and ACL unchanged. Contract
 receipt; if rollback is needed, a separately reviewed corrective migration drops the trigger and the
 two wrappers and keeps the rows.
 
+
+### 0789 — EP-CC-S2c commercial reads of the entitlement state (Enterprise R1 F)
+
+`0789_extra_reads_entitlement.sql` grants EXECUTE to `jobguard_runtime` (only) on four 0787 read
+routines: `app.xa_entitlement_flags`, `app.xa_entitlement_valid_outcome`,
+`app.xa_entitlement_needs_reprice` and `app.xa_entitlement_inherited_outcome`. They are SQL STABLE
+SECURITY INVOKER routines owned by `jobguard_migration` with a pinned search_path that write nothing,
+so they read only what the runtime's own tenant RLS shows. The contractor's commercial reads (0786)
+call them so the work list, entitlement context and claim record judge an extra exactly as
+`app.xa_entitlement_guard` does. No body, owner or other grant changes; `app.xa_entitlement_blocked`,
+the guard and the decision writer are unchanged. Contract: `docs/contracts/extra-commercial-reads-v1.md`.
+Forward fix only: a corrective migration can revoke the four grants (the reads then fail closed).
