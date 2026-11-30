@@ -1828,6 +1828,27 @@ async function briefSetup() {
   return { owner, crewBriefs, workPlan, quoteRevisionId, tilingId, decoratingId, command };
 }
 
+// Desktop Codex P1 on 0148f108: a command id is claimed once in the tenant. Retrying it against another job conflicts,
+// and the database refuses a second receipt for it on any job, so two jobs racing with one id can't both brief.
+test("a crew brief command retried against another job conflicts and briefs nothing there", async () => {
+  const { crewBriefs, command } = await briefSetup();
+  const { draftJob } = await draftForPlan(["Tiling"], ["Tile the porch"]);
+  const first = command("Tiler");
+  await crewBriefs.generate(jobId, first);
+  await assert.rejects(crewBriefs.generate(draftJob, first), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
+  const { rows: [other] } = await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.v2_crew_brief WHERE job_id = $1) AS briefs,
+    (SELECT count(*)::int FROM app.v2_crew_brief_command WHERE job_id = $1) AS receipts`, [draftJob]);
+  assert.deepEqual(other, { briefs: 0, receipts: 0 });
+  // The same claim holds in the database for a writer that skips the lookup (the concurrent case).
+  const { rows: [receipt] } = await admin.query("SELECT * FROM app.v2_crew_brief_command WHERE command_id = $1", [first.commandId]);
+  await assert.rejects(admin.query(`INSERT INTO app.v2_crew_brief_command (tenant_id, job_id, command_id, trade,
+    expected_version, access_window, photo_ids, brief_version, actor_membership_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [receipt.tenant_id, draftJob, first.commandId, receipt.trade,
+    receipt.expected_version, receipt.access_window, receipt.photo_ids, receipt.brief_version, receipt.actor_membership_id]),
+    error => error.code === "23505" && error.constraint === "v2_crew_brief_command_once");
+});
+
 const briefEvents = async () => (await admin.query(`SELECT tenant_id, actor_ref, payload FROM app.audit_event
   WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = 'v2_crew_brief.generated' ORDER BY sequence`, [jobId])).rows;
 

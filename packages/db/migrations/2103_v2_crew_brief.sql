@@ -56,6 +56,9 @@ BEGIN
     actor_membership_id uuid NOT NULL,
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, job_id, command_id),
+    -- A command id is claimed once in the tenant, whatever job it names, so a retry against another job conflicts
+    -- instead of making a second brief there (desktop Codex P1 on 0148f108).
+    CONSTRAINT v2_crew_brief_command_once UNIQUE (tenant_id, command_id),
     FOREIGN KEY (tenant_id, job_id, trade, brief_version)
       REFERENCES app.v2_crew_brief (tenant_id, job_id, trade, expected_version)
   );
