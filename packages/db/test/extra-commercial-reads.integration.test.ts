@@ -204,6 +204,47 @@ describe("credits, reversals and part payments", () => {
     // Finance never gets the entitlement context (it neither prices nor approves).
     expect(await code(all(fin, b.s.jobId, b.s.extraId).entitlement())).toBe("PERMISSION_DENIED");
   }, 240_000);
+
+  it("round 4: a competing invoice observation for a second extra lends it none of the first extra's amounts, and a held payment observation stays out of history", async () => {
+    const b = await billingWorld(c, 24000), fin = { id: b.session, ctx: b.ctx }, jobId = b.s.jobId;
+    const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
+    const payment = b.event("paid", { sourceEventId: "payment", effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 124000, vatPence: 24800, grossPence: 148800 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment]));
+    const first = (await all(fin, jobId, b.s.extraId).claim()).billing.invoiceLines;
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ billedNet: { numerator: "24000", denominator: "1" } });
+    // A second extra on the same job, approved and exported on its own line.
+    const surveyor = b.w.members.surveyor.member, supervisor = b.w.members.supervisor.member;
+    const extra2 = await raiseOn(c, b.w, jobId);
+    await approvals().priceExtra(await act(b.w, surveyor), surveyor, { version: "price-extra.v2", commandId: randomUUID(), jobId, extraId: extra2, basis: quoted(5000) });
+    const sub = await approvals().submitExtra(await act(b.w, supervisor), supervisor, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: extra2 });
+    await approvals().approveExtraStep(await act(b.w, supervisor), supervisor, approveInput({ jobId, requestId: String(sub.requestId), hash: String(sub.revisionHash), net: 5000 }, 0));
+    const batch2 = await b.exported();
+    const line2 = (await b.repo.read(b.ctx, b.session, jobId)).exports.find(e => e.id === batch2.batchId)!.artifact.lines[0]!;
+    expect(line2.extraId).toBe(extra2);
+    const match2 = { exportLineId: line2.exportLineId, jobId: line2.jobId, extraId: line2.extraId, scopeItemId: line2.scopeItemId, revisionId: line2.revisionId, revisionHash: line2.revisionHash };
+    // A competing observation of the same invoice reuses the line id "extra" for the second extra; a later payment observation
+    // reuses the first payment's reconciliation id with different money. The importer holds both.
+    const competing = b.event("invoiced", { sourceEventId: "invoice-2", amount: { netPence: 105000, vatPence: 21000, grossPence: 126000 }, composition: { declared: { netPence: 105000, vatPence: 21000, grossPence: 126000 },
+      lines: [{ externalInvoiceLineId: "order", kind: "original_order", existedAt: "2026-10-01T00:00:00Z", netPence: 100000, vatPence: 20000, grossPence: 120000, match: null },
+        { externalInvoiceLineId: "extra", kind: "extra", existedAt: "2026-10-01T00:00:00Z", netPence: 5000, vatPence: 1000, grossPence: 6000, match: match2 }] } });
+    const dup = b.event("paid", { sourceEventId: "payment-dup", effectiveAt: "2026-10-04T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 1000, vatPence: 200, grossPence: 1200 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment, competing, dup])).catch(() => undefined);
+    const ids = Object.fromEntries((await c.admin.query<{ id: string; source_event_id: string; match_valid: boolean }>(
+      `SELECT id,source_event_id,match_valid FROM app.billing_fact WHERE job_id=$1`, [jobId])).rows.map(r => [r.source_event_id, r]));
+    expect(ids["invoice-2"]?.match_valid).toBe(true);
+    expect(ids["payment-dup"]).toBeDefined();
+    // The second extra reads no projected amounts; the first keeps its own.
+    expect((await all(fin, jobId, extra2).claim()).billing.invoiceLines).toEqual([]);
+    // (A later carry-forward run holds the same amounts under a new run id.)
+    const strip = (lines: typeof first) => lines.map(({ runId: _, ...rest }) => rest);
+    expect(strip((await all(fin, jobId, b.s.extraId).claim()).billing.invoiceLines)).toEqual(strip(first));
+    // The held payment observation is not in the first extra's history; the accepted one still is.
+    const refs = (await all(fin, jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref);
+    expect(refs).toContain(ids["payment"]!.id);
+    expect(refs).not.toContain(ids["payment-dup"]!.id);
+    expect(refs).not.toContain(ids["invoice-2"]!.id);
+  }, 240_000);
 });
 
 describe("wrong company, contract or team is refused on every read", () => {

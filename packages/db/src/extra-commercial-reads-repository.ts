@@ -111,8 +111,9 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     WHERE r.tenant_id=$1 AND r.job_id IN(SELECT job_id FROM matches)
     AND NOT EXISTS(SELECT 1 FROM app.billing_allocation_run n WHERE n.tenant_id=r.tenant_id AND n.predecessor_id=r.id)`, "t.id"],
   ["allocations", `SELECT a.id,a.run_id,a.export_line_id,a.source_ref,a.rule,a.matched_extra_numerator::text n,a.matched_extra_denominator::text d,
-     NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current
-    FROM app.contractor_receipt_line_allocation a WHERE a.tenant_id=$1 AND a.export_line_id IN(SELECT id FROM export_lines)`, "t.run_id,t.id"],
+     NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current,
+     r.server_recorded_at run_at,coalesce(r.projection->'held','[]'::jsonb) run_held
+    FROM app.contractor_receipt_line_allocation a JOIN app.billing_allocation_run r ON(r.tenant_id,r.id)=(a.tenant_id,a.run_id) WHERE a.tenant_id=$1 AND a.export_line_id IN(SELECT id FROM export_lines)`, "t.run_id,t.id"],
   ["billing_facts", `SELECT f.id,f.job_id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at,
      f.payload->>'reconciliationId' reconciliation_id,f.payload->>'originalEventId' original_event_id,
      (SELECT coalesce(jsonb_agg(x->>'externalInvoiceLineId'),'[]'::jsonb) FROM jsonb_array_elements(coalesce(f.payload->'lineAdjustments','[]'::jsonb)) x) adjusted_lines
@@ -133,8 +134,22 @@ function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[]) {
   if (f.fact_type === "invoiced") return lineMatches.some(m => m.fact_id === f.id);
   if (f.fact_type === "credited" || f.fact_type === "rejected")
     return lineMatches.some(m => m.source_event_id === f.original_event_id && (f.adjusted_lines as string[]).includes(m.external_invoice_line_id as string));
-  // The allocator records a movement under its reconciliation id (a movement without one is held and never allocated).
-  return f.reconciliation_id !== null && lineAllocations.some(a => a.source_ref === f.reconciliation_id);
+  // The allocator records a movement under its reconciliation id (a movement without one is held and never allocated). The
+  // observation must also have been accepted by that allocation run: recorded before it and not among the facts it held (a
+  // later observation reusing the id with different money is a conflict the importer holds).
+  return f.reconciliation_id !== null && lineAllocations.some(a => a.source_ref === f.reconciliation_id
+    && (f.server_recorded_at as Date).getTime() <= (a.run_at as Date).getTime()
+    && !(a.run_held as { sourceEventId: string }[]).some(h => h.sourceEventId === f.source_event_id));
+}
+
+/**
+ * The invoice fact a run's projected amounts were derived from. A fresh derivation needs exactly one valid invoice observation;
+ * once a competing one arrives every later run only carries the earlier amounts forward. So the amounts belong to the earliest
+ * valid invoice observation, and a line matched through any other observation has no projected amounts.
+ */
+function derivationInvoice(facts: Row[], m: Row) {
+  return facts.filter(f => f.fact_type === "invoiced" && f.match_valid === true && f.job_id === m.job_id && f.source === m.source && f.invoice_number === m.invoice_number)
+    .sort((a, b) => (a.server_recorded_at as Date).getTime() - (b.server_recorded_at as Date).getTime() || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
 }
 
 async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], extra: string | null) {
@@ -165,7 +180,8 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
         contract: contractVersions.find(c => c.id === e.contract_version_id) ?? null,
         rateItem: rate ? rateItems.find(i => i.version_id === rate.version && i.code === rate.code) ?? null : null,
         rateIncludes: rate ? (rateIncludes.find(i => i.version_id === rate.version && i.code === rate.code)?.includes_text as string | undefined) ?? null : null,
-        exportLine, invoiceLines: lineMatches.map(m => ({ match: m, run: runs.find(r => r.source === m.source && r.invoice_number === m.invoice_number && r.job_id === m.job_id) ?? null })),
+        exportLine, invoiceLines: lineMatches.map(m => ({ match: m, run: derivationInvoice(billingFacts, m) !== m.fact_id ? null
+          : runs.find(r => r.source === m.source && r.invoice_number === m.invoice_number && r.job_id === m.job_id) ?? null })),
         allocations: lineAllocations, billingFacts: billingFacts.filter(f => lineMatches.some(m => m.job_id === f.job_id && m.source === f.source && m.invoice_number === f.invoice_number)
           && concernsLine(f, lineMatches, lineAllocations)) };
     }),
