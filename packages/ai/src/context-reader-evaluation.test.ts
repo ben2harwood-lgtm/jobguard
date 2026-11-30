@@ -62,3 +62,9 @@ describe("RT-FIX-21 P2-10: a kept number is wrong with the wrong unit or basis",
     expect(report.misses.filter(miss => /WRONG/u.test(miss))).toEqual([]);
   });
 });
+
+it("RT-FIX-21 repair 1 (P2-12): a kept number without its stated unit is a missed number", () => {
+  const report = evaluateContextReader([{ id: "p2-12", text: "Paint the walls for £300.", lines: [{ words: "paint the walls", room: ["Whole job"], trade: [], quantity: null,
+    unit: "m²", pence: 30000, basis: "line" } as never], areaPrices: [], wholeJobPence: null, questions: [] }]);
+  expect(report.misses.some(miss => /unit not kept/u.test(miss))).toBe(true);
+});

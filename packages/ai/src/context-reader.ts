@@ -641,6 +641,8 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     }
     const provenance = { kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: price.start, end: price.end } };
     const tail = price.tail;
+    // RT-FIX-21 repair 1 (P1-4): a room or whole-job price said including VAT is gross: never offered as a net price.
+    if (grossVat.test(tail.slice(0, 40))) { questions.push({ text: `You said “${price.text.slice(0, 300)}”. That price includes VAT; confirm the price before VAT.` }); continue; }
     if (vatWords.test(tail)) questions.push({ text: vatQuestion(price.text) });
     else if (includedTail.test(tail)) questions.push({ text: `Confirm price: ${price.text.slice(0, 400)}; confirm what the stated amount includes.` });
     // "the WC all in 1100" after "Downstairs WC": the room already open whose name ends with the said words.

@@ -306,7 +306,15 @@ export function plainRecognition(text: string) {
     if (/\b(?:in|on|the|my|your|their|our)\s+$/iu.test(visible.slice(Math.max(0, room.index - 8), room.index))) continue;
     if (spokenVerb.test(visible.slice(room.index + room[0].length, room.index + room[0].length + 60))) leads++;
   }
-  return { unpunctuated, roomLeads: leads >= 2 && !new RegExp(spokenCorrection.source, "iu").test(visible), next: (from: number) => visible.slice(at(from)), totalAt: (from: number) => !!clauseTotals[at(from)] };
+  // RT-FIX-21 repair 1 (P1-7): the room-break check asks whether a stretch holds a price; answer from one pass over
+  // the amounts, never by re-reading every prefix.
+  const said = leads >= 2 ? amounts(text).map(amount => ({ start: amount.index, end: amount.index + amount.text.length })).sort((a, b) => a.start - b.start) : [];
+  const pricedBetween = (from: number, to: number) => {
+    let lo = 0, hi = said.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (said[mid]!.start < from) lo = mid + 1; else hi = mid; }
+    return lo < said.length && said[lo]!.end <= to;
+  };
+  return { unpunctuated, roomLeads: leads >= 2 && !new RegExp(spokenCorrection.source, "iu").test(visible), pricedBetween, next: (from: number) => visible.slice(at(from)), totalAt: (from: number) => !!clauseTotals[at(from)] };
 }
 
 const spokenRoomJoin = new RegExp(`^(\\s+(?:and\\s+)?)in\\s+(?:the\\s+)?${roomPart}(?![\\p{L}])\\s+`, "iu");
@@ -340,7 +348,7 @@ export function plainItemBoundary(text: string, i: number, start: number,
   if (!separator) {
     // RT-FIX-21: "… eighty five pounds each bathroom tile the floor": after a priced clause, a room word then a work verb
     // starts the next item (the room opens for it), never stays on the row before.
-    if (recognition?.roomLeads && /\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && amounts(text.slice(start, i)).length) {
+    if (recognition?.roomLeads && /\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && recognition.pricedBetween(start, i)) {
       const roomNext = new RegExp(`^${roomPart}(?![\\p{L}])\\s+`, "iu").exec(nextAt(i + 1));
       if (roomNext && spokenVerb.test(nextAt(i + 1).slice(roomNext[0].length))) return 1;
     }
@@ -402,6 +410,11 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     let at = start + raw.indexOf(value);
     // RT-FIX-21: punctuated hosted speech. A chatty opener ("Right, so", "and") is not work, a leading "in the kitchen,"
     // opens that room for what follows, and "we're" before the work is not part of its description.
+    // RT-FIX-21 repair 1 (P1-3): "We're not fitting the basin for £150" is a withdrawal before any price is read.
+    if (/^(?:(?:right|ok(?:ay)?|so|well|and|then)\b[,\s]+)*(?:we['’]re\s+not|we\s+are\s+not|we\s+aren['’]t|we\s+won['’]t|we\s+will\s+not|i['’]m\s+not|i\s+am\s+not|not)\s+\p{L}/iu.test(value) && amounts(value).length) {
+      chunks.push({ value, start: at, correction: value });
+      return;
+    }
     if (!recognition.unpunctuated) {
       const opener = /^(?:(?:right|ok(?:ay)?|so|well|now|and|then)\b[,\s]+)+/iu.exec(value);
       if (opener && value.length > opener[0].length) { value = value.slice(opener[0].length); at += opener[0].length; }
@@ -469,6 +482,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     if ((/[.!?;\r\n]/u.test(char) || char === "—" && startsWithCorrection(recognition.next(i + 1))) && !points.has(i)) {
       // This raw prefix test permits unbounded whitespace; use the full suffix, never a window.
       if (char === "." && /\bapprox$/iu.test(text.slice(start, i)) && /^\s*£?\d/u.test(text.slice(i + 1))) continue;
+      // RT-FIX-21 repair 1 (P1-4): "inc. VAT" / "excl. VAT" is one phrase, never a sentence break.
+      if (char === "." && /\b(?:inc|incl|ex|excl)$/iu.test(text.slice(Math.max(start, i - 6), i)) && /^\s{0,3}vat\b/iu.test(text.slice(i + 1, i + 8))) continue;
       // Pauses inside a correction stay with it; following work or a room heading starts a new clause.
       const next = recognition.next(i + 1);
       // roomOnly is a whole-clause predicate: read through the actual next terminator.
@@ -641,9 +656,13 @@ export function spokenQuantity(description: string): { count: number; said: stri
  * characters only, so a long run of spaces can never make the end-anchored match slow. */
 function measureBefore(text: string): { count: string; unit: "m²" | "m"; index: number; unitAt: number; unitText: string } | null {
   const from = Math.max(0, text.length - 120), tail = text.slice(from);
-  const m = new RegExp(`(\\d+(?:\\.\\d+)?|${numberWord})\\s+(square\\s+met(?:re|er)s?|sq\\.?\\s*m(?:etres?)?|m2|m²|met(?:re|er)s?|m)\\s+(?:at|for|@)?\\s*$`, "iu").exec(tail);
+  const m = new RegExp(`(\\d+(?:\\.\\d+)?|${numberWord}(?:[\\s-]+${numberWord})?)\\s+(square\\s+met(?:re|er)s?|sq\\.?\\s*m(?:etres?)?|m2|m²|met(?:re|er)s?|m)\\s+(?:at|for|@)?\\s*$`, "iu").exec(tail);
   if (!m) return null;
-  const n = /^\d/u.test(m[1]!) ? Number(m[1]) : numberWords[m[1]!.toLowerCase()];
+  // RT-FIX-21 repair 1 (P1-1): "twenty five square metres" is 25. Any other number word left before it ("a hundred and
+  // five", "twenty five point five") is not read, so the measure stays open.
+  if (new RegExp(`(?:\\d|\\b(?:${numberWord}|and|point|hundred|thousand))[\\s.-]*$`, "iu").test(tail.slice(0, m.index))) return null;
+  const words = m[1]!.toLowerCase().split(/[\s-]+/u);
+  const n = /^\d/u.test(m[1]!) ? Number(m[1]) : words.length === 2 ? (numberWords[words[0]!]! >= 20 && numberWords[words[0]!]! % 10 === 0 && numberWords[words[1]!]! < 10 ? numberWords[words[0]!]! + numberWords[words[1]!]! : 0) : numberWords[words[0]!];
   if (!n || n <= 0) return null;
   return { count: String(n), unit: /square|sq|2|²/iu.test(m[2]!) ? "m²" : "m", index: from + m.index, unitAt: from + m.index + m[0].indexOf(m[2]!, m[1]!.length), unitText: m[2]! };
 }
@@ -712,8 +731,10 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       && !draft.chunks[0]!.correction
       // Nothing else said after the one item ("… Should take two weeks" keeps the single open line).
       && !text.slice(draft.chunks[0]!.start + draft.chunks[0]!.value.length).replace(/[\s.!]/gu, "");
-    const single = draft.chunks.length === 1 && (workClause(text)
-      && leadingContentOffset(text.slice(0, draft.chunks[0]!.start)) === draft.chunks[0]!.start || roomLed)
+    // RT-FIX-21 repair 1 (P2-8): "We're fitting a new worktop for £600." is one item too; only the subject came before it.
+    const subjectOnly = /^\s*(?:(?:right|ok(?:ay)?|so|well)\b[,\s]+)*(?:we['’]re|we are|we['’]ll|we will|i['’]m|i am|i['’]ll|i will|we need to|we have to)\s+$/iu.test(text.slice(0, draft.chunks[0]?.start ?? 0));
+    const single = draft.chunks.length === 1 && ((workClause(text) || subjectOnly && workClause(draft.chunks[0]!.value))
+      && (leadingContentOffset(text.slice(0, draft.chunks[0]!.start)) === draft.chunks[0]!.start || subjectOnly) || roomLed)
       && (amounts(draft.chunks[0]!.value).length > 0 || !!draft.chunks[0]!.correction);
     // Notes with no recognised work remain one open source-backed line. Keeping
     // an uncertain first clause must not turn ordinary prose into invented scope.
@@ -738,13 +759,15 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // Punctuated text only: unpunctuated speech keeps asking (a per-unit price is never read from run-on words).
         // RT-FIX-21 item 10: "20 m² at £25 per linear metre": the rate's unit is not the measure's, so ask about the unit.
         const measureSaid = found ? measureBefore(chunk.value.slice(0, found.at)) : null;
-        if (measureSaid && (measureSaid.unit === "m²" ? /^\s+(?:a|per)\s+linear\s/iu : /^\s+(?:a|per)\s+square\s/iu).test(after))
+        const rateUnit = /^\s*(?:(?:a|per)\s+)?(?:\/\s*)?(?:square\s|sq\.?\s*m\b|m2\b|m²)/iu.test(after) ? "m²" : /^\s+(?:a|per)\s+linear\s|^\s+(?:a|per)\s+met(?:re|er)\b/iu.test(after) ? "m" : null;
+        const unitMismatch = !!measureSaid && rateUnit !== null && (measureSaid.unit === "m²" ? /^\s+(?:a|per)\s+linear\s/iu.test(after) : rateUnit === "m²");
+        if (unitMismatch)
           questions.push(question(`Confirm the unit: you said “${chunk.value.slice(0, 400)}”; the rate is for a different unit from the measure.`));
-        const measured = found && per?.[1] && !unpunctuatedSpeech(text) && /^(?:square|met(?:re|er)s?|sq|m2|m²|m)$/iu.test(per[1]) ? measureBefore(chunk.value.slice(0, found.at)) : null;
+        const measured = !unitMismatch && found && per?.[1] && !unpunctuatedSpeech(text) && /^(?:square|met(?:re|er)s?|sq|m2|m²|m)$/iu.test(per[1]) ? measureBefore(chunk.value.slice(0, found.at)) : null;
         const perCount = found && per ? spokenQuantity(chunk.value.slice(0, found.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[,;:]$/u, "").trimEnd()) : null;
         const each = !!measured || new RegExp(`^\\s+(?:each|apiece|a piece)${vatTail}?\\.?$`, "iu").test(after) || (!!per && !!perCount && !!per[1] && sameUnit(perCount.unit, per[1]));
         // A per-item word anywhere else is not read, so the price stays open rather than becoming a line price.
-        const rate = found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
+        const rate = !unitMismatch && found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
         if (!rate && !chunk.correction && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
