@@ -393,6 +393,13 @@ it("0556 preserves all populated tables and routine ACLs, installs only the adap
   const receiptDedupSql = await readFile(new URL("../migrations/0783_receipt_duplicate_command.sql", import.meta.url), "utf8");
   const priceRulesV2GuardBody = (await readFile(new URL("../migrations/0784_extra_price_rules_v2.sql", import.meta.url), "utf8"))
     .split("CREATE OR REPLACE FUNCTION app.ent3c_pricing_basis_guard(")[1]!.split("AS $$")[1]!.split("$$;")[0]!;
+  // EP-CC-S2a (0787) succeeds the contract document check, the request opener, withdrawal and the LP-5b contractor adapters.
+  const entitlementBodies = new Map<string, string>();
+  // EP-CC-S2b (0788) succeeds the customer session's approval routine the same way.
+  for (const match of [await readFile(new URL("../migrations/0787_extra_entitlement_decision.sql", import.meta.url), "utf8"),
+    await readFile(new URL("../migrations/0788_extra_evidence_and_rejection_reasons.sql", import.meta.url), "utf8")].join("\n")
+    .matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    entitlementBodies.set(`${match[1]}(${match[2]!.split(",").map(a => a.trim()).join(", ")})`, match[3]!);
   const receiptDedupBody = receiptDedupSql.split("CREATE OR REPLACE FUNCTION app.record_practice_customer_receipt(")[1]!
     .split("AS $$")[1]!.split("$$;")[0]!;
   const pilotRevealRoutines = new Set([
@@ -439,11 +446,17 @@ it("0556 preserves all populated tables and routine ACLs, installs only the adap
     }
     // 0775 replaces these exact bodies; the catalogue proof below still checks all routine privileges.
     const identity = `${prior.nspname}.${prior.proname}(${prior.args})`;
-    // EP-CC-S1 (0784) replaces only the ENT-3c pricing-basis guard body; the catalogue proof below still checks its privileges.
-    if (identity === "app.ent3c_pricing_basis_guard()") {
+    // EP-CC-S1 (0784) replaces only the ENT-3c pricing-basis guard body; the catalogue proof below still checks its privileges. Once 0787 is
+    // installed, its successor body (in entitlementBodies, below) is the one pinned.
+    if (identity === "app.ent3c_pricing_basis_guard()" && !entitlementBodies.has(identity)) {
       expect({ ...current, definition: prior.definition, source: prior.source }).toEqual(prior);
       expect(current?.definition).toBe(prior.definition!.replace(prior.source, () => priceRulesV2GuardBody));
       expect(current?.source).toBe(priceRulesV2GuardBody);
+      continue;
+    }
+    if (entitlementBodies.has(identity)) {
+      expect({ ...current, definition: prior.definition, source: prior.source }).toEqual(prior);
+      expect(current?.source).toBe(entitlementBodies.get(identity));
       continue;
     }
     if (identity === "app.record_practice_customer_receipt(p_tenant uuid, p_job uuid, p_invoice uuid, p_actor uuid, p_command uuid, p_paid_on date, p_amount bigint, p_method text, p_reference text)") {

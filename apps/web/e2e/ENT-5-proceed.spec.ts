@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installContractorAgreementFixture } from "./contractor-agreement-fixture.js";
+import { recordAdditional } from "./entitlement-step.js";
 // Synthetic browser/DB journey for CI at mobile-360 and desktop. No live provider or data.
 test.use({ headless: true });
 test.setTimeout(600_000);
@@ -24,6 +25,7 @@ test("operative records proceeding as a fact, and approval leaves its history in
  await switchTo(page, "surveyor"); await page.goto("/approvals/extras");
  await page.getByLabel("Rate card item", { exact: true }).selectOption("CLEAR-VOID");
  await button(page, "Price this extra").click(); await expect(page.getByTestId("extra-state")).toHaveText("Priced - ready to submit");
+ await recordAdditional(page);
  await switchTo(page, "supervisor"); await page.goto("/approvals/extras"); await button(page, "Submit for approval").click();
  await expect(button(page, "Approve as supervisor")).toBeVisible();
  await switchTo(page, "operative"); await page.goto("/site/extra");

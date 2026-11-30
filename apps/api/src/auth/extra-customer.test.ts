@@ -21,6 +21,13 @@ describe("ENT-5 customer session transport boundary",()=>{
  it.each([{origin},{...headers,cookie:"jobguard_session=owner"},{...headers,"x-tenant-id":tenant},{...headers,origin:"https://foreign.invalid"}])("requires current customer session and origin",async h=>{
   const f=fixture();await expect(f.app.run(input,{headers:h})).rejects.toMatchObject({code:"CUSTOMER_REFUSED"});expect(f.query).not.toHaveBeenCalled();
  });
+ it("EP-CC-S2b: passes a rejection's reason and note through, and refuses them on an approval or out of range before querying",async()=>{
+  const f=fixture(),reject={...input,decision:"reject",reasonCode:"quantity_disputed",note:"Two doors, not three."};
+  expect(await f.app.run(reject,{headers})).toEqual({state:"approved"});expect(JSON.parse(f.query.mock.calls[1]![1][4])).toEqual(reject);
+  for(const bad of [{...input,reasonCode:"not_agreed"},{...input,note:"fine"},{...reject,reasonCode:"too_dear"},{...reject,note:""},{...reject,note:"x".repeat(501)},{...reject,amountPence:1}]){
+   const g=fixture();await expect(g.app.run(bad,{headers})).rejects.toMatchObject({code:"CUSTOMER_REFUSED"});expect(g.query).not.toHaveBeenCalled();
+  }
+ });
  it("refuses a different job before querying",async()=>{
   const f=fixture();await expect(f.app.run({...input,jobId:requestId},{headers})).rejects.toMatchObject({code:"CUSTOMER_REFUSED"});expect(f.query).not.toHaveBeenCalled();
  });
@@ -28,6 +35,11 @@ describe("ENT-5 customer session transport boundary",()=>{
   const f=fixture();f.query.mockRejectedValueOnce(Object.assign(new Error("STALE_REVISION"),{code:"40001"}));
   const response=await extraCustomerHttp(()=>f.app,new Request(`${origin}/api/customer-portal/extra-approvals`,{method:"POST",headers,body:JSON.stringify(input)}));
   expect(response.status).toBe(409);expect(await response.json()).toEqual({code:"STALE_REVISION"});expect(response.headers.get("cache-control")).toBe("no-store");
+ });
+ it("returns an entitlement hold as a typed conflict, not an outage",async()=>{
+  const f=fixture();f.query.mockRejectedValueOnce(Object.assign(new Error("ENTITLEMENT_UNDECIDED"),{code:"23514"}));
+  const response=await extraCustomerHttp(()=>f.app,new Request(`${origin}/api/customer-portal/extra-approvals`,{method:"POST",headers,body:JSON.stringify(input)}));
+  expect(response.status).toBe(409);expect(await response.json()).toEqual({code:"ENTITLEMENT_UNDECIDED"});expect(response.headers.get("cache-control")).toBe("no-store");
  });
 });
 
@@ -54,7 +66,7 @@ describe("EP-CC-R1 client entitlement projection", () => {
  const projection = { version: "extra-client-entitlement.v1", requestId, requestRevision: 1,
   orderLines: [{ position: 0, clientLineReference: null, rateCode: "R1", unit: "each", quantity: "1" }],
   claimed: { status: "not_recorded", source: "CC-S1" }, rateItem: { status: "not_recorded", source: "CC-S1" },
-  inclusionRule: { status: "not_recorded", source: "CC-S2" }, decision: { status: "not_recorded", source: "CC-S2" }, ownDecisions: [] };
+  inclusionRule: { status: "not_recorded", source: "CC-S2" }, decision: { status: "none" }, ownDecisions: [] };
  const ask = { version: "extra-customer.v1", action: "entitlement", jobId: job, requestId };
  it("calls identity.extra_customer_entitlement with the cookie-derived binding and returns only the parsed projection", async () => {
   const f = fixture(); f.query.mockReset().mockResolvedValueOnce({ rows: [{ result: { extraApprover: true } }] }).mockResolvedValueOnce({ rows: [{ result: projection }] });

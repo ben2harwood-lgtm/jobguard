@@ -1,9 +1,10 @@
+import { fixtureDecideLatest } from "./extra-price-v2-fixtures.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 // Synthetic PostgreSQL regressions; authored for CI, not run in the restricted builder sandbox.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { ExtraApprovalRepository, withTenant } from "../src/index.js";
-import { priceV2, reviseV2 } from "./extra-price-v2-fixtures.js";
+import { priceV2, reviseV2, fixtureRevise } from "./extra-price-v2-fixtures.js";
 import { approveInput, chainWorld, cluster, newJob, raiseOn, reviseRules, submitted, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 
 let c: Cluster, w: ChainWorld, repo: ExtraApprovalRepository;
@@ -25,6 +26,7 @@ it("Q01 only a surveyor can price; re-pricing requires ReviseExtra and preserves
   // Pricing contract v2: a new v1 amount without a basis is refused before anything is written.
   await expect(repo.priceExtra(await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { version: "price-extra.v1", commandId: randomUUID(), jobId, extraId, netPence: 25000 })).rejects.toMatchObject({ code: "BASIS_REQUIRED" });
   await repo.priceExtra(await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, price(25000));
+  await fixtureDecideLatest(c, repo, await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { jobId, extraId });
   const first = await repo.submitExtra(await testActorContext(c.admin, ctx, w.members.supervisor.member), w.members.supervisor.member, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId });
   const snapshot = async () => (await c.admin.query("SELECT * FROM app.extra_approval_request WHERE id=$1", [first.requestId])).rows[0];
   const source = async () => (await c.admin.query(`SELECT b.*,r.signed_delta_pence,r.content_hash FROM app.extra_approval_revision_binding b
@@ -34,7 +36,7 @@ it("Q01 only a surveyor can price; re-pricing requires ReviseExtra and preserves
   expect(before.comparisons).toMatchObject({ withinProceedLimit: true, aboveClientThreshold: false, aboveClientBeforeWorkThreshold: false });
   await repo.approveExtraStep(await testActorContext(c.admin, ctx, w.members.supervisor.member), w.members.supervisor.member, approveInput({ jobId, requestId: String(first.requestId), hash: String(first.revisionHash), net: 25000 }, 0));
   await expect(repo.priceExtra(await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, price(25001))).rejects.toMatchObject({ code: "INVALID_TRANSITION" });
-  const revised = await repo.reviseExtra(await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, await reviseV2(c, { commandId: randomUUID(), jobId, extraId, netPence: 25001 }));
+  const revised = await fixtureRevise(c, repo, await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId, extraId, netPence: 25001 });
   expect(revised.requestRevision).toBe(2); expect(revised.requestId).not.toBe(first.requestId);
   expect(await snapshot()).toEqual(before); expect(await source()).toEqual(original);
 });

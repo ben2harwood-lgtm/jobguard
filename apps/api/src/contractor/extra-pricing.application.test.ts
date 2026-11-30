@@ -70,3 +70,34 @@ it("an identical retry of a committed revision passes the identical command, so 
  expect(s.revise.mock.calls[1]).toEqual(s.revise.mock.calls[0]);
  await s.pool.end();
 });
+
+it("EP-CC-S2a: decide binds the actor to the session and the job and extra to the path, and refuses a body naming them", async () => {
+ vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+ const s = setup(), commandId = crypto.randomUUID(), bindingId = crypto.randomUUID();
+ const decide = vi.spyOn(db.ExtraApprovalRepository.prototype, "decideEntitlement").mockResolvedValue({ outcome: "additional" });
+ const body = { version: "decide-extra-entitlement.v1", commandId, bindingId, outcome: "additional", reasonCode: "not_on_order", rationale: "Fictional: separate room" };
+ await s.app.decide(s.principal, s.jobId.toUpperCase(), s.extraId, body);
+ expect(decide).toHaveBeenCalledWith({ tenantId: s.member.tenantId }, s.member, { ...body, jobId: s.jobId, extraId: s.extraId });
+ for (const bad of [{ ...body, jobId: s.jobId }, { ...body, extraId: s.extraId }, { ...body, version: "price-extra.v2" }, null, []])
+  await expect(s.app.decide(s.principal, s.jobId, s.extraId, bad)).rejects.toMatchObject({ code: "INVALID_COMMAND" });
+ expect(decide).toHaveBeenCalledTimes(1);
+ for (const code of ["ENTITLEMENT_UNDECIDED", "REQUEST_DECIDED"] as const) expect(extraPricingHttpFailure(new db.ExtraApprovalError(code)).status).toBe(409);
+ await s.pool.end();
+});
+
+it("EP-CC-S2b: reject and evidence bind the actor to the session and the job and extra to the path, and refuse a body naming them", async () => {
+ vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+ const s = setup(), commandId = crypto.randomUUID(), requestId = crypto.randomUUID();
+ const reject = vi.spyOn(db.ExtraApprovalRepository.prototype, "rejectExtra").mockResolvedValue({ state: "rejected" });
+ const evidence = vi.spyOn(db.ExtraApprovalRepository.prototype, "requestEvidence").mockResolvedValue({ requests: [] });
+ const body = { version: "reject-extra.v2", commandId, requestId, stepIndex: 0, revisionHash: "a".repeat(64), netPence: 50000, reasonCode: "price_too_high", note: "Fictional" };
+ await s.app.reject(s.principal, s.jobId.toUpperCase(), s.extraId, body);
+ expect(reject).toHaveBeenCalledWith({ tenantId: s.member.tenantId }, s.member, { ...body, jobId: s.jobId, extraId: s.extraId });
+ for (const bad of [{ ...body, jobId: s.jobId }, { ...body, extraId: s.extraId }, { ...body, version: "reject-extra.v1" }, null, []])
+  await expect(s.app.reject(s.principal, s.jobId, s.extraId, bad)).rejects.toMatchObject({ code: "INVALID_COMMAND" });
+ expect(reject).toHaveBeenCalledTimes(1);
+ await s.app.evidence(s.principal, s.jobId, s.extraId.toUpperCase());
+ expect(evidence).toHaveBeenCalledWith({ tenantId: s.member.tenantId }, s.member, { version: "extra-request-evidence-query.v1", jobId: s.jobId, extraId: s.extraId });
+ await expect(s.app.evidence(s.principal, "not-a-uuid", s.extraId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+ await s.pool.end();
+});

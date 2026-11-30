@@ -1,0 +1,2156 @@
+{
+  "migration": "0787_extra_entitlement_decision.sql",
+  "lp0": [
+    {
+      "section": "authorityPaths",
+      "before": null,
+      "after": {
+        "id": "ap-extra-entitlement",
+        "title": "Extra entitlement decision",
+        "description": "EP-CC-S2a extra entitlement decision: a covered surveyor (extra.price) records, against the exact current binding, work order revision, contract version and the flags the database worked out, whether a priced extra is additional, included in the order, included in the rate or unclear. Rows are append-only, immutable and under forced tenant RLS; the runtime may only read them and jobguard_command_writer reads them to accept the command's completion. The only write is app.xa_decide_entitlement, a SECURITY DEFINER routine with the LP-6d prefix (receipt, locks, MON-8 feature, replay/conflict), which stores the rationale only in the tenant table and its hash in the audit event. Ungranted flag, validity and guard routines back triggers on the step-fact and outcome tables, so a flagged binding without a valid additional decision cannot be approved by any writer. A forward migration can drop the routine while keeping the rows.",
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep entitlement decisions and the decision writer bound to the request's tenant and bound actor.",
+          "LP-12": "Keep decisions immutable, written only by the checked decision routine, and enforced on every approval writer by trigger."
+        },
+        "sources": [
+          "packages/db/migrations/0787_extra_entitlement_decision.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-entitlement-decision.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "groups",
+      "before": null,
+      "after": {
+        "id": "a-extra-entitlement",
+        "title": "Extra entitlement decision",
+        "kind": "evidence",
+        "status": "approved_current",
+        "target": {
+          "state": "review_at_card",
+          "note": "Keep decision writes inside the checked decision routine and the runtime read-only."
+        },
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep entitlement decisions and the decision writer bound to the request's tenant and bound actor.",
+          "LP-12": "Keep decisions immutable, written only by the checked decision routine, and enforced on every approval writer by trigger."
+        },
+        "downstream": "EP-CC-S2a extra entitlement decision: a covered surveyor (extra.price) records, against the exact current binding, work order revision, contract version and the flags the database worked out, whether a priced extra is additional, included in the order, included in the rate or unclear. Rows are append-only, immutable and under forced tenant RLS; the runtime may only read them and jobguard_command_writer reads them to accept the command's completion. The only write is app.xa_decide_entitlement, a SECURITY DEFINER routine with the LP-6d prefix (receipt, locks, MON-8 feature, replay/conflict), which stores the rationale only in the tenant table and its hash in the audit event. Ungranted flag, validity and guard routines back triggers on the step-fact and outcome tables, so a flagged binding without a valid additional decision cannot be approved by any writer. A forward migration can drop the routine while keeping the rows.",
+        "path": "ap-extra-entitlement",
+        "sources": [
+          "packages/db/migrations/0787_extra_entitlement_decision.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-entitlement-decision.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|rel|table|app.extra_entitlement_decision|jobguard_runtime|SELECT|-",
+        "group": "a-extra-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|rel|table|app.extra_entitlement_decision|jobguard_command_writer|SELECT|-",
+        "group": "a-extra-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text)|jobguard_runtime|EXECUTE|-",
+        "group": "a-extra-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|rel:table|app.extra_entitlement_decision|jobguard_migration",
+        "group": "a-extra-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text)|jobguard_migration",
+        "group": "a-extra-entitlement"
+      }
+    },
+    {
+      "section": "rls",
+      "before": null,
+      "after": "app.extra_entitlement_decision|rls=t|forced=t"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.extra_entitlement_decision|tenant_isolation|PERMISSIVE|ALL|jobguard_migration,jobguard_runtime|1dee645b6478adf6"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.extra_entitlement_decision|lp5b_command_read|PERMISSIVE|SELECT|jobguard_command_writer|25351d0e8f52fb57"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "app.extra_entitlement_decision|extra_entitlement_decision_immutable|app.reject_immutable_commercial_mutation|BEFORE DELETE/UPDATE|O"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "app.extra_entitlement_decision|extra_entitlement_decision_no_truncate|app.reject_immutable_commercial_mutation|BEFORE TRUNCATE|O"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "app.extra_approval_step_fact|step_fact_entitlement_guard|app.xa_entitlement_guard|BEFORE INSERT|O"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "app.extra_approval_outcome|outcome_entitlement_guard|app.xa_entitlement_guard|BEFORE INSERT|O"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.extra_entitlement_decision|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|319de3c9f91ca2d9"
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.lp5b_contractor_permission(text,uuid,uuid,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_command_writer"
+        ],
+        "definitionSha256": "c552969761ff83c307e135e27538e86367c323b5e4b20848b45fe615d7349099",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.contractor_allowed",
+          "app.contractor_job_allowed",
+          "app.contractor_job_team",
+          "app.contractor_member_active",
+          "app.current_actor",
+          "app.current_tenant",
+          "app.ent3b_visit_authority",
+          "app.lp6d_is_delegated_actor",
+          "app.xa_client_view_authority",
+          "app.xa_covers",
+          "app.xc_send_authority"
+        ]
+      },
+      "after": {
+        "identity": "function:app.lp5b_contractor_permission(text,uuid,uuid,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_command_writer"
+        ],
+        "definitionSha256": "ebf65ae5da4aaa6e02411c8b58994a27971a8d9fa2a1c3038f308ba511a51b10",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.contractor_allowed",
+          "app.contractor_job_allowed",
+          "app.contractor_job_team",
+          "app.contractor_member_active",
+          "app.current_actor",
+          "app.current_tenant",
+          "app.ent3b_visit_authority",
+          "app.lp6d_is_delegated_actor",
+          "app.xa_client_view_authority",
+          "app.xa_covers",
+          "app.xc_send_authority"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.lp5b_contractor_result(uuid,jsonb)",
+        "owner": "jobguard_command_writer",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:app.lp5b_contractor_result(uuid,jsonb)",
+        "owner": "jobguard_command_writer",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "0122e18a55fd65e5c4be557af03fdd982ec0d9e7721f5e51b1d29636af0782cd",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.valid_client_contract(jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "8df5417626e480d1aa93da4c52fcbc782829ceedeb8dedfe6e9d9d22a5d12538",
+        "staticWrites": [],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:app.valid_client_contract(jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "84b8c90431f9583d270c0eebd98dba176c47176fe35d8d3e9c5607a51fc2b30f",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "e8dd9f03d30ca70a1cc16b96b6dc40c91b9cfb149e3f68302429f56eb4c63843",
+        "staticWrites": [
+          "app.extra_approval_outcome",
+          "app.extra_approval_step_fact",
+          "app.extra_entitlement_decision"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant",
+          "app.lp5_bind_effect",
+          "app.xa_begin",
+          "app.xa_covers",
+          "app.xa_entitlement_flags",
+          "app.xa_entitlement_needs_reprice",
+          "app.xa_event",
+          "app.xa_latest_kind"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_entitlement_blocked(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "d55420cbe08a6cbe4fe87455a4bf5defa4b16848b3f5effe4b045e009852c9e1",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.xa_entitlement_flags",
+          "app.xa_entitlement_inherited_outcome",
+          "app.xa_entitlement_needs_reprice",
+          "app.xa_entitlement_valid_outcome"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_entitlement_flags(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "2bfb80e2778e9ebe02ea704ba13d4d6856b3cd63279f52049c25f5abf0835a11",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_entitlement_guard()",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "429e7736941e93658f7116c20754fa78032f6a8d121bc1aec720b186f99c2829",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.xa_entitlement_blocked"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "5e22749366353518e3405c9ee50285a6db8dc1a895eb89d02a7e456d87347ad4",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "6fbedf0a8f6eb195cf81df1b2274be62a4211b19ef6b1e607969dfb5c474c1ac",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "e4892968c7fc7a6984d70062aa98b4a727582865cc13bc0101337de836a010cb",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.sor_line_net_pence"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.xa_open_request(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,bigint)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "f0646024ae15d8453684f991e086f44d88a7de6fa04e9637314baddf6a0f74c9",
+        "staticWrites": [
+          "app.extra_approval_outcome",
+          "app.extra_approval_request",
+          "app.extra_approval_step_fact"
+        ],
+        "staticCalls": [
+          "app.xa_event",
+          "app.xa_open_decision",
+          "app.xa_requirement"
+        ]
+      },
+      "after": {
+        "identity": "function:app.xa_open_request(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,bigint)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "60e932fa4f66df544e2c1d896077904cf62a87ae6053786320c2610d3839039e",
+        "staticWrites": [
+          "app.extra_approval_outcome",
+          "app.extra_approval_request",
+          "app.extra_approval_step_fact"
+        ],
+        "staticCalls": [
+          "app.xa_entitlement_blocked",
+          "app.xa_event",
+          "app.xa_open_decision",
+          "app.xa_requirement"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.xa_withdraw(uuid,uuid,uuid,uuid,text)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "2f827ab60e16ab2bd091f8a028316d2d41b374982173b12b68731fe9e0d071d5",
+        "staticWrites": [
+          "app.extra_approval_outcome"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant",
+          "app.lp5_bind_effect",
+          "app.xa_begin",
+          "app.xa_covers",
+          "app.xa_event",
+          "app.xa_latest_kind",
+          "app.xa_resolve_decision"
+        ]
+      },
+      "after": {
+        "identity": "function:app.xa_withdraw(uuid,uuid,uuid,uuid,text)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "eac36e1391bcf48371c02c66ee8b20fd5869f7bc6667f16af997ce58964bf82a",
+        "staticWrites": [
+          "app.extra_approval_outcome"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant",
+          "app.lp5_bind_effect",
+          "app.xa_begin",
+          "app.xa_covers",
+          "app.xa_event",
+          "app.xa_latest_kind",
+          "app.xa_resolve_decision"
+        ]
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.client_contract_version|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|e3d9f265e3fcfe5e"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.extra_pricing_basis|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|319de3c9f91ca2d9"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.sor_item|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|dd48c547bbd7b706"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.work_order_revision|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|098c47ef3a43146a"
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.extra_customer_entitlement(uuid,uuid,uuid,text,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "5140cbbd7e1bdcdd372a0104f6227432277d443b3acd8cc678beeb3fa28ead2c",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.lp11_close_extra_customer",
+          "app.lp11_open_extra_customer",
+          "app.lp6d_client_view_authority",
+          "identity.extra_customer_use"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.extra_customer_entitlement(uuid,uuid,uuid,text,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "a1e400a0daa67e88027fdbf70bdf6a0bc431727d8bb6cac530876673394089e4",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.lp11_close_extra_customer",
+          "app.lp11_open_extra_customer",
+          "app.lp6d_client_view_authority",
+          "identity.extra_customer_use"
+        ]
+      }
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "rows",
+      "before": {
+        "table": "app.command_type_registry",
+        "data": [
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "IssueClientApproval",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_email",
+            "permission_rule": "contractor",
+            "completion_adapter": "client_link"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "confirm_proposal_review",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "review"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "customer_credit_note.issue",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "credit"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "customer_invoice.issue",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_invoice_delivery",
+            "permission_rule": "owner",
+            "completion_adapter": "invoice"
+          },
+          {
+            "command_type": "customer_invoice.send",
+            "version": "command.v1",
+            "permission_rule": "owner",
+            "lock_adapter": "route_before_begin",
+            "completion_adapter": "invoice",
+            "audit_class": "commercial",
+            "outbox_class": "fake_invoice_delivery"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "customer_payment.record",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "payment"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "customer_payment.reverse",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "payment_reversal"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "job.adopt_in_flight",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "import"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "job.adopt_in_flight_v3",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "import_v3"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "job.discard_draft",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "discard"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "job.switch_live",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "activation"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "managed_recovery.elect",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "managed_recovery"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "purchase_order.place",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_purchase_order",
+            "permission_rule": "owner",
+            "completion_adapter": "purchase_order"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "purchase_order.send.dark",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_merchant_order",
+            "permission_rule": "owner",
+            "completion_adapter": "purchase_order"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "purchase_order.simulate",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_purchase_order",
+            "permission_rule": "owner",
+            "completion_adapter": "purchase_order"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.acceptance.attest",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "acceptance"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.acceptance_cancelled",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "disposition"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.declined",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "disposition"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.issue",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_quote_delivery",
+            "permission_rule": "owner",
+            "completion_adapter": "quote_send"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.send",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_quote_delivery",
+            "permission_rule": "owner",
+            "completion_adapter": "quote_send"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.superseded",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "disposition"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "recovery.follow_up.approve_reminder",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_recovery_message",
+            "permission_rule": "owner",
+            "completion_adapter": "message"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "recovery.message.approve",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_recovery_message",
+            "permission_rule": "owner",
+            "completion_adapter": "message"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "recovery.terms.approve",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_terms"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "operational",
+            "command_type": "synthetic.lock",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "synthetic_lock_noop"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "synthetic.settlement",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "settlement"
+          },
+          {
+            "version": "decision-resolution-command.v1",
+            "audit_class": "operational",
+            "command_type": "finding.resolve",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "finding"
+          },
+          {
+            "version": "duplicate-disposition.v1",
+            "audit_class": "commercial",
+            "command_type": "ResolveDuplicateCandidates",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "duplicate_disposition"
+          },
+          {
+            "version": "end-check.v1",
+            "audit_class": "operational",
+            "command_type": "EndCheck",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "contractor_job_finish"
+          },
+          {
+            "version": "rate-suggestion-accept.v1",
+            "audit_class": "operational",
+            "command_type": "rate.suggestion_accept",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "rate_suggestion_acceptance"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "AddFinalReviewExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "builder_capture"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "ApproveExtraStep",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "ClientDecideExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "CloseAbandonedSiteVisit",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "site_visit"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "CompleteSiteVisit",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "site_visit"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "ConfirmPrompt",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "commercial",
+            "command_type": "IssueLockBoundInvoice",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_invoice_delivery",
+            "permission_rule": "owner",
+            "completion_adapter": "lock_invoice"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "JobSource.customer_message",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "source_intake"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "JobSource.diary",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "source_intake"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "LateSource.import",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "source_intake"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "LogBuilderExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "builder_capture"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "LogSiteExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "MarkDuplicate",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "PriceExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RecordClientInstruction",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RecordExtraProceed",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "extra_proceed"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RecordOfficeExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RecordSiteSupervisorQuery",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "site_supervisor_query"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RejectExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "commercial",
+            "command_type": "ResolveDuplicateCandidates",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "duplicate_disposition"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "ReviseExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RevokeClientApproval",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "StartSiteVisit",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "site_visit"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "SubmitExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "UnlinkDuplicate",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "WithdrawExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "commercial_integrity.review",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "operational_record"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "inbox.seed",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "inbox_seed"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "job.parties",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "job_parties"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "prevention.check",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "prevention"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "proof.complete",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "proof"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.follow_up.advance",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_follow_up_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.follow_up.cancel",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_follow_up_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.follow_up.open_review",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_follow_up_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.follow_up.schedule",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_follow_up_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.message.advance",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_message_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.message.preview",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_message_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.message.reconcile",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_message_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.message.revoke",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_message_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "synthetic_demo.seed",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "operational_record"
+          }
+        ]
+      },
+      "after": {
+        "table": "app.command_type_registry",
+        "data": [
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "IssueClientApproval",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_email",
+            "permission_rule": "contractor",
+            "completion_adapter": "client_link"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "confirm_proposal_review",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "review"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "customer_credit_note.issue",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "credit"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "customer_invoice.issue",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_invoice_delivery",
+            "permission_rule": "owner",
+            "completion_adapter": "invoice"
+          },
+          {
+            "command_type": "customer_invoice.send",
+            "version": "command.v1",
+            "permission_rule": "owner",
+            "lock_adapter": "route_before_begin",
+            "completion_adapter": "invoice",
+            "audit_class": "commercial",
+            "outbox_class": "fake_invoice_delivery"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "customer_payment.record",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "payment"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "customer_payment.reverse",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "payment_reversal"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "job.adopt_in_flight",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "import"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "job.adopt_in_flight_v3",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "import_v3"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "job.discard_draft",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "discard"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "job.switch_live",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "activation"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "managed_recovery.elect",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "managed_recovery"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "purchase_order.place",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_purchase_order",
+            "permission_rule": "owner",
+            "completion_adapter": "purchase_order"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "purchase_order.send.dark",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_merchant_order",
+            "permission_rule": "owner",
+            "completion_adapter": "purchase_order"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "purchase_order.simulate",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_purchase_order",
+            "permission_rule": "owner",
+            "completion_adapter": "purchase_order"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.acceptance.attest",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "acceptance"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.acceptance_cancelled",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "disposition"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.declined",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "disposition"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.issue",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_quote_delivery",
+            "permission_rule": "owner",
+            "completion_adapter": "quote_send"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.send",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_quote_delivery",
+            "permission_rule": "owner",
+            "completion_adapter": "quote_send"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "quote.superseded",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "disposition"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "recovery.follow_up.approve_reminder",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_recovery_message",
+            "permission_rule": "owner",
+            "completion_adapter": "message"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "recovery.message.approve",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_recovery_message",
+            "permission_rule": "owner",
+            "completion_adapter": "message"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "recovery.terms.approve",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_terms"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "operational",
+            "command_type": "synthetic.lock",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "synthetic_lock_noop"
+          },
+          {
+            "version": "command.v1",
+            "audit_class": "commercial",
+            "command_type": "synthetic.settlement",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "settlement"
+          },
+          {
+            "version": "decision-resolution-command.v1",
+            "audit_class": "operational",
+            "command_type": "finding.resolve",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "finding"
+          },
+          {
+            "version": "duplicate-disposition.v1",
+            "audit_class": "commercial",
+            "command_type": "ResolveDuplicateCandidates",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "duplicate_disposition"
+          },
+          {
+            "version": "end-check.v1",
+            "audit_class": "operational",
+            "command_type": "EndCheck",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "contractor_job_finish"
+          },
+          {
+            "version": "rate-suggestion-accept.v1",
+            "audit_class": "operational",
+            "command_type": "rate.suggestion_accept",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "rate_suggestion_acceptance"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "AddFinalReviewExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "builder_capture"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "ApproveExtraStep",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "ClientDecideExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "CloseAbandonedSiteVisit",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "site_visit"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "CompleteSiteVisit",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "site_visit"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "ConfirmPrompt",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "commercial",
+            "command_type": "IssueLockBoundInvoice",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": "fake_invoice_delivery",
+            "permission_rule": "owner",
+            "completion_adapter": "lock_invoice"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "JobSource.customer_message",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "source_intake"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "DecideExtraEntitlement",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "JobSource.diary",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "source_intake"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "LateSource.import",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "source_intake"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "LogBuilderExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "builder_capture"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "LogSiteExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "MarkDuplicate",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "PriceExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RecordClientInstruction",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RecordExtraProceed",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "extra_proceed"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RecordOfficeExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RecordSiteSupervisorQuery",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "site_supervisor_query"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RejectExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "commercial",
+            "command_type": "ResolveDuplicateCandidates",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "duplicate_disposition"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "ReviseExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "RevokeClientApproval",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "StartSiteVisit",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "site_visit"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "SubmitExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "UnlinkDuplicate",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "contractor_extra"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "WithdrawExtra",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "contractor",
+            "completion_adapter": "extra_chain"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "commercial_integrity.review",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "operational_record"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "inbox.seed",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "inbox_seed"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "job.parties",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "job_parties"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "prevention.check",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "prevention"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "proof.complete",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "active_member",
+            "completion_adapter": "proof"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.follow_up.advance",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_follow_up_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.follow_up.cancel",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_follow_up_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.follow_up.open_review",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_follow_up_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.follow_up.schedule",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_follow_up_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.message.advance",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_message_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.message.preview",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_message_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.message.reconcile",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_message_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "recovery.message.revoke",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "recovery_message_marker"
+          },
+          {
+            "version": "repository-command.v1",
+            "audit_class": "operational",
+            "command_type": "synthetic_demo.seed",
+            "lock_adapter": "route_before_begin",
+            "outbox_class": null,
+            "permission_rule": "owner",
+            "completion_adapter": "operational_record"
+          }
+        ]
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "extra_entitlement_decision",
+        "relowner": "jobguard_migration",
+        "relacl": "{jobguard_migration=arwdDxt/jobguard_migration,jobguard_runtime=r/jobguard_migration,jobguard_command_writer=r/jobguard_migration}",
+        "relrowsecurity": true,
+        "relforcerowsecurity": true
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "extra_entitlement_decision",
+        "policyname": "tenant_isolation",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration,jobguard_runtime}",
+        "cmd": "ALL",
+        "qual": "(tenant_id = (NULLIF((( SELECT app.lp11_policy_tenant() AS lp11_policy_tenant))::text, ''::text))::uuid)",
+        "with_check": "(tenant_id = (NULLIF((( SELECT app.lp11_policy_tenant() AS lp11_policy_tenant))::text, ''::text))::uuid)"
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "extra_entitlement_decision",
+        "policyname": "lp5b_command_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_command_writer}",
+        "cmd": "SELECT",
+        "qual": "(tenant_id = (NULLIF((( SELECT app.lp11_policy_tenant() AS lp11_policy_tenant))::text, ''::text))::uuid)",
+        "with_check": null
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "extra_entitlement_decision_binding",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "extra_entitlement_decision_pkey",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "extra_entitlement_decision_tenant_id_command_id_key",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "extra_entitlement_decision_tenant_id_variation_id_decision__key",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_flags",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_valid_outcome",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_inherited_outcome",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_needs_reprice",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_blocked",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_guard",
+        "args": "",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_decide_entitlement",
+        "args": "p_job uuid, p_variation uuid, p_command uuid, p_actor uuid, p_binding uuid, p_order_revision uuid, p_expected_decision integer, p_outcome text, p_reason text, p_rationale text",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "extra_entitlement_decision",
+        "policyname": "lp11_extra_customer_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "SELECT",
+        "qual": "(tenant_id = app.lp11_extra_customer_tenant('issued_variation'::text, variation_id))",
+        "with_check": null
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "extra_pricing_basis",
+        "policyname": "lp11_extra_customer_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "SELECT",
+        "qual": "(tenant_id = app.lp11_extra_customer_tenant('issued_variation'::text, variation_id))",
+        "with_check": null
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "client_contract_version",
+        "policyname": "lp11_extra_customer_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "SELECT",
+        "qual": "(EXISTS ( SELECT\n   FROM app.work_order w\n  WHERE (((w.tenant_id = client_contract_version.tenant_id) AND (w.contract_version_id = client_contract_version.id)) AND (w.tenant_id = app.lp11_extra_customer_tenant('job'::text, w.job_id)))))",
+        "with_check": null
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "sor_item",
+        "policyname": "lp11_extra_customer_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "SELECT",
+        "qual": "(EXISTS ( SELECT\n   FROM (app.work_order_revision r\n     JOIN app.work_order w ON (((w.tenant_id = r.tenant_id) AND (w.id = r.work_order_id))))\n  WHERE (((r.tenant_id = sor_item.tenant_id) AND (r.sor_version_id = sor_item.version_id)) AND (w.tenant_id = app.lp11_extra_customer_tenant('job'::text, w.job_id)))))",
+        "with_check": null
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "work_order_revision",
+        "policyname": "lp11_extra_customer_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "SELECT",
+        "qual": "(EXISTS ( SELECT\n   FROM app.work_order w\n  WHERE (((w.tenant_id = work_order_revision.tenant_id) AND (w.id = work_order_revision.work_order_id)) AND (w.tenant_id = app.lp11_extra_customer_tenant('job'::text, w.job_id)))))",
+        "with_check": null
+      }
+    }
+  ],
+  "tenancy": [
+    {
+      "relname": "extra_entitlement_decision",
+      "before": null,
+      "after": {
+        "relrowsecurity": true,
+        "relforcerowsecurity": true,
+        "guarded": true,
+        "owner": "jobguard_migration"
+      }
+    }
+  ]
+}

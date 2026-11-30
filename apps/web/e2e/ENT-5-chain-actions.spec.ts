@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Pool } from "pg";
 import { installContractorAgreementFixture } from "./contractor-agreement-fixture.js";
+import { recordAdditional } from "./entitlement-step.js";
 test.setTimeout(600_000);
 test.use({ headless: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -52,6 +53,7 @@ test("ENT-5 reject, revise, stale on screen, withdraw, replays and route race", 
   await expect(page.getByLabel("Rate card item", { exact: true })).toBeVisible({ timeout: 60_000 });
   await page.getByLabel("Rate card item", { exact: true }).selectOption("CLEAR-VOID");
   await button(page, "Price this extra").click(); await expect(page.getByTestId("extra-state")).toHaveText("Priced - ready to submit");
+  await recordAdditional(page);
   // Q16: real price and query routes leave the extra logged until a human submits it.
   const priced = (await (await page.request.get("/api/northside/extras")).json()).extras[0];
   expect(priced.state).toBe("logged"); expect(priced.requestId).toBeNull();
@@ -97,6 +99,7 @@ test("ENT-5 reject, revise, stale on screen, withdraw, replays and route race", 
   const revisionReplay = await post(page, old, "revise", revisedBody); expect(revisionReplay.status()).toBe(200);
   expect((await revisionReplay.json()).result.requestId).toBe(revised.requestId);
   expect((await (await post(page, old, "revise", { ...revisedBody, quantity: 4 })).json()).code).toBe("COMMAND_CONFLICT");
+  await page.reload(); await recordAdditional(page);
   await switchTo(page, "supervisor");
   await button(stalePage, "Approve as supervisor").click();
   await expect(stalePage.locator("main").getByRole("alert")).toContainText("STALE_REVISION"); await stalePage.close();

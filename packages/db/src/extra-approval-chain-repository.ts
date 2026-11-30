@@ -1,4 +1,4 @@
-import { parseSorSiteExtraInput } from "@jobguard/core";
+import { entitlementOutcomesV1, entitlementReasonsV1, parseSorSiteExtraInput } from "@jobguard/core";
 import { SiteExtraRepository } from "./site-extra-repository.js";
 import { beginRepositoryCommand, completeRepositoryCommand } from "./repository-command.js";
 import { readExtraApprovalTiming } from "./extra-approval-timing.js";
@@ -19,6 +19,8 @@ export const extraApprovalErrorCodes = [
   "LINK_INVALID", "LINK_EXPIRED", "LINK_REVOKED", "LINK_REPLAYED", "EMAIL_MISMATCH", "SEND_NOT_AUTHORISED", "MODE_FORBIDDEN", "DATABASE_UNAVAILABLE",
   // Pricing contract v2 (docs/contracts/extra-price-rules-v2.md).
   "BASIS_REQUIRED", "INVALID_BASIS", "REVISION_REASON_REQUIRED", "RATE_NOT_FOUND", "ALREADY_ON_ORDER", "EVIDENCE_NOT_FOUND", "INVALID_QUANTITY", "EXTRA_NOT_POSITIVE", "MONEY_OUT_OF_RANGE",
+  // Entitlement decisions (docs/contracts/extra-entitlement-v1.md).
+  "ENTITLEMENT_UNDECIDED", "REQUEST_DECIDED",
 ] as const;
 export type ExtraApprovalErrorCode = typeof extraApprovalErrorCodes[number];
 export class ExtraApprovalError extends Error {
@@ -66,7 +68,20 @@ export const extraPricingBasisQueryV1 = z.object({ version: z.literal("extra-pri
 const bound = { requestId: uuid, stepIndex: z.number().int().min(0).max(20), revisionHash: hash, netPence: pence };
 export const approveExtraStepV1 = z.object({ version: z.literal("approve-extra-step.v1"), ...common, ...bound }).strict();
 export const rejectExtraV1 = z.object({ version: z.literal("reject-extra.v1"), ...common, ...bound, reasonCode: reason }).strict();
-export const withdrawExtraV1 = z.object({ version: z.literal("withdraw-extra.v1"), ...common, extraId: uuid, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order"]) }).strict();
+/** EP-CC-S2b: one of the seven rejection reasons and an optional note (1..500 characters). The client never gives an amount. */
+export const rejectionReasons = ["not_agreed", "price_too_high", "quantity_disputed", "included_in_rate", "already_on_order", "insufficient_evidence", "not_authorised_work"] as const;
+const rejectionNote = z.string().min(1).max(500).refine(s => s.trim().length > 0);
+/** The extra is named too: a request of another extra on the same job is NOT_FOUND. */
+export const rejectExtraV2 = z.object({ version: z.literal("reject-extra.v2"), ...common, extraId: uuid, ...bound, reasonCode: z.enum(rejectionReasons), note: rejectionNote.optional() }).strict();
+export type RejectExtraV2 = z.infer<typeof rejectExtraV2>;
+export const withdrawExtraV1 = z.object({ version: z.literal("withdraw-extra.v1"), ...common, extraId: uuid, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order", "included_in_rate"]) }).strict();
+/** Entitlement (docs/contracts/extra-entitlement-v1.md): a covered surveyor decides whether the extra's CURRENT priced binding is genuinely additional,
+ * against the order revision they saw. The outcome list is core's, so the reads and this command cannot drift. */
+export const entitlementOutcomes = entitlementOutcomesV1;
+export const entitlementReasons = entitlementReasonsV1;
+export const decideExtraEntitlementV1 = z.object({ version: z.literal("decide-extra-entitlement.v1"), ...common, extraId: uuid, bindingId: uuid, workOrderRevisionId: uuid, expectedDecisionNumber: z.number().int().min(0).max(1_000_000),
+  outcome: z.enum(entitlementOutcomes), reasonCode: z.enum(entitlementReasons), rationale: basisNote }).strict();
+export type DecideExtraEntitlementV1 = z.infer<typeof decideExtraEntitlementV1>;
 export const markDuplicateV1 = z.object({ version: z.literal("mark-duplicate.v1"), ...common, duplicateId: uuid, canonicalId: uuid }).strict();
 /** A granted surveyor/commercial manager approves THIS request, recipient, amount and expiry. Practice recipients end in .invalid and nothing is delivered. */
 export const issueClientApprovalV1 = z.object({ version: z.literal("issue-client-approval.v1"), ...common, requestId: uuid, approverMembershipId: uuid, recipient: z.email({ error: "Invalid email" }).refine(s => s.toLowerCase().endsWith(".invalid")),
@@ -77,6 +92,12 @@ export const decideClientApprovalV1 = z.object({ version: z.literal("decide-clie
   decision: z.enum(["approve", "reject"]), reasonCode: reason.optional(),
   /** Ben decision 20: a named fictional role, with the real tester recorded beside it. Neither may be omitted. */
   fictionalRoleName: z.string().trim().min(1).max(100), actualTesterReference: z.string().trim().min(1).max(100) }).strict();
+
+/** v2: an approval carries no reason or note; a rejection names one of the seven reasons and may add a note. */
+export const decideClientApprovalV2 = z.object({ version: z.literal("decide-client-approval.v2"), ...common, requestId: uuid, linkToken: z.string().min(16).max(200), email: z.email({ error: "Invalid email" }), revisionHash: hash, netPence: pence,
+  decision: z.enum(["approve", "reject"]), reasonCode: z.enum(rejectionReasons).optional(), note: rejectionNote.optional(),
+  fictionalRoleName: z.string().trim().min(1).max(100), actualTesterReference: z.string().trim().min(1).max(100) }).strict();
+export const requestEvidenceQueryV1 = z.object({ version: z.literal("extra-request-evidence-query.v1"), jobId: uuid, extraId: uuid }).strict();
 
 type Result = Record<string, unknown>;
 const lc = (s: string) => s.toLowerCase();
@@ -254,8 +275,10 @@ export class ExtraApprovalRepository {
       });
     } catch (error) { failure(error); }
   }
-  private async decide(context: VerifiedTenantContext, actor: AuthenticatedMembership, i: z.infer<typeof approveExtraStepV1> | z.infer<typeof rejectExtraV1>, rejecting: boolean): Promise<Result> {
+  private async decide(context: VerifiedTenantContext, actor: AuthenticatedMembership, i: z.infer<typeof approveExtraStepV1> | z.infer<typeof rejectExtraV1> | RejectExtraV2, rejecting: boolean): Promise<Result> {
     const type = rejecting ? "RejectExtra" : "ApproveExtraStep", reasonCode = rejecting ? (i as z.infer<typeof rejectExtraV1>).reasonCode : null;
+    // v2 content carries the note key (null without a note), so a v1 and a v2 command can never share a receipt payload.
+    const v2 = i.version === "reject-extra.v2", note = v2 ? (i as RejectExtraV2).note ?? null : null;
     // Reuse the first receipt for this person/step, including receipts made before this ruling.
     // begin_command still verifies the complete payload and current grants before returning it.
     const member = this.checkActor(context, actor);
@@ -271,20 +294,67 @@ export class ExtraApprovalRepository {
         [context.tenantId, member, type, i.commandId, `extra-step:${i.requestId}:${i.stepIndex}:`])).rows[0]);
       if (prior) semantic = prior.semantic_key;
     } catch (error) { failure(error); }
-    return this.run(context, actor, type, i.commandId, semantic, { jobId: i.jobId, requestId: i.requestId, stepIndex: i.stepIndex, hash: i.revisionHash, net: i.netPence, reasonCode }, async (db, _t, m) => {
-      const r = await this.call(db, "SELECT app.xa_approve($1,$2,$3,$4,$5,$6,$7,$8,$9) r", [i.jobId, i.requestId, i.commandId, m, i.stepIndex, i.revisionHash, i.netPence, rejecting, reasonCode]);
+    return this.run(context, actor, type, i.commandId, semantic, { jobId: i.jobId, requestId: i.requestId, stepIndex: i.stepIndex, hash: i.revisionHash, net: i.netPence, reasonCode, ...(v2 ? { extraId: (i as RejectExtraV2).extraId, note } : {}) }, async (db, _t, m) => {
+      if (v2) {
+        const named = (await db.$client.query<{ variation_id: string }>("SELECT variation_id FROM app.extra_approval_request WHERE job_id=$1 AND id=$2", [i.jobId, i.requestId])).rows[0];
+        if (!named || lc(named.variation_id) !== lc((i as RejectExtraV2).extraId)) throw new ExtraApprovalError("NOT_FOUND");
+      }
+      const r = v2
+        ? await this.call(db, "SELECT app.xa_reject_v2($1,$2,$3,$4,$5,$6,$7,$8,$9) r", [i.jobId, i.requestId, i.commandId, m, i.stepIndex, i.revisionHash, i.netPence, reasonCode, note])
+        : await this.call(db, "SELECT app.xa_approve($1,$2,$3,$4,$5,$6,$7,$8,$9) r", [i.jobId, i.requestId, i.commandId, m, i.stepIndex, i.revisionHash, i.netPence, rejecting, reasonCode]);
       const extra = (await db.$client.query<{ variation_id: string }>("SELECT variation_id FROM app.extra_approval_request WHERE id=$1", [i.requestId])).rows[0]!.variation_id;
       return { result: r, audits: [audit(m, rejecting ? "contractor.extra.rejected" : "contractor.extra.step_approved", extra, { command: i.commandId, job: i.jobId, extra, request: i.requestId, step: String(i.stepIndex) }, { revision: i.revisionHash })] };
     });
   }
   async approveExtraStep(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown) { return this.decide(context, actor, this.parse(approveExtraStepV1, raw), false); }
-  async rejectExtra(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown) { return this.decide(context, actor, this.parse(rejectExtraV1, raw), true); }
+  async rejectExtra(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown) {
+    const version = (raw as { version?: unknown } | null)?.version;
+    return this.decide(context, actor, version === "reject-extra.v2" ? this.parse(rejectExtraV2, raw) : this.parse(rejectExtraV1, raw), true);
+  }
+  /** EP-CC-S2b: each request's evidence list as stored when it opened (`not_recorded` for a request opened before 0788), with the rejection
+   * reason and note where the request was rejected. Contractor members with job.read on this job only. */
+  async requestEvidence(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
+    const i = this.parse(requestEvidenceQueryV1, raw), member = this.checkActor(context, actor), tenant = lc(context.tenantId);
+    try {
+      return await withTenant(this.pool, context, async db => {
+        const allowed = (await db.$client.query<{ allowed: boolean }>("SELECT app.xa_covers($1,ARRAY['surveyor','supervisor','commercial_manager'],$2,'job.read') IS NOT NULL AS allowed", [member, i.jobId])).rows[0];
+        if (!allowed?.allowed) throw new ExtraApprovalError("PERMISSION_DENIED");
+        const extra = (await db.$client.query("SELECT 1 FROM app.extra_origin WHERE tenant_id=$1 AND job_id=$2 AND variation_id=$3 AND job_track='contractor' AND provenance='command'", [tenant, i.jobId, i.extraId])).rowCount;
+        if (!extra) throw new ExtraApprovalError("NOT_FOUND");
+        const rows = (await db.$client.query<{ request_id: string; request_revision: number; item_count: number | null; items: unknown; outcome: string | null; reason_code: string | null; note: string | null }>(
+          `SELECT q.id request_id,q.request_revision,l.item_count,
+            coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256) ORDER BY e.ordinal)
+             FROM app.extra_request_evidence e WHERE (e.tenant_id,e.request_id)=(q.tenant_id,q.id)),'[]'::jsonb) items,
+            o.kind outcome,o.reason_code,n.note
+           FROM app.extra_approval_request q
+           LEFT JOIN app.extra_request_evidence_list l ON (l.tenant_id,l.request_id)=(q.tenant_id,q.id)
+           LEFT JOIN app.extra_approval_outcome o ON (o.tenant_id,o.request_id)=(q.tenant_id,q.id)
+           LEFT JOIN app.extra_rejection_note n ON (n.tenant_id,n.request_id)=(q.tenant_id,q.id)
+           WHERE q.tenant_id=$1 AND q.job_id=$2 AND q.variation_id=$3 ORDER BY q.request_revision`, [tenant, i.jobId, i.extraId])).rows;
+        return { version: "extra-request-evidence.v1", extraId: i.extraId, requests: rows.map(r => ({ requestId: r.request_id, requestRevision: r.request_revision,
+          evidence: r.item_count === null ? { status: "not_recorded" } : { status: "recorded", items: r.items },
+          ...(r.outcome === "rejected" ? { rejection: { reasonCode: r.reason_code, note: r.note } } : {}) })) };
+      });
+    } catch (error) { failure(error); }
+  }
 
   async withdrawExtra(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
     const i = this.parse(withdrawExtraV1, raw);
     return this.run(context, actor, "WithdrawExtra", i.commandId, `extra-withdraw:${i.jobId}:${i.extraId}:${i.commandId}`, { jobId: i.jobId, extraId: i.extraId, reasonCode: i.reasonCode }, async (db, _t, m) => {
       const r = await this.call(db, "SELECT app.xa_withdraw($1,$2,$3,$4,$5) r", [i.jobId, i.extraId, i.commandId, m, i.reasonCode]);
       return { result: r, audits: [audit(m, "contractor.extra.withdrawn", i.extraId, { command: i.commandId, job: i.jobId, extra: i.extraId })] };
+    });
+  }
+  /** One append-only decision against the extra's current binding and the order's current revision. An `additional` decision on a held contract-rule step
+   * records that step (and the approval when no other step remains) in the same transaction. The rationale stays in the tenant table; audit carries its hash. */
+  async decideEntitlement(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
+    const i = this.parse(decideExtraEntitlementV1, raw);
+    const content = { version: i.version, jobId: i.jobId, extraId: i.extraId, bindingId: i.bindingId, workOrderRevisionId: i.workOrderRevisionId, expectedDecisionNumber: i.expectedDecisionNumber, outcome: i.outcome, reasonCode: i.reasonCode, rationale: sha256Hex(i.rationale) };
+    return this.run(context, actor, "DecideExtraEntitlement", i.commandId, `extra-entitlement:${i.jobId}:${i.extraId}:${i.commandId}`, content, async (db, _t, m) => {
+      const r = await this.call(db, "SELECT app.xa_decide_entitlement($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) r", [i.jobId, i.extraId, i.commandId, m, i.bindingId, i.workOrderRevisionId, i.expectedDecisionNumber, i.outcome, i.reasonCode, i.rationale]);
+      const refs: Record<string, string> = { command: i.commandId, job: i.jobId, extra: i.extraId, binding: i.bindingId, decision: String(r.decisionId), outcome: i.outcome, reason: i.reasonCode };
+      if (r.ruleStepRecorded === true) refs.request = String(r.requestId);
+      return { result: r, audits: [audit(m, "contractor.extra.entitlement_decided", i.extraId, refs, { decision: String(r.decisionHash), rationale: sha256Hex(i.rationale) })] };
     });
   }
   async markDuplicate(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
@@ -372,10 +442,15 @@ export class ExtraApprovalRepository {
     } catch (error) { failure(error); }
   }
   async decideClientApproval(context: VerifiedTenantContext, client: AuthenticatedMembership, raw: unknown): Promise<Result> {
-    const i = this.parse(decideClientApprovalV1, raw), rejecting = i.decision === "reject";
+    const v2 = (raw as { version?: unknown } | null)?.version === "decide-client-approval.v2";
+    const i = v2 ? this.parse(decideClientApprovalV2, raw) : this.parse(decideClientApprovalV1, raw), rejecting = i.decision === "reject";
+    const note = v2 ? (i as z.infer<typeof decideClientApprovalV2>).note ?? null : null;
     if (rejecting && !i.reasonCode) throw new ExtraApprovalError("INVALID_COMMAND");
-    return this.run(context, client, "ClientDecideExtra", i.commandId, `extra-client-decide:${i.requestId}:${i.commandId}`, { jobId: i.jobId, requestId: i.requestId, token: sha256Hex(i.linkToken), email: lc(i.email), hash: i.revisionHash, net: i.netPence, decision: i.decision, reason: i.reasonCode ?? null, role: i.fictionalRoleName, tester: i.actualTesterReference }, async (db, _t, m) => {
-      const r = await this.call(db, "SELECT app.xa_client_decide($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) r", [i.jobId, i.requestId, i.commandId, m, sha256Hex(i.linkToken), i.email, i.revisionHash, i.netPence, rejecting, i.reasonCode ?? null, i.fictionalRoleName, i.actualTesterReference]);
+    if (v2 && !rejecting && (i.reasonCode !== undefined || note !== null)) throw new ExtraApprovalError("INVALID_COMMAND");
+    return this.run(context, client, "ClientDecideExtra", i.commandId, `extra-client-decide:${i.requestId}:${i.commandId}`, { jobId: i.jobId, requestId: i.requestId, token: sha256Hex(i.linkToken), email: lc(i.email), hash: i.revisionHash, net: i.netPence, decision: i.decision, reason: i.reasonCode ?? null, role: i.fictionalRoleName, tester: i.actualTesterReference, ...(v2 ? { note } : {}) }, async (db, _t, m) => {
+      const r = v2
+        ? await this.call(db, "SELECT app.xa_client_decide_v2($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) r", [i.jobId, i.requestId, i.commandId, m, sha256Hex(i.linkToken), i.email, i.revisionHash, i.netPence, rejecting, i.reasonCode ?? null, note, i.fictionalRoleName, i.actualTesterReference])
+        : await this.call(db, "SELECT app.xa_client_decide($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) r", [i.jobId, i.requestId, i.commandId, m, sha256Hex(i.linkToken), i.email, i.revisionHash, i.netPence, rejecting, i.reasonCode ?? null, i.fictionalRoleName, i.actualTesterReference]);
       const extra = (await db.$client.query<{ variation_id: string }>("SELECT variation_id FROM app.extra_approval_request WHERE id=$1", [i.requestId])).rows[0]!.variation_id;
       return { result: r, audits: [audit(m, "contractor.extra.client_decided", extra, { command: i.commandId, job: i.jobId, extra, request: i.requestId, decision: i.decision, actorKind: "client_approver" }, { revision: i.revisionHash })] };
     });

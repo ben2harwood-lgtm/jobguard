@@ -193,7 +193,7 @@ The projection contains only:
 - `claimed`: the SOR revision, or `not_recorded(CC-S1)`;
 - `rateItem`: code, unit and rate, or `not_recorded(CC-S1)`;
 - `inclusionRule`: `not_recorded(CC-S2)`;
-- `decision`: `not_recorded(CC-S2)` (the entitlement decision outcome and reason code);
+- `decision`: since EP-CC-S2a, `{ status: "recorded", outcome, reasonCode }` for the decision valid for the request's binding and the order's current revision, else `{ status: "none" }`; never the rationale;
 - `ownDecisions`: this client's own step decisions and rejected outcomes on this extra.
 
 The schema is strict, so the API refuses any extra field. A client cannot reach any of these:

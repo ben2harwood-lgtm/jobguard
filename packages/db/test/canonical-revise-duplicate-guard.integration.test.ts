@@ -1,4 +1,4 @@
-import { priceV2, reviseV2 } from "./extra-price-v2-fixtures.js";
+import { priceV2, reviseV2, fixturePrice, fixtureRevise, fixtureDecideLatest } from "./extra-price-v2-fixtures.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -18,7 +18,7 @@ const revisionInput = (w: World) => reviseV2(c, { commandId: randomUUID(), jobId
 async function linkedPair(approved = true) {
   const w = await world(c), repo = approvals(), jobId = w.s.jobId;
   const duplicateId = await raiseOn(c, w.w, jobId);
-  await repo.priceExtra(await testActorContext(c.admin, w.ctx, w.w.members.surveyor.member), w.w.members.surveyor.member, priceV2({ commandId: randomUUID(), jobId, extraId: duplicateId, netPence: 338 }));
+  await fixturePrice(c, repo, await testActorContext(c.admin, w.ctx, w.w.members.surveyor.member), w.w.members.surveyor.member, { commandId: randomUUID(), jobId, extraId: duplicateId, netPence: 338 });
   const request = await repo.submitExtra(await testActorContext(c.admin, w.ctx, w.w.members.supervisor.member), w.w.members.supervisor.member, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: duplicateId });
   if (approved) await repo.approveExtraStep(await testActorContext(c.admin, w.ctx, w.w.members.supervisor.member), w.w.members.supervisor.member, approveInput({ jobId, requestId: String(request.requestId), hash: String(request.revisionHash), net: 338 }, 0));
   const link = await repo.markDuplicate(await testActorContext(c.admin, w.ctx, w.w.members.supervisor.member), w.w.members.supervisor.member, { version: "mark-duplicate.v1", commandId: randomUUID(), jobId, duplicateId, canonicalId: w.s.extraId });
@@ -59,13 +59,14 @@ it("preserves first pricing, revision and subsequent re-pricing without active l
   const w = await world(c); // includes the first pricing and approval through runtime
   const repo = approvals(), input = await revisionInput(w);
   const revised = await repo.reviseExtra(await testActorContext(c.admin, w.ctx, w.w.members.surveyor.member), w.w.members.surveyor.member, input);
+  await fixtureDecideLatest(c, repo, await testActorContext(c.admin, w.ctx, w.w.members.surveyor.member), w.w.members.surveyor.member, { jobId: w.s.jobId, extraId: w.s.extraId });
   expect(revised).toMatchObject({ state: "awaiting_approval", requestRevision: 2, netPence: 24001 });
   await repo.approveExtraStep(await testActorContext(c.admin, w.ctx, w.w.members.supervisor.member), w.w.members.supervisor.member, approveInput({ jobId: w.s.jobId,
     requestId: String(revised.requestId), hash: String(revised.revisionHash), net: 24001 }, 0));
-  expect(await repo.reviseExtra(await testActorContext(c.admin, w.ctx, w.w.members.surveyor.member), w.w.members.surveyor.member, await reviseV2(c, { commandId: randomUUID(), jobId: w.s.jobId, extraId: w.s.extraId, netPence: 24002 })))
+  expect(await fixtureRevise(c, repo, await testActorContext(c.admin, w.ctx, w.w.members.surveyor.member), w.w.members.surveyor.member, { commandId: randomUUID(), jobId: w.s.jobId, extraId: w.s.extraId, netPence: 24002 }))
     .toMatchObject({ state: "awaiting_approval", requestRevision: 3, netPence: 24002 });
   const extraId = await raiseOn(c, w.w, w.s.jobId);
-  expect(await repo.priceExtra(await testActorContext(c.admin, w.ctx, w.w.members.surveyor.member), w.w.members.surveyor.member, priceV2({ commandId: randomUUID(), jobId: w.s.jobId, extraId, netPence: 339 })))
+  expect(await fixturePrice(c, repo, await testActorContext(c.admin, w.ctx, w.w.members.surveyor.member), w.w.members.surveyor.member, { commandId: randomUUID(), jobId: w.s.jobId, extraId, netPence: 339 }))
     .toMatchObject({ netPence: 339 });
 });
 
