@@ -23,6 +23,8 @@ export * from "./capture-repository.js";
 export * from "./review-repository.js";
 export * from "./quote-repository.js";
 export * from "./v2-work-plan-repository.js";
+export * from "./v2-measurement-repository.js";
+export * from "./v2-materials-enquiry-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";
@@ -250,3 +252,9 @@ export * from "./v2-work-plan-templates.js";
 export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";
 // V2-F8 who was on site today.
 export * from "./v2-site-attendance-repository.js";
+// V2-K4: fictional automatic chasing; never a production send capability.
+export { V2ChaseRepository } from "./v2-chase-repository.js";
+export { V2ChaseError, requireV2Chasing } from "./v2-chase-policy.js";
+
+// V2-E5A same-firm double-booking check (read-only).
+export * from "./v2-plan-clashes.js";
