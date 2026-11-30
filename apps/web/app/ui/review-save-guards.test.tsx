@@ -2,6 +2,7 @@ import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { captureWorkspaceResponseV1 } from "@jobguard/api/capture-contracts";
 import { ReviewProposal, type ReviewCaptureResult } from "./review-proposal";
+import { onePriceDescription } from "./review-pricing";
 
 // Exercise event handlers with the existing job-sources hook-harness pattern.
 const hooks = vi.hoisted(() => {
@@ -269,4 +270,68 @@ it("fault 6 (repair 2): a row absorbed by a one price, then split, can't count a
   p.button(p.render(), "Accept Paint").props.onClick();
   for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("‘Paint’ is already inside a combined row"); }
   expect(sent(fetch)).toEqual(["review"]);
+});
+
+// RT-FIX-24 repair 3 (Ben allowed, 30 Nov 14:31): desktop review of 3561cb96, P1-1 to P1-4. Each failed before the fix.
+const select = (p: ReturnType<typeof panel>, description: string) =>
+  all(p.render(), n => n.props["aria-label"] === `Select ${description} for merge`)[0]!.props.onChange({ target: { checked: true } });
+const roomNotice = (tree: React.ReactNode) => text(all(tree, n => n.props["data-testid"] === "room-notice"));
+it("P1-1: an absorbed row accepted again can't be merged with its one price, so Confirm never sends £1,100 for £900", async () => {
+  const result = rooms([{ id: "a", description: "Paint walls", room: "Kitchen", pence: 20000 }, { id: "b", description: "Fit units", room: "Kitchen", pence: 70000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  applyRoomPrice(p, "Kitchen", "900");
+  mode(p, "Kitchen", "itemised");
+  p.button(p.render(), "Accept Paint walls").props.onClick();
+  const one = onePriceDescription("Kitchen", ["Paint walls", "Fit units"]);
+  select(p, "Paint walls"); select(p, one);
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  expect(alerts(p.render())).toMatch(/already counted inside a combined row/u);
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  for (const index of fetch.mock.calls.keys()) if (sent(fetch)[index] === "review") expect(countedPence(reviewBody(fetch, index).lines)).toBe(90000);
+});
+it("P1-2: a merge never adds up a row whose typed price can't be read", () => {
+  const result = rooms([{ id: "a", description: "Paint walls", room: "Whole job", pence: 20000 }, { id: "b", description: "Fit door", room: "Whole job", pence: 5000 }]);
+  vi.stubGlobal("fetch", server(result));
+  const p = panel(result);
+  input(p.render(), "Price Paint walls").props.onChange({ target: { value: "12,50" } });
+  select(p, "Paint walls"); select(p, "Fit door");
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  const tree = p.render();
+  expect(alerts(tree)).toContain("Fix the price for ‘Paint walls’ before merging.");
+  expect(all(tree, n => n.props["aria-label"] === "Select Paint walls + Fit door for merge")).toHaveLength(0);
+  expect(p.button(tree, "Save review").props.disabled).toBe(true);
+});
+it("P1-3: after a reload a saved one price still checks its amount, and its quantity stays 1", async () => {
+  const one = onePriceDescription("Kitchen", ["Paint walls", "Fit units"]);
+  const result = rooms([{ id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "merged" }, { id: "b", description: "Fit units", room: "Kitchen", pence: 70000, disposition: "merged" },
+    { id: "c", description: one, room: "Kitchen", pence: 90000, parents: ["a", "b"] }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  input(p.render(), `Quantity ${one}`).props.onChange({ target: { value: "2" } });
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(alerts(p.render())).toMatch(/is the one price for Kitchen, so its quantity stays 1/u);
+  mode(p, "Kitchen", "one");
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(alerts(p.render())).toMatch(/Kitchen shows one price of £900\.00, but its rows now come to £1,800\.00/u);
+});
+it("P1-4: merging rooms never drops a typed or applied room price", () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 30000 }, { id: "b", description: "Tile floor", room: "Kitchen", pence: 20000 }, { id: "c", description: "Paint walls", room: "Lounge", pence: 20000 }]);
+  vi.stubGlobal("fetch", server(result));
+  const p = panel(result);
+  applyRoomPrice(p, "Lounge", "200");
+  mode(p, "Lounge", "itemised");
+  mode(p, "Kitchen", "one");
+  input(p.render(), "Room price Kitchen").props.onChange({ target: { value: "950" } });
+  input(p.render(), "Merge Kitchen into").props.onChange({ target: { value: "Lounge" } });
+  expect(roomNotice(p.render())).toBe("Apply or clear the room price for Kitchen before merging it into Lounge.");
+  expect(all(p.render(), n => n.props["data-testid"] === "room-group").map(n => n.props["aria-label"])).toEqual(["Kitchen", "Lounge"]);
+  input(p.render(), "Room price Kitchen").props.onChange({ target: { value: "" } });
+  input(p.render(), "Merge Kitchen into").props.onChange({ target: { value: "Lounge" } });
+  expect(roomNotice(p.render())).toBe("Kitchen and Lounge both have a room price. Undo or clear one of them before merging.");
+  mode(p, "Kitchen", "itemised");
+  input(p.render(), "Merge Kitchen into").props.onChange({ target: { value: "Lounge" } });
+  expect(roomNotice(p.render())).toBe("Kitchen merged into Lounge.");
 });
