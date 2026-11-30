@@ -127,6 +127,15 @@ export class WorkPlanRepository {
     return this.generatePlan(database, [tenantId, jobId, head.quoteRevisionId], head);
   }
 
+  // V2-E5A: read-only. The current effective plan in the caller's transaction, or null if none exists yet.
+  // Unlike open(), it never generates a plan, so it writes nothing and appends no audit event. Unlike
+  // readCurrent (C9), it runs in the caller's transaction and answers null instead of refusing.
+  async readCurrentIn(client: PoolClient, tenantId: string, jobId: string) {
+    const head = await this.planHead(client, tenantId, jobId);
+    if (!head?.quoteRevisionId) return null;
+    return this.readPlan(client, [tenantId, jobId, head.quoteRevisionId], head);
+  }
+
   // Called inside quote save, under the same draft lock and before the audit append.
   async refreshDraft(client: PoolClient, key: PlanKey, previousRevisionId: string) {
     const prior = await this.planRow(client, [key[0], key[1], previousRevisionId]);
