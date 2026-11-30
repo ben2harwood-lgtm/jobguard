@@ -28,6 +28,8 @@ const WORD = String.raw`(?:(?:pounds?|quid|pence|euros?|dollars?|grand|${CODE})\
 const TAIL = String.raw`(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?`;
 // A bare amount per unit of labour time is a rate even without a currency ("250/day", "250 a day"); a measurement isn't.
 const LABOUR = String.raw`(?:half[- ]?day|day|hr|hour|week|wk|visit|shift)s?`;
+// Units and times a number can carry that make it a measurement or a time, not money.
+const MEASURE = String.raw`(?:mm|cm|m|km|m²|m2|m³|m3|metres?|meters?|in|inch(?:es)?|ft|feet|kg|g|t|tonnes?|l|litres?|liters?|°|%|am|pm|a\.m\.|p\.m\.|hrs?|mins?|centres?|centers?|o'?clock)\b|°|%`;
 // VAT after an amount, with or without its rate ("250 + VAT", "250 + 20% VAT").
 const VAT = String.raw`\s*(?:\+|plus\b|inc\b\.?|incl\b\.?|including\b|inclusive\s+of\b|ex\b\.?|excl?\b\.?|excluding\b|exclusive\s+of\b|no\b)?\s*(?:\d+(?:\.\d+)?\s*%\s*)?vat\b`;
 // A price marked by its currency, a per-unit-of-time rate or VAT, once the amount is read.
@@ -39,7 +41,11 @@ const MONEY = new RegExp(
   String.raw`|\b(?:between\s+)?${AMOUNT}(?:\s+and\s+|${RANGE})(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}(?:${MARK})?${TAIL}` +
   // A unit price written with "@" or "at … each" ("12 tiles @ 4.50 each"): the price goes, the quantity stays.
   // "at 8 each morning" is a time.
-  String.raw`|(?<=@\s*)${AMOUNT}(?:\s*(?:each|ea)\b)?${TAIL}|(?<=\bat\s+)${AMOUNT}\s*(?:each|ea)\b(?!\s+(?:morning|afternoon|evening|night|day|week|time|visit|shift)s?\b)` +
+  // A measurement or a clock time after "@" ("@ 400 mm centres", "@ 08:30") isn't a price.
+  String.raw`|(?<=@\s*)${AMOUNT}(?:${RANGE}${AMOUNT})?(?!\d|[.,:]\d|\s*(?:${MEASURE}))(?:\s*(?:each|ea)\b)?${TAIL}` +
+  String.raw`|(?<=\bat\s+)${AMOUNT}(?:${RANGE}${AMOUNT})?\s*(?:each|ea)\b(?!\s+(?:morning|afternoon|evening|night|day|week|time|visit|shift)s?\b)` +
+  // An amount in pounds and pence then "each" ("passes, 4.50 each", "4.50–5.00 each").
+  String.raw`|\b\d+\.\d{2}(?:${RANGE}\d+\.\d{2})?\s*(?:each|ea)\b` +
   String.raw`|\bbetween\s+${AMOUNT}\s+and\s+${AMOUNT}${MARK}${TAIL}` +
   // An amount qualified by VAT ("250 + VAT") is a price even without a currency.
   String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?${VAT}` +
