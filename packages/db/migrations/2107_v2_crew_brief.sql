@@ -1,11 +1,30 @@
 BEGIN;
 
 DO $v2$
+DECLARE
+  unclaimed boolean := false;
 BEGIN
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
     SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
   ) THEN
     RETURN;
+  END IF;
+
+  -- The first D4 schema kept the command id on the brief and had no receipts, so a brief it made has no claim here
+  -- and its command id could be reused on another job (desktop P1 on d6945276). That schema only ran on throwaway
+  -- local stacks, so stop rather than guess the claims: rebuild the stack. Checked before the role change, because
+  -- row security would hide the rows from the migration role.
+  IF to_regclass('app.v2_crew_brief') IS NOT NULL THEN
+    IF to_regclass('app.v2_crew_brief_command') IS NULL THEN
+      EXECUTE 'SELECT EXISTS (SELECT FROM app.v2_crew_brief)' INTO unclaimed;
+    ELSE
+      EXECUTE 'SELECT EXISTS (SELECT FROM app.v2_crew_brief b WHERE NOT EXISTS (SELECT FROM app.v2_crew_brief_command c
+        WHERE (c.tenant_id, c.job_id, c.trade, c.brief_version) = (b.tenant_id, b.job_id, b.trade, b.expected_version)))'
+        INTO unclaimed;
+    END IF;
+    IF unclaimed THEN
+      RAISE EXCEPTION 'v2_crew_brief: a brief has no command receipt (made before 2107); rebuild the local V2 stack';
+    END IF;
   END IF;
 
   SET LOCAL ROLE jobguard_migration;

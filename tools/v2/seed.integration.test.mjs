@@ -2967,6 +2967,21 @@ test("a crew brief command retried against another job conflicts and briefs noth
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
   assert.equal(await claim(), 1);
   await assert.rejects(crewBriefs.generate(draftJob, first), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
+  // Desktop P1 on d6945276: a brief with no receipt (the first D4 schema had none) stops the upgrade.
+  const { rows: kept } = await admin.query("SELECT * FROM app.v2_crew_brief_command WHERE job_id = $1", [jobId]);
+  await admin.query("DELETE FROM app.v2_crew_brief_command WHERE job_id = $1", [jobId]);
+  try {
+    await assert.rejects(admin.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8")),
+      /a brief has no command receipt/u);
+    await admin.query("ROLLBACK");
+  } finally {
+    for (const row of kept) {
+      const columns = Object.keys(row);
+      await admin.query(`INSERT INTO app.v2_crew_brief_command (${columns.join(", ")})
+        VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")})`, columns.map(column => row[column]));
+    }
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_brief_command WHERE job_id = $1", [jobId])).rows[0].n, kept.length);
 });
 
 test("D4: a revoked or wrong-subject photo can't be picked, and a brief holding one reads as out of date", async () => {
