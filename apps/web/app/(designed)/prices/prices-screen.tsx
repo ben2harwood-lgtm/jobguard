@@ -27,6 +27,8 @@ async function call<T>(path: string, body?: unknown, session?: string): Promise<
     response = await fetch(path, { cache: "no-store", ...(body === undefined ? {} : {
       method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
   } catch { throw new PriceRequestError(undefined); }
+  // A 401 means signed out whatever its body says, so it is decided before the body is read.
+  if (response.status === 401) throw new PriceRequestError("UNAUTHENTICATED");
   let data: unknown;
   try { data = await response.json(); } catch { throw new PriceRequestError(undefined); }
   if (!response.ok) throw new PriceRequestError((data as { code?: string } | null)?.code);
@@ -129,7 +131,7 @@ type Conflict = { latest: Rate | null };
  * Everything on this screen belongs to the session that first loaded it. A reload answered for another session (an
  * account switch in another tab) is never shown and never saved into: the screen goes stale and asks for a reload.
  */
-function Prices({ onBookChanged, onSession, onStale }: { onBookChanged: () => void; onSession: (session: string) => void; onStale: (why: Stale) => void }) {
+function Prices({ onBookChanged, onSession, onStale, refresh }: { onBookChanged: () => void; onSession: (session: string) => void; onStale: (why: Stale) => void; refresh: number }) {
   const [book, setBook] = useState<Book | null>(null), [loadFailed, setLoadFailed] = useState("");
   const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<string | null>(null);
   const [done, setDone] = useState(""), [failed, setFailed] = useState(""), [busy, setBusy] = useState(false);
@@ -150,29 +152,10 @@ function Prices({ onBookChanged, onSession, onStale }: { onBookChanged: () => vo
       setBook(null); setLoadFailed(loadProblemText(code)); return null;
     }
   }, [onBookChanged, onSession, onStale]);
-  // Coming back to the tab checks the session again, so a sign-out or account switch elsewhere clears this screen
-  // before anything else is read. The same session only refreshes the list, and only when it changed.
-  const shownRates = useRef("");
-  useEffect(() => { shownRates.current = JSON.stringify(book?.rates ?? null); }, [book]);
-  useEffect(() => {
-    async function revalidate() {
-      if (document.visibilityState !== "visible" || bound.current === null) return;
-      try {
-        const next = await call<unknown>(API);
-        if (!isBook(next)) return;
-        if (next.session !== bound.current) { onStale("switched"); return; }
-        if (JSON.stringify(next.rates) !== shownRates.current) { setBook(next); onBookChanged(); }
-      } catch (error) {
-        const lost = lostSession((error as PriceRequestError).code);
-        if (lost) onStale(lost);
-      }
-    }
-    const listen = () => void revalidate();
-    window.addEventListener("focus", listen); document.addEventListener("visibilitychange", listen);
-    return () => { window.removeEventListener("focus", listen); document.removeEventListener("visibilitychange", listen); };
-  }, [onBookChanged, onStale]);
   const lastAttempt = useRef<Attempt | null>(null);
   useEffect(() => { void load(); }, [load]);
+  // Asked for after the tab came back and its session was confirmed: the list may have changed meanwhile.
+  useEffect(() => { if (refresh > 0) void load(); }, [refresh, load]);
   const rates = book?.rates ?? null;
   const term = search.trim().toLowerCase();
   const shown = useMemo(() => (rates ?? []).filter(r => !term || `${r.name} ${r.trade} ${r.unit}`.toLowerCase().includes(term)), [rates, term]);
@@ -263,20 +246,67 @@ function Prices({ onBookChanged, onSession, onStale }: { onBookChanged: () => vo
   </>;
 }
 
+/** Shown instead of the whole page, outside the signed-in shell, so none of the earlier account's panels stay open. */
+function StaleNotice({ why }: { why: Stale }) {
+  return <main className="form" style={{ padding: 16, maxWidth: 640, margin: "0 auto" }}>
+    <h1>Your prices</h1>
+    <div role="alert" data-testid="prices-stale"><Note tone="warning">{why === "signed_out"
+      ? <><p>You are signed out, so your prices have been cleared from this page.</p><p><a className="btn primary" style={tap} href="/sign-in">Sign in again</a></p></>
+      : <><p>You signed in again, perhaps as someone else, in another tab. This page was showing the earlier account’s prices, so they have been cleared.</p>
+        <p>Reload, then check the list before saving anything again.</p>
+        <p><Action primary onClick={() => window.location.reload()}>Reload your prices</Action></p></>}</Note></div>
+  </main>;
+}
+
+/**
+ * Coming back to the tab hides the whole page until the session is confirmed again: a sign-out or account switch
+ * elsewhere, or no answer at all, never leaves the earlier account's prices or panels on screen. The page stays
+ * mounted underneath (hidden), so a confirmed return keeps the builder's open form.
+ */
 export function DesignedPrices() {
   const [book, setBook] = useState(0), [session, setSession] = useState<string | null>(null), [stale, setStale] = useState<Stale | null>(null);
+  const [checking, setChecking] = useState<"pending" | "failed" | null>(null), [refresh, setRefresh] = useState(0);
   const changed = useCallback(() => setBook(n => n + 1), []);
   const goneStale = useCallback((why: Stale) => setStale(why), []);
-  return <Screen title="Your prices" active="more">{workspace => <Shell workspace={workspace} title="Your prices" subtitle="Your rates, and a preview of how they will fill in quote lines you did not price aloud." active="more">
-    <div className="form" style={{ overflowWrap: "anywhere" }}>
-      <Head kicker="More › Your prices" title="Your prices" text="Practice workspace: made-up firm, nothing is sent or charged."/>
-      <div className="form" data-testid="prices-content">{stale
-        ? <div role="alert" data-testid="prices-stale"><Note tone="warning">{stale === "signed_out"
-            ? <><p>You are signed out, so your prices have been cleared from this page.</p><p><a className="btn primary" style={tap} href="/sign-in">Sign in again</a></p></>
-            : <><p>You signed in again, perhaps as someone else, in another tab. This page was showing the earlier account’s prices, so they have been cleared.</p>
-              <p>Reload, then check the list before saving anything again.</p>
-              <p><Action primary onClick={() => window.location.reload()}>Reload your prices</Action></p></>}</Note></div>
-        : <><Prices onBookChanged={changed} onSession={setSession} onStale={goneStale}/><CheckLine book={book} session={session} onStale={goneStale}/></>}</div>
+  const asked = useRef(0);
+  const revalidate = useCallback(async () => {
+    if (document.visibilityState !== "visible" || !session) return;
+    const mine = ++asked.current;
+    setChecking("pending");
+    try {
+      const next = await call<unknown>(API);
+      if (mine !== asked.current) return;
+      if (!isBook(next)) { setChecking("failed"); return; }
+      if (next.session !== session) { setStale("switched"); return; }
+      setChecking(null); setRefresh(n => n + 1);
+    } catch (error) {
+      if (mine !== asked.current) return;
+      const lost = lostSession((error as PriceRequestError).code);
+      if (lost) setStale(lost); else setChecking("failed");
+    }
+  }, [session]);
+  useEffect(() => {
+    const listen = () => void revalidate();
+    window.addEventListener("focus", listen); document.addEventListener("visibilitychange", listen);
+    return () => { window.removeEventListener("focus", listen); document.removeEventListener("visibilitychange", listen); };
+  }, [revalidate]);
+  if (stale) return <StaleNotice why={stale}/>;
+  return <>
+    {checking && <main className="form" style={{ padding: 16, maxWidth: 640, margin: "0 auto" }} data-testid="prices-checking">
+      {checking === "pending"
+        ? <p role="status">Checking you are still signed in…</p>
+        : <div role="alert"><Note tone="warning"><p>JobGuard could not check that you are still signed in, so your prices are hidden for now.</p>
+            <p><Action primary onClick={() => void revalidate()}>Try again</Action></p></Note></div>}
+    </main>}
+    <div hidden={!!checking} style={checking ? { display: "none" } : undefined} aria-hidden={checking ? true : undefined} data-testid="prices-page">
+      <Screen title="Your prices" active="more">{workspace => <Shell workspace={workspace} title="Your prices" subtitle="Your rates, and a preview of how they will fill in quote lines you did not price aloud." active="more">
+        <div className="form" style={{ overflowWrap: "anywhere" }}>
+          <Head kicker="More › Your prices" title="Your prices" text="Practice workspace: made-up firm, nothing is sent or charged."/>
+          <div className="form" data-testid="prices-content">
+            <Prices onBookChanged={changed} onSession={setSession} onStale={goneStale} refresh={refresh}/><CheckLine book={book} session={session} onStale={goneStale}/>
+          </div>
+        </div>
+      </Shell>}</Screen>
     </div>
-  </Shell>}</Screen>;
+  </>;
 }

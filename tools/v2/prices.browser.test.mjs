@@ -21,7 +21,7 @@ after(async () => browser?.close());
 for (const width of [360, 1280]) {
   test(`Q92-UI add a price, see it price a quote line, change it, stop using it at ${width}px`, { timeout: 120_000 }, async () => {
     // A made-up word keeps this run's rate apart from any other rate in the shared practice firm.
-    const tag = `zq${randomBytes(3).toString("hex").replace(/[0-9]/gu, "x")}`;
+    const tag = `zq${randomBytes(5).toString("hex").replace(/[0-9]/gu, digit => "ghijklmnop"[Number(digit)])}`;
     const name = `Socket ${tag}`, line = `Fit six socket ${tag} in the kitchen`, material = `Adhesive ${tag}`;
     const context = await v2Context(browser, storageState, width);
     try {
@@ -146,12 +146,12 @@ for (const width of [360, 1280]) {
       await switchSession();
       await content.getByTestId("check-line").getByLabel("Quote line", { exact: true }).fill(line);
       await content.getByTestId("check-line").getByRole("button", { name: "Check this line", exact: true }).click();
-      await expect(content.getByTestId("prices-stale")).toContainText("have been cleared");
+      await expect(page.getByTestId("prices-stale")).toContainText("have been cleared");
       await expect(content.getByTestId("check-result")).toHaveCount(0);
       await expect(content.getByTestId("rate-row")).toHaveCount(0);
       // Loaded as the new session, a form opened there is refused once the cookie changes back.
-      await content.getByRole("button", { name: "Reload your prices", exact: true }).click();
-      await expect(content.getByTestId("prices-stale")).toHaveCount(0);
+      await page.getByRole("button", { name: "Reload your prices", exact: true }).click();
+      await expect(page.getByTestId("prices-stale")).toHaveCount(0);
       await content.getByRole("button", { name: "Add a price", exact: true }).click();
       const late = content.getByTestId("rate-form");
       await late.getByLabel("Name", { exact: true }).fill(`Late ${tag}`);
@@ -159,8 +159,9 @@ for (const width of [360, 1280]) {
       await context.clearCookies();
       await context.addCookies(storageState.cookies);
       await late.getByRole("button", { name: "Add this price", exact: true }).click();
-      await expect(content.getByTestId("prices-stale")).toBeVisible();
+      await expect(page.getByTestId("prices-stale")).toBeVisible();
       await page.reload();
+      await expect(content.getByRole("button", { name: "Add a price", exact: true })).toBeVisible();
       await expect(content.getByTestId("rate-row").filter({ hasText: `Late ${tag}` })).toHaveCount(0);
 
       // Signing out elsewhere clears a firm's distinctive rate from this tab: on coming back to it, and on a line check.
@@ -170,18 +171,39 @@ for (const width of [360, 1280]) {
       await content.getByTestId("rate-form").getByLabel("Price (£)", { exact: true }).fill("9");
       await content.getByRole("button", { name: "Add this price", exact: true }).click();
       await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+
+      // Coming back to the tab hides everything until the session answers, and stays hidden when it never does.
+      let release;
+      const held = new Promise(resolve => { release = resolve; });
+      const book = `${origin}/api/v2-backend/price-book`;
+      await page.route(book, async route => { await held; await route.abort(); });
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.getByTestId("prices-checking")).toContainText("Checking you are still signed in");
+      await expect(page.getByText(kept, { exact: true })).toBeHidden();
+      release();
+      await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in");
+      await expect(page.getByText(kept, { exact: true })).toBeHidden();
+      await page.unroute(book);
+      await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
+      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+
+      // With the Sent panel open, signing out elsewhere clears the panel along with the prices.
+      await page.goto(`${origin}/prices?panel=sent`);
+      await expect(page.getByRole("heading", { name: "Your messages" })).toBeVisible();
+      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
       await context.clearCookies();
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expect(content.getByTestId("prices-stale")).toContainText("You are signed out");
+      await expect(page.getByTestId("prices-stale")).toContainText("You are signed out");
       await expect(page.getByText(kept)).toHaveCount(0);
+      await expect(page.getByText("Your messages")).toHaveCount(0);
       await context.addCookies(storageState.cookies);
-      await page.reload();
+      await page.goto(`${origin}/prices`);
       const keptRow = content.getByTestId("rate-row").filter({ hasText: kept });
       await expect(keptRow).toBeVisible();
       await content.getByTestId("check-line").getByLabel("Quote line", { exact: true }).fill(line);
       await context.clearCookies();
       await content.getByTestId("check-line").getByRole("button", { name: "Check this line", exact: true }).click();
-      await expect(content.getByTestId("prices-stale")).toContainText("You are signed out");
+      await expect(page.getByTestId("prices-stale")).toContainText("You are signed out");
       await expect(page.getByText(kept)).toHaveCount(0);
       await context.addCookies(storageState.cookies);
       await page.reload();
