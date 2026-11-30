@@ -2999,7 +2999,8 @@ test("second desktop review P2-8: an exclusion with 500-character words and a 20
   assert.match(new TextDecoder().decode(pdf), /\(EXCLUSIONS\) Tj/u);
 });
 test("third desktop review P2-7: an unissued preview made before V2 exclusions is not reused for the same revision", async () => {
-  const { preview } = await sqeQuote();
+  const { ids, save, preview } = await sqeQuote();
+  await save(0, sqeLayout()(ids));
   const first = await preview();
   const legacy = { ...first.document, exclusions: ["Replace shelves — not in this practice quote"] };
   const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(legacy))).digest("hex");
