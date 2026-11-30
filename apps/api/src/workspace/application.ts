@@ -1,5 +1,6 @@
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
+import { SiteProgressApplication } from "./v2-site-progress.application.js";
 export type { PaymentScheduleView } from "@jobguard/db";
 // V2-K2A
 import { CalendarFeedApplication } from "./calendar-feed.application.js";
@@ -135,6 +136,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const planClashes = new PlanClashApplication(dependencies.pool, dependencies.sessionId);
   // V2-F8 who was on site today.
   const siteAttendance = new SiteAttendanceApplication(dependencies.pool, dependencies.sessionId);
+  // V2-C5 (H1 B8): mark each scope item's site work done.
+  const siteProgress = new SiteProgressApplication(dependencies.pool, dependencies.sessionId);
   // V2-C6 add a line to a quote before it is sent.
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
   return Object.freeze({ planClashes, measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
@@ -142,7 +145,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
-    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,
+    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, siteProgress, quoteLines,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
     view: (jobId:string,query:unknown) => commercialIntegrityV3.view(dependencies.sessionId,jobId,query),

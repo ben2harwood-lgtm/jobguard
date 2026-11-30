@@ -3744,6 +3744,8 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
   };
   const reads = [`/api/v2-backend/jobs/${draftJob}/work-plan`, `/api/v2-backend/jobs/${draftJob}/attendance`,
     `/api/v2-backend/jobs/${draftJob}/quote-prompts`, "/api/practice-sent", `/api/jobs/${draftJob}/final-account/lock`,
+    // V2-C5 site work.
+    `/api/v2-backend/jobs/${draftJob}/site-progress`,
     // V2-AUTH-1 job proof read.
     `/api/jobs/${draftJob}/proof`];
   // On a phone, Next forwards the rest of /api/v2-backend/* to the API, so the API's own guard checks the pairing
@@ -3774,6 +3776,9 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     assert.equal(makePlan.status, 401, `${label}: make the plan`);
     const tap = await request(`/api/v2-backend/jobs/${draftJob}/attendance`, { cookies: bad, body: tapCommand(day) });
     assert.equal(tap.status, 401, `${label}: attendance tap`);
+    const siteWork = await request(`/api/v2-backend/jobs/${draftJob}/site-progress`, { cookies: bad,
+      body: { version: "v2-site-progress-command.v1", scopeItemId: randomUUID(), expectedRevision: 0 } });
+    assert.equal(siteWork.status, 401, `${label}: mark site work done`);
     const proof = await request(`/api/jobs/${draftJob}/proof`, { cookies: bad,
       body: auth1Command("select_generated", { scopeItemId: randomUUID(), fixture: "completion-photo" }) });
     assert.equal(proof.status, 401, `${label}: proof command`);
@@ -4634,6 +4639,134 @@ test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't re
     assert.ok(result.code === "42501" || result.rowCount === 0, `${sql} must not reach the builder's rows`);
   }
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE job_id = $1", [jobId])).rows[0].n, 1);
+});
+
+// V2-C5 (H1 B8): the builder marks each scope item's site work done; the proof item completes only by its proof.
+const c5Path = jobId => `/api/v2-backend/jobs/${jobId}/site-progress`;
+const c5Command = (item, fields = {}) => ({ version: "v2-site-progress-command.v1", scopeItemId: item.scopeItemId,
+  expectedRevision: item.revision, ...fields });
+const c5Events = async jobId => (await admin.query(`SELECT actor_ref, payload FROM app.audit_event
+  WHERE event_type = 'v2.site_progress.recorded' AND subject_ref = $1 ORDER BY sequence`, [jobId])).rows;
+test("C5 the linked builder marks each non-proof scope item done; the proof item waits for its proof", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const read = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
+  assert.equal(read.version, "v2-site-progress.v1");
+  assert.equal(read.live, true);
+  assert.ok(read.items.length >= 2, "the job has more than the proof item");
+  assert.deepEqual(read.items.filter(item => item.proofItem).map(item => item.scopeItemId), [scopeItemId],
+    "the proof item is the one the proof card completes");
+  assert.ok(read.items.every(item => item.stage === "not_started" && item.description.length > 0));
+  assert.equal(read.allComplete, false);
+  const [first, ...rest] = read.items.filter(item => !item.proofItem);
+  const before = await effectCounts();
+  const done = await json(await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(first) }));
+  assert.equal(done.items.find(item => item.scopeItemId === first.scopeItemId).stage, "complete");
+  const [event, ...extra] = await c5Events(jobId);
+  assert.equal(extra.length, 0, "one audit event for one press");
+  // The audit names the builder's real membership; the audit seal adds its own attribution fields beside these.
+  const { rows: [credential] } = await admin.query("SELECT membership_id FROM control_plane.identity_practice_credential WHERE token_digest = $1",
+    [createHash("sha256").update(builder.sessionId).digest("hex")]);
+  assert.equal(event.actor_ref, `membership:${credential.membership_id}`);
+  assert.deepEqual([event.payload.references.jobId, event.payload.references.scopeItemId], [jobId, first.scopeItemId]);
+  // Pressing again, even with the old revision, changes nothing and records nothing.
+  assert.deepEqual(await json(await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(first) })), done);
+  assert.equal((await c5Events(jobId)).length, 1);
+  assert.deepEqual(await effectCounts(), before, "marking work done schedules, sends, books, orders and charges nothing");
+  // A stale revision is refused; the proof item is refused; neither moves anything.
+  if (rest.length) {
+    const stale = await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(rest[0], { expectedRevision: rest[0].revision + 5 }) });
+    assert.deepEqual([stale.status, (await stale.json()).code], [409, "SITE_PROGRESS_REVISION_CONFLICT"]);
+  }
+  const proofItem = read.items.find(item => item.proofItem);
+  const proof = await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(proofItem) });
+  assert.deepEqual([proof.status, (await proof.json()).code], [409, "SITE_PROGRESS_PROOF_REQUIRED"]);
+  const bad = await request(c5Path(jobId), { cookies: builder.cookies, body: { ...c5Command(first), extra: true } });
+  assert.deepEqual([bad.status, (await bad.json()).code], [400, "SITE_PROGRESS_INVALID"]);
+  for (const item of rest) {
+    await json(await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(item) }));
+  }
+  const after = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
+  assert.deepEqual(after.items.map(item => [item.proofItem, item.stage]),
+    after.items.map(item => [item.proofItem, item.proofItem ? "not_started" : "complete"]));
+  assert.equal(after.allComplete, false, "the handover still waits for the proof");
+  assert.equal((await c5Events(jobId)).length, 1 + rest.length);
+  const { rows } = await admin.query("SELECT stage FROM app.scope_progress WHERE job_id = $1 AND scope_item_id = $2", [jobId, scopeItemId]);
+  assert.deepEqual(rows.map(row => row.stage), ["not_started"], "the proof item did not move");
+});
+
+test("C5 an approved extra joins site work and can be marked done; the handover waits for it", async () => {
+  const { jobId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const { variation } = createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId });
+  const vary = (action, fields) => variation.command(jobId, { version: "variation-command.v1", action, ...fields });
+  const proposalId = randomUUID(), scopeItemId = randomUUID();
+  const proposed = await vary("propose", { proposalId, scopeItemId, existingScopeItemId: null, lineageParentScopeItemId: null,
+    description: "Fit a new skirting run", captureText: "Customer asks for new skirting",
+    price: { quantity: "1", unit: "item", unitRatePence: 9000, direction: "addition" } });
+  const before = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
+  assert.equal(before.items.some(item => item.scopeItemId === scopeItemId), false, "a proposed extra is not site work yet");
+  await vary("approve", { variationId: proposalId, revisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId,
+    approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  const { rows: [identity] } = await admin.query("SELECT state FROM app.scope_identity WHERE job_id = $1 AND id = $2", [jobId, scopeItemId]);
+  assert.equal(identity.state, "reserved", "the approved extra's identity stays reserved");
+  const read = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
+  const extra = read.items.find(item => item.scopeItemId === scopeItemId);
+  assert.deepEqual(extra, { scopeItemId, description: "Fit a new skirting run", stage: "not_started", revision: 0, proofItem: false });
+  assert.equal(read.items.length, before.items.length + 1);
+  // A later price change, pending and then rejected, leaves the earlier approval standing: the extra stays site work
+  // under its approved description.
+  const pendingId = randomUUID();
+  await vary("revise", { variationId: proposalId, expectedRevisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId,
+    revisionId: pendingId, description: "Unapproved replacement skirting", price: { quantity: "1", unit: "item", unitRatePence: 15000, direction: "addition" } });
+  const { rows: [priced] } = await admin.query("SELECT state FROM app.variation WHERE job_id = $1 AND id = $2", [jobId, proposalId]);
+  assert.equal(priced.state, "priced", "the replacement price leaves the variation priced");
+  assert.deepEqual((await json(await request(c5Path(jobId), { cookies: builder.cookies }))).items.find(item => item.scopeItemId === scopeItemId),
+    extra, "a pending replacement keeps the approved extra and its description");
+  await vary("reject", { variationId: proposalId, revisionId: pendingId, rejectionId: randomUUID() });
+  assert.deepEqual((await json(await request(c5Path(jobId), { cookies: builder.cookies }))).items.find(item => item.scopeItemId === scopeItemId),
+    extra, "a rejected replacement keeps the approved extra and its description");
+  // Every other item done leaves only the extra outstanding. The proof item moves the way the proof card moves it.
+  for (const item of read.items.filter(row => !row.proofItem && row.scopeItemId !== scopeItemId))
+    await json(await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(item) }));
+  const proofItem = read.items.find(item => item.proofItem);
+  const { context: practice } = await authenticatePracticeSession(runtime, builder.sessionId);
+  await withTenant(runtime, practice, async db => {
+    await db.$client.query("SELECT app.transition_scope_progress($1,$2,$3,$4,'in_progress','start')", [DEMO_TENANT_ID, jobId, proofItem.scopeItemId, proofItem.revision]);
+    await db.$client.query("SELECT app.transition_scope_progress($1,$2,$3,$4,'complete','complete')", [DEMO_TENANT_ID, jobId, proofItem.scopeItemId, proofItem.revision + 1]);
+  });
+  const waiting = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
+  assert.deepEqual(waiting.items.filter(item => item.stage !== "complete").map(item => item.scopeItemId), [scopeItemId]);
+  assert.equal(waiting.allComplete, false, "the extra alone holds the handover");
+  const done = await json(await request(c5Path(jobId), { cookies: builder.cookies, body: c5Command(extra) }));
+  assert.equal(done.items.find(item => item.scopeItemId === scopeItemId).stage, "complete");
+  assert.equal(done.allComplete, true, "marking the extra done completes site work");
+  const { rows } = await admin.query("SELECT stage FROM app.scope_progress WHERE job_id = $1 AND scope_item_id = $2", [jobId, scopeItemId]);
+  assert.deepEqual(rows.map(row => row.stage), ["complete"]);
+});
+
+test("C5 site work needs a live job, a linked builder of this firm and a configured origin", async () => {
+  const { draftJob } = await draftForPlan();
+  const builder = await signIn("builder");
+  const draft = await json(await request(c5Path(draftJob), { cookies: builder.cookies }));
+  assert.equal(draft.live, false);
+  const item = draft.items[0];
+  const notLive = await request(c5Path(draftJob), { cookies: builder.cookies, body: c5Command(item) });
+  assert.deepEqual([notLive.status, (await notLive.json()).code], [409, "SITE_PROGRESS_JOB_NOT_LIVE"]);
+  const { jobId } = await pxLiveJob();
+  const live = await json(await request(c5Path(jobId), { cookies: builder.cookies }));
+  const target = live.items.find(row => !row.proofItem);
+  const outsider = await signIn("second-builder");
+  assert.equal((await request(c5Path(jobId), { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(c5Path(jobId), { cookies: outsider.cookies, body: c5Command(target) })).status, 404);
+  for (const headers of [{ origin: "https://other.example.invalid" }, {}]) {
+    const response = await fetch(`${origin}${c5Path(jobId)}`, { method: "POST",
+      headers: { "content-type": "application/json", cookie: builder.cookies, ...headers }, body: JSON.stringify(c5Command(target)) });
+    assert.deepEqual([response.status, (await response.json()).code], [403, "ORIGIN_FORBIDDEN"]);
+  }
+  const { rows } = await admin.query("SELECT stage FROM app.scope_progress WHERE job_id = ANY($1::uuid[]) AND stage <> 'not_started'", [[draftJob, jobId]]);
+  assert.deepEqual(rows, [], "nothing moved");
+  assert.equal((await c5Events(jobId)).length + (await c5Events(draftJob)).length, 0);
 });
 
 test("AUTH-1 the 2089 migration is safe to run twice", async () => {
