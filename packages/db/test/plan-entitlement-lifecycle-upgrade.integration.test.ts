@@ -444,8 +444,9 @@ it("0556 preserves all populated tables and routine ACLs, installs only the adap
     }
     // 0775 replaces these exact bodies; the catalogue proof below still checks all routine privileges.
     const identity = `${prior.nspname}.${prior.proname}(${prior.args})`;
-    // EP-CC-S1 (0784) replaces only the ENT-3c pricing-basis guard body; the catalogue proof below still checks its privileges.
-    if (identity === "app.ent3c_pricing_basis_guard()") {
+    // EP-CC-S1 (0784) replaces only the ENT-3c pricing-basis guard body; the catalogue proof below still checks its privileges. Once 0787 is
+    // installed, its successor body (in entitlementBodies, below) is the one pinned.
+    if (identity === "app.ent3c_pricing_basis_guard()" && !entitlementBodies.has(identity)) {
       expect({ ...current, definition: prior.definition, source: prior.source }).toEqual(prior);
       expect(current?.definition).toBe(prior.definition!.replace(prior.source, () => priceRulesV2GuardBody));
       expect(current?.source).toBe(priceRulesV2GuardBody);

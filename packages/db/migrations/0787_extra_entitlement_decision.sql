@@ -105,6 +105,15 @@ CREATE POLICY lp11_extra_customer_read ON app.extra_pricing_basis FOR SELECT TO 
 CREATE POLICY lp11_extra_customer_read ON app.client_contract_version FOR SELECT TO jobguard_migration
  USING (EXISTS(SELECT FROM app.work_order w WHERE (w.tenant_id,w.contract_version_id)=(client_contract_version.tenant_id,client_contract_version.id)
   AND w.tenant_id=app.lp11_extra_customer_tenant('job',w.job_id)));
+-- The reprice check (section 4) reads the order's current revision and its rate list on the client path too. Two more SELECT policies, scoped the
+-- same way: the revisions of the issued job's order, and the rate items of a rate list one of those revisions uses. A row still invisible there
+-- makes the check hold approval (fail closed).
+CREATE POLICY lp11_extra_customer_read ON app.work_order_revision FOR SELECT TO jobguard_migration
+ USING (EXISTS(SELECT FROM app.work_order w WHERE (w.tenant_id,w.id)=(work_order_revision.tenant_id,work_order_revision.work_order_id)
+  AND w.tenant_id=app.lp11_extra_customer_tenant('job',w.job_id)));
+CREATE POLICY lp11_extra_customer_read ON app.sor_item FOR SELECT TO jobguard_migration
+ USING (EXISTS(SELECT FROM app.work_order_revision r JOIN app.work_order w ON(w.tenant_id,w.id)=(r.tenant_id,r.work_order_id)
+  WHERE (r.tenant_id,r.sor_version_id)=(sor_item.tenant_id,sor_item.version_id) AND w.tenant_id=app.lp11_extra_customer_tenant('job',w.job_id)));
 CREATE TRIGGER extra_entitlement_decision_immutable BEFORE UPDATE OR DELETE ON app.extra_entitlement_decision FOR EACH ROW EXECUTE FUNCTION app.reject_immutable_commercial_mutation();
 CREATE TRIGGER extra_entitlement_decision_no_truncate BEFORE TRUNCATE ON app.extra_entitlement_decision FOR EACH STATEMENT EXECUTE FUNCTION app.reject_immutable_commercial_mutation();
 
@@ -157,12 +166,18 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
    JOIN b ON b.source_kind='server_sor' AND s.tenant_id=b.tenant_id AND s.job_id=b.job_id AND s.id=b.sor_revision_id),
  cur AS(SELECT r.* FROM app.work_order w JOIN app.work_order_current c ON(c.tenant_id,c.work_order_id)=(w.tenant_id,w.id)
   JOIN app.work_order_revision r ON(r.tenant_id,r.work_order_id,r.id)=(c.tenant_id,c.work_order_id,c.revision_id) WHERE w.tenant_id=p_tenant AND w.job_id=p_job),
- now AS(SELECT priced.net old_net,i.rate_pence,cur.adjustment_numerator,cur.adjustment_denominator,
+ -- Fail closed: a missing current revision or rate item (unreadable or gone), a cancelled order, an amount out of range or nothing left to bill all
+ -- count as "must be priced again". The LEFT JOINs keep a priced row whose current revision cannot be read.
+ now AS(SELECT priced.net old_net,cur.id cur_id,cur.status,i.rate_pence,cur.adjustment_numerator,cur.adjustment_denominator,
    greatest(priced.claimed-coalesce((SELECT sum(l.quantity::numeric) FROM app.work_order_line l WHERE l.tenant_id=p_tenant AND l.revision_id=cur.id AND l.sor_code=priced.sor_code),0),0) qty
-  FROM priced JOIN cur ON priced.work_order_revision_id IS DISTINCT FROM cur.id
-  LEFT JOIN app.sor_item i ON i.tenant_id=p_tenant AND i.version_id=cur.sor_version_id AND i.code=priced.sor_code)
- SELECT EXISTS(SELECT 1 FROM now WHERE now.qty=0 OR now.rate_pence IS NULL
-  OR app.sor_line_net_pence(trim_scale(now.qty)::text,now.rate_pence,now.adjustment_numerator,now.adjustment_denominator) IS DISTINCT FROM now.old_net)
+  FROM priced LEFT JOIN cur ON true
+  LEFT JOIN app.sor_item i ON i.tenant_id=p_tenant AND i.version_id=cur.sor_version_id AND i.code=priced.sor_code
+  WHERE priced.work_order_revision_id IS DISTINCT FROM cur.id)
+ -- CASE, not OR, so the net is computed only for an in-range amount (sor_line_net_pence raises MONEY_OUT_OF_RANGE).
+ SELECT EXISTS(SELECT 1 FROM now WHERE CASE WHEN now.cur_id IS NULL OR now.status IS DISTINCT FROM 'ordered' OR now.qty=0 OR now.rate_pence IS NULL
+   OR now.adjustment_numerator IS NULL OR now.adjustment_denominator IS NULL OR now.adjustment_denominator<=0
+   OR now.qty*now.rate_pence*now.adjustment_numerator/now.adjustment_denominator>1000000000000 THEN true
+  ELSE app.sor_line_net_pence(trim_scale(now.qty)::text,now.rate_pence,now.adjustment_numerator,now.adjustment_denominator) IS DISTINCT FROM now.old_net END)
 $$;
 -- A repriced extra is a new binding with no decisions of its own. A hold on the binding it replaced must not fall away with the price: the latest
 -- decision on the nearest earlier binding (walking predecessor_binding_id) that has any decision is inherited, so an included or unclear hold
@@ -819,8 +834,8 @@ BEGIN
   SELECT o.kind INTO outcome FROM app.extra_approval_outcome o WHERE(o.tenant_id,o.request_id)=(NEW.tenant_id,latest.id);
   -- EP-CC-S2a: or it is pending on a binding that must be priced again (0787 section 4), corrected for a reason other than a rejection.
   IF latest.id IS DISTINCT FROM NEW.answers_request_id
-   OR NOT(outcome IN('approved','rejected') OR (outcome IS NULL AND NEW.revision_reason IN('quantity_corrected','rate_corrected','pricing_error') AND latest.binding_id IS NOT NULL
-    AND app.xa_entitlement_needs_reprice(latest.tenant_id,latest.job_id,latest.variation_id,latest.binding_id)))
+   OR (outcome IN('approved','rejected') OR (outcome IS NULL AND NEW.revision_reason IN('quantity_corrected','rate_corrected','pricing_error') AND latest.binding_id IS NOT NULL
+    AND app.xa_entitlement_needs_reprice(latest.tenant_id,latest.job_id,latest.variation_id,latest.binding_id))) IS NOT TRUE
    OR (NEW.revision_reason='response_to_rejection' AND outcome IS DISTINCT FROM 'rejected') THEN
    RAISE EXCEPTION 'INVALID_COMMAND' USING ERRCODE='23514';
   END IF;

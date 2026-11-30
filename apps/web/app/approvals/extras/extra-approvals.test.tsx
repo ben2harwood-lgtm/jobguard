@@ -192,7 +192,7 @@ it("shows the current order lines and the order-revised notice when the order ch
     orderRevision: revision, orderLines: lines, claim: { sorCode: "CLEAR-GUTTER", claimedQuantity: "2" }, orderChangedSincePrice: changed });
   const before = [{ code: "REPAIR-DOOR", quantity: "1" }];
   let shown = card(1, before, false);
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ role: "surveyor", extras: [shown], rates: {} }) })));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/revise") ? { ok: true, json: async () => ({ rates: [] }) } : { ok: true, json: async () => ({ role: "surveyor", extras: [shown], rates: {} }) }));
   render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
   expect(text(render())).toContain("CLEAR-GUTTER × 2");
   expect(nodes(render()).some(n => n.props["data-testid"] === "entitlement-order-revised")).toBe(false);
@@ -205,3 +205,34 @@ it("shows the current order lines and the order-revised notice when the order ch
   expect(text(render())).toContain("revision 2 now instructs");
   expect(nodes(render()).some(n => n.props["data-testid"] === "entitlement-order-revised")).toBe(true);
 });
+
+// A held pending price made against an older order can be corrected from the card (no rejection exists for a contract-rule step).
+it("offers the surveyor a correction of a pending price made against an older order, sent against the pending request", async () => {
+  const card = { extraId: "extra-a", jobId: "fictional-job", orderReference: "FICTIONAL-169", description: "Clear gutters", note: "Practice only", state: "awaiting_approval", outcome: null,
+    quotedPence: 3500, netPence: 3500, requestId: "extra-a-request", revisionHash: null, steps: [{ index: 0, role: "contract_rule", done: false }], nextStepIndex: 0, nextStepRole: "contract_rule",
+    clientRequired: false, linkIssued: false, linkClosed: null, hasPhoto: false, residentConfirmed: false, bindingId: "extra-a-binding", workOrderRevisionId: "order-revision-2", entitlement: "additional", decisionNumber: 1,
+    orderRevision: 2, orderLines: [{ code: "REPAIR-DOOR", quantity: "1" }, { code: "CLEAR-GUTTER", quantity: "6" }], claim: { sorCode: "CLEAR-GUTTER", claimedQuantity: "10" }, orderChangedSincePrice: true };
+  const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === "POST") { posts.push({ url, body: JSON.parse(options.body as string) as Record<string, unknown> }); return { ok: true, json: async () => ({ netPence: 1400 }) }; }
+    if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates: [{ code: "CLEAR-GUTTER", description: "Clear gutters", unit: "metre", ratePence: 350 }] }) };
+    return { ok: true, json: async () => ({ role: "surveyor", extras: [card], rates: {} }) };
+  }));
+  render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+  expect(nodes(render()).some(n => n.props["data-testid"] === "correct-price")).toBe(true);
+  nodes(render()).find(n => n.props.id === "revise-qty-extra-a")!.props.onChange!({ target: { value: "10" } });
+  const button = nodes(render()).find(n => n.type === "button" && text(n) === "Correct this price against the current order")!;
+  expect(button.props.disabled).toBe(false);
+  button.props.onClick!(); await settle();
+  expect(posts).toEqual([{ url: "/api/northside/extras/extra-a/revise", body: expect.objectContaining({ sorCode: "CLEAR-GUTTER", quantity: 10, requestId: "extra-a-request" }) }]);
+  // Without an order change (or for a free-text price) the pending card offers no correction.
+  expect(await correctableShownAsync({ ...card, orderChangedSincePrice: false })).toBe(false);
+  expect(await correctableShownAsync({ ...card, claim: { sorCode: null, claimedQuantity: null } })).toBe(false);
+});
+async function correctableShownAsync(extra: Record<string, unknown>) {
+  hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/revise") ? { ok: true, json: async () => ({ rates: [{ code: "CLEAR-GUTTER", description: "Clear gutters", unit: "metre", ratePence: 350 }] }) }
+    : { ok: true, json: async () => ({ role: "surveyor", extras: [extra], rates: { "fictional-job": [{ code: "CLEAR-GUTTER", description: "Clear gutters", unit: "metre", ratePence: 350 }] } }) }));
+  render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+  return nodes(render()).some(n => n.props["data-testid"] === "correct-price");
+}

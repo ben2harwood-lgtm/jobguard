@@ -414,7 +414,7 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "bb5c17b04e5270e0c1b7c2c1728db4eb5f801759e5c64b461ec066edd248ca77",
+        "definitionSha256": "ffc44f0c9f73c16d45a38c4dabb91879c0b7280c964abb8706985b40a9c20c11",
         "staticWrites": [],
         "staticCalls": [
           "app.sor_line_net_pence"
@@ -535,6 +535,16 @@
       "section": "policies",
       "before": null,
       "after": "app.extra_pricing_basis|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|319de3c9f91ca2d9"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.sor_item|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|dd48c547bbd7b706"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.work_order_revision|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|098c47ef3a43146a"
     },
     {
       "section": "routines",
@@ -675,7 +685,7 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "79735c17481fdea8df89572fee20503cf59ba414351414d8ee84f8f6626cd915",
+        "definitionSha256": "cb89c9bd9b36b2d3e68d0d36bdcec69497c12dcab11c5dc7c5f479e13d8ab352",
         "staticWrites": [],
         "staticCalls": [
           "app.sor_line_net_pence",
@@ -2199,6 +2209,34 @@
         "roles": "{jobguard_migration}",
         "cmd": "SELECT",
         "qual": "(EXISTS ( SELECT\n   FROM app.work_order w\n  WHERE (((w.tenant_id = client_contract_version.tenant_id) AND (w.contract_version_id = client_contract_version.id)) AND (w.tenant_id = app.lp11_extra_customer_tenant('job'::text, w.job_id)))))",
+        "with_check": null
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "sor_item",
+        "policyname": "lp11_extra_customer_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "SELECT",
+        "qual": "(EXISTS ( SELECT\n   FROM (app.work_order_revision r\n     JOIN app.work_order w ON (((w.tenant_id = r.tenant_id) AND (w.id = r.work_order_id))))\n  WHERE (((r.tenant_id = sor_item.tenant_id) AND (r.sor_version_id = sor_item.version_id)) AND (w.tenant_id = app.lp11_extra_customer_tenant('job'::text, w.job_id)))))",
+        "with_check": null
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "work_order_revision",
+        "policyname": "lp11_extra_customer_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "SELECT",
+        "qual": "(EXISTS ( SELECT\n   FROM app.work_order w\n  WHERE (((w.tenant_id = work_order_revision.tenant_id) AND (w.id = work_order_revision.work_order_id)) AND (w.tenant_id = app.lp11_extra_customer_tenant('job'::text, w.job_id)))))",
         "with_check": null
       }
     }

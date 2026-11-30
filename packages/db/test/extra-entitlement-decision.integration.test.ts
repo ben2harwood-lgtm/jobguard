@@ -234,6 +234,37 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     }
   });
 
+  it("holds the client's approval after an import changes the amount, and passes it after a due-date-only import (redeemed link)", async () => {
+    const steps = async (s: Awaited<ReturnType<typeof coded>>) => {
+      await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+      await repo.approveExtraStep(await as(sup2()), sup2(), approveInput(s, 1));
+    };
+    // Changed amount: 300 claimed, the import instructs 200 of the same code; a fresh additional cannot release the old net to the client.
+    const a = await coded("300");
+    await steps(a);
+    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
+      csv: demoFile([demoRow(w.demo, a.n, { expectedRevision: 1, lines: [...(demoRow(w.demo, a.n).lines as unknown[]), { clientLineReference: "L3", sorCode: "CLEAR-GUTTER", quantity: "200" }] })]) });
+    await decide(a, "additional", surveyor(), "quantity_exceeds_order");
+    expect(await (await clientLink(a)).approve().then(() => "ok", (e: Error) => e.message)).toBe("ENTITLEMENT_UNDECIDED");
+    expect(await outcome(a.requestId)).toBeNull();
+    // Unchanged amount: a due-date-only import and a fresh decision; the client path reads the current revision and rate, so it is not held.
+    const b = await coded("300");
+    await steps(b);
+    await newOrderRevision(b.n);
+    await decide(b, "additional");
+    await (await clientLink(b)).approve();
+    expect(await outcome(b.requestId)).toMatchObject({ kind: "approved", actor_kind: "client_approver" });
+  });
+
+  it("holds a rate-code price once the order is cancelled, even when the cancellation keeps the lines and rates", async () => {
+    const s = await coded("2");
+    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
+      csv: demoFile([demoRow(w.demo, s.n, { expectedRevision: 1, status: "cancelled" })]) });
+    await decide(s, "additional");
+    expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+    expect(await outcome(s.requestId)).toBeNull();
+  });
+
   it("keeps an unclear hold through rejection and a quantity correction, even when the corrected price falls in a rules-only band", async () => {
     // Up to 500p needs no person; above it a supervisor. CLEAR-GUTTER is 350p a metre, so 2 metres needs the supervisor and 1 metre does not.
     await contract("no", { ...structuredClone(demoRules), bands: [{ upToPence: 500, steps: [] }, { upToPence: null, steps: [demoRules.bands[0]!.steps[0]!] }] });

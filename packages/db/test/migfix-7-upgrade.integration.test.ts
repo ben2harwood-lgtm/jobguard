@@ -91,7 +91,7 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const lp11Relations = lp11.upgrade.filter(change => change.section === "relations");
   // QW-1 (0781) adds only the customer photo read policy on evidence_object; its metadata is in the 0781 proof.
   // EP-CC-R1 (0786) adds only the two lp11_extra_customer_read policies on work_order_line and extra_sor_revision; metadata in the 0786 proof.
-  // EP-CC-S2a (0787) adds only the lp11_extra_customer_read policies on extra_pricing_basis and client_contract_version; metadata in the 0787 proof.
+  // EP-CC-S2a (0787) adds only the lp11_extra_customer_read policies on extra_pricing_basis, client_contract_version, work_order_revision and sor_item; metadata in the 0787 proof.
   const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade]
     .filter(change => change.section === "policies" && change.before === null);
   const lp12Relations = lp12.upgrade.filter(change => change.section === "relations");
