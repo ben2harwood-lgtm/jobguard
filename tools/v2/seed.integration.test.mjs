@@ -3168,7 +3168,7 @@ test("Q92: the book prices unsaid lines, a said price wins, an unmatched line ne
     { source: "price_book", unitPricePence: 20000, rate: { rateId: first.rateId, revision: 1, name: "Tiling day" } },
     { source: "price_book", unitPricePence: 1264, rate: { rateId: adhesive.rateId, revision: 1, name: "Tile adhesive bag" } },
     { source: "said", unitPricePence: 25000 },
-    { source: "needs_price", unitPricePence: null, reason: "no_rate" },
+    { source: "needs_price", unitPricePence: null, reason: "several_items" },
   ]);
 
   // A new price is the next revision; the first is kept unchanged and pricing reads the current one.

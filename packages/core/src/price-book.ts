@@ -44,7 +44,7 @@ export type PriceableLine = z.infer<typeof priceableLineV1>;
 export type PricedLine =
   | { source: "said"; unitPricePence: number }
   | { source: "price_book"; unitPricePence: number; rate: { rateId: string; revision: number; name: string } }
-  | { source: "needs_price"; unitPricePence: null; reason: "no_rate" | "two_rates_fit" };
+  | { source: "needs_price"; unitPricePence: null; reason: "no_rate" | "two_rates_fit" | "several_items" };
 
 /** The sell price of one unit: a material's cost plus its markup, rounded half-even to the penny once (AGENTS.md §5.5). */
 export function sellPencePerUnit(rate: PriceBookRate): number {
@@ -126,9 +126,13 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   return unitFits ? named.length : null;
 }
 
+/** A line that joins items ("sockets and switches", "doors, then skirting") holds more than one price; one rate never covers it. */
+const JOINS_ITEMS = /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[&+]/u;
+
 /**
  * Fills each line's unit price. A said price is kept exactly. Otherwise the single best-fitting rate (the one whose
- * name has the most matching words) prices it; a tie, or no rate at all, leaves the line as "needs a price".
+ * name has the most matching words) prices it; a tie, no rate at all, or a line that joins several items leaves the
+ * line as "needs a price".
  */
 export function priceFromBook(lines: readonly PriceableLine[], rates: readonly PriceBookRate[]): PricedLine[] {
   const book = rates.map(rate => priceBookRateV1.parse(rate));
@@ -139,6 +143,7 @@ export function priceFromBook(lines: readonly PriceableLine[], rates: readonly P
     if (!parsed.success) throw new RangeError("A line is plain text with a whole, non-negative pence price or none");
     const line = parsed.data;
     if (line.unitPricePence !== null) return { source: "said", unitPricePence: line.unitPricePence };
+    if (JOINS_ITEMS.test(line.description.toLowerCase())) return { source: "needs_price", unitPricePence: null, reason: "several_items" };
     const lineWords = words(line.description), lineTokens = tokens(line.description);
     const scored = book.flatMap(rate => { const score = fit(rate, line, lineWords, lineTokens); return score === null ? [] : [{ rate, score }]; });
     if (scored.length === 0) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };

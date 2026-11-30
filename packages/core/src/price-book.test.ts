@@ -45,7 +45,7 @@ describe("V2-Q92 price book", () => {
 
   it("an item name must end the item in the line: Door prices doors, not a door handle (plan check P2)", () => {
     const door = rate({ name: "Door", trade: "Carpentry", pencePerUnit: 9_000 });
-    for (const description of ["Hang two doors in the hall", "Hang doors, then skirting", "Door 2 to the loft"]) {
+    for (const description of ["Hang two doors in the hall", "Hang doors, for the loft", "Door 2 to the loft"]) {
       expect(priceFromBook([line({ description, trade: "Carpentry", unit: null })], [door])[0])
         .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 9_000 }));
     }
@@ -63,6 +63,19 @@ describe("V2-Q92 price book", () => {
     }
     expect(priceFromBook([line({ description: "Box out the pipes, then screws", trade: "Carpentry", unit: "boxes" })], [screws])[0])
       .toEqual(expect.objectContaining({ source: "needs_price" }));
+  });
+
+  it("a line that joins several items is never priced from one rate (Codex P2 on #1129)", () => {
+    const socket = rate();
+    for (const description of ["Fit double sockets and single sockets", "Fit double sockets plus a fused spur",
+      "Fit double sockets, then test", "Fit double sockets & switches", "Double sockets + switches"]) {
+      expect(priceFromBook([line({ description })], [socket]))
+        .toEqual([{ source: "needs_price", unitPricePence: null, reason: "several_items" }]);
+    }
+    expect(priceFromBook([line({ description: "Fit double sockets and single sockets", unitPricePence: 9_000 })], [socket]))
+      .toEqual([{ source: "said", unitPricePence: 9_000 }]);
+    expect(priceFromBook([line({ description: "Fit double sockets in the sandpit hall" })], [socket])[0])
+      .toEqual(expect.objectContaining({ source: "price_book" }));
   });
 
   it("a material adds its markup once, rounded half-even to the penny", () => {
@@ -93,8 +106,8 @@ describe("V2-Q92 price book", () => {
     const plain = rate({ name: "Socket", pencePerUnit: 5_000 });
     const double = rate({ name: "Double socket", pencePerUnit: 6_500 });
     expect(priceFromBook([line()], [plain, double])[0]).toEqual(expect.objectContaining({ unitPricePence: 6_500 }));
-    const single = rate({ name: "Single socket", pencePerUnit: 6_000 });
-    expect(priceFromBook([line({ description: "Fit double sockets and single sockets" })], [double, single]))
+    const again = rate({ name: "Double socket", pencePerUnit: 6_000 });
+    expect(priceFromBook([line()], [double, again]))
       .toEqual([{ source: "needs_price", unitPricePence: null, reason: "two_rates_fit" }]);
     const crew = [rate({ kind: "labour", name: "Electrician day", unit: "day" }), rate({ kind: "labour", name: "Electrician rate", unit: "day" })];
     expect(priceFromBook([line({ description: "Electrician to fit sockets", unit: "day" })], crew)[0])
