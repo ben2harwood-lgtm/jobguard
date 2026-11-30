@@ -2036,14 +2036,15 @@ test("K5A-2 a trigger task removed from the effective plan is refused and stays 
 });
 
 // Hold one approval transaction open at COMMIT, so it starts before a task-done command but commits after it.
-function heldCommitPool() {
+// Holds the first transaction that runs `marker` at its COMMIT until released.
+function heldCommitPool(marker = /INSERT\s+INTO\s+app\.variation_approval\b/iu) {
   let gate = null;
   const pool = { query: (...args) => runtime.query(...args), async connect() {
     const client = await runtime.connect(), query = client.query.bind(client), release = client.release.bind(client);
     let approves = false;
     client.query = async (sql, ...rest) => {
       const text = typeof sql === "string" ? sql : sql?.text ?? "";
-      if (/INSERT\s+INTO\s+app\.variation_approval\b/iu.test(text)) approves = true;
+      if (marker.test(text)) approves = true;
       if (text === "COMMIT" && approves && gate) { const held = gate; gate = null; held.reached(); await held.open; }
       if (text === "COMMIT" || text === "ROLLBACK") approves = false;
       return query(sql, ...rest);
@@ -3634,6 +3635,29 @@ test("C6 an add racing a send: either the send goes without the line and the add
     assert.equal(sent.reason.code, "QUOTE_NOT_ISSUABLE");
     assert.equal(await sentRows(draftJob), 0);
   }
+});
+
+// Q97: a draft save read confirmed scope before it took the quote scope lock, so a save racing a line add could miss the
+// new item and record issuable=true. The save now takes the lock first and sees the committed add.
+test("Q97 a quote save racing a line add waits for it, and is not issuable without the new line", async () => {
+  const { draftJob, lines, save, latest, sessionId } = await c6Quote();
+  assert.equal((await latest()).issuable, true);
+  const held = heldCommitPool(/INSERT\s+INTO\s+app\.scope_identity\b/iu);
+  const gate = held.hold();
+  // A: the add has confirmed its scope item and waits at COMMIT, holding the quote scope lock.
+  const added = createWorkspaceApplication({ pool: held.pool, sessionId }).quoteLines.add(draftJob, addLine("Race skip"));
+  await gate.atCommit;
+  // B: a save of the old lines waits for A rather than reading the confirmed scope without A's item.
+  const saved = save(1, lines).then(() => "saved", error => error.code);
+  const early = await Promise.race([saved, new Promise(resolve => setTimeout(() => resolve("waiting"), 1500))]);
+  assert.equal(early, "waiting", "the save waits for the open line add");
+  gate.release();
+  const receipt = await added;
+  assert.equal(await saved, "saved");
+  const after = await latest();
+  assert.equal(after.revision, 2);
+  assert.equal(after.issuable, false, "the save sees the committed add, so the new line blocks issue");
+  assert.ok(after.blockers.some(blocker => blocker.code === "missing_scope" && blocker.scopeItemId === receipt.scopeItemId));
 });
 
 test("C6 after the quote is sent or accepted, add refuses QUOTE_NOT_EDITABLE and writes nothing", async () => {
