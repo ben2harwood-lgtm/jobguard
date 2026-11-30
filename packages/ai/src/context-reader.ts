@@ -224,11 +224,11 @@ const reference = /\b(?:same again|same as|ditto|the same in)\b/iu;
 /** After a comma, more work is fine; another amount, an alternative or a correction leaves the price open. */
 const plainCommaTail = /^\s*,(?![^]*(?:\d|\b(?:or|no|nah|actually|sorry|make that|maybe|could be|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|quid|pounds?)\b))/iu;
 const measure = new RegExp(`(?:(about|around|roughly|approximately)\\s+)?(\\d{1,4}(?:\\.\\d{1,2})?|${numberWord})\\s+(square\\s+met(?:re|er)s?|sq(?:uare)?\\.?\\s?m|m2|m²|linear\\s+met(?:re|er)s?|met(?:re|er)s?)(?![\\p{L}])`, "iu");
-const perMetre = new RegExp(`(?:\\bat|,)\\s+(£?\\d[\\d,]*(?:\\.\\d{1,2})?(?:\\s*(?:pounds|quid))?|${numberWord}(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred))*\\s+(?:pounds|quid))\\s+(?:a|per|each)\\s+(?:square\\s+|linear\\s+)?met(?:re|er)\\b`, "iu");
+const perMetre = new RegExp(`(?:\\bat|,)\\s+(£?\\d[\\d,]*(?:\\.\\d{1,2})?(?:\\s*(?:pounds|quid))?|${numberWord}(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred)){0,12}\\s+(?:pounds|quid))\\s+(?:a|per|each)\\s+(?:square\\s+|linear\\s+)?met(?:re|er)\\b`, "iu");
 // "for 2400", "at 300", ", 650" at the end: a bare figure in a price position is a price in pounds.
 const pricedBare = /(?:\b(?:for|at)\s+|,\s*)(£?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?:\s*(?:grand|k))?)(?=\s*(?:each|apiece|a piece)?\s*$|\s*,|\s+(?:a|an|per)\s+[\p{L}-]+\s*$)/iu;
 const strayNumber = /(?<![\p{L}\p{N}£.,])(\d{2,}(?:,\d{3})*(?:\.\d{1,2})?|\d+\s*(?:grand|k))(?![\p{L}\p{N}])/iu;
-const strayWords = new RegExp(`(?:(?:${numberWord}|a)[\\s-]+(?:and\\s+)?)+(?:hundred|thousand|grand)(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred))*`, "iu");
+const strayWords = new RegExp(`(?:(?:${numberWord}|a)[\\s-]+(?:and\\s+)?){1,12}(?:hundred|thousand|grand)(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred)){0,12}`, "iu");
 // VAT words after a price never change the number; they add a VAT question (the parser's rule, #1033).
 const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
 const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
@@ -411,7 +411,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
 }
 
 // ---- Room and whole-job prices -----------------------------------------------------------------------------------
-const priceNear = new RegExp(`£?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?:\\s*(?:grand|k|pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand))*\\s+(?:pounds|quid|grand)`, "giu");
+const priceNear = new RegExp(`£?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?:\\s*(?:grand|k|pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid|grand)`, "giu");
 type TotalPrice = { start: number; end: number; pence: number | null; room: string | null; text: string; clauseStart: number; clauseEnd: number; tail: string;
   /** Where the spoken total starts and ends ("the bathroom all in 4500"); line words are cut before it. */
   phraseStart: number; phraseEnd: number };
@@ -480,7 +480,7 @@ const openNumbers = (line: JobUnderstanding["lines"][number]): JobUnderstanding[
   quantity: { value: null, provenance: { kind: "defaulted", note: "Corrected when said; never resolved" } },
   unit: line.quantity.value === null ? line.unit : { value: null, provenance: { kind: "defaulted", note: "Corrected when said; never resolved" } },
   unitPricePence: { value: null, provenance: { kind: "defaulted", note: "Corrected when said; never resolved" } }, priceBasis: "none" });
-const priceOnly = new RegExp(`^(?:call it|say|make it|that'?s|thats|it'?s|about|around|roughly)?\\s*(?:£?\\d[\\d,]*(?:\\.\\d{1,2})?(?:\\s*(?:pounds|quid|grand|k))?|(?:(?:${numberWord}|a)[\\s-]+(?:and\\s+)?)*(?:${numberWord}|hundred|thousand)\\s+(?:pounds|quid|grand))(?:\\s+(?:a|per)\\s+[\\p{L}]+|\\s+each)?[.\\s]*$`, "iu");
+const priceOnly = new RegExp(`^(?:call it|say|make it|that'?s|thats|it'?s|about|around|roughly)?\\s*(?:£?\\d[\\d,]*(?:\\.\\d{1,2})?(?:\\s*(?:pounds|quid|grand|k))?|(?:(?:${numberWord}|a)[\\s-]+(?:and\\s+)?){0,12}(?:${numberWord}|hundred|thousand)\\s+(?:pounds|quid|grand))(?:\\s+(?:a|per)\\s+[\\p{L}]+|\\s+each)?[.\\s]*$`, "iu");
 type Timeline = { start: number; name: string }[];
 function splitWithin(chunk: Cell): Cell[] {
   // "…3200, and get the sparky to move two sockets": a new item the v1 splitter keeps with the last.
@@ -692,8 +692,10 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
  * The room and trade for lines already proposed from the same words (the review screen's rows), by where each
  * line's words start in the source. A line before any named room is "Whole job".
  */
-export function understoodLabels(sourceId: string, text: string, lines: { start: number | null; description: string }[]): { room: string; category: JobTrade; roomInferred: boolean }[] {
-  const { timeline, lines: understood, areas } = readSpokenJob(sourceId, text);
+export function understoodLabels(sourceId: string, text: string, lines: { start: number | null; description: string }[],
+  // RT-FIX-21 item 12: a caller that already read the job passes it, so a saved-job view reads the source once.
+  job: ReturnType<typeof readSpokenJob> = readSpokenJob(sourceId, text)): { room: string; category: JobTrade; roomInferred: boolean }[] {
+  const { timeline, lines: understood, areas } = job;
   const names = new Map(areas.map(area => [area.key, area.name.value]));
   return lines.map(line => {
     const same = line.start === null ? undefined : understood.find(item => item.description.provenance.kind === "extracted"
