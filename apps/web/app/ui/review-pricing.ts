@@ -159,8 +159,8 @@ export function onePriceForRoom<L extends RoomRow & { origin: "proposal" | "huma
   dismissalReason: string | null; sourceExcerpt: string | null }>(lines: readonly L[], room: string, pence: number, newId: () => string): L[] {
   const absorbed = lines.filter(line => line.room === room && countsTowardTotal(line));
   if (!absorbed.length) return [...lines];
-  if (absorbed.length === 1) return lines.map(line => line.id === absorbed[0]!.id
-    ? { ...line, quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" } : line);
+  // RT-FIX-24 repair 4 (P1-7): a one price always makes its own row with the covered rows as parents, even for one row,
+  // so a saved one price is recognisable after a reload by its lineage, never by its editable description.
   const first = absorbed[0]!;
   const child = { ...first, id: newId(), scopeItemId: newId(), origin: "human" as const, description: onePriceDescription(room, absorbed.map(line => line.description)), room,
     quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", dismissalReason: null,

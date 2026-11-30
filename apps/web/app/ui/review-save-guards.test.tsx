@@ -226,10 +226,11 @@ it("fault 6 (money P1): a row absorbed by a one price can't be accepted again, s
   const p = panel(result);
   applyRoomPrice(p, "Kitchen", "900");
   p.button(p.render(), "Save review").props.onClick(); await settle();
+  // Repair 4 (P1-8): Accept is disabled on an absorbed row, so pressing it changes nothing and the room stays £900.
+  expect(p.button(p.render(), "Accept Paint").props.disabled).toBe(true);
   p.button(p.render(), "Accept Paint").props.onClick();
-  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("‘Paint’ is already inside a combined row"); }
-  expect(sent(fetch)).toEqual(["review"]);
-  expect(countedPence(reviewBody(fetch).lines)).toBe(90000);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  for (let i = 0; i < fetch.mock.calls.length; i++) expect(countedPence(reviewBody(fetch, i).lines)).toBe(90000);
 });
 it("fault 6: Save and Confirm refuse a review where an absorbed row and its combined row both count", async () => {
   const result = rooms([
@@ -267,9 +268,10 @@ it("fault 6 (repair 2): a row absorbed by a one price, then split, can't count a
   p.button(p.render(), "Split Kitchen: Fit units; Paint").props.onClick();
   for (const part of ["part A", "part B"]) p.button(p.render(), `Accept Kitchen: Fit units; Paint — ${part}`).props.onClick();
   mode(p, "Kitchen", "itemised");
+  expect(p.button(p.render(), "Accept Paint").props.disabled).toBe(true);
   p.button(p.render(), "Accept Paint").props.onClick();
-  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("‘Paint’ is already inside a combined row"); }
-  expect(sent(fetch)).toEqual(["review"]);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  for (let i = 0; i < fetch.mock.calls.length; i++) expect(reviewBody(fetch, i).lines.find((l: { description: string }) => l.description === "Paint").disposition).toBe("merged");
 });
 
 // RT-FIX-24 repair 3 (Ben allowed, 30 Nov 14:31): desktop review of 3561cb96, P1-1 to P1-4. Each failed before the fix.
@@ -282,11 +284,12 @@ it("P1-1: an absorbed row accepted again can't be merged with its one price, so 
   const p = panel(result);
   applyRoomPrice(p, "Kitchen", "900");
   mode(p, "Kitchen", "itemised");
+  expect(p.button(p.render(), "Accept Paint walls").props.disabled).toBe(true);
   p.button(p.render(), "Accept Paint walls").props.onClick();
   const one = onePriceDescription("Kitchen", ["Paint walls", "Fit units"]);
   select(p, "Paint walls"); select(p, one);
   p.button(p.render(), "Merge selected (2)").props.onClick();
-  expect(alerts(p.render())).toMatch(/already counted inside a combined row/u);
+  expect(alerts(p.render())).toMatch(/already counted inside a combined row|Only proposed or accepted rows can be combined/u);
   p.button(p.render(), "Confirm scope").props.onClick(); await settle();
   for (const index of fetch.mock.calls.keys()) if (sent(fetch)[index] === "review") expect(countedPence(reviewBody(fetch, index).lines)).toBe(90000);
 });
@@ -334,4 +337,55 @@ it("P1-4: merging rooms never drops a typed or applied room price", () => {
   mode(p, "Kitchen", "itemised");
   input(p.render(), "Merge Kitchen into").props.onChange({ target: { value: "Lounge" } });
   expect(roomNotice(p.render())).toBe("Kitchen merged into Lounge.");
+});
+
+// RT-FIX-24 repair 4 (Ben allowed, 30 Nov 20:50): desktop review 7290500549 P1-7 to P1-9. Each failed before the fix.
+it("P1-7: a single-row one price is known by its lineage after a reload, so its quantity stays 1", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  applyRoomPrice(p, "Kitchen", "900");
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  const saved = reviewBody(fetch).lines as { description: string; disposition: string; parentScopeItemIds: string[]; unitPricePence: number | null }[];
+  const child = saved.find(line => line.disposition === "accepted")!;
+  expect(child.parentScopeItemIds).toHaveLength(1);
+  // Reload the saved review, rename the row (description no longer matches), then change its quantity to 2.
+  hooks.reset();
+  const reloaded = { ...result, review: { ...result.review!, lines: saved } } as ReviewCaptureResult, again = server(reloaded);
+  vi.stubGlobal("fetch", again);
+  const q = panel(reloaded);
+  input(q.render(), `Description ${child.description}`).props.onChange({ target: { value: "Kitchen work" } });
+  input(q.render(), "Quantity Kitchen work").props.onChange({ target: { value: "2" } });
+  q.button(q.render(), "Confirm scope").props.onClick(); await settle();
+  expect(again).not.toHaveBeenCalled();
+  expect(alerts(q.render())).toMatch(/quantity stays 1/u);
+});
+it("P1-8: a draft where consumed work was accepted again and split is refused on save and confirm", async () => {
+  const result = rooms([
+    { id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    { id: "b", description: "Fit units", room: "Kitchen", pence: 70000, disposition: "merged" },
+    { id: "c", description: "Paint walls + Fit units", room: "Kitchen", pence: 90000, parents: ["a", "b"] },
+    { id: "d", description: "Paint walls — part A", room: "Kitchen", pence: 10000, parents: ["a"] },
+    { id: "e", description: "Paint walls — part B", room: "Kitchen", pence: 10000, parents: ["a"] },
+  ]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toMatch(/comes from work already counted inside/u); }
+  expect(fetch).not.toHaveBeenCalled();
+});
+it("P1-9: a room price moves with its mode into a room left itemised, so it is never hidden", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 30000 }, { id: "b", description: "Tile floor", room: "Kitchen", pence: 20000 }, { id: "c", description: "Paint walls", room: "Lounge", pence: 20000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  mode(p, "Lounge", "one"); mode(p, "Lounge", "itemised");
+  mode(p, "Kitchen", "one");
+  input(p.render(), "Room price Kitchen").props.onChange({ target: { value: "950" } });
+  input(p.render(), "Merge Kitchen into").props.onChange({ target: { value: "Lounge" } });
+  const tree = p.render();
+  const shown = all(tree, n => n.props["aria-label"] === "Room price Lounge")[0];
+  // Either the merge is refused or the £950 is visible and still unapplied; Save never quietly persists the itemised rows.
+  if (shown) expect(shown.props.value).toBe("950");
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(alerts(p.render())).toMatch(/not applied/u);
 });
