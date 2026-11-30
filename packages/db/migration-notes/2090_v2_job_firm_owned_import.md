@@ -72,3 +72,31 @@ changes nothing.
   only when the job it names is visible, so only the owning firm reads it and
   replays from it. A v3 receipt still in progress holds no result and stays
   readable to its tenant. Every other receipt is unchanged.
+
+## Rows that name a job, and claims made before 2090 (desktop P1s on 20f02a35)
+
+Both practice firms share one backing tenant, so a tenant-isolated row that
+names a job showed that job to the other firm. The import receipt policy above
+only covered import keys.
+
+- `app.v2_job_hidden(tenant, job text)` is SQL, STABLE, SECURITY DEFINER, owned
+  by `jobguard_migration`, read-only, runtime-only EXECUTE. It applies
+  app.job's own rule for the current firm, and is true only for a job that
+  exists and that firm can't see. A job not created yet is not hidden, so a
+  decision recorded before its job row still reads back.
+- `v2_practice_job_receipt` (restrictive runtime `SELECT` on
+  `app.command_receipt`): in the practice tenant, a receipt whose
+  `result.jobId` names a hidden job is not readable, whatever the command. A
+  diary entry's receipt holds the job id and the note text.
+- `v2_practice_job_decision` on `app.decision` (`subject_type = 'job'`), and on
+  `app.decision_resolution` and `app.action_authorization` through
+  `app.v2_decision_hidden(tenant, decision)`. An import's authorization holds
+  the accepted net value.
+- `app.capture_source`: a source claimed by proposals on two firms' jobs,
+  from before the one-firm trigger, now fails closed. While any claim sits on
+  a job the current firm can't see
+  (`app.v2_capture_source_hidden_claim`), the source is hidden from that firm
+  too. No row is deleted, so the source stays for reconciliation.
+
+Other tenants are unaffected: each policy passes any tenant other than the
+practice tenant.

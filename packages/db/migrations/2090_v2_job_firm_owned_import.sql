@@ -84,10 +84,7 @@ BEGIN
   REVOKE ALL ON FUNCTION app.v2_capture_source_claimed(uuid, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_capture_source_claimed(uuid, uuid) TO jobguard_runtime;
 
-  DROP POLICY IF EXISTS v2_practice_firm ON app.capture_source;
-  CREATE POLICY v2_practice_firm ON app.capture_source AS RESTRICTIVE FOR SELECT TO jobguard_runtime
-    USING (NOT app.v2_capture_source_claimed(tenant_id, id)
-      OR EXISTS (SELECT FROM app.job_record_proposal p WHERE (p.tenant_id, p.source_id) = (capture_source.tenant_id, capture_source.id)));
+  -- The source policy itself is created at the end, with the fail-closed rule for claims made before this migration.
 
   -- Desktop P1 on db6a7cf6: a source has one owning firm. A proposal may not point at a source that a proposal on a job
   -- the current firm can't see already claims, or a second firm's own proposal would make the first firm's capture
@@ -128,6 +125,66 @@ BEGIN
       OR EXISTS (SELECT FROM app.job j WHERE j.tenant_id = command_receipt.tenant_id
         AND j.id::text = coalesce(command_receipt.result->>'jobId',
           CASE WHEN command_receipt.semantic_key LIKE 'import:%' THEN substr(command_receipt.semantic_key, 8) END)));
+
+  -- Desktop P1s on 20f02a35: both practice firms share one backing tenant, so a tenant-isolated row that names a job
+  -- (a command receipt's result, a decision about the job, its resolution and authorization) leaked that job's id,
+  -- note text or money to the other firm. app.v2_job_hidden(tenant, job) is app.job's own rule above, evaluated for the
+  -- current firm: true only for a job that exists and that firm can't see. A job not created yet (a decision recorded
+  -- before its job row) is not hidden. Definer, so it sees every job; it reads only.
+  CREATE OR REPLACE FUNCTION app.v2_job_hidden(t uuid, j text)
+  RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.job x
+    WHERE x.tenant_id = t
+      AND x.id = CASE WHEN j ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN j::uuid END
+      AND NOT (CASE WHEN x.practice_session_digest IS NOT NULL
+          THEN coalesce(app.current_firm_profile_key() = 'practice:' || x.practice_session_digest, false)
+        WHEN x.provenance = 'imported' AND x.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
+          THEN app.v2_firm_owns_imported_job(x.tenant_id, x.id)
+        ELSE true END)) $fn$;
+  REVOKE ALL ON FUNCTION app.v2_job_hidden(uuid, text) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_job_hidden(uuid, text) TO jobguard_runtime;
+
+  CREATE OR REPLACE FUNCTION app.v2_decision_hidden(t uuid, d uuid)
+  RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.decision x WHERE x.tenant_id = t AND x.id = d AND x.subject_type = 'job'
+    AND app.v2_job_hidden(x.tenant_id, x.subject_ref)) $fn$;
+  REVOKE ALL ON FUNCTION app.v2_decision_hidden(uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_decision_hidden(uuid, uuid) TO jobguard_runtime;
+
+  -- Any receipt whose result names a job, whatever the command (a diary entry's receipt holds the job id and the note).
+  DROP POLICY IF EXISTS v2_practice_job_receipt ON app.command_receipt;
+  CREATE POLICY v2_practice_job_receipt ON app.command_receipt AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid
+      OR NOT app.v2_job_hidden(tenant_id, result->>'jobId'));
+  -- A decision about a job, and its resolution and authorization (an import's holds the accepted net value).
+  DROP POLICY IF EXISTS v2_practice_job_decision ON app.decision;
+  CREATE POLICY v2_practice_job_decision ON app.decision AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR subject_type <> 'job'
+      OR NOT app.v2_job_hidden(tenant_id, subject_ref));
+  DROP POLICY IF EXISTS v2_practice_job_decision ON app.decision_resolution;
+  CREATE POLICY v2_practice_job_decision ON app.decision_resolution AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_decision_hidden(tenant_id, decision_id));
+  DROP POLICY IF EXISTS v2_practice_job_decision ON app.action_authorization;
+  CREATE POLICY v2_practice_job_decision ON app.action_authorization AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_decision_hidden(tenant_id, decision_id));
+
+  -- A source claimed before the one-firm trigger by proposals on two firms' jobs fails closed: while any claim sits on
+  -- a job the current firm can't see, the source is hidden from that firm too. Nothing is deleted, so the rows stay
+  -- for reconciliation.
+  CREATE OR REPLACE FUNCTION app.v2_capture_source_hidden_claim(t uuid, s uuid)
+  RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.job_record_proposal p WHERE p.tenant_id = t AND p.source_id = s
+    AND app.v2_job_hidden(p.tenant_id, p.job_id::text)) $fn$;
+  REVOKE ALL ON FUNCTION app.v2_capture_source_hidden_claim(uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_capture_source_hidden_claim(uuid, uuid) TO jobguard_runtime;
+  DROP POLICY IF EXISTS v2_practice_firm ON app.capture_source;
+  CREATE POLICY v2_practice_firm ON app.capture_source AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (NOT app.v2_capture_source_claimed(tenant_id, id)
+      OR (EXISTS (SELECT FROM app.job_record_proposal p WHERE (p.tenant_id, p.source_id) = (capture_source.tenant_id, capture_source.id))
+        AND NOT app.v2_capture_source_hidden_claim(tenant_id, id)));
 END
 $v2$;
 COMMIT;

@@ -2737,6 +2737,67 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   const receipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
     "SELECT count(*)::int AS n FROM app.command_receipt WHERE semantic_key = $1", [receiptKey]))).rows[0].n;
   assert.deepEqual([await receipts(owner), await receipts(other)], [1, 0], "the v3 import receipt is the owner's only");
+  // Desktop P1s on 20f02a35. As setWording and plantPhoto do, a test administrator writes these rows with triggers
+  // skipped, in the shapes the real writers leave: a diary entry's receipt (keyed by its command id, holding the job id
+  // and the note), and an import's decision, resolution and authorization (naming the job and its accepted net value).
+  const asAdmin = async (sql, params) => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      const result = await client.query(sql, params);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+  const { rows: [{ id: actorId }] } = await admin.query("SELECT id FROM app.membership WHERE tenant_id = $1 LIMIT 1", [DEMO_TENANT_ID]);
+  const diaryCommand = randomUUID();
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) VALUES ($1, $2, 'job_source.diary', $1::text, $3, 'succeeded', $4, $5, now())`,
+  [diaryCommand, DEMO_TENANT_ID, "e".repeat(64), { version: "job-source-intake-receipt.v1", jobId: importedJob, sourceKind: "diary",
+    record: { text: "Fictional diary note on the imported job" } }, actorId]);
+  const diaryReceipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", [diaryCommand]))).rows[0].n;
+  assert.deepEqual([await diaryReceipts(owner), await diaryReceipts(other)], [1, 0], "a diary entry's receipt is the owner's only");
+  const [decisionId, resolutionId, authorizationId] = [randomUUID(), randomUUID(), randomUUID()];
+  await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+      VALUES ($1, $4, 'job', $5, 'job.adopt_in_flight_v3') RETURNING id),
+    r AS (INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+      VALUES ($2, $4, $1, 'approved', $6) RETURNING id)
+    INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, content_hash,
+      aggregate_revision, amount_pence, currency, policy_version, expires_at)
+    VALUES ($3, $4, $1, $2, $6, 'job.adopt_in_flight_v3', $7, 0, 19000, 'GBP', 'synthetic_demo_import.v3', now() + interval '1 minute')`,
+  [decisionId, resolutionId, authorizationId, DEMO_TENANT_ID, importedJob, actorId, "f".repeat(64)]);
+  const companions = async scope => withTenant(runtime, scope, async db => {
+    const count = async (table, id) => (await db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE id = $1`, [id])).rows[0].n;
+    return [await count("app.decision", decisionId), await count("app.decision_resolution", resolutionId),
+      await count("app.action_authorization", authorizationId)];
+  });
+  assert.deepEqual(await companions(owner), [1, 1, 1], "the owner reads the import's decision, resolution and authorization");
+  assert.deepEqual(await companions(other), [0, 0, 0], "the other firm reads none of them");
+  // A claim made before 2090's one-firm trigger: the other firm's proposal already names the imported job's source.
+  // Both firms then lose the source (it fails closed) and nothing is deleted; with the claim gone, the owner reads it again.
+  const ownerSees = await sourcesSeen(owner, [claimed.source_id]);
+  assert.equal(ownerSees, 1, "the owner reads its own job's source");
+  const planted = randomUUID();
+  await asAdmin(`INSERT INTO app.job_record_proposal (id, tenant_id, capture_id, job_id, source_id, source_version, source_sha256,
+      prompt_version, schema_version, model, proposal) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+  [planted, DEMO_TENANT_ID, randomUUID(), otherJob, claimed.source_id, claimed.source_version, claimed.source_sha256,
+    claimed.prompt_version, claimed.schema_version, claimed.model, claimed.proposal]);
+  try {
+    assert.deepEqual([await sourcesSeen(owner, [claimed.source_id]), await sourcesSeen(other, [claimed.source_id])], [0, 0],
+      "a source two firms' jobs claim is hidden from both");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.capture_source WHERE id = $1", [claimed.source_id])).rows[0].n, 1,
+      "the source is kept for reconciliation");
+  } finally {
+    await asAdmin("DELETE FROM app.job_record_proposal WHERE id = $1", [planted]);
+  }
+  assert.equal(await sourcesSeen(owner, [claimed.source_id]), 1);
   // An imported job no firm imported is visible to no practice firm, its "importer" included.
   assert.equal(await jobRow(owner, orphanJob), 0);
   for (const table of populated) assert.equal(await rowsOf(owner, table, orphanJob), 0, `${table} orphan rows`);
