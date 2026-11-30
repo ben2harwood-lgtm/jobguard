@@ -2519,11 +2519,15 @@ test("a copy of a generate command that loses the receipt race to an unchanged-i
 
 // V2-D4B · appended packet proofs. Uses the suite's cached builder and second-firm sessions.
 import { CrewBriefTranslationRepository, briefTextsForTranslation } from "../../packages/db/dist/index.js";
+
+// D4 (#1139) takes the access window only as days and times; a counter keeps each rehearsal a new brief version.
+let rehearsals = 0;
+const rehearsalWindow = () => { const n = rehearsals++; return `Sundays 05:${String(n).padStart(2, "0")} to 06:00`; };
 async function translationSetup() {
   const setup = await briefSetup();
   const [previous] = await setup.crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" });
   const brief = await setup.crewBriefs.generate(jobId, setup.command("tiler", {
-    expectedVersion: previous?.version ?? 0, accessWindow: `Translation rehearsal ${randomUUID()}`,
+    expectedVersion: previous?.version ?? 0, accessWindow: rehearsalWindow(),
   }));
   const { crewBriefTranslations } = createWorkspaceApplication({ pool: runtime, sessionId: setup.owner.sessionId });
   const command = { version: "v2-crew-brief-translation-command.v1", commandId: randomUUID(),
