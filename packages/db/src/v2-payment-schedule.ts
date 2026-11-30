@@ -221,6 +221,13 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
       share(change);
       placed = 0;
       held.set(fact.variationId, shares.map((pence, index) => due[index] ? pence : money(pence + amounts[index]! - ahead[index]!).pence));
+    } else if (inside !== 0 && !fits(-inside)) {
+      // The earlier share can't come off the planned stages either, because other variations have used their balance
+      // since. The stages keep it and the whole change waits outside them, so a revision never adds to a stage that
+      // still holds its earlier amount (desktop Codex P1 on 3ff23923: a price-neutral revision raised £50 open to £250).
+      placed = change;
+      unallocated = money(unallocated + placed).pence;
+      held.set(fact.variationId, shares);
     } else {
       const reversed = inside === 0 ? 0 : share(-inside);
       const after = [...amounts];
