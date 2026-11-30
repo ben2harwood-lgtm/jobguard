@@ -18,6 +18,8 @@
         "apps/web/app/api/northside/extras/[extraId]/[action]/route.ts",
         "apps/web/app/approvals/extras/extra-approvals.test.tsx",
         "apps/web/app/approvals/extras/extra-approvals.tsx",
+        "apps/web/app/customer/extra-approvals/approvals.test.tsx",
+        "apps/web/app/customer/extra-approvals/approvals.tsx",
         "apps/web/e2e/ENT-11a.spec.ts",
         "apps/web/e2e/ENT-11b-presenter.spec.ts",
         "apps/web/e2e/ENT-11b.spec.ts",

@@ -9,7 +9,8 @@ import styles from "../../northside/northside.module.css";
 
 type Extra = { extraId: string; jobId: string; orderReference: string; description: string; note: string; state: string; hasPhoto: boolean; residentConfirmed: boolean; quotedPence: number | null; netPence: number | null; requestId: string | null; revisionHash: string | null;
   steps: Array<{ index: number; role: string; done: boolean }>; nextStepIndex: number | null; nextStepRole: string | null; clientRequired: boolean; linkIssued: boolean; linkClosed: string | null; outcome: string | null;
-  bindingId?: string | null; workOrderRevisionId?: string | null; entitlement?: string | null; decisionNumber?: number | null };
+  bindingId?: string | null; workOrderRevisionId?: string | null; entitlement?: string | null; decisionNumber?: number | null;
+  orderRevision?: number | null; orderLines?: Array<{ code: string; quantity: string }> | null; claim?: { sorCode: string | null; claimedQuantity: string | null } | null; orderChangedSincePrice?: boolean | null };
 type Rate = { code: string; description: string; unit: string; ratePence: number };
 // EP-CC-S2a (docs/contracts/extra-entitlement-v1.md): the surveyor's answer to "is this really extra?". Only "additional" lets approval go on.
 const entitlementWords: Record<string, string> = { additional: "Additional work", included_in_order: "Included in the order", included_in_rate: "Included in the rate", unclear: "Unclear" };
@@ -109,6 +110,11 @@ export function ExtraApprovals() {
           <div className={styles.actions}><button disabled={busy || measured === null} onClick={() => { if (!busy && measured !== null) void run(x, "price", { sorCode: card.code, quantity: qty }); }}>Price this extra</button></div></div>}
         {role === "surveyor" && ["logged", "awaiting_approval"].includes(x.state) && !x.outcome && x.bindingId && x.workOrderRevisionId && <div data-testid="entitlement">
           <p>Is this really extra? {x.entitlement ? <>Recorded: <strong data-testid="entitlement-outcome">{entitlementWords[x.entitlement] ?? x.entitlement}</strong>.</> : "Not decided yet."} Approval waits for "Additional work" when the price has a flag (free text, a manual price, more than the order, or a contract that may include it), and after any earlier decision once the order or price changes.</p>
+          <div data-testid="entitlement-order">
+            <p>Claimed: <strong data-testid="entitlement-claim">{x.claim?.sorCode ? `${x.claim.sorCode} × ${x.claim.claimedQuantity ?? "?"}` : "free text, no rate code"}</strong>. Order {x.orderReference}{x.orderRevision ? `, revision ${x.orderRevision}` : ""} now instructs:</p>
+            {x.orderLines?.length ? <ul data-testid="entitlement-order-lines">{x.orderLines.map((l, i) => <li key={i} data-match={x.claim?.sorCode === l.code ? "claimed-code" : undefined}>{l.code} × {l.quantity}{x.claim?.sorCode === l.code && <strong> (same code as the claim)</strong>}</li>)}</ul> : <p>No order lines.</p>}
+            {x.orderChangedSincePrice && <p role="alert" data-testid="entitlement-order-revised">The order has changed since this extra was priced. Check whether the order above now covers this work before you record a decision.</p>}
+          </div>
           {entitlementChanged(x) && <p role="alert" data-testid="entitlement-changed">The order, the price or another decision changed since you started this decision. Check what is shown now, then start again. <button onClick={() => clearEntitlement(x)}>Start again</button></p>}
           <div className={styles.row}><label htmlFor={`ent-outcome-${x.extraId}`}>Decision</label><select id={`ent-outcome-${x.extraId}`} value={reason[`ent-outcome-${x.extraId}`] ?? ""} onChange={e => editEntitlement(x, `ent-outcome-${x.extraId}`, e.target.value)}><option value="">Choose a decision</option>{Object.entries(entitlementWords).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           <div className={styles.row}><label htmlFor={`ent-reason-${x.extraId}`}>Reason</label><select id={`ent-reason-${x.extraId}`} value={reason[`ent-reason-${x.extraId}`] ?? ""} onChange={e => editEntitlement(x, `ent-reason-${x.extraId}`, e.target.value)}><option value="">Choose a reason</option>{Object.entries(reasonWords).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>

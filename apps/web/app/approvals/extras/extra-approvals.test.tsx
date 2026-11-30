@@ -183,3 +183,25 @@ it("retries an entitlement decision with the same command after an uncertain ans
   expect(posts[2]!.commandId).not.toBe(posts[1]!.commandId);
   expect(text(render())).toContain("Decision recorded.");
 });
+
+// After an import adds the claimed work to the order, the surveyor sees the changed order lines and the order-revised notice beside the decision.
+it("shows the current order lines and the order-revised notice when the order changed since the extra was priced", async () => {
+  const card = (revision: number, lines: Array<{ code: string; quantity: string }>, changed: boolean) => ({ extraId: "extra-a", jobId: "fictional-job", orderReference: "FICTIONAL-169", description: "Clear gutters",
+    note: "Practice only", state: "awaiting_approval", outcome: null, quotedPence: 700, netPence: 700, requestId: "extra-a-request", revisionHash: null, steps: [], nextStepIndex: 0, nextStepRole: "supervisor",
+    clientRequired: false, linkIssued: false, linkClosed: null, hasPhoto: false, residentConfirmed: false, bindingId: "extra-a-binding", workOrderRevisionId: `order-revision-${revision}`, entitlement: null, decisionNumber: 0,
+    orderRevision: revision, orderLines: lines, claim: { sorCode: "CLEAR-GUTTER", claimedQuantity: "2" }, orderChangedSincePrice: changed });
+  const before = [{ code: "REPAIR-DOOR", quantity: "1" }];
+  let shown = card(1, before, false);
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ role: "surveyor", extras: [shown], rates: {} }) })));
+  render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+  expect(text(render())).toContain("CLEAR-GUTTER × 2");
+  expect(nodes(render()).some(n => n.props["data-testid"] === "entitlement-order-revised")).toBe(false);
+  // The import adds CLEAR-GUTTER × 2 to the order: on reload the line and the notice are visible before any decision is sent.
+  shown = card(2, [...before, { code: "CLEAR-GUTTER", quantity: "2" }], true);
+  hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
+  render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+  const lines = nodes(render()).find(n => n.props["data-testid"] === "entitlement-order-lines")!;
+  expect(text(lines)).toContain("CLEAR-GUTTER × 2 (same code as the claim)");
+  expect(text(render())).toContain("revision 2 now instructs");
+  expect(nodes(render()).some(n => n.props["data-testid"] === "entitlement-order-revised")).toBe(true);
+});
