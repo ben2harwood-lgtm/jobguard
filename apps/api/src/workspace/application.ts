@@ -124,7 +124,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   return Object.freeze({
     // V2-D4B: request-scoped practice translation.
     crewBriefTranslations: new CrewBriefTranslationApplication(dependencies.pool, dependencies.sessionId),
-    planClashes, crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId), workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance,
+    crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), planClashes, measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId), workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
     view: (jobId:string,query:unknown) => commercialIntegrityV3.view(dependencies.sessionId,jobId,query),
