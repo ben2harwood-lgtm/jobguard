@@ -25,11 +25,15 @@ export const paymentScheduleTaskDoneV1 = z.strictObject({
   scopeItemId: z.uuid(), taskKey: z.string().min(1).max(40),
 });
 // V2-K5B-1: a draft of a deposit or stage invoice, made from the stage's frozen row. Never issued or sent.
+// Both commands name the accepted quote revision the screen showed, so a stale tab cannot act on a replacement
+// schedule (one schedule per revision, set once).
 export const stageDraftCommandV1 = z.strictObject({
-  version: z.literal("v2-stage-draft-command.v1"), commandId: z.uuid(), stageIndex: z.number().int().min(0).max(19),
+  version: z.literal("v2-stage-draft-command.v1"), commandId: z.uuid(), quoteRevisionId: z.uuid(),
+  stageIndex: z.number().int().min(0).max(19),
 });
 export const stageDraftWithdrawCommandV1 = z.strictObject({
-  version: z.literal("v2-stage-draft-withdraw-command.v1"), commandId: z.uuid(), stageIndex: z.number().int().min(0).max(19),
+  version: z.literal("v2-stage-draft-withdraw-command.v1"), commandId: z.uuid(), quoteRevisionId: z.uuid(),
+  stageIndex: z.number().int().min(0).max(19),
   draftNo: z.number().int().min(1).max(1000), reason: z.string().trim().min(1).max(200),
 });
 export type PaymentStage = z.infer<typeof paymentStageV1>;
@@ -38,6 +42,11 @@ export class PaymentScheduleError extends Error {
   constructor(readonly code: "SCHEDULE_INVALID" | "SCHEDULE_STALE" | "SCHEDULE_REPLAY_CONFLICT" |
     "SCHEDULE_ACCEPTANCE_REQUIRED" | "SCHEDULE_BUILDER_REQUIRED" | "STAGE_NOT_DUE" | "STAGE_DRAFT_LIVE" |
     "STAGE_DRAFT_NOT_FOUND" | "STAGE_DRAFT_COMMAND_CONFLICT") { super(code); }
+}
+/** One status for both transports (Next route and Nest controller): a stale schedule, a replay conflict, a stage not
+ * due, a live draft or a missing draft is a state conflict (409); anything else is a bad request (400). */
+export function paymentScheduleStatus(code: string) {
+  return /STALE|CONFLICT|NOT_DUE|DRAFT_LIVE|DRAFT_NOT_FOUND/u.test(code) ? 409 : 400;
 }
 export const pounds = (pence: number) => {
   const exact = BigInt(money(pence).pence);
@@ -53,12 +62,25 @@ export function initialStageAmounts(total: number, stages: PaymentStage[]): numb
   if (percentageOnly && stages.reduce((sum, stage) => sum + parsePoundsToPence(stage.split.value), 0) !== 10000) {
     throw new PaymentScheduleError("SCHEDULE_INVALID");
   }
+  // Check the exact allocation of the non-final stages before any rounding, so an overallocated split is refused
+  // rather than clipped (desktop Codex P1 on the K5 train: £80 fixed + 50% of £100 must not save as £80, £20, £0).
+  // In pence x 10000: fixed pence x 10000 + total x percentage basis points must not exceed total x 10000.
+  const exact = stages.slice(0, -1).reduce((sum, stage) => {
+    const value = BigInt(parsePoundsToPence(stage.split.value));
+    return sum + (stage.split.kind === "fixed" ? value * 10000n : BigInt(total) * value);
+  }, 0n);
+  if (exact > BigInt(total) * 10000n) throw new PaymentScheduleError("SCHEDULE_INVALID");
+  // Fixed amounts still to come are reserved first, so a penny of half-even rounding on a percentage stage is taken
+  // from that stage, never from a later fixed amount (£100.10 as 15%, 15%, £70.07 and the rest must save).
+  const fixedAfter = stages.map((_, index) => stages.slice(index + 1, -1).reduce((sum, later) =>
+    sum + (later.split.kind === "fixed" ? parsePoundsToPence(later.split.value) : 0), 0));
   let remaining = total;
   return stages.map((stage, index) => {
     const value = parsePoundsToPence(stage.split.value);
     if (stage.split.kind === "percentage" && value > 10000) throw new PaymentScheduleError("SCHEDULE_INVALID");
+    // Math.min only absorbs a penny of half-even rounding; the exact check above already refused any real overallocation.
     const amount = index === stages.length - 1 ? remaining : stage.split.kind === "fixed" ? value :
-      Math.min(remaining, Number(multiplyRatio(BigInt(total), BigInt(value), 10000n, "half_even")));
+      Math.min(remaining - fixedAfter[index]!, Number(multiplyRatio(BigInt(total), BigInt(value), 10000n, "half_even")));
     if (amount < 0 || amount > remaining) throw new PaymentScheduleError("SCHEDULE_INVALID");
     remaining -= amount;
     return amount;
@@ -119,15 +141,18 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
   const amounts = initialStageAmounts(total, stages);
   const due = stages.map(() => false);
   const variations = new Map<string, number>();
+  // The part of each variation's latest amount that went outside the stages, so a revision reverses it first.
+  const outside = new Map<string, number>();
   const priorVariations = new Map<string, number>();
   let extras = 0;
   let unallocated = 0;
-  // Share a change across the planned stages; an omission cannot reduce a stage already due.
+  // Share a change across the planned stages; an omission cannot reduce a stage already due. Returns the part that
+  // went outside the stages (all of it, or nothing).
   const share = (delta: number) => {
     const planned = amounts.map((_, index) => index).filter(index => !due[index]);
     const weight = planned.reduce((sum, index) => sum + amounts[index]!, 0);
     const target = money(weight + delta).pence;
-    if (!planned.length || target < 0) { unallocated = money(unallocated + delta).pence; return; }
+    if (!planned.length || target < 0) { unallocated = money(unallocated + delta).pence; return delta; }
     let prefix = 0n;
     let assigned = 0;
     planned.forEach((index, position) => {
@@ -137,6 +162,7 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
       amounts[index] = cumulative - assigned;
       assigned = cumulative;
     });
+    return 0;
   };
   for (const fact of orderFacts(facts, frozen, now)) {
     if (fact.kind === "due") { due[fact.index] = true; continue; }
@@ -151,10 +177,15 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
       continue;
     }
     if (fact.kind === "prior_extra") { priorVariations.set(fact.variationId, fact.pence); continue; }
-    const delta = money(fact.pence).pence - (variations.get(fact.variationId) ?? 0);
+    const previous = variations.get(fact.variationId) ?? 0;
+    const delta = money(fact.pence).pence - previous;
     variations.set(fact.variationId, fact.pence);
     extras = money(extras + delta).pence;
-    share(delta);
+    // A revision first takes back what its earlier amount put outside the stages, then shares the rest
+    // (desktop Codex P1 on the K5 train: a £20 omission revised to £5 must leave £5 to draft, not £25).
+    const before = outside.get(fact.variationId) ?? 0;
+    unallocated = money(unallocated - before).pence;
+    outside.set(fact.variationId, share(money(fact.pence - (previous - before)).pence));
   }
   const before = [...priorVariations.values()].reduce((sum, pence) => money(sum + pence).pence, 0);
   return { amounts, due, extrasBeforeSchedule: before, extrasSinceSchedule: extras, unscheduledExtras: unallocated };

@@ -7,7 +7,7 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY } from "../../packages/core/dist/index.js";
-import { DEMO_TENANT_ID, MeasurementRepository, WorkPlanRepository, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
+import { DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-F8
@@ -439,6 +439,34 @@ async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Me
   const edit = command => workPlan.edit(draftJob, command);
   return { draftJob, realContext, sessionId, lines, save, read, edit };
 }
+
+// V2-C9: reading the plan (GET) never makes it; "Make the plan" (POST make) does, once.
+test("C9 the work-plan read never makes the plan; Make the plan makes it once, even pressed twice at once", async () => {
+  const { draftJob } = await draftForPlan();
+  const { cookies } = await signIn("builder");
+  const path = `/api/v2-backend/jobs/${draftJob}/work-plan`;
+  const plans = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan WHERE job_id = $1", [draftJob])).rows[0].n;
+  for (let read = 0; read < 2; read++) {
+    const response = await request(path, { cookies });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { planMade: false });
+  }
+  assert.equal(await plans(), 0, "reading made no plan");
+  const make = { version: "work-plan-make-command.v1" };
+  assert.equal((await request(`${path}/make`, { cookies, body: { version: "work-plan-make-command.v0" } })).status, 400);
+  assert.equal(await plans(), 0, "a wrong command makes nothing");
+  const [first, second] = await Promise.all([request(`${path}/make`, { cookies, body: make }),
+    request(`${path}/make`, { cookies, body: make })].map(async response => json(await response)));
+  assert.equal(first.planMade, true);
+  assert.equal(first.state, "draft");
+  assert.ok(first.tasks.length > 0, "the made plan has the quote's tasks");
+  assert.deepEqual(second, first, "two presses at once give one plan and the same answer");
+  assert.equal(await plans(), 1);
+  assert.deepEqual(await planCounts(first.quoteRevisionId), [1, first.tasks.length]);
+  assert.deepEqual(await json(await request(path, { cookies })), first, "the read now returns the made plan");
+  assert.deepEqual(await json(await request(`${path}/make`, { cookies, body: make })), first, "pressing again changes nothing");
+  assert.deepEqual(await planCounts(first.quoteRevisionId), [1, first.tasks.length]);
+});
 
 // V2-SQ-F: new plans use trades.v1; a stored plan keeps its own template on read and on refresh.
 test("SQ-F a spoken bathroom job plans in stage order with no splashback or hall task; Other stays unplanned", async () => {
@@ -1528,7 +1556,8 @@ async function k5AcceptedJob() {
     documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
     statedCustomerName: "Fictional Schedule Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
   await fixture.read();
-  return { ...fixture, app, cookies, csrfToken };
+  const acceptedDocument = { documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash };
+  return { ...fixture, app, cookies, csrfToken, acceptedDocument };
 }
 const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", commandId: randomUUID(),
   jobId: view.jobId, quoteRevisionId: view.quoteRevisionId, expectedVersion: 0,
@@ -1536,6 +1565,17 @@ const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", com
     split: { kind: "percentage", value }, trigger: triggers[index] })) });
 const k5Events = async commandId => (await admin.query(`SELECT actor_ref,payload FROM app.audit_event
   WHERE event_type='v2.billing_schedule.set' AND payload->'references'->>'commandId'=$1`, [commandId])).rows;
+
+test("K5 repair: an exact schedule replay returns its receipt after acceptance is cancelled; a fresh write needs acceptance", async () => {
+  const { app, draftJob, acceptedDocument } = await k5AcceptedJob();
+  const command = k5Command(await app.paymentSchedule.read(draftJob), [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" },
+    { kind: "date", date: "2099-02-01" }]);
+  const receipt = await app.paymentSchedule.set(draftJob, command);
+  await app.quote.disposition(draftJob, { ...acceptedDocument, version: "quote-disposition-command.v1", commandId: randomUUID(),
+    kind: "acceptance_cancelled", occurredAt: new Date().toISOString() });
+  assert.deepEqual(await app.paymentSchedule.set(draftJob, command), receipt, "the lost response is recovered");
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...command, commandId: randomUUID() }), { code: "SCHEDULE_ACCEPTANCE_REQUIRED" });
+});
 
 test("K5A saves 30/40/30, persists across reads, audits once, rejects replay changes and stale commands, sends nothing", async () => {
   const { app, draftJob, cookies, csrfToken } = await k5AcceptedJob();
@@ -1692,7 +1732,7 @@ test("K5A task confirmation turns the exact stage due, audits once, and rolls ba
 // V2-K5A: both working tables have the same forced firm boundary and immutable grants.
 test("K5A task-confirmation catalogue and rerunnable migration preserve existing schedules",async()=>{
   const before=(await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule")).rows[0].n;
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2070_v2_payment_schedule.sql",import.meta.url),"utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2096_v2_payment_schedule.sql",import.meta.url),"utf8"));
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule")).rows[0].n,before);
   const {rows:[catalog]}=await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced,
     relowner::regrole::text AS owner,has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS mutable
@@ -2019,7 +2059,7 @@ test("K5A-2 frozen rows: second firm can't read or write, runtime can't update o
   const first = await catalog();
   assert.deepEqual([first.forced, first.owner, first.mutable], [true, "jobguard_migration", false]);
   assert.equal(first.task_fks, "{app.v2_payment_schedule}", "a confirmation binds its own job's schedule only");
-  const sql = readFileSync(new URL("../../packages/db/migrations/2071_v2_payment_stage_due.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../packages/db/migrations/2097_v2_payment_stage_due.sql", import.meta.url), "utf8");
   // Put back 2070's template-task key and an earlier 2071 draft's quote-line key over the saved K5A rows
   // (NOT VALID keeps rows on custom tasks), then apply 2071 twice: it drops both and adds nothing.
   await admin.query(`ALTER TABLE app.v2_payment_schedule_task_done ADD FOREIGN KEY
@@ -2228,6 +2268,481 @@ test("measurement commands remain disabled outside local V2", async () => {
     if (previous === undefined) delete process.env.JOBGUARD_LOCAL_V2;
     else process.env.JOBGUARD_LOCAL_V2 = previous;
   }
+});
+
+const materialsQuery = { version: "v2-materials-query.v1" };
+const tilesLine = { product: "Fictional white metro tile", packSize: { quantity: "1.2", unit: "m²" },
+  wastageMultiplier: "1.10", setAsidePacks: "0", supplier: "Fictional Merchant", neededBy: "2026-12-07" };
+
+async function materialsSetup() {
+  const owner = await signIn("builder");
+  const { materialsEnquiry: materials, measurements } = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const { quoteRevisionId } = await acceptedPlanSource();
+  const { rows } = await admin.query(`SELECT scope_item_id, category FROM app.quote_line
+    WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3) AND included`, [DEMO_TENANT_ID, jobId, quoteRevisionId]);
+  const tilingId = rows.find(row => row.category === "Tiling").scope_item_id;
+  const decoratingId = rows.find(row => row.category === "Decorating").scope_item_id;
+  const measure = async (scopeItemId, quantity, unit, confirmed = true) => {
+    const [{ version }] = await measurements.read(jobId, { ...measurementQuery, scopeItemId });
+    return measurements.save(jobId, { version: "v2-measurement-command.v1", scopeItemId, commandId: randomUUID(),
+      expectedVersion: version, quantity, unit, confirmed });
+  };
+  const line = async (scopeItemId, lineKey, changes) => {
+    const view = await materials.read(jobId, materialsQuery);
+    const current = view.lines.find(entry => entry.scopeItemId === scopeItemId && entry.lineKey === lineKey);
+    return materials.saveLine(jobId, { version: "v2-material-line-command.v1", commandId: randomUUID(),
+      scopeItemId, lineKey, expectedVersion: current?.version ?? 0, changes });
+  };
+  const generate = async (commandId = randomUUID()) => {
+    const { enquiry } = await materials.read(jobId, materialsQuery);
+    return materials.generate(jobId, { version: "v2-material-enquiry-generate.v1", commandId,
+      expectedVersion: enquiry?.version ?? 0 });
+  };
+  return { owner, materials, tilingId, decoratingId, measure, line, generate };
+}
+
+const pick = (object, keys) => Object.fromEntries(keys.map(key => [key, object[key]]));
+const auditEvents = async eventType => (await admin.query(`SELECT actor_ref AS "actorRef", payload
+  FROM app.audit_event WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = $2 ORDER BY sequence`,
+[jobId, eventType])).rows;
+
+const enquiryLine = (view, lineKey) => view.enquiry.groups.flatMap(group => group.lines)
+  .find(entry => entry.lineKey === lineKey);
+
+async function capturedDeliveries(work) {
+  const original = console.info;
+  const captured = [];
+  console.info = (...args) => { if (String(args[0]).includes("v2.delivery.captured")) captured.push(args); else original(...args); };
+  try { return { result: await work(), captured }; } finally { console.info = original; }
+}
+
+test("the materials enquiry groups by supplier and needed-by date, leaves out customer-supplied items and generates once", async () => {
+  const { owner, materials, tilingId, decoratingId, measure, line, generate } = await materialsSetup();
+  await measure(tilingId, "6", "m²");
+  await measure(decoratingId, "12", "m²");
+  await line(tilingId, "tiles", tilesLine);
+  await line(tilingId, "adhesive", { product: "Fictional tile adhesive", packSize: { quantity: "3", unit: "m²" },
+    wastageMultiplier: "1.10", supplier: "Fictional Merchant", neededBy: "2026-12-07" });
+  await line(tilingId, "grout", { product: "The customer's chosen grout", suppliedBy: "customer", neededBy: "2026-12-07" });
+  await line(decoratingId, "wall-paint", { product: "Fictional trade emulsion", packSize: { quantity: "25", unit: "m²" },
+    wastageMultiplier: "1.00", supplier: "Fictional Paint Supplier", neededBy: "2026-12-09", notes: "Matt finish" });
+  await line(decoratingId, "filler", { supplier: "Fictional Paint Supplier", neededBy: "2026-12-09" });
+  const before = await materials.read(jobId, materialsQuery);
+  assert.equal(before.enquiry, null);
+  assert.equal(before.lines.length, 5);
+
+  const effects = await effectCounts();
+  const generated = () => auditEvents("v2_materials.enquiry_generated");
+  assert.equal((await generated()).length, 0);
+  const attempt = { version: "v2-material-enquiry-generate.v1", commandId: randomUUID(), expectedVersion: 0 };
+  const rival = { ...attempt, commandId: randomUUID() };
+  // An exact retry shares the outcome; a different command racing from the same version is refused.
+  const { result: results, captured } = await capturedDeliveries(() => Promise.allSettled([
+    materials.generate(jobId, attempt), materials.generate(jobId, attempt), materials.generate(jobId, rival),
+  ]));
+  const won = results.filter(result => result.status === "fulfilled").map(result => result.value);
+  const lost = results.filter(result => result.status === "rejected").map(result => result.reason.code);
+  assert.deepEqual(new Set(lost), new Set(["MATERIALS_VERSION_CONFLICT"]));
+  assert.equal(new Set(won.map(view => view.enquiry.commandId)).size, 1);
+  const [first] = won;
+  for (const view of won) assert.deepEqual(view.enquiry, first.enquiry);
+  const command = first.enquiry.commandId === attempt.commandId ? attempt : rival;
+  assert.equal(won.length, command === attempt ? 2 : 1);
+  assert.equal(first.enquiry.version, 1);
+  assert.equal(first.enquiry.current, true);
+  assert.deepEqual(first.enquiry.outOfDate, []);
+  assert.equal(first.enquiry.generatedByMembershipId, owner.membershipId);
+  assert.deepEqual(first.enquiry.groups.map(({ supplier, neededBy, lines }) => ({ supplier, neededBy,
+    lines: lines.map(entry => [entry.lineKey, entry.neededPacks]).sort() })), [
+    { supplier: "Fictional Merchant", neededBy: "2026-12-07", lines: [["adhesive", "3"], ["tiles", "6"]] },
+    { supplier: "Fictional Paint Supplier", neededBy: "2026-12-09", lines: [["wall-paint", "1"]] },
+  ]);
+  assert.equal(enquiryLine(first, "wall-paint").notes, "Matt finish");
+  assert.deepEqual(first.enquiry.questions, [{ scopeItemId: decoratingId, lineKey: "filler", product: null, reason: "product" }]);
+  assert.deepEqual(first.enquiry.customerSupplied, [{ scopeItemId: tilingId, lineKey: "grout",
+    product: "The customer's chosen grout", neededBy: "2026-12-07", notes: null }]);
+  assert.ok(!JSON.stringify(first.enquiry.groups).includes("grout"));
+  assert.ok(!first.enquiry.questions.some(question => question.lineKey === "grout"));
+
+  const [event] = await generated();
+  assert.equal(event.actorRef, `membership:${owner.membershipId}`);
+  assert.equal(event.payload.references.auditActorKind, "bound_member");
+  assert.deepEqual(pick(event.payload.references, ["commandId", "expectedVersion", "enquiryVersion", "created"]), { commandId: command.commandId, expectedVersion: "0", enquiryVersion: "1",
+    created: "true" });
+  assert.deepEqual((await materials.generate(jobId, command)).enquiry, first.enquiry);
+  assert.equal((await generated()).length, 1);
+  await assert.rejects(materials.generate(jobId, { ...command, expectedVersion: 1 }), { code: "MATERIALS_COMMAND_CONFLICT" });
+  for (const expectedVersion of [0, 2]) {
+    await assert.rejects(materials.generate(jobId, { ...command, commandId: randomUUID(), expectedVersion }),
+      { code: "MATERIALS_VERSION_CONFLICT" }, String(expectedVersion));
+  }
+  const unchanged = { ...command, commandId: randomUUID(), expectedVersion: 1 };
+  const again = await materials.generate(jobId, unchanged);
+  assert.deepEqual(again.enquiry, first.enquiry);
+  assert.deepEqual(pick((await generated()).at(-1).payload.references, ["commandId", "expectedVersion", "enquiryVersion",
+    "created"]), { commandId: unchanged.commandId, expectedVersion: "1",
+    enquiryVersion: "1", created: "false" });
+  const { rows: [{ enquiries }] } = await admin.query(
+    "SELECT count(*)::int AS enquiries FROM app.v2_material_enquiry WHERE job_id = $1", [jobId]);
+  assert.equal(enquiries, 1);
+  assert.deepEqual(captured, []);
+  assert.deepEqual(await effectCounts(), effects);
+  const { rows: [{ paid }] } = await admin.query(`SELECT count(*)::int AS paid
+    FROM app.job_record_proposal WHERE model IS DISTINCT FROM 'fixture-capture-v1'`);
+  assert.equal(paid, 0);
+
+  const fresh = await enterPractice(owner.signedIn, owner.csrfToken);
+  const { materialsEnquiry: reopened } = createWorkspaceApplication({ pool: runtime, sessionId: fresh.sessionId });
+  assert.deepEqual(await reopened.read(jobId, materialsQuery), first);
+
+  // A command that returned the already-current enquiry replays that result after the inputs change.
+  await line(decoratingId, "filler", { notes: "Two-part filler" });
+  const replayed = await materials.generate(jobId, unchanged);
+  assert.equal(replayed.enquiry.version, 1);
+  assert.equal(replayed.enquiry.current, false);
+  await assert.rejects(materials.generate(jobId, { ...unchanged, expectedVersion: 0 }), { code: "MATERIALS_COMMAND_CONFLICT" });
+  const { rows: [{ total }] } = await admin.query(
+    "SELECT count(*)::int AS total FROM app.v2_material_enquiry WHERE job_id = $1", [jobId]);
+  assert.equal(total, 1);
+  assert.equal((await generated()).length, 2);
+  assert.equal((await generate()).enquiry.version, 2);
+  assert.equal((await generated()).length, 3);
+});
+
+test("each sum input takes current off the enquiry and regenerating gives the corrected quantities once", async () => {
+  const { materials, tilingId, measure, line, generate } = await materialsSetup();
+  const effects = await effectCounts();
+  // Saving the same values again bumps revisions but changes no input, so the enquiry stays current.
+  const { enquiry: settled } = await materials.read(jobId, materialsQuery);
+  await measure(tilingId, "6", "m²");
+  await line(tilingId, "tiles", { product: tilesLine.product, supplier: tilesLine.supplier });
+  const resaved = await materials.read(jobId, materialsQuery);
+  assert.equal(resaved.enquiry.current, true);
+  assert.deepEqual(resaved.enquiry.outOfDate, []);
+  assert.equal((await generate()).enquiry.version, settled.version);
+  const steps = [
+    ["measurement", () => measure(tilingId, "7", "m²"), "7"],
+    ["confirmation", () => measure(tilingId, "7", "m²", false), null],
+    ["confirmation", () => measure(tilingId, "7", "m²"), "7"],
+    ["product", () => line(tilingId, "tiles", { product: "Fictional grey metro tile" }), "7"],
+    ["pack_size", () => line(tilingId, "tiles", { packSize: { quantity: "1", unit: "m²" } }), "8"],
+    ["wastage_multiplier", () => line(tilingId, "tiles", { wastageMultiplier: "1.20" }), "9"],
+    ["set_aside_packs", () => line(tilingId, "tiles", { setAsidePacks: "2" }), "7"],
+  ];
+  for (const [input, change, packs] of steps) {
+    const { enquiry: old } = await materials.read(jobId, materialsQuery);
+    assert.equal(old.current, true, input);
+    await change();
+    const stale = await materials.read(jobId, materialsQuery);
+    assert.equal(stale.enquiry.version, old.version, input);
+    assert.equal(stale.enquiry.current, false, input);
+    const tiles = stale.enquiry.outOfDate.find(entry => entry.lineKey === "tiles");
+    assert.ok(tiles.changed.includes(input), `${input}: ${JSON.stringify(tiles)}`);
+    assert.equal(tiles.quantities, true, input);
+
+    const commandId = randomUUID();
+    const [regenerated, retried] = await Promise.all([generate(commandId), generate(commandId)]);
+    assert.equal(regenerated.enquiry.version, old.version + 1, input);
+    assert.deepEqual(retried.enquiry, regenerated.enquiry);
+    assert.equal(regenerated.enquiry.current, true, input);
+    assert.deepEqual(regenerated.enquiry.outOfDate, [], input);
+    if (packs === null) {
+      assert.equal(enquiryLine(regenerated, "tiles"), undefined);
+      assert.ok(regenerated.enquiry.questions.some(entry => entry.lineKey === "tiles" && entry.reason === "measurement"));
+    } else {
+      assert.equal(enquiryLine(regenerated, "tiles").neededPacks, packs, input);
+    }
+    assert.deepEqual((await generate()).enquiry, regenerated.enquiry);
+  }
+  assert.equal(enquiryLine(await materials.read(jobId, materialsQuery), "tiles").product, "Fictional grey metro tile");
+  assert.deepEqual(await effectCounts(), effects);
+});
+
+test("regenerating keeps the builder's edits where they still fit and flags a pack count that clashes", async () => {
+  const { materials, tilingId, measure, line, generate } = await materialsSetup();
+  const read = () => materials.read(jobId, materialsQuery);
+  assert.equal(enquiryLine(await read(), "tiles").calculatedPacks, "7");
+
+  await line(tilingId, "tiles", { packsOverride: "10" });
+  let view = await generate();
+  assert.deepEqual(Object.fromEntries(["neededPacks", "calculatedPacks", "builderPacks", "packsClash"]
+    .map(key => [key, enquiryLine(view, "tiles")[key]])), { neededPacks: "10", calculatedPacks: "7", builderPacks: "10", packsClash: false });
+
+  await line(tilingId, "tiles", { supplier: "Fictional Second Merchant", notes: "Ask about lead time" });
+  const stale = await read();
+  assert.equal(stale.enquiry.current, false);
+  assert.deepEqual(stale.enquiry.outOfDate, [{ scopeItemId: tilingId, lineKey: "tiles",
+    changed: ["supplier", "notes"], quantities: false }]);
+  view = await generate();
+  assert.equal(enquiryLine(view, "tiles").neededPacks, "10");
+  assert.equal(enquiryLine(view, "tiles").notes, "Ask about lead time");
+  assert.equal(view.enquiry.groups.find(group => group.lines.some(entry => entry.lineKey === "tiles")).supplier,
+    "Fictional Second Merchant");
+
+  await measure(tilingId, "8", "m²");
+  view = await generate();
+  assert.deepEqual(Object.fromEntries(["neededPacks", "calculatedPacks", "builderPacks", "packsClash"]
+    .map(key => [key, enquiryLine(view, "tiles")[key]])), { neededPacks: "8", calculatedPacks: "8", builderPacks: "10", packsClash: true });
+
+  // Reconfirming the same count against the new sum changes the quantity, so the enquiry is out of date.
+  await line(tilingId, "tiles", { packsOverride: "10" });
+  const reconfirmed = await read();
+  assert.equal(reconfirmed.enquiry.current, false);
+  assert.deepEqual(reconfirmed.enquiry.outOfDate, [{ scopeItemId: tilingId, lineKey: "tiles",
+    changed: ["packs_override"], quantities: true }]);
+  view = await generate();
+  assert.equal(view.enquiry.version, reconfirmed.enquiry.version + 1);
+  assert.deepEqual(Object.fromEntries(["neededPacks", "calculatedPacks", "builderPacks", "packsClash"]
+    .map(key => [key, enquiryLine(view, "tiles")[key]])), { neededPacks: "10", calculatedPacks: "8", builderPacks: "10", packsClash: false });
+  await line(tilingId, "tiles", { packsOverride: "10" });
+  assert.equal((await read()).enquiry.current, true, "the same count against the same sum stays current");
+
+  await line(tilingId, "tiles", { packsOverride: "9" });
+  view = await generate();
+  assert.equal(enquiryLine(view, "tiles").neededPacks, "9");
+  assert.equal(enquiryLine(view, "tiles").packsClash, false);
+  await line(tilingId, "tiles", { packsOverride: null, neededBy: "2026-12-08" });
+  view = await generate();
+  assert.equal(enquiryLine(view, "tiles").neededPacks, "8");
+  assert.equal(enquiryLine(view, "tiles").builderPacks, null);
+  assert.ok(view.enquiry.groups.some(group => group.neededBy === "2026-12-08"));
+
+  await line(tilingId, "tiles", { suppliedBy: "customer" });
+  view = await generate();
+  assert.equal(enquiryLine(view, "tiles"), undefined);
+  assert.ok(view.enquiry.customerSupplied.some(entry => entry.lineKey === "tiles"));
+  await line(tilingId, "tiles", { suppliedBy: "builder" });
+  await line(tilingId, "adhesive", { removed: true });
+  view = await generate();
+  assert.equal(enquiryLine(view, "tiles").neededPacks, "8");
+  assert.equal(enquiryLine(view, "adhesive"), undefined);
+
+  const tiles = view.lines.find(entry => entry.lineKey === "tiles");
+  const command = { version: "v2-material-line-command.v1", commandId: randomUUID(), scopeItemId: tilingId,
+    lineKey: "tiles", expectedVersion: tiles.version, changes: { notes: "Confirm colour batch" } };
+  const savedEvents = (await auditEvents("v2_materials.line_saved")).length;
+  const [saved, replay] = await Promise.all([materials.saveLine(jobId, command), materials.saveLine(jobId, command)]);
+  assert.deepEqual(replay, saved);
+  const lineEvents = await auditEvents("v2_materials.line_saved");
+  assert.equal(lineEvents.length, savedEvents + 1);
+  assert.deepEqual(pick(lineEvents.at(-1).payload.references, ["commandId", "scopeItemId", "lineKey", "lineVersion"]), { commandId: command.commandId, scopeItemId: tilingId,
+    lineKey: "tiles", lineVersion: String(saved.version) });
+  assert.ok(!JSON.stringify(lineEvents.at(-1)).includes("colour"));
+  assert.equal(saved.version, tiles.version + 1);
+  await assert.rejects(materials.saveLine(jobId, { ...command, changes: { notes: "Other" } }), { code: "MATERIALS_COMMAND_CONFLICT" });
+  await assert.rejects(materials.saveLine(jobId, { ...command, commandId: randomUUID() }), { code: "MATERIALS_VERSION_CONFLICT" });
+  for (const changes of [{}, { packsOverride: "0" }, { setAsidePacks: "-1" }, { wastageMultiplier: "0" },
+    { neededBy: "2026-02-30" }, { suppliedBy: "merchant" }, { packSize: { quantity: "1.2" } }, { price: 100 }]) {
+    await assert.rejects(materials.saveLine(jobId, { ...command, commandId: randomUUID(), changes }),
+      { code: "MATERIALS_INVALID_COMMAND" }, JSON.stringify(changes));
+  }
+  await assert.rejects(materials.saveLine(jobId, { ...command, commandId: randomUUID(), scopeItemId: randomUUID(),
+    expectedVersion: 0 }), { code: "NOT_FOUND" });
+  await assert.rejects(materials.generate(jobId, { version: "v2-material-enquiry-generate.v1", commandId: randomUUID(),
+    expectedVersion: view.enquiry.version - 1 }), { code: "MATERIALS_VERSION_CONFLICT" });
+});
+
+test("forced materials policies hide lines and enquiries and reject changes from the second firm", async () => {
+  const { owner, tilingId } = await materialsSetup();
+  const outsider = await signIn("second-builder");
+  const { materialsEnquiry: materials } = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(materials.read(jobId, materialsQuery), { code: "NOT_FOUND" });
+  await assert.rejects(materials.saveLine(jobId, { version: "v2-material-line-command.v1", commandId: randomUUID(),
+    scopeItemId: tilingId, lineKey: "tiles", expectedVersion: 0, changes: { notes: "x" } }), { code: "NOT_FOUND" });
+  await assert.rejects(materials.generate(jobId, { version: "v2-material-enquiry-generate.v1", commandId: randomUUID(),
+    expectedVersion: 0 }), { code: "NOT_FOUND" });
+
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const { context: ownerContext } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const query = (scope, sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+  const tables = {
+    "app.v2_material_line": {
+      insert: `INSERT INTO app.v2_material_line (tenant_id, job_id, scope_item_id, line_key, expected_version, command_id,
+        changes, actor_membership_id) VALUES ($1,$2,$3,'tiles',999,$4,'{"notes":"x"}',$5)`,
+      params: () => [DEMO_TENANT_ID, jobId, tilingId, randomUUID(), owner.membershipId],
+      set: "changes = '{\"notes\":\"y\"}'" },
+    "app.v2_material_enquiry": {
+      insert: `INSERT INTO app.v2_material_enquiry (tenant_id, job_id, version, command_id, basis_digest, basis, content,
+        actor_membership_id) VALUES ($1,$2,999,$3,repeat('0', 64),'[]','{}',$4)`,
+      params: () => [DEMO_TENANT_ID, jobId, randomUUID(), owner.membershipId],
+      set: "content = '{}'" },
+    "app.v2_material_enquiry_command": {
+      insert: `INSERT INTO app.v2_material_enquiry_command (tenant_id, job_id, command_id, expected_version,
+        enquiry_version, actor_membership_id) VALUES ($1,$2,$3,0,1,$4)`,
+      params: () => [DEMO_TENANT_ID, jobId, randomUUID(), owner.membershipId],
+      set: "expected_version = 5" },
+  };
+  for (const [table, { insert, params, set }] of Object.entries(tables)) {
+    const { rows: [acl] } = await admin.query(`SELECT
+      relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+      has_table_privilege('jobguard_runtime', oid, 'SELECT') AS can_read,
+      has_table_privilege('jobguard_runtime', oid, 'INSERT') AS can_insert,
+      has_table_privilege('jobguard_runtime', oid, 'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+      has_table_privilege('jobguard_identity', oid, 'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+      has_table_privilege('jobguard_worker', oid, 'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+      has_table_privilege('jobguard_infrastructure', oid, 'SELECT,INSERT,UPDATE,DELETE') AS infra_access
+      FROM pg_class WHERE oid = $1::regclass`, [table]);
+    assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+      identity_access: false, worker_access: false, infra_access: false }, table);
+    const select = `SELECT * FROM ${table} WHERE (tenant_id, job_id) = ($1, $2)`;
+    assert.ok((await query(ownerContext, select, [DEMO_TENANT_ID, jobId])).rowCount > 0, table);
+    for (const scope of [outsider.realContext, context]) {
+      assert.equal((await query(scope, select, [DEMO_TENANT_ID, jobId])).rowCount, 0, table);
+      await assert.rejects(query(scope, insert, params()), { code: "42501", message: /row-level security policy/u }, table);
+      await assert.rejects(query(scope, `UPDATE ${table} SET ${set} WHERE job_id = $1`, [jobId]), { code: "42501" }, table);
+      await assert.rejects(query(scope, `DELETE FROM ${table} WHERE job_id = $1`, [jobId]), { code: "42501" }, table);
+    }
+    assert.equal((await runtime.query(select, [DEMO_TENANT_ID, jobId])).rowCount, 0, table);
+  }
+});
+
+// Audit-chain evidence for the two materials commands (V2-CI2 guard): one event per accepted command,
+// exact replays append nothing, and a failed audit append rolls back the command's own writes.
+
+test("audit-chain: packages/db/src/v2-materials-enquiry-repository.ts#MaterialsEnquiryRepository.saveLine", async () => {
+  const { owner, materials, tilingId } = await materialsSetup();
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const lineKey = "audit-chain-sealant";
+  const changes = { product: "Fictional silicone sealant", supplier: "Fictional Merchant", neededBy: "2026-12-07" };
+  const command = { version: "v2-material-line-command.v1", commandId: randomUUID(), scopeItemId: tilingId, lineKey,
+    expectedVersion: 0, changes };
+  const before = await auditEvents("v2_materials.line_saved");
+
+  const saved = await materials.saveLine(jobId, command);
+  const recorded = await auditEvents("v2_materials.line_saved");
+  assert.equal(recorded.length, before.length + 1, "audit-chain: event");
+  assert.equal(recorded.at(-1).actorRef, `membership:${owner.membershipId}`);
+  assert.deepEqual(pick(recorded.at(-1).payload.references, ["commandId", "scopeItemId", "lineKey", "lineVersion"]),
+    { commandId: command.commandId, scopeItemId: tilingId, lineKey, lineVersion: String(saved.version) });
+  assert.equal(recorded.at(-1).payload.hashes.changes, createHash("sha256").update(JSON.stringify(
+    Object.fromEntries(Object.entries(changes).sort(([a], [b]) => a.localeCompare(b))))).digest("hex"));
+  assert.doesNotMatch(JSON.stringify(recorded.at(-1).payload), /silicone sealant/u, "free text stays out of the audit payload");
+
+  // Exact retries, including concurrent ones, return the same receipt and append nothing.
+  const replays = await Promise.all([materials.saveLine(jobId, command), materials.saveLine(jobId, command)]);
+  assert.deepEqual(replays, [saved, saved]);
+  await assert.rejects(materials.saveLine(jobId, { ...command, changes: { notes: "different" } }),
+    { code: "MATERIALS_COMMAND_CONFLICT" });
+  assert.deepEqual(await auditEvents("v2_materials.line_saved"), recorded, "audit-chain: replay");
+
+  // Fail the audit append after the line insert: the transaction keeps neither.
+  const next = { ...command, commandId: randomUUID(), expectedVersion: saved.version, changes: { notes: "Clear finish" } };
+  await assert.rejects(new MaterialsEnquiryRepository(failingAuditPool(runtime)).saveLine(context, jobId, owner.sessionId, next),
+    { code: "FORCED" });
+  const { rows: [{ count }] } = await admin.query(
+    "SELECT count(*)::int AS count FROM app.v2_material_line WHERE command_id = $1", [next.commandId]);
+  assert.equal(count, 0, "audit-chain: rollback");
+  assert.deepEqual(await auditEvents("v2_materials.line_saved"), recorded);
+  const view = await materials.read(jobId, materialsQuery);
+  assert.equal(view.lines.find(entry => entry.scopeItemId === tilingId && entry.lineKey === lineKey).version, saved.version);
+
+  await materials.saveLine(jobId, next);
+  assert.equal((await auditEvents("v2_materials.line_saved")).length, recorded.length + 1);
+  await verifyTenantChain(context.tenantId);
+});
+
+test("audit-chain: packages/db/src/v2-materials-enquiry-repository.ts#MaterialsEnquiryRepository.generate", async () => {
+  const { owner, materials, tilingId, line } = await materialsSetup();
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  // Change an input so the next generate creates a new enquiry version.
+  await line(tilingId, "audit-chain-spacers", { product: "Fictional tile spacers", supplier: "Fictional Merchant",
+    neededBy: "2026-12-07" });
+  const start = await materials.read(jobId, materialsQuery);
+  const expectedVersion = start.enquiry?.version ?? 0;
+  const command = { version: "v2-material-enquiry-generate.v1", commandId: randomUUID(), expectedVersion };
+  const before = await auditEvents("v2_materials.enquiry_generated");
+
+  const generated = await materials.generate(jobId, command);
+  const recorded = await auditEvents("v2_materials.enquiry_generated");
+  assert.equal(recorded.length, before.length + 1, "audit-chain: event");
+  assert.equal(recorded.at(-1).actorRef, `membership:${owner.membershipId}`);
+  assert.deepEqual(pick(recorded.at(-1).payload.references, ["commandId", "expectedVersion", "enquiryVersion", "created"]),
+    { commandId: command.commandId, expectedVersion: String(expectedVersion),
+      enquiryVersion: String(expectedVersion + 1), created: "true" });
+  assert.match(recorded.at(-1).payload.hashes.basis, /^[0-9a-f]{64}$/u);
+  assert.equal(generated.enquiry.version, expectedVersion + 1);
+
+  // Exact retries return the same enquiry and append nothing.
+  const replays = await Promise.all([materials.generate(jobId, command), materials.generate(jobId, command)]);
+  for (const replay of replays) assert.deepEqual(replay.enquiry, generated.enquiry);
+  assert.deepEqual(await auditEvents("v2_materials.enquiry_generated"), recorded, "audit-chain: replay");
+
+  // Fail the audit append after the enquiry and command inserts: the transaction keeps neither.
+  await line(tilingId, "audit-chain-spacers", { notes: "3 mm" });
+  const next = { ...command, commandId: randomUUID(), expectedVersion: expectedVersion + 1 };
+  await assert.rejects(new MaterialsEnquiryRepository(failingAuditPool(runtime)).generate(context, jobId, owner.sessionId, next),
+    { code: "FORCED" });
+  const { rows: [kept] } = await admin.query(`SELECT
+      (SELECT count(*)::int FROM app.v2_material_enquiry WHERE command_id = $1 OR (job_id = $2 AND version = $3)) AS enquiries,
+      (SELECT count(*)::int FROM app.v2_material_enquiry_command WHERE command_id = $1) AS commands`,
+  [next.commandId, jobId, expectedVersion + 2]);
+  assert.deepEqual(kept, { enquiries: 0, commands: 0 }, "audit-chain: rollback");
+  assert.deepEqual(await auditEvents("v2_materials.enquiry_generated"), recorded);
+  const stale = await materials.read(jobId, materialsQuery);
+  assert.equal(stale.enquiry.version, expectedVersion + 1);
+  assert.equal(stale.enquiry.current, false);
+
+  const regenerated = await materials.generate(jobId, next);
+  assert.equal(regenerated.enquiry.version, expectedVersion + 2);
+  assert.equal((await auditEvents("v2_materials.enquiry_generated")).length, recorded.length + 1);
+  await verifyTenantChain(context.tenantId);
+});
+
+test("a copy of a generate command that loses the receipt race to an unchanged-input copy leaves no extra enquiry", async () => {
+  const { owner, materials, tilingId, line, generate } = await materialsSetup();
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await generate();
+  const { enquiry: current } = await materials.read(jobId, materialsQuery);
+  assert.equal(current.current, true);
+  const command = { version: "v2-material-enquiry-generate.v1", commandId: randomUUID(), expectedVersion: current.version };
+
+  // Copy A records its receipt for the current enquiry, then pauses before its audit append and commit.
+  let paused, resume;
+  const reachedAudit = new Promise(resolve => { paused = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const pausing = {
+    async connect() {
+      const client = await runtime.connect();
+      const query = client.query.bind(client);
+      client.query = async (sql, ...rest) => {
+        if (typeof sql === "string" && sql.includes("app.append_audit(")) { paused(); await gate; }
+        return query(sql, ...rest);
+      };
+      const release = client.release.bind(client);
+      client.release = (...args) => { client.query = query; return release(...args); };
+      return client;
+    },
+  };
+  const first = new MaterialsEnquiryRepository(pausing).generate(context, jobId, owner.sessionId, command);
+  await reachedAudit;
+
+  // The inputs change, and copy B creates a new version before waiting on A's receipt.
+  await line(tilingId, "audit-chain-spacers", { notes: "2 mm" });
+  const events = (await auditEvents("v2_materials.enquiry_generated")).length;
+  const second = materials.generate(jobId, command);
+  for (let waited = 0; ; waited += 25) {
+    const { rowCount } = await admin.query(`SELECT 1 FROM pg_stat_activity
+      WHERE wait_event_type = 'Lock' AND query LIKE '%v2_material_enquiry_command%'`);
+    if (rowCount) break;
+    assert.ok(waited < 10000, "copy B waits on copy A's receipt");
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  resume();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a.enquiry.version, current.version);
+  assert.equal(a.enquiry.current, true);
+  assert.deepEqual([b.enquiry.version, b.enquiry.commandId, b.enquiry.generatedAt],
+    [a.enquiry.version, a.enquiry.commandId, a.enquiry.generatedAt], "both copies share the first copy's outcome");
+  assert.equal(b.enquiry.current, false, "the second copy reports that the shared enquiry is now out of date");
+
+  const { rows: [{ latest }] } = await admin.query(
+    "SELECT max(version)::int AS latest FROM app.v2_material_enquiry WHERE job_id = $1", [jobId]);
+  assert.equal(latest, current.version, "the losing copy's new version rolled back");
+  assert.equal((await auditEvents("v2_materials.enquiry_generated")).length, events + 1);
+  const after = await materials.read(jobId, materialsQuery);
+  assert.equal(after.enquiry.version, current.version);
+  assert.equal(after.enquiry.current, false);
+  await verifyTenantChain(context.tenantId);
 });
 
 // V2-C3C (Q28, migration 2027): firm-owned crew records and assigneeRef on work-plan-edit.v1.
@@ -2913,9 +3428,12 @@ test("C6 done when: a line added from a prompt is unpriced, blocks preview until
   assert.equal(unpriced.revision, 2);
   assert.equal(unpriced.issuable, false, "an unpriced included line blocks issue");
   assert.equal(unpriced.lines.at(-1).origin, "human");
-  // Plan check: the line reaches the editor unpriced. The scope row stores 0 only because scope revisions need a
-  // number; the saved quote line keeps null, never that 0, and preview stays refused until it is priced or excluded.
-  assert.equal((await quote.get(draftJob)).scope.find(item => item.scopeItemId === receipt.scopeItemId).unitRatePence, 0);
+  // Plan check: the line reaches the editor unpriced. Its scope row holds no price (null), so the workspace never
+  // reports it as a known £0 rate; the saved quote line keeps null too, and preview stays refused until it is priced.
+  assert.equal((await quote.get(draftJob)).scope.find(item => item.scopeItemId === receipt.scopeItemId).unitRatePence, null);
+  const { rows: [stored] } = await admin.query("SELECT unit_price_pence, total_pence FROM app.scope_revision WHERE id = $1",
+    [receipt.scopeRevisionId]);
+  assert.deepEqual(stored, { unit_price_pence: null, total_pence: null }, "the added scope row records no price, not £0");
   assert.equal(unpriced.lines.at(-1).unitRatePence, null, "the added line is saved unpriced, not at the scope's 0");
   assert.equal(unpriced.lines.at(-1).rateProvenance, null);
   await assert.rejects(preview(), error => error.code === "QUOTE_NOT_ISSUABLE");
@@ -2994,6 +3512,9 @@ test("C6 replay returns the same item, a changed body under the same command id 
   assert.deepEqual([one.replayed, two.replayed].sort(), [false, true]);
   const replay = await quoteLines.add(draftJob, command);
   assert.deepEqual({ ...replay, replayed: false }, one.replayed ? { ...two, replayed: false } : one);
+  // The same command id in upper case is the same command: a replay, not a second line (desktop Codex P2).
+  const upper = await quoteLines.add(draftJob, { ...command, commandId: command.commandId.toUpperCase() });
+  assert.deepEqual([upper.scopeItemId, upper.scopeRevisionId, upper.replayed], [one.scopeItemId, one.scopeRevisionId, true]);
   await assert.rejects(quoteLines.add(draftJob, { ...command, description: "Making good twice" }), { code: "QUOTE_COMMAND_CONFLICT" });
   await assert.rejects(quoteLines.add(draftJob, { ...command, promptId: "parking" }), { code: "QUOTE_COMMAND_CONFLICT" });
   await assert.rejects(quoteLines.add(draftJob, { ...command, description: " " }), { code: "QUOTE_ADD_LINE_INVALID" });
@@ -3090,6 +3611,9 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
     const edit = await request(`/api/v2-backend/jobs/${draftJob}/work-plan`, { cookies: bad,
       body: planEdit(plan, plan.tasks[0], { durationMinutes: 45 }) });
     assert.equal(edit.status, 401, `${label}: work-plan edit`);
+    const makePlan = await request(`/api/v2-backend/jobs/${draftJob}/work-plan/make`, { cookies: bad,
+      body: { version: "work-plan-make-command.v1" } });
+    assert.equal(makePlan.status, 401, `${label}: make the plan`);
     const tap = await request(`/api/v2-backend/jobs/${draftJob}/attendance`, { cookies: bad, body: tapCommand(day) });
     assert.equal(tap.status, 401, `${label}: attendance tap`);
     const proof = await request(`/api/jobs/${draftJob}/proof`, { cookies: bad,
@@ -3121,6 +3645,7 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
   }
   // Every V2 save also needs a configured origin (rule 21); a foreign or missing origin writes nothing.
   const posts = [[`/api/v2-backend/jobs/${draftJob}/work-plan`, planEdit(plan, plan.tasks[0], { durationMinutes: 45 })],
+    [`/api/v2-backend/jobs/${draftJob}/work-plan/make`, { version: "work-plan-make-command.v1" }],
     [`/api/v2-backend/jobs/${draftJob}/attendance`, tapCommand(day)],
     [`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }],
     [`/api/jobs/${draftJob}/quotes/activation`, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" }]];
@@ -3227,9 +3752,14 @@ test("FL-1: the core firm lock migration is safe to run twice", async () => {
 });
 
 // V2-K5B-1 (Q58): a due stage gets a draft of its invoice from the frozen row. Nothing is issued, posted or sent.
-const k5bDraft = (stageIndex, commandId = randomUUID()) => ({ version: "v2-stage-draft-command.v1", commandId, stageIndex });
-const k5bWithdraw = (stageIndex, draftNo, commandId = randomUUID()) => ({ version: "v2-stage-draft-withdraw-command.v1",
-  commandId, stageIndex, draftNo, reason: "Fictional K5B-1 withdrawal" });
+// The draft commands name the accepted quote revision the screen showed (desktop Codex P1 on the K5 train).
+const k5bRevision = async jobId => (await admin.query(`SELECT q.quote_revision_id AS id FROM app.job j
+  JOIN app.quote_document_version q ON (q.tenant_id,q.job_id,q.id)=(j.tenant_id,j.id,j.accepted_quote_version_id)
+  WHERE j.id=$1`, [jobId])).rows[0]?.id;
+const k5bDraft = async (jobId, stageIndex, commandId = randomUUID()) => ({ version: "v2-stage-draft-command.v1", commandId,
+  quoteRevisionId: await k5bRevision(jobId), stageIndex });
+const k5bWithdraw = async (jobId, stageIndex, draftNo, commandId = randomUUID()) => ({ version: "v2-stage-draft-withdraw-command.v1",
+  commandId, quoteRevisionId: await k5bRevision(jobId), stageIndex, draftNo, reason: "Fictional K5B-1 withdrawal" });
 const k5bFrozen = async (jobId, index) => (await admin.query(`SELECT amount_pence::text AS amount, counted_approval_ids::text[] AS ids
   FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=$2`, [jobId, index])).rows;
 const k5bMoney = async jobId => (await admin.query(`SELECT
@@ -3250,7 +3780,7 @@ test("K5B-1 done when: the deposit's draft equals its frozen row; withdraw and d
   const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
   const [frozen] = await k5bFrozen(draftJob, 0);
   const path = `/api/jobs/${draftJob}/payment-schedule`;
-  const first = await json(await request(path, { cookies, csrf: csrfToken, body: k5bDraft(0) }));
+  const first = await json(await request(path, { cookies, csrf: csrfToken, body: await k5bDraft(draftJob, 0) }));
   assert.equal(first.draftNo, 1);
   assert.equal(k5Pence(first.amount), BigInt(frozen.amount));
   assert.deepEqual([...first.countedApprovalIds].sort(), [...frozen.ids].sort());
@@ -3259,10 +3789,10 @@ test("K5B-1 done when: the deposit's draft equals its frozen row; withdraw and d
   assert.deepEqual(read.schedule.stages[0].drafts.map(draft => draft.draftNo), [1]);
   assert.equal(read.schedule.stages[0].drafts[0].amount, read.schedule.stages[0].amount, "the draft shows what the screen showed");
   // A second draft while one is live is refused; withdraw, then draft 2 has the same frozen amount.
-  assert.equal((await json(await request(path, { cookies, csrf: csrfToken, body: k5bDraft(0) }), 409)).code, "STAGE_DRAFT_LIVE");
-  const withdrawn = await app.paymentSchedule.set(draftJob, k5bWithdraw(0, 1));
+  assert.equal((await json(await request(path, { cookies, csrf: csrfToken, body: await k5bDraft(draftJob, 0) }), 409)).code, "STAGE_DRAFT_LIVE");
+  const withdrawn = await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
   assert.ok(withdrawn.withdrawnAt);
-  const second = await app.paymentSchedule.set(draftJob, k5bDraft(0));
+  const second = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
   assert.equal(second.draftNo, 2);
   assert.equal(second.amount, first.amount);
   assert.deepEqual(await k5bFrozen(draftJob, 0), [frozen], "the frozen row never changes");
@@ -3281,7 +3811,7 @@ test("K5B-1 a date stage due earlier is frozen by its draft at the due moment; a
   await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
   const shown = await app.paymentSchedule.read(draftJob);
   assert.equal(shown.schedule.stages[1].status, "due");
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
   assert.equal(draft.amount, shown.schedule.stages[1].amount, "the draft equals the projection shown before the press");
   const [frozen] = await k5bFrozen(draftJob, 1);
   assert.equal(k5Pence(draft.amount), BigInt(frozen.amount));
@@ -3295,15 +3825,23 @@ test("K5B-1 a date stage due earlier is frozen by its draft at the due moment; a
 
 test("K5B-1 refusals: a stage not due, the database without a frozen row or with a different amount, replay and conflict, append only", async () => {
   const { app, draftJob, view } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
-  await assert.rejects(app.paymentSchedule.set(draftJob, k5bDraft(1)), { code: "STAGE_NOT_DUE" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1)), { code: "STAGE_NOT_DUE" });
   assert.equal((await k5bFrozen(draftJob, 1)).length, 0, "nothing frozen");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n, 0);
-  await assert.rejects(app.paymentSchedule.set(draftJob, k5bDraft(7)), { code: "SCHEDULE_INVALID" });
-  await assert.rejects(app.paymentSchedule.set(draftJob, k5bWithdraw(0, 1)), { code: "STAGE_DRAFT_NOT_FOUND" });
-  const command = k5bDraft(0);
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 7)), { code: "SCHEDULE_INVALID" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1)), { code: "STAGE_DRAFT_NOT_FOUND" });
+  // A stale tab names a quote revision that is no longer the accepted one: refused under the lock, nothing written.
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...(await k5bDraft(draftJob, 0)), quoteRevisionId: randomUUID() }),
+    { code: "SCHEDULE_STALE" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n, 0);
+  const command = await k5bDraft(draftJob, 0);
   const made = await app.paymentSchedule.set(draftJob, command);
   assert.deepEqual(await app.paymentSchedule.set(draftJob, command), made, "a replay returns the stored draft");
   await assert.rejects(app.paymentSchedule.set(draftJob, { ...command, stageIndex: 1 }), { code: "STAGE_DRAFT_COMMAND_CONFLICT" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...(await k5bWithdraw(draftJob, 0, 1)), quoteRevisionId: randomUUID() }),
+    { code: "SCHEDULE_STALE" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft_withdrawal WHERE job_id=$1", [draftJob])).rows[0].n, 0,
+    "a stale withdrawal writes nothing");
   const actor = (await admin.query("SELECT actor_membership_id AS id FROM app.v2_stage_invoice_draft WHERE command_id=$1", [command.commandId])).rows[0].id;
   const insert = (stage, amount, no) => admin.query(`INSERT INTO app.v2_stage_invoice_draft (tenant_id,job_id,quote_revision_id,stage_index,
     draft_no,command_id,amount_pence,counted_approval_ids,request_digest,actor_membership_id)
@@ -3318,11 +3856,11 @@ test("K5B-1 refusals: a stage not due, the database without a frozen row or with
 
 test("K5B-1 the second firm sees and writes no draft or withdrawal, and 2080 reruns without change", async () => {
   const { app, draftJob, view } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
-  await app.paymentSchedule.set(draftJob, k5bDraft(0));
-  await app.paymentSchedule.set(draftJob, k5bWithdraw(0, 1));
+  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
   const outsider = await signIn("second-builder");
   const otherApp = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
-  await assert.rejects(otherApp.paymentSchedule.set(draftJob, k5bDraft(0)), { code: "NOT_FOUND" });
+  await assert.rejects(otherApp.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0)), { code: "NOT_FOUND" });
   const { context: otherPractice } = await authenticatePracticeSession(runtime, outsider.sessionId);
   for (const context of [otherPractice, outsider.realContext]) {
     const query = (sql, values) => withTenant(runtime, context, db => db.$client.query(sql, values));
@@ -3340,7 +3878,7 @@ test("K5B-1 the second firm sees and writes no draft or withdrawal, and 2080 rer
   assert.ok(first.every(row => row.forced && !row.mutable));
   const rows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n;
   const count = await rows();
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2080_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2098_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
   assert.deepEqual(await catalog(), first);
   assert.equal(await rows(), count);
   assert.ok(view);
@@ -3355,7 +3893,7 @@ test("K5B-1 a draft lists only extras approved since the schedule; a draft's com
   const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
   const triggers = [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }];
   await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, triggers));
-  const draft = await fixture.app.paymentSchedule.set(fixture.draftJob, k5bDraft(0));
+  const draft = await fixture.app.paymentSchedule.set(fixture.draftJob, await k5bDraft(fixture.draftJob, 0));
   assert.deepEqual(draft.extras, [], "an extra approved before the schedule is not in this draft");
   const used = draft.commandId;
   await assert.rejects(fixture.app.paymentSchedule.set(fixture.draftJob, { ...k5Command(view, triggers), commandId: used }), { code: "SCHEDULE_REPLAY_CONFLICT" });
@@ -3388,7 +3926,7 @@ test("K5 repair: a stage on an approved extra's task can be set, confirmed and d
   const after = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(after.schedule.stages.map(stage => stage.status), ["due", "due", "planned"]);
   const [frozen] = await k5bFrozen(draftJob, 1);
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
   assert.equal(k5Pence(draft.amount), BigInt(frozen.amount), "the extra's stage drafts from its frozen row");
   // The database still binds a confirmation to this job's schedule: another job's revision is refused.
   const other = await k5AcceptedJob();
@@ -3430,7 +3968,7 @@ test("K5 repair: drafting a date stage late keeps the shown amount when an earli
   assert.deepEqual(taskRow.ids, [], "the task froze without the approval");
   const shown = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(shown.schedule.stages.map(stage => stage.status), ["due", "due", "planned"]);
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(0));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
   assert.equal(draft.amount, shown.schedule.stages[0].amount, "the draft equals the amount shown before the press");
   assert.deepEqual(draft.countedApprovalIds, [], "the late approval stays after the task freeze");
   const after = await app.paymentSchedule.read(draftJob);
@@ -3482,7 +4020,7 @@ test("K5 repair: a draft lists each extra once, at its latest counted revision, 
   const { rows: [{ ids }] } = await admin.query(`SELECT array_agg(id::text) AS ids FROM app.variation_approval
     WHERE job_id=$1 AND variation_id=$2`, [draftJob, extra.variationId]);
   assert.equal(ids.length, 2, "two approved revisions of one extra");
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
   assert.deepEqual([...draft.countedApprovalIds].sort(), [...ids].sort(), "the draft counts both approvals");
   assert.deepEqual(draft.extras, ["Fictional K5 extra, revised"], "one line, the latest counted revision");
   await revise("Fictional K5 extra, revised again", 20000, second);
@@ -3701,6 +4239,135 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.job_proof_statement WHERE job_id = $1", [jobId])).rows[0].n, 0);
 });
 
+test("AUTH-1 an upload that expired before its check is offered again: attach, expire, replace and complete", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const first = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.deepEqual([first.upload.state, first.upload.replaceable], ["pending", false]);
+  // The builder comes back after the hour: the upload's window has passed (test administrator, triggers skipped).
+  await auth1Fixture("UPDATE app.evidence_upload SET expires_at = clock_timestamp() - interval '1 minute' WHERE id = $1", [first.upload.id]);
+  const expired = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([expired.upload.id, expired.upload.state, expired.upload.replaceable], [first.upload.id, "pending", true],
+    "the expired upload is shown as needing a fresh attachment");
+  const late = await auth1Post(jobId, builder, auth1Command("finalize", { uploadId: first.upload.id,
+    objectVersionId: first.upload.objectVersionId }));
+  assert.notEqual(late.status, 200, "the expired upload can't be checked");
+  const second = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.notEqual(second.upload.id, first.upload.id);
+  assert.deepEqual([second.upload.state, second.upload.replaceable], ["pending", false]);
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: second.upload.id,
+    objectVersionId: second.upload.objectVersionId }));
+  assert.equal(verified.upload.state, "verified");
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.ok(done.completion, "the stage completes on the fresh attachment");
+  const { rows } = await admin.query("SELECT id FROM app.evidence_upload WHERE job_id = $1 ORDER BY created_at", [jobId]);
+  assert.deepEqual(rows.map(row => row.id), [first.upload.id, second.upload.id], "the earlier record is kept");
+});
+
+// Desktop P1 on e3036c11: a checked progress photo the stage can't use must not block electrical proof.
+test("AUTH-1 a checked progress photo doesn't block a stage that needs an electrical certificate", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: photo.upload.id,
+    objectVersionId: photo.upload.objectVersionId }));
+  assert.equal(checked.requiredEvidenceType, "electrical_certificate");
+  // Stands in for a progress photo checked before the stage needed a certificate (test administrator, triggers skipped).
+  await auth1Fixture("UPDATE app.evidence_object SET evidence_type = 'completion_photo' WHERE id = $1", [checked.upload.evidenceId]);
+  const view = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([view.upload.id, view.upload.state, view.upload.replaceable], [photo.upload.id, "verified", true],
+    "the progress photo is shown as not the proof this stage needs");
+  const wrong = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.notEqual(wrong.status, 200, "the progress photo can't complete the stage");
+  const certificate = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.notEqual(certificate.upload.id, photo.upload.id, "a fresh attachment is taken");
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: certificate.upload.id,
+    objectVersionId: certificate.upload.objectVersionId }));
+  assert.deepEqual([verified.upload.state, verified.upload.replaceable], ["verified", false]);
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.ok(done.completion, "the stage completes on the certificate");
+  // A newer unusable file doesn't hide the one that proved the stage.
+  await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" })).catch(() => null);
+  const after = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(after.upload.evidenceId, verified.upload.evidenceId);
+  assert.ok(after.completion);
+});
+
+// One proof path for both transports (b5ee1563 review): on the local V2 stack the Next route and the Nest
+// controller both give V2's refusal for invalidation and write nothing.
+const auth1ProofRows = async jobId => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.evidence_upload WHERE job_id = $1) AS uploads,
+  (SELECT count(*)::int FROM app.evidence_invalidation i JOIN app.evidence_object e ON (e.tenant_id, e.id) = (i.tenant_id, i.evidence_id) WHERE e.job_id = $1) AS invalidations,
+  (SELECT count(*)::int FROM app.stage_review_event r JOIN app.stage_completion c ON (c.tenant_id, c.id) = (r.tenant_id, r.stage_completion_id) WHERE c.job_id = $1) AS reviews,
+  (SELECT count(*)::int FROM app.stage_completion WHERE job_id = $1) AS completions,
+  (SELECT count(*)::int FROM app.audit_event WHERE subject_ref = $1::text) AS events`, [jobId])).rows[0];
+test("AUTH-1 both transports refuse proof invalidation with V2's refusal and leave the evidence, review and audit rows unchanged", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  const before = await auth1ProofRows(jobId);
+  // Next's route, and the API itself (which Next forwards /api/v2-backend/* to on a phone).
+  const send = (target, path, body) => fetch(`${target}${path}`, { headers: { origin, "content-type": "application/json",
+    cookie: builder.cookies }, ...(body && { method: "POST", body: JSON.stringify(body) }) });
+  const transports = [[origin, `/api/jobs/${jobId}/proof`], [settings.NEXT_PUBLIC_API_URL, `/jobs/${jobId}/proof`]];
+  for (const [target, path] of transports) {
+    const refused = await send(target, path,
+      auth1Command("invalidate", { evidenceId: verified.upload.evidenceId, reasonCode: "verification_invalid" }));
+    assert.equal(refused.status, 409, `${path} refuses`);
+    assert.equal((await refused.json()).code, "V2_PROOF_ACTION_UNAVAILABLE", `${path} gives V2's refusal`);
+    assert.deepEqual(await auth1ProofRows(jobId), before, `${path} writes nothing`);
+  }
+  // The Nest read is V2's view too (main's refuses the linked builder).
+  const nestRead = await json(await send(settings.NEXT_PUBLIC_API_URL, `/jobs/${jobId}/proof`));
+  assert.equal(nestRead.canInvalidate, false);
+  assert.equal(nestRead.upload.evidenceId, verified.upload.evidenceId);
+});
+
+// Rework after completed proof is invalidated (b5ee1563 review). V2 itself never invalidates, so a test
+// administrator fixture records main's invalidation rows (invalidation, rework review, reopened proof Decision);
+// the builder then attaches, checks and completes a replacement, which supersedes the old completion.
+test("AUTH-1 after completed proof is invalidated the builder completes a checked replacement and the proof Decision closes", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  const first = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.equal(first.completion.reviewRequired, false);
+  const evidenceId = verified.upload.evidenceId;
+  const { rows: [{ tenant_id: tenantId }] } = await admin.query("SELECT tenant_id FROM app.evidence_object WHERE id = $1", [evidenceId]);
+  await auth1Fixture(`WITH inv AS (INSERT INTO app.evidence_invalidation(id, tenant_id, evidence_id, actor_membership_id, reason_code)
+      VALUES (gen_random_uuid(), $1, $2, 'd1500000-0000-4000-8000-000000000003', 'verification_invalid') RETURNING id),
+    review AS (INSERT INTO app.stage_review_event(id, tenant_id, stage_completion_id, evidence_invalidation_id, event_type)
+      SELECT gen_random_uuid(), $1, s.id, inv.id, 'proof_rework_required' FROM inv, app.stage_completion s
+      JOIN app.evidence_link l ON (l.tenant_id, l.id) = (s.tenant_id, s.evidence_link_id) WHERE s.tenant_id = $1 AND l.evidence_id = $2 RETURNING 1),
+    target AS (SELECT e.job_id, e.scope_item_id || ':' || e.evidence_type AS subject_ref, j.revision FROM app.evidence_object e
+      JOIN app.job j ON (j.tenant_id, j.id) = (e.tenant_id, e.job_id) WHERE e.tenant_id = $1 AND e.id = $2),
+    decision AS (INSERT INTO app.decision(id, tenant_id, subject_type, subject_ref, action_type)
+      SELECT gen_random_uuid(), $1, 'finding', subject_ref, 'proof.capture' FROM target RETURNING id)
+    INSERT INTO app.job_finding(id, tenant_id, job_id, decision_id, fingerprint, kind, classification, title, detail, subject_ref, action_type, suggestion_confidence, snapshot_revision)
+    SELECT gen_random_uuid(), $1, target.job_id, decision.id, encode(sha256(convert_to('proof-rework:' || $2::text, 'UTF8')), 'hex'), 'required_proof', 'mandatory',
+      'Required proof missing', 'The supporting synthetic file was invalidated and needs replacement.', target.subject_ref, 'proof.capture', NULL, target.revision
+    FROM target, decision`, [tenantId, evidenceId]);
+  const rework = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([rework.completion.id, rework.completion.reviewRequired, rework.mandatoryDecisionCount], [first.completion.id, true, 1]);
+  assert.equal(rework.upload.replaceable, true, "the invalidated file can be replaced");
+  const again = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId, scopeItemId }));
+  assert.notEqual(again.status, 200, "the invalidated file can't complete the stage again");
+  const replacement = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.notEqual(replacement.upload.id, started.upload.id);
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: replacement.upload.id, objectVersionId: replacement.upload.objectVersionId }));
+  // What the panel offers: the old completion needs review and the checked replacement is eligible.
+  assert.deepEqual([checked.upload.state, checked.upload.replaceable, checked.completion.reviewRequired], ["verified", false, true]);
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.notEqual(done.completion.id, first.completion.id, "a new completion");
+  assert.deepEqual([done.completion.reviewRequired, done.mandatoryDecisionCount], [false, 0], "the proof Decision is closed");
+  const { rows: [superseding] } = await admin.query("SELECT supersedes_completion_id FROM app.stage_completion WHERE id = $1", [done.completion.id]);
+  assert.equal(superseding.supersedes_completion_id, first.completion.id, "it supersedes the invalidated completion, which stays as history");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE id = $1", [first.completion.id])).rows[0].n, 1);
+});
+
 // Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.
 for (const [name, column, broken, restored] of [
   ["revoked", "revoked_at", () => new Date(), () => null],
@@ -3907,6 +4574,57 @@ test("Q91 the 2091 migration is safe to run twice", async () => {
   assert.equal(await definition(), before);
 });
 
+test("C6 preview: a tab showing an older revision is refused, and an exclusion saved before the upgrade gets a new document", async () => {
+  const { draftJob, lines, save, sessionId } = await draftForPlan(["Joinery", "Decorating"], ["Fit a shelf", "Paint a door"]);
+  const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const partyView = await parties.view({ sessionId }, draftJob);
+  const recipient = "customer@jobguard-v2.invalid";
+  await parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Two-Tab Customer", email: recipient, phone: "+447700900043" },
+    customerRef: null,
+    site: { version: "site.v1", addressLines: ["44 Make-Believe Mews"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const preview = quoteRevision => quote.preview(draftJob, { version: "quote-preview-command.v1", recipient, quoteRevision });
+  const documents = async () => (await admin.query(
+    "SELECT count(*)::int AS n FROM app.quote_document_version WHERE job_id=$1", [draftJob])).rows[0].n;
+
+  // Tab A shows revision 1 (two lines at £95) and previews it.
+  const tabA = await preview(1);
+  assert.equal(tabA.document.netPence, 19000);
+  // Tab B prices the shelf at £190 and saves revision 2.
+  await save(1, lines.map((line, index) => index === 0 ? { ...line, unitRatePence: 19000 } : line));
+  const before = await documents();
+  // Tab A still shows revision 1, so its next preview is refused and no document is made.
+  await assert.rejects(preview(1), { message: "QUOTE_CHANGED" });
+  assert.equal(await documents(), before);
+  const tabB = await preview(2);
+  assert.equal(tabB.document.netPence, 28500);
+  assert.notEqual(tabB.view.documentId, tabA.view.documentId);
+
+  // An unsent preview made before excluded lines reached V2 documents is not reused once they do.
+  await save(2, lines.map((line, index) => index === 0 ? { ...line, unitRatePence: 19000 }
+    : { ...line, included: false, exclusionReason: "Customer will paint it" }));
+  const exclusion = "Paint a door: Customer will paint it";
+  const original = process.env.JOBGUARD_LOCAL_V2;
+  let old;
+  try {
+    process.env.JOBGUARD_LOCAL_V2 = "0";
+    old = await preview(3);
+  } finally { process.env.JOBGUARD_LOCAL_V2 = original; }
+  assert.ok(!old.document.exclusions.includes(exclusion));
+  const upgraded = await preview(3);
+  assert.notEqual(upgraded.view.documentId, old.view.documentId);
+  assert.ok(upgraded.document.exclusions.includes(exclusion));
+  assert.equal(upgraded.document.netPence, 19000);
+  const { rows: [kept] } = await admin.query("SELECT content_hash FROM app.quote_document_version WHERE id=$1", [old.view.documentId]);
+  assert.equal(kept.content_hash, old.view.contentHash);
+  assert.deepEqual(await preview(3).then(again => again.view.documentId), upgraded.view.documentId);
+});
+
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
 test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
@@ -3924,3 +4642,4 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
 });
+

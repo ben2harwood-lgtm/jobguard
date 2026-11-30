@@ -7,32 +7,61 @@ type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
   trigger: "acceptance" | "date" | "task"; date: string; task: string };
 const blank = (index: number): StageDraft => ({ label: ["Deposit", "Stage", "Completion"][index] ?? "Stage",
   kind: "percentage", value: ["30", "40", "30"][index] ?? "0", trigger: index ? "date" : "acceptance", date: "", task: "" });
+/** A plan task as the builder knows it: its title, and the quote line it does when that says more. */
+export function taskLabel(task: { taskKey: string; title?: string; scopeDescription?: string | null }) {
+  const title = task.title?.trim() || task.taskKey;
+  const scope = task.scopeDescription?.trim();
+  return scope && scope !== title ? `${title} — ${scope}` : title;
+}
+/** The split may be sent for the quote on screen only if editing began on it, or was not begun at all. */
+export function splitBelongsTo(begunOn: string | null, onScreen: string) { return begunOn === null || begunOn === onScreen; }
 export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const [view, setView] = useState<PaymentScheduleView | null>(null);
   const [stages, setStages] = useState(() => [blank(0), blank(1), blank(2)]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef<{ fingerprint: string; commandId: string } | null>(null);
+  // The accepted quote the builder began the split against. A background refresh can bring a replacement; the
+  // split is then only sent once the builder has seen the new total.
+  const editing = useRef<string | null>(null);
   const path = `/api/jobs/${jobId}/payment-schedule`;
   useEffect(() => {
     let active = true;
+    let latest = 0;
     const load = async () => {
+      // Only the newest poll may set the view, so an older response in flight cannot restore it.
+      const turn = ++latest;
       try {
         const response = await fetch(path, { cache: "no-store" });
         const data = await response.json();
-        if (!active) return;
-        if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : "Payment schedule unavailable. Try again."); return; }
+        if (!active || turn !== latest) return;
+        if (!response.ok) {
+          // Signed out, no access, or acceptance cancelled: the old money and buttons no longer stand, so clear them.
+          if ([401, 403, 404].includes(response.status) || data.code === "SCHEDULE_ACCEPTANCE_REQUIRED") setView(null);
+          setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : "Payment schedule unavailable. Try again.");
+          return;
+        }
         setView(data); setError("");
-      } catch { if (active) setError("Payment schedule unavailable. Try again."); }
+      } catch { if (active && turn === latest) setError("Payment schedule unavailable. Try again."); }
     };
     void load();
     const timer = setInterval(() => { void load(); }, 30_000);
     return () => { active = false; clearInterval(timer); };
   }, [path]);
-  const change = (index: number, patch: Partial<StageDraft>) => setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  const change = (index: number, patch: Partial<StageDraft>) => {
+    editing.current ??= view?.quoteRevisionId ?? null;
+    setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  };
   const save = async () => {
     if (!view) return;
-    const fingerprint = JSON.stringify(stages);
+    if (!splitBelongsTo(editing.current, view.quoteRevisionId)) {
+      // Press again to use this split for the replacement quote, now that its total is on screen.
+      editing.current = view.quoteRevisionId;
+      setError(`The accepted quote changed while you were editing. Its total is now £${view.acceptedTotal} ex-VAT. Check your split, then press Set payment schedule again.`);
+      return;
+    }
+    editing.current = view.quoteRevisionId;
+    const fingerprint = JSON.stringify([view.quoteRevisionId, stages]);
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, commandId: crypto.randomUUID() };
     const commandId = pending.current.commandId;
     setBusy(true); setError("");
@@ -74,7 +103,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     setBusy(true); setError("");
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...body, commandId: pending.current.commandId }) });
+        body: JSON.stringify({ ...body, commandId: pending.current.commandId, quoteRevisionId: view?.quoteRevisionId }) });
       if (!response.ok) { setError("Could not save the draft. Reload the schedule and check the stage."); return; }
       const reload = await fetch(path, { cache: "no-store" });
       if (!reload.ok) throw new Error("reload");
@@ -95,7 +124,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
           ? <span>{stage.label} — £{stage.amount} ex-VAT · due from {stage.trigger.date}; amount fixed when invoiced</span>
           : <strong>{stage.label} — £{stage.amount} ex-VAT</strong>}
         <p>{stage.frozen ? "Due now · amount fixed" : stage.status === "due" ? "Due now" : "Planned"} · {
-          stage.trigger.kind === "acceptance" ? "On acceptance" : stage.trigger.kind === "date" ? stage.trigger.date : `On task done: ${stage.trigger.taskKey}`}</p>
+          stage.trigger.kind === "acceptance" ? "On acceptance" : stage.trigger.kind === "date" ? stage.trigger.date : `On task done: ${taskLabel(view.tasks.find(task => stage.trigger.kind === "task" && task.scopeItemId === stage.trigger.scopeItemId &&
+            task.taskKey === stage.trigger.taskKey) ?? { taskKey: stage.trigger.taskKey })}`}</p>
         {stage.triggerRemoved && <p role="status">Trigger task removed from the plan. This stage stays in the total.</p>}
         {stage.status === "planned" && stage.trigger.kind === "task" && !stage.triggerRemoved && <button type="button" disabled={busy}
           onClick={() => { if (stage.trigger.kind === "task") void confirmTask(stage.trigger.scopeItemId, stage.trigger.taskKey); }}>
@@ -128,7 +158,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         </select></label>
         {stage.trigger === "date" && <label>Date <input required type="date" value={stage.date} onChange={event => change(index, { date: event.target.value })}/></label>}
         {stage.trigger === "task" && <label>Plan task <select required value={stage.task} onChange={event => change(index, { task: event.target.value })}>
-          <option value="">Choose a task</option>{view.tasks.map(task => <option key={`${task.scopeItemId}/${task.taskKey}`} value={`${task.scopeItemId}/${task.taskKey}`}>{task.taskKey}</option>)}
+          <option value="">Choose a task</option>{view.tasks.map(task => <option key={`${task.scopeItemId}/${task.taskKey}`} value={`${task.scopeItemId}/${task.taskKey}`}>{taskLabel(task)}</option>)}
         </select></label>}
       </fieldset>)}
       <button type="button" disabled={stages.length >= 20 || busy} onClick={() => setStages(current => [...current, blank(current.length)])}>Add stage</button>{" "}

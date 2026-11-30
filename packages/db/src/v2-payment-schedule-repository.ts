@@ -88,7 +88,8 @@ export class PaymentScheduleRepository {
       if (!actor?.id) throw new PaymentScheduleError("SCHEDULE_BUILDER_REQUIRED");
       // Serialize this tenant's two schedule commands, including cross-job replay identities.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
-      const head = await this.head(client, context.tenantId, jobId);
+      // An exact replay returns its receipt before acceptance is required, so a lost response survives a
+      // cancelled acceptance (desktop Codex P2 on the K5 train). Fresh writes still need an active acceptance.
       const { rows: [existing] } = await client.query<Saved>(`SELECT * FROM app.v2_payment_schedule
         WHERE tenant_id=$1 AND command_id=$2`, [context.tenantId, command.commandId]);
       if (existing) {
@@ -101,6 +102,7 @@ export class PaymentScheduleRepository {
       }
       // A command id is tenant-wide: a task-done, draft or withdrawal command with this id refuses (K5B-1, both directions).
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+      const head = await this.head(client, context.tenantId, jobId);
       if (command.expectedVersion !== 0 || head.revision !== command.quoteRevisionId ||
         (await client.query(`SELECT 1 FROM app.v2_payment_schedule WHERE (tenant_id,job_id,quote_revision_id)=($1,$2,$3)`,
           [context.tenantId, jobId, head.revision])).rowCount) throw new PaymentScheduleError("SCHEDULE_STALE");
@@ -145,7 +147,6 @@ export class PaymentScheduleRepository {
         [createHash("sha256").update(sessionId).digest("hex")]);
       if (!actor?.id) throw new PaymentScheduleError("SCHEDULE_BUILDER_REQUIRED");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
-      const head = await this.head(client, context.tenantId, jobId);
       const values = [context.tenantId, jobId, command.quoteRevisionId, command.commandId, command.expectedVersion,
         command.scopeItemId, command.taskKey, actor.id];
       const { rows: [replay] } = await client.query<{matches:boolean; recordedAt:Date}>(`SELECT
@@ -157,6 +158,7 @@ export class PaymentScheduleRepository {
         return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:replay.recordedAt.toISOString()};
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+      const head = await this.head(client, context.tenantId, jobId);
       const schedule = await this.schedule(client, context.tenantId, jobId, command.quoteRevisionId);
       if (!schedule || head.revision !== command.quoteRevisionId ||
         await this.currentVersion(client,context.tenantId,jobId,head.revision) !== command.expectedVersion) {
@@ -205,7 +207,6 @@ export class PaymentScheduleRepository {
       const client = db.$client;
       const actor = await this.actor(client, sessionId);
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
-      const head = await this.head(client, context.tenantId, jobId);
       const requestDigest = digest({ jobId, actor, command });
       const prior = await this.draftByCommand(client, context.tenantId, command.commandId);
       if (prior) {
@@ -213,6 +214,9 @@ export class PaymentScheduleRepository {
         return publicDraft(prior);
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
+      const head = await this.head(client, context.tenantId, jobId);
+      // Checked under the schedule lock: the screen's accepted revision must still be the accepted one.
+      if (command.quoteRevisionId !== head.revision) throw new PaymentScheduleError("SCHEDULE_STALE");
       const saved = await this.schedule(client, context.tenantId, jobId, head.revision);
       if (!saved || command.stageIndex >= saved.stages.length) throw new PaymentScheduleError("SCHEDULE_INVALID");
       const key = [context.tenantId, jobId, saved.quote_revision_id] as const;
@@ -253,7 +257,6 @@ export class PaymentScheduleRepository {
       const client = db.$client;
       const actor = await this.actor(client, sessionId);
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
-      const head = await this.head(client, context.tenantId, jobId);
       const requestDigest = digest({ jobId, actor, command });
       const { rows: [prior] } = await client.query<{ requestDigest: string; quoteRevisionId: string }>(`SELECT request_digest AS "requestDigest",
         quote_revision_id AS "quoteRevisionId" FROM app.v2_stage_invoice_draft_withdrawal WHERE (tenant_id,command_id)=($1,$2)`,
@@ -262,6 +265,8 @@ export class PaymentScheduleRepository {
         if (prior.requestDigest !== requestDigest) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
       } else {
         if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
+        const head = await this.head(client, context.tenantId, jobId);
+        if (command.quoteRevisionId !== head.revision) throw new PaymentScheduleError("SCHEDULE_STALE");
         const draft = (await this.drafts(client, context.tenantId, jobId, head.revision))
           .find(row => row.stageIndex === command.stageIndex && row.draftNo === command.draftNo);
         if (!draft) throw new PaymentScheduleError("STAGE_DRAFT_NOT_FOUND");
@@ -275,7 +280,7 @@ export class PaymentScheduleRepository {
             draftNo: String(command.draftNo) }, hashes: { request: requestDigest, reason: digest(command.reason) },
           classifications: { action: "operational" } } }]);
       }
-      const draft = (await this.drafts(client, context.tenantId, jobId, prior?.quoteRevisionId ?? head.revision))
+      const draft = (await this.drafts(client, context.tenantId, jobId, prior?.quoteRevisionId ?? command.quoteRevisionId))
         .find(row => row.stageIndex === command.stageIndex && row.draftNo === command.draftNo)!;
       return publicDraft(draft);
     });
@@ -391,7 +396,10 @@ export class PaymentScheduleRepository {
 
   private async effectiveTasks(client: PoolClient, tenantId: string, jobId: string, revision: string) {
     const plan = await this.plans.readEffectivePlan(client, [tenantId, jobId, revision]);
-    return (plan?.tasks ?? []).map(task => ({ scopeItemId: task.scopeItemId, taskKey: task.key }));
+    // The title and its scope line let the builder tell two custom-scope-item tasks apart (desktop Codex P2).
+    const scope = new Map((plan?.scopeItems ?? []).map(item => [item.scopeItemId, item.description]));
+    return (plan?.tasks ?? []).map(task => ({ scopeItemId: task.scopeItemId, taskKey: task.key, title: task.title,
+      scopeDescription: scope.get(task.scopeItemId) ?? null }));
   }
 
   private async frozenRows(client: PoolClient, tenantId: string, jobId: string, revision: string): Promise<FrozenStage[]> {

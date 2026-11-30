@@ -137,3 +137,37 @@ describe("K5A-1 every approved extra counts", () => {
     expect(result.amounts.reduce((a, b) => a + b, 0) + result.unscheduledExtras).toBe(13000);
   });
 });
+
+describe("K5 train review repairs", () => {
+  const split = (kind: "fixed" | "percentage", value: string): PaymentStage => ({ ...stages[0]!, split: { kind, value } });
+  it("an overallocated split is refused before rounding, never saved with clipped amounts", () => {
+    expect(() => initialStageAmounts(10000, [split("fixed", "80.00"), split("percentage", "50"), split("percentage", "0")]))
+      .toThrow("SCHEDULE_INVALID");
+    // Exactly full is still allowed, and a penny of half-even rounding is still absorbed by the remainder.
+    expect(initialStageAmounts(10000, [split("fixed", "80.00"), split("percentage", "20"), split("percentage", "0")])).toEqual([8000, 2000, 0]);
+    expect(initialStageAmounts(3, [split("percentage", "50"), split("percentage", "50"), split("percentage", "0")])).toEqual([2, 1, 0]);
+  });
+  it("an exactly funded mixed split saves: rounding pennies come from the percentage stages, not a later fixed amount", () => {
+    // £100.10 as 15%, 15%, £70.07 and the rest: both 15% stages round to £15.02, which would leave £70.06.
+    expect(initialStageAmounts(10010, [split("percentage", "15"), split("percentage", "15"), split("fixed", "70.07"),
+      split("percentage", "0")])).toEqual([1502, 1501, 7007, 0]);
+  });
+  it("revising an omission reverses its earlier allocation first: £20 off, then £5 off, leaves £5 to draft", () => {
+    const two = [split("fixed", "90.00"), split("percentage", "100")];
+    const omission = (pence: number, at: string) => ({ kind: "extra" as const, variationId: "omission", pence, at });
+    const first = replayPaymentSchedule(10000, two, [due(0), omission(-2000, "2026-11-24T13:00:00.000Z")], now);
+    expect(first.amounts).toEqual([9000, 1000]);
+    expect(first.unscheduledExtras).toBe(-2000);
+    const revised = replayPaymentSchedule(10000, two, [due(0), omission(-2000, "2026-11-24T13:00:00.000Z"),
+      omission(-500, "2026-11-24T14:00:00.000Z")], now);
+    expect(revised.amounts).toEqual([9000, 500]);
+    expect(revised.unscheduledExtras).toBe(0);
+    expect(revised.extrasSinceSchedule).toBe(-500);
+    expect(revised.amounts.reduce((a, b) => a + b, 0) + revised.unscheduledExtras).toBe(9500);
+  });
+  it("a revision of an extra that was shared across the stages still applies only its difference", () => {
+    const result = replayPaymentSchedule(10000, stages, [extra(700), extra(800, "2026-11-24T14:00:00.000Z")], now);
+    expect(result.amounts.reduce((a, b) => a + b, 0)).toBe(10800);
+    expect(result.unscheduledExtras).toBe(0);
+  });
+});

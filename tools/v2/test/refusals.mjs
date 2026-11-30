@@ -44,6 +44,10 @@ export const builderGetRoutes = [
   { path: "/api/v2-backend/jobs/{jobId}/attendance", expect: body => { assert.equal(body.version, "v2-site-attendance.v1"); assert.equal(body.days.length, 7); } },
   // V2-AUTH-1 job proof; the practice V2 view never offers invalidation.
   { path: "/api/jobs/{jobId}/proof", expect: (body, { jobId }) => { assert.equal(body.version, "practice-proof-view.v1"); assert.equal(body.jobId, jobId); assert.equal(body.canInvalidate, false); } },
+  // V2-C9: the work-plan read is read-only, so it can sit in this list; this job's plan may or may not be made yet.
+  { path: "/api/v2-backend/jobs/{jobId}/work-plan", expect: body => body.planMade === false
+    ? assert.deepEqual(body, { planMade: false })
+    : (assert.equal(body.planMade, true), assert.ok(Array.isArray(body.tasks)), assert.equal(typeof body.version, "number")) },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {

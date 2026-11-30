@@ -1,3 +1,4 @@
+import { paymentScheduleStatus } from "@jobguard/db";
 import { NextResponse } from "next/server";
 import { workspaceApplication } from "../../../../lib/workspace-server";
 import { practiceFailure } from "../../../../lib/synthetic-server";
@@ -15,9 +16,8 @@ async function invoke(run: () => Promise<unknown>) {
     if (!code.startsWith("SCHEDULE_") && !code.startsWith("STAGE_")) {
       return NextResponse.json({ code: "DATABASE_UNAVAILABLE" }, { status: 503, headers });
     }
-    // K5B-1: a stage not due, a live draft or a missing draft is a state conflict, like a stale schedule.
-    const conflict = /STALE|CONFLICT|NOT_DUE|DRAFT_LIVE|DRAFT_NOT_FOUND/u.test(code);
-    return NextResponse.json({ code }, { status: conflict ? 409 : 400, headers });
+    // K5B-1: the same status as the Nest controller (a stage not due, a live or missing draft is a state conflict).
+    return NextResponse.json({ code }, { status: paymentScheduleStatus(code), headers });
   }
 }
 export async function GET(_request: Request, { params }: RouteContext) {
