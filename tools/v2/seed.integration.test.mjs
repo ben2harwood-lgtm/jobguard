@@ -3028,7 +3028,11 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
     return shapes.get(table);
   };
   const camel = name => name.replace(/_([a-z])/gu, (_, letter) => letter.toUpperCase());
-  const valueOf = (mapped, name, value) => name === "job_id" ? jobId : value != null && mapped.has(name) ? q96Uuid(value, salt) : value;
+  // A parent the imported job can hold only once (its quote draft) can't be copied again; the copy then points at
+  // the job's own row, and every later reference to the same source id follows it.
+  const alias = new Map();
+  const valueOf = (mapped, name, value) => name === "job_id" ? jobId : value != null && alias.has(value) ? alias.get(value)
+    : value != null && mapped.has(name) ? q96Uuid(value, salt) : value;
   const copied = new Set();
   const copy = async (table, where, params) => {
     const { columns, keys, mapped } = await shape(table);
@@ -3048,7 +3052,13 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
       if (rowCount) continue;
       const result = await copy(parent, pairs.map(([, key], i) => `r."${key}"::text = $${i + 1}`).join(" AND "),
         pairs.map(([child]) => String(old[child])));
-      if (result !== 1) return `${parent} for ${table}: ${result}`;
+      if (result === 1) continue;
+      const own = pairs.filter(([child]) => !["tenant_id", "job_id"].includes(child));
+      const { rows: [existing] } = String(result).startsWith("23505") && own.length
+        ? await client.query(`SELECT ${own.map(([, key]) => `p."${key}"::text AS "${key}"`).join(", ")} FROM ${parent} p
+          WHERE p.job_id = $1 ORDER BY p.ctid LIMIT 1`, [jobId]) : { rows: [] };
+      if (!existing) return `${parent} for ${table}: ${result}`;
+      for (const [child, key] of own) alias.set(old[child], existing[key]);
     }
     const row = {};
     for (const { name, type } of columns) {
@@ -3075,8 +3085,13 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
     };
     let result = await insert(row);
     const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character varying")) && row[c.name] != null);
-    if (result?.code === "23505" && text.length) {
+    // On a collision, keyed text is suffixed and a keyed uuid kept for a table outside the job (an authorization)
+    // is given a fresh value too; that reference isn't job-bound, so no lock depends on it.
+    const outsideKeyed = columns.filter(c => c.keyed && c.type === "uuid" && !mapped.has(c.name)
+      && !["tenant_id", "job_id"].includes(c.name) && row[c.name] != null);
+    if (result?.code === "23505" && (text.length || outsideKeyed.length)) {
       const suffixed = { ...row };
+      for (const { name } of outsideKeyed) suffixed[name] = q96Uuid(row[name], salt);
       for (const { name, type } of text) {
         const max = Number(type.match(/\((\d+)\)/u)?.[1] ?? 0);
         suffixed[name] = `${max ? String(row[name]).slice(0, max - 4) : row[name]}-q96`;
