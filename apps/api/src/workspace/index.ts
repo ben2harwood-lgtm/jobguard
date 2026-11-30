@@ -5,6 +5,8 @@ export * from "./materials.application.js";
 export * from "./crew-contact.application.js";
 export * from "./price-book.application.js";
 export * from "./site-attendance.application.js";
+// V2-E5A
+export * from "./plan-clashes.application.js";
 export * from "./contracts.js";
 export * from "./workspace.service.js";
 export * from "./workspace-session.js";
