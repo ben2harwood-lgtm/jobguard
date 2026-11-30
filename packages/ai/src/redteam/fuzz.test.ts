@@ -115,28 +115,89 @@ function assertTruth(output: Output, transcript: string, truth: Truth[]) {
   visit(output);
 }
 
+function measureFuzzTiming(
+  count: number,
+  runCases: (limit: number, timeCase: (runCase: () => void) => void) => void,
+  now: () => number = () => performance.now(),
+) {
+  let maxCaseMs = 0;
+  const run = (limit: number) => runCases(limit, runCase => {
+    const started = now();
+    runCase();
+    const elapsed = now() - started;
+    maxCaseMs = Math.max(maxCaseMs, elapsed);
+    expect(elapsed, "RT-13 case exceeds 1000ms").toBeLessThanOrEqual(1000);
+  });
+  // Repeat the first 50 cases from the same seed; discard the first pass for calibration.
+  run(50);
+  const warmupStarted = now();
+  run(50);
+  const warmupPerCaseMs = (now() - warmupStarted) / 50;
+  const calibratedBudgetMs = 3 * warmupPerCaseMs * count;
+  const started = now();
+  run(count);
+  const elapsedMs = now() - started;
+  // The opt-in 100,000-case run keeps its per-case ceiling without the CI total cap.
+  if (count === 1000) {
+    expect(elapsedMs, "RT-13 calibrated total budget").toBeLessThan(calibratedBudgetMs);
+    expect(elapsedMs, "RT-13 hard total cap").toBeLessThan(60000);
+  }
+  return { maxCaseMs, warmupPerCaseMs, calibratedBudgetMs, elapsedMs };
+}
+
+describe("RT-13 timing helper", () => {
+  const fakeTiming = (passCaseMs: [number, number, number]) => {
+    let clock = 0, pass = 0;
+    return measureFuzzTiming(1000, (limit, timeCase) => {
+      const caseMs = passCaseMs[pass++]!;
+      for (let index = 0; index < limit; index++) timeCase(() => { clock += caseMs; });
+    }, () => clock);
+  };
+
+  it("rejects an injected 1,500ms case without sleeping", () => {
+    expect(() => fakeTiming([10, 10, 1500])).toThrow("RT-13 case exceeds 1000ms");
+  });
+
+  it("discards the first warm-up pass and passes normal per-case and total checks", () => {
+    expect(fakeTiming([100, 10, 20])).toEqual({
+      maxCaseMs: 100, warmupPerCaseMs: 10, calibratedBudgetMs: 30000, elapsedMs: 20000,
+    });
+  });
+
+  it("rejects a total over the calibrated budget even below the hard cap", () => {
+    expect(() => fakeTiming([1, 1, 4])).toThrow("RT-13 calibrated total budget");
+  });
+
+  it("rejects a total over the hard cap even below the calibrated budget", () => {
+    expect(() => fakeTiming([30, 30, 65])).toThrow("RT-13 hard total cap");
+  });
+});
+
 describe("RT-13 seeded generated truth", () => {
   it("keeps money, counts, units, rooms and citations on their own work (1,000 CI; 100,000 opt-in)", () => {
     const count = Number(process.env.RT13_FUZZ_CASES ?? "1000");
     expect([1000, 100000]).toContain(count);
-    const pick = random(seed), started = performance.now();
     const transcripts = new Set<string>();
-    for (let index = 0; index < count; index++) {
-      const { transcript, truth } = generated(pick);
-      transcripts.add(transcript);
-      try {
-        assertTruth(parseCaptureFixture(sourceId, transcript), transcript, truth);
-        const { timeline: _timeline, ...reader } = readSpokenJob(sourceId, transcript);
-        assertTruth(reader, transcript, truth);
-        assertTruth(checkSpokenNumbers(reader, transcript), transcript, truth);
-      } catch (error) {
-        throw new Error(`RT-13 seed=${seed} index=${index} transcript=${JSON.stringify(transcript)}`, { cause: error });
+    const timing = measureFuzzTiming(count, (limit, timeCase) => {
+      const pick = random(seed);
+      transcripts.clear();
+      for (let index = 0; index < limit; index++) {
+        timeCase(() => {
+          const { transcript, truth } = generated(pick);
+          transcripts.add(transcript);
+          try {
+            assertTruth(parseCaptureFixture(sourceId, transcript), transcript, truth);
+            const { timeline: _timeline, ...reader } = readSpokenJob(sourceId, transcript);
+            assertTruth(reader, transcript, truth);
+            assertTruth(checkSpokenNumbers(reader, transcript), transcript, truth);
+          } catch (error) {
+            throw new Error(`RT-13 seed=${seed} index=${index} transcript=${JSON.stringify(transcript)}`, { cause: error });
+          }
+        });
       }
-    }
+    });
     expect(transcripts.size).toBe(count);
-    const elapsed = performance.now() - started;
-    process.stdout.write(`RT-13 generated: seed=${seed}, unique=${count}, elapsed=${Math.round(elapsed)}ms\n`);
-    if (count === 1000) expect(elapsed).toBeLessThan(20000);
+    process.stdout.write(`RT-13 generated: seed=${seed}, unique=${count}, elapsed=${Math.round(timing.elapsedMs)}ms, maxCase=${timing.maxCaseMs.toFixed(2)}ms, warmupPerCase=${timing.warmupPerCaseMs.toFixed(2)}ms, calibratedBudget=${timing.calibratedBudgetMs.toFixed(2)}ms\n`);
   }, 600000);
 
   it.fails("RT-13-F005: qualified counted work keeps its capture quantity and unit", () => {

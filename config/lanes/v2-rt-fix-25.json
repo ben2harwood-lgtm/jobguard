@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-25": {
+      "branches": [
+        "codex/sandbox/rt-fix-25"
+      ],
+      "note": "RT-FIX-25: test-only RT-13 per-case ceiling and calibrated total timing. Practice data; no migration; commit only, no push.",
+      "test": "pnpm --filter @jobguard/core build && pnpm --filter @jobguard/ai exec vitest run --maxWorkers=2 && pnpm --filter @jobguard/ai typecheck && pnpm --filter @jobguard/ai lint",
+      "allow": [
+        "packages/ai/src/redteam/fuzz.test.ts",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md"
+      ]
+    }
+  }
+}
