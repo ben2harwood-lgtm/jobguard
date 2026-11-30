@@ -597,7 +597,11 @@ it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as o
   const replaced = all(p.render(), n => n.props["data-testid"] === "replaced-row");
   expect(replaced).toHaveLength(2);
   for (const name of ["Tile the floor", "Two sockets"]) {
-    for (const control of [`Split ${name}`, `Dismiss ${name}`]) expect(all(p.render(), n => n.props["aria-label"] === control).every(n => n.props.disabled === true)).toBe(true);
+    for (const control of [`Split ${name}`, `Dismiss ${name}`]) {
+      const found = all(p.render(), n => n.props["aria-label"] === control);
+      expect(found).toHaveLength(1);
+      expect(found[0]!.props.disabled).toBe(true);
+    }
     expect(all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.disabled).toBe(true);
   }
   // Undo before save restores the rows.
@@ -626,6 +630,8 @@ it("#1132 review: a room named constructor offers no phantom Undo and keeps its 
   const p = panel(result);
   expect(text(p.render())).not.toContain("Undo works until you save");
   expect(() => p.render()).not.toThrow();
+  // Nor does the room's saved state read an inherited mode or price: nothing blocks Save.
+  expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
   // Renaming it (and renaming back to __proto__) never reads an inherited undo entry.
   for (const [from, to] of [["constructor", "__proto__"], ["__proto__", "Kitchen"]] as const) {
     all(p.render(), n => n.props["aria-label"] === `Rename ${from}`)[0]!.props.onChange({ target: { value: to } });
