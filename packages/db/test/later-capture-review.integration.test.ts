@@ -151,16 +151,17 @@ describe("LATER-B8 capture provenance and review races (real PostgreSQL)", () =>
     const original = input(), repo = new CaptureRepository(runtime);
     const first = await capture(original);
     const before = await repo.readByJob(context, first.job_id);
-    const source = { captureId: original.captureId, text: original.text, sourceKind: original.sourceKind, acquisition: original.acquisition };
+    const { proposal: _proposal, ...source } = original;
     // The stored proposal came from the older parser; the newer one would now read a different title.
     const upgraded = structuredClone(original); upgraded.proposal.title.value = "Kitchen refit";
     await expect(capture(upgraded)).rejects.toMatchObject({ code: "CAPTURE_ID_REUSED" });
-    const replay = await repo.replay(context, source);
+    const replay = await repo.findExactRetry(context, source);
     expect(replay).toMatchObject({ id: first.id, job_id: first.job_id });
     expect(replay!.proposal.title.value).toBe("Kitchen");
-    expect(await repo.replay(context, { ...source, captureId: randomUUID() })).toBeNull();
-    await expect(repo.replay(context, { ...source, text: `${original.text} changed` })).rejects.toMatchObject({ code: "CAPTURE_ID_REUSED" });
-    await expect(repo.replay(context, { ...source, acquisition: { ...original.acquisition, humanEdited: true } })).rejects.toMatchObject({ code: "CAPTURE_ID_REUSED" });
+    expect(await repo.findExactRetry(context, { ...source, captureId: randomUUID() })).toBeNull();
+    // Anything but an exact retry finds nothing here, and persist refuses it as before.
+    expect(await repo.findExactRetry(context, { ...source, text: `${original.text} changed` })).toBeNull();
+    expect(await repo.findExactRetry(context, { ...source, acquisition: { ...original.acquisition, humanEdited: true } })).toBeNull();
     expect(await repo.readByJob(context, first.job_id)).toEqual(before);
   });
   it("L013 validly shaped stale review reaches the stored revision guard", async () => {

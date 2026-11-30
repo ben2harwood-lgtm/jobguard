@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openFullJobIfFocused } from "./helpers/focused-review";
 
 // The screens rebuilt from the approved design: every main screen and job tab opens on the
 // existing synthetic routes, and a job started from the design lands in its designed Work tab.
@@ -32,6 +33,7 @@ test("UI-DESIGN-JOBS a job started from the design opens in its designed Work ta
   await page.getByLabel("Work details").fill("Practice decorating. Protect room £200.00. Prepare walls £200.00. Paint walls £200.00. Finish trim £200.00. Clean site £100.00. Replace shelves");
   await page.getByRole("button", { name: "Make my draft", exact: true }).click();
   await page.getByRole("button", { name: "Check and edit my draft", exact: true }).click();
+  await openFullJobIfFocused(page);
   await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/work$/u, { timeout: 30_000 });
   await expect(page.getByTestId("designed-job-work")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("navigation", { name: "Job sections" }).getByRole("button", { name: "Overview", exact: true }).click();

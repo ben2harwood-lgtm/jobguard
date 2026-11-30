@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openFullJobIfFocused } from "./helpers/focused-review";
 
 async function expectSelectedPracticeFirm(page: Page) {
   await page.getByRole("button", { name: "Practice profile", exact: true }).click();
@@ -21,6 +22,7 @@ test("blank practice firm survives closing the browser", async ({ page, context,
   await page.getByLabel("Work details").fill("Paint the hall, stairs and landing. Paint the woodwork in gloss. It should take four days.");
   await page.getByRole("button", { name: "Make my draft", exact: true }).click();
   await page.getByRole("button", { name: "Check and edit my draft", exact: true }).click();
+  await openFullJobIfFocused(page);
   await expect(page).toHaveURL(/\/jobs\/[^/]+\/work$/u);
   await page.goto("/jobs");
   await expect(page.getByTestId("designed-jobs-list").getByText(job, { exact: true })).toBeVisible();

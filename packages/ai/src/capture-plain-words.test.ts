@@ -62,7 +62,7 @@ describe("plain words draft helper", () => {
     const result = citations("Bathroom at fictional site! Fit bath, basin and toilet? Paint walls; seal floor\nclean site");
     expect(result.title.value).toBe("Bathroom");
     expect(result.lines.map(line => line.description.value)).toEqual(["Fit bath, basin and toilet", "Paint walls", "seal floor", "clean site"]);
-    expect(citations(`${"x".repeat(201)}. Fit bath; paint walls`).title.value).toHaveLength(200);
+    expect(citations(`Project name: ${"x".repeat(201)}. Fit bath; paint walls`).title.value).toHaveLength(200);
   });
   it("keeps the old single line and question if fewer than two work lines are found", () => {
     const text = "Bathroom. Fit bath £450. Should take two weeks";
@@ -70,14 +70,16 @@ describe("plain words draft helper", () => {
     expect(result.lines).toHaveLength(1);
     expect(result.lines[0]?.description.value).toBe(text);
     expect(result.lines[0]?.unitPricePence.value).toBeNull();
-    expect(result.questions.map(q => q.question.value)).toEqual(["Check this line. Use Split to make separate work items, then edit and accept each one."]);
+    expect(result.questions.map(q => q.question.value)).toEqual(["Check this line. Use Split to make separate work items, then edit and accept each one.",
+      "You said “£450” (source characters 20-23). Which work is this price for? Confirm it before quoting."]);
   });
   it("never routes any ITEM: record through the plain splitter (generated prefixes and suffixes)", () => {
     const structured = "JOB: Fixed title\nITEM: Fit bath | £450.00\nITEM: Paint walls | £200.00";
     const expected = parseCaptureFixture("source", structured);
     for (const prefix of ["", walk, ",".repeat(1000), "<script>throw Error()</script>", Array(101).fill("Fit bath").join("; ")]) {
       for (const suffix of ["", walk, "\nFit boiler £700. Remove door"]) {
-        const actual = parseCaptureFixture("source", `${prefix}\n${structured}\n${suffix}`);
+        const text = `${prefix}\n${structured}\n${suffix}`;
+        const actual = parseCaptureFixture("source", text);
         // Compare every field and provenance byte, allowing only the source shift.
         const shifted = JSON.parse(JSON.stringify(actual), (_key, value: unknown) => {
           if (value && typeof value === "object" && "sourceId" in value && "start" in value && "end" in value) {
@@ -86,7 +88,11 @@ describe("plain words draft helper", () => {
           }
           return value;
         });
-        expect(shifted).toEqual(expected);
+        const extra = [...text.matchAll(/4800 pounds|£700/gu)].map(match => ({ question: {
+          value: `You said “${match[0]}” (source characters ${match.index + 1}-${match.index + match[0].length}). Which work is this price for? Confirm it before quoting.`,
+          provenance: { kind: "inferred", note: "A human must resolve the source ambiguity" },
+        } }));
+        expect(shifted).toEqual({ ...expected, questions: [...expected.questions, ...extra] });
       }
     }
   });
@@ -259,18 +265,26 @@ describe("continuous spoken quotes", () => {
       expect(result.questions.some(q => q.question.value.startsWith("Confirm price: paint the walls"))).toBe(true);
     });
   it("reads only an amount as the other end of a range", () => {
-    expect(rows("paint the walls for £500 to a high standard")).toEqual([["paint the walls for £500 to a high standard", "1", "item", 50000]]);
+    // RT-FIX-21 item 8 (desktop review 7262985393 item 7): the priced words come out of the description, so a rate edit
+    // never shows two prices; the words after it are asked about.
+    expect(rows("paint the walls for £500 to a high standard")).toEqual([["paint the walls", "1", "item", 50000]]);
+    expect(citations("paint the walls for £500 to a high standard").questions.map(q => q.question.value)).toContain("Confirm price: paint the walls for £500 to a high standard; confirm what the stated amount includes.");
     for (const text of ["paint the walls for fifty pounds or sixty", "paint the walls for £400 to a thousand pounds"]) {
       expect(citations(text).lines[0]!.unitPricePence.value).toBeNull();
     }
   });
-  it.each(["fit six doors at fifty pounds a door plus VAT", "fit six doors at fifty pounds per door inc VAT", "fit six doors at fifty pounds each plus VAT"])(
+  it.each(["fit six doors at fifty pounds a door plus VAT", "fit six doors at fifty pounds each plus VAT"])(
     "reads a per-item price with VAT words after it, keeps the number and asks about VAT: %s", text => {
       const result = citations(text);
       expect(rows(text)).toEqual([["fit six doors", "6", "doors", 5000]]);
       expect(cited(text, result.lines[0]!)).toBe("fifty pounds");
       expect(result.questions.map(q => q.question.value)).toContain(`Confirm VAT: you said “${text}”. The price is kept as said; VAT is not added or taken off.`);
     });
+  it("RT-FIX-21 P1-2: a per-item price said inc VAT stays open, never a net rate", () => {
+    const text = "fit six doors at fifty pounds per door inc VAT";
+    expect(rows(text)).toEqual([["fit six doors", "6", "doors", null]]);
+    expect(citations(text).questions.map(q => q.question.value)).toContain("You said “fifty pounds per door” including VAT. Confirm the price before VAT.");
+  });
   it.each(["fit six doors at fifty pounds a day plus VAT", "fit six doors at fifty pounds a day including materials", "fit six doors at fifty pounds a visit for the hall"])(
     "leaves a per-item price open when its word is not the counted thing, whatever follows: %s", text => {
       const result = citations(text);

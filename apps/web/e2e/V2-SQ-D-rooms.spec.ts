@@ -7,7 +7,7 @@ import { openCapture } from "./helpers/capture-journey";
 // and the total, and sees the one-price room as its single combined row.
 test.setTimeout(120_000);
 const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds and in the hallway paint the walls six hundred pounds";
-const sockets = "move two sockets ninety pounds and in the hallway", reworded = "move two sockets";
+const sockets = "move two sockets"; // RT-FIX-21: the reader keeps "ninety pounds" out of the row's words.
 
 test("rooms: headings, a move and back, one price for the bathroom, and the same after a reload", async ({ page }) => {
   await openCapture(page);
@@ -32,14 +32,9 @@ test("rooms: headings, a move and back, one price for the bathroom, and the same
   const bathroom = page.getByRole("region", { name: "Bathroom" });
   await bathroom.getByLabel("One price for the room").check();
   await bathroom.getByLabel("Room price Bathroom").fill("900");
-  // #1132 review: a row whose wording says its own price is reworded before the room gets one price.
-  await bathroom.getByRole("button", { name: "Set one price for Bathroom" }).click();
-  await expect(page.getByTestId("room-notice")).toHaveText(`Take the price out of ‘${sockets}’ before quoting Bathroom as one price, so the customer only sees the room’s figure.`);
-  await expect(page.getByRole("dialog", { name: "One price for Bathroom" })).toHaveCount(0);
-  await page.getByLabel(`Description ${sockets}`, { exact: true }).fill(reworded);
   await bathroom.getByRole("button", { name: "Set one price for Bathroom" }).click();
   const confirm = page.getByRole("dialog", { name: "One price for Bathroom" });
-  await expect(confirm.getByRole("listitem")).toHaveText(["tile the floor · proposed", `${reworded} · proposed`]);
+  await expect(confirm.getByRole("listitem")).toHaveText(["tile the floor · proposed", `${sockets} · proposed`]);
   await confirm.getByRole("button", { name: "Apply one price" }).click();
   await expect(subtotals).toHaveText(["£2,000.00", "£900.00", "£600.00"]);
   await expect(total).toHaveText("Total so far £3,500.00 · complete");
@@ -58,7 +53,7 @@ test("rooms: headings, a move and back, one price for the bathroom, and the same
     await expect(subtotals).toHaveText(["£2,000.00", "£900.00", "£600.00"]);
     await expect(total).toHaveText("Total so far £3,500.00 · complete");
     // #1132: each absorbed row keeps its own words and, unless it is one item, its quantity.
-    await expect(page.getByLabel(new RegExp(`^Description Bathroom: tile the floor; ${reworded}( \\(× \\d+\\))?$`, "u"))).toBeVisible();
+    await expect(page.getByLabel(new RegExp(`^Description Bathroom: tile the floor; ${sockets}( \\(× \\d+\\))?$`, "u"))).toBeVisible();
     await expect(page.getByTestId("row-origin")).toContainText(["Itemised came to £590.00 · room price £900.00"]);
   };
   const url = page.url();

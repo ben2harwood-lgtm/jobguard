@@ -1,13 +1,14 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { amounts, numberWords, plainDraft, saidAmountOpen, spokenCount, spokenVerb, spokenPounds, timing, total, workClause, type Cell } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, amountPoints, grossQuestion, grossVat, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
  * V2-SQ-C Reader A, the context reader. Code only: no model, no network, no spend. It reads one spoken
  * description into rooms and trade lines (job-understanding.v1). It carries a named room forward, maps words
  * to trades from a checked list and reads measures. It never resolves a correction or a reference ("no, make that
- * three", "same again"); those are kept as said and asked about. Every number passes `checkUnderstandingNumbers`.
+ * three", "same again"); those are kept as said and asked about. Speech numbers pass `checkUnderstandingNumbers`;
+ * sum-matched structured JOB/ITEM input is re-read exactly by the capture grammar.
  */
 export const CONTEXT_READER_VERSION = "context-reader/1" as const;
 
@@ -25,10 +26,24 @@ function thousands(words: string): number | null {
   const value = spoken && !/\d/u.test(spoken[1]!) ? spokenPounds(spoken[1]!) : null;
   return value !== null && value > 0 && value < 1000 ? value * 100_000 : null;
 }
-/** Where one work item ends and the next begins inside a sentence: a comma, or "and"/"then" before a work verb. */
-const itemBreak = new RegExp(`,|\\s(?:and\\s+|then\\s+)*(?=(?:${spokenVerb.source.replace(/^\^/u, "")}))`, "iu");
+/** Keep number checks inside the same item boundaries that the context reader passes to plainDraft. */
+function itemClauses(text: string): string[] {
+  const clauses: string[] = [];
+  const recognition = plainRecognition(text);
+  const isNextItem = (next: string, from: number) => plainNextItem(next, isWork, isTiming, recognition.totalAt(from));
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const separator = plainItemBoundary(text, i, start, isNextItem, recognition);
+    if (separator) {
+      clauses.push(text.slice(start, i)); start = i + separator; i = start - 1;
+    }
+  }
+  clauses.push(text.slice(start));
+  return clauses;
+}
 export const spokenNumbers: SpokenNumberReader = {
   money(words) {
+    if (invisibleFormat.test(words)) return null;
     const text = words.trim();
     const found = amounts(text);
     if (found.length === 1 && found[0]!.text === text) return found[0]!.pence;
@@ -45,18 +60,86 @@ export const spokenNumbers: SpokenNumberReader = {
   },
   // The same said-amount guards as the reader's own line prices (V2-SQ-M), on the amount's own work clause only:
   // another item in the same sentence ("…, fit a handle for twenty pounds and fifty pence") never opens this one.
-  open: (before, after) => {
-    const ownBefore = before.split(itemBreak).at(-1) ?? before, ownAfter = after.split(itemBreak)[0] ?? after;
-    return saidAmountOpen(ownBefore, ownAfter, "line");
+  open: (before, after, unit) => {
+    const ownBefore = itemClauses(before).at(-1) ?? before;
+    let ownAfter = itemClauses(after)[0] ?? after;
+    // "paint wall £300 cancel that door": a withdrawal naming other work belongs to that work (the draft resolves
+    // it), never to this amount. One that names this work ("… cancel that wall") still opens it.
+    const named = /^\s*(?:and\s+|then\s+)?(?:scratch|scrap|forget|cancel)\s+(?:that|the|this)?\s*([\p{L}\s'-]+?)\s*(?:[.,;!?]|$)/iu.exec(ownAfter);
+    const stop = new Set(["that", "the", "this", "a", "an", "one", "bit", "item", "line", "price", "it", "and", "then"]);
+    const nouns = (value: string) => (value.toLowerCase().match(/\p{L}+/gu) ?? []).filter(word => !stop.has(word));
+    if (named && nouns(named[1]!).length && !nouns(named[1]!).some(word => nouns(ownBefore).includes(word))) ownAfter = "";
+    return saidAmountOpen(ownBefore, ownAfter, unit === undefined ? "open" : "line", unit);
   },
 };
+/** Structural equality: the same values whatever the key order (a re-serialised draft is still the same draft). */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => sameValue(item, b[i]));
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const keys = Object.keys(a).filter(key => (a as Record<string, unknown>)[key] !== undefined);
+  const other = Object.keys(b).filter(key => (b as Record<string, unknown>)[key] !== undefined);
+  return keys.length === other.length && keys.every(key => Object.hasOwn(b, key) && sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
 /** Reader B (SQ-G) passes its output through the same check. */
-export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string) =>
-  checkUnderstandingNumbers(understanding, sourceText, spokenNumbers);
+export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string) => {
+  // Only an exact re-parse of the entire structured result can bypass the speech checker.
+  // A mutated draft (including its questions/citations) still takes the normal fail-closed check.
+  const provenance = understanding.title.provenance;
+  const structured = provenance.kind === "extracted" ? structuredTitleTotal(provenance.span.sourceId, sourceText) : null;
+  if (structured && sameValue(understanding, structured)) return structured;
+  // Reader B must also reject retracted numbers, even when its own proposed output kept them.
+  // Reuse the draft's correction targets, including back-references across sentences.
+  const check = (candidate: JobUnderstanding) => {
+    const output = checkUnderstandingNumbers(candidate, sourceText, spokenNumbers);
+    const placedPrices = [...output.lines.map(line => line.unitPricePence),
+      ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
+      ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
+    output.questions.push(...unplacedAmountQuestions(sourceText, placedPrices,
+      output.questions.map(question => question.text)).map(text => ({ text })));
+    if (output.questions.length > 200) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
+    return output;
+  };
+  const corrections = spokenCorrection.test(sourceText) ? plainDraft(sourceText, isWork, isTiming).corrections : [];
+  if (!corrections.length) return check(understanding);
+  const questions = [...understanding.questions];
+  const corrected = (provenance: JobUnderstanding["lines"][number]["description"]["provenance"]) => provenance.kind === "extracted"
+    ? corrections.find(chunk => chunk.start < provenance.span.end && chunk.start + chunk.value.length > provenance.span.start) : undefined;
+  const ask = (chunk: Cell, lineIndex?: number) => {
+    const text = correctionQuestion(chunk.correction!);
+    if (questions.some(question => question.text === text && question.lineIndex === lineIndex)) return;
+    const question = { text, ...(lineIndex === undefined ? {} : { lineIndex }) };
+    if (questions.length < 200) questions.push(question);
+    else {
+      const at = questions.findIndex(item => item.lineIndex === lineIndex);
+      questions[at >= 0 ? at : questions.length - 1] = question;
+    }
+  };
+  const lines = understanding.lines.map((line, index) => {
+    const chunk = corrected(line.description.provenance);
+    if (!chunk) return line;
+    ask(chunk, index);
+    return openNumbers(line);
+  });
+  const areaPrices = understanding.areaPrices.filter(price => {
+    const chunk = corrected(price.provenance);
+    if (chunk) ask(chunk);
+    return !chunk;
+  });
+  let wholeJobPrice = understanding.wholeJobPrice;
+  const whole = wholeJobPrice && corrected(wholeJobPrice.provenance);
+  if (whole) { ask(whole); wholeJobPrice = null; }
+  for (const chunk of corrections) if (total.test(chunk.value)) ask(chunk);
+  const uniquePriceQuestions = questions.filter(question => !/^Confirm price:/u.test(question.text)
+    || !questions.some(correction => correction.lineIndex === question.lineIndex && /^A spoken correction/u.test(correction.text)
+      && mentionedAmounts(question.text).every(amount => correction.text.includes(amount.text))));
+  return check({ ...understanding, lines, areaPrices, wholeJobPrice, questions: uniquePriceQuestions });
+};
 
 // ---- Rooms ---------------------------------------------------------------------------------------------------
 const OUTSIDE = /^(?:.*\s)?(?:garden|roof|back|front|outside)$/iu;
 const roomMention = new RegExp(`(?<![\\p{L}])(?:out the (?:back|front)|${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?)(?![\\p{L}])(?!\\s+(?:walls?|fences?|gates?|sheds?|paths?|taps?)\\b)`, "iu");
+const indoorSurface = new RegExp(`(?<![\\p{L}])(${roomPart})\\s+(?:walls?|ceilings?)(?![\\p{L}])`, "iu");
 const leadingRoom = new RegExp(`^${roomLead}(${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?|back|front)[\\s,:-]+`, "iu");
 /** "new suite supply and fit 3200": a verb with no object of its own finishes the item before it. */
 const bareVerb = /^(?:supply and fit|supply and install|supply|fit|install|fitted|supplied)(?:\s+(?:£?\d[\d,.]*(?:\s*(?:grand|k))?|for\b.*|at\b.*))?$/iu;
@@ -75,30 +158,35 @@ const roomName = (words: string) => {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 };
 const keyOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/gu, "-").replace(/^-|-$/gu, "").slice(0, 80) || "area";
-function stripLeadingRoom(value: string): { room: string; rest: string; offset: number } | null {
-  const match = leadingRoom.exec(value);
+function stripLeadingRoom(value: string, alreadyVisible = false): { room: string; rest: string; offset: number } | null {
+  const leading = leadingContentOffset(value);
+  const match = leadingRoom.exec(value.slice(leading));
   if (!match) return null;
   // "the kitchen first take out …", "Downstairs WC just a new toilet": filler words before the work.
-  const filler = /^(?:(?:first|next|then|now|also|just)\s+)+/iu.exec(value.slice(match[0].length))?.[0] ?? "";
-  const rest = value.slice(match[0].length + filler.length);
+  const filler = /^(?:(?:first|next|then|now|also|just)\s+)+/iu.exec(value.slice(leading + match[0].length))?.[0] ?? "";
+  const rest = value.slice(leading + match[0].length + filler.length);
   // "Kitchen refit", "Loft conversion": a job title, not work in a room.
   if (/^(?:refit|re-fit|refurb(?:ishment)?|job|conversion|renovation|makeover|works?)\b[\s.]*$/iu.test(rest)) return null;
-  return rest && (isVerb(rest) || filler && /^a\s+new\b/iu.test(rest)) ? { room: roomName(match[1]!), rest, offset: match[0].length + filler.length } : null;
+  return rest && (isVerb(rest, alreadyVisible) || filler && /^a\s+new\b/iu.test(rest)) ? { room: roomName(match[1]!), rest, offset: leading + match[0].length + filler.length } : null;
 }
 /** The reader's extra work verbs; "make that eight" or "it's four" are corrections, never work. */
 const extraVerb = /^(?:box(?:ing)? in|add|re-?(?:plaster|paint|tile|wire|skim|point|place|felt|grout|hang|fit)|dig|move|get the|have the|knock|take|swap|put|run|board)\b/iu;
-function isVerb(value: string) {
-  return !/^(?:make (?:that|it)|it'?s|i mean)\b/iu.test(value) && (workClause(value) || extraVerb.test(value));
+function isVerb(value: string, alreadyVisible = false) {
+  value = alreadyVisible ? value : visibleWorkText(value);
+  return !startsWithCorrection(value) && (workClause(value, true) || extraVerb.test(value));
 }
 /** "Mrs Patel 14 Orchard Road full rewire of the house five thousand two hundred": the work starts at the verb. */
 function lateWorkAt(value: string): number | null {
   const at = /\s(?:(?:full|complete|whole)\s+)?(?=(?:re-?wire|rewiring|re-?plaster|strip|rip|fit|paint|tile|plaster|skim|lay|build|replace|decorate)\b)/iu.exec(value);
-  if (!at || value.slice(0, at.index).trim().split(/\s+/u).length < 2 || isVerb(value)) return null;
+  if (!at || visibleWorkText(value.slice(0, at.index)).trimEnd().split(/\s+/u).length < 2 || isVerb(value)) return null;
   return /\d|\b(?:hundred|thousand|grand|pounds|quid)\b/iu.test(value.slice(at.index)) ? at.index + 1 : null;
 }
-const isWork = (value: string) => isVerb(value) || stripLeadingRoom(value) !== null;
+const isWork = (value: string, alreadyVisible = false) => isVerb(value, alreadyVisible) || stripLeadingRoom(value, alreadyVisible) !== null;
 /** "take down the old fence" is work, not a timing note. */
-const isTiming = (value: string) => timing.test(value) && !/^take\s+(?:down|out|up|off|away)\b/iu.test(value);
+const isTiming = (value: string, alreadyVisible = false) => {
+  const visible = alreadyVisible ? value : visibleWorkText(value);
+  return timing.test(visible);
+};
 
 // ---- Trades ---------------------------------------------------------------------------------------------------
 /** Checked word list; the first match wins. Strip-out is the verb at the start. */
@@ -120,21 +208,19 @@ const TRADE_WORDS: [JobTrade, RegExp][] = [
 ];
 export function tradeOf(description: string, room: string | null): { trade: JobTrade; word: string | null } {
   for (const [trade, words] of TRADE_WORDS) {
-    const match = words.exec(description);
+    const match = words.exec(visibleWorkText(description));
     if (match) return { trade, word: match[0] };
   }
   // "fit new ones" in the kitchen: the room says what is being fitted.
-  if (room && /kitchen/iu.test(room) && /^(?:fit|install|supply)\b/iu.test(description)) return { trade: "Kitchen fitting", word: "kitchen" };
+  if (room && /kitchen/iu.test(room) && /^(?:fit|install|supply)\b/iu.test(visibleWorkText(description))) return { trade: "Kitchen fitting", word: "kitchen" };
   // "supply and fit" in a bathroom: the room says the suite is being fitted. ("strip out" already matched Strip-out.)
-  if (room && /\b(?:bath ?room|en[- ]?suite|wc|cloakroom)\b/iu.test(room) && /^(?:fit|install|supply)\b/iu.test(description)) return { trade: "Plumbing", word: "bathroom" };
+  if (room && /\b(?:bath ?room|en[- ]?suite|wc|cloakroom)\b/iu.test(room) && /^(?:fit|install|supply)\b/iu.test(visibleWorkText(description))) return { trade: "Plumbing", word: "bathroom" };
   return { trade: "Other", word: null };
 }
 
 // ---- Lines ----------------------------------------------------------------------------------------------------
 const numberWord = `(?:${Object.keys(numberWords).sort((a, b) => b.length - a.length).join("|")})`;
-const correction = /(?:^|[\s,]+)(?:no|sorry|actually|oh|wait)[,\s]+(?:make (?:that|it)|it'?s|i mean)\b.*$/iu;
 const reference = /\b(?:same again|same as|ditto|the same in)\b/iu;
-const approximate = /\b(?:about|around|roughly|approximately|approx)\s+$/iu;
 /** After a comma, more work is fine; another amount, an alternative or a correction leaves the price open. */
 const plainCommaTail = /^\s*,(?![^]*(?:\d|\b(?:or|no|nah|actually|sorry|make that|maybe|could be|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|quid|pounds?)\b))/iu;
 const measure = new RegExp(`(?:(about|around|roughly|approximately)\\s+)?(\\d{1,4}(?:\\.\\d{1,2})?|${numberWord})\\s+(square\\s+met(?:re|er)s?|sq(?:uare)?\\.?\\s?m|m2|m²|linear\\s+met(?:re|er)s?|met(?:re|er)s?)(?![\\p{L}])`, "iu");
@@ -146,7 +232,8 @@ const strayWords = new RegExp(`(?:(?:${numberWord}|a)[\\s-]+(?:and\\s+)?)+(?:hun
 // VAT words after a price never change the number; they add a VAT question (the parser's rule, #1033).
 const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
 const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
-const vatOnly = new RegExp(`^${vatTail}\\.?$`, "iu");
+const vatOnly = new RegExp(`^[\\s,]*${vatTail}\\.?$`, "iu");
+const includedTail = /^[\s,]*(?:plus(?:\s+materials)?|labour only)\s*$/iu;
 const eachAfter = new RegExp(`^\\s*(?:each|apiece|a piece)${vatTail}?\\.?\\s*$`, "iu");
 const perAfter = new RegExp(`^\\s+(?:per|an?)\\s+([\\p{L}-]+)${vatTail}?\\.?$`, "iu");
 /** "a door" or "per door" is per-item only for the line's own counted thing: "six doors at fifty pounds a door". */
@@ -189,7 +276,10 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       const tail = value.slice(rate.index + rate[0].length);
       const vat = vatOnly.test(tail);
       const at = rate.index + rate[0].indexOf(rate[1]!);
-      if (pence !== null && saidAmountOpen(hideRoomNumbers(value).slice(0, at), hideRoomNumbers(value).slice(at + rate[1]!.length), "line")) questions.push(`Confirm the rate: ${value.slice(0, 450)}`);
+      // RT-FIX-21 item 10: "30 square metres at 25 a linear metre": the rate is for a different unit, so it stays open.
+      const mismatch = /square|sq|m2|m²/iu.test(m[3]!) ? /\blinear\s|\bper\s+met(?:re|er)\b/iu.test(rate[0]) : /^linear/iu.test(m[3]!) && /\bsquare\s/iu.test(rate[0]);
+      if (pence !== null && mismatch) questions.push(`Confirm the rate and its unit: ${value.slice(0, 430)}`);
+      else if (pence !== null && saidAmountOpen(hideRoomNumbers(value).slice(0, at), hideRoomNumbers(value).slice(at + rate[1]!.length), "line")) questions.push(`Confirm the rate: ${value.slice(0, 450)}`);
       else if (pence !== null && !vat && !plainCommaTail.test(`,${tail}`) && tail.trim().replace(/^[.,;]$/u, ""))
         questions.push(`Confirm the rate: ${value.slice(0, 450)}`);
       else if (pence !== null) {
@@ -212,14 +302,15 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     // "bedroom two £300": the room's number is its name, not a second number (V2-SQ-L).
     const shown = hideRoomNumbers(value);
     const open = (found: { text: string; at: number }) => saidAmountOpen(shown.slice(0, found.at), shown.slice(found.at + found.text.length), "line");
-    if (candidates.length === 1 && candidates[0]!.pence !== null && !approximate.test(value.slice(0, candidates[0]!.at)) && !open(candidates[0]!)) {
+    if (candidates.length === 1 && candidates[0]!.pence !== null && !open(candidates[0]!)) {
       const found = candidates[0]!;
-      const after = value.slice(found.at + found.text.length);
+      const tail = value.slice(found.at + found.text.length);
+      const after = tail.replace(/^[\s,]+/u, " ");
       const whole = perAfter.exec(after), counted = countedBefore.exec(value.slice(0, found.at));
       const per = whole ?? perAnyAfter.exec(after);
       const each = eachAfter.test(after) || !!per && !!counted && sameUnit(counted[1]!, per[1]!);
       const vat = vatOnly.test(after);
-      if (after.trim() && !each && !vat && !plainCommaTail.test(after)) questions.push(`Confirm price: ${value.slice(0, 450)}`);
+      if (after.trim() && !each && !vat && !includedTail.test(after) && !plainCommaTail.test(tail)) questions.push(`Confirm price: ${value.slice(0, 450)}`);
       else {
         price = { value: found.pence!, provenance: cite(found.at, found.text.length) };
         priceBasis = each ? "each" : "line";
@@ -228,6 +319,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
         // "a piece" is "each" and names no counted thing.
         if (each && per && counted && !eachAfter.test(after)) { perWord = per[1]!; perCountAt = counted.index; }
         if (vatWords.test(after)) vatSaid = true;
+        else if (includedTail.test(after)) questions.push(`Confirm price: ${value.slice(0, 450)}; confirm what the stated amount includes.`);
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (each && per && !whole && !eachAfter.test(after)) questions.push(`Check “${value.slice(0, 400)}”: the words after the price were not read into this line.`);
       }
@@ -240,7 +332,17 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     }
   }
   // Trim the price words ("for", "at", a comma) left at the end of the description; it stays a prefix of the source.
-  let description = value.slice(0, descriptionEnd).replace(/(?:\s+(?:for|at)|[\s,]+)+$/iu, "");
+  let description = value.slice(0, descriptionEnd);
+  let trimEnd = description.length;
+  // Scan backwards once; a failed suffix must not retry every partition of a whitespace run.
+  while (trimEnd > 0) {
+    if (/[\s,]/u.test(description[trimEnd - 1]!)) { trimEnd--; continue; }
+    // RT-FIX-21: "tiling the floor, that's £200": the "that's" before a price is a price word too.
+    const priceWord = /\s(?:for|at|that['’]?s|that is|which is|it['’]s|that['’]ll be|that will be|call it)$/iu.exec(description.slice(Math.max(0, trimEnd - 13), trimEnd));
+    if (!priceWord) break;
+    trimEnd -= priceWord[0].length;
+  }
+  description = description.slice(0, trimEnd);
   if (!description) description = value;
   description = description.slice(0, 500);
 
@@ -288,7 +390,14 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     }
     if (priceBasis === "each" && quantity.value === null) questions.push(`Confirm how many: “${label()}” is priced each.`);
   }
-  if (vatSaid) questions.push(vatQuestion(value));
+  // RT-FIX-21 P1-2: a price said including VAT is a gross figure, never stored as a net rate; it stays open.
+  const grossSaid = vatSaid && price.value !== null ? grossVat.exec(value.slice(descriptionEnd)) : null;
+  // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
+  const grossBefore = !grossSaid && price.value !== null && /\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+vat\b/iu.test(value.slice(0, descriptionEnd));
+  if (grossSaid || grossBefore) {
+    price = { value: null, provenance: { kind: "defaulted", note: "Said including VAT; the price before VAT was not said" } };
+    questions.push(grossSaid ? grossQuestion(value.slice(descriptionEnd, descriptionEnd + grossSaid.index)) : grossQuestion(value.slice(descriptionEnd)));
+  } else if (vatSaid) questions.push(vatQuestion(value));
   const { trade, word } = tradeOf(description, room);
   return {
     line: {
@@ -302,21 +411,36 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
 }
 
 // ---- Room and whole-job prices -----------------------------------------------------------------------------------
-const priceNear = new RegExp(`£?\\d[\\d,]*(?:\\.\\d{1,2})?(?:\\s*(?:grand|k|pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand))*\\s+(?:pounds|quid|grand)`, "giu");
-type TotalPrice = { start: number; end: number; pence: number | null; room: string | null; text: string; clauseStart: number; clauseEnd: number;
+const priceNear = new RegExp(`£?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?:\\s*(?:grand|k|pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand))*\\s+(?:pounds|quid|grand)`, "giu");
+type TotalPrice = { start: number; end: number; pence: number | null; room: string | null; text: string; clauseStart: number; clauseEnd: number; tail: string;
   /** Where the spoken total starts and ends ("the bathroom all in 4500"); line words are cut before it. */
   phraseStart: number; phraseEnd: number };
 const besideBefore = /^[\s,]*(?:(?:all in|in total|altogether|total|is|comes to|for|the|about)[\s,]*)*$/iu;
 const besideAfter = /^[\s,]*(?:(?:all in|in total|altogether|for|for the|the)[\s,]*)*$/iu;
 function totals(text: string): TotalPrice[] {
   const found: TotalPrice[] = [];
+  const points = amountPoints(text);
+  const recognition = plainRecognition(text);
+  const nextWork = (next: string) => isWork(next, true);
   // A clause ends at punctuation, never at the point or comma inside a number ("4.5k", "1,200").
-  const boundary = (at: number) => /[.!?;\n,]/u.test(text[at] ?? "") && !(/[.,]/u.test(text[at]!) && /\d/u.test(text[at - 1] ?? "") && /\d/u.test(text[at + 1] ?? ""));
+  // RT-FIX-21 repair 2 (P1-5): "inc. VAT" is one phrase, so a total's VAT words reach its gross-price check.
+  const boundary = (at: number) => /[.!?;\n,]/u.test(text[at] ?? "") && !points.has(at)
+    && !(text[at] === "," && /\d/u.test(text[at - 1] ?? "") && /\d/u.test(text[at + 1] ?? ""))
+    && !(text[at] === "." && /\b(?:inc|incl|ex|excl)$/iu.test(text.slice(Math.max(0, at - 5), at)) && /^\s{0,3}vat\b/iu.test(text.slice(at + 1, at + 8)));
+  let previousEnd = -1;
   for (const phrase of text.matchAll(new RegExp(total.source, "giu"))) {
+    // Scan an extended clause once: rescanning its tail must never rescue one of several overlapping amounts.
+    if (phrase.index < previousEnd) continue;
     let clauseStart = phrase.index;
     while (clauseStart > 0 && !boundary(clauseStart - 1)) clauseStart--;
     let clauseEnd = phrase.index;
-    while (clauseEnd < text.length && !boundary(clauseEnd)) clauseEnd++;
+    while (clauseEnd < text.length && !boundary(clauseEnd) && !plainItemBoundary(text, clauseEnd, clauseStart, nextWork, recognition)) clauseEnd++;
+    // A comma before a qualifier/correction stays with the total. A new work item still ends it.
+    while (text[clauseEnd] === "," && !plainItemBoundary(text, clauseEnd, clauseStart, nextWork, recognition)) {
+      clauseEnd++;
+      while (clauseEnd < text.length && !boundary(clauseEnd) && !plainItemBoundary(text, clauseEnd, clauseStart, nextWork, recognition)) clauseEnd++;
+    }
+    previousEnd = clauseEnd;
     const clause = text.slice(clauseStart, clauseEnd);
     const phraseAt = phrase.index - clauseStart, phraseEnd = phraseAt + phrase[0].length;
     // A measure or a count ("12 square metres", "6 doors") is never a total price.
@@ -327,7 +451,7 @@ function totals(text: string): TotalPrice[] {
     // The price said with the total words: the one nearest them.
     const price = prices.length ? prices.reduce((best, match) => Math.min(Math.abs(match.index - phraseEnd), Math.abs(match.index + match[0].length - phraseAt))
       < Math.min(Math.abs(best.index - phraseEnd), Math.abs(best.index + best[0].length - phraseAt)) ? match : best) : null;
-    const words = price?.[0].trim() ?? "";
+    const words = trimSourceText(price?.[0] ?? "");
     const priceAt = price ? price.index + price[0].indexOf(words) : phraseAt, priceEnd = price ? priceAt + words.length : phraseEnd;
     const lo = Math.min(priceAt, phraseAt), hi = Math.max(priceEnd, phraseEnd);
     const wholeJob = /whole job|the lot|everything/iu.test(phrase[0]);
@@ -337,16 +461,14 @@ function totals(text: string): TotalPrice[] {
     const phraseStart = clauseStart + Math.min(lo, room?.index ?? lo);
     const phraseStop = clauseStart + Math.max(hi, room && room.index >= hi ? room.index + room[0].length : hi);
     // "all in about 4500", "all in 4500, no, make that 5000": approximate or corrected totals stay open and are asked about.
-    const unsure = !!price && (/\b(?:about|around|roughly|approximately|approx|say|call it|maybe|reckon)\s+$/iu.test(clause.slice(0, price.index))
-      || /^[\s,]*(?:no|sorry|actually|oh|wait)[,\s]+(?:make (?:that|it)|it'?s|i mean)\b/iu.test(text.slice(clauseStart + priceEnd, clauseStart + priceEnd + 60)));
-    const single = !!price && (prices.length === 1 || prices.filter(match => match.index > lo - 40 && match.index < hi + 40).length === 1);
+    const single = !!price && prices.length === 1;
     // Totals call the same function as line prices (saidAmountOpen), with the words of the same clause either side:
     // "a quarter of a thousand pounds", "five hundred pounds or six hundred", "500 pounds per day" all stay open and
-    // are asked about with the whole phrase. The unsure words and corrections above are extra, for totals only.
+    // are asked about with the whole phrase, including comma-separated qualifications and corrections.
     const partial = !!price && saidAmountOpen(read.slice(0, priceAt), read.slice(priceEnd));
-    const pence = single && !unsure && !partial ? spokenNumbers.money(words) : null;
+    const pence = single && !partial ? spokenNumbers.money(words) : null;
     found.push({ start: clauseStart + priceAt, end: clauseStart + priceEnd, pence: price ? pence : null, room: room ? roomName(room[0]) : null,
-      text: clause.trim(), clauseStart: phraseStart, clauseEnd: phraseStop, phraseStart, phraseEnd: phraseStop });
+      text: clause.trim(), tail: clause.slice(priceEnd), clauseStart: phraseStart, clauseEnd: phraseStop, phraseStart, phraseEnd: phraseStop });
   }
   return found;
 }
@@ -364,12 +486,35 @@ function splitWithin(chunk: Cell): Cell[] {
   // "…3200, and get the sparky to move two sockets": a new item the v1 splitter keeps with the last.
   // "… for 400 second bedroom same again": a reference starts its own item.
   const at = /,?\s+and\s+(?=(?:get|have|ask)\s+the\b)/iu.exec(chunk.value) ?? sameAgain.exec(chunk.value);
-  if (!at || at.index === 0 || chunk.inferred || !isWork(chunk.value.slice(0, at.index))) return [chunk];
+  if (!at || at.index === 0 || priceCondition.test(chunk.value.slice(0, at.index)) || chunk.inferred || !isWork(chunk.value.slice(0, at.index))) return [chunk];
   const head = chunk.value.slice(0, at.index), tailStart = at.index + at[0].length;
   return [{ value: head, start: chunk.start }, ...splitWithin({ value: chunk.value.slice(tailStart), start: chunk.start + tailStart })];
 }
 
+// Structured ITEM rates/quantities use the capture grammar, not natural-language per-item cues.
+function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding | null {
+  if (!/^JOB:/mu.test(text) || !/^ITEM:/mu.test(text)) return null;
+  const proposal = parseCaptureFixture(sourceId, text);
+  if (!proposal.wholeJobPrice) return null;
+  // A room named in the job title ("Kitchen refit") is where the items are, as the speech reader would place them.
+  const titled = proposal.title.provenance.kind === "extracted" ? roomMention.exec(proposal.title.value) : null;
+  const room = titled && proposal.title.provenance.kind === "extracted" ? { name: roomName(titled[0]), start: proposal.title.provenance.span.start + titled.index, length: titled[0].length } : null;
+  const area = room ? { key: keyOf(room.name), name: { value: room.name, provenance: { kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: room.start, end: room.start + room.length } } },
+    kind: room.name === "Whole job" ? "whole_job" as const : OUTSIDE.test(room.name) ? "outside" as const : "room" as const }
+    : { key: "whole-job", name: { value: "Whole job", provenance: { kind: "defaulted" as const, note: "Structured job items" } }, kind: "whole_job" as const };
+  return jobUnderstandingV1.parse({ version: JOB_UNDERSTANDING_VERSION,
+    title: proposal.title,
+    areas: [area],
+    lines: proposal.lines.map(line => ({ ...line, areaKey: area.key, priceBasis: "per_unit",
+      trade: { value: tradeOf(line.description.value, null).trade, provenance: { kind: "inferred", note: "Check the work trade" } } })),
+    areaPrices: [], wholeJobPrice: proposal.wholeJobPrice,
+    questions: proposal.questions.map(question => ({ text: question.question.value })),
+  });
+}
+
 export function readSpokenJob(sourceId: string, text: string): JobUnderstanding & { timeline: Timeline } {
+  const structured = structuredTitleTotal(sourceId, text);
+  if (structured) return { ...structured, timeline: [] };
   const draft = plainDraft(text, isWork, isTiming);
   const areas: JobUnderstanding["areas"] = [];
   const timeline: Timeline = [];
@@ -395,15 +540,15 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   const chunks: Cell[] = [];
   for (let chunk of draft.chunks.flatMap(splitWithin)) {
     const cut = priced.find(price => price.phraseStart > chunk.start && price.phraseStart < chunk.start + chunk.value.length);
-    if (cut && !chunk.inferred) chunk = { value: chunk.value.slice(0, cut.phraseStart - chunk.start).replace(/(?:[\s,]+(?:the|for the|for|and))*[\s,]*$/iu, ""), start: chunk.start };
+    if (cut && !chunk.inferred) chunk = { ...chunk, value: chunk.value.slice(0, cut.phraseStart - chunk.start).replace(/(?:[\s,]+(?:the|for the|for|and))*[\s,]*$/iu, ""), start: chunk.start };
     if (!chunk.value || priced.some(price => chunk.start >= price.phraseStart && chunk.start + chunk.value.length <= price.phraseEnd + 1)) continue;
     const before = chunks[chunks.length - 1];
     const gap = before ? text.slice(before.start + before.value.length, chunk.start) : "";
     // "board and skim the ceiling": a lone verb joined by "and" stays one line; under-splitting beats inventing.
-    const loneVerb = before && /^[\p{L}-]+$/u.test(before.value) && isVerb(before.value) && /^\s+and\s+$/iu.test(gap);
+    const loneVerb = before && /^[\p{L}-]+$/u.test(visibleWorkText(before.value)) && isVerb(before.value) && /^\s+and\s+$/iu.test(gap);
     // "new front door supplied by the customer, we just fit it, 250": "fit it" is the same item.
-    const sameItem = before && /^\s*$/u.test(gap) && /(?:^|\s)(?:just|we|i|we'll|i'll|they|then we)$/iu.test(before.value) && /^[\p{L}-]+\s+(?:it|them|that|those)\b/iu.test(chunk.value);
-    if (before && !before.inferred && !chunk.inferred && (/^\s*$/u.test(gap) && bareVerb.test(chunk.value) || loneVerb || sameItem) && !roomOnly.test(before.value)) {
+    const sameItem = before && /^\s*$/u.test(gap) && /(?:^|\s)(?:just|we|i|we'll|i'll|they|then we)$/iu.test(visibleWorkText(before.value)) && /^[\p{L}-]+\s+(?:it|them|that|those)\b/iu.test(visibleWorkText(chunk.value));
+    if (before && !before.inferred && !chunk.inferred && (/^\s*$/u.test(gap) && bareVerb.test(visibleWorkText(chunk.value)) || loneVerb || sameItem) && !roomOnly.test(visibleWorkText(before.value))) {
       chunks[chunks.length - 1] = { value: text.slice(before.start, chunk.start + chunk.value.length), start: before.start };
     } else chunks.push(chunk);
   }
@@ -415,31 +560,33 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     if (chunk.inferred || !/^[\s,]*(?:(?:about|around|roughly|approximately)\s+)?\d[\d.]*\s+(?:square|sq\b|m2|m²|linear|met(?:re|er)s?\b)/iu.test(gap)) continue;
     let stop = gap.length;
     for (let at = 0; at < gap.length; at++) if (/[;!?\n]/u.test(gap[at]!) || gap[at] === "." && !(/\d/u.test(gap[at - 1] ?? "") && /\d/u.test(gap[at + 1] ?? ""))) { stop = at; break; }
-    chunks[index] = { value: text.slice(chunk.start, end + stop).replace(/[\s,]+$/u, ""), start: chunk.start };
+    chunks[index] = { ...chunk, value: text.slice(chunk.start, end + stop).replace(/[\s,]+$/u, ""), start: chunk.start };
   }
   // The first clause is the title unless work starts inside it after a name ("Mrs Patel 14 Orchard Road full rewire …").
   let titleCell = draft.title;
   const titleClause = draft.title ? text.slice(draft.title.start, chunks[0]?.start ?? text.length).split(/[.!?;\n]|,(?!\d)/u)[0]!.replace(/[\s,]+(?:and|then)?\s*$/iu, "") : "";
-  const late = draft.title && (chunks[0]?.start ?? -1) !== draft.title.start ? lateWorkAt(titleClause) : null;
+  const late = draft.title && !(total.test(titleClause) && spokenCorrection.test(titleClause))
+    && (chunks[0]?.start ?? -1) !== draft.title.start ? lateWorkAt(titleClause) : null;
   if (draft.title && late !== null) {
     const workEnd = draft.title.start + titleClause.trimEnd().length;
-    titleCell = { value: titleClause.slice(0, late).trim(), start: draft.title.start };
+    titleCell = { value: trimSourceText(titleClause.slice(0, late)), start: draft.title.start };
     const head = { value: text.slice(draft.title.start + late, workEnd), start: draft.title.start + late };
     chunks.splice(0, chunks.filter(chunk => chunk.start < workEnd).length, head);
   }
   for (let index = 0; index < chunks.length; index++) {
     let chunk = chunks[index]!;
     // "Call it 800 pounds a room": a price said on its own is not work. Asked about, never placed.
-    if (!chunk.inferred && priceOnly.test(chunk.value.trim())) {
+    if (!chunk.inferred && priceOnly.test(chunk.value.slice(leadingContentOffset(chunk.value)))) {
       questions.push({ text: `You said “${chunk.value.trim().slice(0, 200)}”. Check which work this price is for; it was not placed on a line.` });
       continue;
     }
     // "And downstairs": a place word on its own, not work.
-    if (!chunk.inferred && /^(?:and\s+|then\s+)?(?:upstairs|downstairs|outside|inside)[\s,.]*$/iu.test(chunk.value)) continue;
-    const only = chunk.inferred ? null : roomOnly.exec(chunk.value);
+    if (!chunk.inferred && /^(?:and\s+|then\s+)?(?:upstairs|downstairs|outside|inside)[\s,.]*$/iu.test(visibleWorkText(chunk.value))) continue;
+    const leading = leadingContentOffset(chunk.value);
+    const only = chunk.inferred ? null : roomOnly.exec(chunk.value.slice(leading));
     if (only) {
       const name = roomName(only[1]!);
-      pendingRoom = { name, start: chunk.start + only.index + only[0].indexOf(only[1]!), length: only[1]!.length };
+      pendingRoom = { name, start: chunk.start + leading + only.index + only[0].indexOf(only[1]!), length: only[1]!.length };
       continue;
     }
     if (pendingRoom) { current = { key: openArea(pendingRoom.name, chunk.start, pendingRoom.start, pendingRoom.length), name: pendingRoom.name }; pendingRoom = null; }
@@ -447,9 +594,12 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     if (lead) {
       const roomAt = chunk.start + chunk.value.toLowerCase().indexOf(lead.room.toLowerCase());
       current = { key: openArea(lead.room, chunk.start, roomAt, lead.room.length), name: lead.room };
-      chunk = { value: lead.rest, start: chunk.start + lead.offset };
+      chunk = { ...chunk, value: lead.rest, start: chunk.start + lead.offset };
     } else {
-      const mention = roomMention.exec(chunk.value);
+      // RT-FIX-21: "paint the hallway walls": an indoor room's own walls or ceiling place the work in that room
+      // (outdoor "garden walls" and "bathroom taps" keep the existing rule).
+      const ownSurface = indoorSurface.exec(chunk.value);
+      const mention = roomMention.exec(chunk.value) ?? (ownSurface && !OUTSIDE.test(roomName(ownSurface[1]!)) ? Object.assign([ownSurface[1]!], { index: ownSurface.index, input: chunk.value }) as RegExpExecArray : null);
       if (mention && !trailingRoom(chunk.value)) {
         const name = roomName(mention[0]);
         current = { key: openArea(name, chunk.start, chunk.start + mention.index, mention[0].length), name };
@@ -461,32 +611,22 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     if (trailing && !/[.,;!?]/u.test(nextChar) && trailing.index > 0) {
       const name = roomName(trailing[2]!);
       pendingRoom = { name, start: chunk.start + trailing.index + trailing[0].lastIndexOf(trailing[2]!), length: trailing[2]!.length };
-      chunk = { value: chunk.value.slice(0, trailing.index), start: chunk.start };
+      chunk = { ...chunk, value: chunk.value.slice(0, trailing.index), start: chunk.start };
     }
-    // A correction belongs to the line before; Reader A never applies it.
-    const fix = chunk.inferred ? null : correction.exec(chunk.value);
-    if (fix && (fix.index === 0 || !workClause(chunk.value.slice(0, fix.index).trim()))) {
-      const target = lines.length - 1;
-      // A total said after the last line is what this corrects (it is left open in totals()); the line keeps its numbers.
-      const lastWords = target >= 0 && lines[target]!.description.provenance.kind === "extracted" ? lines[target]!.description.provenance.span : null;
-      const totalBetween = priced.some(price => price.phraseStart >= (lastWords?.end ?? 0) && price.phraseEnd <= chunk.start);
-      if (totalBetween) { questions.push({ text: `You said “${chunk.value.trim().slice(0, 200)}”. Corrections are not applied; check that price.` }); continue; }
-      if (target >= 0) lines[target] = openNumbers(lines[target]!);
-      questions.push({ text: `You said “${chunk.value.trim().slice(0, 200)}”. Corrections are not applied; check this line.`, ...(target >= 0 ? { lineIndex: target } : {}) });
-      continue;
-    }
-    if (fix) chunk = { value: chunk.value.slice(0, fix.index), start: chunk.start };
     const areaKey = current?.key ?? wholeJob();
     const inTotal = priced.some(price => chunk.start < price.phraseEnd && chunk.start + chunk.value.length > price.phraseStart);
     const built = readLine(sourceId, chunk, areaKey, current?.name ?? null, inTotal);
-    lines.push(fix ? openNumbers(built.line) : built.line);
+    lines.push(chunk.correction ? openNumbers(built.line) : built.line);
     const lineIndex = lines.length - 1;
-    questions.push(...built.questions.map(question => ({ text: question.slice(0, 500), lineIndex })));
-    if (fix) questions.push({ text: `You said “${chunk.value.trim().slice(0, 120)}${text.slice(chunk.start + fix.index, chunk.start + fix.index + 120).trim() ? ` ${text.slice(chunk.start + fix.index, chunk.start + fix.index + 160).trim()}` : ""}”. Corrections are not applied; check this line.`.slice(0, 500), lineIndex });
+    questions.push(...built.questions.filter(question => !chunk.correction || !/^Confirm price:/u.test(question))
+      .map(question => ({ text: question.slice(0, 500), lineIndex })));
+    if (chunk.correction) questions.push({ text: correctionQuestion(chunk.correction), lineIndex });
+    if (!chunk.correction && draft.spokenJoins && built.line.unitPricePence.value === null && !built.questions.some(question => /price|rate/iu.test(question)))
+      questions.push({ text: `Confirm price: ${built.line.description.value.slice(0, 450)}`, lineIndex });
     if (reference.test(chunk.value)) questions.push({ text: `You said “${chunk.value.trim().slice(0, 200)}”. Check what this repeats; nothing was copied.`, lineIndex });
   }
   if (!lines.length) {
-    const description = text.trim().slice(0, 500);
+    const description = trimSourceText(text).slice(0, 500);
     const start = text.indexOf(description);
     lines.push({ description: { value: description, provenance: { kind: "extracted", span: { sourceId, sourceVersion: 1, start, end: start + description.length } } },
       quantity: { value: null, provenance: { kind: "defaulted", note: "Not said" } }, unit: { value: null, provenance: { kind: "defaulted", note: "Not said" } },
@@ -498,8 +638,17 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   let wholeJobPrice: JobUnderstanding["wholeJobPrice"] = null;
   let wholeJobConflict = false;
   for (const price of priced) {
-    if (price.pence === null) { questions.push({ text: `You said “${price.text.slice(0, 300)}”. Check that price; it was not read exactly.` }); continue; }
+    if (price.pence === null) {
+      // An unresolved whole-job total cannot leave another total looking definite.
+      if (!price.room) wholeJobConflict = true;
+      questions.push({ text: `You said “${price.text.slice(0, 300)}”. Check that price; it was not read exactly.` }); continue;
+    }
     const provenance = { kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: price.start, end: price.end } };
+    const tail = price.tail;
+    // RT-FIX-21 repair 1 (P1-4): a room or whole-job price said including VAT is gross: never offered as a net price.
+    if (grossVat.test(tail.slice(0, 40))) { questions.push({ text: `You said “${price.text.slice(0, 300)}”. That price includes VAT; confirm the price before VAT.` }); continue; }
+    if (vatWords.test(tail)) questions.push({ text: vatQuestion(price.text) });
+    else if (includedTail.test(tail)) questions.push({ text: `Confirm price: ${price.text.slice(0, 400)}; confirm what the stated amount includes.` });
     // "the WC all in 1100" after "Downstairs WC": the room already open whose name ends with the said words.
     const room = price.room ? areas.find(area => area.key === keyOf(price.room!)) ?? areas.find(area => area.key.endsWith(`-${keyOf(price.room!)}`)) : undefined;
     if (price.room && !room) {
@@ -524,9 +673,12 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     if (!keep.length) questions.push({ text: `You said more than one price for ${areas.find(area => area.key === key)?.name.value ?? key}. Check which applies.`.slice(0, 500), areaKey: key });
     areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => price.areaKey !== key || keep.includes(price)));
   }
-  for (const note of draft.notes) if (/^Confirm timing/u.test(note)) questions.push({ text: note.slice(0, 500) });
-  const firstStart = text.length - text.trimStart().length;
-  const title = titleCell && titleCell.value && (titleCell !== draft.title || !isWork(text.slice(firstStart))) ? titleCell : null;
+  const opening = lines[0];
+  if (opening && unpunctuatedSpeech(text) && !isWork(opening.description.value) && (wholeJobPrice || areaPrices.length))
+    questions.push({ text: `Check the opening work: “${opening.description.value.slice(0, 350)}”. Use Split if this includes more than one item before confirming the total price.`, lineIndex: 0 });
+  for (const note of draft.notes) if (/^Confirm (?:timing|cancellation)/u.test(note)) questions.push({ text: note.slice(0, 500) });
+  const title = titleCell && titleCell.value && !amounts(titleCell.value).length && (titleCell !== draft.title || punctuatedWorkTitle(text, titleCell) || !isWork(text))
+    && (!unpunctuatedSpeech(text) || namedClause(titleCell.value)) ? titleCell : null;
   const understanding = jobUnderstandingV1.parse({
     version: JOB_UNDERSTANDING_VERSION,
     title: title ? { value: title.value.slice(0, 200), provenance: { kind: "extracted", span: { sourceId, sourceVersion: 1, start: title.start, end: title.start + Math.min(200, title.value.length) } } }
