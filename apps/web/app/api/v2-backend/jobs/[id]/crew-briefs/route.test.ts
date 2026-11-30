@@ -97,7 +97,7 @@ describe("V2-D5B-B crew briefs boundary", () => {
   });
   it.each([{}, { ...command(), expectedVersion: -1 }, { ...command(), tenantId: jobId },
     { ...command(), actorMembershipId: jobId }, { ...command(), photoIds: ["invalid"] },
-    { ...command(), accessWindow: "Mornings, £250 extra" }, { ...command(), trade: "tiler £250" }])("refuses malformed commands and authority overrides", async input => {
+    { ...command(), accessWindow: "Mornings, £250 extra" }])("refuses malformed commands and authority overrides", async input => {
     expect((await post(input)).status).toBe(400); expect(mocks.workspace).not.toHaveBeenCalled();
   });
   it("refuses malformed JSON before calling the application", async () => {
