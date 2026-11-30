@@ -1,5 +1,5 @@
 // EP-CC-S1: contractor HTTP adapter for pricing contract v2 (docs/contracts/extra-price-rules-v2.md), EP-CC-S2a's entitlement decision and
-// EP-CC-S2b's rejection with a reason and note, and the requests' evidence lists (docs/contracts/extra-entitlement-v1.md). Thin: the session names the actor,
+// EP-CC-S2b's rejection with a reason and note, #1158's correction of a held price, and the requests' evidence lists (docs/contracts/extra-entitlement-v1.md). Thin: the session names the actor,
 // the path names the job and extra, and the repository and database do everything else (basis, money, permission, state). No amount is computed here.
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -33,7 +33,7 @@ const pathIds = (jobId: string, extraId: string) => {
  return { jobId: job.data.toLowerCase(), extraId: extra.data.toLowerCase() };
 };
 /** The body names its version and its own fields; the job and extra come only from the path. The repository parses the rest strictly. */
-const bodyOf = (raw: unknown, version: "price-extra.v2" | "revise-extra.v2" | "decide-extra-entitlement.v1" | "reject-extra.v2") => {
+const bodyOf = (raw: unknown, version: "price-extra.v2" | "revise-extra.v2" | "correct-held-extra.v1" | "decide-extra-entitlement.v1" | "reject-extra.v2") => {
  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new ExtraPricingError("INVALID_COMMAND");
  const body = raw as Record<string, unknown>;
  if (body.version !== version || "jobId" in body || "extraId" in body) throw new ExtraPricingError("INVALID_COMMAND");
@@ -69,6 +69,13 @@ export class ExtraPricingApplication {
   const ids = pathIds(jobId, extraId), body = bodyOf(raw, "revise-extra.v2");
   const context = await this.resolveContext(sessionId, member);
   return this.repository.reviseExtra(context, member, { ...body, ...ids });
+ }
+ /** POST correct-held-extra.v1 (#1158): price a held extra again against the current order, naming its latest request and the order revision on screen. */
+ async correct(principal: unknown, jobId: string, extraId: string, raw: unknown) {
+  const { member, sessionId } = await this.session(principal);
+  const ids = pathIds(jobId, extraId), body = bodyOf(raw, "correct-held-extra.v1");
+  const context = await this.resolveContext(sessionId, member);
+  return this.repository.correctHeldExtra(context, member, { ...body, ...ids });
  }
  /** POST decide-extra-entitlement.v1: the surveyor's reasoned decision on the extra's current priced binding. */
  async decide(principal: unknown, jobId: string, extraId: string, raw: unknown) {

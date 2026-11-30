@@ -1,0 +1,312 @@
+{
+  "migration": "0790_extra_held_price_correction.sql",
+  "lp0": [
+    {
+      "section": "authorityPaths",
+      "before": null,
+      "after": {
+        "id": "ap-extra-held-price-correction",
+        "title": "Extra held price correction",
+        "description": "#1158 held price correction: a rate-code or quoted price of a contractor extra that is held because pricing the same claim against the CURRENT order would come out different (app.xa_entitlement_needs_reprice) can be priced again by a covered surveyor through app.xa_correct_held_price, a SECURITY DEFINER routine with the LP-6d prefix (receipt as ReviseExtra, locks, MON-8 feature, replay/conflict). It names the extra's latest request (pending, which it supersedes, or rejected, which it answers) and the order revision on screen, checked under a share lock on the order's current pointer. Superseding dismisses the open Decision, closes the request's unused client links as replaced and cancels their pending sends. A price measured against one order line is measured against it again and recorded in app.extra_price_measurement: append-only, immutable, under forced tenant RLS, readable by the runtime and (LP-11 scoped) by the customer approval routine; the pricing-basis guard and the reprice check read the same row. A forward migration can drop the routine while keeping the rows.",
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the correction writer and the measurement rows bound to the request's tenant and bound actor, and the customer path to its LP-11 scope.",
+          "LP-12": "Keep measurements immutable and written only by the checked correction routine, read by the same guard every pricing path uses."
+        },
+        "sources": [
+          "packages/db/migrations/0790_extra_held_price_correction.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-held-price-correction.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "groups",
+      "before": null,
+      "after": {
+        "id": "a-extra-held-price-correction",
+        "title": "Extra held price correction",
+        "kind": "evidence",
+        "status": "approved_current",
+        "target": {
+          "state": "review_at_card",
+          "note": "Keep measurement writes inside the checked correction routine and the runtime read-only."
+        },
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the correction writer and the measurement rows bound to the request's tenant and bound actor, and the customer path to its LP-11 scope.",
+          "LP-12": "Keep measurements immutable and written only by the checked correction routine, read by the same guard every pricing path uses."
+        },
+        "downstream": "#1158 held price correction: a rate-code or quoted price of a contractor extra that is held because pricing the same claim against the CURRENT order would come out different (app.xa_entitlement_needs_reprice) can be priced again by a covered surveyor through app.xa_correct_held_price, a SECURITY DEFINER routine with the LP-6d prefix (receipt as ReviseExtra, locks, MON-8 feature, replay/conflict). It names the extra's latest request (pending, which it supersedes, or rejected, which it answers) and the order revision on screen, checked under a share lock on the order's current pointer. Superseding dismisses the open Decision, closes the request's unused client links as replaced and cancels their pending sends. A price measured against one order line is measured against it again and recorded in app.extra_price_measurement: append-only, immutable, under forced tenant RLS, readable by the runtime and (LP-11 scoped) by the customer approval routine; the pricing-basis guard and the reprice check read the same row. A forward migration can drop the routine while keeping the rows.",
+        "path": "ap-extra-held-price-correction",
+        "sources": [
+          "packages/db/migrations/0790_extra_held_price_correction.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-held-price-correction.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|rel|table|app.extra_price_measurement|jobguard_runtime|SELECT|-",
+        "group": "a-extra-held-price-correction"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.xa_correct_held_price(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,bigint,text,text,uuid,text,text)|jobguard_runtime|EXECUTE|-",
+        "group": "a-extra-held-price-correction"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|rel:table|app.extra_price_measurement|jobguard_migration",
+        "group": "a-extra-held-price-correction"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.xa_correct_held_price(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,bigint,text,text,uuid,text,text)|jobguard_migration",
+        "group": "a-extra-held-price-correction"
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.ent3c_pricing_basis_guard()",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "7c871a7641c2f61eda30121995027f16f5f1f3d15b9798c08d3d95f8c3a830ba",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.sor_line_net_pence"
+        ]
+      },
+      "after": {
+        "identity": "function:app.ent3c_pricing_basis_guard()",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "8785ace80b0ed9601eae7df1951af70b0df651463fde2e54dda7a75500f4fa8c",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.sor_line_net_pence",
+          "app.xa_entitlement_needs_reprice"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_correct_held_price(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,bigint,text,text,uuid,text,text)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "e750042ce4f41c033bc149de49b995ca5977fb9cc09a9ec365ebfc3a89efa8ee",
+        "staticWrites": [
+          "app.action_outbox",
+          "app.extra_approval_revision_binding",
+          "app.extra_client_link_closure",
+          "app.extra_price_measurement",
+          "app.extra_pricing_basis",
+          "app.variation_revision"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant",
+          "app.lp5_bind_effect",
+          "app.sor_line_net_pence",
+          "app.xa_begin",
+          "app.xa_covers",
+          "app.xa_entitlement_needs_reprice",
+          "app.xa_latest_kind",
+          "app.xa_open_request",
+          "app.xa_resolve_decision"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "e4892968c7fc7a6984d70062aa98b4a727582865cc13bc0101337de836a010cb",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.sor_line_net_pence"
+        ]
+      },
+      "after": {
+        "identity": "function:app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "69aafcb3eccdb825ca3cce2390bcb79996cc77387e2ac1b9aae5a3520f9c8cc5",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.sor_line_net_pence"
+        ]
+      }
+    },
+    {
+      "section": "rls",
+      "before": null,
+      "after": "app.extra_price_measurement|rls=t|forced=t"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.extra_price_measurement|lp11_extra_customer_read|PERMISSIVE|SELECT|jobguard_migration|319de3c9f91ca2d9"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.extra_price_measurement|tenant_isolation|PERMISSIVE|ALL|jobguard_migration,jobguard_runtime|1dee645b6478adf6"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "app.extra_price_measurement|extra_price_measurement_immutable|app.reject_immutable_commercial_mutation|BEFORE DELETE/UPDATE|O"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "app.extra_price_measurement|extra_price_measurement_no_truncate|app.reject_immutable_commercial_mutation|BEFORE TRUNCATE|O"
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "extra_price_measurement",
+        "relowner": "jobguard_migration",
+        "relacl": "{jobguard_migration=arwdDxt/jobguard_migration,jobguard_runtime=r/jobguard_migration}",
+        "relrowsecurity": true,
+        "relforcerowsecurity": true
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "extra_price_measurement_pkey",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "extra_price_measurement",
+        "policyname": "lp11_extra_customer_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "SELECT",
+        "qual": "(tenant_id = app.lp11_extra_customer_tenant('issued_variation'::text, variation_id))",
+        "with_check": null
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "extra_price_measurement",
+        "policyname": "tenant_isolation",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration,jobguard_runtime}",
+        "cmd": "ALL",
+        "qual": "(tenant_id = (NULLIF((( SELECT app.lp11_policy_tenant() AS lp11_policy_tenant))::text, ''::text))::uuid)",
+        "with_check": "(tenant_id = (NULLIF((( SELECT app.lp11_policy_tenant() AS lp11_policy_tenant))::text, ''::text))::uuid)"
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_correct_held_price",
+        "args": "p_job uuid, p_variation uuid, p_command uuid, p_actor uuid, p_answers_request uuid, p_order_revision uuid, p_kind text, p_sor_code text, p_claimed_quantity text, p_net bigint, p_method text, p_note text, p_evidence uuid, p_reason text, p_reason_note text",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    }
+  ],
+  "tenancy": [
+    {
+      "relname": "extra_price_measurement",
+      "before": null,
+      "after": {
+        "relrowsecurity": true,
+        "relforcerowsecurity": true,
+        "guarded": true,
+        "owner": "jobguard_migration"
+      }
+    }
+  ]
+}
