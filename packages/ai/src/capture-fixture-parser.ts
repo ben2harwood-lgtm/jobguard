@@ -581,6 +581,16 @@ export function spokenQuantity(description: string): { count: number; said: stri
   return { count, said: match[1]!, unit: match[2]!, unitStart: description.length - match[2]!.length };
 }
 
+/** RT-FIX-21: "12 square metres at" right before a per-metre price is the measured quantity. Read from the last 120
+ * characters only, so a long run of spaces can never make the end-anchored match slow. */
+function measureBefore(text: string): { count: string; unit: "m²" | "m"; index: number; unitAt: number; unitText: string } | null {
+  const from = Math.max(0, text.length - 120), tail = text.slice(from);
+  const m = new RegExp(`(\\d+(?:\\.\\d+)?|${numberWord})\\s+(square\\s+met(?:re|er)s?|sq\\.?\\s*m(?:etres?)?|m2|m²|met(?:re|er)s?|m)\\s+(?:at|for|@)?\\s*$`, "iu").exec(tail);
+  if (!m) return null;
+  const n = /^\d/u.test(m[1]!) ? Number(m[1]) : numberWords[m[1]!.toLowerCase()];
+  if (!n || n <= 0) return null;
+  return { count: String(n), unit: /square|sq|2|²/iu.test(m[2]!) ? "m²" : "m", index: from + m.index, unitAt: from + m.index + m[0].indexOf(m[2]!, m[1]!.length), unitText: m[2]! };
+}
 /** "six doors … per door": the rate's word is the counted thing, singular or plural. */
 function sameUnit(unit: string, perWord: string): boolean {
   const a = unit.split(/\s+/u).at(-1)!.toLowerCase(), b = perWord.toLowerCase();
@@ -632,8 +642,13 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     draft.chunks = draft.chunks.filter(chunk => chunk.inferred || !roomOnly.test(visibleWorkText(chunk.value)));
     if (draft.chunks.length && workClause(text)) plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "") ? null : draft.title;
     // One spoken item with a stated price ("supply and fit one door for three hundred pounds") is a line too; an unclear price stays open.
-    const single = draft.chunks.length === 1 && workClause(text)
-      && leadingContentOffset(text.slice(0, draft.chunks[0]!.start)) === draft.chunks[0]!.start
+    // RT-FIX-21 item 11: a room named as its own sentence ("Kitchen. Fit a new worktop for 600 quid.") leads the one item.
+    const roomLed = draft.chunks.length === 1 && !!draft.title && roomOnly.test(visibleWorkText(draft.title.value)) && workClause(draft.chunks[0]!.value)
+      && /^[\s,;-]*[.!?:][\s.!?:]*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start)) && !draft.chunks[0]!.correction
+      // Nothing else said after the one item ("… Should take two weeks" keeps the single open line).
+      && !text.slice(draft.chunks[0]!.start + draft.chunks[0]!.value.length).replace(/[\s.!]/gu, "");
+    const single = draft.chunks.length === 1 && (workClause(text)
+      && leadingContentOffset(text.slice(0, draft.chunks[0]!.start)) === draft.chunks[0]!.start || roomLed)
       && (amounts(draft.chunks[0]!.value).length > 0 || !!draft.chunks[0]!.correction);
     // Notes with no recognised work remain one open source-backed line. Keeping
     // an uncertain first clause must not turn ordinary prose into invented scope.
@@ -654,8 +669,10 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const whole = new RegExp(`^\\s+(?:per|an?)\\s+([\\p{L}-]+)${vatTail}?\\.?$`, "iu").exec(after);
         const qualifier = rateAfter(after);
         const per = whole ?? (qualifier?.[1] !== undefined ? qualifier : null);
-        const perCount = found && per ? spokenQuantity(chunk.value.slice(0, found.at).trimEnd().replace(/\s+(?:for|at)$/iu, "")) : null;
-        const each = new RegExp(`^\\s+(?:each|apiece|a piece)${vatTail}?\\.?$`, "iu").test(after) || (!!per && !!perCount && !!per[1] && sameUnit(perCount.unit, per[1]));
+        // Punctuated text only: unpunctuated speech keeps asking (a per-unit price is never read from run-on words).
+        const measured = found && per?.[1] && !unpunctuatedSpeech(text) && /^(?:square|met(?:re|er)s?|sq|m2|m²|m)$/iu.test(per[1]) ? measureBefore(chunk.value.slice(0, found.at)) : null;
+        const perCount = found && per ? spokenQuantity(chunk.value.slice(0, found.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[\s,;:]+$/u, "")) : null;
+        const each = !!measured || new RegExp(`^\\s+(?:each|apiece|a piece)${vatTail}?\\.?$`, "iu").test(after) || (!!per && !!perCount && !!per[1] && sameUnit(perCount.unit, per[1]));
         // A per-item word anywhere else is not read, so the price stays open rather than becoming a line price.
         const rate = found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
         if (!rate && !chunk.correction && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
@@ -665,23 +682,26 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         if (rate && vatWords.test(after)) questions.push(question(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`));
         const rateValue = rate ? rate.pence : null;
         // A trailing stated price is separate from the work description, and so is the "for" before it.
+        // RT-FIX-21 item 17: no trailing comma or colon is left on a description ("Tile the floor,").
         const description = rate && (each || !after)
-          ? chunk.value.slice(0, rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "") : chunk.value;
+          ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(each ? /[\s,;:]+$/u : /$^/u, "") : chunk.value;
         const kept = description.slice(0, 500);
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
         // A spoken count is kept when no price is stated, or when the price is for one. A price for several is a line price.
-        const counted = chunk.inferred || chunk.correction ? null : spokenQuantity(kept);
-        if (each && !counted) questions.push(question(`Confirm how many: “${kept.slice(0, 200)}” is priced at ${rate!.value} each.`));
+        const counted = chunk.inferred || chunk.correction || measured ? null : spokenQuantity(kept);
+        if (each && !counted && !measured) questions.push(question(`Confirm how many: “${kept.slice(0, 200)}” is priced at ${rate!.value} each.`));
         if (counted && rate && !each && counted.count > 1) {
           questions.push(question(`Check “${kept.slice(0, 200)}”: ${rate.value} is kept as the price for the whole line, not for each.`));
         }
         const keepCount = counted && (!rate || each || counted.count === 1);
         return {
           description: { value: kept, provenance: chunk.inferred ? { kind: "inferred", note: "Work description assembled around the customer and site clause; check the original source" } : extracted(chunk.start, kept.length) },
-          quantity: chunk.correction ? { value: null, provenance: defaulted("Spoken correction; confirm the quantity") } : keepCount ? { value: String(counted.count), provenance: { kind: "inferred", note: `Spoken as “${counted.said}”; confirm before quoting` } }
+          quantity: chunk.correction ? { value: null, provenance: defaulted("Spoken correction; confirm the quantity") }
+            : measured ? { value: measured.count, provenance: { kind: "inferred", note: `Measured as said: ${measured.count} ${measured.unit}; confirm before quoting` } } : keepCount ? { value: String(counted.count), provenance: { kind: "inferred", note: `Spoken as “${counted.said}”; confirm before quoting` } }
             : each ? { value: null, provenance: defaulted("Priced each, but the count was not read; confirm how many") }
             : { value: "1", provenance: defaulted("One item per draft line; confirm before quoting") },
-          unit: keepCount ? { value: counted.unit, provenance: extracted(chunk.start + counted.unitStart, counted.unit.length) }
+          unit: measured ? { value: measured.unit, provenance: extracted(chunk.start + measured.unitAt, measured.unitText.length) }
+            : keepCount ? { value: counted.unit, provenance: extracted(chunk.start + counted.unitStart, counted.unit.length) }
             : { value: "item", provenance: defaulted("Draft work item; confirm before quoting") },
           unitPricePence: { value: rateValue, provenance: rateValue !== null && rate
             ? extracted(rate.start, rate.value.length) : defaulted("Rate not stated exactly; never invented") },

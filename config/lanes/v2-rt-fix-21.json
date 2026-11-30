@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-21": {
+      "branches": [
+        "codex/sandbox/rt-fix-21"
+      ],
+      "note": "RT-FIX-21: spoken-quote hardening for the voice demo (room sentences, take out/down, per-unit and slash rates, VAT basis, structured double count, ReDoS and timing). Practice data only; no migration.",
+      "test": "pnpm eval --maxWorkers=2",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/rt-fix-21.test.ts",
+        "packages/ai/src/redteam/corpus/RT-04-structure.v1.json",
+        "packages/ai/src/redteam/no-punctuation-findings.v1.json",
+        "packages/ai/src/redteam/no-punctuation.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md"
+      ]
+    }
+  }
+}

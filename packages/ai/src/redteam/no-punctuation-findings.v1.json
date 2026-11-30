@@ -2132,22 +2132,6 @@
     ]
   },
   {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-093/capture",
-    "finding": "NOPUNC-N117",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-094/capture",
-    "finding": "NOPUNC-N118",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
     "id": "corpus/RT-04-structure.v1.json/RT-04-094/reader",
     "finding": "NOPUNC-N118",
     "issues": [
@@ -2162,14 +2146,6 @@
     ]
   },
   {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-095/capture",
-    "finding": "NOPUNC-N119",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
     "id": "corpus/RT-04-structure.v1.json/RT-04-095/reader",
     "finding": "NOPUNC-N119",
     "issues": [
@@ -2180,14 +2156,6 @@
     "id": "corpus/RT-04-structure.v1.json/RT-04-095/checked",
     "finding": "NOPUNC-N119",
     "issues": [
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-096/capture",
-    "finding": "NOPUNC-N120",
-    "issues": [
-      "description",
       "fields"
     ]
   },
@@ -2246,22 +2214,6 @@
     ]
   },
   {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-099/capture",
-    "finding": "NOPUNC-N123",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-100/capture",
-    "finding": "NOPUNC-N124",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
     "id": "corpus/RT-04-structure.v1.json/RT-04-101/capture",
     "finding": "NOPUNC-N125",
     "issues": [
@@ -2313,38 +2265,6 @@
       "description",
       "fields",
       "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-103/capture",
-    "finding": "NOPUNC-N127",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-104/capture",
-    "finding": "NOPUNC-N128",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-105/capture",
-    "finding": "NOPUNC-N129",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-106/capture",
-    "finding": "NOPUNC-N130",
-    "issues": [
-      "description",
-      "fields"
     ]
   },
   {
