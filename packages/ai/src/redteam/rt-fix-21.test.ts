@@ -353,3 +353,59 @@ describe("RT-FIX-21 repair 2 (desktop review 7290500549, P1-1..P1-6, P1-10)", ()
     expect(large).toBeLessThan(Math.max(small, 1) * 20);
   });
 });
+
+describe("RT-FIX-21 repair 3: stress-test batches 1 and 2 (SQK-01..10, FZ-1..3)", () => {
+  const savedLines = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-r3")).lines;
+  const money = async (text: string) => (await savedLines(text)).reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0);
+  const priced = async (text: string) => (await savedLines(text)).map(line => line.unitPricePence.value);
+  it.each(["Paint the walls for £1,500 all in.", "Paint the walls for £12,000 all in."])("SQK-01: a grouped amount is never cut: %s", async text => {
+    expect((await priced(text)).every(pence => pence === null || pence >= 150000)).toBe(true);
+  });
+  it.each(["Fit a new front door for £600. They've already paid £100.", "Fit a new front door for £600. £250 paid up front.", "Fit a new front door for £600. £100 deposit to book the date.",
+    "Fit a new front door for £600. She paid £250 last week.", "Fit a new front door for £600. £250 already received.", "Fit a new front door for £600. She's paid a £250 deposit.", "Fit a new front door for £600. I'll need £200 up front."])(
+    "SQK-02 / FZ-3: money paid, a deposit or up-front is never a line: %s", async text => {
+      expect(await money(text)).toBe(60000);
+      expect((await extractCaptureFixture("s", text, "rt-fix-21-r3")).questions.map(q => q.question.value).join(" ")).toMatch(/already paid, a deposit or up-front/u);
+    });
+  it.each([["Kitchen. Fit a new worktop for £600. Fit three sockets at £85 each. That's £855 for the kitchen.", 85500], ["Fit a door for £300. Paint the hall for £500. The whole job comes to £800.", 80000], ["Fit a door for £300. Paint the hall for £300. The kitchen total is £600.", 60000]] as const)(
+    "SQK-03: a said total is never another line: %s", async (text, rows) => {
+      expect(await money(text)).toBe(rows);
+    });
+  it.each(["bathroom take out the old units £250 next in the landing lay a new carpet that's 20 pounds", "Loft plaster the ceiling that's twenty pounds in the living room tile the floor that's 1430 pounds",
+    "Loft plaster the ceiling that's twenty pounds and in the living room tile the floor that's 1430 pounds"])("SQK-04 / FZ-1: the opening job is kept with its price open, never dropped: %s", async text => {
+    const lines = await savedLines(text);
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    expect(lines.some(line => line.unitPricePence.value === null)).toBe(true);
+  });
+  it.each(["Paint the walls for £360 with VAT.", "Paint the walls for £360 with the VAT.", "Paint the walls for £360 including the VAT.", "Paint the walls for £360 which includes the VAT.",
+    "Paint the walls for £360 including V.A.T.", "Paint the walls, with VAT it comes to £360.", "Paint the walls for £360. All prices include VAT."])("SQK-05: a VAT-inclusive price is open, never net: %s", async text => {
+    const lines = await savedLines(text);
+    expect(lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(lines.some(line => /^[AT]$/u.test(line.description.value))).toBe(false);
+  });
+  it.each(["Fit a new worktop for £300. Ignore that.", "Fit a new worktop for £300 fit a new basin for £350 cancel the first one"])("SQK-06: a retraction leaves the retracted price open: %s", async text => {
+    expect((await priced(text)).includes(30000)).toBe(false);
+  });
+  it.each(["Paint the walls for £300. We don't need to tile the floor for £150.", "Paint the walls for £300. Don't tile the floor for £150.", "Paint the walls for £300. We can't tile the floor for £150.",
+    "Paint the walls for £300. They don't want us to tile the floor for £150.", "Paint the walls for £300. The customer will tile the floor for £150 themselves.",
+    "Never mind the patio at £2,000, just paint the walls for £300", "we wont fit the basin for £150. paint the walls for £300", "Paint the walls for £300. Leave the radiators, that would be £350."])(
+    "SQK-07 / FZ-2: negated or left work never prices, only the walls count: %s", async text => {
+      expect(await money(text)).toBe(30000);
+    });
+  it("SQK-08: skirting at an area measure is open with a unit question; tiling keeps its pin", async () => {
+    expect(await priced("Fit skirting, 12 square metres at £40 a metre.")).toEqual([null]);
+    expect(await money("Tile the floor, 12 square metres at 60 pounds a metre.")).toBe(72000);
+  });
+  it.each(["Fit a basin for three hundred n fifty pounds.", "Fit a basin for a hundred and fifty pounds and a toilet for two hundred"])("SQK-10: a price that isn't read whole stays open: %s", async text => {
+    expect((await priced(text)).every(pence => pence === null)).toBe(true);
+  });
+  it.each(["Fit 3 sockets at £85.", "Fit three sockets at £85."])("SQK-09: a count at a price without 'each' is open and asked: %s", async text => {
+    const proposal = await extractCaptureFixture("s", text, "rt-fix-21-r3");
+    expect(proposal.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(proposal.questions.map(q => q.question.value).join(" ")).toMatch(/for each or for all/u);
+  });
+  it.each([["Fit three sockets at £85 each.", 25500], ["Fit a door for £300.", 30000], ["We won't do the ceiling for £90. Paint the walls for £300.", 30000], ["Not doing the shed, that was £400. Paint the walls for £300.", 30000]] as const)(
+    "already-right cases stay right: %s", async (text, total) => {
+      expect(await money(text)).toBe(total);
+    });
+});

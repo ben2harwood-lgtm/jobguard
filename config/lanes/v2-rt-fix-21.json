@@ -27,7 +27,8 @@
         "apps/web/app/ui/local-speech-no-speech.test.ts",
         "apps/web/app/ui/review-proposal.tsx",
         "apps/web/app/ui/review-save-guards.test.tsx",
-        "apps/web/app/ui/review-pricing.ts"
+        "apps/web/app/ui/review-pricing.ts",
+        "packages/ai/src/redteam/corpus/RT-07-injection.v1.json"
       ]
     }
   }
