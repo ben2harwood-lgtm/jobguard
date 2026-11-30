@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quoteDocumentV1, quotePdfText, renderQuotePdf, roomTotals } from "./quote-document.js";
+import { customerQuoteDocument, quoteDocumentV1, quotePdfText, renderQuotePdf, roomTotals } from "./quote-document.js";
 import { sha256 } from "./evidence-pack.js";
 import { attachCancellationKit } from "./cancellation-kit.js";
 
@@ -73,4 +73,19 @@ describe("V2-SQ-E quote laid out by room", () => {
   }
  });
  it("returns no rooms for a document without sections", () => expect(roomTotals(quoteDocumentV1.parse(base()))).toEqual([]));
+});
+
+describe("#1132 review: the customer's copy of a room-total quote", () => {
+ it("carries each one-total room's total and no price for its lines; itemised rooms and plain quotes are unchanged", () => {
+  const doc = quoteDocumentV1.parse({ ...base(3), lines: base(3).lines.map((line, i) => ({ ...line, netPence: [10000, 30000, 5000][i]! })), subtotalPence: 45000, netPence: 45000, taxPence: 9000, totalPence: 54000,
+   sections: [{ name: "Bathroom", mode: "room_total", scopeItemIds: [id(10), id(11)] }, { name: "Hall", mode: "itemised", scopeItemIds: [id(12)] }] });
+  const sent = customerQuoteDocument(doc);
+  expect(sent.lines.slice(0, 2).every(line => !("netPence" in line))).toBe(true);
+  expect(sent.lines[2]!.netPence).toBe(5000);
+  expect(sent.sections).toEqual([{ name: "Bathroom", mode: "room_total", scopeItemIds: [id(10), id(11)], totalPence: 40000 }, { name: "Hall", mode: "itemised", scopeItemIds: [id(12)] }]);
+  expect(JSON.stringify(sent)).not.toMatch(/"netPence":(10000|30000)\b/u);
+  expect(sent.totalPence).toBe(54000);
+  const plain = quoteDocumentV1.parse(base(2));
+  expect(customerQuoteDocument(plain)).toEqual(plain);
+ });
 });

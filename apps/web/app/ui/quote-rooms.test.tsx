@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { quoteDocumentV1, type QuoteLine } from "@jobguard/core";
+import { customerQuoteDocument, quoteDocumentV1, type QuoteLine } from "@jobguard/core";
 import { editorRoomTotal, OTHER_WORK, QuoteLinesByRoom, quoteSectionsFor, roomGroups, savedLayout } from "./quote-rooms";
 
 // V2-SQ-E: the quote laid out by room, as the editor saves it and the customer reads it.
@@ -57,5 +57,11 @@ describe("V2-SQ-E quote rooms", () => {
   expect(html).toContain("Room total £1,300.00");
   expect(html).toContain("<li>Fit kitchen worktop: 1 job — £450.00</li>");
   expect(html).not.toContain("Replace shelves");
+ });
+ it("#1132 review: the customer's copy shows the same room total, from the total it was sent rather than its lines", () => {
+  const full = doc(quoteSectionsFor(lines, roomOf, { Bathroom: "room_total" }));
+  const sent = customerQuoteDocument(full);
+  expect(renderToStaticMarkup(<QuoteLinesByRoom document={sent} gbp={gbp}/>)).toBe(renderToStaticMarkup(<QuoteLinesByRoom document={full} gbp={gbp}/>));
+  expect(JSON.stringify(sent.lines)).not.toMatch(/"netPence":(50000|80000)\b/u);
  });
 });

@@ -2864,6 +2864,11 @@ test("SQ-E: a new layout is a new document version, and the layout must match th
   await assert.rejects(create({ ...next, sections: sqeLayout()(ids) }), { message: "QUOTE_LAYOUT_MISMATCH" });
   const { sections, ...withoutRooms } = next;
   await assert.rejects(create(withoutRooms), { message: "QUOTE_LAYOUT_MISMATCH" });
+  // #1132 review: swapped line nets (the header total unchanged) or a changed quantity never freeze into a document.
+  const [a, b, ...rest] = next.lines;
+  assert.notEqual(a.netPence, b.netPence);
+  await assert.rejects(create({ ...next, lines: [{ ...a, netPence: b.netPence }, { ...b, netPence: a.netPence }, ...rest] }), { message: "QUOTE_LINES_OMITTED_OR_CHANGED" });
+  await assert.rejects(create({ ...next, lines: [{ ...a, quantity: "2" }, b, ...rest] }), { message: "QUOTE_LINES_OMITTED_OR_CHANGED" });
   const created = await create(next);
   assert.notEqual(created.content_hash, first.view.contentHash);
   assert.deepEqual((await sqeSnapshot(created.id)).snapshot.sections, sections);
@@ -3007,6 +3012,17 @@ test("#1132 review: a tab holding an older preview cannot send it once the draft
   lines[0].unitRatePence += 100;
   await save(2);
   assert.deepEqual(await send(second, commandId), sent);
+});
+
+test("#1132 review: a send that committed before the 0-quantity rule still replays", async () => {
+  const email = "customer@jobguard-v2.invalid";
+  const { jobId, save, preview, app } = await sqeQuote("builder", email);
+  await save(0);
+  const { view } = await preview();
+  const command = { version: "quote-send-command.v1", commandId: randomUUID(), documentId: view.documentId, contentHash: view.contentHash, recipient: email };
+  const sent = await app.quote.issue(jobId, command);
+  await asAdminWithoutTriggers("UPDATE app.quote_document_version SET snapshot=jsonb_set(snapshot,'{lines,0,quantity}','\"0\"') WHERE id=$1", [view.documentId]);
+  assert.deepEqual(await app.quote.issue(jobId, command), sent);
 });
 
 test("SQ-E: the room layout migration is safe to run twice", async () => {
