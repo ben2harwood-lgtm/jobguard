@@ -87,6 +87,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
   // V2-D4B: after the source brief table and practice-firm lock.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2052_v2_crew_brief_translation.sql", import.meta.url), "utf8"));
+  // V2-Q92 the firm's price book (2095), after the firm lock.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2095_v2_price_book.sql", import.meta.url), "utf8"));
   // V2-K4: local-only chasing tables, after the checked V2 boundary.
   await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
