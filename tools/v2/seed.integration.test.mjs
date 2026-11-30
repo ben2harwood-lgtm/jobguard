@@ -4804,7 +4804,8 @@ test("C6 preview: reopening for a recipient after a later send to someone else m
   const { draftJob, sessionId } = await draftForPlan(["Joinery"], ["Fit a shelf"]);
   const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
   const partyView = await parties.view({ sessionId }, draftJob);
-  const first = "customer@jobguard-v2.invalid", second = "other-customer@jobguard-v2.invalid";
+  // V2 sends only to its invented destinations (v2-local-catcher), so the second recipient is one of them.
+  const first = "customer@jobguard-v2.invalid", second = "decorator@jobguard-v2.invalid";
   await parties.command({ sessionId }, draftJob, {
     version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
     expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
