@@ -79,8 +79,8 @@ BEGIN
 
   CREATE OR REPLACE FUNCTION app.v2_capture_source_claimed(t uuid, s uuid)
   RETURNS boolean
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.job_record_proposal p WHERE p.tenant_id = t AND p.source_id = s) $fn$;
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN RETURN (EXISTS (SELECT 1 FROM app.job_record_proposal p WHERE p.tenant_id = t AND p.source_id = s)); END $fn$;
   REVOKE ALL ON FUNCTION app.v2_capture_source_claimed(uuid, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_capture_source_claimed(uuid, uuid) TO jobguard_runtime;
 
@@ -133,15 +133,15 @@ BEGIN
   -- before its job row) is not hidden. Definer, so it sees every job; it reads only.
   CREATE OR REPLACE FUNCTION app.v2_job_hidden(t uuid, j text)
   RETURNS boolean
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.job x
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN RETURN (EXISTS (SELECT 1 FROM app.job x
     WHERE x.tenant_id = t
       AND x.id = CASE WHEN j ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN j::uuid END
       AND NOT (CASE WHEN x.practice_session_digest IS NOT NULL
           THEN coalesce(app.current_firm_profile_key() = 'practice:' || x.practice_session_digest, false)
         WHEN x.provenance = 'imported' AND x.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
           THEN app.v2_firm_owns_imported_job(x.tenant_id, x.id)
-        ELSE true END)) $fn$;
+        ELSE true END))); END $fn$;
   REVOKE ALL ON FUNCTION app.v2_job_hidden(uuid, text) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_job_hidden(uuid, text) TO jobguard_runtime;
 
@@ -153,21 +153,21 @@ BEGIN
   -- fields, so the decision policy below never reads app.decision.
   CREATE OR REPLACE FUNCTION app.v2_decision_subject_hidden(t uuid, st text, sr text, d uuid)
   RETURNS boolean
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$ SELECT (st = 'job' AND app.v2_job_hidden(t, sr))
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN RETURN ((st = 'job' AND app.v2_job_hidden(t, sr))
     OR (st = 'quote_document' AND EXISTS (SELECT 1 FROM app.quote_document_version q
       WHERE q.tenant_id = t AND q.id = CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         THEN sr::uuid END AND app.v2_job_hidden(q.tenant_id, q.job_id::text)))
     OR EXISTS (SELECT 1 FROM app.job_finding f WHERE f.tenant_id = t AND f.decision_id = d
-      AND app.v2_job_hidden(f.tenant_id, f.job_id::text)) $fn$;
+      AND app.v2_job_hidden(f.tenant_id, f.job_id::text))); END $fn$;
   REVOKE ALL ON FUNCTION app.v2_decision_subject_hidden(uuid, text, text, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_decision_subject_hidden(uuid, text, text, uuid) TO jobguard_runtime;
 
   CREATE OR REPLACE FUNCTION app.v2_decision_hidden(t uuid, d uuid)
   RETURNS boolean
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.decision x WHERE x.tenant_id = t AND x.id = d
-    AND app.v2_decision_subject_hidden(x.tenant_id, x.subject_type, x.subject_ref, x.id)) $fn$;
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN RETURN (EXISTS (SELECT 1 FROM app.decision x WHERE x.tenant_id = t AND x.id = d
+    AND app.v2_decision_subject_hidden(x.tenant_id, x.subject_type, x.subject_ref, x.id))); END $fn$;
   REVOKE ALL ON FUNCTION app.v2_decision_hidden(uuid, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_decision_hidden(uuid, uuid) TO jobguard_runtime;
 
@@ -177,11 +177,32 @@ BEGIN
   -- Every id in the key or the result is checked, so receipts written before this migration are covered too.
   CREATE OR REPLACE FUNCTION app.v2_receipt_hidden(t uuid, k text, r jsonb)
   RETURNS boolean
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$ SELECT EXISTS (SELECT 1 FROM (SELECT DISTINCT lower(m.id[1]) AS id FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
-      '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)) u
-    WHERE app.v2_job_hidden(t, u.id) OR EXISTS (SELECT 1 FROM app.quote_document_version q
-      WHERE q.tenant_id = t AND q.id = u.id::uuid AND app.v2_job_hidden(q.tenant_id, q.job_id::text))) $fn$;
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+  DECLARE
+    named uuid[];
+    firm text;
+  BEGIN
+    -- The jobs this receipt names, directly or through a quote document. Most ids in a result are not jobs, so the job
+    -- rows are found first and the firm is read once, rather than v2_job_hidden per id (a seed run made 20 per receipt).
+    SELECT array_agg(DISTINCT x.id) INTO named FROM app.job x
+      WHERE x.tenant_id = t AND x.id IN (
+        SELECT u.id FROM (SELECT DISTINCT lower(m.id[1])::uuid AS id FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
+          '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)) u
+        UNION SELECT q.job_id FROM app.quote_document_version q WHERE q.tenant_id = t AND q.id IN (
+          SELECT lower(m.id[1])::uuid FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
+            '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)));
+    IF named IS NULL THEN RETURN false; END IF;
+    firm := app.current_firm_profile_key();
+    -- v2_job_hidden's rule, with the firm read once.
+    RETURN EXISTS (SELECT 1 FROM app.job x WHERE x.tenant_id = t AND x.id = ANY (named)
+      AND NOT (CASE WHEN x.practice_session_digest IS NOT NULL
+          THEN coalesce(firm = 'practice:' || x.practice_session_digest, false)
+        WHEN x.provenance = 'imported' AND x.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
+          THEN app.v2_firm_owns_imported_job(x.tenant_id, x.id)
+        ELSE true END));
+  END
+  $fn$;
   REVOKE ALL ON FUNCTION app.v2_receipt_hidden(uuid, text, jsonb) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_receipt_hidden(uuid, text, jsonb) TO jobguard_runtime;
   DROP POLICY IF EXISTS v2_practice_job_receipt ON app.command_receipt;
@@ -204,9 +225,9 @@ BEGIN
   -- for reconciliation.
   CREATE OR REPLACE FUNCTION app.v2_capture_source_hidden_claim(t uuid, s uuid)
   RETURNS boolean
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.job_record_proposal p WHERE p.tenant_id = t AND p.source_id = s
-    AND app.v2_job_hidden(p.tenant_id, p.job_id::text)) $fn$;
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN RETURN (EXISTS (SELECT 1 FROM app.job_record_proposal p WHERE p.tenant_id = t AND p.source_id = s
+    AND app.v2_job_hidden(p.tenant_id, p.job_id::text))); END $fn$;
   REVOKE ALL ON FUNCTION app.v2_capture_source_hidden_claim(uuid, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_capture_source_hidden_claim(uuid, uuid) TO jobguard_runtime;
   DROP POLICY IF EXISTS v2_practice_firm ON app.capture_source;
