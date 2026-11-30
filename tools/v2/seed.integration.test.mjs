@@ -107,6 +107,7 @@ before(async () => {
   assert.equal(proposals.rowCount, 1);
   assert.equal(proposals.rows[0].model, "fixture-capture-v1");
   jobId = proposals.rows[0].job_id;
+  await installEnqueueLog();
 });
 after(async () => Promise.all([admin.end(), runtime.end(), identity.provider.repository.pool.end()]));
 
@@ -393,8 +394,8 @@ const planQuery = { version: "work-plan-query.v1" };
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
-  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"]) {
-  const { sessionId, realContext } = await signIn("builder");
+  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder") {
+  const { sessionId, realContext } = await signIn(localPart);
   const { capture, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
@@ -683,17 +684,114 @@ test("forced draft edit policies hide receipts and reject writes from the second
 
 const switchLive = () => ({ version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" });
 
+// V2-C7: the worker drains graphile jobs while a test runs, so counting the rows left in _private_jobs could
+// miss a job (19 -> 0) or catch one still draining (0 -> 2). Instead a test-setup-only trigger logs every insert
+// into _private_jobs with the database role that made it, so an enqueue counts even after the worker has
+// removed it. Two kinds are logged but not compared, because they happen on the minute whatever the test does:
+// the worker's own crontab ticks (graphile marks their payload _cron; the 0 -> 4 and 0 -> 5 failures), and the
+// jobs the worker's own roles enqueue from those ticks (discover_outbox re-enqueues execute_outbox for every
+// pending outbox row each minute). A step's own outbox rows and signals are still counted directly below, and
+// any job an app or test role enqueues counts, drained or not. The C7 guard test below checks this.
+const ENQUEUED = "graphile_worker jobs enqueued by the app";
+const WORKER_ROLES = ["jobguard_v2_queue", "jobguard_v2_actions", "jobguard_v2_shadow"];
+async function installEnqueueLog() {
+  // Each suite run starts a fresh log, even on a reused database.
+  await admin.query(`DROP TRIGGER IF EXISTS v2_seed_log_enqueue ON graphile_worker._private_jobs;
+    DROP TABLE IF EXISTS graphile_worker.v2_seed_enqueue_log;
+    CREATE TABLE graphile_worker.v2_seed_enqueue_log (
+      id bigserial PRIMARY KEY, task_id integer NOT NULL, cron boolean NOT NULL, enqueued_by name NOT NULL,
+      logged_at timestamptz NOT NULL DEFAULT clock_timestamp());
+    CREATE OR REPLACE FUNCTION graphile_worker.v2_seed_log_enqueue() RETURNS trigger LANGUAGE plpgsql
+      SECURITY DEFINER SET search_path = pg_catalog AS $$
+      BEGIN
+        -- session_user is the connecting role; SECURITY DEFINER changes only current_user.
+        INSERT INTO graphile_worker.v2_seed_enqueue_log (task_id, cron, enqueued_by)
+        VALUES (NEW.task_id, NEW.payload::jsonb ? '_cron', session_user);
+        RETURN NEW;
+      END $$;
+    REVOKE ALL ON FUNCTION graphile_worker.v2_seed_log_enqueue() FROM PUBLIC;
+    CREATE TRIGGER v2_seed_log_enqueue AFTER INSERT ON graphile_worker._private_jobs
+      FOR EACH ROW EXECUTE FUNCTION graphile_worker.v2_seed_log_enqueue();`);
+}
+// Wait until no job is locked or due, so a job a previous step enqueued late is not counted in the next window.
+// The wait is bounded and FAILS the test if the queue does not settle.
+async function settleQueue(timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { rows } = await admin.query(`SELECT t.identifier, count(*)::int AS n FROM graphile_worker._private_jobs j
+      JOIN graphile_worker._private_tasks t ON t.id = j.task_id
+      WHERE j.locked_at IS NOT NULL OR (j.attempts < j.max_attempts AND j.run_at <= now()) GROUP BY t.identifier`);
+    if (!rows.length) return;
+    if (Date.now() > deadline) assert.fail(`graphile queue did not settle in ${timeoutMs}ms: ${JSON.stringify(rows)}`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
 async function effectCounts() {
-  const tables = ["graphile_worker._private_jobs", "app.scheduled_readiness_plan", "app.practice_exposure_schedule",
+  await settleQueue();
+  const tables = ["app.scheduled_readiness_plan", "app.practice_exposure_schedule",
     "app.action_outbox", "infrastructure.outbox_signal", "app.job_assignment", "app.site_visit",
     "app.purchase_order_draft", "app.purchase_order_revision", "app.purchase_order_placement",
     "app.synthetic_obligation", "app.recovery_fee_derivation", "app.recovery_fee_journal", "app.success_fee_derivation",
     "app.success_fee_journal", "app.platform_fee_statement", "app.payment_fee_statement",
     "app.job_activation", "app.job_activation_terms", "app.cap_snapshot"];
-  const { rows: [counts] } = await admin.query(`SELECT ${tables.map(table =>
-    `(SELECT count(*)::int FROM ${table}) AS "${table}"`).join(", ")}`);
+  const { rows: [counts] } = await admin.query(`SELECT
+    (SELECT count(*)::int FROM graphile_worker.v2_seed_enqueue_log WHERE NOT cron AND enqueued_by <> ALL($1::name[])) AS "${ENQUEUED}",
+    ${tables.map(table => `(SELECT count(*)::int FROM ${table}) AS "${table}"`).join(", ")}`, [WORKER_ROLES]);
   return counts;
 }
+
+test("C7 effectCounts counts every app enqueue, even one already drained, and leaves out only the worker's own minute work", async () => {
+  const before = await effectCounts();
+  const probe = "v2_seed_c7_probe";
+  const { rows: [{ id }] } = await admin.query("SELECT (graphile_worker.add_job($1, '{}'::json)).id", [probe]);
+  // Drain it the way the worker would: the row is gone, the enqueue must still count.
+  await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [id]);
+  const drained = await effectCounts();
+  assert.equal(drained[ENQUEUED], before[ENQUEUED] + 1, "a drained enqueue still counts");
+  assert.deepEqual({ ...drained, [ENQUEUED]: before[ENQUEUED] }, before, "nothing else moved");
+  // A crontab tick is logged but does not count.
+  const { rows: [{ id: tick }] } = await admin.query(
+    `SELECT (graphile_worker.add_job($1, json_build_object('_cron', json_build_object('ts', now(), 'backfilled', false)))).id`, [probe]);
+  await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [tick]);
+  assert.deepEqual(await effectCounts(), drained, "a crontab tick does not count");
+  const { rows } = await admin.query(`SELECT cron FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 ORDER BY l.id`, [probe]);
+  assert.deepEqual(rows.map(row => row.cron), [false, true], "both enqueues were logged");
+  // Every job the app enqueues in this suite so far is app work: none carries the crontab marker.
+  const { rows: [{ n }] } = await admin.query(`SELECT count(*)::int AS n FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id
+    WHERE l.cron AND t.identifier NOT IN (SELECT identifier FROM graphile_worker._private_known_crontabs) AND t.identifier <> $1`, [probe]);
+  assert.equal(n, 0, "only the worker's own crontab tasks carry _cron");
+  // The roles left out are exactly the worker's, and they exist; the app's runtime role is never left out.
+  const { rows: roles } = await admin.query("SELECT rolname FROM pg_roles WHERE rolname = ANY($1::name[]) ORDER BY rolname", [WORKER_ROLES]);
+  assert.deepEqual(roles.map(row => row.rolname), [...WORKER_ROLES].sort());
+  assert.ok(!WORKER_ROLES.includes("jobguard_runtime") && !WORKER_ROLES.includes("jobguard_v2_admin"));
+  const { rows: [{ by }] } = await admin.query(`SELECT enqueued_by AS by FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 ORDER BY l.id LIMIT 1`, [probe]);
+  assert.equal(by, "jobguard_v2_admin", "the log names the role that enqueued");
+  // Each worker role, through its own login (not SET ROLE): a job it enqueues is logged under that
+  // login and is not counted. A worker login without access to the queue schema can't enqueue directly.
+  const logins = { jobguard_v2_queue: settings.GRAPHILE_DATABASE_URL, jobguard_v2_actions: settings.WORKER_DATABASE_URL,
+    jobguard_v2_shadow: settings.SHADOW_DATABASE_URL };
+  assert.deepEqual(Object.keys(logins).sort(), [...WORKER_ROLES].sort());
+  const enqueuedBy = [];
+  for (const [role, connectionString] of Object.entries(logins)) {
+    const worker = new Pool({ connectionString, max: 1 });
+    try {
+      assert.equal((await worker.query("SELECT session_user::text AS who")).rows[0].who, role, `${role} logs in as itself`);
+      const added = await worker.query("SELECT (graphile_worker.add_job($1, '{}'::json)).id", [probe]).then(result => result.rows[0].id,
+        error => { assert.equal(error.code, "42501", `${role} is refused only for lack of privilege`); return null; });
+      if (added === null) continue;
+      enqueuedBy.push(role);
+      await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [added]);
+    } finally { await worker.end(); }
+  }
+  assert.ok(enqueuedBy.includes("jobguard_v2_queue"), "the queue login, which runs the crontab, can enqueue");
+  const { rows: logged } = await admin.query(`SELECT enqueued_by::text AS by FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 AND NOT l.cron ORDER BY l.id`, [probe]);
+  assert.deepEqual(logged.map(row => row.by), ["jobguard_v2_admin", ...enqueuedBy], "each worker enqueue is logged under its own login");
+  assert.deepEqual(await effectCounts(), drained, "worker enqueues do not count");
+});
 
 test("exact acceptance freezes the issued revision without scheduling, sending, booking, ordering or charging", async () => {
   const { draftJob, lines, save, read, edit } = await draftForPlan();
@@ -4591,6 +4689,173 @@ test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
 });
 
 // must stay the last test: it signs the cached builder out
+// V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
+const clashApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).planClashes;
+const jobTitle = async id => (await admin.query("SELECT title FROM app.job WHERE id = $1", [id])).rows[0].title;
+const writeCounts = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.audit_event) AS events,
+  (SELECT count(*)::int FROM app.v2_work_plan) AS plans, (SELECT count(*)::int FROM app.v2_work_plan_edit) AS edits`)).rows[0];
+async function bookedPlan(crewId, date, localPart = "builder") {
+  const draft = await draftForPlan(undefined, undefined, localPart);
+  const plan = await draft.read();
+  const [task] = plan.tasks;
+  await draft.edit(planEdit(plan, task, { assigneeRef: crewId }));
+  await draft.edit(planEdit(await draft.read(), task, { scheduledDate: date }));
+  return { ...draft, task };
+}
+
+test("E5A: one crew record booked on the same day on two jobs reports the clash on both; moving a day clears it", async () => {
+  const { sessionId } = await signIn("builder");
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const first = await bookedPlan(tiler.crewId, "2027-03-01");
+  const second = await bookedPlan(tiler.crewId, "2027-03-01");
+  const clashes = clashApp(sessionId);
+  const before = await writeCounts();
+  const forFirst = await clashes.read(first.draftJob);
+  const forSecond = await clashes.read(second.draftJob);
+  assert.deepEqual(await writeCounts(), before, "the check writes nothing and appends no audit event");
+  assert.deepEqual(forFirst, { version: "v2-plan-clashes.v1", jobId: first.draftJob, tasks: [{ scopeItemId: first.task.scopeItemId,
+    taskKey: first.task.key, scheduledDate: "2027-03-01", clashes: [{ jobTitle: await jobTitle(second.draftJob), scheduledDate: "2027-03-01" }] }] });
+  assert.deepEqual(forSecond.tasks.map(task => [task.scopeItemId, task.taskKey, task.clashes]), [[second.task.scopeItemId,
+    second.task.key, [{ jobTitle: await jobTitle(first.draftJob), scheduledDate: "2027-03-01" }]]]);
+  assert.doesNotMatch(JSON.stringify(forFirst), new RegExp(`${second.draftJob}|${tiler.crewId}|Tia`, "u"),
+    "the other job is named by title and date only");
+
+  await second.edit(planEdit(await second.read(), second.task, { scheduledDate: "2027-03-02" }));
+  assert.deepEqual((await clashes.read(first.draftJob)).tasks, []);
+  assert.deepEqual((await clashes.read(second.draftJob)).tasks, []);
+});
+
+test("E5A: free text never matches, and the check never creates a plan", async () => {
+  const { sessionId } = await signIn("builder");
+  const fresh = await draftForPlan();
+  const plans = async () => (await admin.query("SELECT count(*)::int AS count FROM app.v2_work_plan WHERE job_id = $1",
+    [fresh.draftJob])).rows[0].count;
+  assert.deepEqual((await clashApp(sessionId).read(fresh.draftJob)).tasks, []);
+  assert.equal(await plans(), 0, "reading clashes before the Plan screen opens generates nothing");
+  // Two jobs with the same typed name on the same day: no crew record, so no clash.
+  for (const draft of [fresh, await draftForPlan()]) {
+    const plan = await draft.read();
+    await draft.edit(planEdit(plan, plan.tasks[0], { assignee: "Tia Fictional" }));
+    await draft.edit(planEdit(await draft.read(), plan.tasks[0], { scheduledDate: "2027-03-05" }));
+  }
+  assert.deepEqual((await clashApp(sessionId).read(fresh.draftJob)).tasks, []);
+});
+
+test("E5A: the second firm's same-named crew on the same day gives no clash and no data", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const mine = await crewApp(owner.sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const theirs = await crewApp(outsider.sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const ours = await bookedPlan(mine.crewId, "2027-03-10");
+  const other = await bookedPlan(theirs.crewId, "2027-03-10", "second-builder");
+  assert.deepEqual((await clashApp(owner.sessionId).read(ours.draftJob)).tasks, []);
+  assert.deepEqual((await clashApp(outsider.sessionId).read(other.draftJob)).tasks, []);
+  // The second firm cannot read the first firm's job through the check at all.
+  await assert.rejects(clashApp(outsider.sessionId).read(ours.draftJob), { code: "NOT_FOUND" });
+  // Even with a raw query in its own firm context, none of the first firm's plan edits are visible.
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const { rowCount } = await withTenant(runtime, context, db => db.$client.query(
+    "SELECT FROM app.v2_work_plan_edit WHERE job_id = $1", [ours.draftJob]));
+  assert.equal(rowCount, 0);
+  // A second booking in the first firm still clashes, so the empty result above is the firm boundary, not a miss.
+  const again = await bookedPlan(mine.crewId, "2027-03-10");
+  assert.deepEqual((await clashApp(owner.sessionId).read(ours.draftJob)).tasks[0].clashes,
+    [{ jobTitle: await jobTitle(again.draftJob), scheduledDate: "2027-03-10" }]);
+});
+
+// Issues a booked draft's quote through the app's own commands, as the acceptance test does.
+async function issuedBooking(booked) {
+  const { sessionId, cookies, csrfToken } = await signIn("builder");
+  const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const party = await parties.view({ sessionId }, booked.draftJob);
+  const email = "customer@jobguard-v2.invalid";
+  await parties.command({ sessionId }, booked.draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Clash Customer", email, phone: "+447700900046" },
+    customerRef: null, site: { version: "site.v1", addressLines: ["9 Pretend Row"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId, documentVersion, contentHash } } = await quote.preview(booked.draftJob, {
+    version: "quote-preview-command.v1", recipient: email });
+  await quote.issue(booked.draftJob, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash,
+    recipient: email });
+  await json(await request(`/api/jobs/${booked.draftJob}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId, mode: "success" } }));
+  const target = { documentId, documentVersion, documentHash: contentHash };
+  const dispose = kind => quote.disposition(booked.draftJob, { ...target, version: "quote-disposition-command.v1",
+    commandId: randomUUID(), kind, occurredAt: new Date().toISOString() });
+  const accept = () => quote.accept(booked.draftJob, { ...target, version: "quote-acceptance-command.v1",
+    commandId: randomUUID(), statedCustomerName: "Fictional Clash Customer", statedMethod: "verbal",
+    acceptedAt: new Date().toISOString() });
+  const activate = async () => json(await request(`/api/jobs/${booked.draftJob}/quotes/activation`,
+    { cookies, csrf: csrfToken, body: switchLive() }));
+  return { dispose, accept, activate };
+}
+
+test("E5A: a lost job and a cancelled acceptance book no one; accepting again books the crew again", async () => {
+  const { sessionId } = await signIn("builder");
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const own = await bookedPlan(tiler.crewId, "2027-03-20");
+  const declined = await bookedPlan(tiler.crewId, "2027-03-20");
+  const accepted = await bookedPlan(tiler.crewId, "2027-03-20");
+  const titlesFor = async job => ((await clashApp(sessionId).read(job.draftJob)).tasks[0]?.clashes ?? [])
+    .map(clash => clash.jobTitle);
+  const clashTitles = () => titlesFor(own);
+  const [declinedTitle, acceptedTitle] = [await jobTitle(declined.draftJob), await jobTitle(accepted.draftJob)];
+  assert.deepEqual(await clashTitles(), [declinedTitle, acceptedTitle].sort((a, b) => a.localeCompare(b)));
+
+  await (await issuedBooking(declined)).dispose("declined");
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "a lost job books no one");
+
+  const quote = await issuedBooking(accepted);
+  await quote.accept();
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "an accepted job still books its crew");
+  assert.deepEqual(await titlesFor(accepted), [await jobTitle(own.draftJob)]);
+  const plans = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan WHERE job_id = $1",
+    [accepted.draftJob])).rows[0].n;
+  const kept = await plans();
+  await quote.dispose("acceptance_cancelled");
+  assert.deepEqual(await clashTitles(), [], "a cancelled acceptance books no one");
+  assert.deepEqual(await titlesFor(accepted), [], "and its own card clears too");
+  assert.equal(await plans(), kept, "its plan is kept");
+  assert.equal((await accepted.read()).tasks[0].assigneeRef, tiler.crewId, "and so is its booking");
+  await quote.accept();
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "accepting again books the crew again");
+  assert.deepEqual(await titlesFor(accepted), [await jobTitle(own.draftJob)]);
+});
+
+test("E5A: a closed live job books no one on either card, and its plan is kept", async () => {
+  const { sessionId } = await signIn("builder");
+  const { workState } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const own = await bookedPlan(tiler.crewId, "2027-03-25");
+  const live = await bookedPlan(tiler.crewId, "2027-03-25");
+  const quote = await issuedBooking(live);
+  await quote.accept();
+  await quote.activate();
+  const titlesFor = async job => ((await clashApp(sessionId).read(job.draftJob)).tasks[0]?.clashes ?? [])
+    .map(clash => clash.jobTitle);
+  const [ownTitle, liveTitle] = [await jobTitle(own.draftJob), await jobTitle(live.draftJob)];
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[liveTitle], [ownTitle]], "a live job books its crew");
+  const command = async (action, fields) => {
+    const state = await workState.get(live.draftJob);
+    return workState.command(live.draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+      expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action, ...fields(state) });
+  };
+  const closed = await command("close", () => ({ reason: "cancelled_by_customer", note: "Fictional customer cancelled the work" }));
+  assert.equal(closed.events.at(-1).kind, "closed");
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []], "a closed job books no one, on either card");
+  assert.equal((await live.read()).tasks[0].assigneeRef, tiler.crewId, "its plan and booking are kept");
+  // Reopening needs capacity admission, which the practice sandbox does not have yet, so the job stays
+  // closed and still books no one. The check reads the latest closed or reopened event, so a reopened
+  // job counts again once reopening is admitted.
+  await assert.rejects(command("reopen", () => ({ closeEventId: closed.events.at(-1).id })),
+    { code: "CAPACITY_ADMISSION_UNAVAILABLE" });
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []]);
+});
+
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
