@@ -394,8 +394,8 @@ const planQuery = { version: "work-plan-query.v1" };
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
-  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"]) {
-  const { sessionId, realContext } = await signIn("builder");
+  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder") {
+  const { sessionId, realContext } = await signIn(localPart);
   const { capture, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
@@ -2907,6 +2907,173 @@ test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
 });
 
 // must stay the last test: it signs the cached builder out
+// V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
+const clashApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).planClashes;
+const jobTitle = async id => (await admin.query("SELECT title FROM app.job WHERE id = $1", [id])).rows[0].title;
+const writeCounts = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.audit_event) AS events,
+  (SELECT count(*)::int FROM app.v2_work_plan) AS plans, (SELECT count(*)::int FROM app.v2_work_plan_edit) AS edits`)).rows[0];
+async function bookedPlan(crewId, date, localPart = "builder") {
+  const draft = await draftForPlan(undefined, undefined, localPart);
+  const plan = await draft.read();
+  const [task] = plan.tasks;
+  await draft.edit(planEdit(plan, task, { assigneeRef: crewId }));
+  await draft.edit(planEdit(await draft.read(), task, { scheduledDate: date }));
+  return { ...draft, task };
+}
+
+test("E5A: one crew record booked on the same day on two jobs reports the clash on both; moving a day clears it", async () => {
+  const { sessionId } = await signIn("builder");
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const first = await bookedPlan(tiler.crewId, "2027-03-01");
+  const second = await bookedPlan(tiler.crewId, "2027-03-01");
+  const clashes = clashApp(sessionId);
+  const before = await writeCounts();
+  const forFirst = await clashes.read(first.draftJob);
+  const forSecond = await clashes.read(second.draftJob);
+  assert.deepEqual(await writeCounts(), before, "the check writes nothing and appends no audit event");
+  assert.deepEqual(forFirst, { version: "v2-plan-clashes.v1", jobId: first.draftJob, tasks: [{ scopeItemId: first.task.scopeItemId,
+    taskKey: first.task.key, scheduledDate: "2027-03-01", clashes: [{ jobTitle: await jobTitle(second.draftJob), scheduledDate: "2027-03-01" }] }] });
+  assert.deepEqual(forSecond.tasks.map(task => [task.scopeItemId, task.taskKey, task.clashes]), [[second.task.scopeItemId,
+    second.task.key, [{ jobTitle: await jobTitle(first.draftJob), scheduledDate: "2027-03-01" }]]]);
+  assert.doesNotMatch(JSON.stringify(forFirst), new RegExp(`${second.draftJob}|${tiler.crewId}|Tia`, "u"),
+    "the other job is named by title and date only");
+
+  await second.edit(planEdit(await second.read(), second.task, { scheduledDate: "2027-03-02" }));
+  assert.deepEqual((await clashes.read(first.draftJob)).tasks, []);
+  assert.deepEqual((await clashes.read(second.draftJob)).tasks, []);
+});
+
+test("E5A: free text never matches, and the check never creates a plan", async () => {
+  const { sessionId } = await signIn("builder");
+  const fresh = await draftForPlan();
+  const plans = async () => (await admin.query("SELECT count(*)::int AS count FROM app.v2_work_plan WHERE job_id = $1",
+    [fresh.draftJob])).rows[0].count;
+  assert.deepEqual((await clashApp(sessionId).read(fresh.draftJob)).tasks, []);
+  assert.equal(await plans(), 0, "reading clashes before the Plan screen opens generates nothing");
+  // Two jobs with the same typed name on the same day: no crew record, so no clash.
+  for (const draft of [fresh, await draftForPlan()]) {
+    const plan = await draft.read();
+    await draft.edit(planEdit(plan, plan.tasks[0], { assignee: "Tia Fictional" }));
+    await draft.edit(planEdit(await draft.read(), plan.tasks[0], { scheduledDate: "2027-03-05" }));
+  }
+  assert.deepEqual((await clashApp(sessionId).read(fresh.draftJob)).tasks, []);
+});
+
+test("E5A: the second firm's same-named crew on the same day gives no clash and no data", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const mine = await crewApp(owner.sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const theirs = await crewApp(outsider.sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const ours = await bookedPlan(mine.crewId, "2027-03-10");
+  const other = await bookedPlan(theirs.crewId, "2027-03-10", "second-builder");
+  assert.deepEqual((await clashApp(owner.sessionId).read(ours.draftJob)).tasks, []);
+  assert.deepEqual((await clashApp(outsider.sessionId).read(other.draftJob)).tasks, []);
+  // The second firm cannot read the first firm's job through the check at all.
+  await assert.rejects(clashApp(outsider.sessionId).read(ours.draftJob), { code: "NOT_FOUND" });
+  // Even with a raw query in its own firm context, none of the first firm's plan edits are visible.
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const { rowCount } = await withTenant(runtime, context, db => db.$client.query(
+    "SELECT FROM app.v2_work_plan_edit WHERE job_id = $1", [ours.draftJob]));
+  assert.equal(rowCount, 0);
+  // A second booking in the first firm still clashes, so the empty result above is the firm boundary, not a miss.
+  const again = await bookedPlan(mine.crewId, "2027-03-10");
+  assert.deepEqual((await clashApp(owner.sessionId).read(ours.draftJob)).tasks[0].clashes,
+    [{ jobTitle: await jobTitle(again.draftJob), scheduledDate: "2027-03-10" }]);
+});
+
+// Issues a booked draft's quote through the app's own commands, as the acceptance test does.
+async function issuedBooking(booked) {
+  const { sessionId, cookies, csrfToken } = await signIn("builder");
+  const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const party = await parties.view({ sessionId }, booked.draftJob);
+  const email = "customer@jobguard-v2.invalid";
+  await parties.command({ sessionId }, booked.draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Clash Customer", email, phone: "+447700900046" },
+    customerRef: null, site: { version: "site.v1", addressLines: ["9 Pretend Row"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId, documentVersion, contentHash } } = await quote.preview(booked.draftJob, {
+    version: "quote-preview-command.v1", recipient: email });
+  await quote.issue(booked.draftJob, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash,
+    recipient: email });
+  await json(await request(`/api/jobs/${booked.draftJob}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId, mode: "success" } }));
+  const target = { documentId, documentVersion, documentHash: contentHash };
+  const dispose = kind => quote.disposition(booked.draftJob, { ...target, version: "quote-disposition-command.v1",
+    commandId: randomUUID(), kind, occurredAt: new Date().toISOString() });
+  const accept = () => quote.accept(booked.draftJob, { ...target, version: "quote-acceptance-command.v1",
+    commandId: randomUUID(), statedCustomerName: "Fictional Clash Customer", statedMethod: "verbal",
+    acceptedAt: new Date().toISOString() });
+  const activate = async () => json(await request(`/api/jobs/${booked.draftJob}/quotes/activation`,
+    { cookies, csrf: csrfToken, body: switchLive() }));
+  return { dispose, accept, activate };
+}
+
+test("E5A: a lost job and a cancelled acceptance book no one; accepting again books the crew again", async () => {
+  const { sessionId } = await signIn("builder");
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const own = await bookedPlan(tiler.crewId, "2027-03-20");
+  const declined = await bookedPlan(tiler.crewId, "2027-03-20");
+  const accepted = await bookedPlan(tiler.crewId, "2027-03-20");
+  const titlesFor = async job => ((await clashApp(sessionId).read(job.draftJob)).tasks[0]?.clashes ?? [])
+    .map(clash => clash.jobTitle);
+  const clashTitles = () => titlesFor(own);
+  const [declinedTitle, acceptedTitle] = [await jobTitle(declined.draftJob), await jobTitle(accepted.draftJob)];
+  assert.deepEqual(await clashTitles(), [declinedTitle, acceptedTitle].sort((a, b) => a.localeCompare(b)));
+
+  await (await issuedBooking(declined)).dispose("declined");
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "a lost job books no one");
+
+  const quote = await issuedBooking(accepted);
+  await quote.accept();
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "an accepted job still books its crew");
+  assert.deepEqual(await titlesFor(accepted), [await jobTitle(own.draftJob)]);
+  const plans = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan WHERE job_id = $1",
+    [accepted.draftJob])).rows[0].n;
+  const kept = await plans();
+  await quote.dispose("acceptance_cancelled");
+  assert.deepEqual(await clashTitles(), [], "a cancelled acceptance books no one");
+  assert.deepEqual(await titlesFor(accepted), [], "and its own card clears too");
+  assert.equal(await plans(), kept, "its plan is kept");
+  assert.equal((await accepted.read()).tasks[0].assigneeRef, tiler.crewId, "and so is its booking");
+  await quote.accept();
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "accepting again books the crew again");
+  assert.deepEqual(await titlesFor(accepted), [await jobTitle(own.draftJob)]);
+});
+
+test("E5A: a closed live job books no one on either card, and its plan is kept", async () => {
+  const { sessionId } = await signIn("builder");
+  const { workState } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const own = await bookedPlan(tiler.crewId, "2027-03-25");
+  const live = await bookedPlan(tiler.crewId, "2027-03-25");
+  const quote = await issuedBooking(live);
+  await quote.accept();
+  await quote.activate();
+  const titlesFor = async job => ((await clashApp(sessionId).read(job.draftJob)).tasks[0]?.clashes ?? [])
+    .map(clash => clash.jobTitle);
+  const [ownTitle, liveTitle] = [await jobTitle(own.draftJob), await jobTitle(live.draftJob)];
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[liveTitle], [ownTitle]], "a live job books its crew");
+  const command = async (action, fields) => {
+    const state = await workState.get(live.draftJob);
+    return workState.command(live.draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+      expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action, ...fields(state) });
+  };
+  const closed = await command("close", () => ({ reason: "cancelled_by_customer", note: "Fictional customer cancelled the work" }));
+  assert.equal(closed.events.at(-1).kind, "closed");
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []], "a closed job books no one, on either card");
+  assert.equal((await live.read()).tasks[0].assigneeRef, tiler.crewId, "its plan and booking are kept");
+  // Reopening needs capacity admission, which the practice sandbox does not have yet, so the job stays
+  // closed and still books no one. The check reads the latest closed or reopened event, so a reopened
+  // job counts again once reopening is admitted.
+  await assert.rejects(command("reopen", () => ({ closeEventId: closed.events.at(-1).id })),
+    { code: "CAPACITY_ADMISSION_UNAVAILABLE" });
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []]);
+});
+
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");

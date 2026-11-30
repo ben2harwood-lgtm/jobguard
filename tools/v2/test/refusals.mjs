@@ -46,6 +46,8 @@ export const builderGetRoutes = [
   { path: "/api/v2-backend/jobs/{jobId}/work-plan", expect: body => body.planMade === false
     ? assert.deepEqual(body, { planMade: false })
     : (assert.equal(body.planMade, true), assert.ok(Array.isArray(body.tasks)), assert.equal(typeof body.version, "number")) },
+  // V2-E5A same-firm double-booking check.
+  { path: "/api/v2-backend/jobs/{jobId}/plan-clashes", expect: (body, { jobId }) => { assert.equal(body.version, "v2-plan-clashes.v1"); assert.equal(body.jobId, jobId); assert.ok(Array.isArray(body.tasks)); } },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {
