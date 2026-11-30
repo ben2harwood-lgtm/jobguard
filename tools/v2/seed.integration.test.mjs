@@ -3903,7 +3903,8 @@ test("K5 a fresh schedule waits for a cancelling acceptance's job lock, then is 
     await cancelling.query("SET LOCAL session_replication_role = replica");
     await cancelling.query("SELECT 1 FROM app.job WHERE id=$1 FOR UPDATE", [fixture.draftJob]);
     let settled = false;
-    pending = fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, [{ kind: "acceptance" }]))
+    pending = fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, [{ kind: "acceptance" },
+      { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]))
       .finally(() => { settled = true; });
     pending.catch(() => {});
     await new Promise(resolve => setTimeout(resolve, 500));
