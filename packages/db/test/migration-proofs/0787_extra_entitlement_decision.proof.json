@@ -311,10 +311,11 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "f3ba2a0943b7d13b8416fb8096527077dea43f72fca20e9e1e2c924b3d99836e",
+        "definitionSha256": "1d81438b8350d5d07e73a30267c67d19639cb307d110c19a69c595486862da58",
         "staticWrites": [],
         "staticCalls": [
           "app.xa_entitlement_flags",
+          "app.xa_entitlement_inherited_outcome",
           "app.xa_entitlement_valid_outcome"
         ]
       }
@@ -374,6 +375,25 @@
         "publicExecute": false,
         "otherExecute": [],
         "definitionSha256": "5e22749366353518e3405c9ee50285a6db8dc1a895eb89d02a7e456d87347ad4",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "6fbedf0a8f6eb195cf81df1b2274be62a4211b19ef6b1e607969dfb5c474c1ac",
         "staticWrites": [],
         "staticCalls": []
       }
@@ -1933,6 +1953,21 @@
       "after": {
         "nspname": "app",
         "proname": "xa_entitlement_valid_outcome",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_inherited_outcome",
         "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
         "proowner": "jobguard_migration",
         "proacl": "{jobguard_migration=X/jobguard_migration}",

@@ -53,7 +53,7 @@ A decision counts for a request only while:
 1. its binding is the request's binding, and
 2. its work-order revision is still the order's current revision.
 
-A binding whose decisions are all stale (made against an older order revision) stays held whatever its flags: a surveyor must reconsider and record a fresh decision. A new price revision is a new binding, judged by its own flags and decisions.
+A binding whose decisions are all stale (made against an older order revision) stays held whatever its flags: a surveyor must reconsider and record a fresh decision. A new price revision is a new binding, judged by its own flags and decisions, with one carry-over: while the new binding has no decision of its own, the latest decision on the nearest earlier binding that has one still counts against it. So an `included_*` or `unclear` hold survives a reprice (even one that clears every flag, or falls in a rules-only band) until a surveyor records a fresh decision on the new binding. An earlier `additional` is never carried over.
 
 A new price revision, or a new order revision, needs a fresh decision. A screen may pre-fill the last one, but the server never carries it over. The Northside practice approvals screen gives the surveyor this step. Only the surveyor's list carries the binding, order revision and recorded outcome. A draft is tied to the binding, order revision and latest decision shown when it was begun: if a reload brings a newer one, the draft is not sent and the surveyor starts again. A draft keeps one command id, so a retry after an uncertain answer replays the saved decision; an edit or a definite refusal starts a new command.
 

@@ -140,10 +140,27 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  WHERE(d.tenant_id,d.job_id,d.variation_id,d.binding_id)=(p_tenant,p_job,p_variation,p_binding) AND d.work_order_revision_id=c.revision_id
  ORDER BY d.decision_number DESC LIMIT 1
 $$;
+-- A repriced extra is a new binding with no decisions of its own. A hold on the binding it replaced must not fall away with the price: the latest
+-- decision on the nearest earlier binding (walking predecessor_binding_id) that has any decision is inherited, so an included or unclear hold
+-- still needs a fresh decision on the new binding. An earlier `additional` (or no earlier decision) leaves the new binding judged by its own flags.
+CREATE FUNCTION app.xa_entitlement_inherited_outcome(p_tenant uuid,p_job uuid,p_variation uuid,p_binding uuid) RETURNS text
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ WITH RECURSIVE chain(id,depth) AS(
+  SELECT b.predecessor_binding_id,1 FROM app.extra_approval_revision_binding b
+   WHERE(b.tenant_id,b.job_id,b.variation_id,b.id)=(p_tenant,p_job,p_variation,p_binding) AND b.predecessor_binding_id IS NOT NULL
+  UNION ALL
+  SELECT b.predecessor_binding_id,chain.depth+1 FROM chain JOIN app.extra_approval_revision_binding b
+   ON(b.tenant_id,b.job_id,b.variation_id,b.id)=(p_tenant,p_job,p_variation,chain.id)
+   WHERE b.predecessor_binding_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM app.extra_entitlement_decision d
+    WHERE(d.tenant_id,d.job_id,d.variation_id,d.binding_id)=(p_tenant,p_job,p_variation,chain.id)))
+ SELECT d.outcome FROM chain JOIN app.extra_entitlement_decision d ON(d.tenant_id,d.job_id,d.variation_id,d.binding_id)=(p_tenant,p_job,p_variation,chain.id)
+ ORDER BY chain.depth,d.decision_number DESC LIMIT 1
+$$;
 CREATE FUNCTION app.xa_entitlement_blocked(p_tenant uuid,p_job uuid,p_variation uuid,p_binding uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  SELECT CASE WHEN o IS NOT NULL THEN o<>'additional'
   WHEN EXISTS(SELECT 1 FROM app.extra_entitlement_decision d WHERE(d.tenant_id,d.job_id,d.variation_id,d.binding_id)=(p_tenant,p_job,p_variation,p_binding)) THEN true
+  WHEN coalesce(app.xa_entitlement_inherited_outcome(p_tenant,p_job,p_variation,p_binding),'additional')<>'additional' THEN true
   ELSE cardinality(app.xa_entitlement_flags(p_tenant,p_job,p_variation,p_binding))>0 END
  FROM app.xa_entitlement_valid_outcome(p_tenant,p_job,p_variation,p_binding) o
 $$;
@@ -569,10 +586,11 @@ END $$;
 
 ALTER FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
+ALTER FUNCTION app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_blocked(uuid,uuid,uuid,uuid) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_entitlement_guard() OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) OWNER TO jobguard_migration;
-REVOKE ALL ON FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid),app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_blocked(uuid,uuid,uuid,uuid),
+REVOKE ALL ON FUNCTION app.xa_entitlement_flags(uuid,uuid,uuid,uuid),app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid),app.xa_entitlement_blocked(uuid,uuid,uuid,uuid),
  app.xa_entitlement_guard() FROM PUBLIC,jobguard_runtime,jobguard_identity,jobguard_infrastructure;
 REVOKE ALL ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) FROM PUBLIC,jobguard_identity,jobguard_infrastructure;
 GRANT EXECUTE ON FUNCTION app.xa_decide_entitlement(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,text,text) TO jobguard_runtime;

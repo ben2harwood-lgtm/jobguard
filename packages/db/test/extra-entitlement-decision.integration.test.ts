@@ -174,6 +174,32 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     expect(await facts(s.requestId)).toHaveLength(1);
   });
 
+  it("keeps an unclear hold through rejection and a quantity correction, even when the corrected price falls in a rules-only band", async () => {
+    // Up to 500p needs no person; above it a supervisor. CLEAR-GUTTER is 350p a metre, so 2 metres needs the supervisor and 1 metre does not.
+    await contract("no", { ...structuredClone(demoRules), bands: [{ upToPence: 500, steps: [] }, { upToPence: null, steps: [demoRules.bands[0]!.steps[0]!] }] });
+    const s = await coded("2");
+    await decide(s, "unclear", surveyor(), "needs_client_instruction");
+    await repo.rejectExtra(await as(sup()), sup(), { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_not_agreed" });
+    const revised = await repo.reviseExtra(await as(surveyor()), surveyor(), { version: "revise-extra.v2", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId,
+      basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "1" }, reason: "response_to_rejection", answersRequestId: s.requestId });
+    const next = { ...s, bindingId: String(revised.bindingId), requestId: String(revised.requestId), hash: String(revised.revisionHash), net: Number(revised.netPence) };
+    // The new binding has no flag of its own, but the unclear hold carries over: repricing does not approve it by rule.
+    expect(await flags(s.jobId, s.extraId, next.bindingId)).toEqual([]);
+    expect(revised).toMatchObject({ entitlementHeld: true }); expect(revised.state).not.toBe("approved");
+    expect(await outcome(next.requestId)).toBeNull();
+    // A fresh decision on the new binding records the held rule step and approves.
+    expect(await decide(next)).toMatchObject({ ruleStepRecorded: true, state: "approved" });
+    expect(await outcome(next.requestId)).toMatchObject({ kind: "approved", by_rule: true });
+    // An earlier additional is never a hold: the same correction after an additional decision is judged by its own flags and approved by rule.
+    const t = await coded("2");
+    await decide(t, "additional");
+    await repo.rejectExtra(await as(sup()), sup(), { ...approveInput(t, 0), version: "reject-extra.v1", reasonCode: "price_not_agreed" });
+    const auto = await repo.reviseExtra(await as(surveyor()), surveyor(), { version: "revise-extra.v2", commandId: randomUUID(), jobId: t.jobId, extraId: t.extraId,
+      basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "1" }, reason: "response_to_rejection", answersRequestId: t.requestId });
+    expect(auto).toMatchObject({ state: "approved" });
+    await contract("no");
+  });
+
   it("passes the client's approval with no decision: the client path reads the same contract rule and basis as the contractor's", async () => {
     const s = await coded("300");
     expect(s.net).toBeGreaterThan(100000);
