@@ -122,6 +122,9 @@ describe("Plan card after changes in the job workspace", () => {
 
   it("V2-C9: a plan that is not made yet shows Make the plan; pressing it makes the plan once and shows its tasks", async () => {
     const makeButton = () => shown().find(node => node.type === "button" && node.props.children === "Make the plan");
+    const heard: unknown[] = [];
+    const listen = (event: Event) => heard.push((event as CustomEvent).detail);
+    window.addEventListener(PLAN_SAVED_EVENT, listen);
     request.mockResolvedValueOnce(Response.json({ planMade: false }));
     await mount();
     await vi.waitFor(() => expect(makeButton()).toBeDefined());
@@ -135,6 +138,8 @@ describe("Plan card after changes in the job workspace", () => {
     expect(JSON.parse(String(init!.body))).toEqual({ version: "work-plan-make-command.v1" });
     expect(makeButton()).toBeUndefined();
     expect(empty()).toBe(false);
+    window.removeEventListener(PLAN_SAVED_EVENT, listen);
+    expect(heard).toEqual([{ jobId }]); // the crew briefs re-read once the plan exists
   });
 
   it("stops listening once the card is gone", async () => {

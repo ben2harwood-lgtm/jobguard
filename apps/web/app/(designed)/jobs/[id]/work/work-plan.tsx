@@ -216,6 +216,8 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       const view = await requestPlan<PlanView>(`${path}/make`, { version: "work-plan-make-command.v1" });
       reads.current++;
       show(view);
+      // The crew briefs offer trades only once the plan exists, so tell them it now does.
+      window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
     } catch {
       setProblem({ message: "The plan could not be made. Your job is unchanged. Try again." });
     } finally {
