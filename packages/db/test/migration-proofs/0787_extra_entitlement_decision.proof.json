@@ -414,7 +414,7 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "ffc44f0c9f73c16d45a38c4dabb91879c0b7280c964abb8706985b40a9c20c11",
+        "definitionSha256": "6780733b3b52c43d63860beace07418b6d6bec71315fb3fd9a2f3f78a4ebf02c",
         "staticWrites": [],
         "staticCalls": [
           "app.sor_line_net_pence"

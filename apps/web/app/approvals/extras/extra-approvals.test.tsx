@@ -220,11 +220,14 @@ it("offers the surveyor a correction of a pending price made against an older or
   }));
   render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
   expect(nodes(render()).some(n => n.props["data-testid"] === "correct-price")).toBe(true);
-  nodes(render()).find(n => n.props.id === "revise-qty-extra-a")!.props.onChange!({ target: { value: "10" } });
+  // The form starts from the claim the price was made on: its code and measured quantity.
+  expect((nodes(render()).find(n => n.props.id === "revise-qty-extra-a")!.props as { value?: string }).value).toBe("10");
+  // A fractional measure (10.5 m) is kept as text, never rounded.
+  nodes(render()).find(n => n.props.id === "revise-qty-extra-a")!.props.onChange!({ target: { value: "10.5" } });
   const button = nodes(render()).find(n => n.type === "button" && text(n) === "Correct this price against the current order")!;
   expect(button.props.disabled).toBe(false);
   button.props.onClick!(); await settle();
-  expect(posts).toEqual([{ url: "/api/northside/extras/extra-a/revise", body: expect.objectContaining({ sorCode: "CLEAR-GUTTER", quantity: 10, requestId: "extra-a-request" }) }]);
+  expect(posts).toEqual([{ url: "/api/northside/extras/extra-a/revise", body: expect.objectContaining({ sorCode: "CLEAR-GUTTER", quantity: "10.5", requestId: "extra-a-request" }) }]);
   // Without an order change (or for a free-text price) the pending card offers no correction.
   expect(await correctableShownAsync({ ...card, orderChangedSincePrice: false })).toBe(false);
   expect(await correctableShownAsync({ ...card, claim: { sorCode: null, claimedQuantity: null } })).toBe(false);

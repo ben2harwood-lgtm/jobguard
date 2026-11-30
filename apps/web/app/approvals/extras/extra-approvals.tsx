@@ -96,10 +96,15 @@ export function ExtraApprovals() {
     {outcome && <p role="status" className={styles.ok}>{outcome}</p>}
     {extras === null ? <p role="status">Loading…</p> : extras.length === 0 ? <p data-testid="no-extras">No extras to show.</p> : extras.map(x => {
       const link = links[x.extraId];
-      const card = pick[x.extraId] ?? { code: rates[x.jobId]?.[0]?.code ?? "", quantity: "1" };
-      const rate = rates[x.jobId]?.find(r => r.code === card.code), qty = Number(card.quantity);
+      // A correction (a pending price made against an older order) starts from the claim the price was made on, its code and quantity.
+      const fix = correctable(x);
+      const card = pick[x.extraId] ?? (fix && x.claim?.sorCode ? { code: x.claim.sorCode, quantity: x.claim.claimedQuantity ?? "1" } : { code: rates[x.jobId]?.[0]?.code ?? "", quantity: "1" });
+      const rate = rates[x.jobId]?.find(r => r.code === card.code), qtyText = card.quantity.trim(), qty = Number(qtyText);
       // Pricing contract v2: the database prices the rate code (excess over the order only, at the tendered adjustment). The screen shows what is sent, never an amount.
-      const measured = rate && Number.isInteger(qty) && qty >= 1 && qty <= 1000 ? `${qty} × ${pounds(rate.ratePence)} per ${rate.unit}` : null;
+      // A correction keeps the claim's own precision (10.5 m): decimal text up to six places, above 0 and at most 1000, sent as text so nothing
+      // is rounded. Everything else stays whole numbers 1 to 1000.
+      const okQty = fix ? /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/u.test(qtyText) && qty > 0 && qty <= 1000 : Number.isInteger(qty) && qty >= 1 && qty <= 1000;
+      const measured = rate && okQty ? `${fix ? qtyText : qty} × ${pounds(rate.ratePence)} per ${rate.unit}` : null;
       const status = x.outcome ? words[x.outcome] ?? x.outcome : x.state === "logged" && x.quotedPence !== null ? "Priced - ready to submit" : words[x.state] ?? x.state;
       return <section key={x.extraId} id={`extra-${x.extraId}`} tabIndex={-1} className={styles.card} data-testid="extra-card" aria-label={`Extra on ${x.orderReference}`}>
         <h2>{x.orderReference}: {x.description}</h2>
@@ -137,9 +142,9 @@ export function ExtraApprovals() {
         </div>}
         {role === "surveyor" && (["approved", "rejected"].includes(x.outcome ?? x.state) || correctable(x)) && rates[x.jobId] && <div data-testid={correctable(x) ? "correct-price" : undefined}>
           <div className={styles.row}><label htmlFor={`revise-rate-${x.extraId}`}>Revised rate card item</label><select id={`revise-rate-${x.extraId}`} value={card.code} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, code: e.target.value } })}>{rates[x.jobId]!.map(r => <option key={r.code} value={r.code}>{r.code} - {r.description} ({pounds(r.ratePence)} per {r.unit})</option>)}</select></div>
-          <div className={styles.row}><label htmlFor={`revise-qty-${x.extraId}`}>Revised quantity measured</label><input id={`revise-qty-${x.extraId}`} inputMode="numeric" value={card.quantity} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, quantity: e.target.value } })} /></div>
+          <div className={styles.row}><label htmlFor={`revise-qty-${x.extraId}`}>Revised quantity measured</label><input id={`revise-qty-${x.extraId}`} inputMode={fix ? "decimal" : "numeric"} value={card.quantity} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, quantity: e.target.value } })} /></div>
           <p>Revised measure sent for pricing: <strong data-testid="revision-price-preview">{measured ?? "-"}</strong>. The server prices it from the rate card, beyond the order, with the tendered adjustment.</p>
-          <button disabled={busy || measured === null || x.requestId === null} onClick={() => { if (!busy && measured !== null && x.requestId !== null) void run(x, "revise", { sorCode: card.code, quantity: qty, requestId: x.requestId }); }}>{correctable(x) ? "Correct this price against the current order" : "Revise this extra"}</button>
+          <button disabled={busy || measured === null || x.requestId === null} onClick={() => { if (!busy && measured !== null && x.requestId !== null) void run(x, "revise", { sorCode: card.code, quantity: fix ? qtyText : qty, requestId: x.requestId }); }}>{correctable(x) ? "Correct this price against the current order" : "Revise this extra"}</button>
         </div>}
         {(role === "surveyor" || role === "commercial_manager") && x.state === "awaiting_approval" && x.nextStepRole === "client_approver" && <div className={styles.actions}><button disabled={busy} onClick={() => void run(x, "send")}>{x.linkIssued ? "Replace client approval request (practice)" : "Approve sending to the client (practice)"}</button></div>}
         {x.linkIssued && x.state === "awaiting_approval" && <p data-testid="link-issued">Local client link prepared (practice - nothing was emailed).</p>}

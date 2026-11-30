@@ -158,25 +158,34 @@ CREATE FUNCTION app.xa_entitlement_needs_reprice(p_tenant uuid,p_job uuid,p_vari
 LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  WITH b AS(SELECT x.* FROM app.extra_approval_revision_binding x WHERE(x.tenant_id,x.job_id,x.variation_id,x.id)=(p_tenant,p_job,p_variation,p_binding)),
  priced AS(
-  SELECT p.sor_code,p.work_order_revision_id,p.claimed_quantity::numeric claimed,p.net_pence net FROM app.extra_pricing_basis p
+  SELECT p.sor_code,p.unit,p.work_order_revision_id,p.claimed_quantity::numeric claimed,p.net_pence net,NULL::uuid scope_item FROM app.extra_pricing_basis p
    JOIN b ON(p.tenant_id,p.job_id,p.variation_id,p.binding_id)=(b.tenant_id,b.job_id,b.variation_id,b.id)
    WHERE p.basis_version='extra-pricing-basis.v2' AND p.pricing_basis='server_sor'
   UNION ALL
-  SELECT s.sor_code,s.work_order_revision_id,s.claimed_quantity::numeric,s.net_pence FROM app.extra_sor_revision s
+  -- A capture-time price against one order line (excess) is measured against that same scope item only, never every line with its code.
+  SELECT s.sor_code,s.unit,s.work_order_revision_id,s.claimed_quantity::numeric,s.net_pence,s.excess_of_scope_item_id FROM app.extra_sor_revision s
    JOIN b ON b.source_kind='server_sor' AND s.tenant_id=b.tenant_id AND s.job_id=b.job_id AND s.id=b.sor_revision_id),
  cur AS(SELECT r.* FROM app.work_order w JOIN app.work_order_current c ON(c.tenant_id,c.work_order_id)=(w.tenant_id,w.id)
   JOIN app.work_order_revision r ON(r.tenant_id,r.work_order_id,r.id)=(c.tenant_id,c.work_order_id,c.revision_id) WHERE w.tenant_id=p_tenant AND w.job_id=p_job),
  -- Fail closed: a missing current revision or rate item (unreadable or gone), a cancelled order, an amount out of range or nothing left to bill all
  -- count as "must be priced again". The LEFT JOINs keep a priced row whose current revision cannot be read.
  now AS(SELECT priced.net old_net,cur.id cur_id,cur.status,i.rate_pence,cur.adjustment_numerator,cur.adjustment_denominator,
-   greatest(priced.claimed-coalesce((SELECT sum(l.quantity::numeric) FROM app.work_order_line l WHERE l.tenant_id=p_tenant AND l.revision_id=cur.id AND l.sor_code=priced.sor_code),0),0) qty
+   greatest(priced.claimed-coalesce((SELECT sum(l.quantity::numeric) FROM app.work_order_line l WHERE l.tenant_id=p_tenant AND l.revision_id=cur.id AND l.sor_code=priced.sor_code
+   AND (priced.scope_item IS NULL OR l.scope_item_id=priced.scope_item)),0),0) qty,
+  -- A different unit on the same code (each vs packs of ten) can give the same net for different work, so it always needs measuring again.
+  i.unit IS DISTINCT FROM priced.unit unit_changed,
+  -- The line the excess was measured against is gone or now carries another code.
+  (priced.scope_item IS NOT NULL AND NOT EXISTS(SELECT 1 FROM app.work_order_line l WHERE l.tenant_id=p_tenant AND l.revision_id=cur.id
+   AND l.scope_item_id=priced.scope_item AND l.sor_code=priced.sor_code)) line_gone
   FROM priced LEFT JOIN cur ON true
   LEFT JOIN app.sor_item i ON i.tenant_id=p_tenant AND i.version_id=cur.sor_version_id AND i.code=priced.sor_code
   WHERE priced.work_order_revision_id IS DISTINCT FROM cur.id)
- -- CASE, not OR, so the net is computed only for an in-range amount (sor_line_net_pence raises MONEY_OUT_OF_RANGE).
+ -- CASE, not OR, so the net is computed only for an in-range amount (sor_line_net_pence raises MONEY_OUT_OF_RANGE). The range uses the pricing
+-- routine's own multiplier, (denominator+numerator)/denominator, so a zero adjustment still checks the base amount.
  SELECT EXISTS(SELECT 1 FROM now WHERE CASE WHEN now.cur_id IS NULL OR now.status IS DISTINCT FROM 'ordered' OR now.qty=0 OR now.rate_pence IS NULL
-   OR now.adjustment_numerator IS NULL OR now.adjustment_denominator IS NULL OR now.adjustment_denominator<=0
-   OR now.qty*now.rate_pence*now.adjustment_numerator/now.adjustment_denominator>1000000000000 THEN true
+   OR now.unit_changed OR now.line_gone
+   OR now.adjustment_numerator IS NULL OR now.adjustment_denominator IS NULL OR now.adjustment_denominator<=0 OR now.adjustment_denominator+now.adjustment_numerator<0
+   OR now.qty*now.rate_pence*(now.adjustment_denominator+now.adjustment_numerator)/now.adjustment_denominator>1000000000000 THEN true
   ELSE app.sor_line_net_pence(trim_scale(now.qty)::text,now.rate_pence,now.adjustment_numerator,now.adjustment_denominator) IS DISTINCT FROM now.old_net END)
 $$;
 -- A repriced extra is a new binding with no decisions of its own. A hold on the binding it replaced must not fall away with the price: the latest

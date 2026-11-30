@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ExtraApprovalRepository, SiteExtraRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
+import { ExtraApprovalRepository, SiteExtraRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, demoSorItems, type AuthenticatedMembership } from "../src/index.js";
 import { approveInput, chainWorld, cluster, command, demoRules, emailOf, newToken, raiseOn, reviseRules, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 import { ContractorRepository } from "../src/index.js";
 import { decideV1, latestDecisionOf, orderRevisionOf, priceV2, reviseV2 } from "./extra-price-v2-fixtures.js";
@@ -231,6 +231,63 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
       await decide(s, "additional", surveyor(), "quantity_exceeds_order");
       await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
       expect(await facts(s.requestId)).toHaveLength(1);
+    }
+  });
+
+  it("measures a capture-time price against the one order line it claimed, not every line with the same code", async () => {
+    // Two REPAIR-DOOR lines (2 and 4). The operative claims 5 against the first line: the extra is the 3 beyond it.
+    const n = w.nextOrder++, lines = [{ clientLineReference: "L1", sorCode: "REPAIR-DOOR", quantity: "2" }, { clientLineReference: "L3", sorCode: "REPAIR-DOOR", quantity: "4" }];
+    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv", csv: demoFile([demoRow(w.demo, n, { lines })]) });
+    const jobId = (await q("SELECT job_id FROM app.work_order WHERE tenant_id=$1 AND reference=$2", [w.p.tenantId, `WO-DEMO-${String(n).padStart(4, "0")}`]))[0]!.job_id as string;
+    const lineOf = async (ref: string) => (await q(`SELECT l.scope_item_id FROM app.work_order w JOIN app.work_order_current k ON(k.tenant_id,k.work_order_id)=(w.tenant_id,w.id)
+      JOIN app.work_order_line l ON(l.tenant_id,l.revision_id)=(k.tenant_id,k.revision_id) WHERE w.job_id=$1 AND l.client_line_reference=$2`, [jobId, ref]))[0]!.scope_item_id as string;
+    const op = w.members.operative.member;
+    const x = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId, sorCode: "REPAIR-DOOR", quantity: "5", orderLineScopeItemId: await lineOf("L1"), note: "Fictional doors" });
+    const r = await submit(jobId, x.variationId);
+    const s = { n, jobId, extraId: x.variationId, bindingId: String((await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [r.requestId]))[0].binding_id),
+      requestId: String(r.requestId), hash: String(r.revisionHash), net: Number(r.netPence) };
+    await decide(s, "additional", surveyor(), "quantity_exceeds_order");
+    // A due-date-only import keeps both lines: the price would not change, so a fresh decision is all it needs.
+    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv", csv: demoFile([demoRow(w.demo, n, { lines, expectedRevision: 1, dueOn: "2026-10-29" })]) });
+    expect(await q("SELECT app.xa_entitlement_needs_reprice($1,$2,$3,$4) v", [w.p.tenantId, jobId, s.extraId, s.bindingId])).toEqual([{ v: false }]);
+    await decide(s, "additional", surveyor(), "quantity_exceeds_order");
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+    expect(await facts(s.requestId)).toHaveLength(1);
+    // The claimed line raised to 5 covers the claim: now the price must be made again, whatever the other line says.
+    const t = await job(), y = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: t.jobId, sorCode: "REPAIR-DOOR", quantity: "3", note: "Fictional doors" });
+    const ry = await submit(t.jobId, y.variationId), by = String((await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [ry.requestId]))[0].binding_id);
+    await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
+      csv: demoFile([demoRow(w.demo, t.n, { expectedRevision: 1, lines: [{ clientLineReference: "L1", sorCode: "REPAIR-DOOR", quantity: "3" }, ...(demoRow(w.demo, t.n).lines as unknown[]).slice(1)] })]) });
+    expect(await q("SELECT app.xa_entitlement_needs_reprice($1,$2,$3,$4) v", [w.p.tenantId, t.jobId, y.variationId, by])).toEqual([{ v: true }]);
+  });
+
+  it("holds a rate-code price when the rate list now measures the same code in another unit, even at the same net", async () => {
+    // A later rate list (from 15 October) sells REPAIR-DOOR in packs at the same pence per unit: the same number now means different work.
+    const later = await new SorRepository(c.runtime).importVersion(w.p, { version: "sor-version-import.v1", environment: "synthetic_demo", commandId: randomUUID(), scheduleId: w.demo.scheduleId,
+      reference: `Fictional later rates ${randomUUID()}`.slice(0, 60), effectiveFrom: "2026-10-15",
+      items: demoSorItems.map(i => ({ code: i.code, description: i.description, unit: i.code === "REPAIR-DOOR" ? "pack of ten" : i.unit, rate: { pence: i.ratePence, currency: "GBP" } })) });
+    const contracts = await new ContractorRepository(c.runtime).query(w.p, { version: "contractor-query.v1", tenantId: w.p.tenantId, resource: "contracts" });
+    const latest = contracts.contracts.filter(x => x.client_id === w.demo.clientId).at(-1)!, document = latest.document as Record<string, unknown>;
+    await command(c, w, { kind: "contract.revise", clientId: w.demo.clientId, contractId: w.demo.contractId, rules: latest.rules ?? demoRules,
+      document: { ...document, sorVersionIds: [w.demo.sorVersionId, later.versionId], reference: `S2A ${randomUUID()}`.slice(0, 40) } });
+    try {
+      const a = await job(), op = w.members.operative.member;
+      const x = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: a.jobId, sorCode: "REPAIR-DOOR", quantity: "3", note: "Fictional doors" });
+      const r = await submit(a.jobId, x.variationId);
+      const s = { n: a.n, jobId: a.jobId, extraId: x.variationId, bindingId: String((await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [r.requestId]))[0].binding_id),
+        requestId: String(r.requestId), hash: String(r.revisionHash), net: Number(r.netPence) };
+      await decide(s, "additional", surveyor(), "quantity_exceeds_order");
+      // Reissued on 20 October: the same lines are now priced from the later list, in packs.
+      await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv", csv: demoFile([demoRow(w.demo, a.n, { expectedRevision: 1, issuedOn: "2026-10-20" })]) });
+      const cur = (await q(`SELECT r.sor_version_id FROM app.work_order w JOIN app.work_order_current k ON(k.tenant_id,k.work_order_id)=(w.tenant_id,w.id)
+        JOIN app.work_order_revision r ON(r.tenant_id,r.id)=(k.tenant_id,k.revision_id) WHERE w.job_id=$1`, [a.jobId]))[0]!.sor_version_id;
+      expect(cur).toBe(later.versionId);
+      expect(await q("SELECT app.xa_entitlement_needs_reprice($1,$2,$3,$4) v", [w.p.tenantId, a.jobId, s.extraId, s.bindingId])).toEqual([{ v: true }]);
+      await decide(s, "additional", surveyor(), "quantity_exceeds_order");
+      expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+    } finally {
+      await command(c, w, { kind: "contract.revise", clientId: w.demo.clientId, contractId: w.demo.contractId, rules: latest.rules ?? demoRules,
+        document: { ...document, sorVersionIds: [w.demo.sorVersionId], reference: `S2A ${randomUUID()}`.slice(0, 40) } });
     }
   });
 

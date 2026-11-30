@@ -26,7 +26,9 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
       rationale: z.string().min(1).max(500).refine(v => v.trim().length > 0) }).strict();
     const priceSchema = z.object({ ...common, quantity: z.number().int().min(1).max(1000), sorCode: z.string().min(1).max(100) }).strict();
     // A revision names the request it answers (the one on screen), so an identical HTTP retry rebuilds the identical command.
-    const reviseSchema = priceSchema.extend({ requestId: z.guid({ error: "Invalid uuid" }) }).strict();
+    // A revision may also carry v2 decimal text (a correction keeps a fractional claim, e.g. "10.5"), above 0 and at most 1000.
+    const reviseSchema = priceSchema.extend({ requestId: z.guid({ error: "Invalid uuid" }), quantity: z.union([z.number().int().min(1).max(1000),
+      z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/u).refine(v => Number(v) > 0 && Number(v) <= 1000)]) }).strict();
     const body = action === "price" ? parseDemoBody(priceSchema, await bodyOf(request))
       : action === "revise" ? parseDemoBody(reviseSchema, await bodyOf(request))
       : action === "reject" ? parseDemoBody(rejectSchema, await bodyOf(request))
@@ -52,7 +54,7 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
         `SELECT o.kind FROM app.extra_approval_request q LEFT JOIN app.extra_approval_outcome o ON(o.tenant_id,o.request_id)=(q.tenant_id,q.id)
          WHERE q.tenant_id=$1 AND q.id=$2 AND q.job_id=$3 AND q.variation_id=$4`, [tenant.tenantId, answersRequestId, jobId, extraId])).rows[0]);
       if (!answered) throw new DemoError("NOT_FOUND", 404);
-      const result = await repo.reviseExtra(tenant, member, { version: "revise-extra.v2", commandId, jobId, extraId, basis: { kind: "server_sor", sorCode: price.sorCode, claimedQuantity: String(price.quantity) },
+      const result = await repo.reviseExtra(tenant, member, { version: "revise-extra.v2", commandId, jobId, extraId, basis: { kind: "server_sor", sorCode: price.sorCode, claimedQuantity: typeof price.quantity === "number" ? String(price.quantity) : price.quantity },
         reason: answered.kind === "rejected" ? "response_to_rejection" : "quantity_corrected", answersRequestId });
       return json({ version: "northside-revised.v1", environment: "synthetic_demo", realExternalActions: 0, netPence: (result.basis as { netPence: number }).netPence, result });
     }
