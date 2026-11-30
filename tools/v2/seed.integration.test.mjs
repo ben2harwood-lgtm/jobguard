@@ -18,6 +18,9 @@ import { migrationUrl, validateSettings } from "./settings.mjs";
 import { joineryTemplate } from "./fixtures/joinery-template.mjs";
 // V2-PX
 import { uploadPracticePhoto } from "./test/practice-photo.mjs";
+// Q99 V2-CUST-LINK
+import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
+import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
 import { firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable } from "./firm-lock/guard.mjs";
@@ -3984,6 +3987,594 @@ test("E5A: a closed live job books no one on either card, and its plan is kept",
 });
 
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+// V2-Q92 (migration 2095): the practice firm's own price book fills in quote prices the builder did not say.
+import { PriceBookRepository } from "../../packages/db/dist/index.js";
+const rateTable = "app.v2_price_book_rate";
+const rateCommand = (changes = {}) => ({ version: "price-book-rate.v1", commandId: randomUUID(), rateId: randomUUID(),
+  expectedRevision: 0, kind: "item", name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500, ...changes });
+const bookApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).priceBook;
+const rateEvents = async rateId => (await admin.query(`SELECT tenant_id, actor_ref, event_type, payload FROM app.audit_event
+  WHERE subject_type = 'price_book_rate' AND subject_ref = $1 ORDER BY sequence`, [rateId])).rows;
+const rateInsert = `INSERT INTO ${rateTable} (tenant_id, firm_key, rate_id, revision, previous_revision, command_id, kind, name,
+  trade, unit, pence_per_unit, markup_basis_points, retired, actor_membership_id)`;
+
+test("Q92: rates are forced to their own firm in the shared practice tenant and the second firm's real tenant", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const mine = await bookApp(owner.sessionId).record(rateCommand());
+  const { rows: [acl] } = await admin.query(`SELECT
+    relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_identity',oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+    has_table_privilege('jobguard_worker',oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_infrastructure',oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access
+    FROM pg_class WHERE oid=$1::regclass`, [rateTable]);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+    identity_access: false, worker_access: false, infra_access: false });
+
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(shared.tenantId, DEMO_TENANT_ID, "both firms' practice sessions share one backing tenant");
+  const { rows: [row] } = await admin.query(`SELECT tenant_id, firm_key FROM ${rateTable} WHERE rate_id = $1`, [mine.rateId]);
+  assert.equal(row.tenant_id, DEMO_TENANT_ID);
+  assert.ok(!(await bookApp(outsider.sessionId).list({ version: "price-book-query.v1" })).some(rate => rate.rateId === mine.rateId));
+  // The outsider's book never prices from the owner's rate.
+  const socketLine = { description: "Fit six double sockets", unit: "socket", trade: "Electrics", unitPricePence: null };
+  assert.equal((await bookApp(outsider.sessionId).price([socketLine]))[0].source, "needs_price");
+  for (const scope of [shared, outsider.realContext]) {
+    const query = (sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+    assert.equal((await query(`SELECT * FROM ${rateTable} WHERE rate_id = $1`, [mine.rateId])).rowCount, 0);
+    assert.equal((await query(`SELECT * FROM ${rateTable}`)).rows.filter(r => r.firm_key === row.firm_key).length, 0);
+    await assert.rejects(query(`${rateInsert} VALUES ($1, $2, $3, 1, NULL, $4, 'item', 'Copy', 'Electrics', 'each', 1, 0, false, $5)`,
+      [row.tenant_id, row.firm_key, randomUUID(), randomUUID(), mine.actorMembershipId]),
+    { code: "42501", message: /row-level security policy/u });
+    await assert.rejects(query(`UPDATE ${rateTable} SET pence_per_unit = 1 WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
+    await assert.rejects(query(`DELETE FROM ${rateTable} WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
+  }
+  // Nor can a raw insert give another firm's rateId a later revision: it must name a predecessor in its own firm.
+  for (const previous of [null, 1]) {
+    await assert.rejects(withTenant(runtime, shared, async db => {
+      const { rows: [{ key }] } = await db.$client.query("SELECT app.current_firm_profile_key() AS key");
+      return db.$client.query(`${rateInsert} VALUES ($1, $2, $3, 2, $4, $5, 'item', 'Copy', 'Electrics', 'each', 1, 0, false, $6)`,
+        [DEMO_TENANT_ID, key, mine.rateId, previous, randomUUID(), mine.actorMembershipId]);
+    }), { code: previous === null ? "23514" : "23503" });
+  }
+  // The second firm cannot take over the rateId either: it is refused as stale, never revealed.
+  await assert.rejects(bookApp(outsider.sessionId).record(rateCommand({ rateId: mine.rateId })), { code: "PRICE_BOOK_VERSION_CONFLICT" });
+  await assert.rejects(bookApp(outsider.sessionId).record(rateCommand({ rateId: mine.rateId, expectedRevision: 1 })),
+    { code: "PRICE_BOOK_VERSION_CONFLICT" });
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const own = (sql, params) => withTenant(runtime, context, db => db.$client.query(sql, params));
+  assert.equal((await own(`SELECT * FROM ${rateTable} WHERE rate_id = $1`, [mine.rateId])).rowCount, 1);
+  await assert.rejects(own(`UPDATE ${rateTable} SET pence_per_unit = 1 WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
+  await assert.rejects(own(`DELETE FROM ${rateTable} WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
+});
+
+test("Q92: the book prices unsaid lines, a said price wins, an unmatched line needs a price, and a change is a new revision", async () => {
+  const owner = await signIn("builder");
+  const book = bookApp(owner.sessionId);
+  for (const bad of [{ pencePerUnit: 0 }, { pencePerUnit: -1 }, { pencePerUnit: 12.5 }, { pencePerUnit: 10_000_001 }, { markupBasisPoints: 1000 },
+    { kind: "labour", unit: "m2" }, { trade: "Gardening" }, { name: " " }]) {
+    await assert.rejects(book.record(rateCommand(bad)), { code: "PRICE_BOOK_INVALID" });
+  }
+  // The database refuses the same rules when the app check is bypassed.
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const first = await book.record(rateCommand({ kind: "labour", name: "Tiling day", trade: "Tiling", unit: "day", pencePerUnit: 20000 }));
+  const { rows: [{ firm_key: firmKey }] } = await admin.query(`SELECT firm_key FROM ${rateTable} WHERE rate_id = $1`, [first.rateId]);
+  for (const [kind, unit, pence, markup] of [["item", "each", 0, 0], ["item", "each", -1, 0], ["item", "each", 1, 100], ["labour", "m2", 1, 0],
+    ["material", "each", 10_000_001, 0], ["material", "each", 1, 50_001]]) {
+    await assert.rejects(withTenant(runtime, context, db => db.$client.query(`${rateInsert}
+      VALUES ($1, $2, $3, 1, NULL, $4, $5, 'Raw', 'Tiling', $6, $7, $8, false, $9)`,
+    [DEMO_TENANT_ID, firmKey, randomUUID(), randomUUID(), kind, unit, pence, markup, first.actorMembershipId])), { code: "23514" });
+  }
+  const adhesive = await book.record(rateCommand({ kind: "material", name: "Tile adhesive bag", trade: "Tiling", unit: "bag",
+    pencePerUnit: 1099, markupBasisPoints: 1500 }));
+  const lines = [
+    { description: "Tiling the bathroom walls", unit: "days", trade: "Tiling", unitPricePence: null },
+    { description: "Four tile adhesive bags", unit: "bags", trade: "Tiling", unitPricePence: null },
+    { description: "Tiling the bathroom walls", unit: "days", trade: "Tiling", unitPricePence: 25000 },
+    { description: "Grout and silicone", unit: null, trade: "Tiling", unitPricePence: null },
+  ];
+  assert.deepEqual(await book.price(lines), [
+    { source: "price_book", unitPricePence: 20000, rate: { rateId: first.rateId, revision: 1, name: "Tiling day" } },
+    { source: "price_book", unitPricePence: 1264, rate: { rateId: adhesive.rateId, revision: 1, name: "Tile adhesive bag" } },
+    { source: "said", unitPricePence: 25000 },
+    { source: "needs_price", unitPricePence: null, reason: "several_items" },
+  ]);
+
+  // A new price is the next revision; the first is kept unchanged and pricing reads the current one.
+  const raised = await book.record(rateCommand({ rateId: first.rateId, expectedRevision: 1, kind: "labour", name: "Tiling day",
+    trade: "Tiling", unit: "day", pencePerUnit: 22000 }));
+  assert.equal(raised.revision, 2);
+  const { rows } = await admin.query(`SELECT revision, previous_revision, pence_per_unit FROM ${rateTable} WHERE rate_id = $1
+    ORDER BY revision`, [first.rateId]);
+  assert.deepEqual(rows, [{ revision: 1, previous_revision: null, pence_per_unit: 20000 },
+    { revision: 2, previous_revision: 1, pence_per_unit: 22000 }]);
+  assert.equal((await book.price([lines[0]]))[0].unitPricePence, 22000);
+  await assert.rejects(book.record(rateCommand({ rateId: first.rateId, expectedRevision: 1 })), { code: "PRICE_BOOK_VERSION_CONFLICT" });
+  // Taking a rate out of the book leaves its lines needing a price again.
+  await book.record(rateCommand({ rateId: first.rateId, expectedRevision: 2, kind: "labour", name: "Tiling day", trade: "Tiling",
+    unit: "day", pencePerUnit: 22000, retired: true }));
+  assert.ok(!(await book.list({ version: "price-book-query.v1" })).some(rate => rate.rateId === first.rateId));
+  assert.deepEqual(await book.price([lines[0]]), [{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
+  await assert.rejects(book.list({ version: "price-book-query.v2" }), { code: "PRICE_BOOK_INVALID" });
+  // Leave the book as this test found it, so a second run on the same database meets no extra adhesive rate.
+  await book.record(rateCommand({ rateId: adhesive.rateId, expectedRevision: 1, kind: "material", name: "Tile adhesive bag",
+    trade: "Tiling", unit: "bag", pencePerUnit: 1099, markupBasisPoints: 1500, retired: true }));
+});
+
+test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookRepository.record", async () => {
+  const owner = await signIn("builder");
+  const book = bookApp(owner.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const command = rateCommand({ name: "Fused spur" });
+  const rate = await book.record(command);
+  const [event, ...extra] = await rateEvents(command.rateId);
+  assert.equal(extra.length, 0, "audit-chain: event");
+  assert.equal(event.event_type, "v2.price_book.rate_recorded");
+  assert.equal(event.tenant_id, DEMO_TENANT_ID);
+  assert.equal(event.actor_ref, `membership:${rate.actorMembershipId}`);
+  assert.deepEqual(event.payload.references, { ...event.payload.references, commandId: command.commandId, rateId: command.rateId,
+    expectedRevision: "0", revision: "1" });
+  assert.match(event.payload.hashes.rate, /^[a-f0-9]{64}$/u);
+  assert.doesNotMatch(JSON.stringify(event.payload), /Fused|spur|6500|Electrics/u, "no prices or names in the payload");
+
+  assert.deepEqual(await book.record(command), rate);
+  await Promise.all([book.record(command), book.record(command)]);
+  assert.equal((await rateEvents(command.rateId)).length, 1, "audit-chain: replay");
+  await assert.rejects(book.record({ ...command, pencePerUnit: 1 }), { code: "PRICE_BOOK_COMMAND_CONFLICT" });
+
+  const next = rateCommand({ rateId: command.rateId, expectedRevision: 1, name: "Fused spur", pencePerUnit: 7000 });
+  await assert.rejects(new PriceBookRepository(failingAuditPool(runtime)).record(context, owner.sessionId, next), { code: "FORCED" });
+  const { rows: [{ count }] } = await admin.query(`SELECT count(*)::int AS count FROM ${rateTable} WHERE command_id = $1`,
+    [next.commandId]);
+  assert.equal(count, 0, "audit-chain: rollback");
+  assert.equal((await rateEvents(command.rateId)).length, 1, "audit-chain: rollback");
+  assert.equal((await book.record(next)).revision, 2);
+  assert.equal((await rateEvents(command.rateId)).length, 2);
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+// Q99 V2-CUST-LINK (2103): the practice customer link, its parity with main, its refusals and its knock-on reach.
+const q99Routines = customerLinkRoutines;
+// Main's owner, SECURITY DEFINER, config and grants for the six, read from main's live catalog before 2103 (30 Nov).
+const q99Authority = {
+  "app.demo_issue_customer_link": ["jobguard_migration", true, ["search_path=pg_catalog"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"],
+  "identity.customer_portal_use": ["jobguard_migration", true, ["search_path=pg_catalog"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_identity=X/jobguard_migration,jobguard_binding_owner=X/jobguard_migration}"],
+  "identity.customer_portal_quote": ["jobguard_migration", true, ["search_path=pg_catalog"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_identity=X/jobguard_migration}"],
+  "app.lp11_open_customer_scope": ["jobguard_session_lookup", true, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_session_lookup=X/jobguard_session_lookup,jobguard_migration=X/jobguard_session_lookup,jobguard_binding_owner=X/jobguard_session_lookup}"],
+  "identity.extra_customer_use": ["jobguard_migration", true, ["search_path=pg_catalog"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_identity=X/jobguard_migration,jobguard_binding_owner=X/jobguard_migration}"],
+  "app.lp11_open_extra_customer": ["jobguard_session_lookup", true, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_session_lookup=X/jobguard_session_lookup,jobguard_migration=X/jobguard_session_lookup,jobguard_binding_owner=X/jobguard_session_lookup}"],
+};
+const q99Sql = readFileSync(new URL("../../packages/db/migrations/2103_v2_customer_link.sql", import.meta.url), "utf8");
+const q99Refused = { code: "42501" };
+const q99Hash = value => createHash("sha256").update(value).digest("hex");
+const q99Customer = { version: "customer.v1", type: "person", name: "Fictional Link Customer",
+  email: "customer@jobguard-v2.invalid", phone: "+447700900042" };
+
+async function q99Catalog(name) {
+  const { rows: [row] } = await admin.query(`SELECT p.prosrc, p.proowner::regrole::text AS owner, p.prosecdef, p.proconfig,
+    p.proacl::text AS acl FROM pg_proc p WHERE p.oid = $1::regproc`, [name]);
+  return row;
+}
+
+// The identity login runs every customer routine, as CustomerSigninApplication does.
+async function q99Identity(sql, values) {
+  const db = await admin.connect();
+  try {
+    await db.query("BEGIN");
+    await db.query("SET LOCAL ROLE jobguard_identity");
+    const result = await db.query(sql, values);
+    await db.query("COMMIT");
+    return result.rows[0]?.result;
+  } catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
+}
+
+// A quoting V2 job with a sent quote and a .invalid customer, ready for "Get practice customer link".
+async function q99Quote(localPart = "builder") {
+  const { draftJob: job } = await draftForPlan(undefined, undefined, localPart);
+  const { sessionId, cookies } = await signIn(localPart);
+  const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const before = await parties.view({ sessionId }, job);
+  await parties.command({ sessionId }, job, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: before.jobRevision, expectedBindingId: null, customer: q99Customer, customerRef: null,
+    site: { version: "site.v1", addressLines: ["7 Make-Believe Lane"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId, contentHash } } = await quote.preview(job, { version: "quote-preview-command.v1", recipient: q99Customer.email });
+  await quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash, recipient: q99Customer.email });
+  const delivered = await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId, mode: "success" },
+  }));
+  assert.equal(delivered.status, "simulated_delivery");
+  const { rows: [{ customer_id: customerId, tenant_id: tenantId }] } = await admin.query(`SELECT b.customer_id, b.tenant_id
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [job]);
+  return { job, tenantId, customerId, documentId, contentHash, sessionId, cookies, localPart };
+}
+
+const q99Issue = (w, { cookies = w.cookies, documentId = w.documentId } = {}) => request(`/api/jobs/${w.job}/shadow-demo/customer-link`, {
+  cookies, body: { version: "shadow-guide-customer-link.v1", customerId: w.customerId, documentId },
+});
+function q99Credential(path) {
+  const [tenantId, jobId, customerId, token] = path.split("#")[1].split("/");
+  return { tenantId, jobId, customerId, token };
+}
+async function q99SignIn(k) {
+  const response = await request("/api/customer-portal/signin", {
+    body: { version: "customer-signin.v1", tenantId: k.tenantId, jobId: k.jobId, customerId: k.customerId, token: k.token },
+  });
+  if (response.status !== 200) return { status: response.status, body: await response.json() };
+  const cookie = response.headers.getSetCookie()[0].split(";", 1)[0];
+  const session = cookie.slice("jobguard_customer=".length);
+  return { status: 200, cookie, session, digest: identity.provider.digest(`customer-session:${session}`) };
+}
+const q99Read = (cookie, jobId) => request("/api/customer-portal/quote", { cookies: cookie, body: { version: "customer-quote-read.v1", jobId } });
+async function q99Linked(localPart = "builder") {
+  const w = await q99Quote(localPart);
+  const issued = await json(await q99Issue(w));
+  const k = q99Credential(issued.path);
+  const signedIn = await q99SignIn(k);
+  assert.equal(signedIn.status, 200);
+  return { ...w, issued, k, ...signedIn };
+}
+const q99Issuer = async grant => (await admin.query("SELECT identity_membership_id FROM app.v2_customer_link_issuer WHERE grant_id = $1", [grant])).rows[0]?.identity_membership_id;
+const q99Accept = (cookie, view) => request("/api/customer-portal/quote-accept", { cookies: cookie, body: {
+  version: "customer-quote-acceptance.v1", commandId: randomUUID(), jobId: view.jobId, expectedJobRevision: view.jobRevision,
+  target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } } });
+const q99Enqueued = async () => (await admin.query("SELECT count(*)::int AS n FROM graphile_worker.v2_seed_enqueue_log")).rows[0].n;
+const q99Grants = async job => (await admin.query("SELECT count(*)::int AS n FROM app.customer_portal_grant WHERE job_id = $1", [job])).rows[0].n;
+const q99Effects = async () => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.action_outbox) AS outbox,
+  (SELECT count(*)::int FROM app.quote_acceptance) AS acceptances,
+  (SELECT count(*)::int FROM app.customer_payment) AS payments,
+  (SELECT count(*)::int FROM app.customer_invoice) AS invoices,
+  (SELECT count(*)::int FROM app.customer_credit_note) AS credits,
+  (SELECT count(*)::int FROM app.command_receipt) AS receipts,
+  (SELECT count(*)::int FROM app.audit_event) AS audits`)).rows[0];
+
+test("Q99 parity: the live V2 catalog holds main's six bodies with only the predicate changed, and main's owners and grants", async () => {
+  for (const name of q99Routines) {
+    const live = await q99Catalog(name);
+    assert.equal(live.prosrc, expectedV2Body(name), name);
+    assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q99Authority[name], name);
+  }
+  // The practice link never calls the issuer, so 2103 leaves it as main has it.
+  assert.equal((await q99Catalog("app.customer_portal_issuer")).prosrc, mainDefinition("app.customer_portal_issuer").body);
+  // Round 1: the grant check is main's body plus the issuing-builder recheck, with main's owner, config and grants.
+  const current = await q99Catalog(issuerRoutine);
+  assert.equal(current.prosrc, expectedIssuerBody());
+  assert.deepEqual([current.owner, current.prosecdef, current.proconfig], ["jobguard_migration", false, ["search_path=pg_catalog"]]);
+  // The issuer table is reachable by no application role; only 2103's routines read or write it.
+  for (const role of ["jobguard_runtime", "jobguard_identity", "jobguard_migration", "jobguard_worker"]) {
+    assert.equal((await admin.query("SELECT has_table_privilege($1, 'app.v2_customer_link_issuer', 'SELECT,INSERT,UPDATE,DELETE') AS ok", [role])).rows[0].ok, false, role);
+  }
+});
+
+test("Q99: 2103 does nothing outside the V2 database and is safe to run twice", async () => {
+  const before = await Promise.all(q99Routines.map(q99Catalog));
+  await admin.query(q99Sql);
+  await admin.query(q99Sql);
+  assert.deepEqual(await Promise.all(q99Routines.map(q99Catalog)), before);
+  const probe = `jobguard_q99_outside_${randomUUID().slice(0, 8)}`;
+  await admin.query(`CREATE DATABASE ${probe}`);
+  try {
+    const outside = new Pool({ connectionString: Object.assign(new URL(migrationUrl), { pathname: `/${probe}` }).href, max: 1 });
+    try {
+      // On any other database the gate returns before touching anything. Main's databases always hold app.job.
+      await outside.query("CREATE SCHEMA app; CREATE TABLE app.job (id uuid)");
+      await outside.query(q99Sql);
+      assert.equal((await outside.query("SELECT count(*)::int AS n FROM pg_proc WHERE prosrc LIKE '%jobguard_v2_local%'")).rows[0].n, 0);
+    } finally { await outside.end(); }
+  } finally { await admin.query(`DROP DATABASE ${probe}`); }
+});
+
+test("Q99: a V2 practice job issues a customer link; the customer signs in, reads the issued quote and accepts it", async () => {
+  const w = await q99Quote();
+  const response = await q99Issue(w);
+  const issued = await json(response);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual({ ...issued, path: undefined }, { version: "shadow-guide-customer-link-issued.v1", path: undefined,
+    delivery: "simulated_delivery", realExternalActions: 0 });
+  const k = q99Credential(issued.path);
+  assert.deepEqual([k.tenantId, k.jobId, k.customerId], [DEMO_TENANT_ID, w.job, w.customerId]);
+  const { rows: [grant] } = await admin.query(`SELECT g.*, o.adapter, o.recipient, o.status, o.immutable_content
+    FROM app.customer_portal_grant g JOIN app.action_outbox o ON (o.tenant_id, o.id) = (g.tenant_id, g.outbox_id) WHERE g.job_id = $1`, [w.job]);
+  assert.equal(grant.quote_document_id, w.documentId);
+  assert.equal(grant.quote_document_hash, w.contentHash);
+  assert.equal(grant.token_digest, identity.provider.digest(`customer-link:${k.token}`));
+  // Round 1: the grant names the shared practice membership, and 2103 records the builder who actually issued it.
+  assert.equal(await q99Issuer(grant.id), (await signIn(w.localPart)).membershipId);
+  // Nothing is sent: the fake email row keeps only a reference (never the link) and the V2 worker has no fake_email adapter.
+  assert.deepEqual([grant.adapter, grant.recipient], ["fake_email", q99Customer.email]);
+  assert.ok(!grant.immutable_content.includes(k.token));
+  await settleQueue();
+  assert.equal((await admin.query("SELECT status FROM app.action_outbox WHERE id = $1", [grant.outbox_id])).rows[0].status, "pending");
+
+  const signedIn = await q99SignIn(k);
+  assert.equal(signedIn.status, 200);
+  // A used link refuses.
+  assert.deepEqual(await q99SignIn(k), { status: 401, body: { code: "CUSTOMER_REFUSED" } });
+  const view = await json(await q99Read(signedIn.cookie, w.job));
+  assert.equal(view.version, "customer-quote-view.v1");
+  assert.deepEqual([view.quote.id, view.quote.hash], [w.documentId, w.contentHash]);
+  assert.equal(view.quote.document.customer.email, q99Customer.email);
+  // The builder's quote route stays closed to the customer cookie.
+  const closed = await request(`/api/jobs/${w.job}/quotes`, { cookies: signedIn.cookie });
+  assert.deepEqual([closed.status, await closed.json()], [401, { code: "UNAUTHENTICATED" }]);
+  const command = { version: "customer-quote-acceptance.v1", commandId: randomUUID(), jobId: w.job, expectedJobRevision: view.jobRevision,
+    target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } };
+  const accepted = await json(await request("/api/customer-portal/quote-accept", { cookies: signedIn.cookie, body: command }));
+  assert.deepEqual([accepted.version, accepted.method], ["customer-quote-accepted.v1", "customer_authenticated"]);
+  const { rows: [job] } = await admin.query("SELECT status, accepted_quote_version_id FROM app.job WHERE id = $1", [w.job]);
+  assert.deepEqual(job, { status: "accepted", accepted_quote_version_id: w.documentId });
+  const { rows: [acceptance] } = await admin.query("SELECT acceptance_kind, stated_method FROM app.quote_acceptance WHERE job_id = $1", [w.job]);
+  assert.deepEqual(acceptance, { acceptance_kind: "customer_authenticated", stated_method: "customer_portal" });
+  // The builder sees the authenticated acceptance on its own quote read.
+  const builderView = await createWorkspaceApplication({ pool: runtime, sessionId: w.sessionId }).quote.acceptanceView(w.job);
+  assert.match(JSON.stringify(builderView), /"customer_portal"/u);
+});
+
+test("Q99 refusals: other firm, other session, bad digest, oversized or non-.invalid content, revoked or expired, other job", async () => {
+  const w = await q99Quote();
+  const second = await signIn("second-builder");
+  // Another firm in the shared practice tenant can't issue a link for this firm's job.
+  const foreign = await q99Issue(w, { cookies: second.cookies });
+  assert.notEqual(foreign.status, 200);
+  assert.equal(await q99Grants(w.job), 0);
+  // Round 1 (desktop review P2 #4): the repository gets exactly what the app sends. The job is owned by the firm's
+  // canonical owner digest; the builder's own cookie digest is the issuing credential. A control below succeeds
+  // with these same inputs, so each refusal is for the named reason and not for job ownership.
+  const { context, digest: firm } = await authenticatePracticeSession(runtime, w.sessionId);
+  const repository = new ShadowDemoGuideRepository(runtime);
+  const reference = (suffix = "a".repeat(43)) => `customer-quote-signin-reference.v1:${DEMO_TENANT_ID}/${w.job}/${w.customerId}/${w.documentId}/${suffix}`;
+  const builder = q99Hash(w.sessionId);
+  const call = (digest, linkDigest, content, credential = builder) =>
+    repository.issueCustomerLink(context, w.job, w.customerId, digest, linkDigest, content, credential);
+  assert.notEqual(firm, builder, "a linked job is owned by the firm's digest, not the browser's");
+  // Another firm's owner digest.
+  const otherFirm = (await authenticatePracticeSession(runtime, second.sessionId)).digest;
+  await assert.rejects(call(otherFirm, q99Hash(randomUUID()), reference()), q99Refused);
+  await assert.rejects(call(firm, "not-a-digest", reference()), q99Refused);
+  await assert.rejects(call(firm, q99Hash(randomUUID()), reference("x".repeat(5000))), q99Refused);
+  await assert.rejects(call(firm, q99Hash(randomUUID()), `customer-signin-reference.v1:${DEMO_TENANT_ID}/${w.job}/${w.customerId}/${"a".repeat(43)}`), q99Refused);
+  // No issuing builder, a malformed one, or another firm's builder.
+  await assert.rejects(call(firm, q99Hash(randomUUID()), reference(), null), q99Refused);
+  await assert.rejects(call(firm, q99Hash(randomUUID()), reference(), "not-a-digest"), q99Refused);
+  await assert.rejects(call(firm, q99Hash(randomUUID()), reference(), q99Hash(second.sessionId)), q99Refused);
+  // A non-.invalid recipient: point the bound customer revision at a real-looking address for this check only.
+  const { rows: [bound] } = await admin.query(`SELECT b.customer_revision_id FROM app.job_party_current pc
+    JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id) WHERE pc.job_id = $1`, [w.job]);
+  const swapEmail = async email => {
+    const db = await admin.connect();
+    try {
+      await db.query("BEGIN"); await db.query("SET LOCAL session_replication_role = 'replica'");
+      await db.query("UPDATE app.customer_revision SET payload = jsonb_set(payload, '{email}', to_jsonb($2::text)) WHERE id = $1", [bound.customer_revision_id, email]);
+      await db.query("COMMIT");
+    } catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
+  };
+  await swapEmail("customer@example.com");
+  try { await assert.rejects(call(firm, q99Hash(randomUUID()), reference()), q99Refused); }
+  finally { await swapEmail(q99Customer.email); }
+  // A revoked practice session can't issue.
+  await admin.query("UPDATE control_plane.practice_session SET revoked_at = clock_timestamp() WHERE token_digest = $1", [builder]);
+  try { assert.notEqual((await q99Issue(w)).status, 200); }
+  finally { await admin.query("UPDATE control_plane.practice_session SET revoked_at = NULL WHERE token_digest = $1", [builder]); }
+  assert.equal(await q99Grants(w.job), 0);
+  // The control: the same repository inputs, with this firm's digest and this builder, issue a grant.
+  const control = await call(firm, q99Hash(randomUUID()), reference());
+  assert.equal(await q99Issuer(control), (await signIn(w.localPart)).membershipId);
+  // Clear the one-a-minute limit for the next issue; the next issue revokes the control grant anyway.
+  await admin.query("UPDATE app.customer_portal_grant SET issued_at = issued_at - interval '2 minutes', expires_at = expires_at - interval '2 minutes' WHERE id = $1", [control]);
+
+  // An expired link refuses; a revoked one refuses.
+  const issued = await json(await q99Issue(w));
+  const k = q99Credential(issued.path);
+  await admin.query("UPDATE app.customer_portal_grant SET issued_at = issued_at - interval '1 hour', expires_at = expires_at - interval '1 hour' WHERE job_id = $1", [w.job]);
+  assert.equal((await q99SignIn(k)).status, 401);
+  await admin.query("UPDATE app.customer_portal_grant SET issued_at = issued_at + interval '1 hour', expires_at = expires_at + interval '1 hour', revoked_at = clock_timestamp() WHERE job_id = $1", [w.job]);
+  assert.equal((await q99SignIn(k)).status, 401);
+
+  // A customer link used against another job, and a signed-in customer reading another job, both refuse.
+  const other = await q99Linked();
+  assert.equal((await q99SignIn({ ...k, jobId: other.job })).status, 401);
+  assert.equal((await q99Read(other.cookie, w.job)).status, 401);
+  // A signed-out session refuses.
+  await json(await request("/api/customer-portal/signout", { cookies: other.cookie, body: { version: "customer-signout.v1" } }));
+  assert.equal((await q99Read(other.cookie, other.job)).status, 401);
+  // Outside the shared practice tenant the V2 predicate refuses before any lookup.
+  const elsewhere = randomUUID();
+  await assert.rejects(q99Identity("SELECT identity.customer_portal_use($1,$2,$3,$4,NULL,'resolve') result",
+    [elsewhere, other.job, other.customerId, other.digest]), q99Refused);
+  await assert.rejects(q99Identity("SELECT identity.customer_portal_quote($1,$2,$3,$4,$5::jsonb) result",
+    [elsewhere, other.job, other.customerId, other.digest, JSON.stringify({ version: "customer-quote-read.v1", jobId: other.job })]), q99Refused);
+  await assert.rejects(q99Identity("SELECT identity.extra_customer_use($1,$2,$3,$4,NULL,'resolve') result",
+    [elsewhere, other.job, other.customerId, other.digest]), q99Refused);
+});
+
+test("Q99: a link stops working when the builder who issued it leaves, before or after the customer signs in", async () => {
+  // Desktop review P1 #1. The grant itself names the shared practice membership, which stays an owner; the
+  // recheck is on the issuing builder's own membership. The V2 catcher admits only the two builders, so the
+  // second builder leaves for each case and is put back afterwards.
+  const localPart = "second-builder";
+  for (const [leave, back] of [
+    ["revoked_at = clock_timestamp()", "revoked_at = NULL"],
+    ["expires_at = clock_timestamp() - interval '1 second'", "expires_at = NULL"],
+  ]) {
+    const signedIn = await q99Linked(localPart);
+    const unused = await q99Quote(localPart);
+    const pending = q99Credential((await json(await q99Issue(unused))).path);
+    const view = await json(await q99Read(signedIn.cookie, signedIn.job));
+    const { membershipId } = await signIn(localPart);
+    await admin.query(`UPDATE app.membership SET ${leave} WHERE id = $1`, [membershipId]);
+    try {
+      // Before sign-in: the unused link refuses.
+      assert.deepEqual(await q99SignIn(pending), { status: 401, body: { code: "CUSTOMER_REFUSED" } }, leave);
+      // After sign-in: the signed-in customer can no longer read or accept, and nothing is accepted.
+      assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 401, leave);
+      assert.equal((await q99Accept(signedIn.cookie, view)).status, 401, leave);
+      assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.quote_acceptance WHERE job_id = $1", [signedIn.job])).rows[0].n, 0);
+    } finally {
+      await admin.query(`UPDATE app.membership SET ${back} WHERE id = $1`, [membershipId]);
+    }
+    // Control: with the builder back, the same customer session reads again.
+    assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 200, leave);
+  }
+});
+
+test("Q99 round 2: the shared migration runner's pass is a no-op, so an upgraded rehearsal gets the same owners", async () => {
+  // On an existing rehearsal the runner applies 2103 as jobguard_migration before the bootstrap's own pass.
+  const catalog = async () => (await admin.query(`SELECT p.oid::regprocedure::text AS name, p.proowner::regrole::text AS owner,
+    p.proacl::text AS acl, md5(p.prosrc) AS body FROM pg_proc p
+    WHERE p.proname LIKE 'v2\\_customer\\_link\\_%' OR p.oid = ANY(SELECT unnest($1::text[])::regproc::oid) ORDER BY 1`,
+  [[...q99Routines, issuerRoutine]])).rows;
+  const before = await catalog();
+  const db = await admin.connect();
+  try {
+    await db.query("SET ROLE jobguard_migration");
+    await db.query(q99Sql);
+  } finally { await db.query("RESET ROLE").catch(() => {}); db.release(); }
+  assert.deepEqual(await catalog(), before);
+  // One least-privilege owner for the issuer objects; the revoke routine is main's customer-link owner.
+  const owners = Object.fromEntries(before.map(row => [row.name.split("(")[0], row.owner]));
+  for (const name of ["app.v2_customer_link_issuer_current", "app.v2_customer_link_issuer_record", "app.v2_customer_link_issuer_immutable"]) {
+    assert.equal(owners[name], "jobguard_v2_link_issuer", name);
+  }
+  assert.equal(owners["app.v2_customer_link_revoke"], "jobguard_migration");
+  assert.equal((await admin.query("SELECT relowner::regrole::text AS o FROM pg_class WHERE oid = 'app.v2_customer_link_issuer'::regclass")).rows[0].o,
+    "jobguard_v2_link_issuer");
+  assert.deepEqual((await admin.query(`SELECT rolsuper, rolcanlogin, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles
+    WHERE rolname = 'jobguard_v2_link_issuer'`)).rows[0], { rolsuper: false, rolcanlogin: false, rolbypassrls: true, rolcreaterole: false, rolcreatedb: false });
+});
+
+test("Q99 round 2: a customer read doesn't wait on a firm reset holding the firm link", async () => {
+  const w = await q99Linked();
+  const { rows: [{ identity_tenant_id: firmTenant }] } = await admin.query(`SELECT i.identity_tenant_id FROM app.v2_customer_link_issuer i
+    JOIN app.customer_portal_grant g ON (g.tenant_id, g.id) = (i.tenant_id, i.grant_id) WHERE g.job_id = $1`, [w.job]);
+  // A reset takes the firm link first (0741). Hold it as a reset would, from a second connection.
+  const reset = await admin.connect();
+  try {
+    await reset.query("BEGIN");
+    await reset.query("SELECT 1 FROM control_plane.identity_practice_company WHERE identity_tenant_id = $1 FOR UPDATE", [firmTenant]);
+    const started = Date.now();
+    const read = await Promise.race([q99Read(w.cookie, w.job).then(response => response.status),
+      new Promise(resolve => setTimeout(() => resolve("waited"), 5000))]);
+    assert.equal(read, 200);
+    assert.ok(Date.now() - started < 5000);
+  } finally { await reset.query("ROLLBACK"); reset.release(); }
+});
+
+test("Q99 round 2: the builder withdraws a V2 link at once, unused or signed in, and another firm can't", async () => {
+  const builder = await signIn("builder"), second = await signIn("second-builder");
+  const unused = await q99Quote();
+  const pending = q99Credential((await json(await q99Issue(unused))).path);
+  const active = await q99Linked();
+  const view = await json(await q99Read(active.cookie, active.job));
+  const withdraw = (job, cookies) => fetch(`${origin}/api/jobs/${job}/shadow-demo/customer-link`, { method: "DELETE", headers: { origin, cookie: cookies } });
+  // Another firm's builder can't withdraw this firm's links.
+  const foreign = await withdraw(unused.job, second.cookies);
+  assert.equal(foreign.status, 404);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_portal_grant WHERE job_id = $1 AND revoked_at IS NULL", [unused.job])).rows[0].n, 1);
+  // The unused link: withdrawn, its sign-in message cancelled, audited, and it no longer signs in.
+  assert.deepEqual(await json(await withdraw(unused.job, builder.cookies)), { version: "shadow-guide-customer-links-revoked.v1", revoked: 1 });
+  const { rows: [grant] } = await admin.query(`SELECT g.id, g.revoked_at IS NOT NULL AS revoked, o.status FROM app.customer_portal_grant g
+    JOIN app.action_outbox o ON (o.tenant_id, o.id) = (g.tenant_id, g.outbox_id) WHERE g.job_id = $1`, [unused.job]);
+  assert.deepEqual([grant.revoked, grant.status], [true, "cancelled"]);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.audit_event WHERE event_type = 'customer_portal.revoked' AND subject_ref = $1", [grant.id])).rows[0].n, 1);
+  assert.deepEqual(await q99SignIn(pending), { status: 401, body: { code: "CUSTOMER_REFUSED" } });
+  // The signed-in customer: withdrawn, and the session can no longer read or accept.
+  assert.deepEqual(await json(await withdraw(active.job, builder.cookies)), { version: "shadow-guide-customer-links-revoked.v1", revoked: 1 });
+  assert.equal((await q99Read(active.cookie, active.job)).status, 401);
+  assert.equal((await q99Accept(active.cookie, view)).status, 401);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.quote_acceptance WHERE job_id = $1", [active.job])).rows[0].n, 0);
+  // Withdrawing again finds nothing live.
+  assert.deepEqual(await json(await withdraw(active.job, builder.cookies)), { version: "shadow-guide-customer-links-revoked.v1", revoked: 0 });
+});
+
+test("Q99 knock-on: a customer of one firm's V2 job can't reach the other firm's job by any customer path", async () => {
+  const a = await q99Linked("builder");
+  const b = await q99Linked("second-builder");
+  assert.equal(a.tenantId, b.tenantId, "both firms share the practice tenant");
+  const paths = {
+    variation: (t, j, c, d) => ["SELECT identity.customer_variation($1,$2,$3,$4,NULL) result", [t, j, c, d]],
+    stages: (t, j, c, d) => ["SELECT identity.customer_stages($1,$2,$3,$4,NULL,NULL,NULL) result", [t, j, c, d]],
+    message: (t, j, c, d) => ["SELECT identity.customer_portal_message($1,$2,$3,$4,$5::jsonb) result",
+      [t, j, c, d, JSON.stringify({ version: "customer-portal-message.v1", jobId: j, commandId: randomUUID(), text: "Fictional question" })]],
+    pay_now: (t, j, c, d) => ["SELECT identity.customer_practice_pay_now($1,$2,$3,$4) result", [t, j, c, d]],
+    extra_approval: (t, j, c, d) => ["SELECT identity.extra_customer_approval($1,$2,$3,$4,$5::jsonb) result",
+      [t, j, c, d, JSON.stringify({ version: "extra-customer.v1", jobId: j, action: "queue" })]],
+    quote: (t, j, c, d) => ["SELECT identity.customer_portal_quote($1,$2,$3,$4,$5::jsonb) result",
+      [t, j, c, d, JSON.stringify({ version: "customer-quote-read.v1", jobId: j })]],
+  };
+  // Positive controls: A's own reads work in V2 now. (Messages need a live job, so a quoting job has no positive message.)
+  assert.equal((await q99Identity(...paths.variation(a.tenantId, a.job, a.customerId, a.digest))).version, "customer-variations.v1");
+  assert.equal((await q99Identity(...paths.stages(a.tenantId, a.job, a.customerId, a.digest))).version, "customer-stages.v1");
+  assert.equal((await q99Identity(...paths.quote(a.tenantId, a.job, a.customerId, a.digest))).version, "customer-quote-view.v1");
+  const before = await q99Effects();
+  for (const [name, path] of Object.entries(paths)) {
+    for (const [label, args] of [
+      ["A's session on B's job", [a.tenantId, b.job, a.customerId, a.digest]],
+      ["A's session on B's job as B's customer", [a.tenantId, b.job, b.customerId, a.digest]],
+      ["B's session on A's job", [b.tenantId, a.job, b.customerId, b.digest]],
+    ]) {
+      await assert.rejects(q99Identity(...path(...args)), q99Refused, `${name}: ${label}`);
+    }
+  }
+  assert.deepEqual(await q99Effects(), before);
+});
+
+test("Q99 knock-on: practice pay-now in V2 reads a real practice invoice, and writes, queues and sends nothing", async () => {
+  const a = await q99Linked();
+  const { prosrc } = await q99Catalog("identity.customer_practice_pay_now");
+  assert.doesNotMatch(prosrc, /\b(INSERT|UPDATE|DELETE)\b/u, "the pay-now reader writes no row of its own");
+  // Round 1 (desktop review P2 #5): give the job what pay-now reads. The customer accepts the quote by link, then an
+  // administrative synthetic invoice fixture (as the chasing suite uses) stands in for the builder's final account.
+  const view = await json(await q99Read(a.cookie, a.job));
+  await json(await q99Accept(a.cookie, view));
+  const invoice = randomUUID(), revision = randomUUID(), draft = randomUUID(), sourceHash = "c".repeat(64);
+  const number = `Q99-${invoice.slice(0, 8)}`;
+  const { rows: [{ authorization_id: authorization }] } = await admin.query(
+    "SELECT authorization_id FROM app.quote_send WHERE tenant_id = $1 AND job_id = $2", [a.tenantId, a.job]);
+  const db = await admin.connect();
+  try {
+    await db.query("BEGIN");
+    await db.query("SELECT set_config('app.tenant_id', $1, true)", [a.tenantId]);
+    await db.query("INSERT INTO app.final_account_draft(id,tenant_id,job_id) VALUES($1,$2,$3)", [draft, a.tenantId, a.job]);
+    await db.query(`INSERT INTO app.final_account_revision(id,tenant_id,job_id,final_account_draft_id,revision,source_hash,
+      baseline_quote_version_id,currency,tax_policy_version,net_pence,tax_pence,total_pence,issue_blocked,findings)
+      VALUES($1,$2,$3,$4,1,$5,$6,'GBP','candidate_m1_standard_v1',10000,2000,12000,false,'[]')`, [revision, a.tenantId, a.job, draft, sourceHash, a.documentId]);
+    await db.query(`INSERT INTO app.customer_invoice(id,tenant_id,job_id,final_account_revision_id,authorization_id,invoice_number,
+      issued_on,issuer_details,tax_policy_version,currency,net_pence,tax_pence,total_pence,source_hash,pdf_sha256,pdf_bytes,synthetic,watermark)
+      VALUES($1,$2,$3,$4,$5,$6,'2026-11-01','{}','candidate_m1_standard_v1','GBP',10000,2000,12000,$7,$7,$8,true,'SYNTHETIC - NOT A REAL INVOICE')`,
+    [invoice, a.tenantId, a.job, revision, authorization, number, sourceHash, Buffer.from("synthetic fixture")]);
+    await db.query("COMMIT");
+  } catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
+
+  // The durable records anything that sends or charges would leave: payments, outbox rows and their states, and
+  // every job the app enqueues. The web app and worker run in their own processes, so these are what to compare.
+  const durable = async () => ({ ...await q99Effects(), enqueued: await q99Enqueued(),
+    outboxStates: (await admin.query("SELECT id, status FROM app.action_outbox ORDER BY id")).rows });
+  await settleQueue();
+  const before = await durable();
+  // The routine itself, as the identity login runs it, and the page the customer's browser asks for.
+  assert.deepEqual(await q99Identity("SELECT identity.customer_practice_pay_now($1,$2,$3,$4) result",
+    [a.tenantId, a.job, a.customerId, a.digest]), { invoiceNumber: number, balancePence: 12000 });
+  const shown = await json(await fetch(origin + "/api/customer-portal/practice-pay-now", { headers: { origin, cookie: a.cookie } }));
+  assert.equal(shown.invoiceNumber, number);
+  assert.ok(shown.options.length > 0, "the practice payment choices are shown");
+  await settleQueue();
+  assert.deepEqual(await durable(), before);
+});
+
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,

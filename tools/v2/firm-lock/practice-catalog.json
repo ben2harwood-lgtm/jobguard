@@ -19,7 +19,8 @@
     "app.merchant_sku_alias": "the bound practice session's own materials (practice_material_digest)",
     "app.site_revision": "2102 (found by this catalog): the site address, hidden when every job bound to it is (v2_party_revision_hidden)",
     "app.v2_chase_setting": "keyed by the bound firm (current_firm_profile_key)",
-    "app.v2_crew_contact": "keyed by the bound firm (current_firm_profile_key)"
+    "app.v2_crew_contact": "keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_price_book_rate": "keyed by the bound firm (current_firm_profile_key)"
   },
   "views": {
     "app.job_party_recognition": "over job_party_binding (job-locked) and the party revisions",
