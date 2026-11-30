@@ -6,9 +6,12 @@ policy untouched.
 
 It adds `app.v2_price_book_rate`, the practice firm's own rates: labour per day
 or hour for a trade, an item's fitted price per unit, or a material's cost per
-unit with a markup in basis points. Prices are whole pence with a database
-ceiling of £100,000 a unit and a 500% markup. A quote line the builder did not
-price takes its unit price from exactly one fitting rate (`priceFromBook` in
+unit with a markup in basis points. Prices are whole pence, net of VAT (the
+quote applies its own tax policy), from 1p to a database ceiling of £100,000 a
+unit, with a markup of at most 500%. A 0p rate is refused so the book never
+prices a line at £0.00. A quote line the builder did not
+price takes its unit price from exactly one fitting rate, which must match
+the line's trade, the words of its name and its unit (`priceFromBook` in
 `@jobguard/core`); a said price always wins and a line no rate fits stays open
 as "needs a price".
 

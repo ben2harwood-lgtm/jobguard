@@ -24,7 +24,7 @@ BEGIN
     trade text NOT NULL CHECK (trade IN ('Strip-out', 'Carpentry', 'Kitchen fitting', 'Plumbing', 'Electrics', 'Plastering',
       'Tiling', 'Flooring', 'Decorating', 'Roofing', 'Brickwork', 'Groundworks', 'Other')),
     unit text NOT NULL CHECK (unit = btrim(unit) AND length(unit) BETWEEN 1 AND 40),
-    pence_per_unit integer NOT NULL CHECK (pence_per_unit BETWEEN 0 AND 10000000),
+    pence_per_unit integer NOT NULL CHECK (pence_per_unit BETWEEN 1 AND 10000000),
     markup_basis_points integer NOT NULL CHECK (markup_basis_points BETWEEN 0 AND 50000),
     retired boolean NOT NULL,
     actor_membership_id uuid NOT NULL,

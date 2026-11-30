@@ -3142,15 +3142,15 @@ test("Q92: rates are forced to their own firm in the shared practice tenant and 
 test("Q92: the book prices unsaid lines, a said price wins, an unmatched line needs a price, and a change is a new revision", async () => {
   const owner = await signIn("builder");
   const book = bookApp(owner.sessionId);
-  for (const bad of [{ pencePerUnit: -1 }, { pencePerUnit: 12.5 }, { pencePerUnit: 10_000_001 }, { markupBasisPoints: 1000 },
+  for (const bad of [{ pencePerUnit: 0 }, { pencePerUnit: -1 }, { pencePerUnit: 12.5 }, { pencePerUnit: 10_000_001 }, { markupBasisPoints: 1000 },
     { kind: "labour", unit: "m2" }, { trade: "Gardening" }, { name: " " }]) {
     await assert.rejects(book.record(rateCommand(bad)), { code: "PRICE_BOOK_INVALID" });
   }
   // The database refuses the same rules when the app check is bypassed.
   const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
-  const first = await book.record(rateCommand({ kind: "labour", name: "Tiler", trade: "Tiling", unit: "day", pencePerUnit: 20000 }));
+  const first = await book.record(rateCommand({ kind: "labour", name: "Tiling day", trade: "Tiling", unit: "day", pencePerUnit: 20000 }));
   const { rows: [{ firm_key: firmKey }] } = await admin.query(`SELECT firm_key FROM ${rateTable} WHERE rate_id = $1`, [first.rateId]);
-  for (const [kind, unit, pence, markup] of [["item", "each", -1, 0], ["item", "each", 1, 100], ["labour", "m2", 1, 0],
+  for (const [kind, unit, pence, markup] of [["item", "each", 0, 0], ["item", "each", -1, 0], ["item", "each", 1, 100], ["labour", "m2", 1, 0],
     ["material", "each", 10_000_001, 0], ["material", "each", 1, 50_001]]) {
     await assert.rejects(withTenant(runtime, context, db => db.$client.query(`${rateInsert}
       VALUES ($1, $2, $3, 1, NULL, $4, $5, 'Raw', 'Tiling', $6, $7, $8, false, $9)`,
@@ -3159,20 +3159,20 @@ test("Q92: the book prices unsaid lines, a said price wins, an unmatched line ne
   const adhesive = await book.record(rateCommand({ kind: "material", name: "Tile adhesive bag", trade: "Tiling", unit: "bag",
     pencePerUnit: 1099, markupBasisPoints: 1500 }));
   const lines = [
-    { description: "Tile the bathroom walls", unit: "days", trade: "Tiling", unitPricePence: null },
+    { description: "Tiling the bathroom walls", unit: "days", trade: "Tiling", unitPricePence: null },
     { description: "Four tile adhesive bags", unit: "bags", trade: "Tiling", unitPricePence: null },
-    { description: "Tile the bathroom walls", unit: "days", trade: "Tiling", unitPricePence: 25000 },
+    { description: "Tiling the bathroom walls", unit: "days", trade: "Tiling", unitPricePence: 25000 },
     { description: "Grout and silicone", unit: null, trade: "Tiling", unitPricePence: null },
   ];
   assert.deepEqual(await book.price(lines), [
-    { source: "price_book", unitPricePence: 20000, rate: { rateId: first.rateId, revision: 1, name: "Tiler" } },
+    { source: "price_book", unitPricePence: 20000, rate: { rateId: first.rateId, revision: 1, name: "Tiling day" } },
     { source: "price_book", unitPricePence: 1264, rate: { rateId: adhesive.rateId, revision: 1, name: "Tile adhesive bag" } },
     { source: "said", unitPricePence: 25000 },
     { source: "needs_price", unitPricePence: null, reason: "no_rate" },
   ]);
 
   // A new price is the next revision; the first is kept unchanged and pricing reads the current one.
-  const raised = await book.record(rateCommand({ rateId: first.rateId, expectedRevision: 1, kind: "labour", name: "Tiler",
+  const raised = await book.record(rateCommand({ rateId: first.rateId, expectedRevision: 1, kind: "labour", name: "Tiling day",
     trade: "Tiling", unit: "day", pencePerUnit: 22000 }));
   assert.equal(raised.revision, 2);
   const { rows } = await admin.query(`SELECT revision, previous_revision, pence_per_unit FROM ${rateTable} WHERE rate_id = $1
@@ -3182,7 +3182,7 @@ test("Q92: the book prices unsaid lines, a said price wins, an unmatched line ne
   assert.equal((await book.price([lines[0]]))[0].unitPricePence, 22000);
   await assert.rejects(book.record(rateCommand({ rateId: first.rateId, expectedRevision: 1 })), { code: "PRICE_BOOK_VERSION_CONFLICT" });
   // Taking a rate out of the book leaves its lines needing a price again.
-  await book.record(rateCommand({ rateId: first.rateId, expectedRevision: 2, kind: "labour", name: "Tiler", trade: "Tiling",
+  await book.record(rateCommand({ rateId: first.rateId, expectedRevision: 2, kind: "labour", name: "Tiling day", trade: "Tiling",
     unit: "day", pencePerUnit: 22000, retired: true }));
   assert.ok(!(await book.list({ version: "price-book-query.v1" })).some(rate => rate.rateId === first.rateId));
   assert.deepEqual(await book.price([lines[0]]), [{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);

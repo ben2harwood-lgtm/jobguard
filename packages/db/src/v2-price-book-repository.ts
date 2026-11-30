@@ -18,7 +18,7 @@ export const priceBookRateCommandV1 = z.strictObject({
   name: z.string().trim().min(1).max(100),
   trade: z.enum(PRICE_BOOK_TRADES),
   unit: z.string().trim().min(1).max(40),
-  pencePerUnit: z.number().int().min(0).max(PRICE_BOOK_MAX_PENCE),
+  pencePerUnit: z.number().int().min(1).max(PRICE_BOOK_MAX_PENCE),
   markupBasisPoints: z.number().int().min(0).max(PRICE_BOOK_MAX_MARKUP_BASIS_POINTS).default(0),
   retired: z.boolean().default(false),
 }).superRefine((command, issues) => {
