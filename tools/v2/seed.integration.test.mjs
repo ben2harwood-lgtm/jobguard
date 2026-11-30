@@ -3134,7 +3134,13 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
     }
     return typeof result === "number" ? result : `${result.code} ${result.message}`;
   };
-  return { onto: table => copy(table, "r.job_id <> $1", [jobId]) };
+  // A row written while a parent it names was still being copied (a quote draft and its current revision name each
+  // other) took that parent's mapped id; when the parent then fell back to the job's own row, the row is repointed.
+  const settle = async () => {
+    for (const [old, target] of alias) for (const [table, { mapped }] of shapes) for (const name of mapped)
+      await client.query(`UPDATE ${table} SET "${name}" = $1 WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
+  };
+  return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
 }
 
 async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
@@ -3192,6 +3198,7 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
       const result = await copier.onto(table);
       if (result !== 1) refused[table] = result;
     }
+    await copier.settle();
     for (const table of held) orphans.push(...await orphanKeys(client, table, keysOf[table], jobBound, importedJob));
     await client.query("COMMIT");
   } catch (error) {
