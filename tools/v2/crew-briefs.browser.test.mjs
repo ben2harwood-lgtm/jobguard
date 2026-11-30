@@ -210,7 +210,8 @@ for (const width of [360, 1280]) {
       await page.reload();
       await expect(section).toContainText("No longer in the plan");
       await expect(section.getByRole("button", { name: "Make a new version", exact: true })).toHaveCount(0);
-      await expect(section.getByRole("button", { name: "Internal copy", exact: true })).toBeVisible();
+      // A dropped trade's brief is out of date, and export refuses it, so no copy is offered.
+      await expect(section.getByRole("button", { name: "Internal copy", exact: true })).toHaveCount(0);
       status = 503; body = { code: "CREW_BRIEFS_UNAVAILABLE" };
       await page.reload();
       await expect(section.getByRole("alert")).toContainText("Briefs could not open. The job is unchanged.");
