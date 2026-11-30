@@ -4,14 +4,12 @@ import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
-import { isAccessWindow, type CrewBriefContent } from "./v2-crew-brief-repository.js";
+import { briefMeetsContract, CREW_BRIEF_CONTENT_VERSION, type CrewBriefContent } from "./v2-crew-brief-repository.js";
 import { briefLanguages, briefTextsForTranslation, FakeTranslator, translatedBriefContent, type Lang } from "./v2-brief-translator.js";
 
 // D4 (#1139): a brief made under older brief rules is kept but not handed back; it has to be made again. Its words
 // never cross the translation port, and a translation saved from it is not shown.
-const CURRENT_BRIEF: CrewBriefContent["version"] = "v2-crew-brief.v3";
-const meetsBriefContract = (content: CrewBriefContent) =>
-  content?.version === CURRENT_BRIEF && isAccessWindow(content.accessWindow);
+const CURRENT_BRIEF = CREW_BRIEF_CONTENT_VERSION;
 
 const fields = {
   trade: z.string().trim().min(1).max(100),
@@ -82,7 +80,7 @@ export class CrewBriefTranslationRepository {
         SELECT content, expected_version + 1 AS "briefVersion" FROM app.v2_crew_brief
         WHERE (tenant_id, job_id, trade) = ($1,$2,$3) ORDER BY expected_version DESC LIMIT 1`,
       [context.tenantId, jobId, command.trade]);
-      if (!brief || brief.briefVersion !== command.expectedVersion || !meetsBriefContract(brief.content)) {
+      if (!brief || brief.briefVersion !== command.expectedVersion || !briefMeetsContract(brief.content)) {
         throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
       }
       const key = [context.tenantId, jobId, command.trade, command.expectedVersion - 1, command.lang];

@@ -2550,7 +2550,7 @@ test("a copy of a generate command that loses the receipt race to an unchanged-i
 });
 
 // V2-D4B · appended packet proofs. Uses the suite's cached builder and second-firm sessions.
-import { CrewBriefTranslationRepository, briefTextsForTranslation } from "../../packages/db/dist/index.js";
+import { CREW_BRIEF_CONTENT_VERSION, CrewBriefTranslationRepository, briefTextsForTranslation } from "../../packages/db/dist/index.js";
 
 // D4 (#1139) takes the access window only as days and times; a counter keeps each rehearsal a new brief version.
 let rehearsals = 0;
@@ -2647,7 +2647,7 @@ test("D4B neither translates nor shows a brief made under older brief rules", as
   await older("v2_crew_brief", "content");
   await assert.rejects(translations.translate(jobId, { ...command, commandId: randomUUID(), lang: "ro" }),
     { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" }, "older brief content does not cross the translation port");
-  assert.equal(saved.content.version, "v2-crew-brief.v3");
+  assert.equal(saved.content.version, CREW_BRIEF_CONTENT_VERSION);
 });
 
 test("D4B rolls back the translation AND the appended event on a forced failure after audit", async () => {
