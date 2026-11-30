@@ -2967,9 +2967,22 @@ test("a crew brief command retried against another job conflicts and briefs noth
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
   assert.equal(await claim(), 1);
   await assert.rejects(crewBriefs.generate(draftJob, first), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
-  // Desktop P1 on d6945276: a brief with no receipt (the first D4 schema had none) stops the upgrade.
-  const { rows: kept } = await admin.query("SELECT * FROM app.v2_crew_brief_command WHERE job_id = $1", [jobId]);
-  await admin.query("DELETE FROM app.v2_crew_brief_command WHERE job_id = $1", [jobId]);
+  // Desktop P1s on d6945276 and 1893d481: a brief whose own command has no receipt (the first D4 schema wrote none)
+  // stops the upgrade, even when a later unchanged command left a receipt for the same revision.
+  const current = await latest();
+  const later = command("tiler", { expectedVersion: current.version });
+  await crewBriefs.generate(jobId, later);
+  const { rows: [made] } = await admin.query(`SELECT command_id FROM app.v2_crew_brief
+    WHERE (job_id, trade, expected_version) = ($1, 'tiler', $2)`, [jobId, current.version - 1]);
+  assert.notEqual(made.command_id, later.commandId);
+  const { rows: [laterReceipt] } = await admin.query(`SELECT brief_version FROM app.v2_crew_brief_command
+    WHERE (job_id, command_id) = ($1, $2)`, [jobId, later.commandId]);
+  // A read brief's version is its stored expected_version plus one.
+  assert.equal(laterReceipt.brief_version, current.version - 1, "the later command's receipt points at the same revision");
+  const { rows: kept } = await admin.query("SELECT * FROM app.v2_crew_brief_command WHERE (job_id, command_id) = ($1, $2)",
+    [jobId, made.command_id]);
+  assert.equal(kept.length, 1);
+  await admin.query("DELETE FROM app.v2_crew_brief_command WHERE (job_id, command_id) = ($1, $2)", [jobId, made.command_id]);
   try {
     await assert.rejects(admin.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8")),
       /a brief has no command receipt/u);
@@ -2981,7 +2994,8 @@ test("a crew brief command retried against another job conflicts and briefs noth
         VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")})`, columns.map(column => row[column]));
     }
   }
-  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_brief_command WHERE job_id = $1", [jobId])).rows[0].n, kept.length);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_brief_command WHERE (job_id, command_id) = ($1, $2)",
+    [jobId, made.command_id])).rows[0].n, 1);
 });
 
 test("D4: a revoked or wrong-subject photo can't be picked, and a brief holding one reads as out of date", async () => {

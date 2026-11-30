@@ -11,7 +11,8 @@ BEGIN
   END IF;
 
   -- The first D4 schema kept the command id on the brief and had no receipts, so a brief it made has no claim here
-  -- and its command id could be reused on another job (desktop P1 on d6945276). That schema only ran on throwaway
+  -- and its command id could be reused on another job (desktop P1 on d6945276). The brief's own command id must have
+  -- the receipt: a later unchanged command's receipt for the same revision doesn't claim it (desktop P1 on 1893d481). That schema only ran on throwaway
   -- local stacks, so stop rather than guess the claims: rebuild the stack. Checked before the role change, because
   -- row security would hide the rows from the migration role.
   IF to_regclass('app.v2_crew_brief') IS NOT NULL THEN
@@ -19,7 +20,7 @@ BEGIN
       EXECUTE 'SELECT EXISTS (SELECT FROM app.v2_crew_brief)' INTO unclaimed;
     ELSE
       EXECUTE 'SELECT EXISTS (SELECT FROM app.v2_crew_brief b WHERE NOT EXISTS (SELECT FROM app.v2_crew_brief_command c
-        WHERE (c.tenant_id, c.job_id, c.trade, c.brief_version) = (b.tenant_id, b.job_id, b.trade, b.expected_version)))'
+        WHERE (c.tenant_id, c.job_id, c.command_id) = (b.tenant_id, b.job_id, b.command_id)))'
         INTO unclaimed;
     END IF;
     IF unclaimed THEN
