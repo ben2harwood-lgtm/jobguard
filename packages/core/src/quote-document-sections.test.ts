@@ -136,3 +136,21 @@ describe("second desktop review P2-8: an exclusion at its allowed limits", () =>
   expect(() => quoteDocumentV1.parse({ ...base(2), exclusions: [`${exclusion}z`] })).toThrow();
  });
 });
+
+describe("third desktop review: older snapshots render as approved, and a unit can state a price", () => {
+ it("P1-5: a 122-character exclusion made before round 8 renders to the same bytes and hash", async () => {
+  const cryptoModule = "node:crypto";
+  const { createHash } = await import(cryptoModule) as { createHash(algorithm: "sha256"): { update(data: Uint8Array): { digest(encoding: "hex"): string } } };
+  // Hash taken from the renderer at 30730c0 (before exclusions could wrap) for exactly this document.
+  const exclusion = "Replace the kitchen shelves: the customer is keeping the existing shelves and will refit them after the tiling is finished";
+  const pdf = renderQuotePdf(quoteDocumentV1.parse({ ...base(2), exclusions: [exclusion] }));
+  expect(createHash("sha256").update(pdf).digest("hex")).toBe("743c02868ab2ea40727543ab94e6c6e641fd68bd8e0fb817aba3c188a5f51a16");
+ });
+ it("P2-6: a one-total room refuses a unit that states a rate, and says which", () => {
+  const doc = quoteDocumentV1.parse({ ...base(2), lines: base(2).lines.map((line, i) => ({ ...line, description: i ? "Labour" : "Tile the floor", unit: i ? "day (£180/day)" : "item" })),
+   sections: [{ name: "Bathroom", mode: "room_total", scopeItemIds: [id(10), id(11)] }] });
+  expect(roomTotalPriceWording(doc.lines, doc.sections)).toEqual([{ room: "Bathroom", scopeItemId: id(11), description: "Labour", unit: "day (£180/day)" }]);
+  expect(() => assertNoRoomTotalPriceWording(doc)).toThrow("QUOTE_ROOM_PRICE_IN_WORDING");
+  expect(() => assertNoRoomTotalPriceWording({ ...doc, sections: [{ name: "Bathroom", mode: "itemised", scopeItemIds: [id(10), id(11)] }] })).not.toThrow();
+ });
+});

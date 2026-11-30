@@ -505,6 +505,19 @@ test("SQ-F a spoken bathroom job plans in stage order with no splashback or hall
   assert.equal(refreshed.tasks.at(-1).scopeItemId, other, "the custom task follows the refresh");
 });
 
+test("third desktop review P2-8: captured tiling and decorating keep their trade and get trades.v1 tasks", async () => {
+  const { sessionId } = await signIn("builder");
+  const { capture } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const saved = await capture.create({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
+    fixtureId: "v2-p2-8-trades", source: { kind: "text", text: "In the bathroom tile the floor for four hundred pounds and in the bedroom paint the walls for three hundred pounds" } });
+  const categories = saved.proposal.lines.map(line => line.category);
+  assert.ok(categories.includes("Tiling"), JSON.stringify(categories));
+  assert.ok(categories.includes("Decorating"), JSON.stringify(categories));
+  const { read } = await draftForPlan(categories, saved.proposal.lines.map(line => line.description.value));
+  const plan = await read();
+  assert.equal(plan.templateKey, "trades.v1");
+  assert.ok(plan.tasks.some(task => task.key === "tiling-tile") && plan.tasks.some(task => task.key === "decorating-paint"));
+});
 test("SQ-F a plan stored under the splashback template reads back identically and its refresh stays on it", async () => {
   const { draftJob, sessionId, save, read } = await draftForPlan();
   const { context } = await authenticatePracticeSession(runtime, sessionId);
@@ -2984,6 +2997,23 @@ test("second desktop review P2-8: an exclusion with 500-character words and a 20
   assert.equal(document.exclusions[0].length, 702);
   const { pdf } = await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId);
   assert.match(new TextDecoder().decode(pdf), /\(EXCLUSIONS\) Tj/u);
+});
+test("third desktop review P2-7: an unissued preview made before V2 exclusions is not reused for the same revision", async () => {
+  const { preview } = await sqeQuote();
+  const first = await preview();
+  const legacy = { ...first.document, exclusions: ["Replace shelves — not in this practice quote"] };
+  const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(legacy))).digest("hex");
+  // Set-up only: the preview as an older build froze it, written with triggers off (stored previews are immutable).
+  const setup = await admin.connect();
+  try {
+    await setup.query("BEGIN");
+    await setup.query("SET LOCAL session_replication_role = replica");
+    await setup.query("UPDATE app.quote_document_version SET snapshot=$2, content_hash=$3 WHERE id=$1", [first.view.documentId, JSON.stringify(legacy), hash]);
+    await setup.query("COMMIT");
+  } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
+  const again = await preview();
+  assert.notEqual(again.view.documentId, first.view.documentId);
+  assert.deepEqual(again.document.exclusions, ["Replace the kitchen shelves: Customer is keeping the shelves"]);
 });
 test("SQ-E done when: the customer's quote is laid out by room, the bathroom as one figure, and reopening keeps it", async () => {
   const { app, context, jobId: roomsJob, ids, save, preview } = await sqeQuote();
