@@ -104,7 +104,7 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
      UNION SELECT basis_sor_version_id,basis_sor_code FROM bindings WHERE basis_sor_code IS NOT NULL)`, "t.version_id,t.code"],
   ["export_lines", `SELECT l.id,l.extra_id,l.batch_id,l.approval_request_id,l.approved_net_pence,b.server_recorded_at exported_at FROM app.billing_export_line l
     JOIN app.billing_export_batch b ON(b.tenant_id,b.id)=(l.tenant_id,l.batch_id) WHERE l.tenant_id=$1 AND l.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR l.extra_id=$3)`, "t.id"],
-  ["matches", `SELECT m.export_line_id,f.source,f.invoice_number,m.external_invoice_line_id,f.job_id FROM app.billing_line_match m
+  ["matches", `SELECT m.export_line_id,f.source,f.invoice_number,m.external_invoice_line_id,f.job_id,f.id fact_id,f.source_event_id FROM app.billing_line_match m
     JOIN app.billing_fact f ON(f.tenant_id,f.id)=(m.tenant_id,m.fact_id)
     WHERE m.tenant_id=$1 AND m.export_line_id IN(SELECT id FROM export_lines) AND f.payload->>'factType'='invoiced'`, "t.export_line_id,t.external_invoice_line_id"],
   ["runs", `SELECT r.id,r.job_id,r.source,r.invoice_number,r.projection,r.server_recorded_at FROM app.billing_allocation_run r
@@ -114,7 +114,7 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
      NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current
     FROM app.contractor_receipt_line_allocation a WHERE a.tenant_id=$1 AND a.export_line_id IN(SELECT id FROM export_lines)`, "t.run_id,t.id"],
   ["billing_facts", `SELECT f.id,f.job_id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at,
-     f.payload->>'reconciliationId' reconciliation_id,
+     f.payload->>'reconciliationId' reconciliation_id,f.payload->>'originalEventId' original_event_id,
      (SELECT coalesce(jsonb_agg(x->>'externalInvoiceLineId'),'[]'::jsonb) FROM jsonb_array_elements(coalesce(f.payload->'lineAdjustments','[]'::jsonb)) x) adjusted_lines
     FROM app.billing_fact f
     WHERE f.tenant_id=$1 AND (f.job_id,f.source,f.invoice_number) IN(SELECT job_id,source,invoice_number FROM matches)`, "t.server_recorded_at,t.id"],
@@ -125,14 +125,16 @@ SELECT jsonb_build_object(${FACT_SETS.map(([name, , order]) => `'${name}',(SELEC
 const revive = (rows: Row[]): Row[] => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k.endsWith("_at") && typeof v === "string" ? new Date(v) : v])));
 
 /**
- * One invoice can carry lines from several jobs (and the original order). Only facts about this extra's own invoice line belong in its
- * history: the invoice itself, a credit or rejection that adjusts this line, and a payment or reversal allocated to this line.
+ * One invoice can carry lines from several jobs (and the original order), and an import can hold competing observations of one
+ * invoice. Only facts about this extra's own matched line belong in its history: the exact invoice fact the line was matched on,
+ * a credit or rejection of that invoice fact that adjusts that line, and a payment or reversal allocated to that line.
  */
-function concernsLine(f: Row, lineIds: string[], lineAllocations: Row[]) {
-  if (f.fact_type === "invoiced") return true;
-  if (f.fact_type === "credited" || f.fact_type === "rejected") return (f.adjusted_lines as string[]).some(id => lineIds.includes(id));
-  // Allocations carry the movement's economic identity (its reconciliation id), or the observation id when it has none.
-  return lineAllocations.some(a => a.source_ref === f.reconciliation_id || a.source_ref === f.source_event_id);
+function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[]) {
+  if (f.fact_type === "invoiced") return lineMatches.some(m => m.fact_id === f.id);
+  if (f.fact_type === "credited" || f.fact_type === "rejected")
+    return lineMatches.some(m => m.source_event_id === f.original_event_id && (f.adjusted_lines as string[]).includes(m.external_invoice_line_id as string));
+  // The allocator records a movement under its reconciliation id (a movement without one is held and never allocated).
+  return f.reconciliation_id !== null && lineAllocations.some(a => a.source_ref === f.reconciliation_id);
 }
 
 async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], extra: string | null) {
@@ -165,7 +167,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
         rateIncludes: rate ? (rateIncludes.find(i => i.version_id === rate.version && i.code === rate.code)?.includes_text as string | undefined) ?? null : null,
         exportLine, invoiceLines: lineMatches.map(m => ({ match: m, run: runs.find(r => r.source === m.source && r.invoice_number === m.invoice_number && r.job_id === m.job_id) ?? null })),
         allocations: lineAllocations, billingFacts: billingFacts.filter(f => lineMatches.some(m => m.job_id === f.job_id && m.source === f.source && m.invoice_number === f.invoice_number)
-          && concernsLine(f, lineMatches.map(m => m.external_invoice_line_id as string), lineAllocations)) };
+          && concernsLine(f, lineMatches, lineAllocations)) };
     }),
   };
 }

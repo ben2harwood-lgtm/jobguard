@@ -181,6 +181,22 @@ describe("credits, reversals and part payments", () => {
     expect(claim.history.filter(h => h.kind === "billing_fact" && h.detail.factType === "credited")).toHaveLength(1);
     const otherCreditId = (await c.admin.query<{ id: string }>(`SELECT id FROM app.billing_fact WHERE source_event_id='order-credit' AND job_id=$1`, [b.s.jobId])).rows[0]!.id;
     expect(claim.history.some(h => h.ref === otherCreditId)).toBe(false);
+    // Round 3: a payment allocated only to the order line, whose observation id happens to equal this line's payment's
+    // reconciliation id, and a competing invoice observation (reusing the line id "extra") with a credit against it, are not
+    // this extra's history either: payments match on reconciliation id only, invoices on the exact matched fact.
+    const orderOnly = b.event("paid", { sourceEventId: "receipt", reconciliationId: "order-receipt", effectiveAt: "2026-10-07T12:00:00Z",
+      amount: { netPence: 1000, vatPence: 200, grossPence: 1200 }, explicit: [{ lineId: "order", gross: { numerator: "1200", denominator: "1" } }] });
+    const competing = { ...invoice, sourceEventId: "invoice-2" };
+    const competingCredit = b.event("credited", { sourceEventId: "credit-2", originalEventId: "invoice-2", effectiveAt: "2026-10-08T12:00:00Z", amount: { netPence: 500, vatPence: 100, grossPence: 600 },
+      lineAdjustments: [{ externalInvoiceLineId: "extra", netPence: 500, vatPence: 100, grossPence: 600 }] });
+    const before = (await all(fin, b.s.jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref).sort();
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal, otherCredit, orderOnly]));
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal, otherCredit, orderOnly, competing, competingCredit])).catch(() => undefined);
+    const stray = (await c.admin.query<{ id: string }>(`SELECT id FROM app.billing_fact WHERE job_id=$1 AND source_event_id IN('invoice-2','credit-2') OR (job_id=$1 AND payload->>'reconciliationId'='order-receipt')`, [b.s.jobId])).rows.map(r => r.id);
+    expect(stray.length).toBe(3);
+    const afterClaim = await all(fin, b.s.jobId, b.s.extraId).claim();
+    expect(afterClaim.history.filter(h => h.kind === "billing_fact").map(h => h.ref).sort()).toEqual(before);
+    expect(afterClaim.history.some(h => stray.includes(h.ref))).toBe(false);
     expect(claim.history.some(h => h.kind === "exported")).toBe(true);
     // Fees: the retained fee reader sees the (empty) stored contributions; no other role sees fees at all.
     expect(claim.fees).toEqual({ contributions: [] });
