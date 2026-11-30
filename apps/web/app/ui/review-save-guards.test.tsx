@@ -83,6 +83,7 @@ function server(result: ReviewCaptureResult) {
 const input = (tree: React.ReactNode, label: string) => all(tree, n => n.props["aria-label"] === label)[0]!;
 const mode = (p: ReturnType<typeof panel>, room: string, which: "itemised" | "one") =>
   all(p.render(), n => n.type === "input" && n.props.name === `mode-${room}`)[which === "itemised" ? 0 : 1]!.props.onChange();
+const alerts = (tree: React.ReactNode) => text(all(tree, n => n.props.role === "alert"));
 const dialog = (tree: React.ReactNode) => all(tree, n => n.props.className === "room-confirm")[0];
 const sent = (fetch: ReturnType<typeof server>) => fetch.mock.calls.map(call => call[0].split("/").at(-1));
 const reviewBody = (fetch: ReturnType<typeof server>, index = 0) => JSON.parse((fetch.mock.calls[index] as unknown as [string, RequestInit])[1].body as string).review;
@@ -158,7 +159,11 @@ it("fault 3: changing the room price box cancels a pending Apply, and after savi
   p.button(p.render(), "Set one price for Kitchen").props.onClick();
   expect(dialog(p.render())).toBeDefined();
   input(p.render(), "Room price Kitchen").props.onChange({ target: { value: "950" } });
+  // The dialog's £900 is never applied while the box shows £950: Apply is refused and says why.
+  p.button(dialog(p.render())!, "Apply one price").props.onClick();
   expect(dialog(p.render())).toBeUndefined();
+  expect(text(all(p.render(), n => n.props["data-testid"] === "room-notice"))).toContain("The room price for Kitchen changed");
+  expect(all(p.render(), n => n.props["data-testid"] === "row-origin")).toHaveLength(0);
   p.button(p.render(), "Set one price for Kitchen").props.onClick();
   p.button(dialog(p.render())!, "Apply one price").props.onClick();
   p.button(p.render(), "Save review").props.onClick(); await settle();
@@ -174,10 +179,11 @@ it("fault 4 (money P1): a saved £900 room price never confirms £1,800 after an
   mode(p, "Kitchen", "itemised");
   input(p.render(), "Quantity Kitchen: Fit units; Paint").props.onChange({ target: { value: "2" } });
   mode(p, "Kitchen", "one");
-  const tree = p.render();
-  expect(text(all(tree, n => n.props["data-testid"] === "save-blocked"))).toContain("Kitchen");
-  p.button(tree, "Confirm scope").props.onClick(); await settle();
-  expect(sent(fetch)).not.toContain("confirm");
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(alerts(p.render())).toContain("Scope is not confirmed. Kitchen shows one price of £900.00");
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(alerts(p.render())).toContain("Your review was not saved. Kitchen shows one price of £900.00");
+  expect(sent(fetch)).toEqual(["review"]);
   for (let i = 0; i < fetch.mock.calls.length; i++) expect(countedPence(reviewBody(fetch, i).lines)).not.toBe(180000);
 });
 it("fault 4: while Undo is offered the hidden room price is still checked against the rows", async () => {
@@ -187,11 +193,7 @@ it("fault 4: while Undo is offered the hidden room price is still checked agains
   applyRoomPrice(p, "Kitchen", "900");
   expect(all(p.render(), n => n.props["aria-label"] === "Room price Kitchen")).toHaveLength(0);
   input(p.render(), "Quantity Kitchen: Fit units; Paint").props.onChange({ target: { value: "2" } });
-  for (const action of ["Save review", "Confirm scope"]) {
-    expect(p.button(p.render(), action).props.disabled).toBe(true);
-    p.button(p.render(), action).props.onClick();
-  }
-  await settle();
+  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("Kitchen shows one price of £900.00"); }
   expect(fetch).not.toHaveBeenCalled();
 });
 it("fault 5: a typed but unapplied room price blocks Save and Confirm, names the room, and survives a rename", async () => {
@@ -201,15 +203,15 @@ it("fault 5: a typed but unapplied room price blocks Save and Confirm, names the
   applyRoomPrice(p, "Kitchen", "900");
   p.button(p.render(), "Save review").props.onClick(); await settle();
   input(p.render(), "Room price Kitchen").props.onChange({ target: { value: "950" } });
-  const tree = p.render();
-  expect(text(all(tree, n => n.props["data-testid"] === "save-blocked"))).toContain("Kitchen");
-  for (const action of ["Save review", "Confirm scope"]) expect(p.button(tree, action).props.disabled).toBe(true);
+  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("The room price for Kitchen is not applied"); }
+  expect(fetch).toHaveBeenCalledTimes(1);
   input(p.render(), "Rename Kitchen").props.onChange({ target: { value: "Galley" } });
   p.button(all(p.render(), n => n.type === "section" && n.props["aria-label"] === "Kitchen")[0]!, "Rename").props.onClick();
   const renamed = p.render();
   expect(input(renamed, "Room price Galley").props.value).toBe("950");
-  expect(text(all(renamed, n => n.props["data-testid"] === "save-blocked"))).toContain("Galley");
-  p.button(renamed, "Save review").props.onClick(); p.button(renamed, "Confirm scope").props.onClick(); await settle();
+  p.button(renamed, "Save review").props.onClick(); await settle();
+  expect(alerts(p.render())).toContain("The room price for Galley is not applied");
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
   expect(fetch).toHaveBeenCalledTimes(1);
   // Applying the shown figure is what saves.
   p.button(p.render(), "Set one price for Galley").props.onClick();
@@ -223,12 +225,10 @@ it("fault 6 (money P1): a row absorbed by a one price can't be accepted again, s
   const p = panel(result);
   applyRoomPrice(p, "Kitchen", "900");
   p.button(p.render(), "Save review").props.onClick(); await settle();
-  const accept = p.button(p.render(), "Accept Paint");
-  expect(accept.props.disabled).toBe(true);
-  accept.props.onClick();
-  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
-  expect(sent(fetch)).toEqual(["review", "review", "confirm"]);
-  expect(countedPence(reviewBody(fetch, 1).lines)).toBe(90000);
+  p.button(p.render(), "Accept Paint").props.onClick();
+  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("‘Paint’ is already inside a combined row"); }
+  expect(sent(fetch)).toEqual(["review"]);
+  expect(countedPence(reviewBody(fetch).lines)).toBe(90000);
 });
 it("fault 6: Save and Confirm refuse a review where an absorbed row and its combined row both count", async () => {
   const result = rooms([
@@ -238,10 +238,7 @@ it("fault 6: Save and Confirm refuse a review where an absorbed row and its comb
   ]), fetch = server(result);
   vi.stubGlobal("fetch", fetch);
   const p = panel(result);
-  const tree = p.render();
-  expect(text(all(tree, n => n.props["data-testid"] === "save-blocked"))).toContain("Paint");
-  for (const action of ["Save review", "Confirm scope"]) { expect(p.button(tree, action).props.disabled).toBe(true); p.button(tree, action).props.onClick(); }
-  await settle();
+  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("‘Paint’ is already inside a combined row"); }
   expect(fetch).not.toHaveBeenCalled();
 });
 it("fault 7: switching to Itemised closes an open one-price dialog, so its Apply can't land later", async () => {
