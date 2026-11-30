@@ -63,3 +63,15 @@ export function expectedV2Body(name) {
   if (body.split(mainPredicate).length !== 2) throw new Error(`${name}: main's predicate must appear exactly once`);
   return body.replace(mainPredicate, v2Predicate);
 }
+
+/** Q99 round 1 (desktop review P1 #1): main's grant check, which 2103 extends in V2 with the issuing builder's recheck. */
+export const issuerRoutine = "app.customer_portal_current";
+/** The one conjunct 2103 appends to main's customer_portal_current. Nothing else in its body changes. */
+export const issuerConjunct = " AND app.v2_customer_link_issuer_current(g)\n";
+
+/** What 2103's customer_portal_current body must be: main's latest body with the issuer conjunct appended. */
+export function expectedIssuerBody() {
+  const { body } = mainDefinition(issuerRoutine);
+  if (!body.endsWith("\n")) throw new Error(`${issuerRoutine}: main's body must end with a newline`);
+  return body + issuerConjunct;
+}

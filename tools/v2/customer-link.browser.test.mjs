@@ -1,6 +1,9 @@
-// Q99 V2-CUST-LINK: on the V2 rehearsal, the builder gets a practice customer link for a quote laid out by room,
-// a separate customer browser signs in with it, reads that quote and accepts it, and the builder sees the acceptance.
+// Q99 V2-CUST-LINK: on the V2 rehearsal, the builder gets a practice customer link for a two-room job, a separate
+// customer browser signs in with it, reads that quote and accepts it, and the builder sees the acceptance.
 // Run on a fresh HTTPS V2 stack (phone mode), before the seed suite. One builder sign-in is reused at both widths.
+// Rooms: the issued quote carries room sections, and the customer page shows them, only once #1132 (V2-SQ-E) is on
+// v2/main. Until then this test proves the link and does not claim the room layout; the room-heading checks
+// (identical wording under two rooms) are added when #1132 lands (desktop review P1 #2 on #1153).
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -83,7 +86,8 @@ for (const width of [1280, 360]) {
   test(`Q99: a V2 room quote goes to a separate customer browser by practice link and comes back accepted (${width})`, async () => {
     const { job, items } = await roomJob(width);
     const builder = await v2Context(browser, session.storageState, width);
-    const visitor = await browser.newContext({ viewport: { width, height: 900 }, ignoreHTTPSErrors: true });
+    // baseURL lets the customer's own request() reach the builder route below (desktop review P2 #3).
+    const visitor = await browser.newContext({ viewport: { width, height: 900 }, ignoreHTTPSErrors: true, baseURL: v2Origin() });
     try {
       const page = await builder.newPage();
       await page.goto(`${v2Origin()}/jobs/${job}#quote`);
@@ -109,8 +113,9 @@ for (const width of [1280, 360]) {
       await separate.getByRole("link", { name: "Review your quote", exact: true }).click();
       for (const [description] of items) await expect(separate.getByText(description).first()).toBeVisible();
       await expect(separate.getByText(/Total £288\.00/u)).toBeVisible();
-      const builderRoute = await separate.request.get(`/api/jobs/${job}/quotes`);
-      assert.equal(builderRoute.ok(), false, "the customer cookie never opens the builder's quote route");
+      const builderRoute = await separate.request.get(`${v2Origin()}/api/jobs/${job}/quotes`);
+      assert.deepEqual([builderRoute.status(), await builderRoute.json()], [401, { code: "UNAUTHENTICATED" }],
+        "the customer cookie never opens the builder's quote route");
       await shot(separate, `q99-customer-quote-${width}.png`);
       await separate.getByRole("button", { name: "Accept this quote", exact: true }).click();
       await expect(separate.getByText("You accepted this quote.", { exact: true })).toBeVisible();

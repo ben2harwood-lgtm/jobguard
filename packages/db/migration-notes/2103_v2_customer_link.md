@@ -22,7 +22,26 @@ practice tenant (`11111111-1111-4111-8111-111111111111`):
 `app.customer_portal_issuer` is left alone: the practice link never calls it (Q99 dry-check, 30 Nov).
 
 `CREATE OR REPLACE` keeps each routine's owner, SECURITY DEFINER, search_path and grants. 2103 has no
-ALTER, GRANT, REVOKE, SET ROLE or DROP. Main's migration files are not changed.
+ALTER, OWNER TO, SET ROLE or DROP, and its only GRANT and REVOKE lines are on the V2 objects it creates.
+Main's migration files are not changed.
+
+## Issuing builder (desktop review P1 #1, round 1)
+
+A linked V2 builder acts through the shared practice membership (`d1500000-…0003`), and that is the
+membership main's grant records as issuer. So if the real builder's own owner membership was revoked or
+expired, main's `customer_portal_current` still passed. In V2 only, 2103 adds:
+
+- `app.v2_customer_link_issuer`: one row per grant, the issuing builder's identity tenant and owner membership
+  (no credential). Firm-locked (`v2_practice_firm`), RLS forced, no role granted, append-only by trigger.
+- An AFTER INSERT trigger on `app.customer_portal_grant` that writes that row from the builder's own linked
+  credential. The issuing request names the credential in the transaction setting `app.v2_link_issuer_credential`
+  (`ShadowDemoGuideRepository.issueCustomerLink`). The trigger clears the setting, verifies the credential
+  live through main's `app.linked_practice_authority` and checks it belongs to this job's firm. Without it the
+  grant refuses.
+- `app.customer_portal_current` redefined as main's latest body (0733) with one appended conjunct,
+  `app.v2_customer_link_issuer_current(g)`: the issuing builder is still an owner (not revoked, not expired,
+  no contractor revocation) and still linked to this job's firm. Main's sign-in, read and accept all call it,
+  so a builder who leaves stops the link before and after the customer signs in.
 
 Parity: `tools/v2-customer-link.test.mjs` checks 2103's text against main's latest definition (one line
 differs, by the predicate only). "Q99 parity" in `tools/v2/seed.integration.test.mjs` checks the live V2
@@ -34,6 +53,6 @@ database-name check of their own and use these routines, so in V2 they open for 
 in to that job, with main's checks unchanged. The seed suite proves a customer of one firm's job can't
 reach another firm's job through any of them, and that pay-now writes nothing.
 
-Expand-only, no table or data change. Restart bootstrap is safe. Roll back by removing the bootstrap
+Expand-only: one new V2 table, no change to main's tables or data. Restart bootstrap is safe. Roll back by removing the bootstrap
 line and restarting the V2 rehearsal from a fresh `.jobguard/v2` (the routines then return to main's bodies
 on the next fresh build). Forward fix preferred.

@@ -9,6 +9,10 @@
 -- (customer_portal_use, lp11_open_customer_scope), quote read and accept (customer_portal_quote), and the extra
 -- client sign-in that main's sign-in tries first and that must hand over (extra_customer_use,
 -- lp11_open_extra_customer). app.customer_portal_issuer is left alone: the practice link never calls it.
+-- Issuing builder (desktop review P1 #1, round 1): a linked V2 builder acts through the shared practice
+-- membership, so main's grant check can't see that builder leave. Each V2 grant records the issuing builder's own
+-- owner membership from the builder's verified linked credential, and customer_portal_current (main's body plus one
+-- appended conjunct) rechecks it on every sign-in, read and acceptance. A grant with no recorded builder refuses.
 -- Main's databases: a no-op. Main's migration files are not changed.
 BEGIN;
 
@@ -390,6 +394,114 @@ BEGIN
  PERFORM app.lp11_fill_extra_link_scope(k,coalesce(s.id,next_id),next_digest);
  RETURN true;
 END $$;
+
+  -- Q99 round 1: the issuing builder of each V2 grant. Written only by the grant trigger below; never updated or
+  -- deleted. It holds no credential, only the builder's own owner membership in the builder's identity tenant.
+  CREATE TABLE IF NOT EXISTS app.v2_customer_link_issuer (
+    tenant_id uuid NOT NULL,
+    grant_id uuid NOT NULL,
+    job_id uuid NOT NULL,
+    identity_tenant_id uuid NOT NULL,
+    identity_membership_id uuid NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (tenant_id, grant_id),
+    FOREIGN KEY (tenant_id, grant_id) REFERENCES app.customer_portal_grant (tenant_id, id),
+    FOREIGN KEY (tenant_id, job_id) REFERENCES app.job (tenant_id, id),
+    FOREIGN KEY (identity_tenant_id, identity_membership_id) REFERENCES app.membership (tenant_id, id)
+  );
+  ALTER TABLE app.v2_customer_link_issuer ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE app.v2_customer_link_issuer FORCE ROW LEVEL SECURITY;
+  REVOKE ALL ON app.v2_customer_link_issuer FROM PUBLIC, jobguard_runtime, jobguard_identity, jobguard_migration,
+    jobguard_worker, jobguard_shadow, jobguard_infrastructure;
+  -- Firm lock, as on every V2 table. No role is granted the table; only the V2 routines below read or write it.
+  IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = 'app.v2_customer_link_issuer'::regclass AND polname = 'v2_practice_firm') THEN
+    CREATE POLICY v2_practice_firm ON app.v2_customer_link_issuer AS RESTRICTIVE FOR ALL TO jobguard_runtime
+      USING (EXISTS (SELECT FROM app.job j WHERE (j.tenant_id,j.id)=(v2_customer_link_issuer.tenant_id,v2_customer_link_issuer.job_id)));
+  END IF;
+
+  CREATE OR REPLACE FUNCTION app.v2_customer_link_issuer_immutable() RETURNS trigger
+   LANGUAGE plpgsql SET search_path=pg_catalog AS $immutable$
+  BEGIN
+   RAISE EXCEPTION 'V2_CUSTOMER_LINK_ISSUER_IMMUTABLE' USING ERRCODE='42501';
+  END $immutable$;
+  REVOKE ALL ON FUNCTION app.v2_customer_link_issuer_immutable() FROM PUBLIC;
+  CREATE OR REPLACE TRIGGER v2_customer_link_issuer_immutable BEFORE UPDATE OR DELETE ON app.v2_customer_link_issuer
+    FOR EACH ROW EXECUTE FUNCTION app.v2_customer_link_issuer_immutable();
+
+  -- Every V2 grant records its issuer in the same transaction, from the builder's own linked credential, which the
+  -- issuing request names in app.v2_link_issuer_credential. The credential is verified here (live, unrevoked, and
+  -- this job's firm), and the setting is cleared before anything else, so it covers one grant only.
+  CREATE OR REPLACE FUNCTION app.v2_customer_link_issuer_record() RETURNS trigger
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $record$
+  DECLARE presented text := nullif(current_setting('app.v2_link_issuer_credential', true), '');
+   c control_plane.identity_practice_credential; firm text;
+  BEGIN
+   PERFORM set_config('app.v2_link_issuer_credential', '', true);
+   IF presented IS NULL OR presented !~ '^[0-9a-f]{64}$' THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
+   SELECT * INTO c FROM control_plane.identity_practice_credential WHERE token_digest = presented;
+   IF NOT FOUND THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
+   BEGIN
+    SELECT a.owner_digest INTO firm FROM app.linked_practice_authority(presented) a;
+   EXCEPTION WHEN invalid_authorization_specification THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501';
+   END;
+   IF firm IS DISTINCT FROM c.owner_digest::text OR NOT EXISTS (SELECT FROM app.job j
+     WHERE (j.tenant_id, j.id) = (NEW.tenant_id, NEW.job_id) AND j.practice_session_digest::text = firm)
+   THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
+   INSERT INTO app.v2_customer_link_issuer (tenant_id, grant_id, job_id, identity_tenant_id, identity_membership_id)
+   VALUES (NEW.tenant_id, NEW.id, NEW.job_id, c.identity_tenant_id, c.membership_id);
+   RETURN NULL;
+  END $record$;
+  REVOKE ALL ON FUNCTION app.v2_customer_link_issuer_record() FROM PUBLIC;
+  CREATE OR REPLACE TRIGGER v2_customer_link_issuer_record AFTER INSERT ON app.customer_portal_grant
+    FOR EACH ROW EXECUTE FUNCTION app.v2_customer_link_issuer_record();
+
+  -- The recheck: the issuing builder is still an owner (not revoked, not expired, not a revoked contractor) and the
+  -- builder's firm is still this job's firm. It locks the membership and firm link first, then reads them fresh.
+  CREATE OR REPLACE FUNCTION app.v2_customer_link_issuer_current(g app.customer_portal_grant) RETURNS boolean
+   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $current$
+  DECLARE i app.v2_customer_link_issuer;
+  BEGIN
+   SELECT * INTO i FROM app.v2_customer_link_issuer x WHERE (x.tenant_id, x.grant_id, x.job_id) = (g.tenant_id, g.id, g.job_id);
+   IF NOT FOUND THEN RETURN false; END IF;
+   PERFORM 1 FROM app.membership m WHERE (m.tenant_id, m.id) = (i.identity_tenant_id, i.identity_membership_id) FOR SHARE;
+   PERFORM 1 FROM control_plane.identity_practice_company f WHERE f.identity_tenant_id = i.identity_tenant_id FOR SHARE;
+   RETURN EXISTS (SELECT FROM app.membership m
+    JOIN app.job own_job ON (own_job.tenant_id, own_job.id) = (i.tenant_id, i.job_id)
+    JOIN control_plane.identity_practice_company f ON f.identity_tenant_id = m.tenant_id
+     AND f.owner_digest::text = own_job.practice_session_digest::text
+    WHERE (m.tenant_id, m.id) = (i.identity_tenant_id, i.identity_membership_id)
+     AND m.role = 'owner' AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > clock_timestamp())
+     AND NOT EXISTS (SELECT FROM app.contractor_membership_revocation r WHERE (r.tenant_id, r.membership_id) = (m.tenant_id, m.id)));
+  END $current$;
+  REVOKE ALL ON FUNCTION app.v2_customer_link_issuer_current(app.customer_portal_grant) FROM PUBLIC;
+  -- customer_portal_current runs inside main's definers, all owned by jobguard_migration.
+  GRANT EXECUTE ON FUNCTION app.v2_customer_link_issuer_current(app.customer_portal_grant) TO jobguard_migration;
+
+  -- app.customer_portal_current: main's latest body is packages/db/migrations/0733_real_customer_link_own_quote.sql, with one conjunct appended: the issuing builder's recheck.
+CREATE OR REPLACE FUNCTION app.customer_portal_current(g app.customer_portal_grant) RETURNS boolean
+ LANGUAGE sql VOLATILE SET search_path=pg_catalog AS $$
+ SELECT g.revoked_at IS NULL AND EXISTS(SELECT 1 FROM app.membership m WHERE m.tenant_id=g.tenant_id AND m.id=g.issuer_membership_id AND m.account_id=g.company_id AND m.role IN('owner','finance') AND m.revoked_at IS NULL AND(m.expires_at IS NULL OR m.expires_at>clock_timestamp()) AND NOT EXISTS(SELECT 1 FROM app.contractor_membership_revocation r WHERE r.tenant_id=m.tenant_id AND r.membership_id=m.id)) AND EXISTS(
+  SELECT 1 FROM app.job_party_current c JOIN app.job_party_binding b ON(b.tenant_id,b.job_id,b.id)=(c.tenant_id,c.job_id,c.binding_id)
+  JOIN app.job j ON(j.tenant_id,j.id)=(b.tenant_id,b.job_id)
+  LEFT JOIN app.job_commercial_track track ON(track.tenant_id,track.job_id)=(b.tenant_id,b.job_id)
+  WHERE c.tenant_id=g.tenant_id AND c.job_id=g.job_id AND c.binding_id=g.party_binding_id
+   AND b.customer_id=g.customer_id AND b.customer_revision_id=g.customer_revision_id
+   AND ((track.job_track='small_builder' AND track.environment='synthetic_demo') OR (track.job_id IS NULL AND j.provenance='system_generated_quote' AND j.status IN('draft','quoting','accepted')))
+   AND NOT EXISTS(SELECT 1 FROM app.contractor_party_binding cp WHERE cp.tenant_id=g.tenant_id AND cp.job_id=g.job_id)
+   AND NOT EXISTS(SELECT 1 FROM app.customer_revision r WHERE r.tenant_id=g.tenant_id AND r.customer_id=g.customer_id AND r.revision>(SELECT revision FROM app.customer_revision WHERE tenant_id=g.tenant_id AND id=g.customer_revision_id)))
+ AND (g.quote_document_id IS NULL OR EXISTS(
+  SELECT 1 FROM app.quote_document_version doc
+  JOIN app.quote_draft draft ON(draft.tenant_id,draft.job_id,draft.current_revision_id)=(doc.tenant_id,doc.job_id,doc.quote_revision_id)
+  WHERE doc.tenant_id=g.tenant_id AND doc.job_id=g.job_id AND doc.id=g.quote_document_id
+   AND EXISTS(SELECT 1 FROM app.job own_job JOIN control_plane.practice_session session ON session.token_digest=own_job.practice_session_digest
+    WHERE own_job.tenant_id=g.tenant_id AND own_job.id=g.job_id AND session.revoked_at IS NULL AND session.expires_at>clock_timestamp())
+   AND doc.snapshot->'jobParties'->>'bindingId'=g.party_binding_id::text
+   AND doc.snapshot->'jobParties'->>'customerRevisionId'=g.customer_revision_id::text
+   AND EXISTS(SELECT 1 FROM app.quote_send s WHERE s.tenant_id=g.tenant_id AND s.job_id=g.job_id AND s.document_id=doc.id AND s.content_hash=doc.content_hash)
+   AND NOT EXISTS(SELECT 1 FROM app.quote_document_version newer WHERE newer.tenant_id=g.tenant_id AND newer.job_id=g.job_id AND newer.document_version>doc.document_version)
+   AND NOT EXISTS(SELECT 1 FROM app.acceptance_event e WHERE e.tenant_id=g.tenant_id AND e.job_id=g.job_id AND e.document_id=doc.id AND e.kind='superseded')))
+ AND app.v2_customer_link_issuer_current(g)
+$$;
 END
 $v2$;
 COMMIT;

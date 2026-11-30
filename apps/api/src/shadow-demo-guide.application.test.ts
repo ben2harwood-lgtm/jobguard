@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { beforeEach, expect, it, vi } from "vitest";
 const ports = vi.hoisted(() => ({ job: vi.fn(), issue: vi.fn(), hold: vi.fn(), state: vi.fn(), inputs: vi.fn() }));
@@ -7,7 +7,8 @@ vi.mock("@jobguard/db", async () => ({ customerSigninLink: (await import(new URL
 import { customerSigninLink } from "@jobguard/db";
 import { ShadowDemoGuideApplication, shadowDemoGuideFailure } from "./shadow-demo-guide.application.js";
 const tenantId = randomUUID(), jobId = randomUUID(), customerId = randomUUID(), context = { tenantId };
-const app = (environment = "synthetic_demo") => new ShadowDemoGuideApplication({} as Pool, randomUUID(), environment);
+const sessionId = randomUUID();
+const app = (environment = "synthetic_demo") => new ShadowDemoGuideApplication({} as Pool, sessionId, environment);
 const command = { version: "shadow-guide-customer-link.v1", customerId };
 beforeEach(() => { vi.clearAllMocks(); ports.job.mockResolvedValue({ context, digest: "a".repeat(64) }); });
 it.each(["production", "staging", undefined])("%s refuses every helper before authority or any write", async environment => {
@@ -26,7 +27,8 @@ it("the link binds the job and customer, stores only the digest of its secret, a
  expect(issued.path).toBe(`/customer/sign-in#${tenantId}/${jobId}/${customerId}/${secret}`); expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/u);
  const reference = ports.issue.mock.calls[0]![5];
  expect(digests).toEqual([`customer-delivery:${reference}`, `customer-link:${secret}`]);
- expect(ports.issue).toHaveBeenCalledWith(context, jobId, customerId, "a".repeat(64), "b".repeat(64), reference);
+ expect(ports.issue).toHaveBeenCalledWith(context, jobId, customerId, "a".repeat(64), "b".repeat(64), reference,
+  createHash("sha256").update(sessionId).digest("hex"));
  ports.issue.mockClear();
  for (const raw of [{}, { ...command, tenantId }, { ...command, recipient: "someone@example.invalid" }, { version: "shadow-guide-customer-link.v1", customerId: "x" }]) await expect(app().issueCustomerLink(jobId, raw, value => value)).rejects.toMatchObject({ code: "INVALID_SHADOW_GUIDE_COMMAND" });
  expect(ports.issue).not.toHaveBeenCalled();

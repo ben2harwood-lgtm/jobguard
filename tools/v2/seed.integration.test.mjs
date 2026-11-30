@@ -20,7 +20,7 @@ import { joineryTemplate } from "./fixtures/joinery-template.mjs";
 import { uploadPracticePhoto } from "./test/practice-photo.mjs";
 // Q99 V2-CUST-LINK
 import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
-import { customerLinkRoutines, expectedV2Body, mainDefinition } from "./test/main-routines.mjs";
+import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
 import { firmLockCatalog, firmLockFailures, lockProblems, pendingTables } from "./firm-lock/guard.mjs";
@@ -3567,6 +3567,11 @@ async function q99Linked(localPart = "builder") {
   assert.equal(signedIn.status, 200);
   return { ...w, issued, k, ...signedIn };
 }
+const q99Issuer = async grant => (await admin.query("SELECT identity_membership_id FROM app.v2_customer_link_issuer WHERE grant_id = $1", [grant])).rows[0]?.identity_membership_id;
+const q99Accept = (cookie, view) => request("/api/customer-portal/quote-accept", { cookies: cookie, body: {
+  version: "customer-quote-acceptance.v1", commandId: randomUUID(), jobId: view.jobId, expectedJobRevision: view.jobRevision,
+  target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } } });
+const q99Enqueued = async () => (await admin.query("SELECT count(*)::int AS n FROM graphile_worker.v2_seed_enqueue_log")).rows[0].n;
 const q99Grants = async job => (await admin.query("SELECT count(*)::int AS n FROM app.customer_portal_grant WHERE job_id = $1", [job])).rows[0].n;
 const q99Effects = async () => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.action_outbox) AS outbox,
@@ -3585,6 +3590,14 @@ test("Q99 parity: the live V2 catalog holds main's six bodies with only the pred
   }
   // The practice link never calls the issuer, so 2103 leaves it as main has it.
   assert.equal((await q99Catalog("app.customer_portal_issuer")).prosrc, mainDefinition("app.customer_portal_issuer").body);
+  // Round 1: the grant check is main's body plus the issuing-builder recheck, with main's owner, config and grants.
+  const current = await q99Catalog(issuerRoutine);
+  assert.equal(current.prosrc, expectedIssuerBody());
+  assert.deepEqual([current.owner, current.prosecdef, current.proconfig], ["jobguard_migration", false, ["search_path=pg_catalog"]]);
+  // The issuer table is reachable by no application role; only 2103's routines read or write it.
+  for (const role of ["jobguard_runtime", "jobguard_identity", "jobguard_migration", "jobguard_worker"]) {
+    assert.equal((await admin.query("SELECT has_table_privilege($1, 'app.v2_customer_link_issuer', 'SELECT,INSERT,UPDATE,DELETE') AS ok", [role])).rows[0].ok, false, role);
+  }
 });
 
 test("Q99: 2103 does nothing outside the V2 database and is safe to run twice", async () => {
@@ -3619,6 +3632,8 @@ test("Q99: a V2 practice job issues a customer link; the customer signs in, read
   assert.equal(grant.quote_document_id, w.documentId);
   assert.equal(grant.quote_document_hash, w.contentHash);
   assert.equal(grant.token_digest, identity.provider.digest(`customer-link:${k.token}`));
+  // Round 1: the grant names the shared practice membership, and 2103 records the builder who actually issued it.
+  assert.equal(await q99Issuer(grant.id), (await signIn(w.localPart)).membershipId);
   // Nothing is sent: the fake email row keeps only a reference (never the link) and the V2 worker has no fake_email adapter.
   assert.deepEqual([grant.adapter, grant.recipient], ["fake_email", q99Customer.email]);
   assert.ok(!grant.immutable_content.includes(k.token));
@@ -3634,7 +3649,8 @@ test("Q99: a V2 practice job issues a customer link; the customer signs in, read
   assert.deepEqual([view.quote.id, view.quote.hash], [w.documentId, w.contentHash]);
   assert.equal(view.quote.document.customer.email, q99Customer.email);
   // The builder's quote route stays closed to the customer cookie.
-  assert.notEqual((await request(`/api/jobs/${w.job}/quotes`, { cookies: signedIn.cookie })).status, 200);
+  const closed = await request(`/api/jobs/${w.job}/quotes`, { cookies: signedIn.cookie });
+  assert.deepEqual([closed.status, await closed.json()], [401, { code: "UNAUTHENTICATED" }]);
   const command = { version: "customer-quote-acceptance.v1", commandId: randomUUID(), jobId: w.job, expectedJobRevision: view.jobRevision,
     target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } };
   const accepted = await json(await request("/api/customer-portal/quote-accept", { cookies: signedIn.cookie, body: command }));
@@ -3655,16 +3671,26 @@ test("Q99 refusals: other firm, other session, bad digest, oversized or non-.inv
   const foreign = await q99Issue(w, { cookies: second.cookies });
   assert.notEqual(foreign.status, 200);
   assert.equal(await q99Grants(w.job), 0);
-  const { context } = await authenticatePracticeSession(runtime, w.sessionId);
+  // Round 1 (desktop review P2 #4): the repository gets exactly what the app sends. The job is owned by the firm's
+  // canonical owner digest; the builder's own cookie digest is the issuing credential. A control below succeeds
+  // with these same inputs, so each refusal is for the named reason and not for job ownership.
+  const { context, digest: firm } = await authenticatePracticeSession(runtime, w.sessionId);
   const repository = new ShadowDemoGuideRepository(runtime);
   const reference = (suffix = "a".repeat(43)) => `customer-quote-signin-reference.v1:${DEMO_TENANT_ID}/${w.job}/${w.customerId}/${w.documentId}/${suffix}`;
-  const call = (digest, linkDigest, content) => repository.issueCustomerLink(context, w.job, w.customerId, digest, linkDigest, content);
   const builder = q99Hash(w.sessionId);
-  // A digest that isn't this firm's practice-owner session (here, the builder's own sign-in session).
-  await assert.rejects(call(q99Hash(second.signedIn), q99Hash(randomUUID()), reference()), q99Refused);
-  await assert.rejects(call(builder, "not-a-digest", reference()), q99Refused);
-  await assert.rejects(call(builder, q99Hash(randomUUID()), reference("x".repeat(5000))), q99Refused);
-  await assert.rejects(call(builder, q99Hash(randomUUID()), `customer-signin-reference.v1:${DEMO_TENANT_ID}/${w.job}/${w.customerId}/${"a".repeat(43)}`), q99Refused);
+  const call = (digest, linkDigest, content, credential = builder) =>
+    repository.issueCustomerLink(context, w.job, w.customerId, digest, linkDigest, content, credential);
+  assert.notEqual(firm, builder, "a linked job is owned by the firm's digest, not the browser's");
+  // Another firm's owner digest.
+  const otherFirm = (await authenticatePracticeSession(runtime, second.sessionId)).digest;
+  await assert.rejects(call(otherFirm, q99Hash(randomUUID()), reference()), q99Refused);
+  await assert.rejects(call(firm, "not-a-digest", reference()), q99Refused);
+  await assert.rejects(call(firm, q99Hash(randomUUID()), reference("x".repeat(5000))), q99Refused);
+  await assert.rejects(call(firm, q99Hash(randomUUID()), `customer-signin-reference.v1:${DEMO_TENANT_ID}/${w.job}/${w.customerId}/${"a".repeat(43)}`), q99Refused);
+  // No issuing builder, a malformed one, or another firm's builder.
+  await assert.rejects(call(firm, q99Hash(randomUUID()), reference(), null), q99Refused);
+  await assert.rejects(call(firm, q99Hash(randomUUID()), reference(), "not-a-digest"), q99Refused);
+  await assert.rejects(call(firm, q99Hash(randomUUID()), reference(), q99Hash(second.sessionId)), q99Refused);
   // A non-.invalid recipient: point the bound customer revision at a real-looking address for this check only.
   const { rows: [bound] } = await admin.query(`SELECT b.customer_revision_id FROM app.job_party_current pc
     JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id) WHERE pc.job_id = $1`, [w.job]);
@@ -3677,13 +3703,18 @@ test("Q99 refusals: other firm, other session, bad digest, oversized or non-.inv
     } catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
   };
   await swapEmail("customer@example.com");
-  try { await assert.rejects(call(builder, q99Hash(randomUUID()), reference()), q99Refused); }
+  try { await assert.rejects(call(firm, q99Hash(randomUUID()), reference()), q99Refused); }
   finally { await swapEmail(q99Customer.email); }
   // A revoked practice session can't issue.
   await admin.query("UPDATE control_plane.practice_session SET revoked_at = clock_timestamp() WHERE token_digest = $1", [builder]);
   try { assert.notEqual((await q99Issue(w)).status, 200); }
   finally { await admin.query("UPDATE control_plane.practice_session SET revoked_at = NULL WHERE token_digest = $1", [builder]); }
   assert.equal(await q99Grants(w.job), 0);
+  // The control: the same repository inputs, with this firm's digest and this builder, issue a grant.
+  const control = await call(firm, q99Hash(randomUUID()), reference());
+  assert.equal(await q99Issuer(control), (await signIn(w.localPart)).membershipId);
+  // Clear the one-a-minute limit for the next issue; the next issue revokes the control grant anyway.
+  await admin.query("UPDATE app.customer_portal_grant SET issued_at = issued_at - interval '2 minutes', expires_at = expires_at - interval '2 minutes' WHERE id = $1", [control]);
 
   // An expired link refuses; a revoked one refuses.
   const issued = await json(await q99Issue(w));
@@ -3708,6 +3739,36 @@ test("Q99 refusals: other firm, other session, bad digest, oversized or non-.inv
     [elsewhere, other.job, other.customerId, other.digest, JSON.stringify({ version: "customer-quote-read.v1", jobId: other.job })]), q99Refused);
   await assert.rejects(q99Identity("SELECT identity.extra_customer_use($1,$2,$3,$4,NULL,'resolve') result",
     [elsewhere, other.job, other.customerId, other.digest]), q99Refused);
+});
+
+test("Q99: a link stops working when the builder who issued it leaves, before or after the customer signs in", async () => {
+  // Desktop review P1 #1. The grant itself names the shared practice membership, which stays an owner; the
+  // recheck is on the issuing builder's own membership. The V2 catcher admits only the two builders, so the
+  // second builder leaves for each case and is put back afterwards.
+  const localPart = "second-builder";
+  for (const [leave, back] of [
+    ["revoked_at = clock_timestamp()", "revoked_at = NULL"],
+    ["expires_at = clock_timestamp() - interval '1 second'", "expires_at = NULL"],
+  ]) {
+    const signedIn = await q99Linked(localPart);
+    const unused = await q99Quote(localPart);
+    const pending = q99Credential((await json(await q99Issue(unused))).path);
+    const view = await json(await q99Read(signedIn.cookie, signedIn.job));
+    const { membershipId } = await signIn(localPart);
+    await admin.query(`UPDATE app.membership SET ${leave} WHERE id = $1`, [membershipId]);
+    try {
+      // Before sign-in: the unused link refuses.
+      assert.deepEqual(await q99SignIn(pending), { status: 401, body: { code: "CUSTOMER_REFUSED" } }, leave);
+      // After sign-in: the signed-in customer can no longer read or accept, and nothing is accepted.
+      assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 401, leave);
+      assert.equal((await q99Accept(signedIn.cookie, view)).status, 401, leave);
+      assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.quote_acceptance WHERE job_id = $1", [signedIn.job])).rows[0].n, 0);
+    } finally {
+      await admin.query(`UPDATE app.membership SET ${back} WHERE id = $1`, [membershipId]);
+    }
+    // Control: with the builder back, the same customer session reads again.
+    assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 200, leave);
+  }
 });
 
 test("Q99 knock-on: a customer of one firm's V2 job can't reach the other firm's job by any customer path", async () => {
@@ -3742,24 +3803,47 @@ test("Q99 knock-on: a customer of one firm's V2 job can't reach the other firm's
   assert.deepEqual(await q99Effects(), before);
 });
 
-test("Q99 knock-on: practice pay-now in V2 only reads, writes nothing and sends nothing", async () => {
+test("Q99 knock-on: practice pay-now in V2 reads a real practice invoice, and writes, queues and sends nothing", async () => {
   const a = await q99Linked();
   const { prosrc } = await q99Catalog("identity.customer_practice_pay_now");
   assert.doesNotMatch(prosrc, /\b(INSERT|UPDATE|DELETE)\b/u, "the pay-now reader writes no row of its own");
-  const captured = [];
-  const original = console.info;
-  console.info = (...args) => { if (String(args[0]).includes("v2.delivery.captured")) captured.push(args); else original(...args); };
+  // Round 1 (desktop review P2 #5): give the job what pay-now reads. The customer accepts the quote by link, then an
+  // administrative synthetic invoice fixture (as the chasing suite uses) stands in for the builder's final account.
+  const view = await json(await q99Read(a.cookie, a.job));
+  await json(await q99Accept(a.cookie, view));
+  const invoice = randomUUID(), revision = randomUUID(), draft = randomUUID(), sourceHash = "c".repeat(64);
+  const number = `Q99-${invoice.slice(0, 8)}`;
+  const { rows: [{ authorization_id: authorization }] } = await admin.query(
+    "SELECT authorization_id FROM app.quote_send WHERE tenant_id = $1 AND job_id = $2", [a.tenantId, a.job]);
+  const db = await admin.connect();
   try {
-    const before = await q99Effects();
-    // No practice invoice exists on a V2 quote job, so the read refuses; either way it changes nothing.
-    await assert.rejects(q99Identity("SELECT identity.customer_practice_pay_now($1,$2,$3,$4) result",
-      [a.tenantId, a.job, a.customerId, a.digest]), q99Refused);
-    const page = await fetch(origin + "/api/customer-portal/practice-pay-now", { headers: { origin, cookie: a.cookie } });
-    assert.notEqual(page.status, 200);
-    await settleQueue();
-    assert.deepEqual(await q99Effects(), before);
-  } finally { console.info = original; }
-  assert.deepEqual(captured, []);
+    await db.query("BEGIN");
+    await db.query("SELECT set_config('app.tenant_id', $1, true)", [a.tenantId]);
+    await db.query("INSERT INTO app.final_account_draft(id,tenant_id,job_id) VALUES($1,$2,$3)", [draft, a.tenantId, a.job]);
+    await db.query(`INSERT INTO app.final_account_revision(id,tenant_id,job_id,final_account_draft_id,revision,source_hash,
+      baseline_quote_version_id,currency,tax_policy_version,net_pence,tax_pence,total_pence,issue_blocked,findings)
+      VALUES($1,$2,$3,$4,1,$5,$6,'GBP','candidate_m1_standard_v1',10000,2000,12000,false,'[]')`, [revision, a.tenantId, a.job, draft, sourceHash, a.documentId]);
+    await db.query(`INSERT INTO app.customer_invoice(id,tenant_id,job_id,final_account_revision_id,authorization_id,invoice_number,
+      issued_on,issuer_details,tax_policy_version,currency,net_pence,tax_pence,total_pence,source_hash,pdf_sha256,pdf_bytes,synthetic,watermark)
+      VALUES($1,$2,$3,$4,$5,$6,'2026-11-01','{}','candidate_m1_standard_v1','GBP',10000,2000,12000,$7,$7,$8,true,'SYNTHETIC - NOT A REAL INVOICE')`,
+    [invoice, a.tenantId, a.job, revision, authorization, number, sourceHash, Buffer.from("synthetic fixture")]);
+    await db.query("COMMIT");
+  } catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
+
+  // The durable records anything that sends or charges would leave: payments, outbox rows and their states, and
+  // every job the app enqueues. The web app and worker run in their own processes, so these are what to compare.
+  const durable = async () => ({ ...await q99Effects(), enqueued: await q99Enqueued(),
+    outboxStates: (await admin.query("SELECT id, status FROM app.action_outbox ORDER BY id")).rows });
+  await settleQueue();
+  const before = await durable();
+  // The routine itself, as the identity login runs it, and the page the customer's browser asks for.
+  assert.deepEqual(await q99Identity("SELECT identity.customer_practice_pay_now($1,$2,$3,$4) result",
+    [a.tenantId, a.job, a.customerId, a.digest]), { invoiceNumber: number, balancePence: 12000 });
+  const shown = await json(await fetch(origin + "/api/customer-portal/practice-pay-now", { headers: { origin, cookie: a.cookie } }));
+  assert.equal(shown.invoiceNumber, number);
+  assert.ok(shown.options.length > 0, "the practice payment choices are shown");
+  await settleQueue();
+  assert.deepEqual(await durable(), before);
 });
 
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {

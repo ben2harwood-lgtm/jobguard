@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { customerSigninLink, ShadowDemoGuideRepository } from "@jobguard/db";
@@ -11,7 +11,7 @@ const linkCommandV1 = z.object({ version: z.literal("shadow-guide-customer-link.
 /** Demo-only (shadow-30000 guide). Refused outside synthetic_demo here and in every route and SQL routine. */
 export class ShadowDemoGuideApplication {
  private readonly access: PracticeAccess; private readonly repository: ShadowDemoGuideRepository;
- constructor(pool: Pool, sessionId?: string, private readonly environment = process.env.JOBGUARD_ENV) {
+ constructor(pool: Pool, private readonly sessionId?: string, private readonly environment = process.env.JOBGUARD_ENV) {
   this.access = new PracticeAccess(pool, sessionId); this.repository = new ShadowDemoGuideRepository(pool);
  }
  private authorize(jobId: string) {
@@ -32,7 +32,9 @@ export class ShadowDemoGuideApplication {
   const secret = path.split("/").at(-1)!;
   const issuanceReference = input.data.documentId
    ? `customer-quote-signin-reference.v1:${prefix}/${input.data.documentId}/${nonce}` : reference;
-  await this.repository.issueCustomerLink(auth.context, jobId, input.data.customerId, auth.digest, linkDigest(`customer-link:${secret}`), issuanceReference);
+  // Q99: the builder's own practice credential (authenticated above), so the V2 rehearsal can bind the link to that builder.
+  const issuingCredential = createHash("sha256").update(this.sessionId!).digest("hex");
+  await this.repository.issueCustomerLink(auth.context, jobId, input.data.customerId, auth.digest, linkDigest(`customer-link:${secret}`), issuanceReference, issuingCredential);
   return { version: "shadow-guide-customer-link-issued.v1" as const, path, delivery: "simulated_delivery" as const, realExternalActions: 0 as const };
  }
 }
