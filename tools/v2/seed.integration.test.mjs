@@ -1009,11 +1009,14 @@ test("existing Switch live activates a plan once and only approved variation rev
   assert.deepEqual(updated.unplanned, live.unplanned);
   assert.deepEqual(updated.agreement, expected);
   // The joiner's crew brief carries the planned extra with its edits, and still no money. A custom task's title is
-  // the extra's own wording, so the brief gives it a fixed name and no description (D4 scope cut).
+  // the extra's own wording, so the brief gives it a fixed name and no description (D4 scope cut); an assignee typed
+  // on the plan is unverified text, so it is left out too (desktop P1 on 9bcbfc14).
   const joinerBrief = await previewBrief(sessionId, "joiner");
   assert.deepEqual(joinerBrief.content.tasks.map(task => [task.scopeItemId, task.taskKey, task.title, task.scope, task.visit,
-    task.owner]), [[scopeItemId, customTaskKey, "Task from the quote", { quantity: "1", unit: "item" },
-    "2026-12-10", "Fictional Jo Joiner"]]);
+    task.owner]), [[scopeItemId, customTaskKey, "Planned task", { quantity: "1", unit: "item" },
+    "2026-12-10", null]]);
+  // "joiner" was typed on the plan, not a template trade, so the crew sees the fixed trade name.
+  assert.equal(joinerBrief.content.trade, "Trade on the plan");
   assert.doesNotMatch(JSON.stringify(joinerBrief.content), /Add trim/u);
   assert.doesNotMatch(JSON.stringify(joinerBrief.content).replace(uuidPattern, "<id>"), /12500|pence|price/iu);
   const { rows: saved } = await admin.query(`SELECT variation_revision_id FROM app.v2_work_plan_edit
@@ -1828,22 +1831,22 @@ test("each trade's unpriced brief has only its own tasks and picked photos, and 
   assert.deepEqual(replay, first);
   assert.equal(first.version, 1);
   assert.equal(first.actorMembershipId, owner.membershipId);
-  // Visit and owner come from the plan; the Switch live test edited whichever task the seed put first.
+  // Visit comes from the plan; the Switch live test edited whichever task the seed put first. An owner is shown only
+  // from a crew record, so a name typed on the plan is left out (desktop P1 on 9bcbfc14).
   const livePlan = await workPlan.read(jobId, planQuery);
   const planned = key => livePlan.tasks.find(task => task.key === key);
   const visit = key => planned(key).scheduledDate ?? null;
-  const assignee = key => planned(key).assignee ?? null;
   assert.deepEqual(first.content, {
-    version: "v2-crew-brief.v2", trade: "tiler", quoteRevisionId,
+    version: "v2-crew-brief.v3", trade: "tiler", quoteRevisionId,
     accessWindow: "Weekdays 08:30 to 16:00",
     tasks: [
       { position: 1, scopeItemId: tilingId, taskKey: "tiling-prepare", title: "Prepare the surface",
         scope: { quantity: "6", unit: "m2" },
-        durationMinutes: 60, visit: visit("tiling-prepare"), owner: assignee("tiling-prepare"),
+        durationMinutes: 60, visit: visit("tiling-prepare"), owner: null,
         proofNeeded: ["Photo of the prepared surface"] },
       { position: 2, scopeItemId: tilingId, taskKey: "tiling-tile", title: "Tile and grout",
         scope: { quantity: "6", unit: "m2" },
-        durationMinutes: 240, visit: visit("tiling-tile"), owner: assignee("tiling-tile"),
+        durationMinutes: 240, visit: visit("tiling-tile"), owner: null,
         proofNeeded: ["Photo of the finished tiling"] },
     ],
     photos: [{ evidenceId: tilerPhoto, scopeItemId: tilingId, contentType: "image/jpeg" }],
@@ -1857,8 +1860,9 @@ test("each trade's unpriced brief has only its own tasks and picked photos, and 
   // Each brief task carries the plan task's key, so progress can name the exact task.
   assert.deepEqual(decorator.content.tasks.map(task => task.taskKey),
     decorator.content.tasks.map(task => livePlan.tasks.find(item => item.title === task.title).key));
-  assert.deepEqual([...first.content.tasks, ...decorator.content.tasks].filter(task => task.owner)
-    .map(({ visit: date, owner: name }) => [date, name]), [["2026-12-09", "Fictional Tiler"]]);
+  assert.ok(livePlan.tasks.some(task => task.assignee === "Fictional Tiler"), "the plan keeps its typed assignee");
+  assert.deepEqual([...first.content.tasks, ...decorator.content.tasks].filter(task => task.owner), [],
+    "a name typed on the plan reaches no brief");
   const { rows: rates } = await admin.query("SELECT unit_rate_pence::text AS rate FROM app.quote_line WHERE quote_revision_id = $1",
     [quoteRevisionId]);
   for (const brief of [first, decorator]) {
@@ -2951,7 +2955,8 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
   const plan = await workPlan.read(jobId, planQuery);
   const tiling = plan.tasks.find(task => task.scopeItemId === tilingId);
   const assigneeBefore = tiling.assignee ?? null;
-  await workPlan.edit(jobId, planEdit(plan, tiling, { assignee: "Fictional Tess — £250/day" }));
+  // Desktop P1 on 9bcbfc14: a rate written out in letters passes any character check, so typed names are left out.
+  await workPlan.edit(jobId, planEdit(plan, tiling, { assignee: "Tess - two hundred pounds a day" }));
   try {
     assert.equal((await latest()).current, false, "the plan changed, so the old brief is out of date");
     // The access window takes days and times in a fixed form; free wording, priced or not, is refused.
@@ -2961,26 +2966,28 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
       await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow })),
         { code: "CREW_BRIEF_INVALID_COMMAND" }, `free wording in the access window: ${accessWindow}`);
     }
-    // A trade is a name; one carrying an amount is refused.
-    for (const trade of ["tiler £250", "til\0er"]) {
-      await assert.rejects(crewBriefs.generate(jobId, command(trade, { expectedVersion: (await latest()).version })),
-        { code: "CREW_BRIEF_INVALID_COMMAND" }, `trade ${JSON.stringify(trade)}`);
-    }
+    // A brief is made for a trade on the plan, named exactly as stored; a trade the plan doesn't have is not found.
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler £250", { expectedVersion: (await latest()).version })),
+      { code: "CREW_BRIEF_TRADE_NOT_FOUND" });
+    await assert.rejects(crewBriefs.generate(jobId, command("til\0er", { expectedVersion: (await latest()).version })),
+      { code: "CREW_BRIEF_INVALID_COMMAND" });
     const accessWindow = "Mondays to Fridays 08:30 to 16:00; Saturdays mornings only";
     let brief;
     for (const wording of wordings) {
       await setWording(wording, "m² @ £5");
       brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow }));
-      const exported = await crewBriefs.exportInternal(jobId, "tiler");
-      for (const text of [exported, JSON.stringify(await latest())]) {
+      // Exactly what the crew receives: the exported brief and the read brief's content (desktop P3 on 9bcbfc14: the
+      // read's own recordedAt can hold "250").
+      const exported = JSON.parse(await crewBriefs.exportInternal(jobId, "tiler")).brief;
+      for (const text of [JSON.stringify(exported), JSON.stringify((await latest()).content)]) {
         const plain = text.replace(uuidPattern, "<id>");
         assert.ok(!plain.includes(wording) && !/zanzibar/iu.test(plain), "the quote line's wording is left out whole");
         for (const phrasing of phrasings) assert.ok(!plain.includes(phrasing), `left out: ${phrasing}`);
-        assert.doesNotMatch(plain, /£|€|quid|GBP|EUR|VAT|pounds|4\.50|250|Tess/iu);
+        assert.doesNotMatch(plain, /£|€|quid|GBP|EUR|VAT|pounds|hundred|4\.50|250|Tess/iu);
       }
     }
     assert.equal((await latest()).current, true);
-    assert.equal(brief.content.version, "v2-crew-brief.v2");
+    assert.equal(brief.content.version, "v2-crew-brief.v3");
     assert.equal(brief.content.accessWindow, accessWindow);
     for (const task of brief.content.tasks) {
       assert.deepEqual(Object.keys(task.scope).sort(), ["quantity", "unit"], "the scope carries no description");
@@ -2989,7 +2996,33 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
     }
     const briefTask = brief.content.tasks.find(task => task.scopeItemId === tilingId);
     assert.deepEqual(briefTask.scope, { quantity: null, unit: null }, "a unit outside the known units leaves both out");
-    assert.equal(briefTask.owner, null, "an assignee that isn't a plain name is left out");
+    assert.equal(briefTask.owner, null, "an assignee typed on the plan is left out");
+
+    // Desktop P2 on 9bcbfc14: a trade saved on the plan with "&" makes its brief, selected by the stored trade; the
+    // crew sees the fixed trade name, never the typed one.
+    const typedTrade = "Painter & Decorator";
+    const before = await workPlan.read(jobId, planQuery);
+    const decorating = before.tasks.filter(task => task.trade === "decorator");
+    let current = before;
+    for (const task of decorating) {
+      await workPlan.edit(jobId, planEdit(current, task, { trade: typedTrade }));
+      current = await workPlan.read(jobId, planQuery);
+    }
+    try {
+      const typed = await crewBriefs.generate(jobId, command(typedTrade, { expectedVersion: 0, photoIds: [] }));
+      assert.equal(typed.trade, typedTrade, "the brief is kept under the plan's own trade");
+      assert.equal(typed.content.trade, "Trade on the plan");
+      assert.deepEqual(typed.content.tasks.map(task => task.taskKey), decorating.map(task => task.key));
+      const sent = JSON.parse(await crewBriefs.exportInternal(jobId, typedTrade)).brief;
+      assert.deepEqual(sent, typed.content);
+      assert.doesNotMatch(JSON.stringify(sent), /&|Painter/u);
+    } finally {
+      for (const task of decorating) {
+        const now = await workPlan.read(jobId, planQuery);
+        await workPlan.edit(jobId, planEdit(now, now.tasks.find(item => item.key === task.key && item.scopeItemId === task.scopeItemId),
+          { trade: "decorator" }));
+      }
+    }
     // Desktop P2 on 3d9e9467: export names one trade; without one it is refused rather than sending the first brief.
     for (const trade of [undefined, "", "  ", "til\0er"]) {
       await assert.rejects(crewBriefs.exportInternal(jobId, trade), { code: "CREW_BRIEF_INVALID_QUERY" }, `trade ${JSON.stringify(trade)}`);
@@ -2999,7 +3032,8 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
     await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [certificate] })),
       { code: "CREW_BRIEF_PHOTO_NOT_FOUND" }, "a certificate stored as a PNG is not a site photo");
     const completion = await plantPhoto(jobId, tilingId, "image/jpeg", "completion_photo");
-    const withPhoto = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [completion] }));
+    const photoCommand = command("tiler", { expectedVersion: brief.version, photoIds: [completion] });
+    const withPhoto = await crewBriefs.generate(jobId, photoCommand);
     assert.deepEqual(withPhoto.content.photos.map(photo => photo.evidenceId), [completion]);
 
     // Desktop P1 on 3d9e9467: an access window saved before the fixed form (an earlier head accepted "Key deposit
@@ -3019,9 +3053,17 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
       await admin.query("ROLLBACK");
       throw error;
     }
+    // Desktop P2 on 9bcbfc14: its content fails the current contract, so a read or an exact replay hands back the
+    // revision with no content, marked to be made again. The stored row is kept as it was.
     const upgraded = await latest();
-    assert.deepEqual([upgraded.version, upgraded.content.accessWindow, upgraded.current], [withPhoto.version, stored, false],
-      "the stored brief is kept and reads stale");
+    assert.deepEqual([upgraded.version, upgraded.content, upgraded.regenerationRequired, upgraded.current],
+      [withPhoto.version, null, true, false], "the stored brief is kept, shown without content, and reads stale");
+    const replayed = await crewBriefs.generate(jobId, photoCommand);
+    assert.deepEqual([replayed.version, replayed.content, replayed.regenerationRequired], [withPhoto.version, null, true]);
+    assert.doesNotMatch(JSON.stringify([upgraded, replayed]), /GBP20|Key deposit/u);
+    const { rows: [kept] } = await admin.query(`SELECT content->>'accessWindow' AS window FROM app.v2_crew_brief
+      WHERE (tenant_id, job_id, trade, expected_version) = ($1, $2, $3, $4)`, [DEMO_TENANT_ID, jobId, "tiler", withPhoto.version - 1]);
+    assert.equal(kept.window, stored);
     await assert.rejects(crewBriefs.exportInternal(jobId, "tiler"), { code: "CREW_BRIEF_OUT_OF_DATE" });
 
     // Desktop P1s on 04131ae8 and 2ef7efb3: a cash allowance kept as quantity and unit ("500 pounds", "GBP", "£") is

@@ -23,7 +23,7 @@ const UNITS = new Set(["mm", "cm", "m", "m2", "m²", "sq m", "m3", "m³", "lm", 
 const measured = (quantity: string | null, unit: string | null) =>
   quantity != null && unit != null && UNITS.has(unit.trim().toLowerCase())
     ? { quantity, unit: unit.trim() } : { quantity: null, unit: null };
-// A person's or trade's name: letters, spaces and . ' - only, so no amount or currency mark can ride along.
+// A crew record's name: letters, spaces and . ' - only, so no amount or currency mark can ride along.
 const NAME = /^\p{L}[\p{L}\p{M} .'’-]{0,99}$/u;
 const named = (text: string | null | undefined) => text != null && NAME.test(text) ? text : null;
 // The access window in a fixed form: days, part of day or a 24-hour time range, up to four parts
@@ -36,7 +36,15 @@ const SPAN = String.raw`${TIME}\s+to\s+${TIME}`;
 const SEGMENT = String.raw`(?:${DAYS}|${PART}|${SPAN})(?:\s+(?:${PART}|${SPAN}))?`;
 const ACCESS_WINDOW = new RegExp(String.raw`^${SEGMENT}(?:[,;]\s+${SEGMENT}){0,3}$`, "iu");
 export const isAccessWindow = (text: string) => ACCESS_WINDOW.test(text);
-const CUSTOM_TITLE = "Task from the quote";
+// A custom task's own title is the builder's wording (an extra's or a quote line's), so the crew sees a fixed name.
+const CUSTOM_TITLE = "Planned task";
+// The crew sees a trade by its template name; a trade the builder typed on the plan is shown by a fixed name.
+const TRADE_FALLBACK = "Trade on the plan";
+const CONTENT_VERSION = "v2-crew-brief.v3";
+// A stored brief made before the current contract (an earlier content version, or an access window saved before the
+// fixed form) is kept, but its content is not handed back: it has to be made again (desktop P2 on 9bcbfc14).
+const meetsContract = (content: CrewBriefContent | null) =>
+  content?.version === CONTENT_VERSION && isAccessWindow(content.accessWindow);
 // Only the brief's own refusals mean the plan no longer produces it; any other failure is raised, not shown as stale.
 const staleOnly = (error: unknown) => { if (error instanceof CrewBriefError) return null; throw error; };
 export const crewBriefQueryV1 = z.strictObject({
@@ -46,7 +54,8 @@ export const crewBriefQueryV1 = z.strictObject({
 export const crewBriefCommandV1 = z.strictObject({
   version: z.literal("v2-crew-brief-command.v1"),
   commandId: uuid,
-  trade: trade.refine(text => NAME.test(text)),
+  // The plan's stored trade, exactly: it selects the tasks. The crew sees a label for it (TRADE_FALLBACK).
+  trade,
   expectedVersion: z.number().int().min(0).max(2_147_483_646),
   // Days and times in a fixed form, never free wording.
   accessWindow: z.string().trim().min(1).max(200).refine(isAccessWindow),
@@ -59,7 +68,8 @@ export type CrewBriefCommand = z.infer<typeof crewBriefCommandV1>;
 // Everything a trade receives. Built only from structured plan fields and the builder's chosen access window and
 // photos: no quote-line wording, price, value or finding source.
 export type CrewBriefContent = {
-  version: "v2-crew-brief.v2";
+  version: typeof CONTENT_VERSION;
+  // The template's trade name, or TRADE_FALLBACK for a trade typed on the plan.
   trade: string;
   quoteRevisionId: string;
   accessWindow: string;
@@ -90,7 +100,9 @@ export type CrewBrief = {
   commandId: string;
   actorMembershipId: string;
   recordedAt: Date;
-  content: CrewBriefContent;
+  // Null for a stored brief that fails the current contract; regenerationRequired then says to make it again.
+  content: CrewBriefContent | null;
+  regenerationRequired?: true;
 };
 
 export class CrewBriefError extends Error {
@@ -121,7 +133,8 @@ const canonical = (value: unknown): string => Array.isArray(value) ? `[${value.m
     .map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`).join(",")}}`
   : JSON.stringify(value);
 
-const publicBrief = ({ accessWindow: _a, photoIds: _p, expectedVersion: _e, ...brief }: BriefRow): CrewBrief => brief;
+const publicBrief = ({ accessWindow: _a, photoIds: _p, expectedVersion: _e, ...brief }: BriefRow): CrewBrief =>
+  meetsContract(brief.content) ? brief : { ...brief, content: null, regenerationRequired: true };
 
 export class CrewBriefRepository {
   constructor(private readonly pool: Pool, private readonly template: WorkPlanTemplate = splashbackDecoratingTemplate) {}
@@ -139,7 +152,8 @@ export class CrewBriefRepository {
       return Promise.all(rows.map(async row => {
         const rebuilt = tasks && await this.compose($client, tasks, row.trade, row.accessWindow, row.photoIds)
           .catch(staleOnly);
-        return { ...publicBrief(row), current: rebuilt !== null && canonical(rebuilt) === canonical(row.content) };
+        const shown = publicBrief(row);
+        return { ...shown, current: shown.content !== null && rebuilt !== null && canonical(rebuilt) === canonical(row.content) };
       }));
     });
   }
@@ -364,12 +378,14 @@ export class CrewBriefRepository {
       ORDER BY crew_id, revision DESC
     `, [plan.tenantId, refs]) : { rows: [] };
     const crewName = new Map(crew.map(row => [row.crewId, row.displayName]));
-    const owner = (task: (typeof tasks)[number]) =>
-      named(task.assigneeRef ? crewName.get(task.assigneeRef) : task.assignee);
+    // Only a crew record's name is shown: a name typed on the plan is unverified text, so it is left out (desktop P1
+    // on 9bcbfc14: "Tess - two hundred pounds a day" is all letters).
+    const owner = (task: (typeof tasks)[number]) => task.assigneeRef ? named(crewName.get(task.assigneeRef)) : null;
     // A template task's own name; a custom task's title is the quote line's wording, so it gets a fixed one.
     const title = (key: string) => plan.template.tasks.find(entry => entry.key === key)?.title ?? CUSTOM_TITLE;
     return {
-      version: "v2-crew-brief.v2", trade, quoteRevisionId: plan.quoteRevisionId, accessWindow,
+      version: CONTENT_VERSION,
+      trade: plan.template.tasks.some(entry => entry.trade === trade) ? trade : TRADE_FALLBACK, quoteRevisionId: plan.quoteRevisionId, accessWindow,
       tasks: tasks.map((task, index) => {
         const source = plan.sources.get(task.scopeItemId)!;
         return { position: index + 1, scopeItemId: task.scopeItemId, taskKey: task.key, title: title(task.key),
