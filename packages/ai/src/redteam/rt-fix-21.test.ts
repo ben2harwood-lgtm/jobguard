@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateNetLine, money, parseQuantity } from "@jobguard/core";
+import { extractCaptureFixture } from "../capture.js";
 import { parseCaptureFixture } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
@@ -73,5 +74,23 @@ describe("RT-FIX-21 unpunctuated speech: the next room word starts a new room", 
     expect(room(runOn)).toEqual(["Kitchen", "Kitchen", "Bathroom", "Bathroom", "Hallway"]);
     expect(capture(runOn).title.value).not.toBe("Work described in your words");
     expect(capture(runOn).title.value).toMatch(/kitchen/iu);
+  });
+});
+
+describe("RT-FIX-21 P1-1 (desktop review 7280983085): a spoken price correction is never charged twice", () => {
+  it.each([
+    "Paint the walls for £500. No, make that £600.",
+    "Paint the walls for £500. No, make that £600",
+    "Paint the walls for £500, no, make that £600.",
+    "paint the walls for five hundred pounds no make that six hundred pounds",
+  ])("the capture endpoint's proposal leaves the disputed price open and adds no second item: %s", async text => {
+    // extractCaptureFixture is the proposal CaptureApplication.capture persists (apps/api capture.application.ts).
+    const proposal = await extractCaptureFixture("s", text, "rt-fix-21-p1-1");
+    expect(proposal.lines).toHaveLength(1);
+    expect(proposal.lines[0]!.unitPricePence.value).toBeNull();
+    expect(proposal.lines.some(line => /make that/iu.test(line.description.value) && line !== proposal.lines[0])).toBe(false);
+    const asked = proposal.questions.map(question => question.question.value).join("\n");
+    expect(asked).toMatch(/correction/iu);
+    for (const line of readSpokenJob("s", text).lines) expect(line.unitPricePence.value).toBeNull();
   });
 });
