@@ -168,6 +168,12 @@ export class PaymentScheduleRepository {
         stage.trigger.scopeItemId === command.scopeItemId && stage.trigger.taskKey === command.taskKey)) {
         throw new PaymentScheduleError("SCHEDULE_INVALID");
       }
+      // An approval locks its variation row FOR UPDATE. Holding the task's own extra (if it is one) FOR SHARE from here
+      // to commit means no approval of that extra commits between reading the plan and freezing the stage, so the task
+      // read and the frozen amount see the same approvals (desktop Codex P1 on 844748a1: an omission approved between
+      // the two reads). An approval of any other extra is not waited on.
+      await client.query(`SELECT 1 FROM app.variation WHERE tenant_id=$1 AND job_id=$2
+        AND $3::uuid IN (scope_item_id, existing_scope_item_id) FOR SHARE`, [context.tenantId, jobId, command.scopeItemId]);
       // K5A-2: the task must still be in the effective plan, read in this transaction under the lock.
       if (!hasTask(await this.effectiveTasks(client, context.tenantId, jobId, head.revision), command.scopeItemId, command.taskKey)) {
         throw new PaymentScheduleError("SCHEDULE_INVALID");

@@ -165,6 +165,22 @@ describe("K5 train review repairs", () => {
     expect(revised.extrasSinceSchedule).toBe(-500);
     expect(revised.amounts.reduce((a, b) => a + b, 0) + revised.unscheduledExtras).toBe(9500);
   });
+  it("revising an omission up past the stages left lands where the same omission approved directly would (desktop Codex P1 on 844748a1)", () => {
+    const two = [split("fixed", "90.00"), split("percentage", "100")];
+    const omission = (pence: number, at: string) => ({ kind: "extra" as const, variationId: "omission", pence, at });
+    const first = replayPaymentSchedule(10000, two, [due(0), omission(-500, "2026-11-24T13:00:00.000Z")], now);
+    expect(first.amounts).toEqual([9000, 500]);
+    const revised = replayPaymentSchedule(10000, two, [due(0), omission(-500, "2026-11-24T13:00:00.000Z"),
+      omission(-2000, "2026-11-24T14:00:00.000Z")], now);
+    const direct = replayPaymentSchedule(10000, two, [due(0), omission(-2000, "2026-11-24T14:00:00.000Z")], now);
+    expect(revised.amounts).toEqual([9000, 1000]);
+    expect(revised.unscheduledExtras).toBe(-2000);
+    expect([revised.amounts, revised.unscheduledExtras]).toEqual([direct.amounts, direct.unscheduledExtras]);
+    // And back down again: the £5 it ends at is drafted from the open stage, with nothing left outside.
+    const back = replayPaymentSchedule(10000, two, [due(0), omission(-500, "2026-11-24T13:00:00.000Z"),
+      omission(-2000, "2026-11-24T14:00:00.000Z"), omission(-500, "2026-11-24T15:00:00.000Z")], now);
+    expect([back.amounts, back.unscheduledExtras]).toEqual([[9000, 500], 0]);
+  });
   it("a corrected omission is shared by the planned split, not by the rounded balances the first one left (desktop Codex P1 on 107aebfd)", () => {
     const halves = [{ label: "First half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "acceptance" as const } },
       { label: "Second half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "date" as const, date: "2099-01-01" } }];

@@ -68,6 +68,8 @@ try {
   // V2-K5A: payment schedule working records only.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2096_v2_payment_schedule.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2020_v2_plan_variation_scope.sql", import.meta.url), "utf8"));
+  // V2-K2A: reserved calendar link migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2091_v2_calendar_feed.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2076_v2_measurement.sql", import.meta.url), "utf8"));
   // V2-PX photo lock (2025): evidence and photo rows follow the firm's job visibility.
   await client.query(readFileSync(new URL("./migrations/2025_v2_evidence_firm_lock.sql", import.meta.url), "utf8"));
