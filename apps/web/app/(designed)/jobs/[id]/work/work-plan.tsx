@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
+import { PlanClashWarning } from "./plan-clash-warning";
 
 // Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
 export const PLAN_SAVED_EVENT = "v2-plan-saved";
@@ -26,6 +27,9 @@ type TaskChanges = Partial<Pick<Task, "position" | "durationMinutes" | "trade" |
 type EditableTask = Pick<Task, "title" | "key" | "scopeItemId"> &
   Partial<Pick<Task, "trade" | "position" | "durationMinutes" | "scheduledDate" | "assignee" | "assigneeRef">>;
 type Problem = { message: string; reload?: boolean };
+// V2-C9: the read never makes the plan; until "Make the plan" is pressed it answers planMade: false.
+type PlanRead = PlanView | { planMade: false };
+const made = (view: PlanRead): view is PlanView => !("planMade" in view) || view.planMade !== false;
 
 class PlanRequestError extends Error {}
 
@@ -95,6 +99,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [unmade, setUnmade] = useState(false);
   const inFlight = useRef(false);
   const editReplay = useRef<{ payload: string; commandId: string }>(null);
   const activationId = useRef<string>(null);
@@ -102,18 +107,22 @@ export function WorkPlan({ jobId }: { jobId: string }) {
 
   // Each read takes a number; only the newest read may replace the card.
   const reads = useRef(0);
+  const show = useCallback((view: PlanRead) => {
+    setUnmade(!made(view));
+    setPlan(made(view) ? view : null);
+  }, []);
   const readPlan = useCallback(async () => {
     const read = ++reads.current;
-    const view = await requestPlan<PlanView>(path);
+    const view = await requestPlan<PlanRead>(path);
     return { view, current: read === reads.current };
   }, [path]);
   const refresh = useCallback(() => {
     const read = reads.current + 1;
     readPlan().then(({ view, current }) => {
-      if (current) setPlan(view);
+      if (current) show(view);
     }).catch(error => {
       if (read !== reads.current) return;
-      if (error instanceof PlanRequestError && error.message === "QUOTE_REVISION_NOT_FOUND") setPlan(null);
+      if (error instanceof PlanRequestError && error.message === "QUOTE_REVISION_NOT_FOUND") { setUnmade(false); setPlan(null); }
       else setProblem({ message: "The plan could not open. Your job is unchanged.", reload: true });
     });
   }, [readPlan]);
@@ -160,7 +169,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
       try {
         const { view, current } = await readPlan();
-        if (current) setPlan(view);
+        if (current) show(view);
       } catch {
         setProblem({ message: "The task was saved, but the updated plan could not open.", reload: true });
       }
@@ -187,10 +196,28 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         version: "practice-activation-command.v1", commandId: activationId.current, scenario: "no_charge",
       });
       const { view, current } = await readPlan();
-      if (current) setPlan(view);
+      if (current) show(view);
       window.dispatchEvent(new CustomEvent("job-lifecycle-changed", { detail: jobId }));
     } catch {
       setProblem({ message: "Switch live could not be confirmed. Reload the plan to check its status.", reload: true });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function makePlan() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setProblem(null);
+    setNotice("");
+    try {
+      const view = await requestPlan<PlanView>(`${path}/make`, { version: "work-plan-make-command.v1" });
+      reads.current++;
+      show(view);
+    } catch {
+      setProblem({ message: "The plan could not be made. Your job is unchanged. Try again." });
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -220,7 +247,10 @@ export function WorkPlan({ jobId }: { jobId: string }) {
           onClick={() => void switchLive()}>Switch live</button></div>}
     </div>}
     {(plan === null || (plan && !plan.tasks.length && !plan.unplanned.length)) &&
-      <Empty title="No planned tasks yet" text="Start with the scope from a quote revision."/>}
+      <Empty title="No planned tasks yet" text={unmade ? "Make the plan from this quote's scope." : "Start with the scope from a quote revision."}/>}
+    {unmade && plan === null && <div className="card-body form-actions">
+      <button type="button" className="btn primary" disabled={busy} onClick={() => void makePlan()}>Make the plan</button>
+    </div>}
     {plan?.tasks.map(task => {
       const changed = plan.changes.added.some(row => taskId(row) === taskId(task)) ||
         plan.changes.changed.some(row => taskId(row.after) === taskId(task));
@@ -232,6 +262,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
           {changed && <Tag tone="amber">Changed since last quote revision</Tag>}
           {task.needsReview && <Tag tone="amber">Review previous edits</Tag>}
         </div>
+        <PlanClashWarning jobId={jobId} task={task} version={plan.version}/>{/* E5A mount: warning only */}
         {taskEditor(task)}
       </article>;
     })}
