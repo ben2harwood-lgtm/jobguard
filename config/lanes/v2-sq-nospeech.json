@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-nospeech": {
+      "branches": [
+        "claude/project-thread-trp08u-nospeech"
+      ],
+      "note": "T1 spoken quote: a local-speech session that ends with no words at all reports the existing no-speech code, so local-dictation shows its existing heard-nothing message. Words already heard in the session are kept with no error; cancel still shows nothing. No new copy, no recogniser start or stop change, nothing sent changes. Source: desktop review of #1132 at d62b798.",
+      "allow": [
+        "apps/web/app/ui/local-speech.test.ts",
+        "apps/web/app/ui/local-speech.ts"
+      ]
+    }
+  }
+}
