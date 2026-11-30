@@ -3,6 +3,7 @@ import { Pool } from "pg";
 import baselineSample from "../../../docs/fixtures/contractor-full-demo-package.v1.json";
 import type { projectEnterpriseDashboard, projectStoredDashboardBilling } from "@jobguard/core";
 import type { StatementView } from "../app/lib/enterprise-statement-types";
+import { recordAdditional } from "./entitlement-step.js";
 test.setTimeout(600_000);
 const baseURL = "http://127.0.0.1:3000";
 const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
@@ -98,6 +99,7 @@ for (const width of [360, 1280]) test(`ENT-11b full Northside through billing, s
   await expect(sv.page.getByTestId("price-preview")).toHaveText(`6 × ${pounds(rate)} per each`);
   await sv.page.getByRole("button", { name: "Price this extra" }).click();
   await expect(sv.page.getByTestId("extra-state")).toHaveText("Priced - ready to submit");
+  await recordAdditional(sv.page);
   // Pricing contract v2: the database priced the rate code (excess over the order, tendered adjustment, exact half-even). Read its answer and check it is the database function's.
   const priced = (await db.query(`SELECT b.net_pence::text n,app.sor_line_net_pence(b.priced_quantity,b.rate_pence,b.adjustment_numerator,b.adjustment_denominator)::text f,b.claimed_quantity q,b.sor_code c
     FROM app.extra_pricing_basis b WHERE b.tenant_id=$1 AND b.basis_version='extra-pricing-basis.v2'`, [tenant])).rows;

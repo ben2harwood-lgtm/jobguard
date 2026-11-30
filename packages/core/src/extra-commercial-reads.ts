@@ -63,8 +63,10 @@ export const extraWorkActionsV1 = ["add_evidence", "price", "decide_entitlement"
 export type ExtraWorkAction = typeof extraWorkActionsV1[number];
 export const extraClosedReasonsV1 = ["withdrawn", "duplicate", "paid", "credited_in_full", "billing_rejected"] as const;
 
-export const entitlementFlagsV1 = ["no_rate_code", "manual_price", "excess_over_order", "ancillary_rule"] as const;
+export const entitlementFlagsV1 = ["no_rate_code", "manual_price", "excess_over_order", "ancillary_rule", "order_revised"] as const;
 export const entitlementOutcomesV1 = ["additional", "included_in_order", "included_in_rate", "unclear"] as const;
+/** The reason codes of decide-extra-entitlement.v1 (docs/contracts/extra-entitlement-v1.md). */
+export const entitlementReasonsV1 = ["not_on_order", "quantity_exceeds_order", "different_location", "separate_visit", "ancillary_to_ordered_item", "same_as_ordered_item", "needs_client_instruction"] as const;
 const lifecycle = z.enum(["logged", "awaiting_approval", "approved", "rejected", "withdrawn", "duplicate", "exported"]);
 const role = z.string().regex(/^[a-z][a-z_]{0,39}$/u);
 
@@ -311,6 +313,7 @@ export const clientEntitlementProjectionV1 = z.object({
   claimed: z.union([z.object({ coverage: z.enum(["new", "excess"]), rateCode: z.string(), unit: z.string(), instructedQuantity: quantity.nullable(), claimedQuantity: quantity, pricedQuantity: quantity }).strict(), notRecordedV1]),
   rateItem: z.union([z.object({ code: z.string(), unit: z.string(), ratePence: z.number().int().min(0) }).strict(), notRecordedV1]),
   inclusionRule: notRecordedV1,
-  decision: notRecordedV1,
+  /** EP-CC-S2a: the entitlement decision valid for the request's binding and the order's current revision (outcome and reason code, never the rationale), or none. */
+  decision: z.union([z.object({ status: z.literal("recorded"), outcome: z.enum(entitlementOutcomesV1), reasonCode: z.enum(entitlementReasonsV1) }).strict(), z.object({ status: z.literal("none") }).strict()]),
   ownDecisions: z.array(z.object({ requestId: uuid, requestRevision: z.number().int().positive(), decision: z.enum(["approve", "reject"]), netPence: pence.nullable(), reasonCode: code.nullable(), recordedAt: instant }).strict()),
 }).strict();

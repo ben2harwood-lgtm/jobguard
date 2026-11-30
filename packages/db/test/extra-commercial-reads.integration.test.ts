@@ -1,3 +1,4 @@
+import { fixturePrice, fixtureRevise } from "./extra-price-v2-fixtures.js";
 // EP-CC-R1: real PostgreSQL. Made-up data only (Gate G1 closed).
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
@@ -7,9 +8,6 @@ import { testActorContext } from "./tenant-context-test-utils.js";
 import { digestOf } from "./contractor-practice-session-fixtures.js";
 import { world as billingWorld } from "./contractor-billing-fixtures.js";
 import { cluster, chainWorld, submitted, approveInput, emailOf, newToken, newJob, raiseOn, command, reviseRules, type Cluster, type ChainWorld } from "./extra-approval-chain-fixtures.js";
-// Pricing contract v2 (EP-CC-S1): every manual price states its basis. These reads report only a server SOR basis
-// recorded with the revision; a surveyor-quoted basis still reads as "basis not recorded" here.
-const quoted = (netPence: number) => ({ kind: "surveyor_quoted" as const, netPence, method: "quotation" as const, note: "Fictional quotation" });
 
 let c: Cluster, identity: Pool;
 beforeAll(async () => {
@@ -51,7 +49,7 @@ describe("acceptance families 1-3 on stored rows", () => {
     expect((await itemOf(sup, s.extraId))).toMatchObject({ state: "waiting_for_contractor_approval", ownerRoles: ["supervisor"], nextAction: "approve_or_reject" });
     await approvals().rejectExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member, { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_too_high" });
     expect((await itemOf(sur, s.extraId))).toMatchObject({ state: "rejected", ownerRoles: ["surveyor"], nextAction: "revise" });
-    const revised = await approvals().reviseExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member, { version: "revise-extra.v2", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, basis: quoted(30000), reason: "response_to_rejection", answersRequestId: s.requestId });
+    const revised = await fixtureRevise(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, netPence: 30000 });
     const pending = await all(sur, s.jobId, s.extraId).asked();
     expect(pending).toMatchObject({ firstRequestedNetPence: 50000, pendingNetPence: 30000, approvedNetPence: null, differencePence: null });
     await approvals().approveExtraStep(await act(w, w.members.supervisor.member), w.members.supervisor.member,
@@ -87,7 +85,9 @@ describe("acceptance families 1-3 on stored rows", () => {
     expect(await itemOf(sur, extraId)).toMatchObject({ state: "waiting_for_pricing" });
     expect(await all(sur, jobId, extraId).asked()).toMatchObject({ firstRequestedNetPence: null, latestUnpricedPending: true, approvedNetPence: null, differencePence: null,
       revisions: [{ requestRevision: 1, netPence: null, priced: false, status: "pending", basis: null }] });
-    await approvals().priceExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member, { version: "price-extra.v2", commandId: randomUUID(), jobId, extraId, basis: quoted(12345) });
+    // v1 amounts are refused since 0784, so this prices with a v2 quoted basis. The R1 read names only ENT-3c server_sor bases, so a v2 quoted
+    // basis still reads "basis_not_recorded" here (logged as a LATER item for the R1 read).
+    await fixturePrice(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId, extraId, netPence: 12345 });
     const asked = await all(sur, jobId, extraId).asked();
     expect(asked.revisions.map(r => [r.netPence, r.status, r.basis])).toEqual([[null, "superseded", null], [12345, "pending", { kind: "basis_not_recorded" }]]);
     expect(asked).toMatchObject({ firstRequestedNetPence: 12345, pendingNetPence: 12345 });
@@ -230,9 +230,12 @@ describe("the client's narrow projection", () => {
     const project = (input: Record<string, unknown>, who = actor, digest = sd) => identity.query("SELECT identity.extra_customer_entitlement($1,$2,$3,$4,$5::jsonb) r",
       [w.p.tenantId, s.jobId, who, digest, { version: "extra-customer.v1", action: "entitlement", jobId: s.jobId, requestId: s.requestId, ...input }]).then(r => r.rows[0].r);
     const view = await project({});
+    const text0 = (x: unknown) => JSON.stringify(x);
     expect(Object.keys(view).sort()).toEqual(["claimed", "decision", "inclusionRule", "orderLines", "ownDecisions", "rateItem", "requestId", "requestRevision", "version"]);
     expect(view).toMatchObject({ version: "extra-client-entitlement.v1", requestId: s.requestId, ownDecisions: [], inclusionRule: { status: "not_recorded", source: "CC-S2" },
-      decision: { status: "not_recorded", source: "CC-S2" }, claimed: { status: "not_recorded", source: "CC-S1" } });
+      // The fixture price records "additional" (EP-CC-S2a): the client sees its outcome and reason code, never the rationale.
+      decision: { status: "recorded", outcome: "additional", reasonCode: "not_on_order" }, claimed: { status: "not_recorded", source: "CC-S1" } });
+    expect(text0(view)).not.toContain("the work is not on the order");
     expect(view.orderLines.length).toBeGreaterThan(0);
     const text = JSON.stringify(view);
     for (const hidden of ["rationale", "basisNote", "fee", "statement", recipient, "supervisor", "membership", "residentConfirmation"]) expect(text).not.toContain(hidden);
@@ -268,7 +271,7 @@ describe("approve -> duplicate -> unlink restores the effective state", () => {
     const s = await submitted(c, w, 40000), actor = w.members.supervisor.member, ctx = await act(w, actor);
     if (approve) await approvals().approveExtraStep(ctx, actor, approveInput(s, 0));
     const canonicalId = await raiseOn(c, w, s.jobId);
-    await approvals().priceExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member, { version: "price-extra.v2", commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId, basis: quoted(40000) });
+    await fixturePrice(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId, netPence: 40000 });
     const canonical = await approvals().submitExtra(ctx, actor, { version: "submit-extra.v1", commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId });
     await approvals().approveExtraStep(ctx, actor, approveInput({ jobId: s.jobId, requestId: String(canonical.requestId), hash: String(canonical.revisionHash), net: 40000 }, 0));
     const link = await approvals().markDuplicate(ctx, actor, { version: "mark-duplicate.v1", commandId: randomUUID(), jobId: s.jobId, duplicateId: s.extraId, canonicalId });
@@ -391,7 +394,7 @@ describe("unpriced submission under a contract-rule band", () => {
     expect(await itemOf(sur, s.extraId, { states: ["waiting_for_pricing"] })).toBeDefined();
     expect(await all(sup, s.jobId, s.extraId).asked()).toMatchObject({ latestUnpricedPending: true, pendingNetPence: null, approvedNetPence: null });
     // Pricing the submitted extra opens a priced request; the contract rule completes it in the same transaction.
-    await approvals().priceExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member, { version: "price-extra.v2", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, basis: quoted(12000) });
+    await fixturePrice(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, netPence: 12000 });
     expect(await itemOf(sup, s.extraId)).toMatchObject({ state: "approved_not_exported" });
     expect(await all(sup, s.jobId, s.extraId).asked()).toMatchObject({ approvedNetPence: 12000, latestUnpricedPending: false });
   });

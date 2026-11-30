@@ -86,11 +86,13 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const pilotEmail = successors.find(proof => proof.migration === "0778_pilot_commercial_email.sql")!;
   const variationPhoto = successors.find(proof => proof.migration === "0781_variation_revision_photo.sql")!;
   const commercialReads = successors.find(proof => proof.migration === "0786_extra_commercial_reads.sql")!;
+  const entitlement = successors.find(proof => proof.migration === "0787_extra_entitlement_decision.sql")!;
   const lp11Policies = lp11.upgrade.filter(change => change.section === "policies");
   const lp11Relations = lp11.upgrade.filter(change => change.section === "relations");
   // QW-1 (0781) adds only the customer photo read policy on evidence_object; its metadata is in the 0781 proof.
   // EP-CC-R1 (0786) adds only the two lp11_extra_customer_read policies on work_order_line and extra_sor_revision; metadata in the 0786 proof.
-  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade]
+  // EP-CC-S2a (0787) adds only the lp11_extra_customer_read policies on extra_pricing_basis, client_contract_version, work_order_revision and sor_item; metadata in the 0787 proof.
+  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade]
     .filter(change => change.section === "policies" && change.before === null);
   const lp12Relations = lp12.upgrade.filter(change => change.section === "relations");
   const replayCatalog = installedCatalog.map(relation => {
@@ -435,6 +437,10 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   lp6dBodies.set("app.ent3c_pricing_basis_guard()", priceRulesV2Sql.split("CREATE OR REPLACE FUNCTION app.ent3c_pricing_basis_guard(")[1]!.split("AS $$")[1]!.split("$$;")[0]!);
   // 0784 also succeeds the 0623 duplicate grouping body (the current binding's v2 rate code joins the captured code); catalogue metadata is still checked above.
   lp6dBodies.set("app.extra_duplicate_groups(p_tenant,p_job)", priceRulesV2Sql.split("CREATE OR REPLACE FUNCTION app.extra_duplicate_groups(")[1]!.split("AS $$")[1]!.split("$$;")[0]!);
+  // EP-CC-S2a (0787) succeeds the contract document check, the request opener, withdrawal and the LP-5b contractor adapters; catalogue metadata is checked above.
+  const entitlementSql = await readFile(new URL("../migrations/0787_extra_entitlement_decision.sql", import.meta.url), "utf8");
+  for (const match of entitlementSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.
   const variationPhotoSql = await readFile(new URL("../migrations/0781_variation_revision_photo.sql", import.meta.url), "utf8");
   lp6dBodies.set("identity.customer_variation(t,j,c,digest,command)", variationPhotoSql.split("CREATE OR REPLACE FUNCTION identity.customer_variation(")[1]!.split("AS $$")[1]!.split("$$;")[0]!);

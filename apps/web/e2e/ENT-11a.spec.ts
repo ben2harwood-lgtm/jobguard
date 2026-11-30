@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { Pool } from "pg";
+import { recordAdditional } from "./entitlement-step.js";
 test.setTimeout(420_000);
 const baseURL = "http://127.0.0.1:3000";
 const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
@@ -96,6 +97,7 @@ test("the first contractor demo: operative logs an extra with photo and resident
   const extraNet = Number(priced[0].n); expect(extraNet).not.toBe(rate * 6); // the tendered adjustment applies; the screen never multiplied
   await sv.page.reload();
   await expect(sv.page.getByTestId("extra-state")).toHaveText("Priced - ready to submit");
+  await recordAdditional(sv.page);
 
   // 3. Supervisor submits and approves.
   await switchTo("supervisor");

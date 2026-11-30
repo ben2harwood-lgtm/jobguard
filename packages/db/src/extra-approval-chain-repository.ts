@@ -1,4 +1,4 @@
-import { parseSorSiteExtraInput } from "@jobguard/core";
+import { entitlementOutcomesV1, entitlementReasonsV1, parseSorSiteExtraInput } from "@jobguard/core";
 import { SiteExtraRepository } from "./site-extra-repository.js";
 import { beginRepositoryCommand, completeRepositoryCommand } from "./repository-command.js";
 import { readExtraApprovalTiming } from "./extra-approval-timing.js";
@@ -19,6 +19,8 @@ export const extraApprovalErrorCodes = [
   "LINK_INVALID", "LINK_EXPIRED", "LINK_REVOKED", "LINK_REPLAYED", "EMAIL_MISMATCH", "SEND_NOT_AUTHORISED", "MODE_FORBIDDEN", "DATABASE_UNAVAILABLE",
   // Pricing contract v2 (docs/contracts/extra-price-rules-v2.md).
   "BASIS_REQUIRED", "INVALID_BASIS", "REVISION_REASON_REQUIRED", "RATE_NOT_FOUND", "ALREADY_ON_ORDER", "EVIDENCE_NOT_FOUND", "INVALID_QUANTITY", "EXTRA_NOT_POSITIVE", "MONEY_OUT_OF_RANGE",
+  // Entitlement decisions (docs/contracts/extra-entitlement-v1.md).
+  "ENTITLEMENT_UNDECIDED", "REQUEST_DECIDED",
 ] as const;
 export type ExtraApprovalErrorCode = typeof extraApprovalErrorCodes[number];
 export class ExtraApprovalError extends Error {
@@ -66,7 +68,14 @@ export const extraPricingBasisQueryV1 = z.object({ version: z.literal("extra-pri
 const bound = { requestId: uuid, stepIndex: z.number().int().min(0).max(20), revisionHash: hash, netPence: pence };
 export const approveExtraStepV1 = z.object({ version: z.literal("approve-extra-step.v1"), ...common, ...bound }).strict();
 export const rejectExtraV1 = z.object({ version: z.literal("reject-extra.v1"), ...common, ...bound, reasonCode: reason }).strict();
-export const withdrawExtraV1 = z.object({ version: z.literal("withdraw-extra.v1"), ...common, extraId: uuid, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order"]) }).strict();
+export const withdrawExtraV1 = z.object({ version: z.literal("withdraw-extra.v1"), ...common, extraId: uuid, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order", "included_in_rate"]) }).strict();
+/** Entitlement (docs/contracts/extra-entitlement-v1.md): a covered surveyor decides whether the extra's CURRENT priced binding is genuinely additional,
+ * against the order revision they saw. The outcome list is core's, so the reads and this command cannot drift. */
+export const entitlementOutcomes = entitlementOutcomesV1;
+export const entitlementReasons = entitlementReasonsV1;
+export const decideExtraEntitlementV1 = z.object({ version: z.literal("decide-extra-entitlement.v1"), ...common, extraId: uuid, bindingId: uuid, workOrderRevisionId: uuid, expectedDecisionNumber: z.number().int().min(0).max(1_000_000),
+  outcome: z.enum(entitlementOutcomes), reasonCode: z.enum(entitlementReasons), rationale: basisNote }).strict();
+export type DecideExtraEntitlementV1 = z.infer<typeof decideExtraEntitlementV1>;
 export const markDuplicateV1 = z.object({ version: z.literal("mark-duplicate.v1"), ...common, duplicateId: uuid, canonicalId: uuid }).strict();
 /** A granted surveyor/commercial manager approves THIS request, recipient, amount and expiry. Practice recipients end in .invalid and nothing is delivered. */
 export const issueClientApprovalV1 = z.object({ version: z.literal("issue-client-approval.v1"), ...common, requestId: uuid, approverMembershipId: uuid, recipient: z.email({ error: "Invalid email" }).refine(s => s.toLowerCase().endsWith(".invalid")),
@@ -285,6 +294,18 @@ export class ExtraApprovalRepository {
     return this.run(context, actor, "WithdrawExtra", i.commandId, `extra-withdraw:${i.jobId}:${i.extraId}:${i.commandId}`, { jobId: i.jobId, extraId: i.extraId, reasonCode: i.reasonCode }, async (db, _t, m) => {
       const r = await this.call(db, "SELECT app.xa_withdraw($1,$2,$3,$4,$5) r", [i.jobId, i.extraId, i.commandId, m, i.reasonCode]);
       return { result: r, audits: [audit(m, "contractor.extra.withdrawn", i.extraId, { command: i.commandId, job: i.jobId, extra: i.extraId })] };
+    });
+  }
+  /** One append-only decision against the extra's current binding and the order's current revision. An `additional` decision on a held contract-rule step
+   * records that step (and the approval when no other step remains) in the same transaction. The rationale stays in the tenant table; audit carries its hash. */
+  async decideEntitlement(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
+    const i = this.parse(decideExtraEntitlementV1, raw);
+    const content = { version: i.version, jobId: i.jobId, extraId: i.extraId, bindingId: i.bindingId, workOrderRevisionId: i.workOrderRevisionId, expectedDecisionNumber: i.expectedDecisionNumber, outcome: i.outcome, reasonCode: i.reasonCode, rationale: sha256Hex(i.rationale) };
+    return this.run(context, actor, "DecideExtraEntitlement", i.commandId, `extra-entitlement:${i.jobId}:${i.extraId}:${i.commandId}`, content, async (db, _t, m) => {
+      const r = await this.call(db, "SELECT app.xa_decide_entitlement($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) r", [i.jobId, i.extraId, i.commandId, m, i.bindingId, i.workOrderRevisionId, i.expectedDecisionNumber, i.outcome, i.reasonCode, i.rationale]);
+      const refs: Record<string, string> = { command: i.commandId, job: i.jobId, extra: i.extraId, binding: i.bindingId, decision: String(r.decisionId), outcome: i.outcome, reason: i.reasonCode };
+      if (r.ruleStepRecorded === true) refs.request = String(r.requestId);
+      return { result: r, audits: [audit(m, "contractor.extra.entitlement_decided", i.extraId, refs, { decision: String(r.decisionHash), rationale: sha256Hex(i.rationale) })] };
     });
   }
   async markDuplicate(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
