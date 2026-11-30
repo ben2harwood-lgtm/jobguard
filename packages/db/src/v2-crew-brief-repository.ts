@@ -28,12 +28,18 @@ const WORD = String.raw`(?:(?:pounds?|quid|pence|euros?|dollars?|grand|${CODE})\
 const TAIL = String.raw`(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?`;
 // A bare amount per unit of labour time is a rate even without a currency ("250/day", "250 a day"); a measurement isn't.
 const LABOUR = String.raw`(?:half[- ]?day|day|hr|hour|week|wk|visit|shift)s?`;
-const VAT = String.raw`\s*(?:\+|plus\b|inc\b\.?|incl\b\.?|including\b|inclusive\s+of\b|ex\b\.?|excl?\b\.?|excluding\b|exclusive\s+of\b|no\b)?\s*vat\b`;
+// VAT after an amount, with or without its rate ("250 + VAT", "250 + 20% VAT").
+const VAT = String.raw`\s*(?:\+|plus\b|inc\b\.?|incl\b\.?|including\b|inclusive\s+of\b|ex\b\.?|excl?\b\.?|excluding\b|exclusive\s+of\b|no\b)?\s*(?:\d+(?:\.\d+)?\s*%\s*)?vat\b`;
 // A price marked by its currency, a per-unit-of-time rate or VAT, once the amount is read.
 const MARK = String.raw`(?:\s*${WORD}|\s*${SYMBOL}(?!\s*\d)|\s*(?:\/|per\b|an?\b)\s*${LABOUR}\b|${VAT})`;
 const MONEY = new RegExp(
-  // Both ends of "between £40 and 50" or "between 40 and 50 pounds".
+  // Both ends of a range when either end carries a currency: "between £40 and 50", "between 40 and £50",
+  // "40 to £50", "between 40 and 50 pounds".
   String.raw`(?:\bbetween\s+(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}\s+and\s+(?:${SYMBOL}|\b${CODE})?\s*${AMOUNT}(?:${MARK})?${TAIL}` +
+  String.raw`|\b(?:between\s+)?${AMOUNT}(?:\s+and\s+|${RANGE})(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}(?:${MARK})?${TAIL}` +
+  // A unit price written with "@" or "at … each" ("12 tiles @ 4.50 each"): the price goes, the quantity stays.
+  // "at 8 each morning" is a time.
+  String.raw`|(?<=@\s*)${AMOUNT}(?:\s*(?:each|ea)\b)?${TAIL}|(?<=\bat\s+)${AMOUNT}\s*(?:each|ea)\b(?!\s+(?:morning|afternoon|evening|night|day|week|time|visit|shift)s?\b)` +
   String.raw`|\bbetween\s+${AMOUNT}\s+and\s+${AMOUNT}${MARK}${TAIL}` +
   // An amount qualified by VAT ("250 + VAT") is a price even without a currency.
   String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?${VAT}` +
