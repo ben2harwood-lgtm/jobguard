@@ -23,6 +23,9 @@ Expected failures and open corpus findings are attack evidence, not product acce
 | ID | Lane | Head sha | Case id | Transcript | Expected | Actual | Sev | Status | Fix PR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RT-FIX-25 | RT-FIX-25 | 8ac21b0f1 (defect base) | RT-13 seeded fuzz timing | Same 1,000 synthetic cases and seed; hosted totals 11,424 / 18,331 / 20,589 / 21,536 ms | Each case at most 1,000 ms; total below 3 times the second 50-case warm-up per-case time times 1,000, and below 60,000 ms | Replaced fixed 20 s total; first warm-up pass discarded; injected-clock regressions cover 1,500 ms rejection, normal success and each total limit independently. Local full-suite timing: max case 150.79 ms; warm-up per case 3.94 ms; calibrated budget 11,829.52 ms; total 4,733 ms. Seed, generator, case count, correctness assertions and other existing tests unchanged | P2 | fixed locally; core build, full AI Vitest (41 files; 2,429 ordinary passes; 283 expected failures; zero unexpected failures), AI typecheck and lint passed (all exit 0); no migration or runtime change | RT-FIX-25 (commit only; final-head lane check reported in handoff) |
+| RT-ATK3-F001 | RT-FIX-23 | c1bb86fc4 (issued base) | wave 3 / PR #1133 | £600 practice job | Approval persists against the same job | /classic Add extra work shows Approved +£274 but saves nothing; known fault of the old flow. RT-FIX-23 redirects Work's normal/error links, the review back callback (c3a1737df; WorkspaceShell click-through test), recovery's fresh-capture link and More's Jobs link to /jobs; the business-value link is handled in the RT-FIX-23B follow-up | P1 | known, not fixed; /classic route kept for specs; containment covers the named links only | RT-FIX-23 navigation containment; RT-FIX-23B business-value follow-up |
+| RT-ATK3-F002 | RT-FIX-23 | c1bb86fc4 (issued base) | wave 3 / PR #1133 | £600 practice job | Final bill reflects the saved practice job | /classic final bill shows the fixture's £1,000 + £250 = £1,250 for a £600 practice job; known fault of the old flow. Work's review back callback now goes to /jobs (c3a1737df; WorkspaceShell click-through test); the business-value link is handled in the RT-FIX-23B follow-up | P0 | known, not fixed; /classic route kept for specs; navigation containment is not a repair of the old billing flow | RT-FIX-23 navigation containment; RT-FIX-23B business-value follow-up |
+| RT-FIX-23-LATER-1 | RT-FIX-23 | c3a1737df (repair 1, part 2 start) | desktop review / PR #1138 / comment 7263529685 | Two memberships; Empty Workshop previously selected | Returning from recovery to Jobs keeps the recovery job's verified workspace so the previous job can be reopened | Recovery launch selects the session's first workspace, but /jobs restores jobguard-designed-workspace from localStorage after membership validation. The recovery guide's /jobs link does not carry verified workspace identity; the stale selection can leave the recovery job unavailable (TENANT_FORBIDDEN). No existing /jobs URL workspace-selection mechanism exists | P2 | LATER; needs a verified job-to-workspace handoff and shared validated selection handling, beyond this small navigation repair | — |
 | CPU-F001 | RT-FIX-14 | bb3dd576 | RT-FIX-14 long captures | 50,000 commas; repeated `fit door, `, `. ` and `make that, ` to 50,000 characters | Each parse under 500 ms; unchanged corpus outputs | Repeated whole-remainder lookahead and growing correction-amount rescans exhausted CPU; precomputed recognition and amount spans keep recognition exact over the whole text within the CPU budget | P1 | fixed in RT-FIX-14 | RT-FIX-14 (commit only) |
 | RT-00-F001 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-002 | Fit the door for a hundred and fifty pound | One line priced 15000 pence | Capture and Reader A leave the price null; singular pound is not read as exact money | P1 | open | — |
 | RT-00-F002 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-003 | Paint the kitchen £400, no, make that £450 | One open line with a question (or 45000 with a question); never 40000 | Capture keeps 40000 and adds a second “make that” line priced 45000, with no correction question; Reader A safely opens one line | P0 | fixed (local tests; golden gate held) | RT-FIX-2 / #1071 (commit only) |
@@ -2568,6 +2571,195 @@ deterministic checks, not independent review or merge/release acceptance.
 `.pnpm-store/` remains untracked and is excluded from the commit. No lane
 allow-list change was needed; all changed paths are already permitted.
 
+## RT-FIX-23 — Jobs navigation receipt
+
+Practice data only; branch `codex/sandbox/rt-fix-23`, issued base `c1bb86fc4`
+(`claude/project-thread-trp08u-sqpv`). Work's normal and error panels, its review
+back callback (repair round 1, `c3a1737df`), recovery's fresh-capture link, and
+More's practice views list (label `Jobs`) now return to `/jobs`. No contracts,
+migrations, fees or permissions change. F001/F002 remain known faults of
+`/classic`; containment covers these named controls only. Recovery workspace
+continuity remains LATER as RT-FIX-23-LATER-1 below the findings header.
+
+Before editing, searched `apps/web/e2e`, `apps/web/app` and `apps/web/test` test/spec
+files for all four exact link labels and inspected nearby navigation assertions.
+No targeted link had an old-href/destination assertion. Matches at
+`apps/web/e2e/ENT-1.spec.ts:48` and `ENT-10b.spec.ts:64` concern admin links;
+`SV-3.spec.ts:91` and `SV-5.spec.ts:296` click unrelated Jobs buttons.
+All those controls and tests remain unchanged.
+
+FOLLOW-UP RT-FIX-23B handles `apps/web/app/ui/business-value-v3.tsx:84`, which
+retains `/classic` on this branch because
+`apps/web/e2e/CH-9-business.spec.ts:28` asserts it. The initial packet left
+workspace-shell's line 114 review callback unchanged; repair round 1 below
+corrects that omission. Other classic links/routes remain unchanged. No review
+implementation files were edited. PR #1126 does not edit workspace-shell.tsx;
+the repair changes only the callback destination in that file.
+
+Verification gap: this exact base contains no `(designed)/jobs/[id]/review` page
+or focused-review component. New capture points to `/jobs/[id]/work`. Unit coverage
+therefore renders the existing `ReviewProposal`, plus the new-job page, Work's
+normal and both error variants, recovery, and More's Jobs entry. The missing
+focused-review route has not been created or claimed as tested.
+
+Initial review — LATER / SIMPLICITY: `apps/web/app/ui/workspace-shell.tsx` has
+dense JSX containing both navigation and review callbacks. A later scoped
+formatting pass would make individual controls easier to inspect and reduce
+nearby-change conflicts; no formatting/refactor belongs in this packet.
+
+Validation (Node 24.17.0, pnpm 10.28.1, installed Vitest 4.1.12 with explicit
+`--maxWorkers=2`):
+
+- `pnpm exec turbo run build --filter='@jobguard/web^...'`: passed, seven
+  dependency builds restored missing compiled exports. The first focused run
+  could not collect without those exports; the next exposed a new test's wrong
+  heading assertion, corrected to the actual `Walk the job` heading.
+- `pnpm --filter @jobguard/web test --maxWorkers=2`: 264 files / 3,788 tests
+  passed, including all seven new navigation tests; five database-backed files
+  failed PostgreSQL initialization (`Postgres init script exited with code null`),
+  leaving 42 tests skipped. A rerun outside the sandbox showed the same setup
+  failure. `initdb --version` identified missing ICU library aliases in the local
+  embedded PostgreSQL installation; `postgres --version` then identified missing
+  zstd/lz4/z/ICU aliases. Restored local links to the already installed matching
+  libraries inside ignored `node_modules` only; both version checks then passed.
+  The five affected files were rerun with `pnpm --filter @jobguard/web exec vitest
+  run --maxWorkers=2` and explicit paths: auth/practice integration,
+  recovery billability/database, contractor materials integration,
+  subscription-mandate integration, and managed-recovery integration.
+  **All five files / 42 tests passed. Combined coverage: all 269 files / 3,830
+  tests passed**, including seven new navigation checks. No tests were weakened
+  or excluded to obtain this result. Local dependency-link repairs are not tracked.
+- `pnpm --filter @jobguard/web typecheck`: passed.
+- `pnpm --filter @jobguard/web lint`: passed (the existing web script runs tsc).
+- `pnpm --filter @jobguard/web build`: passed, real Next production build.
+- `git diff --check`: passed.
+- `LANE_BASE_REF=c1bb86fc4 node tools/agent-lane-boundary-lint.mjs`: passed
+  against the committed packet, exactly seven allowed files. The pre-commit
+  attempt refused base equal to HEAD.
+
+The React best-practices checklist found no additional change needed for these
+four URL/label replacements. This is a builder check, not independent review.
+Logs: `/tmp/rt-fix-23-unit.log`, `/tmp/rt-fix-23-db-final.log`,
+`/tmp/rt-fix-23-typecheck.log`, `/tmp/rt-fix-23-lint.log` and
+`/tmp/rt-fix-23-build.log`.
+
+No clean dependency install or browser verification is claimed. E2e is explicitly
+excluded by this packet.
+Commit only; no push, deployment, or server on ports 3000/55432.
+
+### Repair round 1 — PR #1138, Codex P2 comment 4733385906
+
+Starting head `d8d721b1bedca44cbd87af6ba4f4fd94670ac098`. The sole change in
+`apps/web/app/ui/workspace-shell.tsx` is the review's
+`back={()=>location.assign("/jobs")}` destination on line 114. A byte comparison
+against the starting file confirms nothing else changed, including the rest of
+that line. No lane-file change was needed.
+
+Extended `workspace-shell-jobs-links.test.tsx` using its existing loaded-state
+hook setup. Both draft and live captures render through `WorkspaceShell`; the
+tests find its `ReviewProposal`, invoke the actual `back` prop, and assert the
+stubbed `location.assign` receives exactly one call with `/jobs` and no call with
+`/classic`. The rendered-link assertion also covers those capture states. No
+existing test or assertion was removed or weakened.
+
+Validation (Node 24.17.0, pnpm 10.28.1, Vitest 4.1.12):
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/workspace-shell-jobs-links.test.tsx` before the fix | Exit 1 as expected: both new cases caught `/classic`; the three earlier cases passed. |
+| `pnpm --filter @jobguard/web test --maxWorkers=2` after the fix | Exit 1: 264 files / 3,790 tests passed, including both new cases; five PostgreSQL setup failures left 42 tests skipped (269 files / 3,832 tests total). |
+| `pnpm --filter @jobguard/web exec vitest run --maxWorkers=2` with the five failed database files explicitly listed | Exit 1 outside the sandbox too: the same five initialization failures / 42 skipped tests. |
+| `pnpm --filter @jobguard/web typecheck` | Exit 0. |
+| `pnpm --filter @jobguard/web lint` | Exit 0. |
+| `pnpm --filter @jobguard/web build` | Exit 0, real Next production build. |
+| `LANE_BASE_REF=c1bb86fc4 node tools/agent-lane-boundary-lint.mjs` | Exit 0 with the unchanged lane allow-list. |
+| `git diff --check` and exact callback-only source comparison | Passed. |
+
+The PostgreSQL diagnostic reached bootstrap, then reported `shmget` failure:
+`could not create shared memory segment: No space left on device`. This is a
+shared-memory allocation failure, not a disk-space diagnosis. Both bundled
+PostgreSQL binaries pass `--version`; no dependency, host setting or unrelated
+process was changed. The 42 database tests remain unverified in this repair.
+
+The initial lane check saw pnpm's newly generated `.pnpm-store/`. Preserved that
+cache outside the worktree at `/tmp/rt-fix-23-r1-cache-zzu2jlar/.pnpm-store`, then
+reran the unchanged checker. The store is excluded from the commit.
+
+Logs: `/tmp/rt-fix-23-r1-unit.log`, `/tmp/rt-fix-23-r1-db.log`,
+`/tmp/rt-fix-23-r1-typecheck.log`, `/tmp/rt-fix-23-r1-lint.log`,
+`/tmp/rt-fix-23-r1-build.log` and `/tmp/rt-fix-23-r1-lanes.log`.
+No clean install or browser/E2E run; the original packet excludes E2E. Builder
+checks only; independent review remains separate. No migrations, contracts,
+permissions or commercial behavior changed. Commit only; no push or deployment;
+no server started on ports 3000/55432.
+
+### Repair round 1, part 2 — PR #1138, desktop comment 7263529685
+
+Starting head `c3a1737df354039b73ab5aaf4e277a8ae6905bad`; still repair 1.
+The desktop review was against `d8d721b1`. The hosted workspace's `← Jobs`
+link now carries `className="workspace-back"`. An exact source comparison
+confirms that adding this attribute is the only change to
+`workspace-shell.tsx`, including the rest of its dense line. `design-fit.css`
+hides that class only beneath `.jgd .jgd-legacy.jgd-legacy .workspace-page`,
+so the standalone workspace keeps its link. The lane adds only this CSS path.
+
+The new regression renders the actual loaded `WorkspaceShell`, checks the
+link's `/jobs` destination and class, and checks the class-based hide rule's
+full designed-shell scope and declaration. It also rejects the obsolete
+`href="/classic"` selector. Its first run failed on the missing class; all five
+earlier cases passed. No existing assertion was weakened or removed. The
+first typecheck rejected `import.meta` under this repository's CommonJS
+configuration; the CSS read now uses the web runner's existing working directory,
+and the focused suite and typecheck pass with that final test source.
+
+F001/F002 now name the contained controls without claiming all navigation is
+contained. They include the review callback fixed in `c3a1737df` and its existing
+draft/live `WorkspaceShell` click-through coverage. The business-value link is
+explicitly assigned to the RT-FIX-23B follow-up; it and all prohibited review,
+draft-room, jobs-screen and jobguard-app files remain untouched by this repair.
+
+**LATER — RT-FIX-23-LATER-1:** recovery workspace continuity is not fixed here.
+Source inspection found that `demo-s/recovery-18800/launch.tsx` selects
+`session.tenants[0]`, while `(designed)/designed-ui.tsx`'s `chosenTenant` restores
+`jobguard-designed-workspace` from localStorage and checks it against the current
+session memberships. `/jobs` has no existing URL selection mechanism. The
+recovery guide's loaded snapshot supplies the job ID, allocations and fees, but
+not its verified tenant. A correct handoff therefore needs an authenticated job
+identity read plus shared validated selection handling and failure behavior;
+adding a query parameter alone would not work. That is a new bridge between
+these paths, beyond the permitted small change. As instructed, no new mechanism
+or two-membership implementation test was built, and no workspace-continuity
+success is claimed.
+
+Validation (Node 24.17.0, pnpm 10.28.1, Vitest 4.1.12):
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/workspace-shell-jobs-links.test.tsx` | Exit 0; all six cases passed with the final test source. |
+| `pnpm --filter @jobguard/web test --maxWorkers=2` | Exit 1; 264 files / 3,791 tests passed; only the five known embedded-Postgres initialization failures, with 42 tests skipped (269 files / 3,833 tests total). |
+| `pnpm --filter @jobguard/web typecheck` | Exit 0 after correcting the test's CommonJS-compatible CSS path. |
+| `pnpm --filter @jobguard/web lint` | Exit 0; the existing web lint script runs tsc. |
+| `pnpm --filter @jobguard/web build` | Exit 0; real Next production build. |
+| `LANE_BASE_REF=c1bb86fc4 node tools/agent-lane-boundary-lint.mjs` | Exit 0; the CSS path is the sole lane addition. |
+| `git diff --check`, exact WorkspaceShell comparison and changed-file check | Passed; only the five intended files changed. |
+
+The five DB failures report `Postgres init script exited with code 1`, matching
+the preceding repair run; ignored as instructed, without excluding or weakening
+tests. No database, migration, permission, fee or other commercial behavior
+changed. No new simplification item: the initial-review LATER / SIMPLICITY note
+above still applies.
+
+Logs: `/tmp/rt-fix-23-r1p2-focused-before.log`,
+`/tmp/rt-fix-23-r1p2-focused.log`, `/tmp/rt-fix-23-r1p2-unit.log`,
+`/tmp/rt-fix-23-r1p2-typecheck.log`, `/tmp/rt-fix-23-r1p2-lint.log`,
+`/tmp/rt-fix-23-r1p2-build.log` and `/tmp/rt-fix-23-r1p2-lanes.log`.
+The generated pnpm cache is preserved outside the worktree at
+`/tmp/rt-fix-23-r1p2-cache-zygrxcwk/.pnpm-store`; no store files are committed.
+No clean install or browser/E2E verification is claimed; the original packet
+excludes E2E. These are builder checks; separate review of the new head remains
+required. Commit only, using the requested subject; its workspace-continuity
+wording does not supersede the explicit LATER finding above. No push, deployment
+or server on ports 3000/55432.
 ## RT-FIX-22 (practice data; base c1bb86fc4)
 
 | ID | Lane | Head sha | Case id | Transcript / exact input | Expected | Actual | Sev | Status | Fix PR |
