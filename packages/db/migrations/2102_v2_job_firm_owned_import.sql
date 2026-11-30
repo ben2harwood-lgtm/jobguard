@@ -1,7 +1,7 @@
 -- Q89 / V2-FL-JOB. app.job's V2 firm lock (2001) let every job with no practice_session_digest through, and that is
 -- how an imported job is stored. Every table locked "through a visible job" (2001, 2025, 2047, 2068, 2089 and the
 -- photo lock) inherited the opening, so a second firm sharing the practice tenant could read another firm's imported
--- job and its rows. 2090 replaces only app.job's own v2_practice_firm policy: in the shared practice tenant an imported
+-- job and its rows. 2102 replaces only app.job's own v2_practice_firm policy: in the shared practice tenant an imported
 -- job is visible only to the firm that owns it, decided by the owned-job walk 0734 and practiceOwnedJobsSql use. An
 -- imported job with no owner is visible to no practice firm. WITH CHECK is the same rule, so runtime can't write an
 -- imported job it doesn't own either; imports are written by main's checked definer, which this policy doesn't apply to.
@@ -145,6 +145,9 @@ BEGIN
   REVOKE ALL ON FUNCTION app.v2_job_hidden(uuid, text) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_job_hidden(uuid, text) TO jobguard_runtime;
 
+  -- The finding branch below looks a decision up by id; without this index every decision row read scans job_finding.
+  CREATE INDEX IF NOT EXISTS v2_job_finding_decision ON app.job_finding (tenant_id, decision_id);
+
   -- A decision is about a hidden job when its subject is that job, a quote document of it (a quote send or acceptance
   -- names the recipient, customer and price), or it is a finding's decision on that job. Takes the decision's own
   -- fields, so the decision policy below never reads app.decision.
@@ -175,10 +178,10 @@ BEGIN
   CREATE OR REPLACE FUNCTION app.v2_receipt_hidden(t uuid, k text, r jsonb)
   RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$ SELECT EXISTS (SELECT 1 FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
-      '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)
-    WHERE app.v2_job_hidden(t, m.id[1]) OR EXISTS (SELECT 1 FROM app.quote_document_version q
-      WHERE q.tenant_id = t AND q.id = m.id[1]::uuid AND app.v2_job_hidden(q.tenant_id, q.job_id::text))) $fn$;
+  AS $fn$ SELECT EXISTS (SELECT 1 FROM (SELECT DISTINCT lower(m.id[1]) AS id FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
+      '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)) u
+    WHERE app.v2_job_hidden(t, u.id) OR EXISTS (SELECT 1 FROM app.quote_document_version q
+      WHERE q.tenant_id = t AND q.id = u.id::uuid AND app.v2_job_hidden(q.tenant_id, q.job_id::text))) $fn$;
   REVOKE ALL ON FUNCTION app.v2_receipt_hidden(uuid, text, jsonb) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_receipt_hidden(uuid, text, jsonb) TO jobguard_runtime;
   DROP POLICY IF EXISTS v2_practice_job_receipt ON app.command_receipt;
