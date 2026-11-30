@@ -84,9 +84,13 @@ describe("V2-Q92-UI price book routes", () => {
       expect(response.status).toBe(409);
       expect(await response.json()).toEqual({ code: "PRICE_BOOK_SESSION_CHANGED" });
     }
-    // The tab loaded as one session, then the cookie became another firm's.
+    // The tab loaded as one session, then the cookie became another firm's: neither a save nor a price check goes through.
     cookie.mockReturnValue({ value: other });
     expect((await POST(post("", command))).status).toBe(409);
+    const checked = await PRICE(post("/price", { version: "price-book-check.v1", lines: [line] }));
+    expect(checked.status).toBe(409);
+    expect(await checked.json()).toEqual({ code: "PRICE_BOOK_SESSION_CHANGED" });
+    expect(price).not.toHaveBeenCalled();
     expect(workspace).not.toHaveBeenCalled();
     expect(record).not.toHaveBeenCalled();
   });

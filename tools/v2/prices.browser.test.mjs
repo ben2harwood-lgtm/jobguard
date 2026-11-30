@@ -9,10 +9,12 @@ import { after, before, test } from "node:test";
 import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { launchV2Browser, signInOnce, v2Context } from "./test/browser-session.mjs";
 
-let origin, browser, storageState;
+let origin, browser, storageState, switched;
 before(async () => {
   browser = await launchV2Browser();
   ({ origin, storageState } = await signInOnce(browser));
+  // A second firm's builder, for an account switch in another tab.
+  ({ storageState: switched } = await signInOnce(browser, { localPart: "second-builder", jobTitle: null }));
 });
 after(async () => browser?.close());
 
@@ -130,6 +132,36 @@ for (const width of [360, 1280]) {
       await content.getByRole("dialog", { name: `Stop using ${material}` }).getByRole("button", { name: "Stop using it", exact: true }).click();
       await expect(content.getByTestId("rate-row").filter({ hasText: material })).toHaveCount(0);
       await check("Needs a price: none of your prices fits this line.");
+
+      // Signing in as another firm's builder in another tab replaces this tab's cookies. The open screen must neither
+      // price a line from that firm's book nor save into it: it clears itself and asks for a reload.
+      async function switchSession() {
+        await context.clearCookies();
+        await context.addCookies(switched.cookies);
+      }
+      await page.reload();
+      // Wait for this session's list (the Add button comes with it) before the cookies change.
+      await expect(content.getByRole("button", { name: "Add a price", exact: true })).toBeVisible();
+      await expect(content.getByTestId("rate-row").filter({ hasText: material })).toHaveCount(0);
+      await switchSession();
+      await content.getByTestId("check-line").getByLabel("Quote line", { exact: true }).fill(line);
+      await content.getByTestId("check-line").getByRole("button", { name: "Check this line", exact: true }).click();
+      await expect(content.getByTestId("prices-stale")).toContainText("nothing was saved");
+      await expect(content.getByTestId("check-result")).toHaveCount(0);
+      await expect(content.getByTestId("rate-row")).toHaveCount(0);
+      // Loaded as the new session, a form opened there is refused once the cookie changes back.
+      await content.getByRole("button", { name: "Reload your prices", exact: true }).click();
+      await expect(content.getByTestId("prices-stale")).toHaveCount(0);
+      await content.getByRole("button", { name: "Add a price", exact: true }).click();
+      const late = content.getByTestId("rate-form");
+      await late.getByLabel("Name", { exact: true }).fill(`Late ${tag}`);
+      await late.getByLabel("Price (£)", { exact: true }).fill("5");
+      await context.clearCookies();
+      await context.addCookies(storageState.cookies);
+      await late.getByRole("button", { name: "Add this price", exact: true }).click();
+      await expect(content.getByTestId("prices-stale")).toBeVisible();
+      await page.reload();
+      await expect(content.getByTestId("rate-row").filter({ hasText: `Late ${tag}` })).toHaveCount(0);
 
       assert.deepEqual(foreign, []);
       assert.deepEqual(errors, []);

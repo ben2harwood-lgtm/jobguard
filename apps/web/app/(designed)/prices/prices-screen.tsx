@@ -73,7 +73,7 @@ function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict }:
 }
 
 /** `book` changes whenever the list of prices is reloaded: an answer from the old book is cleared, never shown. */
-function CheckLine({ book }: { book: number }) {
+function CheckLine({ book, session, onStale }: { book: number; session: string | null; onStale: () => void }) {
   const [description, setDescription] = useState(""), [trade, setTrade] = useState<PriceBookTrade>("Electrics"), [unit, setUnit] = useState("each");
   const [said, setSaid] = useState("");
   const [result, setResult] = useState<PricedLine | null>(null), [problem, setProblem] = useState(""), [busy, setBusy] = useState(false);
@@ -87,12 +87,17 @@ function CheckLine({ book }: { book: number }) {
     if (!description.trim()) { setProblem("Type a quote line to check, such as “Fit six double sockets”."); return; }
     const saidPence = said.trim() ? toPence(said) : null;
     if (said.trim() && (saidPence === null || saidPence > PRICE_BOOK_MAX_PENCE)) { setProblem("Type the price you said in pounds and pence, such as 75 or 75.50, or leave it empty."); return; }
+    if (!session) { setProblem("Your prices are still loading. Try again in a moment."); return; }
     setBusy(true);
     try {
       const { lines } = await call<{ lines: PricedLine[] }>(`${API}/price`, { version: "price-book-check.v1",
-        lines: [{ description: description.trim(), unit: unit.trim() || null, trade, unitPricePence: saidPence }] });
+        lines: [{ description: description.trim(), unit: unit.trim() || null, trade, unitPricePence: saidPence }] }, session);
       if (mine === asked.current) setResult(lines[0] ?? null);
-    } catch (error) { if (mine === asked.current) setProblem(problemText((error as PriceRequestError).code)); }
+    } catch (error) {
+      const code = (error as PriceRequestError).code;
+      if (code === "PRICE_BOOK_SESSION_CHANGED") { onStale(); return; }
+      if (mine === asked.current) setProblem(problemText(code));
+    }
     finally { if (mine === asked.current) setBusy(false); }
   }
   const shown = result && explain(result);
@@ -113,20 +118,27 @@ function CheckLine({ book }: { book: number }) {
 /** What another editor saved while this form was open: the rate as it now stands, or null when it was taken out. */
 type Conflict = { latest: Rate | null };
 
-function Prices({ onBookChanged }: { onBookChanged: () => void }) {
+/**
+ * Everything on this screen belongs to the session that first loaded it. A reload answered for another session (an
+ * account switch in another tab) is never shown and never saved into: the screen goes stale and asks for a reload.
+ */
+function Prices({ onBookChanged, onSession, onStale }: { onBookChanged: () => void; onSession: (session: string) => void; onStale: () => void }) {
   const [book, setBook] = useState<Book | null>(null), [loadFailed, setLoadFailed] = useState("");
   const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<string | null>(null);
   const [done, setDone] = useState(""), [failed, setFailed] = useState(""), [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
+  const bound = useRef<string | null>(null);
   const load = useCallback(async (): Promise<Book | null> => {
     setLoadFailed("");
     try {
       const next = await call<unknown>(API);
       if (!isBook(next)) throw new PriceRequestError(undefined);
-      setBook(next); onBookChanged();
+      if (bound.current !== null && next.session !== bound.current) { onStale(); return null; }
+      bound.current = next.session;
+      setBook(next); onSession(next.session); onBookChanged();
       return next;
     } catch (error) { setBook(null); setLoadFailed(loadProblemText((error as PriceRequestError).code)); return null; }
-  }, [onBookChanged]);
+  }, [onBookChanged, onSession, onStale]);
   const lastAttempt = useRef<Attempt | null>(null);
   useEffect(() => { void load(); }, [load]);
   const rates = book?.rates ?? null;
@@ -136,12 +148,13 @@ function Prices({ onBookChanged }: { onBookChanged: () => void }) {
   const close = () => { setDraft(null); setRetiring(null); setConflict(null); };
 
   async function send(next: Draft, retired: boolean, message: string) {
-    if (!book) return;
+    if (!book || !bound.current) return;
     setBusy(true); setFailed(""); setDone("");
     // The same change tried again keeps its ids, so a save whose answer was lost is never added twice.
     const attempt = lastAttempt.current = attemptFor(lastAttempt.current, next, retired, () => crypto.randomUUID());
     try {
-      await call(API, commandFor(next, attempt.ids, retired), book.session);
+      // Always the session the screen first loaded, never whatever a later reload returned.
+      await call(API, commandFor(next, attempt.ids, retired), bound.current);
       lastAttempt.current = null;
       // Saved: the checker's old answers go now, whether or not the list then reloads.
       onBookChanged();
@@ -150,6 +163,7 @@ function Prices({ onBookChanged }: { onBookChanged: () => void }) {
       close();
     } catch (error) {
       const code = (error as PriceRequestError).code;
+      if (code === "PRICE_BOOK_SESSION_CHANGED") { onStale(); return; }
       setFailed(saveProblemText(code));
       if (code === "PRICE_BOOK_VERSION_CONFLICT" && !retired) {
         // Keep the builder's edits; show what was saved instead and let them choose.
@@ -217,12 +231,16 @@ function Prices({ onBookChanged }: { onBookChanged: () => void }) {
 }
 
 export function DesignedPrices() {
-  const [book, setBook] = useState(0);
+  const [book, setBook] = useState(0), [session, setSession] = useState<string | null>(null), [stale, setStale] = useState(false);
   const changed = useCallback(() => setBook(n => n + 1), []);
+  const goneStale = useCallback(() => setStale(true), []);
   return <Screen title="Your prices" active="more">{workspace => <Shell workspace={workspace} title="Your prices" subtitle="Your rates, and a preview of how they will fill in quote lines you did not price aloud." active="more">
     <div className="form" style={{ overflowWrap: "anywhere" }}>
       <Head kicker="More › Your prices" title="Your prices" text="Practice workspace: made-up firm, nothing is sent or charged."/>
-      <div className="form" data-testid="prices-content"><Prices onBookChanged={changed}/><CheckLine book={book}/></div>
+      <div className="form" data-testid="prices-content">{stale
+        ? <div role="alert" data-testid="prices-stale"><Note tone="warning"><p>You signed in again, perhaps as someone else, in another tab. This page was showing the earlier account’s prices, so they have been cleared and nothing was saved.</p>
+            <p><Action primary onClick={() => window.location.reload()}>Reload your prices</Action></p></Note></div>
+        : <><Prices onBookChanged={changed} onSession={setSession} onStale={goneStale}/><CheckLine book={book} session={session} onStale={goneStale}/></>}</div>
     </div>
   </Shell>}</Screen>;
 }

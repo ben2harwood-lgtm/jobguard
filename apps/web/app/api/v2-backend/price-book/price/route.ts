@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isTrustedBrowserOrigin } from "../../../contractor/origin";
 import { workspaceApplication } from "../../../../lib/workspace-server";
-import { failure, headers, refusal, signedIn } from "../shared";
+import { failure, headers, refusal, sameSession, signedIn } from "../shared";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +22,9 @@ export async function POST(request: Request) {
   const refused = await signedIn();
   if (refused) return refused;
   if (!isTrustedBrowserOrigin(request)) return failure("ORIGIN_FORBIDDEN", 403);
+  // The answer names the firm's own rates, so it goes only to the session whose book the screen is showing.
+  const switched = await sameSession(request);
+  if (switched) return switched;
   const input = priceCheckV1.safeParse(await request.json().catch(() => null));
   if (!input.success) return failure("PRICE_BOOK_INVALID", 400);
   try {
