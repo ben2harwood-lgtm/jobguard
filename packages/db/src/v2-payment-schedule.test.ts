@@ -209,6 +209,24 @@ describe("K5 train review repairs", () => {
     expect([revised.amounts, revised.unscheduledExtras]).toEqual([[90000, 6000], 0]);
     expect(revised.extrasSinceSchedule).toBe(-4000);
   });
+  it("a revision whose earlier share can't come off the stages leaves them as they are (desktop Codex P1 on 3ff23923)", () => {
+    // £900 due and £100 open. A £200 extra and a £250 omission leave £50 open. The extra is revised down to £100, then
+    // revised again at the same £100 with only its description changed. The open stage stays £50 through both, with
+    // -£100 outside, and a freeze takes that £50, not £250.
+    const two = [split("fixed", "900.00"), split("percentage", "100")];
+    const change = (id: string, pence: number, at: string) => ({ kind: "extra" as const, variationId: id, pence, at });
+    const facts = [due(0), change("extra", 20000, "2026-11-24T13:00:00.000Z"), change("omission", -25000, "2026-11-24T13:30:00.000Z"),
+      change("extra", 10000, "2026-11-24T14:00:00.000Z")];
+    const down = replayPaymentSchedule(100000, two, facts, now);
+    expect([down.amounts, down.unscheduledExtras]).toEqual([[90000, 5000], -10000]);
+    const same = [...facts, change("extra", 10000, "2026-11-24T14:30:00.000Z")];
+    const neutral = replayPaymentSchedule(100000, two, same, now);
+    expect([neutral.amounts, neutral.unscheduledExtras]).toEqual([[90000, 5000], -10000]);
+    const drafted = replayPaymentSchedule(100000, two, same, now,
+      [{ index: 1, at: "2026-11-24T15:00:00.000Z", countedApprovalIds: [], amountPence: neutral.amounts[1]! }]);
+    expect([drafted.amounts, drafted.unscheduledExtras, drafted.due]).toEqual([[90000, 5000], -10000, [true, true]]);
+    expect(drafted.amounts.reduce((a, b) => a + b, 0) + drafted.unscheduledExtras).toBe(85000);
+  });
   it("a corrected omission is shared by the planned split, not by the rounded balances the first one left (desktop Codex P1 on 107aebfd)", () => {
     const halves = [{ label: "First half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "acceptance" as const } },
       { label: "Second half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "date" as const, date: "2099-01-01" } }];
