@@ -94,3 +94,23 @@ describe("RT-FIX-21 P1-1 (desktop review 7280983085): a spoken price correction 
     for (const line of readSpokenJob("s", text).lines) expect(line.unitPricePence.value).toBeNull();
   });
 });
+
+describe("RT-FIX-21 chatty hosted speech with -ing work verbs", () => {
+  const text = "In the kitchen, we're taking out the old units for £400 and fitting a new worktop for £600. In the bathroom, we're tiling the floor, that's £200. And the hallway just needs painting, £300.";
+  it("gives four priced rows in their rooms, £1,500 in all", () => {
+    expect(rows(text)).toEqual([
+      { description: "taking out the old units", quantity: "1", price: 40000, total: 40000 },
+      { description: "fitting a new worktop", quantity: "1", price: 60000, total: 60000 },
+      { description: "tiling the floor", quantity: "1", price: 20000, total: 20000 },
+      { description: "the hallway just needs painting", quantity: "1", price: 30000, total: 30000 },
+    ]);
+    expect(room(text)).toEqual(["Kitchen", "Kitchen", "Bathroom", "Hallway"]);
+    expect(capture(text).title.value).toBe("Work described in your words");
+    expect(readSpokenJob("s", text).lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
+      ["taking out the old units", 40000], ["fitting a new worktop", 60000], ["tiling the floor", 20000], ["the hallway just needs painting", 30000]]);
+  });
+  it("keeps \"we're not …\" a withdrawal, never work", () => {
+    expect(capture("We're not tiling the floor. Paint the hall £300.").lines.some(line => line.unitPricePence.value === 30000 && /tiling/iu.test(line.description.value))).toBe(false);
+    expect(readSpokenJob("s", "We're not tiling the floor. Paint the hall £300.").lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["Paint the hall", 30000]]);
+  });
+});

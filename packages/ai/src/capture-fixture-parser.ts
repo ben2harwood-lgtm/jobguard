@@ -47,9 +47,12 @@ const overallPrice = /^(?:(?:should|will) be\s+)?(?:about|around|roughly|approxi
 // The splitter's spoken verbs count too, so a leading "decorate the bedroom …" is never mistaken for a title.
 // Recognition only: never use this copy for source spans or amount parsing.
 export const visibleWorkText = (value: string) => value.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").trimStart();
+// RT-FIX-21: hosted speech says the work as "we're taking out …, and fitting …"; after "we're" is stripped the clause starts
+// with the -ing form. Only a work gerund followed by its object counts ("painting, £300" alone is not).
+const gerundWork = /^(?:taking\s+(?:out|down|up|off)|ripping\s+out|stripping\s+out|removing|fitting|installing|replacing|tiling|painting|plastering|skimming|laying|hanging|building|repairing|rewiring|sanding|priming|decorating)\s+(?:a|an|the|new|old|two|three|four|five|six|seven|eight|nine|ten|\d+|all|some|in|up|out|down)\b/iu;
 export const workClause = (value: string, alreadyVisible = false) => {
   const visible = alreadyVisible ? value : visibleWorkText(value);
-  return workWord.test(visible) || spokenVerb.test(visible) || /^woodwork\s+in\s+gloss\b/iu.test(visible);
+  return workWord.test(visible) || spokenVerb.test(visible) || /^woodwork\s+in\s+gloss\b/iu.test(visible) || gerundWork.test(visible);
 };
 // A room before a verb is work; a named job such as "Kitchen refit" is a title.
 const roomWorkPrefix = new RegExp(`^${roomLead}${roomPart}\\s+`, "iu");
@@ -400,6 +403,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       if (lead && /\p{L}/u.test(value.slice(lead[0].length))
         && (!!opener || /^(?:we're|we are|we'll|we will|i'm|i am|i'll|i will|we need to|we have to)\s/iu.test(value.slice(lead[0].length)))) {
         chunks.push({ value: value.slice(0, lead[0].length).replace(/[,\s]+$/u, ""), start: at });
+        spokenJoins = true; // the room heading is never the job title
         value = value.slice(lead[0].length); at += lead[0].length;
       }
       // Never before "not" ("We are not doing the basin" is a withdrawal, kept whole).

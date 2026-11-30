@@ -334,7 +334,8 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
   // Scan backwards once; a failed suffix must not retry every partition of a whitespace run.
   while (trimEnd > 0) {
     if (/[\s,]/u.test(description[trimEnd - 1]!)) { trimEnd--; continue; }
-    const priceWord = /\s(?:for|at)$/iu.exec(description.slice(Math.max(0, trimEnd - 4), trimEnd));
+    // RT-FIX-21: "tiling the floor, that's £200": the "that's" before a price is a price word too.
+    const priceWord = /\s(?:for|at|that['’]?s|that is|which is|it['’]s)$/iu.exec(description.slice(Math.max(0, trimEnd - 9), trimEnd));
     if (!priceWord) break;
     trimEnd -= priceWord[0].length;
   }
