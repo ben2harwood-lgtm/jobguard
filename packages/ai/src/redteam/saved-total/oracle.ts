@@ -63,7 +63,9 @@ const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
 const sameRoom = (a: string | null, b: string | null) => a === null || b === null ? a === b
   : a.toLowerCase().replace(/^the /u, "") === b.toLowerCase().replace(/^the /u, "");
 /** How many said amounts an open row stands for: one, or every amount still written in its words. */
-const moneyMentions = (words: string) => Math.max(1, (words.match(/£\s?\d|\b\d[\d,.]*\s*(?:pounds?|quid)\b|\b(?:pounds?|quid)\b/giu) ?? []).length);
+const moneyMentions = (words: string) => Math.max(1,
+  (words.match(/£\s?\d|\b(?:pounds?|quid)\b/giu) ?? []).length,
+  (words.match(/\b(?:for|at|that's|is)\s+(?:£|\d|a\s+(?:hundred|thousand)\b|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b)/giu) ?? []).length);
 
 /** Match each saved priced line to a distinct said job (or a run of neighbouring jobs it combined). */
 function match(priced: number[], expected: Expected[]): { unmatchedLines: number[]; used: Set<number> } {

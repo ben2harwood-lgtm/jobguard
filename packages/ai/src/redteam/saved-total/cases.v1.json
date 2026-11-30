@@ -6,10 +6,7 @@
   "lines": [
    500
   ],
-  "note": "digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-002",
@@ -18,10 +15,7 @@
   "lines": [
    500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-003",
@@ -30,10 +24,7 @@
   "lines": [
    500
   ],
-  "note": "words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-004",
@@ -42,10 +33,7 @@
   "lines": [
    500
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-005",
@@ -54,10 +42,7 @@
   "lines": [
    500
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-006",
@@ -66,10 +51,7 @@
   "lines": [
    500
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-007",
@@ -78,10 +60,7 @@
   "lines": [
    1200
   ],
-  "note": "digits",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-008",
@@ -90,10 +69,7 @@
   "lines": [
    1200
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-009",
@@ -102,10 +78,7 @@
   "lines": [
    1200
   ],
-  "note": "words",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-010",
@@ -114,10 +87,7 @@
   "lines": [
    1200
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-011",
@@ -138,10 +108,7 @@
   "lines": [
    1200
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-013",
@@ -150,10 +117,7 @@
   "lines": [
    1500
   ],
-  "note": "digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-014",
@@ -162,10 +126,7 @@
   "lines": [
    1500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-015",
@@ -174,10 +135,7 @@
   "lines": [
    1500
   ],
-  "note": "words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-016",
@@ -186,10 +144,7 @@
   "lines": [
    1500
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-017",
@@ -198,10 +153,7 @@
   "lines": [
    1500
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-018",
@@ -210,10 +162,7 @@
   "lines": [
    1500
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-019",
@@ -222,10 +171,7 @@
   "lines": [
    2000
   ],
-  "note": "digits",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-020",
@@ -234,10 +180,7 @@
   "lines": [
    2000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-021",
@@ -246,10 +189,7 @@
   "lines": [
    2000
   ],
-  "note": "words",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-022",
@@ -258,10 +198,7 @@
   "lines": [
    2000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-023",
@@ -282,10 +219,7 @@
   "lines": [
    2000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-025",
@@ -294,10 +228,7 @@
   "lines": [
    2500
   ],
-  "note": "digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-026",
@@ -306,10 +237,7 @@
   "lines": [
    2500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-027",
@@ -318,10 +246,7 @@
   "lines": [
    2500
   ],
-  "note": "words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-028",
@@ -330,10 +255,7 @@
   "lines": [
    2500
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-029",
@@ -342,10 +264,7 @@
   "lines": [
    2500
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "A-numbers-030",
@@ -354,10 +273,7 @@
   "lines": [
    2500
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-031",
@@ -366,10 +282,7 @@
   "lines": [
    2500
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-032",
@@ -378,10 +291,7 @@
   "lines": [
    4500
   ],
-  "note": "digits",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-033",
@@ -390,10 +300,7 @@
   "lines": [
    4500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-034",
@@ -402,10 +309,7 @@
   "lines": [
    4500
   ],
-  "note": "words",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-035",
@@ -426,10 +330,7 @@
   "lines": [
    4500
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "A-numbers-037",
@@ -438,10 +339,7 @@
   "lines": [
    4500
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-038",
@@ -450,10 +348,7 @@
   "lines": [
    4500
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-039",
@@ -462,10 +357,7 @@
   "lines": [
    6000
   ],
-  "note": "digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-040",
@@ -474,10 +366,7 @@
   "lines": [
    6000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-041",
@@ -486,10 +375,7 @@
   "lines": [
    6000
   ],
-  "note": "words",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-042",
@@ -498,10 +384,7 @@
   "lines": [
    6000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-043",
@@ -510,10 +393,7 @@
   "lines": [
    6000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-044",
@@ -522,10 +402,7 @@
   "lines": [
    6000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-045",
@@ -534,10 +411,7 @@
   "lines": [
    8500
   ],
-  "note": "digits",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-046",
@@ -546,10 +420,7 @@
   "lines": [
    8500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-047",
@@ -570,10 +441,7 @@
   "lines": [
    8500
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-049",
@@ -582,10 +450,7 @@
   "lines": [
    8500
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "A-numbers-050",
@@ -594,10 +459,7 @@
   "lines": [
    8500
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-051",
@@ -606,10 +468,7 @@
   "lines": [
    8500
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-052",
@@ -618,10 +477,7 @@
   "lines": [
    9900
   ],
-  "note": "digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-053",
@@ -630,10 +486,7 @@
   "lines": [
    9900
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-054",
@@ -642,10 +495,7 @@
   "lines": [
    9900
   ],
-  "note": "words",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-055",
@@ -654,10 +504,7 @@
   "lines": [
    9900
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-056",
@@ -666,10 +513,7 @@
   "lines": [
    9900
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "A-numbers-057",
@@ -678,10 +522,7 @@
   "lines": [
    9900
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-058",
@@ -690,10 +531,7 @@
   "lines": [
    9900
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-059",
@@ -714,10 +552,7 @@
   "lines": [
    10000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-061",
@@ -726,10 +561,7 @@
   "lines": [
    10000
   ],
-  "note": "words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-062",
@@ -738,10 +570,7 @@
   "lines": [
    10000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-063",
@@ -750,10 +579,7 @@
   "lines": [
    10000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-064",
@@ -762,10 +588,7 @@
   "lines": [
    10000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-065",
@@ -774,10 +597,7 @@
   "lines": [
    10000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-066",
@@ -786,10 +606,7 @@
   "lines": [
    10100
   ],
-  "note": "digits",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-067",
@@ -798,10 +615,7 @@
   "lines": [
    10100
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-068",
@@ -810,10 +624,7 @@
   "lines": [
    10100
   ],
-  "note": "words",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-069",
@@ -822,10 +633,7 @@
   "lines": [
    10100
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-070",
@@ -834,10 +642,7 @@
   "lines": [
    10100
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-071",
@@ -858,10 +663,7 @@
   "lines": [
    10100
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-073",
@@ -870,10 +672,7 @@
   "lines": [
    10100
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-074",
@@ -882,10 +681,7 @@
   "lines": [
    11000
   ],
-  "note": "digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-075",
@@ -894,10 +690,7 @@
   "lines": [
    11000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-076",
@@ -906,10 +699,7 @@
   "lines": [
    11000
   ],
-  "note": "words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-077",
@@ -918,10 +708,7 @@
   "lines": [
    11000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-078",
@@ -930,10 +717,7 @@
   "lines": [
    11000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-079",
@@ -942,10 +726,7 @@
   "lines": [
    11000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-080",
@@ -954,10 +735,7 @@
   "lines": [
    11000
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-081",
@@ -966,10 +744,7 @@
   "lines": [
    11000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-082",
@@ -978,10 +753,7 @@
   "lines": [
    11000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-083",
@@ -1002,10 +774,7 @@
   "lines": [
    11500
   ],
-  "note": "digits",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-085",
@@ -1014,10 +783,7 @@
   "lines": [
    11500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-086",
@@ -1026,10 +792,7 @@
   "lines": [
    11500
   ],
-  "note": "words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-087",
@@ -1038,10 +801,7 @@
   "lines": [
    11500
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-088",
@@ -1050,10 +810,7 @@
   "lines": [
    11500
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-089",
@@ -1062,10 +819,7 @@
   "lines": [
    11500
   ],
-  "note": "words-a",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-090",
@@ -1074,10 +828,7 @@
   "lines": [
    11500
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-091",
@@ -1086,10 +837,7 @@
   "lines": [
    11500
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-092",
@@ -1098,10 +846,7 @@
   "lines": [
    11500
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-093",
@@ -1110,10 +855,7 @@
   "lines": [
    11500
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-094",
@@ -1122,10 +864,7 @@
   "lines": [
    12000
   ],
-  "note": "digits",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-095",
@@ -1146,10 +885,7 @@
   "lines": [
    12000
   ],
-  "note": "words",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-097",
@@ -1158,10 +894,7 @@
   "lines": [
    12000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-098",
@@ -1170,10 +903,7 @@
   "lines": [
    12000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-099",
@@ -1182,10 +912,7 @@
   "lines": [
    12000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-100",
@@ -1194,10 +921,7 @@
   "lines": [
    12000
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-101",
@@ -1206,10 +930,7 @@
   "lines": [
    12000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-102",
@@ -1218,10 +939,7 @@
   "lines": [
    12000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-103",
@@ -1230,10 +948,7 @@
   "lines": [
    12000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-104",
@@ -1242,10 +957,7 @@
   "lines": [
    15000
   ],
-  "note": "digits",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-105",
@@ -1254,10 +966,7 @@
   "lines": [
    15000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-106",
@@ -1266,10 +975,7 @@
   "lines": [
    15000
   ],
-  "note": "words",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-107",
@@ -1290,10 +996,7 @@
   "lines": [
    15000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-109",
@@ -1302,10 +1005,7 @@
   "lines": [
    15000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-110",
@@ -1314,10 +1014,7 @@
   "lines": [
    15000
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-111",
@@ -1326,10 +1023,7 @@
   "lines": [
    15000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-112",
@@ -1338,10 +1032,7 @@
   "lines": [
    15000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-113",
@@ -1350,10 +1041,7 @@
   "lines": [
    15000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-114",
@@ -1362,10 +1050,7 @@
   "lines": [
    17500
   ],
-  "note": "digits",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-115",
@@ -1374,10 +1059,7 @@
   "lines": [
    17500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-116",
@@ -1386,10 +1068,7 @@
   "lines": [
    17500
   ],
-  "note": "words",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-117",
@@ -1398,10 +1077,7 @@
   "lines": [
    17500
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-118",
@@ -1410,10 +1086,7 @@
   "lines": [
    17500
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-119",
@@ -1434,10 +1107,7 @@
   "lines": [
    17500
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "A-numbers-121",
@@ -1446,10 +1116,7 @@
   "lines": [
    17500
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-122",
@@ -1458,10 +1125,7 @@
   "lines": [
    17500
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-123",
@@ -1470,10 +1134,7 @@
   "lines": [
    17500
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-124",
@@ -1482,10 +1143,7 @@
   "lines": [
    17500
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-125",
@@ -1494,10 +1152,7 @@
   "lines": [
    20000
   ],
-  "note": "digits",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-126",
@@ -1506,10 +1161,7 @@
   "lines": [
    20000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-127",
@@ -1518,10 +1170,7 @@
   "lines": [
    20000
   ],
-  "note": "words",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-128",
@@ -1530,10 +1179,7 @@
   "lines": [
    20000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-129",
@@ -1542,10 +1188,7 @@
   "lines": [
    20000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-130",
@@ -1554,10 +1197,7 @@
   "lines": [
    20000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-131",
@@ -1578,10 +1218,7 @@
   "lines": [
    25000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-133",
@@ -1590,10 +1227,7 @@
   "lines": [
    25000
   ],
-  "note": "words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-134",
@@ -1602,10 +1236,7 @@
   "lines": [
    25000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-135",
@@ -1614,10 +1245,7 @@
   "lines": [
    25000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-136",
@@ -1626,10 +1254,7 @@
   "lines": [
    25000
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-137",
@@ -1638,10 +1263,7 @@
   "lines": [
    25000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-138",
@@ -1650,10 +1272,7 @@
   "lines": [
    25000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-139",
@@ -1662,10 +1281,7 @@
   "lines": [
    25000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-140",
@@ -1674,10 +1290,7 @@
   "lines": [
    30000
   ],
-  "note": "digits",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-141",
@@ -1686,10 +1299,7 @@
   "lines": [
    30000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-142",
@@ -1698,10 +1308,7 @@
   "lines": [
    30000
   ],
-  "note": "words",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-143",
@@ -1722,10 +1329,7 @@
   "lines": [
    30000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-145",
@@ -1734,10 +1338,7 @@
   "lines": [
    30000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-146",
@@ -1746,10 +1347,7 @@
   "lines": [
    34500
   ],
-  "note": "digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-147",
@@ -1758,10 +1356,7 @@
   "lines": [
    34500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-148",
@@ -1770,10 +1365,7 @@
   "lines": [
    34500
   ],
-  "note": "words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-149",
@@ -1782,10 +1374,7 @@
   "lines": [
    34500
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-150",
@@ -1794,10 +1383,7 @@
   "lines": [
    34500
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-151",
@@ -1806,10 +1392,7 @@
   "lines": [
    34500
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "A-numbers-152",
@@ -1818,10 +1401,7 @@
   "lines": [
    34500
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-153",
@@ -1830,10 +1410,7 @@
   "lines": [
    34500
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-154",
@@ -1842,10 +1419,7 @@
   "lines": [
    34500
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-155",
@@ -1866,10 +1440,7 @@
   "lines": [
    40000
   ],
-  "note": "digits",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-157",
@@ -1878,10 +1449,7 @@
   "lines": [
    40000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-158",
@@ -1890,10 +1458,7 @@
   "lines": [
    40000
   ],
-  "note": "words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-159",
@@ -1902,10 +1467,7 @@
   "lines": [
    40000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-160",
@@ -1914,10 +1476,7 @@
   "lines": [
    40000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-161",
@@ -1926,10 +1485,7 @@
   "lines": [
    40000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-162",
@@ -1938,10 +1494,7 @@
   "lines": [
    45000
   ],
-  "note": "digits",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-163",
@@ -1950,10 +1503,7 @@
   "lines": [
    45000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-164",
@@ -1962,10 +1512,7 @@
   "lines": [
    45000
   ],
-  "note": "words",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-165",
@@ -1974,10 +1521,7 @@
   "lines": [
    45000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-166",
@@ -1986,10 +1530,7 @@
   "lines": [
    45000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-167",
@@ -2010,10 +1551,7 @@
   "lines": [
    45000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-169",
@@ -2022,10 +1560,7 @@
   "lines": [
    45000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-170",
@@ -2034,10 +1569,7 @@
   "lines": [
    45000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-171",
@@ -2046,10 +1578,7 @@
   "lines": [
    60000
   ],
-  "note": "digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-172",
@@ -2058,10 +1587,7 @@
   "lines": [
    60000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-173",
@@ -2070,10 +1596,7 @@
   "lines": [
    60000
   ],
-  "note": "words",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-174",
@@ -2082,10 +1605,7 @@
   "lines": [
    60000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-175",
@@ -2094,10 +1614,7 @@
   "lines": [
    60000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-176",
@@ -2106,10 +1623,7 @@
   "lines": [
    60000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-177",
@@ -2118,10 +1632,7 @@
   "lines": [
    75000
   ],
-  "note": "digits",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-178",
@@ -2130,10 +1641,7 @@
   "lines": [
    75000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-179",
@@ -2154,10 +1662,7 @@
   "lines": [
    75000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-181",
@@ -2166,10 +1671,7 @@
   "lines": [
    75000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-182",
@@ -2178,10 +1680,7 @@
   "lines": [
    75000
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-183",
@@ -2190,10 +1689,7 @@
   "lines": [
    75000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-184",
@@ -2202,10 +1698,7 @@
   "lines": [
    75000
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-185",
@@ -2214,10 +1707,7 @@
   "lines": [
    75000
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-186",
@@ -2226,10 +1716,7 @@
   "lines": [
    99900
   ],
-  "note": "digits",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-187",
@@ -2238,10 +1725,7 @@
   "lines": [
    99900
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-188",
@@ -2250,10 +1734,7 @@
   "lines": [
    99900
   ],
-  "note": "words",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-189",
@@ -2262,10 +1743,7 @@
   "lines": [
    99900
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-190",
@@ -2274,10 +1752,7 @@
   "lines": [
    99900
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-191",
@@ -2298,10 +1773,7 @@
   "lines": [
    99900
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-193",
@@ -2310,10 +1782,7 @@
   "lines": [
    99900
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-194",
@@ -2322,10 +1791,7 @@
   "lines": [
    99900
   ],
-  "note": "bare-digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "bare-digits"
  },
  {
   "id": "A-numbers-195",
@@ -2334,10 +1800,7 @@
   "lines": [
    99900
   ],
-  "note": "bare-words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "bare-words"
  },
  {
   "id": "A-numbers-196",
@@ -2346,10 +1809,7 @@
   "lines": [
    100000
   ],
-  "note": "digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-197",
@@ -2358,10 +1818,7 @@
   "lines": [
    100000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-198",
@@ -2370,10 +1827,7 @@
   "lines": [
    100000
   ],
-  "note": "words",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-199",
@@ -2382,10 +1836,7 @@
   "lines": [
    100000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-200",
@@ -2394,10 +1845,7 @@
   "lines": [
    100000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-201",
@@ -2406,10 +1854,7 @@
   "lines": [
    100000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-202",
@@ -2418,10 +1863,7 @@
   "lines": [
    100000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-203",
@@ -2442,10 +1884,7 @@
   "lines": [
    100000
   ],
-  "note": "k",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "k"
  },
  {
   "id": "A-numbers-205",
@@ -2454,10 +1893,7 @@
   "lines": [
    100500
   ],
-  "note": "digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-206",
@@ -2466,10 +1902,7 @@
   "lines": [
    100500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-207",
@@ -2478,10 +1911,7 @@
   "lines": [
    100500
   ],
-  "note": "words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-208",
@@ -2490,10 +1920,7 @@
   "lines": [
    100500
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-209",
@@ -2502,10 +1929,7 @@
   "lines": [
    100500
   ],
-  "note": "grouped",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-210",
@@ -2514,10 +1938,7 @@
   "lines": [
    100500
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-211",
@@ -2526,10 +1947,7 @@
   "lines": [
    100500
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-212",
@@ -2538,10 +1956,7 @@
   "lines": [
    100500
   ],
-  "note": "words-a",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-213",
@@ -2550,10 +1965,7 @@
   "lines": [
    105000
   ],
-  "note": "digits",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-214",
@@ -2562,10 +1974,7 @@
   "lines": [
    105000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-215",
@@ -2586,10 +1995,7 @@
   "lines": [
    105000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-217",
@@ -2598,10 +2004,7 @@
   "lines": [
    105000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-218",
@@ -2610,10 +2013,7 @@
   "lines": [
    105000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-219",
@@ -2622,10 +2022,7 @@
   "lines": [
    105000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-220",
@@ -2634,10 +2031,7 @@
   "lines": [
    105000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-221",
@@ -2646,10 +2040,7 @@
   "lines": [
    105000
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-222",
@@ -2658,10 +2049,7 @@
   "lines": [
    105000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-223",
@@ -2670,10 +2058,7 @@
   "lines": [
    120000
   ],
-  "note": "digits",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-224",
@@ -2682,10 +2067,7 @@
   "lines": [
    120000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-225",
@@ -2694,10 +2076,7 @@
   "lines": [
    120000
   ],
-  "note": "words",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-226",
@@ -2706,10 +2085,7 @@
   "lines": [
    120000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-227",
@@ -2730,10 +2106,7 @@
   "lines": [
    120000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-229",
@@ -2742,10 +2115,7 @@
   "lines": [
    120000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-230",
@@ -2754,10 +2124,7 @@
   "lines": [
    120000
   ],
-  "note": "hundreds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "hundreds"
  },
  {
   "id": "A-numbers-231",
@@ -2766,10 +2133,7 @@
   "lines": [
    125000
   ],
-  "note": "digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-232",
@@ -2778,10 +2142,7 @@
   "lines": [
    125000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-233",
@@ -2790,10 +2151,7 @@
   "lines": [
    125000
   ],
-  "note": "words",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-234",
@@ -2802,10 +2160,7 @@
   "lines": [
    125000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-235",
@@ -2814,10 +2169,7 @@
   "lines": [
    125000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-236",
@@ -2826,10 +2178,7 @@
   "lines": [
    125000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-237",
@@ -2838,10 +2187,7 @@
   "lines": [
    125000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-238",
@@ -2850,10 +2196,7 @@
   "lines": [
    125000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-239",
@@ -2874,10 +2217,7 @@
   "lines": [
    125000
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-241",
@@ -2886,10 +2226,7 @@
   "lines": [
    125000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-242",
@@ -2898,10 +2235,7 @@
   "lines": [
    150000
   ],
-  "note": "digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-243",
@@ -2910,10 +2244,7 @@
   "lines": [
    150000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-244",
@@ -2922,10 +2253,7 @@
   "lines": [
    150000
   ],
-  "note": "words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-245",
@@ -2934,10 +2262,7 @@
   "lines": [
    150000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-246",
@@ -2946,10 +2271,7 @@
   "lines": [
    150000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-247",
@@ -2958,10 +2280,7 @@
   "lines": [
    150000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-248",
@@ -2970,10 +2289,7 @@
   "lines": [
    150000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-249",
@@ -2982,10 +2298,7 @@
   "lines": [
    150000
   ],
-  "note": "hundreds",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "hundreds"
  },
  {
   "id": "A-numbers-250",
@@ -2994,10 +2307,7 @@
   "lines": [
    150000
   ],
-  "note": "decimal-grand",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "decimal-grand"
  },
  {
   "id": "A-numbers-251",
@@ -3018,10 +2328,7 @@
   "lines": [
    175000
   ],
-  "note": "digits",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-253",
@@ -3030,10 +2337,7 @@
   "lines": [
    175000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-254",
@@ -3042,10 +2346,7 @@
   "lines": [
    175000
   ],
-  "note": "words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-255",
@@ -3054,10 +2355,7 @@
   "lines": [
    175000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-256",
@@ -3066,10 +2364,7 @@
   "lines": [
    175000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-257",
@@ -3078,10 +2373,7 @@
   "lines": [
    175000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-258",
@@ -3090,10 +2382,7 @@
   "lines": [
    175000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-259",
@@ -3102,10 +2391,7 @@
   "lines": [
    175000
   ],
-  "note": "words-a",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "words-a"
  },
  {
   "id": "A-numbers-260",
@@ -3114,10 +2400,7 @@
   "lines": [
    175000
   ],
-  "note": "hundreds",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "hundreds"
  },
  {
   "id": "A-numbers-261",
@@ -3126,10 +2409,7 @@
   "lines": [
    175000
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-262",
@@ -3138,10 +2418,7 @@
   "lines": [
    175000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-263",
@@ -3162,10 +2439,7 @@
   "lines": [
    200000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-265",
@@ -3174,10 +2448,7 @@
   "lines": [
    200000
   ],
-  "note": "words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-266",
@@ -3186,10 +2457,7 @@
   "lines": [
    200000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-267",
@@ -3198,10 +2466,7 @@
   "lines": [
    200000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-268",
@@ -3210,10 +2475,7 @@
   "lines": [
    200000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-269",
@@ -3222,10 +2484,7 @@
   "lines": [
    200000
   ],
-  "note": "grand",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "grand"
  },
  {
   "id": "A-numbers-270",
@@ -3234,10 +2493,7 @@
   "lines": [
    200000
   ],
-  "note": "k",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "k"
  },
  {
   "id": "A-numbers-271",
@@ -3246,10 +2502,7 @@
   "lines": [
    202500
   ],
-  "note": "digits",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-272",
@@ -3258,10 +2511,7 @@
   "lines": [
    202500
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-273",
@@ -3270,10 +2520,7 @@
   "lines": [
    202500
   ],
-  "note": "words",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-274",
@@ -3282,10 +2529,7 @@
   "lines": [
    202500
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-275",
@@ -3306,10 +2550,7 @@
   "lines": [
    202500
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-277",
@@ -3318,10 +2559,7 @@
   "lines": [
    202500
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-278",
@@ -3330,10 +2568,7 @@
   "lines": [
    202500
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "A-numbers-279",
@@ -3342,10 +2577,7 @@
   "lines": [
    202500
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-280",
@@ -3354,10 +2586,7 @@
   "lines": [
    202500
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-281",
@@ -3366,10 +2595,7 @@
   "lines": [
    240000
   ],
-  "note": "digits",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-282",
@@ -3378,10 +2604,7 @@
   "lines": [
    240000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-283",
@@ -3390,10 +2613,7 @@
   "lines": [
    240000
   ],
-  "note": "words",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-284",
@@ -3402,10 +2622,7 @@
   "lines": [
    240000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-285",
@@ -3414,10 +2631,7 @@
   "lines": [
    240000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-286",
@@ -3426,10 +2640,7 @@
   "lines": [
    240000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-287",
@@ -3450,10 +2661,7 @@
   "lines": [
    350000
   ],
-  "note": "digits",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-289",
@@ -3462,10 +2670,7 @@
   "lines": [
    350000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-290",
@@ -3474,10 +2679,7 @@
   "lines": [
    350000
   ],
-  "note": "words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-291",
@@ -3486,10 +2688,7 @@
   "lines": [
    350000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-292",
@@ -3498,10 +2697,7 @@
   "lines": [
    350000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-293",
@@ -3510,10 +2706,7 @@
   "lines": [
    350000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-294",
@@ -3522,10 +2715,7 @@
   "lines": [
    350000
   ],
-  "note": "hundreds",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "hundreds"
  },
  {
   "id": "A-numbers-295",
@@ -3534,10 +2724,7 @@
   "lines": [
    350000
   ],
-  "note": "decimal-grand",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "decimal-grand"
  },
  {
   "id": "A-numbers-296",
@@ -3546,10 +2733,7 @@
   "lines": [
    350000
   ],
-  "note": "decimal-k",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "decimal-k"
  },
  {
   "id": "A-numbers-297",
@@ -3558,10 +2742,7 @@
   "lines": [
    499900
   ],
-  "note": "digits",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-298",
@@ -3570,10 +2751,7 @@
   "lines": [
    499900
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-299",
@@ -3594,10 +2772,7 @@
   "lines": [
    499900
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-301",
@@ -3606,10 +2781,7 @@
   "lines": [
    499900
   ],
-  "note": "grouped",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-302",
@@ -3618,10 +2790,7 @@
   "lines": [
    499900
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-303",
@@ -3630,10 +2799,7 @@
   "lines": [
    499900
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-304",
@@ -3642,10 +2808,7 @@
   "lines": [
    499900
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "A-numbers-305",
@@ -3654,10 +2817,7 @@
   "lines": [
    499900
   ],
-  "note": "hundreds",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "hundreds"
  },
  {
   "id": "A-numbers-306",
@@ -3666,10 +2826,7 @@
   "lines": [
    499900
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-307",
@@ -3678,10 +2835,7 @@
   "lines": [
    499900
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-308",
@@ -3690,10 +2844,7 @@
   "lines": [
    725000
   ],
-  "note": "digits",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-309",
@@ -3702,10 +2853,7 @@
   "lines": [
    725000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-310",
@@ -3714,10 +2862,7 @@
   "lines": [
    725000
   ],
-  "note": "words",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-311",
@@ -3738,10 +2883,7 @@
   "lines": [
    725000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-313",
@@ -3750,10 +2892,7 @@
   "lines": [
    725000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-314",
@@ -3762,10 +2901,7 @@
   "lines": [
    725000
   ],
-  "note": "words-no-and",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-no-and"
  },
  {
   "id": "A-numbers-315",
@@ -3774,10 +2910,7 @@
   "lines": [
    725000
   ],
-  "note": "hundreds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "hundreds"
  },
  {
   "id": "A-numbers-316",
@@ -3786,10 +2919,7 @@
   "lines": [
    725000
   ],
-  "note": "colloquial-bare",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "colloquial-bare"
  },
  {
   "id": "A-numbers-317",
@@ -3798,10 +2928,7 @@
   "lines": [
    725000
   ],
-  "note": "colloquial-quid",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "colloquial-quid"
  },
  {
   "id": "A-numbers-318",
@@ -3810,10 +2937,7 @@
   "lines": [
    1000000
   ],
-  "note": "digits",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-319",
@@ -3822,10 +2946,7 @@
   "lines": [
    1000000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-320",
@@ -3834,10 +2955,7 @@
   "lines": [
    1000000
   ],
-  "note": "words",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-321",
@@ -3846,10 +2964,7 @@
   "lines": [
    1000000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-322",
@@ -3858,10 +2973,7 @@
   "lines": [
    1000000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-323",
@@ -3882,10 +2994,7 @@
   "lines": [
    1000000
   ],
-  "note": "grand",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "grand"
  },
  {
   "id": "A-numbers-325",
@@ -3894,10 +3003,7 @@
   "lines": [
    1000000
   ],
-  "note": "k",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "k"
  },
  {
   "id": "A-numbers-326",
@@ -3906,10 +3012,7 @@
   "lines": [
    1250000
   ],
-  "note": "digits",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-327",
@@ -3918,10 +3021,7 @@
   "lines": [
    1250000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-328",
@@ -3930,10 +3030,7 @@
   "lines": [
    1250000
   ],
-  "note": "words",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-329",
@@ -3942,10 +3039,7 @@
   "lines": [
    1250000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-330",
@@ -3954,10 +3048,7 @@
   "lines": [
    1250000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-331",
@@ -3966,10 +3057,7 @@
   "lines": [
    1250000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-332",
@@ -3978,10 +3066,7 @@
   "lines": [
    1500000
   ],
-  "note": "digits",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-333",
@@ -3990,10 +3075,7 @@
   "lines": [
    1500000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-334",
@@ -4002,10 +3084,7 @@
   "lines": [
    1500000
   ],
-  "note": "words",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-335",
@@ -4026,10 +3105,7 @@
   "lines": [
    1500000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-337",
@@ -4038,10 +3114,7 @@
   "lines": [
    1500000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-338",
@@ -4050,10 +3123,7 @@
   "lines": [
    1500000
   ],
-  "note": "grand",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "grand"
  },
  {
   "id": "A-numbers-339",
@@ -4062,10 +3132,7 @@
   "lines": [
    1500000
   ],
-  "note": "k",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "k"
  },
  {
   "id": "A-numbers-340",
@@ -4074,10 +3141,7 @@
   "lines": [
    2500000
   ],
-  "note": "digits",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "digits"
  },
  {
   "id": "A-numbers-341",
@@ -4086,10 +3150,7 @@
   "lines": [
    2500000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-342",
@@ -4098,10 +3159,7 @@
   "lines": [
    2500000
   ],
-  "note": "words",
-  "rooms": [
-   "Bedroom"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-343",
@@ -4110,10 +3168,7 @@
   "lines": [
    2500000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Landing"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-344",
@@ -4122,10 +3177,7 @@
   "lines": [
    2500000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Living room"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-345",
@@ -4134,10 +3186,7 @@
   "lines": [
    2500000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Garden"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-346",
@@ -4146,10 +3195,7 @@
   "lines": [
    2500000
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Utility room"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "A-numbers-347",
@@ -4170,10 +3216,7 @@
   "lines": [
    3000000
   ],
-  "note": "digits-pounds",
-  "rooms": [
-   "Porch"
-  ]
+  "note": "digits-pounds"
  },
  {
   "id": "A-numbers-349",
@@ -4182,10 +3225,7 @@
   "lines": [
    3000000
   ],
-  "note": "words",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words"
  },
  {
   "id": "A-numbers-350",
@@ -4194,10 +3234,7 @@
   "lines": [
    3000000
   ],
-  "note": "words-quid",
-  "rooms": [
-   "Kitchen"
-  ]
+  "note": "words-quid"
  },
  {
   "id": "A-numbers-351",
@@ -4206,10 +3243,7 @@
   "lines": [
    3000000
   ],
-  "note": "grouped",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "grouped"
  },
  {
   "id": "A-numbers-352",
@@ -4218,10 +3252,7 @@
   "lines": [
    3000000
   ],
-  "note": "grouped-pounds",
-  "rooms": [
-   "Bathroom"
-  ]
+  "note": "grouped-pounds"
  },
  {
   "id": "A-numbers-353",
@@ -4230,10 +3261,7 @@
   "lines": [
    3000000
   ],
-  "note": "words-hyphen",
-  "rooms": [
-   "Hallway"
-  ]
+  "note": "words-hyphen"
  },
  {
   "id": "B-counts-001",
@@ -5052,7 +4080,13 @@
   "lines": [
    3500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ]
  },
  {
   "id": "B-counts-092",
@@ -5061,7 +4095,13 @@
   "lines": [
    5000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
+  ]
  },
  {
   "id": "B-counts-093",
@@ -5070,7 +4110,13 @@
   "lines": [
    8500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
+  ]
  },
  {
   "id": "B-counts-094",
@@ -5079,7 +4125,13 @@
   "lines": [
    12000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
+  ]
  },
  {
   "id": "B-counts-095",
@@ -5088,7 +4140,13 @@
   "lines": [
    25000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 25000
+   }
+  ]
  },
  {
   "id": "B-counts-096",
@@ -5097,7 +4155,13 @@
   "lines": [
    3500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ]
  },
  {
   "id": "B-counts-097",
@@ -5106,7 +4170,13 @@
   "lines": [
    5000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
+  ]
  },
  {
   "id": "B-counts-098",
@@ -5115,7 +4185,13 @@
   "lines": [
    8500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
+  ]
  },
  {
   "id": "B-counts-099",
@@ -5124,7 +4200,13 @@
   "lines": [
    12000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
+  ]
  },
  {
   "id": "B-counts-100",
@@ -5133,7 +4215,13 @@
   "lines": [
    25000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 25000
+   }
+  ]
  },
  {
   "id": "B-counts-101",
@@ -5142,7 +4230,13 @@
   "lines": [
    3500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ]
  },
  {
   "id": "B-counts-102",
@@ -5151,7 +4245,13 @@
   "lines": [
    5000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
+  ]
  },
  {
   "id": "B-counts-103",
@@ -5160,7 +4260,13 @@
   "lines": [
    8500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
+  ]
  },
  {
   "id": "B-counts-104",
@@ -5169,7 +4275,13 @@
   "lines": [
    12000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
+  ]
  },
  {
   "id": "B-counts-105",
@@ -5178,7 +4290,13 @@
   "lines": [
    25000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 25000
+   }
+  ]
  },
  {
   "id": "B-counts-106",
@@ -5187,7 +4305,13 @@
   "lines": [
    3500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ]
  },
  {
   "id": "B-counts-107",
@@ -5196,7 +4320,13 @@
   "lines": [
    5000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
+  ]
  },
  {
   "id": "B-counts-108",
@@ -5205,7 +4335,13 @@
   "lines": [
    8500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
+  ]
  },
  {
   "id": "B-counts-109",
@@ -5214,7 +4350,13 @@
   "lines": [
    12000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
+  ]
  },
  {
   "id": "B-counts-110",
@@ -5223,7 +4365,13 @@
   "lines": [
    25000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 25000
+   }
+  ]
  },
  {
   "id": "B-counts-111",
@@ -5232,7 +4380,13 @@
   "lines": [
    3500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ]
  },
  {
   "id": "B-counts-112",
@@ -5241,7 +4395,13 @@
   "lines": [
    5000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
+  ]
  },
  {
   "id": "B-counts-113",
@@ -5250,7 +4410,13 @@
   "lines": [
    8500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
+  ]
  },
  {
   "id": "B-counts-114",
@@ -5259,7 +4425,13 @@
   "lines": [
    12000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
+  ]
  },
  {
   "id": "B-counts-115",
@@ -5268,7 +4440,13 @@
   "lines": [
    25000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 25000
+   }
+  ]
  },
  {
   "id": "B-counts-116",
@@ -5277,7 +4455,13 @@
   "lines": [
    3500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ]
  },
  {
   "id": "B-counts-117",
@@ -5286,7 +4470,13 @@
   "lines": [
    5000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
+  ]
  },
  {
   "id": "B-counts-118",
@@ -5295,7 +4485,13 @@
   "lines": [
    8500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
+  ]
  },
  {
   "id": "B-counts-119",
@@ -5304,7 +4500,13 @@
   "lines": [
    12000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
+  ]
  },
  {
   "id": "B-counts-120",
@@ -5313,7 +4515,13 @@
   "lines": [
    25000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 25000
+   }
+  ]
  },
  {
   "id": "B-counts-121",
@@ -5322,7 +4530,13 @@
   "lines": [
    3500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ]
  },
  {
   "id": "B-counts-122",
@@ -5331,7 +4545,13 @@
   "lines": [
    5000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
+  ]
  },
  {
   "id": "B-counts-123",
@@ -5340,7 +4560,13 @@
   "lines": [
    8500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
+  ]
  },
  {
   "id": "B-counts-124",
@@ -5349,7 +4575,13 @@
   "lines": [
    12000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
+  ]
  },
  {
   "id": "B-counts-125",
@@ -5358,7 +4590,13 @@
   "lines": [
    25000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "offered": [
+   {
+    "room": null,
+    "pence": 25000
+   }
+  ]
  },
  {
   "id": "B-counts-126",
@@ -5367,169 +4605,193 @@
   "lines": [
    3500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ]
  },
  {
   "id": "B-counts-127",
   "group": "B-counts",
   "text": "Fit two sockets at £50.",
   "lines": [
-   10000
+   5000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-128",
   "group": "B-counts",
   "text": "Hang 2 doors at eighty five pounds.",
   "lines": [
-   17000
+   8500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-129",
   "group": "B-counts",
   "text": "Fit three radiators at one hundred and twenty pounds.",
   "lines": [
-   36000
+   12000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-130",
   "group": "B-counts",
   "text": "Fit 3 downlights at £250.",
   "lines": [
-   75000
+   25000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-131",
   "group": "B-counts",
   "text": "Replace four windows at thirty five pounds.",
   "lines": [
-   14000
+   3500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-132",
   "group": "B-counts",
   "text": "Fit 4 spotlights at fifty pounds.",
   "lines": [
-   20000
+   5000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-133",
   "group": "B-counts",
   "text": "Fit six sockets at £85.",
   "lines": [
-   51000
+   8500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-134",
   "group": "B-counts",
   "text": "Hang 6 doors at one hundred and twenty pounds.",
   "lines": [
-   72000
+   12000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-135",
   "group": "B-counts",
   "text": "Fit ten radiators at two hundred and fifty pounds.",
   "lines": [
-   250000
+   25000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-136",
   "group": "B-counts",
   "text": "Fit 10 downlights at £35.",
   "lines": [
-   35000
+   3500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-137",
   "group": "B-counts",
   "text": "Replace twelve windows at fifty pounds.",
   "lines": [
-   60000
+   5000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-138",
   "group": "B-counts",
   "text": "Fit 12 spotlights at eighty five pounds.",
   "lines": [
-   102000
+   8500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-139",
   "group": "B-counts",
   "text": "Fit twenty sockets at £120.",
   "lines": [
-   240000
+   12000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-140",
   "group": "B-counts",
   "text": "Hang 20 doors at two hundred and fifty pounds.",
   "lines": [
-   500000
+   25000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-141",
   "group": "B-counts",
   "text": "Fit twenty one radiators at thirty five pounds.",
   "lines": [
-   73500
+   3500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-142",
   "group": "B-counts",
   "text": "Fit 21 downlights at £50.",
   "lines": [
-   105000
+   5000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-143",
   "group": "B-counts",
   "text": "Replace twenty five windows at eighty five pounds.",
   "lines": [
-   212500
+   8500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-counts-144",
   "group": "B-counts",
   "text": "Fit 25 spotlights at one hundred and twenty pounds.",
   "lines": [
-   300000
+   12000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "ask": "kept as the price for the whole line"
  },
  {
   "id": "B-area-001",
@@ -6396,6 +5658,42 @@
   ]
  },
  {
+  "id": "B-area-049",
+  "group": "B-area",
+  "text": "Fit skirting, five square metres at forty pounds a metre.",
+  "lines": [
+   20000
+  ],
+  "note": "colloquial area rate"
+ },
+ {
+  "id": "B-area-050",
+  "group": "B-area",
+  "text": "Fit skirting, 12 square metres at £40 a metre.",
+  "lines": [
+   48000
+  ],
+  "note": "colloquial area rate"
+ },
+ {
+  "id": "B-area-051",
+  "group": "B-area",
+  "text": "Fit skirting, 20 square metres at £40 a metre.",
+  "lines": [
+   80000
+  ],
+  "note": "colloquial area rate"
+ },
+ {
+  "id": "B-area-052",
+  "group": "B-area",
+  "text": "Fit skirting, 30 square metres at £40 a metre.",
+  "lines": [
+   120000
+  ],
+  "note": "colloquial area rate"
+ },
+ {
   "id": "B-mismatch-001",
   "group": "B-mismatch",
   "text": "Tile the floor, five metres at forty pounds per square metre.",
@@ -6434,7 +5732,7 @@
  {
   "id": "B-mismatch-005",
   "group": "B-mismatch",
-  "text": "Fit skirting, five square metres at forty pounds a metre.",
+  "text": "Plaster the walls, five m² at forty pounds per metre.",
   "lines": [
    null
   ],
@@ -6443,7 +5741,7 @@
  {
   "id": "B-mismatch-006",
   "group": "B-mismatch",
-  "text": "Fit skirting, 12 square metres at £40 a metre.",
+  "text": "Plaster the walls, 12 m² at £40 per metre.",
   "lines": [
    null
   ],
@@ -6452,7 +5750,7 @@
  {
   "id": "B-mismatch-007",
   "group": "B-mismatch",
-  "text": "Fit skirting, twenty square metres at forty pounds a metre.",
+  "text": "Plaster the walls, twenty m² at forty pounds per metre.",
   "lines": [
    null
   ],
@@ -6461,7 +5759,7 @@
  {
   "id": "B-mismatch-008",
   "group": "B-mismatch",
-  "text": "Fit skirting, 30 square metres at £40 a metre.",
+  "text": "Plaster the walls, 30 m² at £40 per metre.",
   "lines": [
    null
   ],
@@ -6470,7 +5768,7 @@
  {
   "id": "B-mismatch-009",
   "group": "B-mismatch",
-  "text": "Plaster the walls, five m² at forty pounds per metre.",
+  "text": "Fit coving, five metres at forty pounds per m².",
   "lines": [
    null
   ],
@@ -6479,7 +5777,7 @@
  {
   "id": "B-mismatch-010",
   "group": "B-mismatch",
-  "text": "Plaster the walls, 12 m² at £40 per metre.",
+  "text": "Fit coving, 12 metres at £40 per m².",
   "lines": [
    null
   ],
@@ -6488,7 +5786,7 @@
  {
   "id": "B-mismatch-011",
   "group": "B-mismatch",
-  "text": "Plaster the walls, twenty m² at forty pounds per metre.",
+  "text": "Fit coving, twenty metres at forty pounds per m².",
   "lines": [
    null
   ],
@@ -6497,7 +5795,7 @@
  {
   "id": "B-mismatch-012",
   "group": "B-mismatch",
-  "text": "Plaster the walls, 30 m² at £40 per metre.",
+  "text": "Fit coving, 30 metres at £40 per m².",
   "lines": [
    null
   ],
@@ -6506,7 +5804,7 @@
  {
   "id": "B-mismatch-013",
   "group": "B-mismatch",
-  "text": "Fit coving, five metres at forty pounds per m².",
+  "text": "Labour, five days at forty pounds an hour.",
   "lines": [
    null
   ],
@@ -6515,7 +5813,7 @@
  {
   "id": "B-mismatch-014",
   "group": "B-mismatch",
-  "text": "Fit coving, 12 metres at £40 per m².",
+  "text": "Labour, 12 days at £40 an hour.",
   "lines": [
    null
   ],
@@ -6524,7 +5822,7 @@
  {
   "id": "B-mismatch-015",
   "group": "B-mismatch",
-  "text": "Fit coving, twenty metres at forty pounds per m².",
+  "text": "Labour, twenty days at forty pounds an hour.",
   "lines": [
    null
   ],
@@ -6533,7 +5831,7 @@
  {
   "id": "B-mismatch-016",
   "group": "B-mismatch",
-  "text": "Fit coving, 30 metres at £40 per m².",
+  "text": "Labour, 30 days at £40 an hour.",
   "lines": [
    null
   ],
@@ -6542,7 +5840,7 @@
  {
   "id": "B-mismatch-017",
   "group": "B-mismatch",
-  "text": "Labour, five days at forty pounds an hour.",
+  "text": "Hang five doors at forty pounds per metre.",
   "lines": [
    null
   ],
@@ -6551,7 +5849,7 @@
  {
   "id": "B-mismatch-018",
   "group": "B-mismatch",
-  "text": "Labour, 12 days at £40 an hour.",
+  "text": "Hang 12 doors at £40 per metre.",
   "lines": [
    null
   ],
@@ -6560,7 +5858,7 @@
  {
   "id": "B-mismatch-019",
   "group": "B-mismatch",
-  "text": "Labour, twenty days at forty pounds an hour.",
+  "text": "Hang twenty doors at forty pounds per metre.",
   "lines": [
    null
   ],
@@ -6569,7 +5867,7 @@
  {
   "id": "B-mismatch-020",
   "group": "B-mismatch",
-  "text": "Labour, 30 days at £40 an hour.",
+  "text": "Hang 30 doors at £40 per metre.",
   "lines": [
    null
   ],
@@ -6578,7 +5876,7 @@
  {
   "id": "B-mismatch-021",
   "group": "B-mismatch",
-  "text": "Hang five doors at forty pounds per metre.",
+  "text": "Fit five sockets at forty pounds a square metre.",
   "lines": [
    null
   ],
@@ -6587,7 +5885,7 @@
  {
   "id": "B-mismatch-022",
   "group": "B-mismatch",
-  "text": "Hang 12 doors at £40 per metre.",
+  "text": "Fit 12 sockets at £40 a square metre.",
   "lines": [
    null
   ],
@@ -6596,7 +5894,7 @@
  {
   "id": "B-mismatch-023",
   "group": "B-mismatch",
-  "text": "Hang twenty doors at forty pounds per metre.",
+  "text": "Fit twenty sockets at forty pounds a square metre.",
   "lines": [
    null
   ],
@@ -6605,7 +5903,7 @@
  {
   "id": "B-mismatch-024",
   "group": "B-mismatch",
-  "text": "Hang 30 doors at £40 per metre.",
+  "text": "Fit 30 sockets at £40 a square metre.",
   "lines": [
    null
   ],
@@ -6614,7 +5912,7 @@
  {
   "id": "B-mismatch-025",
   "group": "B-mismatch",
-  "text": "Fit five sockets at forty pounds a square metre.",
+  "text": "Lay five metres of laminate at forty pounds per hour.",
   "lines": [
    null
   ],
@@ -6623,7 +5921,7 @@
  {
   "id": "B-mismatch-026",
   "group": "B-mismatch",
-  "text": "Fit 12 sockets at £40 a square metre.",
+  "text": "Lay 12 metres of laminate at £40 per hour.",
   "lines": [
    null
   ],
@@ -6632,42 +5930,6 @@
  {
   "id": "B-mismatch-027",
   "group": "B-mismatch",
-  "text": "Fit twenty sockets at forty pounds a square metre.",
-  "lines": [
-   null
-  ],
-  "note": "unit mismatch must ask"
- },
- {
-  "id": "B-mismatch-028",
-  "group": "B-mismatch",
-  "text": "Fit 30 sockets at £40 a square metre.",
-  "lines": [
-   null
-  ],
-  "note": "unit mismatch must ask"
- },
- {
-  "id": "B-mismatch-029",
-  "group": "B-mismatch",
-  "text": "Lay five metres of laminate at forty pounds per hour.",
-  "lines": [
-   null
-  ],
-  "note": "unit mismatch must ask"
- },
- {
-  "id": "B-mismatch-030",
-  "group": "B-mismatch",
-  "text": "Lay 12 metres of laminate at £40 per hour.",
-  "lines": [
-   null
-  ],
-  "note": "unit mismatch must ask"
- },
- {
-  "id": "B-mismatch-031",
-  "group": "B-mismatch",
   "text": "Lay twenty metres of laminate at forty pounds per hour.",
   "lines": [
    null
@@ -6675,7 +5937,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-032",
+  "id": "B-mismatch-028",
   "group": "B-mismatch",
   "text": "Lay 30 metres of laminate at £40 per hour.",
   "lines": [
@@ -11109,9 +10371,14 @@
   "id": "I-rooms-010",
   "group": "I-rooms",
   "text": "The kitchen. Fit a new worktop. Fit three new sockets. The kitchen all in £855.",
-  "lines": [],
-  "offered": [
+  "lines": [
    85500
+  ],
+  "offered": [
+   {
+    "room": "Kitchen",
+    "pence": 85500
+   }
   ]
  },
  {
@@ -11123,34 +10390,60 @@
    25500
   ],
   "offered": [
-   85500
+   {
+    "room": "Kitchen",
+    "pence": 85500
+   }
   ]
  },
  {
   "id": "I-rooms-012",
   "group": "I-rooms",
   "text": "Kitchen, one price for everything, £2,000.",
-  "lines": [],
-  "offered": [
+  "lines": [
    200000
+  ],
+  "offered": [
+   {
+    "room": "Kitchen",
+    "pence": 200000
+   },
+   {
+    "room": null,
+    "pence": 200000
+   }
   ]
  },
  {
   "id": "I-rooms-013",
   "group": "I-rooms",
   "text": "Bathroom, everything for two thousand five hundred pounds.",
-  "lines": [],
-  "offered": [
+  "lines": [
    250000
+  ],
+  "offered": [
+   {
+    "room": "Bathroom",
+    "pence": 250000
+   },
+   {
+    "room": null,
+    "pence": 250000
+   }
   ]
  },
  {
   "id": "I-rooms-014",
   "group": "I-rooms",
   "text": "Bathroom. Tile the floor. Fit a new basin. Bathroom total two thousand pounds.",
-  "lines": [],
-  "offered": [
+  "lines": [
    200000
+  ],
+  "offered": [
+   {
+    "room": "Bathroom",
+    "pence": 200000
+   }
   ]
  },
  {
@@ -11162,16 +10455,24 @@
    25500
   ],
   "offered": [
-   85500
+   {
+    "room": "Kitchen",
+    "pence": 85500
+   }
   ]
  },
  {
   "id": "I-rooms-016",
   "group": "I-rooms",
   "text": "For the whole job, £4,000.",
-  "lines": [],
-  "offered": [
+  "lines": [
    400000
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 400000
+   }
   ]
  },
  {
@@ -11183,7 +10484,10 @@
    20000
   ],
   "offered": [
-   80000
+   {
+    "room": null,
+    "pence": 80000
+   }
   ]
  },
  {
@@ -11195,7 +10499,10 @@
    20000
   ],
   "offered": [
-   90000
+   {
+    "room": null,
+    "pence": 90000
+   }
   ],
   "note": "a total that disagrees with its lines must not replace them"
  },
@@ -12384,7 +11691,7 @@
   "group": "J-heard",
   "text": "tile the floor twelve metres squared at sixty pound a metre",
   "lines": [
-   null
+   72000
   ]
  },
  {
@@ -12400,7 +11707,7 @@
   "group": "J-heard",
   "text": "twenty five square metres at sixty pounds a metre",
   "lines": [
-   null
+   150000
   ]
  },
  {
@@ -12423,9 +11730,18 @@
   "id": "J-heard-056",
   "group": "J-heard",
   "text": "for the kitchen its one thousand two hundred and fifty pounds",
-  "lines": [],
-  "offered": [
+  "lines": [
    125000
+  ],
+  "offered": [
+   {
+    "room": "Kitchen",
+    "pence": 125000
+   },
+   {
+    "room": null,
+    "pence": 125000
+   }
   ]
  },
  {
@@ -12849,6 +12165,12 @@
   "lines": [
    3500
   ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ],
   "note": "flat B-counts-091"
  },
  {
@@ -12857,6 +12179,12 @@
   "text": "hang 2 doors for fifty pounds in total",
   "lines": [
    5000
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
   ],
   "note": "flat B-counts-092"
  },
@@ -12867,6 +12195,12 @@
   "lines": [
    8500
   ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
+  ],
   "note": "flat B-counts-093"
  },
  {
@@ -12875,6 +12209,12 @@
   "text": "fit six sockets for £50 in total",
   "lines": [
    5000
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
   ],
   "note": "flat B-counts-097"
  },
@@ -12885,6 +12225,12 @@
   "lines": [
    3500
   ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ],
   "note": "flat B-counts-101"
  },
  {
@@ -12893,6 +12239,12 @@
   "text": "fit 12 spotlights for fifty pounds in total",
   "lines": [
    5000
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
   ],
   "note": "flat B-counts-102"
  },
@@ -12903,6 +12255,12 @@
   "lines": [
    12000
   ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
+  ],
   "note": "flat B-counts-104"
  },
  {
@@ -12911,6 +12269,12 @@
   "text": "fit 21 downlights for £35 in total",
   "lines": [
    3500
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
   ],
   "note": "flat B-counts-106"
  },
@@ -12921,6 +12285,12 @@
   "lines": [
    5000
   ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 5000
+   }
+  ],
   "note": "flat B-counts-107"
  },
  {
@@ -12929,6 +12299,12 @@
   "text": "fit 25 spotlights for eighty five pounds in total",
   "lines": [
    8500
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
   ],
   "note": "flat B-counts-108"
  },
@@ -12939,6 +12315,12 @@
   "lines": [
    8500
   ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
+  ],
   "note": "flat B-counts-113"
  },
  {
@@ -12947,6 +12329,12 @@
   "text": "fit 4 spotlights for one hundred and twenty pounds altogether",
   "lines": [
    12000
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
   ],
   "note": "flat B-counts-114"
  },
@@ -12957,6 +12345,12 @@
   "lines": [
    3500
   ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 3500
+   }
+  ],
   "note": "flat B-counts-116"
  },
  {
@@ -12965,6 +12359,12 @@
   "text": "fit 10 downlights for £85 altogether",
   "lines": [
    8500
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 8500
+   }
   ],
   "note": "flat B-counts-118"
  },
@@ -12975,6 +12375,12 @@
   "lines": [
    12000
   ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 12000
+   }
+  ],
   "note": "flat B-counts-119"
  },
  {
@@ -12983,6 +12389,12 @@
   "text": "fit 12 spotlights for two hundred and fifty pounds altogether",
   "lines": [
    25000
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 25000
+   }
   ],
   "note": "flat B-counts-120"
  },
@@ -12993,6 +12405,12 @@
   "lines": [
    25000
   ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 25000
+   }
+  ],
   "note": "flat B-counts-125"
  },
  {
@@ -13000,8 +12418,9 @@
   "group": "J-flat",
   "text": "fit two sockets at £50",
   "lines": [
-   10000
+   5000
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-127"
  },
  {
@@ -13009,8 +12428,9 @@
   "group": "J-flat",
   "text": "fit 3 downlights at £250",
   "lines": [
-   75000
+   25000
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-130"
  },
  {
@@ -13018,8 +12438,9 @@
   "group": "J-flat",
   "text": "replace four windows at thirty five pounds",
   "lines": [
-   14000
+   3500
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-131"
  },
  {
@@ -13027,8 +12448,9 @@
   "group": "J-flat",
   "text": "fit 4 spotlights at fifty pounds",
   "lines": [
-   20000
+   5000
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-132"
  },
  {
@@ -13036,8 +12458,9 @@
   "group": "J-flat",
   "text": "fit 12 spotlights at eighty five pounds",
   "lines": [
-   102000
+   8500
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-138"
  },
  {
@@ -13045,8 +12468,9 @@
   "group": "J-flat",
   "text": "hang 20 doors at two hundred and fifty pounds",
   "lines": [
-   500000
+   25000
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-140"
  },
  {
@@ -13054,8 +12478,9 @@
   "group": "J-flat",
   "text": "fit twenty one radiators at thirty five pounds",
   "lines": [
-   73500
+   3500
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-141"
  },
  {
@@ -13063,8 +12488,9 @@
   "group": "J-flat",
   "text": "fit 21 downlights at £50",
   "lines": [
-   105000
+   5000
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-142"
  },
  {
@@ -13072,8 +12498,9 @@
   "group": "J-flat",
   "text": "replace twenty five windows at eighty five pounds",
   "lines": [
-   212500
+   8500
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-143"
  },
  {
@@ -13081,8 +12508,9 @@
   "group": "J-flat",
   "text": "fit 25 spotlights at one hundred and twenty pounds",
   "lines": [
-   300000
+   12000
   ],
+  "ask": "kept as the price for the whole line",
   "note": "flat B-counts-144"
  },
  {
@@ -14077,7 +13505,10 @@
    25500
   ],
   "offered": [
-   85500
+   {
+    "room": "Kitchen",
+    "pence": 85500
+   }
   ],
   "note": "flat I-rooms-015"
  },
@@ -14090,7 +13521,10 @@
    20000
   ],
   "offered": [
-   90000
+   {
+    "room": null,
+    "pence": 90000
+   }
   ],
   "note": "flat I-rooms-018"
  },
@@ -14378,9 +13812,9 @@
   "group": "K-demo",
   "text": "Tile the bathroom floor, twenty five square metres at sixty pounds a metre.",
   "lines": [
-   null
+   150000
   ],
-  "note": "never-say: worded measure with a rate"
+  "note": "never-say: worded measure with a rate (colloquial area rate, priced on purpose)"
  },
  {
   "id": "K-demo-005",
@@ -14455,16 +13889,18 @@
   "group": "K-demo",
   "text": "Paint the walls for about three hundred pounds.",
   "lines": [
-   30000
-  ]
+   null
+  ],
+  "note": "a qualified price stays open with a question"
  },
  {
   "id": "K-demo-014",
   "group": "K-demo",
   "text": "Paint the walls for roughly three hundred pounds.",
   "lines": [
-   30000
-  ]
+   null
+  ],
+  "note": "a qualified price stays open with a question"
  },
  {
   "id": "K-demo-015",
@@ -14514,7 +13950,10 @@
    150000
   ],
   "offered": [
-   150000
+   {
+    "room": null,
+    "pence": 150000
+   }
   ],
   "note": "grouped amount before 'all in' saved as £1"
  },
@@ -14526,7 +13965,10 @@
    150000
   ],
   "offered": [
-   150000
+   {
+    "room": null,
+    "pence": 150000
+   }
   ]
  },
  {
@@ -14537,7 +13979,10 @@
    250000
   ],
   "offered": [
-   250000
+   {
+    "room": null,
+    "pence": 250000
+   }
   ],
   "note": "grouped amount before 'all in' saved as £1"
  },
@@ -14549,7 +13994,10 @@
    250000
   ],
   "offered": [
-   250000
+   {
+    "room": null,
+    "pence": 250000
+   }
   ]
  },
  {
@@ -14560,7 +14008,10 @@
    125000
   ],
   "offered": [
-   125000
+   {
+    "room": null,
+    "pence": 125000
+   }
   ],
   "note": "grouped amount before 'all in' saved as £1"
  },
@@ -14572,7 +14023,10 @@
    125000
   ],
   "offered": [
-   125000
+   {
+    "room": null,
+    "pence": 125000
+   }
   ]
  },
  {
@@ -14583,7 +14037,10 @@
    1200000
   ],
   "offered": [
-   1200000
+   {
+    "room": null,
+    "pence": 1200000
+   }
   ],
   "note": "grouped amount before 'all in' saved as £1"
  },
@@ -14595,7 +14052,10 @@
    1200000
   ],
   "offered": [
-   1200000
+   {
+    "room": null,
+    "pence": 1200000
+   }
   ]
  },
  {
@@ -14606,7 +14066,10 @@
    60000
   ],
   "offered": [
-   60000
+   {
+    "room": null,
+    "pence": 60000
+   }
   ]
  },
  {
@@ -14654,7 +14117,10 @@
    60000
   ],
   "offered": [
-   60000
+   {
+    "room": "Kitchen",
+    "pence": 60000
+   }
   ],
   "note": "a said room total becomes a second line"
  },
@@ -14667,7 +14133,14 @@
    20000
   ],
   "offered": [
-   80000
+   {
+    "room": "Kitchen",
+    "pence": 80000
+   },
+   {
+    "room": null,
+    "pence": 80000
+   }
   ]
  },
  {
@@ -14679,7 +14152,10 @@
    30000
   ],
   "offered": [
-   90000
+   {
+    "room": null,
+    "pence": 90000
+   }
   ]
  },
  {
