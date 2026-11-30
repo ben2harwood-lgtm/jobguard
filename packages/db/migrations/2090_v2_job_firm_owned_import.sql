@@ -88,6 +88,46 @@ BEGIN
   CREATE POLICY v2_practice_firm ON app.capture_source AS RESTRICTIVE FOR SELECT TO jobguard_runtime
     USING (NOT app.v2_capture_source_claimed(tenant_id, id)
       OR EXISTS (SELECT FROM app.job_record_proposal p WHERE (p.tenant_id, p.source_id) = (capture_source.tenant_id, capture_source.id)));
+
+  -- Desktop P1 on db6a7cf6: a source has one owning firm. A proposal may not point at a source that a proposal on a job
+  -- the current firm can't see already claims, or a second firm's own proposal would make the first firm's capture
+  -- text readable to it. The visibility rule is app.job's policy above, evaluated for the current firm; definer, so it
+  -- sees every proposal, and as a trigger runtime can't call it. Serialised per source, so two firms can't race.
+  CREATE OR REPLACE FUNCTION app.v2_capture_source_one_firm()
+  RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+  BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended('v2-capture-source:' || NEW.tenant_id::text || ':' || NEW.source_id::text, 0));
+    IF EXISTS (SELECT 1 FROM app.job_record_proposal p JOIN app.job j ON (j.tenant_id, j.id) = (p.tenant_id, p.job_id)
+      WHERE p.tenant_id = NEW.tenant_id AND p.source_id = NEW.source_id AND p.job_id <> NEW.job_id
+        AND NOT (CASE WHEN j.practice_session_digest IS NOT NULL
+            THEN coalesce(app.current_firm_profile_key() = 'practice:' || j.practice_session_digest, false)
+          WHEN j.provenance = 'imported' AND j.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
+            THEN app.v2_firm_owns_imported_job(j.tenant_id, j.id)
+          ELSE true END)) THEN
+      RAISE EXCEPTION 'V2_CAPTURE_SOURCE_CLAIMED' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_capture_source_one_firm() FROM PUBLIC;
+  DROP TRIGGER IF EXISTS v2_capture_source_one_firm ON app.job_record_proposal;
+  CREATE TRIGGER v2_capture_source_one_firm BEFORE INSERT ON app.job_record_proposal
+    FOR EACH ROW EXECUTE FUNCTION app.v2_capture_source_one_firm();
+
+  -- Desktop P1 on db6a7cf6: an import's command receipt holds the imported job's id and money (v1: accepted net value;
+  -- v3: line amounts and linked jobs) under tenant isolation only, and both firms share the practice tenant. A runtime
+  -- read of an import receipt ('import:<job>' or 'import-v3:<command>') now needs the job it names to be visible, so
+  -- only the owning firm reads it and replays from it. A v3 receipt still in progress names no job and holds no result.
+  DROP POLICY IF EXISTS v2_practice_import_receipt ON app.command_receipt;
+  CREATE POLICY v2_practice_import_receipt ON app.command_receipt AS RESTRICTIVE FOR SELECT TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid
+      OR NOT (semantic_key LIKE 'import:%' OR semantic_key LIKE 'import-v3:%')
+      OR (semantic_key LIKE 'import-v3:%' AND result IS NULL)
+      OR EXISTS (SELECT FROM app.job j WHERE j.tenant_id = command_receipt.tenant_id
+        AND j.id::text = coalesce(command_receipt.result->>'jobId',
+          CASE WHEN command_receipt.semantic_key LIKE 'import:%' THEN substr(command_receipt.semantic_key, 8) END)));
 END
 $v2$;
 COMMIT;

@@ -53,3 +53,22 @@ changes nothing.
   DEFINER owned by `jobguard_migration`, read-only, runtime-only EXECUTE. A
   source no proposal claims yet (mid-capture) stays readable by its tenant, as
   before.
+
+## One firm per capture source, and import receipts (desktop P1s on db6a7cf6)
+
+- A second firm could insert its own proposal pointing at a source another
+  firm's proposal already claims, and the source policy would then let both
+  firms read it. `app.v2_capture_source_one_firm()` (SECURITY DEFINER trigger
+  function, `BEFORE INSERT` on `app.job_record_proposal`, not callable by
+  runtime) refuses with `42501 V2_CAPTURE_SOURCE_CLAIMED` when a proposal on a
+  job the current firm can't see (app.job's own rule, evaluated for the current
+  firm) already names the source. It takes a per-source advisory lock, so two
+  firms can't race. An import, run by the owning firm, still copies its
+  proposals; other tenants are unaffected.
+- `app.command_receipt` is tenant-isolated only. An import receipt
+  (`import:<job>` for v1, `import-v3:<command>` for v3) carries the imported
+  job's id and money. The restrictive runtime `SELECT` policy
+  `v2_practice_import_receipt` lets runtime read one in the practice tenant
+  only when the job it names is visible, so only the owning firm reads it and
+  replays from it. A v3 receipt still in progress holds no result and stays
+  readable to its tenant. Every other receipt is unchanged.

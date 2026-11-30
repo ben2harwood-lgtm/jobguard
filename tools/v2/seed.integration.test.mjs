@@ -2714,6 +2714,29 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   assert.equal(await sourcesSeen(other, importedSources), 0, "the other firm can't read the imported job's source");
   assert.equal(await sourcesSeen(owner, orphanSources), 0, "nobody reads the ownerless job's source");
   assert.equal(await sourcesSeen(other, await sourceIds(sourceJob)), 0, "nor another firm's session job's source");
+  // Desktop P1 on db6a7cf6: the other firm can't claim the imported job's source with a proposal on its own job.
+  const { capture: otherCapture } = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  const { jobId: otherJob } = await otherCapture.create({
+    contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
+    fixtureId: "v2-c2-draft-editing", source: { kind: "text", text: "JOB: The other firm's own job\nITEM: Paint a wall | QTY: 1 | UNIT: item | RATE: £95.00" },
+  });
+  const { rows: [claimed] } = await admin.query(`SELECT source_id, source_version, source_sha256, prompt_version, schema_version, model, proposal
+    FROM app.job_record_proposal WHERE job_id = $1 LIMIT 1`, [importedJob]);
+  await assert.rejects(withTenant(runtime, other, db => db.$client.query(`INSERT INTO app.job_record_proposal
+      (id, tenant_id, capture_id, job_id, source_id, source_version, source_sha256, prompt_version, schema_version, model, proposal)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, [randomUUID(), other.tenantId, randomUUID(), otherJob, claimed.source_id,
+      claimed.source_version, claimed.source_sha256, claimed.prompt_version, claimed.schema_version, claimed.model, claimed.proposal])),
+    error => error.code === "42501" && /V2_CAPTURE_SOURCE_CLAIMED/u.test(error.message), "a second firm's claim on the source");
+  assert.equal(await sourcesSeen(other, [claimed.source_id]), 0, "the source stays hidden from the other firm");
+  // Desktop P1 on db6a7cf6: a v3 import receipt names the imported job and its amounts; only the owner reads it.
+  const receiptKey = `import-v3:${randomUUID()}`;
+  await admin.query(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) SELECT $1, $2, 'job.adopt_in_flight', $3, $4, 'succeeded', $5, id, now()
+    FROM app.membership WHERE tenant_id = $2 LIMIT 1`, [randomUUID(), DEMO_TENANT_ID, receiptKey, "d".repeat(64),
+    { jobId: importedJob, sourceJobId: sourceJob, lines: [{ netPence: 19000 }] }]);
+  const receipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE semantic_key = $1", [receiptKey]))).rows[0].n;
+  assert.deepEqual([await receipts(owner), await receipts(other)], [1, 0], "the v3 import receipt is the owner's only");
   // An imported job no firm imported is visible to no practice firm, its "importer" included.
   assert.equal(await jobRow(owner, orphanJob), 0);
   for (const table of populated) assert.equal(await rowsOf(owner, table, orphanJob), 0, `${table} orphan rows`);
@@ -2979,6 +3002,9 @@ test("Q89 V2-FL-JOB: a valid v1 import is its owner's only; mismatched parties o
   // Desktop P1 on aee9200f: the v1 baseline (description, accepted value) follows the job's visibility too.
   const baselines = async (scope, job) => (await withTenant(runtime, scope, db =>
     db.$client.query("SELECT count(*)::int AS n FROM app.imported_job_baseline WHERE job_id = $1", [job]))).rows[0].n;
+  // Desktop P1 on db6a7cf6: so does the v1 import receipt (the job id and accepted value).
+  const receipts = async (scope, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT count(*)::int AS n FROM app.command_receipt WHERE semantic_key = $1", [`import:${job}`]))).rows[0].n;
   const results = {};
   for (const fault of ["none", "parties", "no receipt", "unfinished receipt"]) {
     const { sourceJob, importedJob, sessionId } = await flJobV1Fixture(fault);
@@ -2987,13 +3013,14 @@ test("Q89 V2-FL-JOB: a valid v1 import is its owner's only; mismatched parties o
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.imported_job_baseline WHERE job_id = $1",
       [importedJob])).rows[0].n, 1, "the v1 fixture has its baseline row");
     results[fault] = { owner: await sees(owner, importedJob), other: await sees(other, importedJob),
-      ownerBaseline: await baselines(owner, importedJob), otherBaseline: await baselines(other, importedJob) };
+      ownerBaseline: await baselines(owner, importedJob), otherBaseline: await baselines(other, importedJob),
+      ownerReceipt: await receipts(owner, importedJob), otherReceipt: await receipts(other, importedJob) };
   }
   assert.deepEqual(results, {
-    none: { owner: true, other: false, ownerBaseline: 1, otherBaseline: 0 },
-    parties: { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0 },
-    "no receipt": { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0 },
-    "unfinished receipt": { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0 },
+    none: { owner: true, other: false, ownerBaseline: 1, otherBaseline: 0, ownerReceipt: 1, otherReceipt: 0 },
+    parties: { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0, ownerReceipt: 0, otherReceipt: 0 },
+    "no receipt": { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0, ownerReceipt: 0, otherReceipt: 0 },
+    "unfinished receipt": { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0, ownerReceipt: 0, otherReceipt: 0 },
   });
 });
 
