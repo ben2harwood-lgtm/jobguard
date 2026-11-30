@@ -1008,11 +1008,13 @@ test("existing Switch live activates a plan once and only approved variation rev
     scheduledDate: "2026-12-10", assignee: "Fictional Jo Joiner" });
   assert.deepEqual(updated.unplanned, live.unplanned);
   assert.deepEqual(updated.agreement, expected);
-  // The joiner's crew brief carries the planned extra with its edits, and still no money.
+  // The joiner's crew brief carries the planned extra with its edits, and still no money. A custom task's title is
+  // the extra's own wording, so the brief gives it a fixed name and no description (D4 scope cut).
   const joinerBrief = await previewBrief(sessionId, "joiner");
   assert.deepEqual(joinerBrief.content.tasks.map(task => [task.scopeItemId, task.taskKey, task.title, task.scope, task.visit,
-    task.owner]), [[scopeItemId, customTaskKey, "Add trim", { description: "Add trim", quantity: "1", unit: "item" },
+    task.owner]), [[scopeItemId, customTaskKey, "Task from the quote", { quantity: "1", unit: "item" },
     "2026-12-10", "Fictional Jo Joiner"]]);
+  assert.doesNotMatch(JSON.stringify(joinerBrief.content), /Add trim/u);
   assert.doesNotMatch(JSON.stringify(joinerBrief.content).replace(uuidPattern, "<id>"), /12500|pence|price/iu);
   const { rows: saved } = await admin.query(`SELECT variation_revision_id FROM app.v2_work_plan_edit
     WHERE (job_id, scope_item_id) = ($1, $2)`, [jobId, scopeItemId]);
@@ -2937,8 +2939,14 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
     "skip hire 250 + VAT", "parking between 40 and 50 pounds", "supply 12 tiles @ 4.50 each", "skip 250 + 20% VAT",
     "parking between 40 and £50", "dry between 2 and 3 days", "fix battens @ 400 mm centres",
     "supply 12 tiles @ 4.50–5.00 each", "parking passes, 4.50 each", "Leave twenty pounds for parking"];
-  const wording = `Zanzibar marker: ${phrasings.join(", ")}`;
-  await setWording(wording, "m² @ £5");
+  // A description holds at most 500 characters, so the phrasings go in over a few saves.
+  const wordings = [];
+  for (const phrasing of phrasings) {
+    const next = wordings.length ? `${wordings.at(-1)}, ${phrasing}` : "";
+    if (wordings.length && next.length <= 500) wordings[wordings.length - 1] = next;
+    else wordings.push(`Zanzibar marker: ${phrasing}`);
+  }
+  await setWording(wordings[0], "m² @ £5");
   // Desktop P1 on 5a6e9fc4: the builder's own assignee text reaches the crew too.
   const plan = await workPlan.read(jobId, planQuery);
   const tiling = plan.tasks.find(task => task.scopeItemId === tilingId);
@@ -2959,7 +2967,18 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
         { code: "CREW_BRIEF_INVALID_COMMAND" }, `trade ${JSON.stringify(trade)}`);
     }
     const accessWindow = "Mondays to Fridays 08:30 to 16:00; Saturdays mornings only";
-    const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow }));
+    let brief;
+    for (const wording of wordings) {
+      await setWording(wording, "m² @ £5");
+      brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow }));
+      const exported = await crewBriefs.exportInternal(jobId, "tiler");
+      for (const text of [exported, JSON.stringify(await latest())]) {
+        const plain = text.replace(uuidPattern, "<id>");
+        assert.ok(!plain.includes(wording) && !/zanzibar/iu.test(plain), "the quote line's wording is left out whole");
+        for (const phrasing of phrasings) assert.ok(!plain.includes(phrasing), `left out: ${phrasing}`);
+        assert.doesNotMatch(plain, /£|€|quid|GBP|EUR|VAT|pounds|4\.50|250|Tess/iu);
+      }
+    }
     assert.equal((await latest()).current, true);
     assert.equal(brief.content.version, "v2-crew-brief.v2");
     assert.equal(brief.content.accessWindow, accessWindow);
@@ -2971,13 +2990,6 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
     const briefTask = brief.content.tasks.find(task => task.scopeItemId === tilingId);
     assert.deepEqual(briefTask.scope, { quantity: null, unit: null }, "a unit outside the known units leaves both out");
     assert.equal(briefTask.owner, null, "an assignee that isn't a plain name is left out");
-    const exported = await crewBriefs.exportInternal(jobId, "tiler");
-    for (const text of [exported, JSON.stringify(await latest())]) {
-      const plain = text.replace(uuidPattern, "<id>");
-      assert.ok(!plain.includes(wording) && !/zanzibar/iu.test(plain), "the quote line's wording is left out whole");
-      for (const phrasing of phrasings) assert.ok(!plain.includes(phrasing), `left out: ${phrasing}`);
-      assert.doesNotMatch(plain, /£|€|quid|GBP|EUR|VAT|pounds|4\.50|250|Tess/iu);
-    }
     // Desktop P2 on 3d9e9467: export names one trade; without one it is refused rather than sending the first brief.
     for (const trade of [undefined, "", "  ", "til\0er"]) {
       await assert.rejects(crewBriefs.exportInternal(jobId, trade), { code: "CREW_BRIEF_INVALID_QUERY" }, `trade ${JSON.stringify(trade)}`);
