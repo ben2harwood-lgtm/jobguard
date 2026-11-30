@@ -2719,7 +2719,7 @@ test("F8: the attendance route answers the signed-in builder and refuses typed c
   assert.equal((await request(`/jobs/${jobId}/records`, { cookies })).status, 200);
 });
 
-// Q89 V2-FL-JOB (migration 2090): an imported job is the importing firm's own on app.job and on every table
+// Q89 V2-FL-JOB (migration 2102): an imported job is the importing firm's own on app.job and on every table
 // locked through a visible job. Firm A's draft becomes an imported copy of another of A's jobs (main's import
 // shape: provenance 'imported', no session digest, a job_import_v3 row naming the source), written as admin
 // because main's import definer refuses on the V2 database. A second copy has no import row and no owner.
@@ -2880,7 +2880,7 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   });
   assert.deepEqual(await companions(owner), [1, 1, 1], "the owner reads the import's decision, resolution and authorization");
   assert.deepEqual(await companions(other), [0, 0, 0], "the other firm reads none of them");
-  // A claim made before 2090's one-firm trigger: the other firm's proposal already names the imported job's source.
+  // A claim made before 2102's one-firm trigger: the other firm's proposal already names the imported job's source.
   // Both firms then lose the source (it fails closed) and nothing is deleted; with the claim gone, the owner reads it again.
   const ownerSees = await sourcesSeen(owner, [claimed.source_id]);
   assert.equal(ownerSees, 1, "the owner reads its own job's source");
@@ -2908,13 +2908,13 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   assert.deepEqual(grants.map(row => row.rolname), ["jobguard_runtime"]);
 });
 
-test("Q89 V2-FL-JOB: migration 2090 is safe to run twice", async () => {
+test("Q89 V2-FL-JOB: migration 2102 is safe to run twice", async () => {
   const policy = async () => (await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c
     FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`)).rows;
   const before = await policy();
   assert.equal(before.length, 1);
   assert.match(before[0].q, /v2_firm_owns_imported_job/u);
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2090_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2102_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policy(), before);
 });
 
@@ -3098,7 +3098,7 @@ test("FL-1: the core firm lock migration is safe to run twice", async () => {
   assert.deepEqual(await policies(), before);
 });
 
-// Q89 desktop Codex P2 on 2de43dd: a legacy v1 import (no job_import_v3 row) is owned only through 2090's other
+// Q89 desktop Codex P2 on 2de43dd: a legacy v1 import (no job_import_v3 row) is owned only through 2102's other
 // branch: the imported job's frozen parties equal one of the firm's own jobs' parties, plus a succeeded adopt receipt
 // naming both jobs. Written as admin with triggers off, as flJobFixture does, because main's import definer refuses here.
 async function flJobV1Fixture(fault = "none") {
@@ -3185,7 +3185,7 @@ test("Q89 V2-FL-JOB: a valid v1 import is its owner's only; mismatched parties o
   });
 });
 
-// Q96 V2-FL-ROOT (on 2090): the root lock proved table by table. Every direct table locked through app.job that
+// Q96 V2-FL-ROOT (on 2102): the root lock proved table by table. Every direct table locked through app.job that
 // holds a row on any job gets a real row on firm A's imported job, copied as admin from another job's row with
 // fresh key identities. The owner reads every such row; a second practice firm reads none of them.
 // A Q96 copy keeps the source row's relations (desktop P2 on aee9200f). Every uuid gets one mapping for the whole
