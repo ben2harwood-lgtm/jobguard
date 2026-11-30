@@ -12,7 +12,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void | (() => void)) => { if (hooks.collecting) hooks.effects.push(effect); },
 }));
-import { editorState, FocusedReview, leavesReview, liveChecks, pendingRoomChange, savedChecks, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
+import { editorState, FocusedReview, leavesReview, liveChecks, pendingRoomChange, renameRoom, savedChecks, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { Legacy, Shell } from "../../../designed-ui";
 
@@ -214,7 +214,7 @@ describe("V2-SQ-N focused review screen", () => {
       const root = { querySelector: (selector: string) => selector.includes("running-total") ? { textContent: "Total so far £125.50 · incomplete: 1 row needs a price" }
           : selector === "[data-focused-review-editor]" ? editor
           : selector.includes("Room price ") ? roomPrices.find(box => selector.includes(`"${box.getAttribute("aria-label")}"`)) ?? null : null,
-        querySelectorAll: (selector: string) => selector.includes("Room price") ? roomPrices : selector.includes("Rename ") ? renames : selector.includes("Add a room") ? newRooms : selector.startsWith("input") ? fields
+        querySelectorAll: (selector: string) => selector.includes("Room price") ? roomPrices : selector.includes("Rename ") ? renames : selector.includes("Add a room") ? newRooms : selector.includes("New room name") ? [] : selector.startsWith("input") ? fields
           : selector === '[role="alert"]' ? alerts : selector.endsWith(" button") ? buttons : [],
         contains: (node: unknown) => node === inside, addEventListener: add(listeners), removeEventListener: () => undefined };
       Object.assign(editor, { querySelectorAll: root.querySelectorAll });
@@ -510,6 +510,23 @@ describe("V2-SQ-N focused review screen", () => {
         expect(editor.hasAttribute("inert")).toBe(false);
       } finally { vi.useRealTimers(); }
     });
+  });
+
+  // Desktop P1 on 80a2df11: renaming a priced room carries its applied price, so the guard follows the rows.
+  it("moves a room's applied one price to its new name, and holds a row move typed but not made", () => {
+    const nav = { applied: new Map([["Kitchen", "£900.00"]]), covered: new Map<string, string | null>([["Kitchen", "[rows]"]]),
+      recover: new Set(["Kitchen"]) };
+    renameRoom(nav, "Kitchen", "Utility");
+    expect([[...nav.applied], [...nav.covered], [...nav.recover]]).toEqual([[["Utility", "£900.00"]], [["Utility", "[rows]"]], ["Utility"]]);
+    renameRoom(nav, "Utility", "");
+    renameRoom(nav, "Utility", "Utility");
+    expect([...nav.applied.keys()]).toEqual(["Utility"]);
+    // Desktop P2 on 80a2df11: Move to… with a new room's name typed is a change Save would not keep.
+    const moveField = { value: "Utility" };
+    const root = { querySelectorAll: (selector: string) => selector === 'input[aria-label="New room name"]' ? [moveField] : [] } as unknown as ParentNode;
+    expect(pendingRoomChange(root)).toBe("move");
+    moveField.value = " ";
+    expect(pendingRoomChange(root)).toBeNull();
   });
 
   it("hands off to the full job's quote once the scope is confirmed, so pricing and the customer step happen there", async () => {

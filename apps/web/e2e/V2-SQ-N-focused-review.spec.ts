@@ -149,10 +149,12 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
     await expect(page).toHaveURL(/\/review(#focused-review-words)?$/u);
     await expect(page.getByLabel("Price tile the floor")).toHaveValue("575");
   }
-  // A price the review cannot read is never saved as no price.
+  // A price the review cannot read is never saved as no price: the review disables Save review and Confirm scope
+  // while it shows the problem (desktop P2 on 80a2df11), and nothing is sent.
   await page.getByLabel("Price tile the floor").fill("12,50");
-  await page.getByRole("button", { name: "Save review", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "not a number JobGuard can read" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Check the price for tile the floor" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save review", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Confirm scope", exact: true })).toBeDisabled();
   await page.getByLabel("Price tile the floor").fill("575");
   expect(posts).toEqual([]);
   // Saved, it opens the full job, which shows the price.
@@ -222,6 +224,22 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await page.getByRole("button", { name: "Save review", exact: true }).click();
   expect((await reapplied).status()).toBe(200);
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+  // Desktop P1 on 80a2df11: renaming a room whose one price is applied and saved keeps that price under the new
+  // name, so Save review goes through; and renaming it back does too.
+  const pricedRoom = (await page.getByTestId("room-group").last().getAttribute("aria-label")) ?? "";
+  expect(pricedRoom).not.toBe("");
+  for (const [from, to] of [[pricedRoom, "Utility room"], ["Utility room", pricedRoom]] as const) {
+    const group = page.locator("section.room-group").filter({ has: page.getByRole("heading", { name: from, exact: true }) });
+    await group.locator("details.room-tools > summary").click();
+    await group.getByLabel(`Rename ${from}`, { exact: true }).fill(to);
+    await group.getByRole("button", { name: "Rename", exact: true }).click();
+    await expect(page.getByRole("heading", { name: to, exact: true })).toBeVisible();
+    const renamed = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
+    await page.getByRole("button", { name: "Save review", exact: true }).click();
+    expect((await renamed).status()).toBe(200);
+    await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+    await expect(page.getByRole("alert").filter({ hasText: /changed after its one price|not applied yet/u })).toHaveCount(0);
+  }
   // Desktop P1s on fb969d3c: the rows a one price covers can't change under it. A quantity edited while Undo still
   // shows (the room price box is hidden), or a row moved into the room after it is saved, stops Confirm scope with
   // nothing sent; Undo, or putting the row back, clears it.
