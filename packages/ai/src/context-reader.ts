@@ -276,7 +276,10 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       const tail = value.slice(rate.index + rate[0].length);
       const vat = vatOnly.test(tail);
       const at = rate.index + rate[0].indexOf(rate[1]!);
-      if (pence !== null && saidAmountOpen(hideRoomNumbers(value).slice(0, at), hideRoomNumbers(value).slice(at + rate[1]!.length), "line")) questions.push(`Confirm the rate: ${value.slice(0, 450)}`);
+      // RT-FIX-21 item 10: "30 square metres at 25 a linear metre": the rate is for a different unit, so it stays open.
+      const mismatch = /square|sq|m2|m²/iu.test(m[3]!) ? /\blinear\s/iu.test(rate[0]) : /^linear/iu.test(m[3]!) && /\bsquare\s/iu.test(rate[0]);
+      if (pence !== null && mismatch) questions.push(`Confirm the rate and its unit: ${value.slice(0, 430)}`);
+      else if (pence !== null && saidAmountOpen(hideRoomNumbers(value).slice(0, at), hideRoomNumbers(value).slice(at + rate[1]!.length), "line")) questions.push(`Confirm the rate: ${value.slice(0, 450)}`);
       else if (pence !== null && !vat && !plainCommaTail.test(`,${tail}`) && tail.trim().replace(/^[.,;]$/u, ""))
         questions.push(`Confirm the rate: ${value.slice(0, 450)}`);
       else if (pence !== null) {

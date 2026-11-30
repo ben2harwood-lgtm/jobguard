@@ -340,7 +340,9 @@ export function plainItemBoundary(text: string, i: number, start: number,
       if (roomNext && spokenVerb.test(nextAt(i + 1).slice(roomNext[0].length))) return 1;
     }
     // Continuous speech: "strip out the old kitchen fit six base units" starts a new item at "fit".
+    // RT-FIX-21 item 17: "New suite supply and fit for £3,600": a closing "supply and fit" before the price describes the work before it.
     if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && (spokenVerb.test(nextAt(i + 1)) || ordinaryMakeThat.test(nextAt(i + 1)))
+      && !/^supply\s+(?:and|&)\s+(?:fit|install)(?:ed)?(?:\s*$|\s+(?:for|at)\b|\s*£)/iu.test(nextAt(i + 1))
       && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2) {
       return 1;
     }
@@ -692,7 +694,10 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     // One spoken item with a stated price ("supply and fit one door for three hundred pounds") is a line too; an unclear price stays open.
     // RT-FIX-21 item 11: a room named as its own sentence ("Kitchen. Fit a new worktop for 600 quid.") leads the one item.
     const roomLed = draft.chunks.length === 1 && !!draft.title && roomOnly.test(visibleWorkText(draft.title.value)) && workClause(draft.chunks[0]!.value)
-      && /^[\s,;-]*[.!?:][\s.!?:]*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start)) && !draft.chunks[0]!.correction
+      && (/^[\s,;-]*[.!?:][\s.!?:]*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start))
+        // RT-FIX-21 item 17: "In the kitchen, supply and fit new units for 4,000 pounds." opens the room with a comma.
+        || /^(?:in|on)\s/iu.test(visibleWorkText(draft.title.value)) && /^\s*,\s*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start)))
+      && !draft.chunks[0]!.correction
       // Nothing else said after the one item ("… Should take two weeks" keeps the single open line).
       && !text.slice(draft.chunks[0]!.start + draft.chunks[0]!.value.length).replace(/[\s.!]/gu, "");
     const single = draft.chunks.length === 1 && (workClause(text)
@@ -704,7 +709,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     const correctedTotal = draft.spokenJoins && draft.corrections.some(chunk => total.test(chunk.value));
     if ((said >= 2 && draft.chunks.length > 0 && (recognisedWork || draft.spokenJoins)) || single
       || correctedTotal && recognisedWork) {
-      plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "") ? null : draft.title;
+      plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "")
+        || roomLed && /^(?:in|on)\s/iu.test(visibleWorkText(draft.title?.value ?? "")) ? null : draft.title;
       questions[0] = question("Confirm disposal and waste allowance");
       questions.push(...draft.notes.map(question));
       lines = draft.chunks.map(chunk => {
@@ -718,6 +724,10 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const qualifier = rateAfter(after);
         const per = whole ?? (qualifier?.[1] !== undefined ? qualifier : null);
         // Punctuated text only: unpunctuated speech keeps asking (a per-unit price is never read from run-on words).
+        // RT-FIX-21 item 10: "20 m² at £25 per linear metre": the rate's unit is not the measure's, so ask about the unit.
+        const measureSaid = found ? measureBefore(chunk.value.slice(0, found.at)) : null;
+        if (measureSaid && (measureSaid.unit === "m²" ? /^\s+(?:a|per)\s+linear\s/iu : /^\s+(?:a|per)\s+square\s/iu).test(after))
+          questions.push(question(`Confirm the unit: you said “${chunk.value.slice(0, 400)}”; the rate is for a different unit from the measure.`));
         const measured = found && per?.[1] && !unpunctuatedSpeech(text) && /^(?:square|met(?:re|er)s?|sq|m2|m²|m)$/iu.test(per[1]) ? measureBefore(chunk.value.slice(0, found.at)) : null;
         const perCount = found && per ? spokenQuantity(chunk.value.slice(0, found.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[,;:]$/u, "").trimEnd()) : null;
         const each = !!measured || new RegExp(`^\\s+(?:each|apiece|a piece)${vatTail}?\\.?$`, "iu").test(after) || (!!per && !!perCount && !!per[1] && sameUnit(perCount.unit, per[1]));

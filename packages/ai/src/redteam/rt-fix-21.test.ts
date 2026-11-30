@@ -114,3 +114,47 @@ describe("RT-FIX-21 chatty hosted speech with -ing work verbs", () => {
     expect(readSpokenJob("s", "We're not tiling the floor. Paint the hall £300.").lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["Paint the hall", 30000]]);
   });
 });
+
+describe("RT-FIX-21 multi-line m², per-door, slash and linear rates", () => {
+  it.each([
+    "Kitchen. Fit a new worktop for £600. Bathroom. Tile the floor, 12 square metres at 60 pounds a metre. Hallway. Paint the walls for £300.",
+    "Fit a new worktop for £600.\nTile the floor, 12 square metres at 60 pounds a metre.\nPaint the walls for £300.",
+  ])("12 m² at £60 a metre is £720 among other rows: %s", text => {
+    expect(rows(text).map(row => row.total)).toEqual([60000, 72000, 30000]);
+    expect(readSpokenJob("s", text).lines.map(line => [line.quantity.value, line.unitPricePence.value])).toEqual([[null, 60000], ["12", 6000], [null, 30000]]);
+  });
+  it("fifty pounds per door is £300 for six doors, with other rows", () => {
+    expect(rows("Kitchen. Fit six doors at fifty pounds per door. Paint the walls for £300.").map(row => row.total)).toEqual([30000, 30000]);
+  });
+  it.each(["Tile 20 m² at £50/m².", "Tile the floor, 20 m2 at £50/m2. Paint the walls £300.", "Fit six doors at £50/door."])(
+    "P1-3: a slash rate is never the price of the whole line; it stays open: %s", text => {
+      const first = (lines: { unitPricePence: { value: number | null } }[]) => lines[0]!.unitPricePence.value;
+      expect(first(capture(text).lines)).toBeNull();
+      expect(first(readSpokenJob("s", text).lines)).toBeNull();
+    });
+  it("a square-metre measure at a linear-metre rate stays open in both readers", () => {
+    const text = "Lay 30 square metres at 25 a linear metre.";
+    expect(capture(text).lines.every(line => line.unitPricePence.value === null)).toBe(true);
+    const job = readSpokenJob("s", text);
+    expect(job.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(job.questions.map(q => q.text).join(" ")).toMatch(/Confirm the rate/u);
+  });
+});
+
+describe("RT-FIX-21 items 3 and 17: euro and supply and fit", () => {
+  it.each(["Fit a new boiler for €500.", "Fit a new boiler for 500 euros."])("a euro price is never offered as pounds: %s", text => {
+    expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+  });
+  it("Bathroom. New suite supply and fit for 3,600 pounds. is one row in the bathroom", () => {
+    const text = "Bathroom. New suite supply and fit for 3,600 pounds.";
+    expect(rows(text)).toEqual([{ description: "New suite supply and fit", quantity: "1", price: 360000, total: 360000 }]);
+    expect(room(text)).toEqual(["Bathroom"]);
+  });
+  it("\"In the kitchen, …\" opens the room and is never the title", () => {
+    const text = "In the kitchen, supply and fit new units for 4,000 pounds.";
+    expect(rows(text)).toEqual([{ description: "supply and fit new units", quantity: "1", price: 400000, total: 400000 }]);
+    expect(capture(text).title.value).not.toMatch(/kitchen/iu);
+    expect(room(text)).toEqual(["Kitchen"]);
+  });
+});
