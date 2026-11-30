@@ -135,8 +135,8 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   const named = [...words(plain(rate.name))].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
   const nameFits = named.length > 0 && named.every(word => lineWords.has(word));
   if (!nameFits) return null;
-  // "Supply and fit fencing" includes materials, so a labour rate never prices a line that supplies something.
-  if (rate.kind === "labour") return lineUnit === rateUnit && !/^supply\b/u.test(plain(line.description)) ? named.length : null;
+  // "Supply and fit fencing" includes materials, so a labour rate never prices a line that supplies anything, anywhere.
+  if (rate.kind === "labour") return lineUnit === rateUnit && !/\bsuppl(?:y|ied|ying|ies)\b/u.test(plain(line.description)) ? named.length : null;
   if (!nameIsTheLine(rate, lineTokens)) return null;
   // "6 sockets" has unit "socket" or none; both meet a "Double socket, each" rate. Only the item's own noun counts:
   // "days" or "m" is a different unit even when the line also names the item.

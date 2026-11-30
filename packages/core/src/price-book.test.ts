@@ -149,6 +149,9 @@ describe("V2-Q92 price book", () => {
     const fencing = rate({ kind: "labour", name: "Fencing day", trade: "Carpentry", unit: "day", pencePerUnit: 20_000 });
     expect(priceFromBook([line({ description: "Supply and fit fencing", trade: "Carpentry", unit: "days" })], [fencing])[0])
       .toEqual(expect.objectContaining({ source: "needs_price" }));
+    const panels = rate({ name: "Fencing including supply of panels", trade: "Carpentry", unit: "day", pencePerUnit: 45_000 });
+    expect(priceFromBook([line({ description: "Fencing including supply of panels in the rear garden", trade: "Carpentry", unit: "days" })],
+      [fencing, panels])[0]).toEqual(expect.objectContaining({ source: "needs_price" }));
     expect(priceFromBook([line({ description: "Fencing", trade: "Carpentry", unit: "days" })], [fencing])[0])
       .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 20_000 }));
     const fd30 = rate({ name: "FD30 fire door", trade: "Carpentry", pencePerUnit: 30_000 });
