@@ -1,8 +1,8 @@
 # SQ-1000 findings (30 Nov 2026)
 
-Head tested: `codex/sandbox/rt-fix-21` at 17c72234 (#1156). Saved total = the capture parser's rows (what the review screen starts from), each row quantity x unit price; offered prices = the room and whole-job prices Reader A gives the review.
+Head tested: `codex/sandbox/rt-fix-21` at d40a272c (#1156, RT-FIX-21 repair 2). Saved total = the capture parser's rows (what the review screen starts from), each row quantity x unit price; offered prices = the room and whole-job prices Reader A gives the review.
 
-Corpus: 1,553 cases. Exact 739, asks instead of pricing 668, money wrong 146 (9.4%). Fuzz: 2,000 seeded quotes, 14 money wrong (all SQK-04).
+Corpus: 1,553 cases. Exact 746 (48.0%), asks instead of pricing 683 (44.0%), money wrong 124 (8.0%). Safe (exact or asks): 92.0%. Repair 2 made 22 earlier faults safe. Fuzz: 2,000 seeded quotes, 14 money wrong (all SQK-04).
 
 | Finding | Sev | Cases | Status | What goes wrong |
 | --- | --- | ---: | --- | --- |
@@ -10,10 +10,10 @@ Corpus: 1,553 cases. Exact 739, asks instead of pricing 668, money wrong 146 (9.
 | SQK-02 | P0 | 17 | new | Money already paid or a deposit becomes a priced line and is added to the total ("They've already paid £100", "£250 paid up front", "£100 deposit to book the date", "She paid £250 last week", "£250 already received"). |
 | SQK-03 | P0 | 5 | new | A said room or whole-job total becomes an extra priced line, so the total doubles ("That's £855 for the kitchen", "The whole job comes to £800", "The kitchen total is £600", "so that's £900 in total"). |
 | SQK-04 | P0 | 3 | new | Run-on speech with a room heading and a joiner ("next", "And In the kitchen") drops the first job, and the total still shows as complete. The fuzz test finds 14 of these in 2,000 quotes. |
-| SQK-05 | P0 | 29 | partly known (inc VAT is in RT-FIX-21); these spellings are new | VAT-included spellings beyond "inc VAT" are saved as the before-VAT price: "with VAT", "with the VAT", "including the VAT", "which includes the VAT", "including V.A.T." (also adds rows "A" and "T"), "including VAT that's £360", "with VAT it comes to £360", "All prices include VAT". |
+| SQK-05 | P0 | 26 | partly known (inc VAT is in RT-FIX-21); these spellings are new | VAT-included spellings beyond "inc VAT" are saved as the before-VAT price: "with VAT", "with the VAT", "including the VAT", "which includes the VAT", "including V.A.T." (also adds rows "A" and "T"), "including VAT that's £360", "with VAT it comes to £360", "All prices include VAT". |
 | SQK-06 | P0 | 10 | new ("cancel the door at £100" forms are known) | "Ignore that" after a priced job, and "cancel the first one" in run-on speech, keep the cancelled price. |
-| SQK-07 | P0 | 32 | known area (negated priced work, RT-FIX-21); these forms are extra pins | Negated work keeps its price when it follows another sentence or arrives in lower case: "We won't / We will not / We can't / Don't / We don't need to / They don't want us to … for £150", "The customer will … themselves for £150", "Never mind the patio at £2,000". |
-| SQK-08 | P0 | 9 | known (RT-FIX-21) | Rate per metre against square metres (and the reverse) multiplies anyway: "12 square metres at £40 a metre" saves £480. |
+| SQK-07 | P0 | 17 | known area (negated priced work, RT-FIX-21 repair 2 fixed "We won't" and "We will not"); these forms still fail | Negated work keeps its price when it follows another sentence or arrives in lower case: "We won't / We will not / We can't / Don't / We don't need to / They don't want us to … for £150", "The customer will … themselves for £150", "Never mind the patio at £2,000". |
+| SQK-08 | P0 | 5 | known (RT-FIX-21) | Square metres at a per-metre rate still multiplies: "12 square metres at £40 a metre" saves £480 (m² at "per metre" is fixed in repair 2). |
 | SQK-09 | P1 | 28 | new, policy | "Fit 3 sockets at £85" with no "each" saves £85 for the whole line (with a warning question). The builder almost always means each. Under the money rule this should stay open and ask. |
 | SQK-10 | P0 | 3 | new | Mishearings: "three hundred n fifty pounds" saves £50; "…and a toilet for two hundred" (no "pounds") drops the toilet and the total shows complete. |
 
@@ -64,20 +64,19 @@ Corpus: 1,553 cases. Exact 739, asks instead of pricing 668, money wrong 146 (9.
 - `J-flat-110`: "fit a new worktop for three hundred pounds ignore that" saved [30000] expected []
 
 ### SQK-07
-- `E-negation-002`: "Fit a new worktop for £300. We won't replace the skirting boards for one hundred and fifty pounds." saved [30000, None, 15000] expected [30000]
-- `E-negation-004`: "Take out the old units for £600. We won't lay a new carpet for two hundred pounds." saved [60000, None, 20000] expected [60000]
-- `E-negation-006`: "Tile the floor for £1,250. We won't plaster the ceiling for eighty five pounds." saved [125000, None, 8500] expected [125000]
-- `E-negation-008`: "Fit a new basin for £300. We will not lay a new patio for one hundred and fifty pounds." saved [30000, None, 15000] expected [30000]
-- `E-negation-010`: "Paint the walls for £600. We will not plumb in the washing machine for two hundred pounds." saved [60000, None, 20000] expected [60000]
 - `E-negation-020`: "Plumb in the washing machine for £300. We don't need to tile the floor for one hundred and fifty pounds." saved [30000, 15000] expected [30000]
+- `E-negation-022`: "Board out the loft for £600. We don't need to fit a new basin for two hundred pounds." saved [60000, 20000] expected [60000]
+- `E-negation-024`: "Fit a new front door for £1,250. We don't need to paint the walls for eighty five pounds." saved [125000, 8500] expected [125000]
+- `E-negation-032`: "Fit a new basin for £300. They don't want us to lay a new patio for one hundred and fifty pounds." saved [30000, 15000] expected [30000]
+- `E-negation-034`: "Paint the walls for £600. They don't want us to plumb in the washing machine for two hundred pounds." saved [60000, 20000] expected [60000]
+- `E-negation-036`: "Replace the skirting boards for £1,250. They don't want us to board out the loft for eighty five pounds." saved [125000, 8500] expected [125000]
 
 ### SQK-08
 - `B-mismatch-005`: "Fit skirting, five square metres at forty pounds a metre." saved [20000] expected [None]
 - `B-mismatch-006`: "Fit skirting, 12 square metres at £40 a metre." saved [48000] expected [None]
 - `B-mismatch-007`: "Fit skirting, twenty square metres at forty pounds a metre." saved [80000] expected [None]
 - `B-mismatch-008`: "Fit skirting, 30 square metres at £40 a metre." saved [120000] expected [None]
-- `B-mismatch-009`: "Plaster the walls, five m² at forty pounds per metre." saved [20000] expected [None]
-- `B-mismatch-010`: "Plaster the walls, 12 m² at £40 per metre." saved [48000] expected [None]
+- `K-demo-004`: "Tile the bathroom floor, twenty five square metres at sixty pounds a metre." saved [150000] expected [None]
 
 ### SQK-09
 - `B-counts-127`: "Fit two sockets at £50." saved [5000] expected [10000]

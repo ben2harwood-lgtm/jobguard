@@ -87,22 +87,6 @@
   "verdict": "wrong",
   "finding": "SQK-08"
  },
- "B-mismatch-009": {
-  "verdict": "wrong",
-  "finding": "SQK-08"
- },
- "B-mismatch-010": {
-  "verdict": "wrong",
-  "finding": "SQK-08"
- },
- "B-mismatch-011": {
-  "verdict": "wrong",
-  "finding": "SQK-08"
- },
- "B-mismatch-012": {
-  "verdict": "wrong",
-  "finding": "SQK-08"
- },
  "C-vat-gross-019": {
   "verdict": "wrong",
   "finding": "SQK-05"
@@ -159,14 +143,6 @@
   "verdict": "wrong",
   "finding": "SQK-01"
  },
- "C-vat-gross-049": {
-  "verdict": "wrong",
-  "finding": "SQK-05"
- },
- "C-vat-gross-050": {
-  "verdict": "wrong",
-  "finding": "SQK-05"
- },
  "C-vat-gross-051": {
   "verdict": "wrong",
   "finding": "SQK-05"
@@ -206,26 +182,6 @@
  "D-cancel-037": {
   "verdict": "wrong",
   "finding": "SQK-06"
- },
- "E-negation-002": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "E-negation-004": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "E-negation-006": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "E-negation-008": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "E-negation-010": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
  },
  "E-negation-020": {
   "verdict": "wrong",
@@ -439,10 +395,6 @@
   "verdict": "wrong",
   "finding": "SQK-05"
  },
- "J-flat-100": {
-  "verdict": "wrong",
-  "finding": "SQK-05"
- },
  "J-flat-101": {
   "verdict": "wrong",
   "finding": "SQK-05"
@@ -474,46 +426,6 @@
  "J-flat-129": {
   "verdict": "wrong",
   "finding": "SQK-06"
- },
- "J-flat-131": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "J-flat-132": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "J-flat-133": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "J-flat-134": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "J-flat-152": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "J-flat-153": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "J-flat-154": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "J-flat-155": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "J-flat-156": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
- },
- "J-flat-157": {
-  "verdict": "wrong",
-  "finding": "SQK-07"
  },
  "K-demo-004": {
   "verdict": "wrong",
