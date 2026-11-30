@@ -4727,6 +4727,39 @@ test("Q91 the 2101 migration is safe to run twice", async () => {
   assert.equal(await definition(), before);
 });
 
+// Desktop Codex P1 on 107aebfd: a V2 quote sent before V2 documents listed only their own exclusions (it still lists
+// the practice "Replace shelves" line) is the document the customer agreed to. Reopened after the upgrade, a preview of
+// the same revision returns that sent document rather than a new unsent one, so the acceptance is recorded against its
+// own id and hash, and nothing is sent again.
+test("C6 a quote sent before the exclusions change keeps its document: preview returns it and acceptance records it", async () => {
+  const { draftJob, preview, quote } = await c6Quote();
+  const { cookies } = await signIn("builder");
+  const original = process.env.JOBGUARD_LOCAL_V2;
+  let sent;
+  try {
+    process.env.JOBGUARD_LOCAL_V2 = "0";
+    sent = await preview();
+    await quote.issue(draftJob, sendCommand(sent.view));
+  } finally { process.env.JOBGUARD_LOCAL_V2 = original; }
+  assert.ok(sent.document.exclusions.some(entry => entry.startsWith("Replace shelves")), "the pre-upgrade document lists the practice line");
+  const delivered = await json(await request(`/api/jobs/${draftJob}/quotes/delivery/execute`, { cookies,
+    body: { version: "quote-execute-command.v1", documentId: sent.view.documentId, mode: "success" } }));
+  assert.equal(delivered.status, "simulated_delivery");
+  const counts = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.quote_document_version WHERE job_id=$1) AS documents,
+    (SELECT count(*)::int FROM app.quote_send WHERE job_id=$1) AS sends`, [draftJob])).rows[0];
+  const before = await counts();
+  // After the upgrade (V2 on): the editor reloads and previews the same revision.
+  const reopened = await preview();
+  assert.deepEqual([reopened.view.documentId, reopened.view.contentHash], [sent.view.documentId, sent.view.contentHash],
+    "the sent document, not a new one");
+  assert.deepEqual(await counts(), before, "no new document and no second send");
+  const acceptance = await quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId: sent.view.documentId, documentVersion: sent.view.documentVersion, documentHash: sent.view.contentHash,
+    statedCustomerName: "Fictional C6 Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  assert.equal(acceptance.activeAcceptance.documentId, sent.view.documentId);
+  assert.deepEqual(await counts(), before);
+});
+
 test("C6 preview: a tab showing an older revision is refused, and an exclusion saved before the upgrade gets a new document", async () => {
   const { draftJob, lines, save, sessionId } = await draftForPlan(["Joinery", "Decorating"], ["Fit a shelf", "Paint a door"]);
   const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
