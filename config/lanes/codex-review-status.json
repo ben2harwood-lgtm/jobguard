@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "codex-review-status": {
+      "branches": [
+        "claude/project-thread-wtoyot-main"
+      ],
+      "note": "Merge speed-up (Ben card 29 Nov 18:31, 'Yes to A, B and C'): copy the Codex review verdict into a codex-review commit status so v2/main can require it for auto-merge. T2.",
+      "allow": [
+        ".github/workflows/codex-review-status.yml",
+        "tools/codex-review-status.mjs",
+        "tools/codex-review-status.test.mjs"
+      ]
+    }
+  }
+}
