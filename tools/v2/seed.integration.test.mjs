@@ -3646,12 +3646,22 @@ test("Q97 a quote save racing a line add waits for it, and is not issuable witho
   const gate = held.hold();
   // A: the add has confirmed its scope item and waits at COMMIT, holding the quote scope lock.
   const added = createWorkspaceApplication({ pool: held.pool, sessionId }).quoteLines.add(draftJob, addLine("Race skip"));
-  await gate.atCommit;
-  // B: a save of the old lines waits for A rather than reading the confirmed scope without A's item.
-  const saved = save(1, lines).then(() => "saved", error => error.code);
-  const early = await Promise.race([saved, new Promise(resolve => setTimeout(() => resolve("waiting"), 1500))]);
-  assert.equal(early, "waiting", "the save waits for the open line add");
-  gate.release();
+  let saved;
+  try {
+    await gate.atCommit;
+    // B: a save of the old lines waits for A rather than reading the confirmed scope without A's item. Released only
+    // once PostgreSQL shows B blocked on an advisory lock, so a slow start can't let B read after A commits.
+    saved = save(1, lines).then(() => "saved", error => error.code);
+    let blocked = false;
+    for (let tries = 0; tries < 100 && !blocked; tries++) {
+      blocked = (await admin.query("SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted")).rowCount > 0;
+      if (!blocked) await Promise.race([saved, new Promise(resolve => setTimeout(resolve, 100))]);
+    }
+    assert.ok(blocked, "the save waits on the quote scope lock the open line add holds");
+  } finally {
+    gate.release();
+    await Promise.allSettled([added, saved]);
+  }
   const receipt = await added;
   assert.equal(await saved, "saved");
   const after = await latest();
