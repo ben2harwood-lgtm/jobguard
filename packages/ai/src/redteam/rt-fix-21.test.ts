@@ -63,3 +63,15 @@ describe("RT-FIX-21 hosted speech: chatty punctuated sentences with pound signs"
     expect(room(chatty)).toEqual(["Kitchen", "Kitchen", "Bathroom", "Bathroom", "Hallway"]);
   });
 });
+
+describe("RT-FIX-21 unpunctuated speech: the next room word starts a new room", () => {
+  const runOn = "kitchen fit a new worktop for six hundred pounds fit three new sockets at eighty five pounds each bathroom tile the floor for two hundred pounds fit a new basin for one hundred and fifty pounds hallway paint the walls for three hundred pounds";
+  it("gives five priced rows, no room word stuck to a row, and a real title", () => {
+    const lines = rows(runOn);
+    expect(lines.map(row => row.description)).toEqual(["fit a new worktop", "fit three new sockets", "tile the floor", "fit a new basin", "paint the walls"]);
+    expect(lines.map(row => row.total)).toEqual([60000, 25500, 20000, 15000, 30000]);
+    expect(room(runOn)).toEqual(["Kitchen", "Kitchen", "Bathroom", "Bathroom", "Hallway"]);
+    expect(capture(runOn).title.value).not.toBe("Work described in your words");
+    expect(capture(runOn).title.value).toMatch(/kitchen/iu);
+  });
+});

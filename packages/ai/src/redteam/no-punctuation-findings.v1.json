@@ -62,7 +62,8 @@
     "issues": [
       "description",
       "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -71,7 +72,8 @@
     "issues": [
       "description",
       "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -90,7 +92,8 @@
     "issues": [
       "description",
       "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -99,7 +102,8 @@
     "issues": [
       "description",
       "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {

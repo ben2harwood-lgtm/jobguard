@@ -290,7 +290,15 @@ export function plainRecognition(text: string) {
     }
     if (lastComplete >= 0) clauseTotals.fill(1, clause.index, lastComplete + 1);
   }
-  return { unpunctuated: unpunctuatedSpeech(text), next: (from: number) => visible.slice(at(from)), totalAt: (from: number) => !!clauseTotals[at(from)] };
+  // RT-FIX-21: run-on speech that leads two or more stretches with a bare room word ("kitchen fit …, bathroom tile …")
+  // uses those words as room breaks; one room word on its own, or any spoken correction, keeps the earlier reading.
+  const unpunctuated = unpunctuatedSpeech(text);
+  let leads = 0;
+  if (unpunctuated) for (const room of visible.matchAll(new RegExp(`(?<![\\p{L}])${roomPart}(?![\\p{L}])\\s+`, "giu"))) {
+    if (/\b(?:in|on|the|my|your|their|our)\s+$/iu.test(visible.slice(Math.max(0, room.index - 8), room.index))) continue;
+    if (spokenVerb.test(visible.slice(room.index + room[0].length, room.index + room[0].length + 60))) leads++;
+  }
+  return { unpunctuated, roomLeads: leads >= 2 && !new RegExp(spokenCorrection.source, "iu").test(visible), next: (from: number) => visible.slice(at(from)), totalAt: (from: number) => !!clauseTotals[at(from)] };
 }
 
 const spokenRoomJoin = new RegExp(`^(\\s+(?:and\\s+)?)in\\s+(?:the\\s+)?${roomPart}(?![\\p{L}])\\s+`, "iu");
@@ -322,6 +330,12 @@ export function plainItemBoundary(text: string, i: number, start: number,
   }
   const separator = char === "," ? "," : /^(?: and | then )/iu.exec(text.slice(i, i + 6))?.[0];
   if (!separator) {
+    // RT-FIX-21: "… eighty five pounds each bathroom tile the floor": after a priced clause, a room word then a work verb
+    // starts the next item (the room opens for it), never stays on the row before.
+    if (recognition?.roomLeads && /\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && amounts(text.slice(start, i)).length) {
+      const roomNext = new RegExp(`^${roomPart}(?![\\p{L}])\\s+`, "iu").exec(nextAt(i + 1));
+      if (roomNext && spokenVerb.test(nextAt(i + 1).slice(roomNext[0].length))) return 1;
+    }
     // Continuous speech: "strip out the old kitchen fit six base units" starts a new item at "fit".
     if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && (spokenVerb.test(nextAt(i + 1)) || ordinaryMakeThat.test(nextAt(i + 1)))
       && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2) {
@@ -392,7 +406,9 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       const subject = /^(?:we're|we are|we'll|we will|i'm|i am|i'll|i will|we need to|we have to)\s+(?!not\b|n't\b)(?=\p{L})/iu.exec(value);
       if (subject) { value = value.slice(subject[0].length); at += subject[0].length; }
     }
-    const room = recognition.unpunctuated ? workRoomPrefix.exec(value) : null;
+    // RT-FIX-21: a bare room word before a work verb ("kitchen fit a new worktop …") opens that room too.
+    const bare = recognition.roomLeads && !workRoomPrefix.test(value) ? new RegExp(`^${roomPart}(?![\\p{L}])\\s+`, "iu").exec(value) : null;
+    const room = recognition.unpunctuated ? workRoomPrefix.exec(value) ?? (bare && spokenVerb.test(value.slice(bare[0].length)) ? bare : null) : null;
     if (room && workClause(value.slice(room[0].length))) {
       const heading = room[0].trimEnd();
       chunks.push({ value: heading, start: at });
@@ -652,6 +668,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   if (titles.length > 1) questions.push(question("Confirm which stated job title applies"));
   let lines: JobRecordProposal["lines"];
   let plainTitle: Cell | null = null;
+  let roomsTitle: string | null = null;
   if (!items.length) {
     const draft = plainDraft(text);
     for (const chunk of draft.chunks) if (chunk.correction) {
@@ -661,6 +678,11 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     // after it (Reader A labels them); it is never a work row itself.
     // The row decision below still counts the room clause, so "Jones flat. In the kitchen. Fit six doors …" keeps its parsed row.
     const said = draft.chunks.length;
+    // RT-FIX-21: run-on speech that names rooms but no title is named from those rooms ("Kitchen, bathroom and hallway").
+    // Only bare room words lead like headings; "in the kitchen …" is said mid-flow and keeps the default title.
+    const roomChunks = draft.chunks.filter(chunk => !chunk.inferred && roomOnly.test(visibleWorkText(chunk.value))).map(chunk => visibleWorkText(chunk.value));
+    const named = [...new Set(roomChunks.map(value => value.replace(/^(?:(?:and|then|the)\s+)+/iu, "").replace(/[\s,:-]+$/u, "").toLowerCase()))];
+    roomsTitle = plainRecognition(text).roomLeads && named.length && !roomChunks.some(value => /^(?:(?:and|then)\s+)*(?:in|on|upstairs|downstairs)\b/iu.test(value)) ? (named.length === 1 ? named[0]! : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`).replace(/^./u, c => c.toUpperCase()).slice(0, 200) : null;
     draft.chunks = draft.chunks.filter(chunk => chunk.inferred || !roomOnly.test(visibleWorkText(chunk.value)));
     if (draft.chunks.length && workClause(text)) plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "") ? null : draft.title;
     // One spoken item with a stated price ("supply and fit one door for three hundred pounds") is a line too; an unclear price stays open.
@@ -806,6 +828,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       ? { value: titleValue, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4), titleValue.length) }
       : plainTitle && (punctuatedWorkTitle(text, plainTitle) || !captureWorkClause(text) && !captureWorkClause(plainTitle.value)
         && !amounts(plainTitle.value).length && (!unpunctuatedSpeech(text) || namedClause(plainTitle.value))) ? { value: plainTitle.value, provenance: extracted(plainTitle.start, plainTitle.value.length) }
+      : roomsTitle && lines.length > 1 ? { value: roomsTitle, provenance: { kind: "inferred" as const, note: "Named from the rooms said; no job title was stated" } }
       : { value: "Work described in your words", provenance: defaulted("No job title was stated") },
     lines,
     ...(wholeJobPrice ? { wholeJobPrice } : {}),
