@@ -119,6 +119,9 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   const nameFits = named.length > 0 && named.every(word => lineWords.has(word));
   if (!nameFits) return null;
   if (rate.kind === "labour") return lineUnit === rateUnit ? named.length : null;
+  // "Remove double sockets" is not fitting them: the fitted price does not apply unless the rate names that work.
+  const rateWords = words(rate.name);
+  if ([...lineWords].some(word => NOT_FITTING.has(word) && !rateWords.has(word))) return null;
   if (!phraseEndsItem(tokens(rate.name).filter(token => token !== "|" && !STOP_WORDS.has(token)), lineTokens)) return null;
   // "6 sockets" has unit "socket" or none; both meet a "Double socket, each" rate. Only the item's own noun counts:
   // "days" or "m" is a different unit even when the line also names the item.
@@ -126,8 +129,28 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   return unitFits ? named.length : null;
 }
 
-/** A line that joins items ("sockets and switches", "doors, then skirting") holds more than one price; one rate never covers it. */
-const JOINS_ITEMS = /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[&+]/u;
+/** Where a line can join one item to another: "and", "plus", "then", "&", "+", a comma or a semicolon (not 1,200). */
+const ITEM_JOINS = /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[&+;]|,(?!\d)/u;
+/** Words that say what is done, not what is priced: "supply and fit", "remove and refit", "fit, then test". */
+const WORK_VERBS = new Set(["install", "hang", "rehang", "refit", "reinstall", "remove", "removal", "strip", "test", "commission",
+  "connect", "reconnect", "disconnect", "prepare", "prep", "make", "good", "finish", "clean", "dispose", "take", "out", "up", "down",
+  "away", "off", "lay", "fix", "secure", "replace", "renew", "repair", "move", "relocate", "set", "mark", "check", "it", "them"]);
+/**
+ * Work that is not fitting a new item: an item's fitted price (or a material's sell price) never covers it, unless the
+ * rate's own name says that work ("Remove radiator").
+ */
+const NOT_FITTING = new Set(["remove", "removal", "strip", "disconnect", "dispose", "move", "relocate", "repair", "refit", "rehang",
+  "reinstall", "reuse", "take", "clear", "demolish", "service", "overhaul", "refurbish", "reposition", "lift"]);
+
+/**
+ * A line names several items when two or more of its joined parts hold a word that is not a work word: "double sockets
+ * and single sockets", "doors, then skirting" and "grout and silicone" do; "supply and fit double sockets" and "fit
+ * double sockets, then test" do not. One rate never prices several items.
+ */
+function namesSeveralItems(description: string): boolean {
+  const parts = description.toLowerCase().split(new RegExp(ITEM_JOINS.source, "gu"));
+  return parts.filter(part => [...words(part)].some(word => !WORK_VERBS.has(word) && !/^\p{N}+$/u.test(word))).length > 1;
+}
 
 /**
  * Fills each line's unit price. A said price is kept exactly. Otherwise the single best-fitting rate (the one whose
@@ -143,7 +166,7 @@ export function priceFromBook(lines: readonly PriceableLine[], rates: readonly P
     if (!parsed.success) throw new RangeError("A line is plain text with a whole, non-negative pence price or none");
     const line = parsed.data;
     if (line.unitPricePence !== null) return { source: "said", unitPricePence: line.unitPricePence };
-    if (JOINS_ITEMS.test(line.description.toLowerCase())) return { source: "needs_price", unitPricePence: null, reason: "several_items" };
+    if (namesSeveralItems(line.description)) return { source: "needs_price", unitPricePence: null, reason: "several_items" };
     const lineWords = words(line.description), lineTokens = tokens(line.description);
     const scored = book.flatMap(rate => { const score = fit(rate, line, lineWords, lineTokens); return score === null ? [] : [{ rate, score }]; });
     if (scored.length === 0) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };
