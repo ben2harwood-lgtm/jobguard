@@ -70,8 +70,15 @@ export function combineLabel(count: number, price: ReturnType<typeof combinedPri
     : `Combined from ${count} rows · ${pounds(price.unitPricePence)}`;
 }
 
-export function splitBeforeLabel(parentTotal: number | null): string {
-  return parentTotal === null ? "Before the split: this row had no price" : `Before the split: ${pounds(parentTotal)} for the whole row`;
+export function splitBeforeLabel(parentTotal: number | null, quantity: string | null = null, unit: string | null = null): string {
+  const before = parentTotal === null ? "Before the split: this row had no price" : `Before the split: ${pounds(parentTotal)} for the whole row`;
+  const share = splitChildQuantity(quantity) === null ? ` · ${[quantity!.trim(), unit?.trim()].filter(Boolean).join(" ")} to share between the parts` : "";
+  return before + share;
+}
+/** Second desktop review P2-7: a split part never inherits a measured quantity, or six doors split in two are quoted as twelve.
+ * One item stays one item each; anything else is left for the builder to share out before the parts can be accepted. */
+export function splitChildQuantity(quantity: string | null): string | null {
+  return quantity === null || quantity.trim() === "1" ? "1" : null;
 }
 
 const wholeJobQuestion = /^You said “(.+)”\. Add a price to each line, or put it on one line\.$/u;
@@ -88,7 +95,7 @@ export function wholeJobLabel(words: string, total: ReturnType<typeof runningTot
 export function originNote<L extends Priced & { scopeItemId: string; parentScopeItemIds: string[] }>(line: L, lines: readonly L[]): string | null {
   if (!line.parentScopeItemIds.length) return null;
   const parents = lines.filter(other => line.parentScopeItemIds.includes(other.scopeItemId));
-  if (parents.length === 1 && parents[0]!.disposition === "split") return splitBeforeLabel(lineTotalPence(parents[0]!));
+  if (parents.length === 1 && parents[0]!.disposition === "split") return splitBeforeLabel(lineTotalPence(parents[0]!), parents[0]!.quantity, (parents[0] as L & { unit?: string | null }).unit ?? null);
   const room = (line as L & { room?: string; description?: string }).room;
   // A one-price room row says what the rows came to beside the room price, never "Combined from N rows · £sum".
   if (parents.length > 1 && parents.every(parent => parent.disposition === "merged") && room !== undefined
@@ -126,25 +133,28 @@ export function roomName(text: string): string | null {
   return name.length >= 1 && name.length <= 100 ? name : null;
 }
 
-/** Moving a row changes only its room. */
+/**
+ * A one-price row names its room ("Bathroom: Tile the floor; …"). When that row goes to another room, by a move, a
+ * rename or a merge of rooms, its prefix follows, so the customer never reads bathroom work under a Kitchen heading
+ * (#1132 review; second desktop review P2-9). Any other words the builder typed are kept as they are. If the new name
+ * cannot fit the 500-character description, the old prefix is still dropped.
+ */
+function withRoom<L extends Pick<RoomRow, "room">>(line: L, to: string): L {
+  const named = line as L & { description?: unknown; parentScopeItemIds?: unknown }, prefix = `${line.room}: `;
+  const combined = Array.isArray(named.parentScopeItemIds) && named.parentScopeItemIds.length > 1;
+  if (!combined || typeof named.description !== "string" || !named.description.startsWith(prefix)) return { ...line, room: to };
+  const rest = named.description.slice(prefix.length);
+  return { ...line, room: to, description: to.length + 2 + rest.length <= 500 ? `${to}: ${rest}` : rest };
+}
+
+/** Moving a row changes its room, and a one-price row's room prefix with it. */
 export function moveToRoom<L extends Pick<RoomRow, "id" | "room">>(lines: readonly L[], id: string, room: string): L[] {
-  return lines.map(line => line.id === id ? { ...line, room } : line);
+  return lines.map(line => line.id === id ? withRoom(line, room) : line);
 }
 
 /** Renaming a room, or merging it into another, moves every row in it and keeps their order. */
 export function renameRoom<L extends Pick<RoomRow, "room">>(lines: readonly L[], from: string, to: string): L[] {
-  // A one-price row names its room ("Bathroom: Tile the floor; …"). Renaming the room renames that prefix too, so the
-  // customer never sees two locations; any other words the builder typed are kept as they are (#1132 review).
-  const prefix = `${from}: `;
-  return lines.map(line => {
-    if (line.room !== from) return line;
-    const named = line as L & { description?: unknown; parentScopeItemIds?: unknown };
-    const combined = Array.isArray(named.parentScopeItemIds) && named.parentScopeItemIds.length > 1;
-    if (combined && typeof named.description === "string" && named.description.startsWith(prefix)
-      && to.length + 2 + named.description.length - prefix.length <= 500)
-      return { ...line, room: to, description: `${to}: ${named.description.slice(prefix.length)}` };
-    return { ...line, room: to };
-  });
+  return lines.map(line => line.room === from ? withRoom(line, to) : line);
 }
 
 /** An absorbed row as the one-price scope names it: its own words, plus its quantity and unit unless it is one item. */

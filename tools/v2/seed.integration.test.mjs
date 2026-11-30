@@ -2954,13 +2954,36 @@ const sqeSnapshot = async documentId => (await admin.query(
   "SELECT snapshot, content_hash FROM app.quote_document_version WHERE id=$1", [documentId])).rows[0];
 
 test("#1132 review: a bathroom shown as one figure is never previewed while a line's wording says its price", async () => {
-  const said = sqeRooms.map(([description, room, rate]) => [description === "Tile the bathroom walls" ? "Tile the bathroom walls eight hundred pounds" : description, room, rate]);
-  const { ids, save, preview } = await sqeQuote("builder", "customer@jobguard-v2.invalid", said);
+  // Second desktop review P1-5: the typed Smith example's bare figure ("fit new ones for 2400") counts as a price too.
+  for (const priced of ["Tile the bathroom walls eight hundred pounds", "fit new ones for 2400"]) {
+    const said = sqeRooms.map(([description, room, rate]) => [description === "Tile the bathroom walls" ? priced : description, room, rate]);
+    const { context, jobId, ids, lines, save, preview } = await sqeQuote("builder", "customer@jobguard-v2.invalid", said);
+    await save(0, sqeLayout()(ids));
+    await assert.rejects(preview(), { message: "QUOTE_ROOM_PRICE_IN_WORDING" }, priced);
+    await save(1, sqeLayout("itemised")(ids));
+    const shown = await preview();
+    assert.ok(shown.document.lines.some(line => line.description === priced));
+    // Reworded for the customer, the room is one figure again, and neither the PDF nor the customer's page carries the line price.
+    lines[1].description = "Tile the bathroom walls";
+    await save(2, sqeLayout()(ids));
+    const { view, document } = await preview();
+    assert.ok(!document.lines.some(line => line.description === priced));
+    const pdf = new TextDecoder().decode((await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId)).pdf);
+    assert.match(pdf, /\(Room total GBP 1300\.00\) Tj/u);
+    assert.doesNotMatch(pdf, /2400|eight hundred/u);
+    assert.doesNotMatch(JSON.stringify((await sqeSnapshot(view.documentId)).snapshot), /2400|eight hundred/u);
+  }
+});
+test("second desktop review P2-8: an exclusion with 500-character words and a 200-character reason previews and prints in full", async () => {
+  const { context, jobId, ids, lines, save, preview } = await sqeQuote();
+  lines[3].description = "Replace the kitchen shelves ".repeat(20).slice(0, 500).trim().padEnd(500, "s");
+  lines[3].exclusionReason = "Customer is keeping the shelves ".repeat(8).slice(0, 200).trim().padEnd(200, "k");
   await save(0, sqeLayout()(ids));
-  await assert.rejects(preview(), { message: "QUOTE_ROOM_PRICE_IN_WORDING" });
-  await save(1, sqeLayout("itemised")(ids));
-  const shown = await preview();
-  assert.ok(shown.document.lines.some(line => line.description === "Tile the bathroom walls eight hundred pounds"));
+  const { view, document } = await preview();
+  assert.deepEqual(document.exclusions, [`${lines[3].description}: ${lines[3].exclusionReason}`]);
+  assert.equal(document.exclusions[0].length, 702);
+  const { pdf } = await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId);
+  assert.match(new TextDecoder().decode(pdf), /\(EXCLUSIONS\) Tj/u);
 });
 test("SQ-E done when: the customer's quote is laid out by room, the bathroom as one figure, and reopening keeps it", async () => {
   const { app, context, jobId: roomsJob, ids, save, preview } = await sqeQuote();
