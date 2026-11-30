@@ -102,8 +102,16 @@ describe("V2-D5B-B crew briefs boundary", () => {
   });
   it.each([{}, { ...command(), expectedVersion: -1 }, { ...command(), tenantId: jobId },
     { ...command(), actorMembershipId: jobId }, { ...command(), photoIds: ["invalid"] },
-    { ...command(), accessWindow: "Mornings, £250 extra" }])("refuses malformed commands and authority overrides", async input => {
+    { ...command(), accessWindow: "" }, { ...command(), accessWindow: "Mornings", tenantId: jobId }])("refuses malformed commands and authority overrides", async input => {
     expect((await post(input)).status).toBe(400); expect(mocks.workspace).not.toHaveBeenCalled();
+  });
+  it("lets a free-worded access window reach D4, which replays a receipt saved before the fixed form or refuses it", async () => {
+    const legacy = { ...command(), accessWindow: "Mornings, £250 extra" };
+    expect((await post(legacy)).status).toBe(200);
+    expect(mocks.generate).toHaveBeenCalledWith(jobId, legacy);
+    mocks.generate.mockRejectedValue(new CrewBriefError("CREW_BRIEF_INVALID_COMMAND"));
+    const refused = await post(legacy);
+    expect(refused.status).toBe(400); expect(await refused.json()).toEqual({ code: "CREW_BRIEF_INVALID_COMMAND" });
   });
   it("refuses malformed JSON before calling the application", async () => {
     const response = await POST(new Request("http://127.0.0.1:3400", { method: "POST", headers: { origin }, body: "{" }), params);
