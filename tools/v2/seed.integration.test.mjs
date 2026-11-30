@@ -2942,7 +2942,11 @@ test("a crew brief command retried against another job conflicts and briefs noth
   const { draftJob } = await draftForPlan(["Tiling"], ["Tile the porch"]);
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const first = command("tiler", { expectedVersion: (await latest())?.version ?? 0 });
-  await crewBriefs.generate(jobId, first);
+  // Desktop P3 on b6568469: an uppercase job id still files the event under the job's own id.
+  await crewBriefs.generate(jobId.toUpperCase(), first);
+  const { rows: events } = await admin.query(`SELECT subject_ref FROM app.audit_event
+    WHERE event_type = 'v2_crew_brief.generated' AND payload->'references'->>'commandId' = $1`, [first.commandId]);
+  assert.deepEqual(events.map(event => event.subject_ref), [jobId.toLowerCase()]);
   await assert.rejects(crewBriefs.generate(draftJob, first), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
   const { rows: [other] } = await admin.query(`SELECT
     (SELECT count(*)::int FROM app.v2_crew_brief WHERE job_id = $1) AS briefs,
@@ -2955,6 +2959,14 @@ test("a crew brief command retried against another job conflicts and briefs noth
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [receipt.tenant_id, draftJob, first.commandId, receipt.trade,
     receipt.expected_version, receipt.access_window, receipt.photo_ids, receipt.brief_version, receipt.actor_membership_id]),
     error => error.code === "23505" && error.constraint === "v2_crew_brief_command_once");
+  // Desktop P1 on b6568469: a database made before the claim existed gets it when 2107 runs again.
+  const claim = async () => (await admin.query(`SELECT count(*)::int AS n FROM pg_constraint
+    WHERE conrelid = 'app.v2_crew_brief_command'::regclass AND conname = 'v2_crew_brief_command_once'`)).rows[0].n;
+  await admin.query("ALTER TABLE app.v2_crew_brief_command DROP CONSTRAINT v2_crew_brief_command_once");
+  assert.equal(await claim(), 0);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
+  assert.equal(await claim(), 1);
+  await assert.rejects(crewBriefs.generate(draftJob, first), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
 });
 
 test("D4: a revoked or wrong-subject photo can't be picked, and a brief holding one reads as out of date", async () => {

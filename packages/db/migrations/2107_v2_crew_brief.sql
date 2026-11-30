@@ -63,6 +63,15 @@ BEGIN
       REFERENCES app.v2_crew_brief (tenant_id, job_id, trade, expected_version)
   );
 
+  -- A rehearsal database made by the earlier D4 migration already has the receipt table, so CREATE TABLE IF NOT
+  -- EXISTS skips the claim above. Add it here (desktop P1 on b6568469). The unique index is built over every row,
+  -- whatever row security hides from this role, so a command id that already names two jobs stops the upgrade.
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'app.v2_crew_brief_command'::regclass
+      AND conname = 'v2_crew_brief_command_once') THEN
+    ALTER TABLE app.v2_crew_brief_command
+      ADD CONSTRAINT v2_crew_brief_command_once UNIQUE (tenant_id, command_id);
+  END IF;
+
   ALTER TABLE app.v2_crew_brief ENABLE ROW LEVEL SECURITY;
   ALTER TABLE app.v2_crew_brief FORCE ROW LEVEL SECURITY;
   ALTER TABLE app.v2_crew_brief_photo ENABLE ROW LEVEL SECURITY;

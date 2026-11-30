@@ -249,7 +249,7 @@ export class CrewBriefRepository {
     const sha = (value: unknown) => createHash("sha256").update(typeof value === "string" ? value : canonical(value)).digest("hex");
     // Identifiers and counts only; the free-text trade, access window and brief content are hashed.
     return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
-      eventType: "v2_crew_brief.generated", subjectType: "job", subjectRef: jobId,
+      eventType: "v2_crew_brief.generated", subjectType: "job", subjectRef: jobId.toLowerCase(),
       payload: {
         references: { commandId: command.commandId, quoteRevisionId: content.quoteRevisionId,
           expectedVersion: String(command.expectedVersion), briefVersion: String(briefVersion + 1), outcome,
