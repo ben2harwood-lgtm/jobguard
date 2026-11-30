@@ -43,6 +43,9 @@ export function amountAccounting(output: Output, text: string) {
       && holders.some(question => /^Confirm price:/u.test(question));
     return { amount, fixed: prices.length, open: prices.length ? 0 : holders.length ? (duplicate ? 2 : 1) : 0 };
   });
+  // RT-FIX-19 round 6: each fixed value must be the pence its own cited words say (a swapped £100/£300 fails).
+  const misread = fixed.filter(price => price.provenance.kind === "extracted"
+    && spokenNumbers.money(text.slice(price.provenance.span.start, price.provenance.span.end)) !== price.value);
   const unmatched = fixed.filter(price => price.provenance.kind !== "extracted" || !mentions.some(amount =>
     price.provenance.kind === "extracted" && price.provenance.span.start === amount.index
       && price.provenance.span.end === amount.index + amount.text.length));
@@ -53,5 +56,6 @@ export function amountAccounting(output: Output, text: string) {
     openPence: entries.reduce((sum, entry) => sum + BigInt(entry.amount.pence ?? spokenNumbers.money(entry.amount.text) ?? 0) * BigInt(entry.open), 0n),
     issues: [...entries.filter(entry => entry.fixed + entry.open !== 1).map(entry =>
       `${entry.amount.index}:${entry.amount.text}: fixed=${entry.fixed}, open=${entry.open}`),
-      ...unmatched.map(price => `Unmatched fixed price: ${price.value}`)] };
+      ...unmatched.map(price => `Unmatched fixed price: ${price.value}`),
+      ...misread.map(price => `Fixed price ${price.value} differs from its cited words`)] };
 }

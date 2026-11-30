@@ -65,7 +65,8 @@ export const spokenNumbers: SpokenNumberReader = {
     let ownAfter = itemClauses(after)[0] ?? after;
     // "paint wall £300 cancel that door": a withdrawal naming other work belongs to that work (the draft resolves
     // it), never to this amount. One that names this work ("… cancel that wall") still opens it.
-    const named = /^\s*(?:and\s+|then\s+)?(?:scratch|scrap|forget|cancel)\s+(?:that|the|this)?\s*([\p{L}\s'-]+?)\s*(?:[.,;!?]|$)/iu.exec(ownAfter);
+    // RT-FIX-19 round 6: "cancel the door at £100" names the door although it repeats a price.
+    const named = /^\s*(?:and\s+|then\s+)?(?:scratch|scrap|forget|cancel)\s+(?:that|the|this)?\s*([\p{L}\s'-]+?)\s*(?:[.,;!?]|$|\s(?:at|for)\s+(?:£|\d)|£|\d)/iu.exec(ownAfter);
     const stop = new Set(["that", "the", "this", "a", "an", "one", "bit", "item", "line", "price", "it", "and", "then"]);
     const nouns = (value: string) => (value.toLowerCase().match(/\p{L}+/gu) ?? []).filter(word => !stop.has(word));
     // RT-FIX-19 round 5: the whole name decides ("… back door £120 cancel the front door" names other work).
@@ -88,7 +89,12 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
   // A mutated draft (including its questions/citations) still takes the normal fail-closed check.
   const provenance = understanding.title.provenance;
   const structured = provenance.kind === "extracted" ? structuredTitleTotal(provenance.span.sourceId, sourceText) : null;
-  if (structured && sameValue(understanding, structured)) return structured;
+  // RT-FIX-19 round 6: the money, quantities, bases and citations decide; an added review question never changes them.
+  if (structured) {
+    const { questions: asked, ...money } = understanding, { questions: own, ...record } = structured;
+    if (sameValue(understanding, structured)) return structured;
+    if (sameValue(money, record)) return { ...structured, questions: [...own, ...asked.filter(question => !own.some(item => sameValue(item, question)))] };
+  }
   // Reader B must also reject retracted numbers, even when its own proposed output kept them.
   // Reuse the draft's correction targets, including back-references across sentences.
   const check = (candidate: JobUnderstanding) => {
@@ -486,7 +492,7 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
   // RT-FIX-19 round 5: a record of only JOB and ITEM lines whose title amount is a deposit or part payment reads as the
   // capture grammar reads it ("JOB: Kitchen refit £300 deposit" is asked about, never a speech line priced £300).
   const recordOnly = text.split(/\r?\n/u).every(line => !line.trim() || /^\s*(?:JOB|ITEM):/u.test(line));
-  const partPayment = /\b(?:deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account)\b/iu;
+  const partPayment = /\b(?:deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding)\b/iu;
   if (!proposal.wholeJobPrice && !(recordOnly && partPayment.test(proposal.title.value) && mentionedAmounts(proposal.title.value).length)) return null;
   // A room named in the job title ("Kitchen refit") is where the items are, as the speech reader would place them.
   const titled = proposal.title.provenance.kind === "extracted" ? roomMention.exec(proposal.title.value) : null;

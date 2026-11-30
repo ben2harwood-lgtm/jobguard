@@ -120,3 +120,52 @@ describe("RT-FIX-19 round 5 P2s", () => {
     expect(output.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["Fit units", 30000]]);
   });
 });
+
+// RT-FIX-19 round 6 (Ben's allowance file, 30 Nov 20:51): desktop review 7290265018. Each case failed before the fix.
+describe("RT-FIX-19 round 6", () => {
+  const priced = (output: ReturnType<(typeof readers)[keyof typeof readers]>) => output.lines.map(line => line.unitPricePence.value);
+  it.each(names)("1: %s 'make that slightly higher at £120' adjusts a price: both amounts open, no second item", name => {
+    const output = readers[name]("Fit the door £100. Make that slightly higher at £120.");
+    expect(priced(output)).toEqual([null]);
+  });
+  it.each(names)("2: %s 'Make that door fit properly for £200' is one item; the frame keeps £100", name => {
+    expect(prices("Paint the frame £100. Make that door fit properly for £200.", name).map(([, pence]) => pence)).toEqual([10000, 20000]);
+  });
+  it.each(names)("3: %s a withdrawal repeating the door's price opens only the door", name => {
+    const rows = prices("Fit door £100 then paint wall £300 cancel the door at £100", name);
+    expect(rows.find(([d]) => /door/u.test(String(d)))?.[1] ?? null).toBeNull();
+    expect(rows.find(([d]) => /wall/u.test(String(d)))?.[1]).toBe(30000);
+  });
+  it.each(names)("3: %s two doors and 'Cancel the door.' price neither and ask about both", name => {
+    const text = "Fit door £100. Fit door £120. Cancel the door.";
+    const output = readers[name](text);
+    expect(priced(output).every(pence => pence === null)).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+  it.each(names)("4: %s a payment already made is never the whole-job price", name => {
+    const output = readers[name]("JOB: Kitchen refit, customer already paid £300\nITEM: Fit units | £300");
+    expect("wholeJobPrice" in output ? output.wholeJobPrice : null).toBeNull();
+    expect(questionsOf(output).some(q => q.includes("£300"))).toBe(true);
+  });
+  it.each(names)("5: %s asks about the door's original £100 although the wall also says £100", name => {
+    const text = "Fit door £100. Make that £120. Paint wall at about £100.";
+    const output = readers[name](text);
+    expect(questionsOf(output).some(q => q.includes("source characters 10-13"))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+  it("6: an added review question never changes a structured draft's money", () => {
+    const text = "JOB: Fictional £300 job\nITEM: Paint walls | QTY:3 | UNIT:room | £100.00";
+    const { timeline: _t, ...understanding } = readSpokenJob("s", text);
+    const asked = { ...understanding, questions: [...understanding.questions, { text: "Check access with the customer" }] };
+    const checked = checkSpokenNumbers(asked, text);
+    expect(checked.lines.map(line => [line.quantity.value, line.unitPricePence.value])).toEqual([["3", 10000]]);
+    expect(checked.questions.map(q => q.text)).toContain("Check access with the customer");
+  });
+  it("7: the accounting check fails when two fixed prices are swapped between their citations", () => {
+    const text = "Fit door £100. Paint wall £300.";
+    const output = readers.capture(text);
+    const swapped = { ...output, lines: [{ ...output.lines[0]!, unitPricePence: { ...output.lines[0]!.unitPricePence, value: 30000 } }, { ...output.lines[1]!, unitPricePence: { ...output.lines[1]!.unitPricePence, value: 10000 } }] } as typeof output;
+    expect(amountAccounting(output, text).issues).toEqual([]);
+    expect(amountAccounting(swapped, text).issues).not.toEqual([]);
+  });
+});
