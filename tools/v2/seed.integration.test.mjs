@@ -2758,9 +2758,9 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   const { rows: [{ id: actorId }] } = await admin.query("SELECT id FROM app.membership WHERE tenant_id = $1 LIMIT 1", [DEMO_TENANT_ID]);
   const diaryCommand = randomUUID();
   await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
-    result, actor_membership_id, completed_at) VALUES ($1, $2, 'job_source.diary', $1::text, $3, 'succeeded', $4, $5, now())`,
+    result, actor_membership_id, completed_at) VALUES ($1, $2, 'job_source.diary', $6, $3, 'succeeded', $4, $5, now())`,
   [diaryCommand, DEMO_TENANT_ID, "e".repeat(64), { version: "job-source-intake-receipt.v1", jobId: importedJob, sourceKind: "diary",
-    record: { text: "Fictional diary note on the imported job" } }, actorId]);
+    record: { text: "Fictional diary note on the imported job" } }, actorId, diaryCommand]);
   const diaryReceipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
     "SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", [diaryCommand]))).rows[0].n;
   assert.deepEqual([await diaryReceipts(owner), await diaryReceipts(other)], [1, 0], "a diary entry's receipt is the owner's only");
@@ -3198,7 +3198,10 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
   // A row written while a parent it names was still being copied (a quote draft and its current revision name each
   // other) took that parent's mapped id; when the parent then fell back to the job's own row, the row is repointed.
   const settle = async () => {
-    for (const [old, target] of alias) for (const [table, { mapped }] of shapes) for (const name of mapped)
+    const uuidText = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+    // Only a uuid key is mapped; a keyed text value (a hash) that fell back keeps its own column.
+    for (const [old, target] of alias) if (uuidText.test(String(old)) && uuidText.test(String(target)))
+      for (const [table, { mapped }] of shapes) for (const name of mapped)
       await client.query(`UPDATE ${table} SET "${name}" = $1 WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
   };
   return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
