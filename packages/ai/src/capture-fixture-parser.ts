@@ -111,7 +111,7 @@ const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b/iu;
 // Articles still permit noun-led replacements ("make that a fire door £200");
 // all other correction filler keeps the existing unbounded amount-waiting grammar.
 // A price word as the object is always a correction subject ("make that price for the same work £200").
-const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|price|prices|figure|amount|cost|rate|total|charge|quote|sum|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
+const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|price|prices|figure|amount|cost|rate|total|charge|quote|sum|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand|price|prices|figure|amount|cost|rate|total|charge|quote|sum)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
 const ordinaryMakeThat = new RegExp(`^make\\s+that(?=${makeThatWork})`, "iu");
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
 export const spokenCorrection = new RegExp(
@@ -447,8 +447,10 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       && !/^(?:hundred|thousand|million|pounds?|quid|pence|grand|and|details?|include|includes|including)$/u.test(word)) : [];
     // Only a withdrawal naming other work moves out ("… wall £300 cancel that door"); one naming this work stays with it.
     if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length && !amounts(said).length && !mentionedAmounts(said).length
-      && named.length && !named.some(word => subjectWords(description(head)).includes(word))
-      && chunks.slice(0, index).some(earlier => subjectWords(description(earlier.value)).some(word => named.includes(word)))) {
+      // RT-FIX-19 round 5: the whole name decides ("cancel the front door" after "the back door …" names other work,
+      // although both say "door"); the earlier work must carry every named word.
+      && named.length && !named.every(word => subjectWords(description(head)).includes(word))
+      && chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))) {
       separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: chunk.value.slice(cue.index), start: chunk.start + cue.index });
     } else separated.push(chunk);
   }
@@ -468,7 +470,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       };
       // A newly recognised room clause can add a possible correction target,
       // never free a price that the existing correction boundary kept open.
-      const withdrawalSubject = description(chunk.value).split(new RegExp(`[,;.!?]|£?\\d|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!;
+      // RT-FIX-19 round 5: the target is the words after the withdrawal verb ("scrap the door" names the door, never "scrap").
+      const withdrawalSubject = description(withdrawal.test(cue[0]) ? chunk.value.slice(cue.index + cue[0].length) : chunk.value).split(new RegExp(`[,;.!?]|£?\\d|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!;
       const withdrawalNames = subjectWords(withdrawalSubject).filter(word => !(word in numberWords)
         && !/^(?:hundred|thousand|pounds?|quid|pence|and)$/u.test(word));
       const namedWithdrawalTargets = withdrawal.test(cue[0])

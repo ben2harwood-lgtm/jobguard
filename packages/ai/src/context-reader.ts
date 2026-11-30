@@ -68,7 +68,8 @@ export const spokenNumbers: SpokenNumberReader = {
     const named = /^\s*(?:and\s+|then\s+)?(?:scratch|scrap|forget|cancel)\s+(?:that|the|this)?\s*([\p{L}\s'-]+?)\s*(?:[.,;!?]|$)/iu.exec(ownAfter);
     const stop = new Set(["that", "the", "this", "a", "an", "one", "bit", "item", "line", "price", "it", "and", "then"]);
     const nouns = (value: string) => (value.toLowerCase().match(/\p{L}+/gu) ?? []).filter(word => !stop.has(word));
-    if (named && nouns(named[1]!).length && !nouns(named[1]!).some(word => nouns(ownBefore).includes(word))) ownAfter = "";
+    // RT-FIX-19 round 5: the whole name decides ("… back door £120 cancel the front door" names other work).
+    if (named && nouns(named[1]!).length && !nouns(named[1]!).every(word => nouns(ownBefore).includes(word))) ownAfter = "";
     return saidAmountOpen(ownBefore, ownAfter, unit === undefined ? "open" : "line", unit);
   },
 };

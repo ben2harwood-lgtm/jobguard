@@ -72,3 +72,21 @@ describe("RT-FIX-19 round 4", () => {
     expect(cited).toEqual(["£1,200", "£50"]);
   });
 });
+
+// RT-FIX-19 round 5 (Ben allowed, 30 Nov 14:31): desktop review of 014cafe0, P1s. Each case failed before the fix.
+describe("RT-FIX-19 round 5", () => {
+  it.each(names)("1: %s run-on 'cancel the front door' clears the front door and keeps the back door's £120", name => {
+    const rows = prices("Fit the front door £100 then fit the back door £120 cancel the front door", name);
+    expect(rows.find(([d]) => /front/u.test(String(d)))?.[1] ?? null).toBeNull();
+    expect(rows.find(([d]) => /back/u.test(String(d)))?.[1]).toBe(12000);
+  });
+  it.each(names)("2: %s reads 'make that labour rate higher at £200' as a correction: both amounts stay open", name => {
+    const output = readers[name]("Fit the door £100. Make that labour rate higher at £200.");
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(questionsOf(output).some(q => /^A spoken correction/u.test(q))).toBe(true);
+  });
+  it.each(names.flatMap(name => ["Scrap", "Scratch", "Cancel", "Forget"].map(verb => [name, verb] as const)))("3: %s '%s the door.' clears the door and keeps the wall", (name, verb) => {
+    const rows = prices(`Fit door £100. Paint wall £300. ${verb} the door.`, name);
+    expect(rows.map(([, pence]) => pence)).toEqual([null, 30000]);
+  });
+});
