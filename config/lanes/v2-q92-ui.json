@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q92-ui": {
+      "branches": ["claude/project-thread-dhtmmg-ui"],
+      "note": "C11 / Q92-UI step 2, T2: the Your prices screen over the merged price book (#1129) application. No SQL, no migration. PAIR-1 through the workspace, rule 21 origin on POSTs, SX refusal before the workspace.",
+      "test": "tools/v2/prices.browser.test.mjs",
+      "allow": [
+        "apps/web/app/(designed)/prices/page.tsx",
+        "apps/web/app/(designed)/prices/page.test.tsx",
+        "apps/web/app/(designed)/prices/prices-screen.tsx",
+        "apps/web/app/(designed)/prices/prices-form.ts",
+        "apps/web/app/(designed)/prices/prices-form.test.ts",
+        "apps/web/app/(designed)/more/page.tsx",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/api/v2-backend/price-book/shared.ts",
+        "apps/web/app/api/v2-backend/price-book/route.ts",
+        "apps/web/app/api/v2-backend/price-book/route.test.ts",
+        "apps/web/app/api/v2-backend/price-book/price/route.ts",
+        "tools/v2/prices.browser.test.mjs"
+      ]
+    }
+  }
+}
