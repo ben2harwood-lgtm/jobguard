@@ -186,7 +186,7 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     expect(await facts(next.requestId)).toHaveLength(1);
   });
 
-  it("does not let a rules-only request approve a price made against an older order that now instructs the same item", async () => {
+  it("does not let a rules-only request approve a price made against an older order; the surveyor corrects the held request and the balance is approved", async () => {
     await contract("no", { ...structuredClone(demoRules), bands: [{ upToPence: null, steps: [] }] });
     const a = await job(), op = w.members.operative.member;
     const x = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: a.jobId, sorCode: "CLEAR-GUTTER", quantity: "10", note: "Fictional gutter" });
@@ -194,12 +194,44 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
       csv: demoFile([demoRow(w.demo, a.n, { expectedRevision: 1, lines: [...(demoRow(w.demo, a.n).lines as unknown[]), { clientLineReference: "L3", sorCode: "CLEAR-GUTTER", quantity: "6" }] })]) });
     const r = await submit(a.jobId, x.variationId);
     expect(r).toMatchObject({ state: "awaiting_approval", entitlementHeld: true });
-    const s = { jobId: a.jobId, extraId: x.variationId, bindingId: String(r.bindingId ?? (await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [r.requestId]))[0].binding_id) };
+    const held = String(r.requestId), s = { jobId: a.jobId, extraId: x.variationId, bindingId: String((await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [held]))[0].binding_id) };
     expect(await decide(s, "additional", surveyor(), "quantity_exceeds_order")).toMatchObject({ ruleStepRecorded: false, state: "awaiting_approval" });
-    expect(await facts(String(r.requestId))).toEqual([]); expect(await outcome(String(r.requestId))).toBeNull();
-    // Withdrawal stays open, so the surveyor can raise the corrected balance instead.
-    await repo.withdrawExtra(await as(sup()), sup(), { version: "withdraw-extra.v1", commandId: randomUUID(), jobId: a.jobId, extraId: x.variationId, reasonCode: "already_on_order" });
+    expect(await facts(held)).toEqual([]); expect(await outcome(held)).toBeNull();
+    // A held contract-rule step has no rejection: the surveyor corrects the pending request itself. response_to_rejection is still refused.
+    const body = (reason: string) => ({ version: "revise-extra.v2", commandId: randomUUID(), jobId: a.jobId, extraId: x.variationId,
+      basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "10" }, reason, answersRequestId: held });
+    expect(await code(repo.reviseExtra(await as(surveyor()), surveyor(), body("response_to_rejection")))).toBe("INVALID_TRANSITION");
+    const revised = await repo.reviseExtra(await as(surveyor()), surveyor(), body("quantity_corrected"));
+    expect(revised).toMatchObject({ supersededRequestId: held, entitlementHeld: true, basis: { pricedQuantity: "4", instructedQuantity: "6", claimedQuantity: "10" } });
+    // The origin and its evidence are unchanged; the new binding is judged on its own flag and decided; the rule step then approves the balance.
+    const next = { jobId: a.jobId, extraId: x.variationId, bindingId: String(revised.bindingId) };
+    expect(await flags(a.jobId, x.variationId, next.bindingId)).toEqual(["excess_over_order"]);
+    expect(await decide(next, "additional", surveyor(), "quantity_exceeds_order")).toMatchObject({ ruleStepRecorded: true, state: "approved", requestId: String(revised.requestId) });
+    expect(await outcome(String(revised.requestId))).toMatchObject({ kind: "approved", by_rule: true });
+    expect(await outcome(held)).toBeNull();
     await contract("no");
+  });
+
+  it("needs only a fresh decision after a due-date-only import when the price would not change (capture-time and v2 rate-code prices)", async () => {
+    // REPAIR-DOOR is on every demo order (1 instructed): a claim of 3 prices the 2 above it.
+    const a = await job(), op = w.members.operative.member;
+    const captured = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await as(op), op, { commandId: randomUUID(), jobId: a.jobId, sorCode: "REPAIR-DOOR", quantity: "3", note: "Fictional doors" });
+    const cr = await submit(a.jobId, captured.variationId);
+    const cs = { n: a.n, jobId: a.jobId, extraId: captured.variationId, bindingId: String((await q("SELECT binding_id FROM app.extra_approval_request WHERE id=$1", [cr.requestId]))[0].binding_id),
+      requestId: String(cr.requestId), hash: String(cr.revisionHash), net: Number(cr.netPence) };
+    const b = await job(), extraId = await raiseOn(c, w, b.jobId);
+    const priced = await repo.priceExtra(await as(surveyor()), surveyor(), { version: "price-extra.v2", commandId: randomUUID(), jobId: b.jobId, extraId, basis: { kind: "server_sor", sorCode: "REPAIR-DOOR", claimedQuantity: "3" } });
+    const vr = await submit(b.jobId, extraId);
+    const vs = { n: b.n, jobId: b.jobId, extraId, bindingId: String(priced.bindingId), requestId: String(vr.requestId), hash: String(vr.revisionHash), net: Number(vr.netPence) };
+    for (const s of [cs, vs]) {
+      await decide(s, "additional", surveyor(), "quantity_exceeds_order");
+      await newOrderRevision(s.n);
+      expect(await flags(s.jobId, s.extraId, s.bindingId)).toEqual(expect.arrayContaining(["excess_over_order", "order_revised"]));
+      expect(await code(repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)))).toBe("ENTITLEMENT_UNDECIDED");
+      await decide(s, "additional", surveyor(), "quantity_exceeds_order");
+      await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0));
+      expect(await facts(s.requestId)).toHaveLength(1);
+    }
   });
 
   it("keeps an unclear hold through rejection and a quantity correction, even when the corrected price falls in a rules-only band", async () => {

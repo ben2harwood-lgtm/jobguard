@@ -414,9 +414,11 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "81e815201ad02e98ca05e0b8d8de63d38d99c10f756193ec8247df5f27e34776",
+        "definitionSha256": "bb5c17b04e5270e0c1b7c2c1728db4eb5f801759e5c64b461ec066edd248ca77",
         "staticWrites": [],
-        "staticCalls": []
+        "staticCalls": [
+          "app.sor_line_net_pence"
+        ]
       }
     },
     {
@@ -578,6 +580,106 @@
           "app.lp11_open_extra_customer",
           "app.lp6d_client_view_authority",
           "identity.extra_customer_use"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "52d16f51ff991755317930f07aeb53870fd6d4fc1836090212b47fbd79db849d",
+        "staticWrites": [
+          "app.extra_approval_revision_binding",
+          "app.extra_pricing_basis",
+          "app.variation_revision"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant",
+          "app.lp5_bind_effect",
+          "app.sor_line_net_pence",
+          "app.xa_begin",
+          "app.xa_covers",
+          "app.xa_latest_kind",
+          "app.xa_open_request",
+          "app.xa_resolve_decision"
+        ]
+      },
+      "after": {
+        "identity": "function:app.xa_price_v2(uuid,uuid,uuid,uuid,boolean,text,text,text,bigint,text,text,uuid,text,text,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "1ad1b3b8addb738396ffb409da837d913d4a0004e8315fabe070408f075d1525",
+        "staticWrites": [
+          "app.extra_approval_revision_binding",
+          "app.extra_pricing_basis",
+          "app.variation_revision"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant",
+          "app.lp5_bind_effect",
+          "app.sor_line_net_pence",
+          "app.xa_begin",
+          "app.xa_covers",
+          "app.xa_entitlement_needs_reprice",
+          "app.xa_latest_kind",
+          "app.xa_open_request",
+          "app.xa_resolve_decision"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.ent3c_pricing_basis_guard()",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "7c871a7641c2f61eda30121995027f16f5f1f3d15b9798c08d3d95f8c3a830ba",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.sor_line_net_pence"
+        ]
+      },
+      "after": {
+        "identity": "function:app.ent3c_pricing_basis_guard()",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "79735c17481fdea8df89572fee20503cf59ba414351414d8ee84f8f6626cd915",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.sor_line_net_pence",
+          "app.xa_entitlement_needs_reprice"
         ]
       }
     }
