@@ -15,7 +15,7 @@ export const CHOICE_AGREED_WARNING = "Approved extra no longer matches this choi
 export const CHOICE_REVIVED_WARNING = "A withdrawn extra for this choice was re-priced and approved in Extras: check it isn't charged twice";
 
 export type ChoiceAllowanceView = {
-  factId: string; question: string; neededBy: string; factStatus: string;
+  factId: string; latestVersion: number; question: string; neededBy: string; factStatus: string;
   late: "overdue" | "chosen_late" | null;
   allowance: { version: number; basis: "per_unit" | "total"; amount: string; quantity: string; unit: string; decideBy: string } | null;
   chosen: { item: string; amount: string } | null;
@@ -222,7 +222,7 @@ export class ChoiceAllowanceApplication {
       const variation = draftVersion ? workspace.variations.find(item => item.id === draftVersion.proposalId) : undefined;
       const revision = variation?.revisions.find(item => item.id === variation.currentRevisionId);
       return {
-        factId: fact.factId, question: fact.question, neededBy: fact.neededBy, factStatus: fact.factStatus,
+        factId: fact.factId, latestVersion: fact.versions.at(-1)?.version ?? 0, question: fact.question, neededBy: fact.neededBy, factStatus: fact.factStatus,
         late: fact.overdue ? "overdue" : current?.chosenLate ? "chosen_late" : null,
         allowance: current && { version: current.version, basis: current.basis, amount: pounds(current.allowancePence),
           quantity: current.quantity, unit: current.unit, decideBy: current.decideBy },

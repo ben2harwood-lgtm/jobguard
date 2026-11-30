@@ -83,6 +83,17 @@ function effectiveDraft(version: ChoiceAllowanceVersion | undefined) {
   return { proposalId: version.proposalId, revisionId: version.revisionId! };
 }
 
+/** Extras are open only on a live job whose site work is not closed and whose final account is not locked. */
+async function extrasOpen(client: PoolClient, tenantId: string, jobId: string): Promise<boolean> {
+  const { rows: [job] } = await client.query<{ open: boolean }>(`
+    SELECT j.status = 'live'
+      AND coalesce((SELECT e.kind FROM app.job_work_state_event e WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id)
+        AND e.kind IN ('closed', 'reopened') ORDER BY e.sequence DESC LIMIT 1), '') <> 'closed'
+      AND NOT EXISTS (SELECT FROM app.final_account_lock l WHERE (l.tenant_id, l.job_id) = (j.tenant_id, j.id)) AS open
+    FROM app.job j WHERE j.tenant_id = $1 AND j.id = $2`, [tenantId, jobId]);
+  return job?.open === true;
+}
+
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === "object") {
@@ -180,14 +191,17 @@ export class ChoiceAllowanceRepository {
       const versions = await this.versions($client, context.tenantId, jobId, command.factId);
       const latest = versions.at(-1);
       if ((latest?.version ?? 0) !== command.expectedVersion) throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_VERSION_CONFLICT");
-      // Only a live job's choices may add or withdraw an extra (main's variation command refuses the rest).
-      const { rows: [job] } = await $client.query<{ live: boolean }>(
-        "SELECT status = 'live' AS live FROM app.job WHERE tenant_id = $1 AND id = $2", [context.tenantId, jobId]);
-      const live = job?.live === true;
-      // An unfinished change blocks the next, except on a job that left live mid-change: that change can never finish,
-      // so a correction that needs no extra replaces it (and never builds on its unmade draft).
+      // Only an open job's choices may add or withdraw an extra (main's variation command refuses the rest).
+      const live = await extrasOpen($client, context.tenantId, jobId);
+      // An unfinished change blocks the next, except on a job that closed mid-change: that change can never finish,
+      // so a correction that needs no extra replaces it. It builds on the draft that actually survives: the stranded
+      // change's own proposal if it was made, else (when its withdrawal never ran) the previous version's draft.
       const stranded = !!latest && !choiceVersionFinished(latest);
       if (stranded && live) throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_PENDING");
+      const strandedCurrent = stranded && latest!.steps.some(step => step.step === "current");
+      const basis = stranded && !strandedCurrent ? versions.at(-2) : latest;
+      const strandedProposal = strandedCurrent && latest!.proposalId ? (await $client.query(
+        "SELECT 1 FROM app.variation WHERE tenant_id = $1 AND id = $2", [context.tenantId, latest!.proposalId])).rowCount : 0;
 
       const version = command.expectedVersion + 1;
       const per = command.allowance.basis === "per_unit" ? command.allowance : null;
@@ -205,15 +219,16 @@ export class ChoiceAllowanceRepository {
         catch { throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_INVALID_COMMAND"); }
       }
       const agreedBefore = agreedOutside || versions.some(v => v.steps.some(step => step.outcome === "kept_agreed"));
-      const draft = stranded ? null : effectiveDraft(latest);
+      const draft = !stranded ? effectiveDraft(latest) : strandedCurrent ? (strandedProposal ? effectiveDraft(latest) : null)
+        : effectiveDraft(basis);
       let plan: { withdraw: string | null; draftKind: "new" | "carried" | null; proposalId: string | null; revisionId: string | null } =
         { withdraw: null, draftKind: null, proposalId: null, revisionId: null };
       if (agreedBefore) {
         // An earlier extra was approved and no longer matched: never draft on top of it; the screen warns instead.
         // A replacement still pending is withdrawn through the normal step, so it never stays approvable unseen.
         plan = { withdraw: draft?.proposalId ?? null, draftKind: null, proposalId: null, revisionId: null };
-      } else if (draft && excess > 0 && latest!.excessRatePence === excess && latest!.quantity === row.quantity &&
-        latest!.unit === row.unit && latest!.chosenItem === row.chosenItem) {
+      } else if (draft && excess > 0 && basis!.excessRatePence === excess && basis!.quantity === row.quantity &&
+        basis!.unit === row.unit && basis!.chosenItem === row.chosenItem) {
         plan = { withdraw: null, draftKind: "carried", ...draft };
       } else {
         const proposalId = excess > 0 ? choiceUuid(context.tenantId, `${command.factId}:${version}:excess`) : null;
@@ -242,10 +257,9 @@ export class ChoiceAllowanceRepository {
     });
   }
 
-  /** Whether the job is live, the only state in which a choice may add or withdraw an extra. */
+  /** Whether the job's extras are open, the only state in which a choice may add or withdraw an extra. */
   async jobLive(context: VerifiedTenantContext, jobId: string): Promise<boolean> {
-    return withTenant(this.pool, context, async ({ $client }) => (await $client.query<{ live: boolean }>(
-      "SELECT status = 'live' AS live FROM app.job WHERE tenant_id = $1 AND id = $2", [context.tenantId, jobId])).rows[0]?.live === true);
+    return withTenant(this.pool, context, async ({ $client }) => extrasOpen($client, context.tenantId, jobId));
   }
 
   /** Records one finished step of a version with its one audit event; an exact repeat records nothing. */

@@ -3269,6 +3269,68 @@ test("e9: a job that leaves live mid-change ends that change visibly, and a corr
   assert.equal((await app.variation.get(jobId)).variations.length, 0, "no extra was made for the stranded change");
 });
 
+test("e9: closing the site work (job still 'live') shuts a choice's extras like invoicing does", async () => {
+  const { jobId, choices, command, app } = await e9Setup();
+  const { choices: [over] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  const state = await app.workState.get(jobId);
+  const closed = await app.workState.command(jobId, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [jobId])).rows[0].status, "live");
+  const before = await e9Rows(jobId);
+  await assert.rejects(choices.command(jobId, command(1, { chosen: { item: "Fictional zellige tile", amount: "40.00" } })), { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
+  await assert.rejects(choices.command(jobId, command(1, { chosen: { item: "Fictional plain tile", amount: "20.00" } })), { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
+  assert.deepEqual(await e9Rows(jobId), before, "nothing is recorded, so nothing is stranded");
+  const { choices: [kept] } = await choices.command(jobId, command(1, { decideBy: "2099-02-01", chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  assert.equal(kept.unfinished, null);
+  assert.equal(kept.draft.variationId, over.draft.variationId);
+});
+
+test("e9: invoicing before a replaced extra is withdrawn keeps that extra on the card and the next save on the latest version", async () => {
+  const { jobId, choices, command, sessionId, app } = await e9Setup();
+  const { choices: [over] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  const invoicing = { get: jobRef => app.variation.get(jobRef), async command(jobRef, body) {
+    if (body.action === "reject") await admin.query("UPDATE app.job SET status = 'invoiced' WHERE id = $1", [jobId]);
+    return app.variation.command(jobRef, body);
+  } };
+  const { choices: [cut] } = await new ChoiceAllowanceApplication(runtime, sessionId, invoicing)
+    .command(jobId, command(1, { chosen: { item: "Fictional zellige tile", amount: "40.00" } }));
+  assert.equal(cut.unfinished, "JOB_CLOSED");
+  assert.equal(cut.latestVersion, 2, "the card saves against the version actually recorded");
+  assert.equal(cut.allowance.version, 1);
+  assert.deepEqual([cut.draft.variationId, cut.draft.amount, cut.draft.state], [over.draft.variationId, "36.00", "awaiting_approval"],
+    "the £36 that was never withdrawn stays on the card");
+  // Withdrawing the £36 would need Extras; keeping it (same choice, new decide-by day) is accepted and finishes.
+  await assert.rejects(choices.command(jobId, command(cut.latestVersion, { chosen: { item: "Fictional plain tile", amount: "20.00" } })),
+    { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
+  const { choices: [fixed] } = await choices.command(jobId, command(cut.latestVersion,
+    { decideBy: "2099-02-01", chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  assert.equal(fixed.unfinished, null);
+  assert.deepEqual([fixed.draft.variationId, fixed.draft.amount], [over.draft.variationId, "36.00"]);
+  assert.equal(fixed.latestVersion, 3);
+  assert.equal((await app.variation.get(jobId)).variations.length, 1);
+});
+
+test("e9: invoicing after the extra is proposed but before it is priced keeps that extra visible, never orphaned", async () => {
+  const { jobId, choices, command, sessionId, app } = await e9Setup();
+  const invoicing = { get: jobRef => app.variation.get(jobRef), async command(jobRef, body) {
+    if (body.action === "revise") await admin.query("UPDATE app.job SET status = 'invoiced' WHERE id = $1", [jobId]);
+    return app.variation.command(jobRef, body);
+  } };
+  const { choices: [cut] } = await new ChoiceAllowanceApplication(runtime, sessionId, invoicing)
+    .command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  assert.equal(cut.unfinished, "JOB_CLOSED");
+  const [proposal] = await e9Drafts(jobId);
+  assert.equal(cut.draft.variationId, proposal.id, "the unpriced proposal in Extras is shown on the card");
+  // A correction would have to withdraw that proposal, which needs Extras: refused, and the link is kept.
+  await assert.rejects(choices.command(jobId, command(cut.latestVersion, { chosen: { item: "Fictional plain tile", amount: "20.00" } })),
+    { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
+  const [still] = await choices.read(jobId);
+  assert.equal(still.draft.variationId, proposal.id);
+  assert.equal((await e9Drafts(jobId)).length, 1);
+});
+
 test("e9: the same choice version sent twice at once gives one variation", async () => {
   const { jobId, choices, command } = await e9Setup();
   const set = command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } });

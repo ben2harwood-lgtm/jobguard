@@ -5,7 +5,7 @@ import type { ChoiceAllowanceView } from "@jobguard/api/workspace";
 /** `baseVersion` is the allowance version this form was filled from; a save sends it, so a stale form is refused. */
 export type Form = { baseVersion: number; basis: "per_unit" | "total"; amount: string; quantity: string; unit: string; decideBy: string; item: string; chosen: string };
 const formFor = (choice: ChoiceAllowanceView): Form => ({
-  baseVersion: choice.allowance?.version ?? 0, basis: choice.allowance?.basis ?? "per_unit", amount: choice.allowance?.amount ?? "",
+  baseVersion: choice.latestVersion, basis: choice.allowance?.basis ?? "per_unit", amount: choice.allowance?.amount ?? "",
   quantity: choice.allowance?.basis === "per_unit" ? choice.allowance.quantity : "", unit: choice.allowance?.basis === "per_unit" ? choice.allowance.unit : "",
   decideBy: choice.allowance?.decideBy ?? choice.neededBy, item: choice.chosen?.item ?? "", chosen: choice.chosen?.amount ?? "",
 });
@@ -65,7 +65,7 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
       const data = await response.json();
       if (!response.ok) {
         setError(data.code === "CHOICE_ALLOWANCE_VERSION_CONFLICT" ? "Someone else changed this choice. Reload before trying again."
-          : data.code === "CHOICE_ALLOWANCE_JOB_CLOSED" ? "This job is no longer live, so a choice can't add or withdraw an extra. Record the change in Extras instead."
+          : data.code === "CHOICE_ALLOWANCE_JOB_CLOSED" ? "This job's extras are closed, so a choice can't add or withdraw an extra. Record the change in Extras instead."
           : data.code === "CHOICE_ALLOWANCE_DRAFT_REFUSED" ? "The extra could not be drafted. Switch the job live first, then try again."
           : "Could not save. Check the amounts (pounds, up to 2 decimal places) and dates.");
         return;
@@ -95,7 +95,7 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
         {choice.allowance && choice.chosen && !choice.draft && !choice.warning && <p>Within the allowance: no extra drafted.</p>}
         {choice.withdrawn.filter(entry => entry.outcome === "withdrawn").length > 0 && <p>Earlier draft withdrawn: superseded by a choice change.</p>}
         {choice.warning && <p role="alert">{choice.warning}</p>}
-        {choice.unfinished === "JOB_CLOSED" ? <p role="alert">The job stopped being live before this change finished, so it added no extra. Save a choice within the allowance to replace it.</p>
+        {choice.unfinished === "JOB_CLOSED" ? <p role="alert">The job closed before this change finished. Extras shows any extra it left; a change here that would add or withdraw an extra now goes through Extras.</p>
           : choice.unfinished && <p role="alert">This choice change is not finished yet. Reload to finish it.</p>}
         <form onSubmit={event => { event.preventDefault(); void save(choice); }}>
           <fieldset disabled={busy} style={{ minWidth: 0 }}><legend>Allowance and choice</legend>

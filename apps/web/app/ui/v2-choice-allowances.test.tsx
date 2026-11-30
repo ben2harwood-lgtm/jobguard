@@ -13,7 +13,7 @@ it("shows a loading state and the practice boundary without approve or send acti
   expect(html).not.toMatch(/Approve|Send/u);
 });
 
-const view = (factId: string, amount: string, version = 1): ChoiceAllowanceView => ({ factId, question: `Fictional ${factId}`, neededBy: "2099-01-05",
+const view = (factId: string, amount: string, version = 1): ChoiceAllowanceView => ({ factId, latestVersion: version, question: `Fictional ${factId}`, neededBy: "2099-01-05",
   factStatus: "open", late: null, chosen: null, draft: null, withdrawn: [], warning: null, unfinished: null,
   allowance: { version, basis: "total", amount, quantity: "1", unit: "item", decideBy: "2099-01-05" } });
 it("saving one choice keeps unsaved edits in the other choices' forms", () => {
