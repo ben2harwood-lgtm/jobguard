@@ -149,6 +149,8 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
   const variations = new Map<string, number>();
   // The part of each variation's latest amount that went outside the stages, so a revision reverses it first.
   const outside = new Map<string, number>();
+  // Each variation's share of each stage, so a revision keeps what stages since due or frozen already hold of it.
+  const held = new Map<string, number[]>();
   const priorVariations = new Map<string, number>();
   let extras = 0;
   let unallocated = 0;
@@ -195,11 +197,19 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     // a £20 omission revised to £5 must leave £5 to draft, not £25), then takes its earlier share back off the stages
     // still planned, and only then shares the full new amount, so it lands where the same amount approved directly
     // would (desktop Codex P1 on 844748a1: a £5 omission revised to £20 leaves the £10 stage whole and £20 outside).
+    // The part a stage now due or frozen already holds stays there (desktop Codex P1 on 86329aa0: a £200 extra on a
+    // 90/10 schedule revised to £210 after the first stage froze leaves £130 to draft, not £330): only the share
+    // still on planned stages is reversed, and the new amount less the fixed part is shared.
     const before = outside.get(fact.variationId) ?? 0;
+    const shares = held.get(fact.variationId) ?? amounts.map(() => 0);
+    const fixed = shares.reduce((sum, pence, index) => due[index] ? money(sum + pence).pence : sum, 0);
     unallocated = money(unallocated - before).pence;
-    const inside = money(previous - before).pence;
+    const inside = money(previous - before - fixed).pence;
     const reversed = inside === 0 ? 0 : share(-inside);
-    outside.set(fact.variationId, money(reversed + share(money(fact.pence).pence)).pence);
+    const ahead = [...amounts];
+    const placed = share(money(fact.pence - fixed).pence);
+    held.set(fact.variationId, shares.map((pence, index) => due[index] ? pence : money(amounts[index]! - ahead[index]!).pence));
+    outside.set(fact.variationId, money(reversed + placed).pence);
   }
   const before = [...priorVariations.values()].reduce((sum, pence) => money(sum + pence).pence, 0);
   return { amounts, due, extrasBeforeSchedule: before, extrasSinceSchedule: extras, unscheduledExtras: unallocated };
