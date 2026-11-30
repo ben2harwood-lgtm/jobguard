@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-p-hosted-speech": {
+      "branches": ["claude/project-thread-gkbltb"],
+      "note": "V2-SQ-P (T2): hosted speech-to-text for the practice spoken quote through the Workers AI binding; on-device voice stays as the fallback. No migration, no V2 table, no secret. Own lane file is implicitly permitted.",
+      "allow": [
+        "apps/web/wrangler.jsonc",
+        "apps/web/app/api/speech/transcribe/route.ts",
+        "apps/web/app/lib/hosted-speech-server.ts",
+        "apps/web/app/lib/hosted-speech-server.test.ts",
+        "apps/web/app/ui/hosted-speech.ts",
+        "apps/web/app/ui/hosted-dictation.test.tsx",
+        "apps/web/app/ui/local-dictation.tsx"
+      ]
+    }
+  }
+}
