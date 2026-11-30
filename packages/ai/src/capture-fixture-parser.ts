@@ -142,7 +142,7 @@ export function startsWithCorrection(value: string): boolean {
 /** The same explicit question follows a correction through both draft readers. */
 export const correctionQuestion = (words: string) => `A spoken correction was made: “${words.slice(0, 380)}”. Check the item, room, quantity and price; is the work in or out?`;
 
-const spokenAmount = new RegExp(`(?<![\\p{L}\\p{N}])(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand))*\\s+(?:pounds|quid)(?:\\s+(?:and\\s+)?${numberWord}(?:[\\s-]+${numberWord})?\\s+(?:pence|p))?(?![\\p{L}\\p{N}])`, "giu");
+const spokenAmount = new RegExp(`(?<![\\p{L}\\p{N}])(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid)(?:\\s+(?:and\\s+)?${numberWord}(?:[\\s-]+${numberWord})?\\s+(?:pence|p))?(?![\\p{L}\\p{N}])`, "giu");
 // Pence left over once every amount is read ("£20 and 50p"), or a number right after an amount ("20 pounds 50").
 const loosePence = new RegExp(`(?:^|[^\\p{L}])(?:pence|p)(?![\\p{L}\\p{N}])|\\d+p(?![\\p{L}\\p{N}])`, "iu");
 const numberAfter = new RegExp(`^\\s+(?:and\\s+)?(?:\\d|${numberWord}(?![\\p{L}]))`, "iu");
@@ -215,7 +215,7 @@ export function rateAfter(after: string): RegExpExecArray | null {
   return rateQualifier.exec(after);
 }
 // The other end of a range or alternative said after the amount: "£400 to £500", "fifty pounds or sixty".
-const rangePhrase = `(?:\\d[\\d,.]*|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand))*)`;
+const rangePhrase = `(?:\\d[\\d,.]*|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12})`;
 // Only an amount counts as the other end: "to a high standard" or "to one coat" is not a range. A bare number counts
 // at the end of the clause or before the total words ("five hundred pounds or six for the whole job").
 const rangeAfter = new RegExp(`^\\s*(?:-|–|—|to|or)\\s*(?:£\\d|${rangePhrase}\\s*(?:pounds|quid|k|grand|hundred|thousand)(?![\\p{L}])|${rangePhrase}\\s*(?:$|(?=(?:for|all in|in total|altogether)(?![\\p{L}]))))`, "iu");
@@ -276,7 +276,7 @@ const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
 // unless the word before it ties it to the clause (for example "the", "to" or "and").
 export const spokenVerb = /^(?:strip|rip|remove|fit|install|hang|paint|plaster|skim|tile|lay|build|replace|repair|fix|wire|plumb|prepare|sand|prime|clear|supply|render|decorate|re-?hang|re-?fit)\b/iu;
 const tiedBefore = /(?:^|\s)(?:the|a|an|to|and|or|of|for|with|then|will|can|please|also|we|i|you|need|needs|want|wants|and\s+then|be|is|are|it|them|old|new|existing|fresh|wet|loose|damaged|broken|all|any|some|more)$/iu;
-const wholeJobTail = new RegExp(`(?:£?\\d[\\d,.]*\\s*(?:pounds|quid)?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand))*\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
+const wholeJobTail = new RegExp(`(?:£?\\d[\\d,.]*\\s*(?:pounds|quid)?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
 
 /** Normalize once, retaining raw offsets. Full suffixes keep arbitrarily spaced/format-obscured
  * words and correction cues exact; a fixed window can cut any of those predicates in half.
@@ -855,7 +855,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const counted = chunk.inferred || chunk.correction || measured ? null : spokenQuantity(kept)
           ?? (nounLed && (/^\d/u.test(nounLed[1]!) ? Number(nounLed[1]) : spokenCount[nounLed[1]!.toLowerCase()])
             ? { count: /^\d/u.test(nounLed[1]!) ? Number(nounLed[1]) : spokenCount[nounLed[1]!.toLowerCase()]!, said: nounLed[1]!, unit: nounLed[2]!, unitStart: kept.length - nounLed[2]!.length } : null);
-        if (each && !counted && !measured) questions.push(question(`Confirm how many: “${kept.slice(0, 200)}” is priced at ${rate!.value} each.`));
+        // A price left open above (held, more priced work, a unit mismatch) has no rate to quote.
+        if (rate && each && !counted && !measured) questions.push(question(`Confirm how many: “${kept.slice(0, 200)}” is priced at ${rate.value} each.`));
         // RT-FIX-21 repair 3 (SQK-09): "Fit 3 sockets at £85" without "each" may be per socket or for all: open, asked.
         const atRate = !!counted && !!rate && !each && counted.count > 1 && /\bat\s*$/iu.test(chunk.value.slice(0, rate.at));
         if (atRate) questions.push(question(`Check “${kept.slice(0, 200)}”: is ${rate!.value} for each or for all ${counted!.count}? Confirm before quoting.`));

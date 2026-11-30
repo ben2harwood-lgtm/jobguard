@@ -409,3 +409,10 @@ describe("RT-FIX-21 repair 3: stress-test batches 1 and 2 (SQK-01..10, FZ-1..3)"
       expect(await money(text)).toBe(total);
     });
 });
+
+describe("RT-FIX-21 repair 3 regression: SQK-12 (an open each-price never crashes capture)", () => {
+  it.each(["Loft fit seven sockets at £85 each fit a new front door that's £110", "Garden fit 6 downlights £60 each Then fit 11 radiators sixty pounds each cheers"])("%s", async text => {
+    const proposal = await extractCaptureFixture("s", text, "rt-fix-21-sqk12");
+    expect(proposal.lines.length).toBeGreaterThan(0);
+  });
+});
