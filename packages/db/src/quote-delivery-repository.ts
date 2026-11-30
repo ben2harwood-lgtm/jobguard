@@ -41,7 +41,7 @@ export class QuoteDeliveryRepository{
   const authorizationId=randomUUID(),outboxActionId=randomUUID();const dispatcher=new UserCommandDispatcher(this.pool);
   const mutation=new IssueQuoteMutation({tenantId:context.tenantId,jobId,documentId:input.documentId,outboxActionId,recipients:[input.recipient],immutableContent:new TextDecoder().decode(renderQuotePdf(quoteDocumentV1.parse(artifact.snapshot)))});
   const expectedIssuer=quoteDocumentV1.parse(artifact.snapshot).issuer;
-  let currentIssuer=expectedIssuer;
+  let currentIssuer=expectedIssuer,superseded=false;
   await dispatcher.dispatch(context,{version:"command.v1",commandId:input.commandId,commandType:"quote.send",semanticKey:`quote-send:${input.documentId}`,actorMembershipId:DEMO_MEMBERSHIP_ID,subjectType:"quote_document",subjectRef:input.documentId,authorizationId,action:{actionType:"quote.send",recipient:JSON.stringify([input.recipient]),contentHash:input.contentHash,aggregateRevision:artifact.document_version,amountPence:null,currency:null,policyVersion:"free-quote-send.v1",expiresAt:new Date(Date.now()+3600_000)}},{
    lock:async(db,command)=>{
     await mutation.lock(db,command);
@@ -49,12 +49,12 @@ export class QuoteDeliveryRepository{
     const prior=(await db.$client.query<{content_hash:string;recipients:string[]}>(`SELECT content_hash,recipients FROM app.quote_send WHERE job_id=$1 AND document_id=$2`,[jobId,input.documentId])).rows[0];
     if(prior&&(prior.content_hash!==input.contentHash||JSON.stringify(prior.recipients)!==JSON.stringify([input.recipient])))throw new Error("COMMAND_CONFLICT");
     if(artifact.content_hash!==input.contentHash||artifact.snapshot.customer.email!==input.recipient)throw new Error("QUOTE_CHANGED");
-    if(!prior){/* #1132 review: a first send must be of the draft's current revision; a tab holding an older preview is refused. A committed send still replays. */const head=(await db.$client.query<{current_revision_id:string|null}>(`SELECT current_revision_id FROM app.quote_draft WHERE tenant_id=$1 AND job_id=$2 FOR SHARE`,[context.tenantId,jobId])).rows[0];if(!head||head.current_revision_id!==artifact.snapshot.quoteRevisionId)throw new Error("QUOTE_CHANGED");currentIssuer=await firmProfileIssuer(db,jobId,expectedIssuer);}
+    if(!prior){/* #1132 review: a first send must be of the draft's current revision; a tab holding an older preview is refused. A committed send still replays. */const head=(await db.$client.query<{current_revision_id:string|null}>(`SELECT current_revision_id FROM app.quote_draft WHERE tenant_id=$1 AND job_id=$2 FOR SHARE`,[context.tenantId,jobId])).rows[0];superseded=!head||head.current_revision_id!==artifact.snapshot.quoteRevisionId;currentIssuer=await firmProfileIssuer(db,jobId,expectedIssuer);}
    },
    mutate:async(db,command)=>{
     const result=await mutation.mutate(db,command);
     // Preserve existing refusals first; a changed issuer rolls back every provisional send effect.
-    if(JSON.stringify(expectedIssuer)!==JSON.stringify(currentIssuer))throw new Error("QUOTE_CHANGED");
+    if(JSON.stringify(expectedIssuer)!==JSON.stringify(currentIssuer)||superseded)throw new Error("QUOTE_CHANGED");/* #1132: an older tab's superseded revision rolls back here too, after the existing scope refusals. */
     return result;
    },
   });return this.view(context,jobId,input.documentId);
