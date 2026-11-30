@@ -323,8 +323,10 @@ export function plainItemBoundary(text: string, i: number, start: number,
   const separator = char === "," ? "," : /^(?: and | then )/iu.exec(text.slice(i, i + 6))?.[0];
   if (!separator) {
     // RT-FIX-19 round 6: "Make that door fit properly for £200" keeps its object and predicate in one clause.
-    if (/\s/u.test(char) && ordinaryMakeThat.test(visibleWorkText(text.slice(start, i + 1 + 40)).replace(/^[\s,;.]+/u, ""))
-      && /^make\s+that(?:\s+[\p{L}’'-]+){1,3}$/iu.test(visibleWorkText(text.slice(start, i)).trim())) return 0;
+    // Bounded: only a clause that began with "make that" within the last 80 characters is checked.
+    if (/\s/u.test(char) && i - start <= 80 && /^[\s,;.]*make\s+that\b/iu.test(text.slice(start, start + 16))
+      && /^make\s+that(?:\s+[\p{L}’'-]+){1,3}$/iu.test(visibleWorkText(text.slice(start, i)).trim())
+      && ordinaryMakeThat.test(visibleWorkText(text.slice(start, i + 1 + 40)).replace(/^[\s,;.]+/u, ""))) return 0;
     // Continuous speech: "strip out the old kitchen fit six base units" starts a new item at "fit".
     if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && (spokenVerb.test(nextAt(i + 1)) || ordinaryMakeThat.test(nextAt(i + 1)))
       && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2) {
@@ -442,7 +444,10 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   // A named withdrawal after a complete priced item in the same run ("paint wall £300 cancel that door") is its own
   // correction chunk, so it resolves against the item it names, never the work it was spoken after.
   const separated: Cell[] = [];
+  // Pence said in earlier chunks, kept as the loop advances (one read per chunk, never a rescan).
+  const earlierPence = new Set<number>();
   for (const [index, chunk] of chunks.entries()) {
+    if (index > 0) for (const amount of mentionedAmounts(chunks[index - 1]!.value)) if (amount.pence !== null) earlierPence.add(amount.pence);
     const cue = spokenCorrection.exec(chunk.value), head = cue ? chunk.value.slice(0, cue.index) : "";
     const said = cue ? chunk.value.slice(cue.index + cue[0].length) : "";
     // The name is the withdrawal's own first clause, up to any punctuation, digit or number word.
@@ -450,7 +455,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       && !/^(?:hundred|thousand|million|pounds?|quid|pence|grand|and|details?|include|includes|including)$/u.test(word)) : [];
     // Only a withdrawal naming other work moves out ("… wall £300 cancel that door"); one naming this work stays with it.
     // RT-FIX-19 round 6: "… cancel the door at £100" repeating the door's own price still names other work.
-    const repeatsNamed = (value: string) => mentionedAmounts(value).every(amount => chunks.slice(0, index).some(earlier => mentionedAmounts(earlier.value).some(other => other.pence !== null && other.pence === amount.pence)));
+    const repeatsNamed = (value: string) => mentionedAmounts(value).every(amount => amount.pence !== null && earlierPence.has(amount.pence));
     if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length && (!mentionedAmounts(said).length || repeatsNamed(said))
       // RT-FIX-19 round 5: the whole name decides ("cancel the front door" after "the back door …" names other work,
       // although both say "door"); the earlier work must carry every named word.
