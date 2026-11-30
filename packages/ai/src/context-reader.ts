@@ -480,21 +480,38 @@ function splitWithin(chunk: Cell): Cell[] {
 
 // Structured ITEM rates/quantities use the capture grammar, not natural-language per-item cues.
 function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding | null {
-  if (!/^JOB:/mu.test(text) || !/^ITEM:/mu.test(text)) return null;
+  // RT-FIX-19 round 5: the capture parser's record recognition (leading spaces allowed).
+  if (!/^\s*JOB:/mu.test(text) || !/^\s*ITEM:/mu.test(text)) return null;
   const proposal = parseCaptureFixture(sourceId, text);
-  if (!proposal.wholeJobPrice) return null;
+  // RT-FIX-19 round 5: a record of only JOB and ITEM lines whose title amount is a deposit or part payment reads as the
+  // capture grammar reads it ("JOB: Kitchen refit £300 deposit" is asked about, never a speech line priced £300).
+  const recordOnly = text.split(/\r?\n/u).every(line => !line.trim() || /^\s*(?:JOB|ITEM):/u.test(line));
+  const partPayment = /\b(?:deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account)\b/iu;
+  if (!proposal.wholeJobPrice && !(recordOnly && partPayment.test(proposal.title.value) && mentionedAmounts(proposal.title.value).length)) return null;
   // A room named in the job title ("Kitchen refit") is where the items are, as the speech reader would place them.
   const titled = proposal.title.provenance.kind === "extracted" ? roomMention.exec(proposal.title.value) : null;
   const room = titled && proposal.title.provenance.kind === "extracted" ? { name: roomName(titled[0]), start: proposal.title.provenance.span.start + titled.index, length: titled[0].length } : null;
   const area = room ? { key: keyOf(room.name), name: { value: room.name, provenance: { kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: room.start, end: room.start + room.length } } },
     kind: room.name === "Whole job" ? "whole_job" as const : OUTSIDE.test(room.name) ? "outside" as const : "room" as const }
     : { key: "whole-job", name: { value: "Whole job", provenance: { kind: "defaulted" as const, note: "Structured job items" } }, kind: "whole_job" as const };
+  // RT-FIX-19 round 5: an item that names its own room ("Tile the bathroom floor") is in that room; the title's room
+  // is only the fallback.
+  const areas = [area];
+  const areaOf = (line: (typeof proposal.lines)[number]) => {
+    const own = line.description.provenance.kind === "extracted" ? roomMention.exec(line.description.value) : null;
+    if (!own || line.description.provenance.kind !== "extracted") return area.key;
+    const name = roomName(own[0]), key = keyOf(name), start = line.description.provenance.span.start + own.index;
+    if (!areas.some(item => item.key === key)) areas.push({ key, name: { value: name, provenance: { kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start, end: start + own[0].length } } },
+      kind: OUTSIDE.test(name) ? "outside" as const : "room" as const });
+    return key;
+  };
+  const placed = proposal.lines.map(areaOf);
   return jobUnderstandingV1.parse({ version: JOB_UNDERSTANDING_VERSION,
     title: proposal.title,
-    areas: [area],
-    lines: proposal.lines.map(line => ({ ...line, areaKey: area.key, priceBasis: "per_unit",
+    areas: areas.filter(item => placed.includes(item.key) || item === area && !placed.length),
+    lines: proposal.lines.map((line, index) => ({ ...line, areaKey: placed[index]!, priceBasis: "per_unit",
       trade: { value: tradeOf(line.description.value, null).trade, provenance: { kind: "inferred", note: "Check the work trade" } } })),
-    areaPrices: [], wholeJobPrice: proposal.wholeJobPrice,
+    areaPrices: [], wholeJobPrice: proposal.wholeJobPrice ?? null,
     questions: proposal.questions.map(question => ({ text: question.question.value })),
   });
 }

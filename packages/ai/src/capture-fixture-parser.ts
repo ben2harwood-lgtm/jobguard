@@ -749,7 +749,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   // around them) and its wording excludes nothing ("plus materials", "labour only").
   const structuredOnly = text.split(/\r?\n/u).every(line => !line.trim() || /^\s*(?:JOB|ITEM):/u.test(line));
   const wholeJobPrice = titles.length === 1 && stated?.pence !== null && stated !== undefined && structuredOnly
-    && !/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only)\b|[+~–—]|\d\s*-\s*£?\d/iu.test(titleValue!)
+    // RT-FIX-19 round 5: a deposit, stage or part payment is never the whole-job price.
+    && !/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only|deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account)\b|[+~–—]|\d\s*-\s*£?\d/iu.test(titleValue!)
     && !/^\s*to\b/iu.test(titleValue!.slice(stated.index + stated.text.length))
     && !saidAmountOpen(titleValue!.slice(0, stated.index), titleValue!.slice(stated.index + stated.text.length))
     && fixedLinesMatchTotal(lines, stated.pence)
@@ -794,11 +795,46 @@ export function mentionsAmount(question: string, amount: string): boolean {
   const escaped = amount.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   return new RegExp(`(?<![\\p{N}])${escaped}(?![\\p{N}]|[.,]\\p{N})`, "iu").test(question);
 }
+/** RT-FIX-19 round 5: which said amounts each question owns. A question owns an amount it cites by position
+ * ("source characters 44-47"), or one inside words it quotes. When the same figure is said twice ("Make that £120.
+ * Paint wall £120."), quoting one occurrence never answers for the other. Linear in the text per question. */
+export function ownedAmounts(text: string, questions: readonly string[], said: readonly { index: number; text: string }[]): Set<number>[] {
+  // Said amounts are not always in source order; search them by position, report their own indexes.
+  const order = said.map((_, index) => index).sort((a, b) => said[a]!.index - said[b]!.index);
+  const starts = order.map(index => said[index]!.index);
+  const firstAtOrAfter = (at: number) => { let lo = 0, hi = starts.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (starts[mid]! < at) lo = mid + 1; else hi = mid; } return lo; };
+  return questions.map(question => {
+    const owned = new Set<number>();
+    for (const cited of question.matchAll(/source characters (\d+)-(\d+)/gu)) {
+      const at = firstAtOrAfter(Number(cited[1]) - 1), amount = order[at] === undefined ? undefined : said[order[at]!];
+      if (amount && amount.index === Number(cited[1]) - 1 && amount.index + amount.text.length === Number(cited[2])) owned.add(order[at]!);
+    }
+    for (const quoted of question.matchAll(/“([^”]{1,400})”/gu)) {
+      const words = quoted[1]!.replace(/…$/u, "");
+      if (!words) continue;
+      for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1))
+        for (let k = firstAtOrAfter(at); k < order.length && said[order[k]!]!.index + said[order[k]!]!.text.length <= at + words.length; k++) owned.add(order[k]!);
+    }
+    return owned;
+  });
+}
+/** A correction question whose quoted words are one stretch of the source (a joined, repeated correction is not). */
+export function quotesItsCorrection(question: string, text: string): boolean {
+  const quoted = /^A spoken correction was made: “([^”]{1,400})”/u.exec(question)?.[1]?.replace(/…$/u, "");
+  return !!quoted && text.includes(quoted);
+}
 export function unplacedAmountQuestions(text: string, prices: JobRecordProposal["lines"][number]["unitPricePence"][], questions: string[]): string[] {
   const placed = new Set(prices.flatMap(price => price.value !== null && price.provenance.kind === "extracted"
     ? [`${price.provenance.span.start}:${price.provenance.span.end}`] : []));
-  const asked = questions.join("\n");
-  return mentionedAmounts(text).filter(amount => !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
-    && !mentionsAmount(asked, amount.text))
+  // RT-FIX-19 round 5: a correction question quotes its own words, so it owns only the amounts inside them; another
+  // occurrence of the same figure ("Make that £120. Paint wall £120.") still needs its own question.
+  const said = mentionedAmounts(text), corrections = questions.filter(question => quotesItsCorrection(question, text));
+  const asked = questions.filter(question => !quotesItsCorrection(question, text)).join("\n");
+  const owned = corrections.length ? new Set(ownedAmounts(text, corrections, said).flatMap(set => [...set])) : new Set<number>();
+  const repeated = new Map<string, number>();
+  for (const amount of said) repeated.set(amount.text, (repeated.get(amount.text) ?? 0) + 1);
+  const correctionText = corrections.join("\n");
+  return said.filter((amount, index) => !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
+    && !mentionsAmount(asked, amount.text) && !owned.has(index) && !(repeated.get(amount.text)! === 1 && mentionsAmount(correctionText, amount.text)))
     .map(amount => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${amount.index + 1}-${amount.index + amount.text.length}). Which work is this price for? Confirm it before quoting.`);
 }

@@ -1,5 +1,5 @@
 import { spokenNumbers } from "../context-reader.js";
-import { mentionedAmounts, mentionsAmount } from "../capture-fixture-parser.js";
+import { mentionedAmounts, mentionsAmount, ownedAmounts, quotesItsCorrection } from "../capture-fixture-parser.js";
 import { questionsOf, type Output } from "./no-punctuation.js";
 
 /** Account by source occurrence, not just numeric value: two equal prices are two
@@ -24,10 +24,17 @@ export function amountAccounting(output: Output, text: string) {
   const mentions = [...mentionedAmounts(text), ...citedBare].filter((amount, index, all) => !all.slice(0, index).some(other =>
     other.index < amount.index + amount.text.length && amount.index < other.index + other.text.length));
   const questions = questionsOf(output);
-  const entries = mentions.map(amount => {
+  const repeats = new Map<string, number>();
+  for (const amount of mentions) repeats.set(amount.text, (repeats.get(amount.text) ?? 0) + 1);
+  const located = questions.map(question => quotesItsCorrection(question, text));
+  const owners = ownedAmounts(text, questions.map((question, which) => located[which] ? question : ""), mentions);
+  const entries = mentions.map((amount, at) => {
     const prices = fixed.filter(price => price.provenance.kind === "extracted"
       && price.provenance.span.start === amount.index && price.provenance.span.end === amount.index + amount.text.length);
-    const holders = questions.filter(question => mentionsAmount(question, amount.text)
+    // RT-FIX-19 round 5: a repeated figure is owned only by a question that cites or quotes that occurrence.
+    // RT-FIX-19 round 5: a correction question owns a repeated figure only where it quotes that occurrence.
+    const holders = questions.filter((question, which) => owners[which]!.has(at) || mentionsAmount(question, amount.text)
+      && !(located[which] && (repeats.get(amount.text) ?? 0) > 1)
       || question.includes(`source characters ${amount.index + 1}-${amount.index + amount.text.length}`));
     // Quantity/VAT/room questions can quote a price as context. Their repeated
     // references do not create more source amounts. A correction and a second

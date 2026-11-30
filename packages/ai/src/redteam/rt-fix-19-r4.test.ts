@@ -90,3 +90,33 @@ describe("RT-FIX-19 round 5", () => {
     expect(rows.map(([, pence]) => pence)).toEqual([null, 30000]);
   });
 });
+
+describe("RT-FIX-19 round 5 P2s", () => {
+  it.each(names)("4: %s asks about each occurrence of a repeated figure on its own", name => {
+    const text = "Fit door £100. Make that £120. Paint wall £120. Make that £150.";
+    const output = readers[name](text);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+    expect(questionsOf(output).some(q => q.includes("source characters 43-46"))).toBe(true);
+    // Removing the wall's own question leaves its £120 unaccounted for.
+    const withoutWall = { ...output, questions: output.questions.filter(q => !("text" in q ? q.text : q.question.value).includes("source characters 43-46")) } as typeof output;
+    expect(amountAccounting(withoutWall, text).issues).not.toEqual([]);
+  });
+  it.each(names.flatMap(name => ["JOB: Kitchen refit £300 deposit", "JOB: Kitchen refit deposit £300", "JOB: Kitchen refit, £300 deposit"].map(title => [name, title] as const)))(
+    "5: %s never takes a deposit as the whole-job price: %s", (name, title) => {
+      const output = readers[name](`${title}\nITEM: Fit units | £300`);
+      expect("wholeJobPrice" in output ? output.wholeJobPrice : null).toBeNull();
+      expect(output.lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+      expect(questionsOf(output).some(q => q.includes("£300"))).toBe(true);
+    });
+  it("6: an item that names its room keeps it under a matching title total", () => {
+    const job = readSpokenJob("s", "JOB: Kitchen refit £300\nITEM: Tile the bathroom floor | £300");
+    expect(job.lines.map(line => job.areas.find(area => area.key === line.areaKey)?.name.value)).toEqual(["Bathroom"]);
+    const titled = readSpokenJob("s", "JOB: Kitchen refit £300\nITEM: Fit units | £300");
+    expect(titled.lines.map(line => titled.areas.find(area => area.key === line.areaKey)?.name.value)).toEqual(["Kitchen"]);
+  });
+  it.each(names)("7: %s reads an indented record the same as capture", name => {
+    const output = readers[name]("  JOB: Kitchen refit £300\n  ITEM: Fit units | £300");
+    expect("wholeJobPrice" in output ? output.wholeJobPrice?.pence : null).toBe(30000);
+    expect(output.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["Fit units", 30000]]);
+  });
+});
