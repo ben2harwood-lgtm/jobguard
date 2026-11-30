@@ -19,6 +19,12 @@ BEGIN;
 CREATE FUNCTION app.xa_rejection_reason_valid(p_reason text) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
  SELECT coalesce(p_reason IN('not_agreed','price_too_high','quantity_disputed','included_in_rate','already_on_order','insufficient_evidence','not_authorised_work'),false)
 $$;
+-- A rejection note: 1..500 characters, not only whitespace (space, tab, line breaks, form feed, vertical tab: the same set the API refuses), and no
+-- control characters other than tab and line breaks, and no bidirectional embedding, override or isolate marks (they can make the text read otherwise).
+CREATE FUNCTION app.xa_rejection_note_valid(p_note text) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+ SELECT coalesce(char_length(p_note) BETWEEN 1 AND 500 AND p_note !~ '^[ \t\n\r\f\v]*$'
+  AND p_note !~ '[\x01-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200E\u200F\u202A-\u202E\u2066-\u2069]',false)
+$$;
 
 -- 2. The request's evidence list: a header per request and up to three items.
 CREATE TABLE app.extra_request_evidence_list (
@@ -44,7 +50,7 @@ CREATE TABLE app.extra_rejection_note (
  tenant_id uuid NOT NULL, request_id uuid NOT NULL, command_id uuid NOT NULL,
  kind text NOT NULL DEFAULT 'rejected' CHECK(kind='rejected'),
  reason_code text NOT NULL CHECK(reason_code IN('not_agreed','price_too_high','quantity_disputed','included_in_rate','already_on_order','insufficient_evidence','not_authorised_work')),
- note text NOT NULL CHECK(char_length(note) BETWEEN 1 AND 500 AND btrim(note)<>''),
+ note text NOT NULL CHECK(app.xa_rejection_note_valid(note)),
  server_recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(tenant_id,request_id),
  FOREIGN KEY(tenant_id,request_id,command_id,kind,reason_code) REFERENCES app.extra_approval_outcome(tenant_id,request_id,command_id,kind,reason_code)
@@ -89,7 +95,7 @@ CREATE TRIGGER request_evidence_list AFTER INSERT ON app.extra_approval_request 
 CREATE FUNCTION app.xa_record_rejection_note(p_tenant uuid,p_request uuid,p_command uuid,p_reason text,p_note text) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog AS $$
 BEGIN
- IF NOT app.xa_rejection_reason_valid(p_reason) OR (p_note IS NOT NULL AND (char_length(p_note) NOT BETWEEN 1 AND 500 OR btrim(p_note)='')) THEN
+ IF NOT app.xa_rejection_reason_valid(p_reason) OR (p_note IS NOT NULL AND NOT app.xa_rejection_note_valid(p_note)) THEN
   RAISE EXCEPTION 'INVALID_COMMAND' USING ERRCODE='23514'; END IF;
  IF p_note IS NOT NULL THEN
   INSERT INTO app.extra_rejection_note(tenant_id,request_id,command_id,reason_code,note) VALUES(p_tenant,p_request,p_command,p_reason,p_note);
@@ -101,7 +107,7 @@ CREATE FUNCTION app.xa_reject_v2(p_job uuid,p_request uuid,p_command uuid,p_acto
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE r jsonb;
 BEGIN
- IF NOT app.xa_rejection_reason_valid(p_reason) OR (p_note IS NOT NULL AND (char_length(p_note) NOT BETWEEN 1 AND 500 OR btrim(p_note)='')) THEN
+ IF NOT app.xa_rejection_reason_valid(p_reason) OR (p_note IS NOT NULL AND NOT app.xa_rejection_note_valid(p_note)) THEN
   RAISE EXCEPTION 'INVALID_COMMAND' USING ERRCODE='23514'; END IF;
  r:=app.xa_approve(p_job,p_request,p_command,p_actor,p_step,p_hash,p_net,true,p_reason);
  PERFORM app.xa_record_rejection_note(nullif(current_setting('app.tenant_id',true),'')::uuid,p_request,p_command,p_reason,p_note);
@@ -113,7 +119,7 @@ CREATE FUNCTION app.xa_client_decide_v2(p_job uuid,p_request uuid,p_command uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE r jsonb;
 BEGIN
- IF p_reject IS NULL OR (p_reject AND (NOT app.xa_rejection_reason_valid(p_reason) OR (p_note IS NOT NULL AND (char_length(p_note) NOT BETWEEN 1 AND 500 OR btrim(p_note)=''))))
+ IF p_reject IS NULL OR (p_reject AND (NOT app.xa_rejection_reason_valid(p_reason) OR (p_note IS NOT NULL AND NOT app.xa_rejection_note_valid(p_note))))
   OR (NOT p_reject AND (p_reason IS NOT NULL OR p_note IS NOT NULL)) THEN
   RAISE EXCEPTION 'INVALID_COMMAND' USING ERRCODE='23514'; END IF;
  r:=app.xa_client_decide(p_job,p_request,p_command,p_actor,p_token_hash,p_email,p_hash,p_net,p_reject,p_reason,p_role_name,p_tester);
@@ -162,7 +168,7 @@ BEGIN
   IF v2 AND (input->>'decision' IS DISTINCT FROM 'reject'
     OR (input ? 'reasonCode' AND (jsonb_typeof(input->'reasonCode') IS DISTINCT FROM 'string' OR NOT app.xa_rejection_reason_valid(input->>'reasonCode')))
     OR (input ? 'note' AND jsonb_typeof(input->'note') NOT IN('string','null'))
-    OR (jsonb_typeof(input->'note')='string' AND (char_length(input->>'note') NOT BETWEEN 1 AND 500 OR btrim(input->>'note')=''))) THEN
+    OR (jsonb_typeof(input->'note')='string' AND NOT app.xa_rejection_note_valid(input->>'note'))) THEN
    RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
   v_reason:=CASE WHEN input->>'decision'='reject' THEN coalesce(input->>'reasonCode','not_agreed') END;
   v_note:=CASE WHEN jsonb_typeof(input->'note')='string' THEN input->>'note' END;
@@ -209,11 +215,12 @@ BEGIN
 END $$;
 
 ALTER FUNCTION app.xa_rejection_reason_valid(text) OWNER TO jobguard_migration;
+ALTER FUNCTION app.xa_rejection_note_valid(text) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_record_request_evidence() OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_record_rejection_note(uuid,uuid,uuid,text,text) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_reject_v2(uuid,uuid,uuid,uuid,integer,text,bigint,text,text) OWNER TO jobguard_migration;
 ALTER FUNCTION app.xa_client_decide_v2(uuid,uuid,uuid,uuid,text,text,text,bigint,boolean,text,text,text,text) OWNER TO jobguard_migration;
-REVOKE ALL ON FUNCTION app.xa_rejection_reason_valid(text),app.xa_record_request_evidence(),app.xa_record_rejection_note(uuid,uuid,uuid,text,text)
+REVOKE ALL ON FUNCTION app.xa_rejection_reason_valid(text),app.xa_rejection_note_valid(text),app.xa_record_request_evidence(),app.xa_record_rejection_note(uuid,uuid,uuid,text,text)
  FROM PUBLIC,jobguard_runtime,jobguard_identity,jobguard_infrastructure;
 REVOKE ALL ON FUNCTION app.xa_reject_v2(uuid,uuid,uuid,uuid,integer,text,bigint,text,text),
  app.xa_client_decide_v2(uuid,uuid,uuid,uuid,text,text,text,bigint,boolean,text,text,text,text) FROM PUBLIC,jobguard_identity,jobguard_infrastructure;

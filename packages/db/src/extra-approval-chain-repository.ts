@@ -70,7 +70,9 @@ export const approveExtraStepV1 = z.object({ version: z.literal("approve-extra-s
 export const rejectExtraV1 = z.object({ version: z.literal("reject-extra.v1"), ...common, ...bound, reasonCode: reason }).strict();
 /** EP-CC-S2b: one of the seven rejection reasons and an optional note (1..500 characters). The client never gives an amount. */
 export const rejectionReasons = ["not_agreed", "price_too_high", "quantity_disputed", "included_in_rate", "already_on_order", "insufficient_evidence", "not_authorised_work"] as const;
-const rejectionNote = z.string().min(1).max(500).refine(s => s.trim().length > 0);
+/** The same rule as app.xa_rejection_note_valid (0788): not only whitespace, no control characters other than tab and line breaks, no bidi marks. */
+export const rejectionNote = z.string().min(1).max(500)
+  .refine(s => !/^[ \t\n\r\f\v]*$/u.test(s) && !/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200E\u200F\u202A-\u202E\u2066-\u2069]/u.test(s));
 /** The extra is named too: a request of another extra on the same job is NOT_FOUND. */
 export const rejectExtraV2 = z.object({ version: z.literal("reject-extra.v2"), ...common, extraId: uuid, ...bound, reasonCode: z.enum(rejectionReasons), note: rejectionNote.optional() }).strict();
 export type RejectExtraV2 = z.infer<typeof rejectExtraV2>;
@@ -96,7 +98,9 @@ export const decideClientApprovalV1 = z.object({ version: z.literal("decide-clie
 /** v2: an approval carries no reason or note; a rejection names one of the seven reasons and may add a note. */
 export const decideClientApprovalV2 = z.object({ version: z.literal("decide-client-approval.v2"), ...common, requestId: uuid, linkToken: z.string().min(16).max(200), email: z.email({ error: "Invalid email" }), revisionHash: hash, netPence: pence,
   decision: z.enum(["approve", "reject"]), reasonCode: z.enum(rejectionReasons).optional(), note: rejectionNote.optional(),
-  fictionalRoleName: z.string().trim().min(1).max(100), actualTesterReference: z.string().trim().min(1).max(100) }).strict();
+  fictionalRoleName: z.string().trim().min(1).max(100), actualTesterReference: z.string().trim().min(1).max(100) }).strict()
+  // A rejection names its reason; an approval carries neither (the database refuses both the same way).
+  .refine(i => i.decision === "reject" ? i.reasonCode !== undefined : i.reasonCode === undefined && i.note === undefined);
 export const requestEvidenceQueryV1 = z.object({ version: z.literal("extra-request-evidence-query.v1"), jobId: uuid, extraId: uuid }).strict();
 
 type Result = Record<string, unknown>;
