@@ -134,7 +134,7 @@ const ITEM_JOINS = /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[&+;
 /** Words that say what is done, not what is priced: "supply and fit", "remove and refit", "fit, then test". */
 const WORK_VERBS = new Set(["install", "hang", "rehang", "refit", "reinstall", "remove", "removal", "strip", "test", "commission",
   "connect", "reconnect", "disconnect", "prepare", "prep", "make", "good", "finish", "clean", "dispose", "take", "out", "up", "down",
-  "away", "off", "lay", "fix", "secure", "replace", "renew", "repair", "move", "relocate", "set", "mark", "check", "it", "them"]);
+  "away", "off", "lay", "fix", "secure", "replace", "renew", "repair", "move", "relocate", "set", "mark", "check", "cut", "chase", "drill", "wire", "seal", "it", "them"]);
 /**
  * Work that is not fitting a new item: an item's fitted price (or a material's sell price) never covers it, unless the
  * rate's own name says that work ("Remove radiator").
@@ -142,6 +142,17 @@ const WORK_VERBS = new Set(["install", "hang", "rehang", "refit", "reinstall", "
 const NOT_FITTING = new Set(["remove", "removal", "strip", "disconnect", "dispose", "move", "relocate", "repair", "refit", "rehang",
   "reinstall", "reuse", "take", "clear", "demolish", "service", "overhaul", "refurbish", "reposition", "lift"]);
 const NOT_FITTING_IRREGULAR: Record<string, string> = { took: "take", taken: "take", taking: "take" };
+
+/** A work verb in any common form: "cutting", "tested", "installed". */
+function isWorkVerb(word: string): boolean {
+  if (WORK_VERBS.has(word)) return true;
+  for (const suffix of ["ing", "ed"]) {
+    if (!word.endsWith(suffix)) continue;
+    const stem = word.slice(0, -suffix.length);
+    if ([stem, `${stem}e`, stem.slice(0, -1)].some(base => WORK_VERBS.has(base))) return true;
+  }
+  return false;
+}
 
 /** The not-fitting work a word names, in any verb form ("removing", "removed", "stripped"), or null. */
 function notFittingBase(word: string): string | null {
@@ -162,7 +173,7 @@ function notFittingBase(word: string): string | null {
  */
 function namesSeveralItems(description: string): boolean {
   const parts = description.toLowerCase().split(new RegExp(ITEM_JOINS.source, "gu"));
-  return parts.filter(part => [...words(part)].some(word => !WORK_VERBS.has(word) && !/^\p{N}+$/u.test(word))).length > 1;
+  return parts.filter(part => [...words(part)].some(word => !isWorkVerb(word) && !/^\p{N}+$/u.test(word))).length > 1;
 }
 
 /**

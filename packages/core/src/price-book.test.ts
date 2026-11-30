@@ -80,7 +80,8 @@ describe("V2-Q92 price book", () => {
   it("joined work words on one item still price it: supply and fit, fit then test (Q92-FIX)", () => {
     const socket = rate();
     for (const description of ["Supply and fit double sockets", "Supply & fit double sockets", "Fit double sockets, then test",
-      "Install and connect double sockets", "Fit double sockets in the sandpit hall", "Fit 1,200 double sockets"]) {
+      "Install and connect double sockets", "Fit double sockets in the sandpit hall", "Fit 1,200 double sockets",
+      "Cut and fit double sockets", "Chase, wire and fit double sockets", "Fit double sockets, then tested"]) {
       expect(priceFromBook([line({ description })], [socket])[0]).toEqual(expect.objectContaining({ source: "price_book" }));
     }
   });
