@@ -216,7 +216,7 @@ describe("credits, reversals and part payments", () => {
     // A second extra on the same job, approved and exported on its own line.
     const surveyor = b.w.members.surveyor.member, supervisor = b.w.members.supervisor.member;
     const extra2 = await raiseOn(c, b.w, jobId);
-    await approvals().priceExtra(await act(b.w, surveyor), surveyor, { version: "price-extra.v2", commandId: randomUUID(), jobId, extraId: extra2, basis: quoted(5000) });
+    await fixturePrice(c, approvals(), await act(b.w, surveyor), surveyor, { commandId: randomUUID(), jobId, extraId: extra2, netPence: 5000 });
     const sub = await approvals().submitExtra(await act(b.w, supervisor), supervisor, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: extra2 });
     await approvals().approveExtraStep(await act(b.w, supervisor), supervisor, approveInput({ jobId, requestId: String(sub.requestId), hash: String(sub.revisionHash), net: 5000 }, 0));
     const batch2 = await b.exported();
