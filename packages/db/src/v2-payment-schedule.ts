@@ -156,6 +156,11 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
   let unallocated = 0;
   // Share a change across the planned stages; an omission cannot reduce a stage already due. Returns the part that
   // went outside the stages (all of it, or nothing).
+  // Whether a change fits on the planned stages without taking them below nothing.
+  const fits = (delta: number) => {
+    const planned = amounts.map((_, index) => index).filter(index => !due[index]);
+    return planned.length > 0 && money(planned.reduce((sum, index) => sum + amounts[index]!, 0) + delta).pence >= 0;
+  };
   const share = (delta: number) => {
     const planned = amounts.map((_, index) => index).filter(index => !due[index]);
     const held = planned.reduce((sum, index) => sum + amounts[index]!, 0);
@@ -205,11 +210,24 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     const fixed = shares.reduce((sum, pence, index) => due[index] ? money(sum + pence).pence : sum, 0);
     unallocated = money(unallocated - before).pence;
     const inside = money(previous - before - fixed).pence;
-    const reversed = inside === 0 ? 0 : share(-inside);
+    // The change to the planned stages is worked out against their open balance in one step first (desktop Codex P1
+    // on 06b20d92: a £200 extra revised to £210 after a £250 omission left £50 open leaves £60, not £260 and -£200
+    // outside). Only when that doesn't fit is the old share reversed and the new amount shared from scratch, so an
+    // omission revised past the open stages still lands where it would approved directly.
+    const change = money(fact.pence - fixed - inside).pence;
     const ahead = [...amounts];
-    const placed = share(money(fact.pence - fixed).pence);
-    held.set(fact.variationId, shares.map((pence, index) => due[index] ? pence : money(amounts[index]! - ahead[index]!).pence));
-    outside.set(fact.variationId, money(reversed + placed).pence);
+    let placed: number;
+    if (fits(change)) {
+      share(change);
+      placed = 0;
+      held.set(fact.variationId, shares.map((pence, index) => due[index] ? pence : money(pence + amounts[index]! - ahead[index]!).pence));
+    } else {
+      const reversed = inside === 0 ? 0 : share(-inside);
+      const after = [...amounts];
+      placed = money(reversed + share(money(fact.pence - fixed).pence)).pence;
+      held.set(fact.variationId, shares.map((pence, index) => due[index] ? pence : money(amounts[index]! - after[index]!).pence));
+    }
+    outside.set(fact.variationId, placed);
   }
   const before = [...priorVariations.values()].reduce((sum, pence) => money(sum + pence).pence, 0);
   return { amounts, due, extrasBeforeSchedule: before, extrasSinceSchedule: extras, unscheduledExtras: unallocated };

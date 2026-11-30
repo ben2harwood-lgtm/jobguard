@@ -198,6 +198,17 @@ describe("K5 train review repairs", () => {
     const down = replayPaymentSchedule(100000, split90, [approved, change(5000, "2026-11-24T14:00:00.000Z")], now, [freeze]);
     expect([down.amounts, down.unscheduledExtras]).toEqual([[108000, 10000], -13000]);
   });
+  it("revising an extra after another variation used the open balance changes only by the difference (desktop Codex P1 on 06b20d92)", () => {
+    // £1,000 as £900 (due) and £100. A £200 extra makes the open stage £300; a £250 omission takes it to £50; the extra
+    // is then revised to £210: £60 to draft and nothing outside, not £260 and -£200.
+    const two = [split("fixed", "900.00"), split("percentage", "100")];
+    const change = (id: string, pence: number, at: string) => ({ kind: "extra" as const, variationId: id, pence, at });
+    const facts = [due(0), change("extra", 20000, "2026-11-24T13:00:00.000Z"), change("omission", -25000, "2026-11-24T13:30:00.000Z")];
+    expect(replayPaymentSchedule(100000, two, facts, now).amounts).toEqual([90000, 5000]);
+    const revised = replayPaymentSchedule(100000, two, [...facts, change("extra", 21000, "2026-11-24T14:00:00.000Z")], now);
+    expect([revised.amounts, revised.unscheduledExtras]).toEqual([[90000, 6000], 0]);
+    expect(revised.extrasSinceSchedule).toBe(-4000);
+  });
   it("a corrected omission is shared by the planned split, not by the rounded balances the first one left (desktop Codex P1 on 107aebfd)", () => {
     const halves = [{ label: "First half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "acceptance" as const } },
       { label: "Second half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "date" as const, date: "2099-01-01" } }];
