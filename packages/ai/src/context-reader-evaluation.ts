@@ -54,6 +54,10 @@ export function evaluateContextReader(cases: Case[]): ContextReaderReport {
         if (actual !== null && !ok.includes(actual)) { report.wrongNumbers++; miss(`WRONG ${name} for “${expected.words}”: ${actual}, said ${ok.join(" or ")}`); }
         else if (actual === null && !ok.includes(null)) { report.missedNumbers++; miss(`${name} not kept for “${expected.words}” (said ${ok.join(" or ")})`); }
       }
+      // RT-FIX-21 P2-10: a kept number counts only with its unit and basis; "£50" per door is not "£50" for the line.
+      // A case that states a unit needs that unit (a count read with no stated unit keeps its own label).
+      if (expected.unit !== null && line.unit.value !== null && line.unit.value !== expected.unit) { report.wrongNumbers++; miss(`WRONG unit for “${expected.words}”: ${line.unit.value}, said ${expected.unit}`); }
+      if (line.unitPricePence.value !== null && line.priceBasis !== expected.basis) { report.wrongNumbers++; miss(`WRONG price basis for “${expected.words}”: ${line.priceBasis}, said ${expected.basis}`); }
     }
     result.lines.forEach((line, at) => { if (!used.has(at)) { report.inventedWork++; miss(`INVENTED work “${line.description.value}”`); } });
     for (const price of result.areaPrices) {

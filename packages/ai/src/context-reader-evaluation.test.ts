@@ -45,3 +45,20 @@ describe("V2-SQ-C held-out set 2 (planner-written): hard floor gated, rooms and 
     expect({ wrongNumbers: report.wrongNumbers, inventedWork: report.inventedWork }, text).toEqual({ wrongNumbers: 0, inventedWork: 0 });
   });
 });
+
+describe("RT-FIX-21 P2-10: a kept number is wrong with the wrong unit or basis", () => {
+  const one = (text: string, line: Record<string, unknown>) => evaluateContextReader([{ id: "p2-10", text, lines: [{ words: "", room: ["Whole job", "Kitchen"],
+    trade: [], quantity: null, unit: null, pence: null, basis: "none", ...line } as never], areaPrices: [], wholeJobPence: null, questions: [] }]);
+  it("counts a per-item price recorded as a line price as wrong", () => {
+    const report = one("Fit six doors at fifty pounds each.", { words: "fit six doors", quantity: "6", unit: "doors", pence: 5000, basis: "line" });
+    expect(report.misses.some(miss => /WRONG price basis/u.test(miss))).toBe(true);
+  });
+  it("counts square metres recorded as metres as wrong", () => {
+    const report = one("Tile the floor, 12 square metres at 60 pounds a metre.", { words: "tile the floor", quantity: "12", unit: "m", pence: 6000, basis: "per_unit" });
+    expect(report.misses.some(miss => /WRONG unit/u.test(miss))).toBe(true);
+  });
+  it("accepts the same line with its own unit and basis", () => {
+    const report = one("Tile the floor, 12 square metres at 60 pounds a metre.", { words: "tile the floor", quantity: "12", unit: "m²", pence: 6000, basis: "per_unit" });
+    expect(report.misses.filter(miss => /WRONG/u.test(miss))).toEqual([]);
+  });
+});
