@@ -1,0 +1,69 @@
+// SQ-1000 property test: thousands of seeded random quotes, built from random jobs, amounts said in random
+// forms, room headings, filler, joiners and recogniser damage (lower case, lost punctuation). The property is the
+// money rule: the saved total is the said total, or the reader asks. Known faults are ratcheted by count in
+// fuzz-baseline.v1.json; more faults than the baseline fails, fewer prints a reminder to lower it.
+import { readFileSync, writeFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import type { SavedTotalCase } from "./cases.js";
+import { judge, MONEY_FAULTS } from "./oracle.js";
+import { grouped, random, words } from "./words.js";
+
+const RUNS = Number(process.env.SQ1000_FUZZ_RUNS ?? 2000);
+const SEED = Number(process.env.SQ1000_FUZZ_SEED ?? 20261130);
+const baselineUrl = new URL("./fuzz-baseline.v1.json", import.meta.url);
+const works = ["fit a new worktop", "take out the old units", "tile the floor", "fit a new basin", "paint the walls", "replace the skirting boards",
+  "lay a new carpet", "plaster the ceiling", "lay a new patio", "board out the loft", "fit a new front door", "rewire the garage", "fit a new shower"];
+const rooms = ["Kitchen", "Bathroom", "Hallway", "Bedroom", "Landing", "Living room", "Garden", "Loft"];
+const things = [["sockets", "socket"], ["doors", "door"], ["radiators", "radiator"], ["downlights", "downlight"]] as const;
+const fillers = ["um, ", "er, ", "so, ", "right, ", "basically ", "you know, ", "like, ", "okay, "];
+
+export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
+  const rng = random(seed + index * 7919);
+  const money = (pounds: number) => {
+    const forms = [`£${pounds}`, `£${grouped(pounds)}`, `${words(pounds)} pounds`, `${words(pounds, { hyphen: true })} pounds`, `${grouped(pounds)} pounds`];
+    return rng.pick(forms);
+  };
+  const jobsCount = rng.int(1, 4), parts: string[] = [], lines: number[] = [];
+  let lastRoom = "";
+  for (let j = 0; j < jobsCount; j++) {
+    let sentence = "";
+    if (rng.chance(0.5)) { const room = rng.pick(rooms); if (room !== lastRoom) { sentence += rng.pick([`${room}. `, `In the ${room.toLowerCase()}, `, `${room}: `]); lastRoom = room; } }
+    if (rng.chance(0.2)) sentence += rng.pick(fillers);
+    if (rng.chance(0.25)) {
+      const count = rng.int(2, 12), rate = rng.pick([25, 35, 40, 50, 60, 85, 90, 120, 150]), [many, one] = rng.pick(things);
+      const c = rng.chance(0.5) ? words(count) : String(count);
+      sentence += rng.pick([`fit ${c} ${many} at ${money(rate)} each`, `fit ${c} ${many} at ${money(rate)} per ${one}`, `fit ${c} ${many}, ${money(rate)} each`]);
+      lines.push(count * rate * 100);
+    } else {
+      const pounds = rng.chance(0.7) ? rng.int(1, 60) * rng.pick([5, 10, 25, 50]) : rng.int(1, 25000);
+      sentence += rng.pick([`${rng.pick(works)} for ${money(pounds)}`, `${rng.pick(works)}, ${money(pounds)}`, `${rng.pick(works)}, that's ${money(pounds)}`]);
+      lines.push(pounds * 100);
+    }
+    parts.push(sentence);
+  }
+  let text = parts.map((part, i) => i === 0 ? part.charAt(0).toUpperCase() + part.slice(1) : part)
+    .reduce((all, part) => all ? `${all}${rng.pick([". ", ". Then ", ". And ", ". Next, "])}${part}` : part, "");
+  text += rng.pick([".", ".", " yeah.", ", cheers."]);
+  if (rng.chance(0.3)) text = text.toLowerCase();
+  if (rng.chance(0.2)) text = text.replace(/[.,:]/gu, "").replace(/\s+/gu, " ").trim();
+  return { id: `fuzz-${seed}-${index}`, group: "fuzz", text, lines };
+}
+
+describe("SQ-1000 seeded property test", () => {
+  it(`${RUNS} random quotes never save a wrong total beyond the known baseline`, () => {
+    const faults: string[] = [];
+    const verdicts = new Map<string, number>();
+    for (let i = 0; i < RUNS; i++) {
+      const item = fuzzCase(i), judged = judge(item);
+      verdicts.set(judged.verdict, (verdicts.get(judged.verdict) ?? 0) + 1);
+      if (MONEY_FAULTS.includes(judged.verdict)) faults.push(`${item.id} | ${item.text} | expected ${JSON.stringify(item.lines)} | ${judged.reasons.join("; ")}`);
+    }
+    process.stdout.write(`SQ-1000 fuzz (${RUNS} runs, seed ${SEED}): ${JSON.stringify(Object.fromEntries(verdicts))}\n${faults.slice(0, 15).join("\n")}\n`);
+    const known = (() => { try { return JSON.parse(readFileSync(baselineUrl, "utf8")) as { seed: number; runs: number; faults: number }; } catch { return null; } })();
+    if (process.env.SQ1000_UPDATE === "1") { writeFileSync(baselineUrl, `${JSON.stringify({ seed: SEED, runs: RUNS, faults: faults.length }, null, 1)}\n`); return; }
+    if (known && known.seed === SEED && known.runs === RUNS) {
+      expect(faults.length, `more money faults than the baseline:\n${faults.join("\n")}`).toBeLessThanOrEqual(known.faults);
+      if (faults.length < known.faults) process.stdout.write(`Fewer faults than the baseline (${known.faults}): lower fuzz-baseline.v1.json\n`);
+    } else expect(faults, "no baseline for this seed and run count: every money fault fails").toEqual([]);
+  });
+});
