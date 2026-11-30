@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-cc-r1b": {
+      "branches": [
+        "claude/project-thread-t1eu0l"
+      ],
+      "note": "EP-CC-R1b (Enterprise R1 F, read-only repairs to the R1 commercial reads): v2 bases (server_sor and surveyor_quoted with its method), rate-includes text (0785), billing facts matched with job identity, scope and facts read agree (retry), grouping helper. No migration. Made-up data only; Gate G1 closed.",
+      "allow": [
+        "docs/contracts/extra-commercial-reads-v1.md",
+        "packages/core/src/extra-commercial-reads.ts",
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts"
+      ]
+    }
+  }
+}

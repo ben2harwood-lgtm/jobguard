@@ -86,7 +86,11 @@ Rules for query parameters:
 
 **Duplicates.** Unresolved duplicate candidate groups come from the existing `app.extra_duplicate_unresolved`. Origin evidence ids are included.
 
-**Not recorded until CC-S2:** `inclusionRule`, `rateIncludes`, `flags`, `decision`, `requestEvidence`.
+**Not recorded until CC-S2:** `inclusionRule`, `flags`, `decision`, `requestEvidence`.
+
+**Rate includes (CC-R1b):** `rateIncludes` is the bound rate list's "what this rate includes" text for the extra's claimed rate code and version (CC-I1, migration 0785): `{ recorded: true, text }`, `{ recorded: false }` when that item has none, or `null` when the extra has no rate item.
+
+**Basis (CC-R1b):** a binding's `basis` is `server_sor` (ENT-3c or v2 rate-code basis), `surveyor_quoted` with its `method` (v2, 0784; the basis note stays internal), or `basis_not_recorded`.
 
 ## 2. Asked against approved (`extra-asked-against-approved.v1`)
 

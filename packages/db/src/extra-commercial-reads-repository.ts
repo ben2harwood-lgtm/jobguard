@@ -66,12 +66,15 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
      s.adjustment_numerator::text adjustment_numerator,s.adjustment_denominator::text adjustment_denominator FROM app.extra_sor_revision s
     WHERE s.tenant_id=$1 AND s.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR s.variation_id=$3)`, "t.variation_id,t.id"],
   ["bindings", `SELECT b.variation_id,b.id,b.logical_revision,b.source_kind,b.sor_revision_id,b.actor_membership_id,b.server_recorded_at,
-     coalesce(s.net_pence,r.signed_delta_pence) net_pence,p.server_recorded_at basis_at
+     coalesce(s.net_pence,r.signed_delta_pence) net_pence,coalesce(v2.server_recorded_at,p.server_recorded_at) basis_at,
+     coalesce(v2.pricing_basis,p.pricing_basis) basis_kind,v2.quote_method basis_method
     FROM app.extra_approval_revision_binding b
     LEFT JOIN app.extra_sor_revision s ON(s.tenant_id,s.id)=(b.tenant_id,b.sor_revision_id)
     LEFT JOIN app.variation_revision r ON(r.tenant_id,r.job_id,r.id)=(b.tenant_id,b.job_id,b.variation_revision_id)
     LEFT JOIN app.extra_pricing_basis p ON p.tenant_id=b.tenant_id AND p.variation_id=b.variation_id AND p.revision=s.revision
-     AND p.revision_content_hash=s.content_hash AND p.pricing_basis='server_sor'
+     AND p.revision_content_hash=s.content_hash AND p.pricing_basis='server_sor' AND p.basis_version IS NULL
+    LEFT JOIN app.extra_pricing_basis v2 ON(v2.tenant_id,v2.job_id,v2.variation_id,v2.binding_id)=(b.tenant_id,b.job_id,b.variation_id,b.id)
+     AND v2.basis_version='extra-pricing-basis.v2'
     WHERE b.tenant_id=$1 AND b.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR b.variation_id=$3)`, "t.variation_id,t.logical_revision"],
   ["requests", `SELECT r.variation_id,r.id,r.request_revision,r.binding_id,r.net_pence,r.requirement,r.server_recorded_at,r.contract_version_id,r.rule_version_id,
      o.kind outcome_kind,o.reason_code,o.actor_kind outcome_actor_kind,o.by_rule,o.server_recorded_at outcome_at
@@ -95,6 +98,8 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
   ["rate_items", `SELECT i.version_id,i.code,i.description,i.unit,i.rate_pence,s.reference,s.effective_from::text effective_from FROM app.sor_item i
     JOIN app.sor_version s ON(s.tenant_id,s.id)=(i.tenant_id,i.version_id)
     WHERE i.tenant_id=$1 AND (i.version_id,i.code) IN(SELECT sor_version_id,sor_code FROM extras WHERE sor_code IS NOT NULL)`, "t.version_id,t.code"],
+  ["rate_includes", `SELECT x.version_id,x.code,x.includes_text FROM app.sor_item_includes x
+    WHERE x.tenant_id=$1 AND (x.version_id,x.code) IN(SELECT sor_version_id,sor_code FROM extras WHERE sor_code IS NOT NULL)`, "t.version_id,t.code"],
   ["export_lines", `SELECT l.id,l.extra_id,l.batch_id,l.approval_request_id,l.approved_net_pence,b.server_recorded_at exported_at FROM app.billing_export_line l
     JOIN app.billing_export_batch b ON(b.tenant_id,b.id)=(l.tenant_id,l.batch_id) WHERE l.tenant_id=$1 AND l.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR l.extra_id=$3)`, "t.id"],
   ["matches", `SELECT m.export_line_id,f.source,f.invoice_number,m.external_invoice_line_id,f.job_id FROM app.billing_line_match m
@@ -106,8 +111,8 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
   ["allocations", `SELECT a.id,a.run_id,a.export_line_id,a.source_ref,a.rule,a.matched_extra_numerator::text n,a.matched_extra_denominator::text d,
      NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current
     FROM app.contractor_receipt_line_allocation a WHERE a.tenant_id=$1 AND a.export_line_id IN(SELECT id FROM export_lines)`, "t.run_id,t.id"],
-  ["billing_facts", `SELECT f.id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at FROM app.billing_fact f
-    WHERE f.tenant_id=$1 AND f.job_id IN(SELECT job_id FROM matches) AND (f.source,f.invoice_number) IN(SELECT source,invoice_number FROM matches)`, "t.server_recorded_at,t.id"],
+  ["billing_facts", `SELECT f.id,f.job_id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at FROM app.billing_fact f
+    WHERE f.tenant_id=$1 AND (f.job_id,f.source,f.invoice_number) IN(SELECT job_id,source,invoice_number FROM matches)`, "t.server_recorded_at,t.id"],
 ];
 export const FACTS_STATEMENT = `WITH ${FACT_SETS.map(([name, sql]) => `${name} AS MATERIALIZED (${sql})`).join(",\n")}
 SELECT jsonb_build_object(${FACT_SETS.map(([name, , order]) => `'${name}',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY ${order}),'[]'::jsonb) FROM ${name} t)`).join(",")}) facts`;
@@ -119,9 +124,9 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
   const set = (name: string) => revive(raw[name] ?? []);
   const extras = set("extras"), events = set("events"), sor = set("sor"), bindings = set("bindings"), requests = set("requests"), steps = set("steps"),
     escalations = set("escalations"), links = set("links"), duplicateLinks = set("duplicate_links"), orderRevisions = set("order_revisions"), orderLines = set("order_lines"),
-    contractVersions = set("contract_versions"), rateItems = set("rate_items"), exportLines = set("export_lines"), matches = set("matches"), runs = set("runs"),
+    contractVersions = set("contract_versions"), rateItems = set("rate_items"), rateIncludes = set("rate_includes"), exportLines = set("export_lines"), matches = set("matches"), runs = set("runs"),
     allocations = set("allocations"), billingFacts = set("billing_facts");
-  const by = <T extends Row>(rows: T[], key: string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = r[key] as string; m.set(k, [...(m.get(k) ?? []), r]); } return m; };
+  const by = <T extends Row>(rows: T[], key: string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = r[key] as string; const bucket = m.get(k); if (bucket) bucket.push(r); else m.set(k, [r]); } return m; };
   const ev = by(events, "variation_id"), bi = by(bindings, "variation_id"), rq = by(requests, "variation_id"), st = by(steps, "request_id"), es = by(escalations, "request_id"),
     lk = by(links, "variation_id"), ex = by(exportLines, "extra_id"), sr = by(sor, "variation_id");
   const revisions = new Map(orderRevisions.map(r => [r.id as string, { ...r, lines: orderLines.filter(l => l.revision_id === r.id) } as Row & { lines: Row[] }]));
@@ -135,9 +140,10 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
         originRevision: revisions.get(e.origin_revision_id as string) ?? null, currentRevision: revisions.get(e.current_revision_id as string) ?? null,
         contract: contractVersions.find(c => c.id === e.contract_version_id) ?? null,
         rateItem: e.sor_code ? rateItems.find(i => i.version_id === e.sor_version_id && i.code === e.sor_code) ?? null : null,
+        rateIncludes: e.sor_code ? (rateIncludes.find(i => i.version_id === e.sor_version_id && i.code === e.sor_code)?.includes_text as string | undefined) ?? null : null,
         exportLine, invoiceLines: lineMatches.map(m => ({ match: m, run: runs.find(r => r.source === m.source && r.invoice_number === m.invoice_number && r.job_id === m.job_id) ?? null })),
         allocations: exportLine ? allocations.filter(x => x.export_line_id === exportLine.id) : [],
-        billingFacts: billingFacts.filter(f => lineMatches.some(m => m.source === f.source && m.invoice_number === f.invoice_number)) };
+        billingFacts: billingFacts.filter(f => lineMatches.some(m => m.job_id === f.job_id && m.source === f.source && m.invoice_number === f.invoice_number)) };
     }),
   };
 }
@@ -149,7 +155,10 @@ const orderRevision = (e: Extra, which: "originRevision" | "currentRevision") =>
     lines: r.lines.map(l => ({ position: Number(l.position), scopeItemId: l.scope_item_id as string, clientLineReference: (l.client_line_reference as string | null) ?? null, rateCode: l.sor_code as string,
       unit: l.unit as string, quantity: l.quantity as string, ratePence: Number(l.rate_pence) })) };
 };
-const basis = (b: Row) => b.basis_at ? { kind: "server_sor" as const, recordedAt: iso(b.basis_at) } : { kind: "basis_not_recorded" as const };
+/** The binding's recorded basis: an ENT-3c or v2 rate-code basis, or a v2 surveyor quote (its method only: the note stays internal). */
+const basis = (b: Row) => !b.basis_at ? { kind: "basis_not_recorded" as const }
+  : b.basis_kind === "surveyor_quoted" ? { kind: "surveyor_quoted" as const, method: b.basis_method as "quotation", recordedAt: iso(b.basis_at) }
+  : { kind: "server_sor" as const, recordedAt: iso(b.basis_at) };
 const lifecycle = (e: Extra): ExtraWorkInput["lifecycle"] => {
   // The effective state, as app.xa_latest_kind derives it: a duplicate event reversed by an unlink no longer counts.
   const kind = e.events.filter(x => x.superseded !== true).at(-1)?.kind as string | undefined;
@@ -227,13 +236,21 @@ export class ExtraCommercialReadRepository {
     const tenant = lc(context.tenantId);
     try {
       return await withTenant(this.pool, context, async db => {
-        const raw = (await db.$client.query<{ s: unknown }>("SELECT app.cr_read_scope($1) s", [session])).rows[0]!.s;
-        const scope = scopeV1.parse(raw) as Scope;
-        if (!extraCommercialReadAllowed(scope.role, read)) throw new ExtraCommercialReadError("PERMISSION_DENIED");
-        // A job outside the caller's grants, another company's job, or an unknown job reads the same: not found.
-        const jobs = job === null ? scope.jobs.map(j => j.jobId) : scope.jobs.some(j => j.jobId === lc(job)) ? [lc(job)] : [];
-        if (job !== null && jobs.length === 0) throw new ExtraCommercialReadError("NOT_FOUND");
-        const facts = await loadFacts(db, tenant, jobs, extra === null ? null : lc(extra));
+        const readScope = async () => scopeV1.parse((await db.$client.query<{ s: unknown }>("SELECT app.cr_read_scope($1) s", [session])).rows[0]!.s) as Scope;
+        // The duplicate groups come from app.cr_read_scope, a separate statement (and snapshot) from the facts. A capture, price
+        // revision or disposition committing in between could pair groups and facts that never coexisted, so the scope is read again
+        // after the facts and the read is retried until both scope reads agree (dispositions are append-only, so no change reverts).
+        let scope = await readScope(), facts: Facts | null = null, jobs: string[] = [];
+        for (let attempt = 0; attempt < 3 && facts === null; attempt++) {
+          if (!extraCommercialReadAllowed(scope.role, read)) throw new ExtraCommercialReadError("PERMISSION_DENIED");
+          // A job outside the caller's grants, another company's job, or an unknown job reads the same: not found.
+          jobs = job === null ? scope.jobs.map(j => j.jobId) : scope.jobs.some(j => j.jobId === lc(job)) ? [lc(job)] : [];
+          if (job !== null && jobs.length === 0) throw new ExtraCommercialReadError("NOT_FOUND");
+          const loaded = await loadFacts(db, tenant, jobs, extra === null ? null : lc(extra)), again = await readScope();
+          if (JSON.stringify(again) === JSON.stringify(scope)) facts = loaded;
+          scope = again;
+        }
+        if (facts === null) throw new ExtraCommercialReadError("DATABASE_UNAVAILABLE");
         if (extra !== null && facts.extras.length !== 1) throw new ExtraCommercialReadError("NOT_FOUND");
         if (contractFilter !== undefined && facts.extras.some(e => e.row.contract_id !== lc(contractFilter))) throw new ExtraCommercialReadError("NOT_FOUND");
         return work(db, scope, facts, tenant);
@@ -256,7 +273,7 @@ export class ExtraCommercialReadRepository {
         rateItem: item ? { rateListVersionId: item.version_id, rateListReference: item.reference, effectiveFrom: item.effective_from, code: item.code, description: item.description, unit: item.unit, ratePence: Number(item.rate_pence) } : null,
         contract: { clientContractId: contract.contract_id, versionId: contract.id, revision: Number(contract.revision), ruleVersionId: contract.rule_version_id, ruleRevision: Number(contract.rule_revision) },
         currentBinding: binding ? { bindingId: binding.id, logicalRevision: Number(binding.logical_revision), sourceKind: binding.source_kind, netPence: num(binding.net_pence), basis: basis(binding) } : null,
-        inclusionRule: notRecorded("CC-S2"), rateIncludes: notRecorded("CC-S2"), flags: notRecorded("CC-S2"), decision: notRecorded("CC-S2"), requestEvidence: notRecorded("CC-S2"),
+        inclusionRule: notRecorded("CC-S2"), rateIncludes: item ? (e.rateIncludes === null ? { recorded: false } : { recorded: true, text: e.rateIncludes }) : null, flags: notRecorded("CC-S2"), decision: notRecorded("CC-S2"), requestEvidence: notRecorded("CC-S2"),
         originEvidence: { photoEvidenceId: e.row.evidence_id ?? null, residentConfirmationEvidenceId: e.row.resident_confirmation_evidence_id ?? null },
         duplicateCandidates: groups.map(g => ({ groupId: g.groupId, extras: g.extras.map(x => ({ extraId: x.extraId, description: x.description })) })),
       });

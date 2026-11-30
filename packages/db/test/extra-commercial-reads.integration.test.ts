@@ -74,7 +74,7 @@ describe("acceptance families 1-3 on stored rows", () => {
     expect(claim.billing).toMatchObject({ exportLine: null, invoiceLines: [], realConnection: { status: "not_recorded", source: "D5" } });
   });
 
-  it("family 2: an unknown rate stays unpriced, then reads its manual price as basis not recorded", async () => {
+  it("family 2: an unknown rate stays unpriced, then reads its manual price with its quoted basis (v2)", async () => {
     const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
     expect(await itemOf(sur, extraId)).toMatchObject({ state: "waiting_for_pricing", rateCode: null, nextAction: "price" });
     const ctx0 = await all(sur, jobId, extraId).entitlement();
@@ -89,9 +89,9 @@ describe("acceptance families 1-3 on stored rows", () => {
       revisions: [{ requestRevision: 1, netPence: null, priced: false, status: "pending", basis: null }] });
     await approvals().priceExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member, { version: "price-extra.v2", commandId: randomUUID(), jobId, extraId, basis: quoted(12345) });
     const asked = await all(sur, jobId, extraId).asked();
-    expect(asked.revisions.map(r => [r.netPence, r.status, r.basis])).toEqual([[null, "superseded", null], [12345, "pending", { kind: "basis_not_recorded" }]]);
+    expect(asked.revisions.map(r => [r.netPence, r.status, r.basis])).toEqual([[null, "superseded", null], [12345, "pending", { kind: "surveyor_quoted", method: "quotation", recordedAt: expect.any(String) }]]);
     expect(asked).toMatchObject({ firstRequestedNetPence: 12345, pendingNetPence: 12345 });
-    expect((await all(sur, jobId, extraId).entitlement()).currentBinding).toMatchObject({ sourceKind: "ordinary", netPence: 12345, basis: { kind: "basis_not_recorded" } });
+    expect((await all(sur, jobId, extraId).entitlement()).currentBinding).toMatchObject({ sourceKind: "ordinary", netPence: 12345, basis: { kind: "surveyor_quoted", method: "quotation" } });
   });
 
   it("family 1 needs CC-S2 for the hold; today the context shows order lines against the claimed rate-code extra and its recorded basis", async () => {
@@ -103,6 +103,14 @@ describe("acceptance families 1-3 on stored rows", () => {
     expect(ctx.rateItem).toMatchObject({ code: "CLEAR-GUTTER" });
     expect(ctx.contract.clientContractId).toBe(w.demo.contractId);
     expect(ctx.flags).toEqual({ status: "not_recorded", source: "CC-S2" });
+    // CC-R1b: the bound rate list's includes text for the claimed code and version (0785), never another code's.
+    expect(ctx.rateIncludes).toEqual({ recorded: false });
+    const includes = async (code: string, text: string) => c.admin.query(`INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256)
+      VALUES($1,$2,$3,$4,encode(public.digest(convert_to($4,'UTF8'),'sha256'),'hex'))`, [w.p.tenantId, w.demo.sorVersionId, code, text]);
+    await includes("FIT-LOCK", "Fictional: another code's wording");
+    expect((await all(sur, jobId, priced.variationId).entitlement()).rateIncludes).toEqual({ recorded: false });
+    await includes("CLEAR-GUTTER", "Fictional: includes clearing downpipes");
+    expect((await all(sur, jobId, priced.variationId).entitlement()).rateIncludes).toEqual({ recorded: true, text: "Fictional: includes clearing downpipes" });
     expect(await itemOf(sup, priced.variationId)).toMatchObject({ state: "priced_not_submitted", rateCode: "CLEAR-GUTTER", nextAction: "submit" });
     await approvals().submitExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: priced.variationId });
     expect((await all(sur, jobId, priced.variationId).asked()).revisions[0]!.basis).toMatchObject({ kind: "server_sor" });
