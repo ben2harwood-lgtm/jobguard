@@ -93,14 +93,8 @@ const SUPPLY = new Set(["supply", "supplied", "supplying", "new"]);
 /** Fitting the item: covered by an item's fitted price, never by a material's cost. */
 const FITTING = new Set(["fit", "fitted", "fitting", "install", "installed", "installing", "hang", "hung", "hanging", "lay",
   "laid", "laying", "mount", "mounted", "mounting"]);
-/** Preparing for the fit, said before the fitting word: "chase, wire and fit double sockets". */
-const PREP = new Set(["cut", "cutting", "chase", "chased", "chasing", "wire", "wired", "wiring", "drill", "drilled", "drilling",
-  "prepare", "prepared", "prep", "mark"]);
-/** Finishing the fit, only alongside a fitting word: "fit double sockets, then test"; "test and commission" alone is not fitting. */
-const FINISH = new Set(["test", "tested", "testing", "commission", "commissioned", "commissioning", "connect", "connected",
-  "connecting", "check", "checked"]);
-/** Words that never change what is priced: "box of the screws", "6 x doors". */
-const FILLER = new Set(["a", "an", "the", "of", "x"]);
+/** Words that never change what is priced: "box of the screws". "x" is kept, because "4 x 2 timber" names a size. */
+const FILLER = new Set(["a", "an", "the", "of"]);
 const isNumber = (token: string): boolean => /^\p{N}+$/u.test(token) || NUMBER_WORDS.has(token);
 
 /** "1,200" is one number, not a list. */
@@ -109,38 +103,25 @@ function groupedNumbers(text: string): string {
 }
 
 /**
- * An item or material rate prices a line only when the line is the rate's name and nothing else, apart from:
- * - before it, a quantity ("six", "12", "two boxes of"), supplying words, and for an item the fitting words, with
- *   preparing words only ahead of a fitting word ("chase, wire and fit");
- * - after it, finishing work alongside a fitting word ("then test").
- * Any other word, such as a place, a second thing or other work ("in the hall", "and wire", "strip out"), leaves the
- * line needing a price. A missed match only costs the builder a typed price; a wrong one would price work the rate
- * does not cover. A material is a cost, so a line that also fits it needs a fitted-item rate.
+ * An item or material rate prices a line only when the line is the rate's name and nothing else, apart from a quantity
+ * before it ("six", "12", "two boxes of"), supplying words, and, for an item, fitting words ("supply and fit"). Any
+ * other word, such as a place, a second thing, other work or a finishing step ("in the hall", "and wire", "strip out",
+ * "then test"), leaves the line needing a price. A missed match only costs the builder a typed price; a wrong one would
+ * price work the rate does not cover. A material is a cost, so a line that also fits it needs a fitted-item rate.
+ * Every start is tried, so a full name such as "4 x 2 timber" is matched before its numbers are read as a quantity.
  */
 function nameIsTheLine(rate: PriceBookRate, lineTokens: readonly string[]): boolean {
   const name = tokens(rate.name).filter(token => token !== "|" && !FILLER.has(token));
   if (name.length === 0) return false;
   const core = lineTokens.filter(token => !FILLER.has(token));
-  let at = 0, fitting = false, needsFitting = false, prepAfterFit = false;
-  for (; at < core.length; at += 1) {
-    const token = core[at]!;
-    if (FITTING.has(token)) { if (rate.kind === "material") return false; fitting = true; }
-    else if (PREP.has(token)) { needsFitting = true; prepAfterFit ||= fitting; }
-    else if (FINISH.has(token)) needsFitting = true;
-    else if (!(token === "|" || token === "and" || token === "then" || SUPPLY.has(token) || isNumber(token))) break;
-  }
-  if (prepAfterFit) return false;
   const unitWord = normalUnit(rate.unit);
-  const starts = core[at] === unitWord && core[at + 1] !== undefined ? [at, at + 1] : [at];
-  return starts.some(start => {
-    if (!name.every((word, offset) => core[start + offset] === word)) return false;
-    let finished = false;
-    for (const token of core.slice(start + name.length)) {
-      if (FINISH.has(token)) finished = true;
-      else if (!(token === "|" || token === "and" || token === "then")) return false;
-    }
-    return !((needsFitting || finished) && (!fitting || rate.kind === "material"));
-  });
+  const leads = (token: string): boolean => token === "|" || token === "and" || SUPPLY.has(token) || isNumber(token)
+    || token === unitWord || (rate.kind === "item" && FITTING.has(token));
+  for (let start = 0; start + name.length <= core.length; start += 1) {
+    if (name.every((word, offset) => core[start + offset] === word) && core.slice(start + name.length).every(token => token === "|")) return true;
+    if (!leads(core[start]!)) return false;
+  }
+  return false;
 }
 
 /**
@@ -167,8 +148,7 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
 const ITEM_JOINS = /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[&+;,]/u;
 /** Words that say what is done, not what is priced: "supply and fit", "remove and refit", "fit, then test". */
 const WORK_VERBS = new Set(["install", "hang", "rehang", "refit", "reinstall", "remove", "removal", "strip", "test", "commission",
-  "connect", "reconnect", "disconnect", "prepare", "prep", "make", "good", "finish", "clean", "dispose", "take", "out", "up", "down",
-  "away", "off", "lay", "fix", "secure", "replace", "renew", "repair", "move", "relocate", "set", "mark", "check", "cut", "chase", "drill", "wire", "seal", "it", "them"]);
+  "connect", "reconnect", "disconnect", "dispose", "take", "out", "lay", "replace", "renew", "repair", "move", "relocate"]);
 /** A work verb in any common form: "cutting", "tested", "installed". */
 function isWorkVerb(word: string): boolean {
   if (WORK_VERBS.has(word) || SUPPLY.has(word) || FITTING.has(word)) return true;
