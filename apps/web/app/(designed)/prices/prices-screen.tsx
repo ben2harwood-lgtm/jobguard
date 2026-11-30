@@ -4,22 +4,32 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { PriceBookTrade, PricedLine } from "@jobguard/core";
 import { Card, Head, Note, Screen, Shell, Tag } from "../designed-ui";
 import { PRICE_BOOK_MAX_PENCE } from "@jobguard/core";
-import { attemptFor, blankDraft, commandFor, draftOf, explain, kindLabel, priceText, problems, problemText, saveProblemText, toPence, trades, unconfirmed,
-  type Attempt, type Draft, type Rate } from "./prices-form";
+import { attemptFor, blankDraft, commandFor, draftOf, explain, kindLabel, loadProblemText, priceText, problems, problemText, reconcile, saveProblemText,
+  toPence, trades, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
 const API = "/api/v2-backend/price-book";
 class PriceRequestError extends Error { constructor(readonly code: string | undefined) { super(code ?? "UNAVAILABLE"); } }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+type Book = { rates: Rate[]; session: string; canEdit: boolean };
+const SESSION_HEADER = "x-price-book-session";
+
+/** A body that cannot be read, even after a 200, is no answer at all: the caller treats it as unknown, never as empty. */
+async function call<T>(path: string, body?: unknown, session?: string): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, { cache: "no-store", ...(body === undefined ? {} : {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+      method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
   } catch { throw new PriceRequestError(undefined); }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new PriceRequestError(data?.code);
+  let data: unknown;
+  try { data = await response.json(); } catch { throw new PriceRequestError(undefined); }
+  if (!response.ok) throw new PriceRequestError((data as { code?: string } | null)?.code);
+  if (data === null || typeof data !== "object") throw new PriceRequestError(undefined);
   return data as T;
+}
+function isBook(data: unknown): data is Book {
+  const book = data as Partial<Book> | null;
+  return !!book && Array.isArray(book.rates) && typeof book.session === "string" && typeof book.canEdit === "boolean";
 }
 
 function Action({ children, onClick, primary = false, disabled = false, label }: { children: ReactNode; onClick: () => void; primary?: boolean; disabled?: boolean; label?: string }) {
@@ -28,11 +38,11 @@ function Action({ children, onClick, primary = false, disabled = false, label }:
 function Status({ children }: { children: ReactNode }) { return <div role="status"><Note>{children}</Note></div>; }
 function Alert({ children }: { children: ReactNode }) { return <div role="alert"><Note tone="warning">{children}</Note></div>; }
 
-function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel }: { draft: Draft; setDraft: (d: Draft) => void; busy: boolean; failed: string; onKeep: () => void; onCancel: () => void }) {
+function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict }: { draft: Draft; setDraft: (d: Draft) => void; busy: boolean; failed: string; onKeep: () => void; onCancel: () => void; conflict?: ReactNode }) {
   const [tried, setTried] = useState(false);
   const issues = problems(draft);
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
-  return <Card title={draft.rateId ? `Change “${draft.name || "this price"}”` : "Add a price"} sub={draft.rateId ? "Quotes that already used the old price keep it." : "Used to fill in quote lines you did not price aloud."}>
+  return <Card title={draft.rateId ? `Change “${draft.name || "this price"}”` : "Add a price"} sub={draft.rateId ? "Quotes already sent do not change." : "Try it in the checker once it is saved."}>
     <form className="card-body form" data-testid="rate-form" onSubmit={event => { event.preventDefault(); setTried(true); if (!issues.length) onKeep(); }}>
       <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend>What kind of price</legend>
@@ -48,12 +58,13 @@ function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel }: { draft: 
           ? <label>Priced by<select style={tap} value={draft.unit} onChange={e => set({ unit: e.target.value })}><option value="day">Day</option><option value="hour">Hour</option></select></label>
           : <label>Priced by<input style={tap} value={draft.unit} maxLength={40} placeholder="each, m2, m, bag" onChange={e => set({ unit: e.target.value })}/></label>}
         <label>{draft.kind === "material" ? "Your cost (£)" : "Price (£)"}<input style={tap} inputMode="decimal" value={draft.price} onChange={e => set({ price: e.target.value })}/></label>
-        {draft.kind === "material" && <label>Markup (%)<input style={tap} inputMode="numeric" value={draft.markup} onChange={e => set({ markup: e.target.value })}/></label>}
+        {draft.kind === "material" && <label>Markup (%)<input style={tap} inputMode="decimal" value={draft.markup} onChange={e => set({ markup: e.target.value })}/></label>}
         <p className="helper">Net, before VAT.</p>
         {tried && issues.length > 0 && <Alert>{issues.map(i => <p key={i}>{i}</p>)}</Alert>}
         {failed && <Alert>{failed}</Alert>}
+        {conflict}
         <div className="form-actions" style={{ flexWrap: "wrap" }}>
-          <button type="submit" className="btn primary" style={tap}>{busy ? "Saving…" : draft.rateId ? "Keep the change" : "Add this price"}</button>
+          <button type="submit" className="btn primary" style={tap} disabled={!!conflict}>{busy ? "Saving…" : draft.rateId ? "Keep the change" : "Add this price"}</button>
           <Action onClick={onCancel}>Cancel</Action>
         </div>
       </fieldset>
@@ -85,7 +96,7 @@ function CheckLine({ book }: { book: number }) {
     finally { if (mine === asked.current) setBusy(false); }
   }
   const shown = result && explain(result);
-  return <Card title="How your prices fill in a quote" sub="Try a line. Nothing is saved.">
+  return <Card title="Preview: how your prices will fill in a quote" sub="Try a line. Nothing is saved, and quotes do not use your prices yet.">
     <div className="card-body form" data-testid="check-line">
       <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise, one of your prices fits a line when it has the same trade and unit and every word of its name is in the line. When several fit, the one whose name matches the most words is used, so “Double socket” beats “Socket”.</li><li>If none fits, two fit equally well, or the line names more than one item (such as “sockets and switches”), it stays “needs a price” for you to fill in. JobGuard never guesses.</li></ol>
       <label>Quote line<input style={tap} value={description} maxLength={500} placeholder="Fit six double sockets in the kitchen" onChange={e => edit(setDescription)(e.target.value)}/></label>
@@ -99,65 +110,102 @@ function CheckLine({ book }: { book: number }) {
   </Card>;
 }
 
-function Prices({ onReloaded }: { onReloaded: () => void }) {
-  const [rates, setRates] = useState<Rate[] | null>(null), [loadFailed, setLoadFailed] = useState("");
+/** What another editor saved while this form was open: the rate as it now stands, or null when it was taken out. */
+type Conflict = { latest: Rate | null };
+
+function Prices({ onBookChanged }: { onBookChanged: () => void }) {
+  const [book, setBook] = useState<Book | null>(null), [loadFailed, setLoadFailed] = useState("");
   const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<string | null>(null);
   const [done, setDone] = useState(""), [failed, setFailed] = useState(""), [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const load = useCallback(async (): Promise<Book | null> => {
     setLoadFailed("");
-    try { setRates((await call<{ rates: Rate[] }>(API)).rates); onReloaded(); }
-    catch (error) { setRates(null); setLoadFailed(problemText((error as PriceRequestError).code)); }
-  }, [onReloaded]);
+    try {
+      const next = await call<unknown>(API);
+      if (!isBook(next)) throw new PriceRequestError(undefined);
+      setBook(next); onBookChanged();
+      return next;
+    } catch (error) { setBook(null); setLoadFailed(loadProblemText((error as PriceRequestError).code)); return null; }
+  }, [onBookChanged]);
   const lastAttempt = useRef<Attempt | null>(null);
   useEffect(() => { void load(); }, [load]);
+  const rates = book?.rates ?? null;
   const term = search.trim().toLowerCase();
   const shown = useMemo(() => (rates ?? []).filter(r => !term || `${r.name} ${r.trade} ${r.unit}`.toLowerCase().includes(term)), [rates, term]);
   const groups = trades.map(trade => [trade, shown.filter(r => r.trade === trade)] as const).filter(([, list]) => list.length > 0);
+  const close = () => { setDraft(null); setRetiring(null); setConflict(null); };
 
   async function send(next: Draft, retired: boolean, message: string) {
-    setBusy(true); setFailed("");
+    if (!book) return;
+    setBusy(true); setFailed(""); setDone("");
     // The same change tried again keeps its ids, so a save whose answer was lost is never added twice.
     const attempt = lastAttempt.current = attemptFor(lastAttempt.current, next, retired, () => crypto.randomUUID());
     try {
-      await call(API, commandFor(next, attempt.ids, retired));
+      await call(API, commandFor(next, attempt.ids, retired), book.session);
       lastAttempt.current = null;
-      // Reload first, so the list and the checker never show the book from before this save.
+      // Saved: the checker's old answers go now, whether or not the list then reloads.
+      onBookChanged();
+      setDone(message);
       await load();
-      setDraft(null); setRetiring(null); setDone(message);
+      close();
     } catch (error) {
       const code = (error as PriceRequestError).code;
       setFailed(saveProblemText(code));
-      if (code === "PRICE_BOOK_VERSION_CONFLICT" || code === "PRICE_BOOK_COMMAND_CONFLICT") {
-        lastAttempt.current = null; setDraft(null); setRetiring(null); setDone(""); await load();
-      } else if (unconfirmed(code)) await load();
+      if (code === "PRICE_BOOK_VERSION_CONFLICT" && !retired) {
+        // Keep the builder's edits; show what was saved instead and let them choose.
+        lastAttempt.current = null;
+        const reloaded = await load();
+        if (reloaded) setConflict({ latest: reloaded.rates.find(rate => rate.rateId === next.rateId) ?? null });
+      } else if (code === "PRICE_BOOK_VERSION_CONFLICT" || code === "PRICE_BOOK_COMMAND_CONFLICT") {
+        lastAttempt.current = null; close(); await load();
+      } else if (unconfirmed(code)) {
+        // It may have been kept: the checker forgets old answers, and the form follows what the book now holds.
+        onBookChanged();
+        const reloaded = await load();
+        if (reloaded && !retired) setDraft(current => current && reconcile(current, reloaded.rates));
+      }
     } finally { setBusy(false); }
   }
 
-  if (loadFailed) return <Alert>{loadFailed}<p><Action onClick={() => void load()}>Try again</Action></p></Alert>;
-  if (!rates) return <p role="status">Loading your prices…</p>;
-  if (draft) return <RateForm draft={draft} setDraft={setDraft} busy={busy} failed={failed} onCancel={() => { setDraft(null); setFailed(""); }}
-    onKeep={() => void send(draft, false, draft.rateId ? `Changed “${draft.name.trim()}”. Quotes that already used the old price keep it.`
-      : `Added “${draft.name.trim()}”. Try a quote line in the checker below to see when it is used.`)}/>;
+  if (loadFailed) return <>{done && <Status>{done}</Status>}<Alert>{loadFailed}<p><Action onClick={() => void load()}>Try again</Action></p></Alert></>;
+  if (!book || !rates) return <p role="status">Loading your prices…</p>;
+  const canEdit = book.canEdit;
+  if (draft && canEdit) {
+    const conflictNote = conflict && <div role="alert" data-testid="rate-conflict"><Note tone="warning">
+      {conflict.latest
+        ? <p>Saved by someone else: {conflict.latest.name}, {priceText(conflict.latest)}.</p>
+        : <p>Someone else stopped using this price, so your changes cannot be saved to it.</p>}
+      <div className="form-actions" style={{ flexWrap: "wrap" }}>
+        {conflict.latest && <Action primary onClick={() => { setDraft({ ...draft, revision: conflict.latest!.revision }); setConflict(null); setFailed(""); }}>Keep my changes</Action>}
+        {conflict.latest && <Action onClick={() => { setDraft(draftOf(conflict.latest!)); setConflict(null); setFailed(""); }}>Use the saved price</Action>}
+        {!conflict.latest && <Action onClick={() => { close(); setFailed(""); }}>Discard my changes</Action>}
+      </div>
+    </Note></div>;
+    return <RateForm draft={draft} setDraft={setDraft} busy={busy} failed={failed} conflict={conflictNote || undefined}
+      onCancel={() => { close(); setFailed(""); }}
+      onKeep={() => void send(draft, false, draft.rateId ? `Changed “${draft.name.trim()}”.` : `Added “${draft.name.trim()}”. Try a quote line in the checker below.`)}/>;
+  }
   return <>
     {done && <Status>{done}</Status>}
     {failed && <Alert>{failed}</Alert>}
+    {!canEdit && <div data-testid="read-only"><Note>You are looking at the made-up practice firm’s prices. To add and change your own, <a href="/sign-in">sign in to your company</a>.</Note></div>}
     <div className="form">
       <label>Search your prices<input type="search" style={tap} value={search} placeholder="socket, tiling, day" onChange={e => setSearch(e.target.value)}/></label>
-      <Action primary onClick={() => { setDone(""); setFailed(""); setDraft({ ...blankDraft }); }}>Add a price</Action>
+      {canEdit && <Action primary onClick={() => { setDone(""); setFailed(""); setDraft({ ...blankDraft, newRateId: crypto.randomUUID() }); }}>Add a price</Action>}
     </div>
-    {rates.length === 0 && <Card title="No prices yet"><div className="card-body form"><p>Add the prices you charge, such as an electrician’s day rate or a fitted socket. Then try a quote line in the checker below to see which price it gets.</p><p>A line no price fits stays “needs a price”. Nothing is guessed.</p></div></Card>}
+    {rates.length === 0 && <Card title="No prices yet"><div className="card-body form"><p>{canEdit ? "Add the prices you charge, such as an electrician’s day rate or a fitted socket. Then try a quote line in the checker below to see which price it would get." : "This firm has no prices yet."}</p><p>A line no price fits stays “needs a price”. Nothing is guessed.</p></div></Card>}
     {rates.length > 0 && groups.length === 0 && <Card title={`Nothing matches “${search.trim()}”`}><p className="card-body">Try another word, or clear the search.</p></Card>}
     {groups.map(([trade, list]) => <Card key={trade} title={trade} sub={`${list.length} ${list.length === 1 ? "price" : "prices"}`}>
       {list.map(rate => <article className="card-body" data-testid="rate-row" key={rate.rateId} style={{ borderTop: "1px solid var(--line)" }}>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
           <div><h3 style={{ margin: 0 }}>{rate.name}</h3><p style={{ margin: "4px 0" }}><strong>{priceText(rate)}</strong></p><Tag tone={rate.kind === "labour" ? "blue" : rate.kind === "material" ? "amber" : ""}>{kindLabel[rate.kind]}</Tag></div>
-          <div className="form-actions" style={{ flexWrap: "wrap" }}>
+          {canEdit && <div className="form-actions" style={{ flexWrap: "wrap" }}>
             <Action label={`Change ${rate.name}`} disabled={busy} onClick={() => { setDone(""); setFailed(""); setDraft(draftOf(rate)); }}>Change</Action>
             <Action label={`Stop using ${rate.name}`} disabled={busy} onClick={() => { setFailed(""); setRetiring(rate.rateId); }}>Stop using</Action>
-          </div>
+          </div>}
         </div>
-        {retiring === rate.rateId && <div role="dialog" aria-label={`Stop using ${rate.name}`} className="form" style={{ marginTop: 8 }}>
-          <Note tone="warning">New quote lines will no longer get this price. Quotes that already used it keep it.</Note>
+        {canEdit && retiring === rate.rateId && <div role="dialog" aria-label={`Stop using ${rate.name}`} className="form" style={{ marginTop: 8 }}>
+          <Note tone="warning">The checker will no longer use this price. Quotes already sent do not change.</Note>
           <div className="form-actions" style={{ flexWrap: "wrap" }}>
             <Action primary disabled={busy} onClick={() => void send(draftOf(rate), true, `Stopped using “${rate.name}”.`)}>Stop using it</Action>
             <Action onClick={() => setRetiring(null)}>Keep it</Action>
@@ -170,11 +218,11 @@ function Prices({ onReloaded }: { onReloaded: () => void }) {
 
 export function DesignedPrices() {
   const [book, setBook] = useState(0);
-  const reloaded = useCallback(() => setBook(n => n + 1), []);
-  return <Screen title="Your prices" active="more">{workspace => <Shell workspace={workspace} title="Your prices" subtitle="The rates JobGuard uses to fill in quote lines you did not price aloud." active="more">
+  const changed = useCallback(() => setBook(n => n + 1), []);
+  return <Screen title="Your prices" active="more">{workspace => <Shell workspace={workspace} title="Your prices" subtitle="Your rates, and a preview of how they will fill in quote lines you did not price aloud." active="more">
     <div className="form" style={{ overflowWrap: "anywhere" }}>
       <Head kicker="More › Your prices" title="Your prices" text="Practice workspace: made-up firm, nothing is sent or charged."/>
-      <div className="form" data-testid="prices-content"><Prices onReloaded={reloaded}/><CheckLine book={book}/></div>
+      <div className="form" data-testid="prices-content"><Prices onBookChanged={changed}/><CheckLine book={book}/></div>
     </div>
   </Shell>}</Screen>;
 }

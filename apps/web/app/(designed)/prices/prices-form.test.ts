@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { priceBookRateCommandV1 } from "@jobguard/db";
 import { priceFromBook } from "@jobguard/core";
-import { attemptFor, blankDraft, commandFor, draftOf, explain, percentText, priceText, problems, problemText, saveProblemText, toBasisPoints, toPence,
-  unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
+import { attemptFor, blankDraft, commandFor, draftOf, explain, loadProblemText, percentText, priceText, problems, problemText, reconcile, saveProblemText,
+  toBasisPoints, toPence, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
 
 const ids = { commandId: "11111111-1111-4111-8111-111111111111", rateId: "22222222-2222-4222-8222-222222222222" };
 const draft = (patch: Partial<Draft>): Draft => ({ ...blankDraft, name: "Double socket", price: "65", ...patch });
@@ -103,6 +103,44 @@ describe("V2-Q92-UI price form", () => {
     expect(unconfirmed("PRICE_BOOK_INVALID")).toBe(false);
   });
 
+  it("keeps one rate id for the life of an add, so a correction after a lost answer changes that rate instead of adding a second", () => {
+    // A stand-in for the price book: receipts replay, and a rate's next revision must name the one before it.
+    const receipts = new Map<string, string>(), heads = new Map<string, number>();
+    const record = (command: ReturnType<typeof commandFor>) => {
+      const seen = receipts.get(command.commandId), body = JSON.stringify(command);
+      if (seen !== undefined) { if (seen !== body) throw new Error("PRICE_BOOK_COMMAND_CONFLICT"); return; }
+      if ((heads.get(command.rateId) ?? 0) !== command.expectedRevision) throw new Error("PRICE_BOOK_VERSION_CONFLICT");
+      receipts.set(command.commandId, body); heads.set(command.rateId, command.expectedRevision + 1);
+    };
+    let n = 0; const newId = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
+    const adding = draft({ newRateId: "66666666-6666-4666-8666-666666666666" });
+    const first = attemptFor(null, adding, false, newId);
+    record(commandFor(adding, first.ids)); // £65 kept; its answer was lost
+    const corrected = { ...adding, price: "70" };
+    // Without the reloaded book the correction still names the same rate, so the book refuses it rather than add one.
+    expect(commandFor(corrected, attemptFor(first, corrected, false, newId).ids).rateId).toBe(adding.newRateId);
+    expect(() => record(commandFor(corrected, attemptFor(first, corrected, false, newId).ids))).toThrow("PRICE_BOOK_VERSION_CONFLICT");
+    // With it, the form becomes a change to the kept rate, and the correction is its next revision.
+    const listed = row({ rateId: adding.newRateId!, revision: 1, kind: "item", name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500, markupBasisPoints: 0 });
+    const reconciled = reconcile(corrected, [listed]);
+    expect(reconciled).toMatchObject({ rateId: adding.newRateId, revision: 1, price: "70" });
+    record(commandFor(reconciled, attemptFor(first, reconciled, false, newId).ids));
+    expect([...heads]).toEqual([[adding.newRateId, 2]]);
+    // Nothing kept: the form stays an add. A saved rate's form is never touched.
+    expect(reconcile(corrected, [])).toBe(corrected);
+    const changing = draftOf(listed);
+    expect(reconcile(changing, [listed])).toBe(changing);
+  });
+
+  it("says a failed list load changed nothing about a save", () => {
+    expect(loadProblemText(undefined)).toBe("Your prices could not be loaded just now. Try again in a moment.");
+    expect(loadProblemText("PRICE_BOOK_UNAVAILABLE")).not.toContain("Nothing was changed");
+    expect(loadProblemText("UNAUTHENTICATED")).toContain("signed out");
+    expect(saveProblemText("PRICE_BOOK_SESSION_CHANGED")).toContain("Nothing was saved");
+    expect(unconfirmed("PRICE_BOOK_SESSION_CHANGED")).toBe(false);
+    expect(saveProblemText("PRICE_BOOK_VERSION_CONFLICT")).toContain("Your changes are still here");
+  });
+
   it("explains each result the way the price book decided it", () => {
     const rate = (name: string, id: string) => ({ rateId: `55555555-5555-4555-8555-${id}`, revision: 1, kind: "item" as const, name, trade: "Electrics" as const,
       unit: "each", pencePerUnit: name === "Socket" ? 4000 : 6500, markupBasisPoints: 0 });
@@ -118,7 +156,7 @@ describe("V2-Q92-UI price form", () => {
   });
 
   it("turns a refusal code into a plain message, and an unknown one into a safe default", () => {
-    expect(problemText("PRICE_BOOK_VERSION_CONFLICT")).toContain("changed somewhere else");
+    expect(problemText("PRICE_BOOK_COMMAND_CONFLICT")).toContain("changed somewhere else");
     expect(problemText("FORBIDDEN")).toContain("Only someone who can edit");
     expect(problemText(undefined)).toBe("Your prices could not be reached. Nothing was changed. Try again in a moment.");
   });

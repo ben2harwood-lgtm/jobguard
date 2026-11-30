@@ -4,12 +4,14 @@ import { PRICE_BOOK_MAX_MARKUP_BASIS_POINTS, PRICE_BOOK_MAX_PENCE, PRICE_BOOK_TR
 /** One current rate as GET /api/v2-backend/price-book returns it. */
 export type Rate = { rateId: string; revision: number; kind: PriceBookKind; name: string; trade: PriceBookTrade; unit: string;
   pencePerUnit: number; markupBasisPoints: number; retired: boolean; recordedAt: string };
-export type Draft = { rateId: string | null; revision: number; kind: PriceBookKind; trade: PriceBookTrade; name: string;
+/** `rateId` is set when changing a saved rate. A new rate keeps one `newRateId` for the life of its form, so a save
+ * whose answer was lost and a correction typed after it both name the same rate and can never add a second one. */
+export type Draft = { rateId: string | null; newRateId: string | null; revision: number; kind: PriceBookKind; trade: PriceBookTrade; name: string;
   unit: string; price: string; markup: string };
 
 export const trades = PRICE_BOOK_TRADES;
 export const kindLabel: Record<PriceBookKind, string> = { labour: "Labour", item: "Fitted item", material: "Material" };
-export const blankDraft: Draft = { rateId: null, revision: 0, kind: "item", trade: "Electrics", name: "", unit: "each", price: "", markup: "0" };
+export const blankDraft: Draft = { rateId: null, newRateId: null, revision: 0, kind: "item", trade: "Electrics", name: "", unit: "each", price: "", markup: "0" };
 
 const POUNDS = /^£?\s*(\d{1,6})(?:\.(\d{1,2}))?$/u;
 /** "65", "65.5", "£65.50" to whole pence; null when it is not a plain amount. Never rounds. */
@@ -58,7 +60,7 @@ export function problems(draft: Draft): string[] {
 /** The strict price-book-rate.v1 command for a new rate, a change, or taking a rate out. */
 export function commandFor(draft: Draft, ids: { commandId: string; rateId: string }, retired = false) {
   return {
-    version: "price-book-rate.v1" as const, commandId: ids.commandId, rateId: draft.rateId ?? ids.rateId,
+    version: "price-book-rate.v1" as const, commandId: ids.commandId, rateId: draft.rateId ?? draft.newRateId ?? ids.rateId,
     expectedRevision: draft.rateId ? draft.revision : 0, kind: draft.kind, name: draft.name.trim(), trade: draft.trade,
     unit: draft.unit.trim().toLowerCase(), pencePerUnit: toPence(draft.price)!,
     markupBasisPoints: draft.kind === "material" ? toBasisPoints(draft.markup)! : 0, retired,
@@ -68,7 +70,7 @@ export function commandFor(draft: Draft, ids: { commandId: string; rateId: strin
 /** A saved rate as the form shows it. A labour "hrs" or "days" opens as the hour or day the price book already reads it as. */
 export function draftOf(rate: Rate): Draft {
   const unit = rate.kind === "labour" ? LABOUR_UNITS[rate.unit.trim().toLowerCase()] ?? rate.unit : rate.unit;
-  return { rateId: rate.rateId, revision: rate.revision, kind: rate.kind, trade: rate.trade, name: rate.name, unit,
+  return { rateId: rate.rateId, newRateId: null, revision: rate.revision, kind: rate.kind, trade: rate.trade, name: rate.name, unit,
     price: (rate.pencePerUnit / 100).toFixed(2), markup: percentText(rate.markupBasisPoints) };
 }
 
@@ -81,6 +83,16 @@ export type Attempt = { key: string; ids: Ids };
 export function attemptFor(last: Attempt | null, draft: Draft, retired: boolean, newId: () => string): Attempt {
   const key = JSON.stringify(commandFor(draft, { commandId: "", rateId: "" }, retired));
   return last?.key === key ? last : { key, ids: { commandId: newId(), rateId: newId() } };
+}
+
+/**
+ * After a save whose answer was lost, the reloaded book says whether the new rate was kept. If it was, the open form
+ * becomes a change to that rate, so a correction updates it instead of adding a second rate beside it.
+ */
+export function reconcile(draft: Draft, rates: readonly Rate[]): Draft {
+  if (draft.rateId || !draft.newRateId) return draft;
+  const kept = rates.find(rate => rate.rateId === draft.newRateId);
+  return kept ? { ...draft, rateId: kept.rateId, revision: kept.revision } : draft;
 }
 
 export function pounds(pence: number): string {
@@ -100,16 +112,22 @@ export function priceText(rate: Pick<Rate, "kind" | "unit" | "pencePerUnit" | "m
 }
 
 const codes: Record<string, string> = {
-  PRICE_BOOK_VERSION_CONFLICT: "This price changed somewhere else. Your prices have been reloaded: check it and try again.",
+  PRICE_BOOK_VERSION_CONFLICT: "Someone else saved this price first. Your changes are still here: compare them with the saved price below.",
   PRICE_BOOK_COMMAND_CONFLICT: "This price changed somewhere else. Your prices have been reloaded: check it and try again.",
   PRICE_BOOK_INVALID: "JobGuard could not accept that price. Check each box and try again.",
   FORBIDDEN: "Only someone who can edit this firm’s quotes can change its prices.",
   UNAUTHENTICATED: "You are signed out. Sign in again to see your prices.",
   ORIGIN_FORBIDDEN: "Open JobGuard from its own address to change your prices.",
+  PRICE_BOOK_SESSION_CHANGED: "You signed in again, perhaps as someone else, in another tab. Nothing was saved. Reload this page to see the prices for the account you are signed in to now.",
 };
 export function problemText(code: string | undefined): string {
   return codes[code ?? ""] ?? "Your prices could not be reached. Nothing was changed. Try again in a moment.";
 }
+/** A failed list load: it changes nothing, so it never says whether a save happened. */
+export function loadProblemText(code: string | undefined): string {
+  return code === "UNAUTHENTICATED" || code === "FORBIDDEN" ? codes[code]! : "Your prices could not be loaded just now. Try again in a moment.";
+}
+
 /** True when a save got no clear answer (no response, or one JobGuard does not name): it may have been kept. */
 export function unconfirmed(code: string | undefined): boolean {
   return !Object.hasOwn(codes, code ?? "");

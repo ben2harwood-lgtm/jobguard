@@ -1,19 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PriceBookError } from "@jobguard/db";
 
-const { cookie, session, workspace, list, record, price, failure } = vi.hoisted(() => ({
-  cookie: vi.fn(), session: vi.fn(), workspace: vi.fn(), list: vi.fn(), record: vi.fn(), price: vi.fn(), failure: vi.fn(),
+const { cookie, session, workspace, list, record, price, failure, pair } = vi.hoisted(() => ({
+  cookie: vi.fn(), session: vi.fn(), workspace: vi.fn(), list: vi.fn(), record: vi.fn(), price: vi.fn(), failure: vi.fn(), pair: vi.fn(),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
-vi.mock("../../../lib/synthetic-server", () => ({ hasSyntheticSession: session, practiceFailure: failure }));
+vi.mock("../../../lib/synthetic-server", () => ({ hasSyntheticSession: session, practiceFailure: failure, syntheticPool: () => "pool" }));
+vi.mock("../../../lib/linked-practice-entry", () => ({ enforcePracticePair: pair }));
 vi.mock("../../../lib/workspace-server", () => ({ workspaceApplication: workspace }));
 import { GET, POST } from "./route";
 import { POST as PRICE } from "./price/route";
+import { BINDING_HEADER, sessionBinding } from "./shared";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const allowed = "https://v2.jobguard.invalid";
 const internal = "http://127.0.0.1:3400/api/v2-backend/price-book";
-const post = (path: string, body: unknown, headers: Record<string, string> = { origin: allowed }) => new Request(`${internal}${path}`,
+const post = (path: string, body: unknown, headers: Record<string, string> = { origin: allowed, [BINDING_HEADER]: sessionBinding(id) }) => new Request(`${internal}${path}`,
   { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
 const command = { version: "price-book-rate.v1", commandId: id, rateId: id, expectedRevision: 0, kind: "item",
   name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500 };
@@ -33,6 +35,7 @@ beforeEach(() => {
   record.mockResolvedValue(stored);
   price.mockResolvedValue([{ source: "price_book", unitPricePence: 6500, rate: { rateId: id, revision: 1, name: "Double socket" } }]);
   failure.mockReturnValue(null);
+  pair.mockResolvedValue(true);
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -61,8 +64,31 @@ describe("V2-Q92-UI price book routes", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(list).toHaveBeenCalledWith({ version: "price-book-query.v1" });
-    const { rates } = await response.json();
+    const { rates, session: binding, canEdit } = await response.json();
     expect(rates).toEqual([{ ...stored, actorMembershipId: undefined }].map(({ actorMembershipId: _a, ...rate }) => rate));
+    // A one-way digest names the session; the cookie itself is never echoed.
+    expect(binding).toBe(sessionBinding(id));
+    expect(binding).not.toContain(id);
+    expect(canEdit).toBe(true);
+    expect(pair).toHaveBeenCalledWith("pool", id);
+    pair.mockResolvedValueOnce(false);
+    expect((await (await GET()).json()).canEdit).toBe(false);
+  });
+
+  it("refuses a save from a form another session loaded, so a two-tab account switch never writes into the other firm", async () => {
+    const other = "33333333-3333-4333-8333-333333333333";
+    for (const sent of [undefined, "", sessionBinding(other), sessionBinding(id).slice(1), `${sessionBinding(id)}x`]) {
+      const headers: Record<string, string> = { origin: allowed };
+      if (sent !== undefined) headers[BINDING_HEADER] = sent;
+      const response = await POST(post("", command, headers));
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ code: "PRICE_BOOK_SESSION_CHANGED" });
+    }
+    // The tab loaded as one session, then the cookie became another firm's.
+    cookie.mockReturnValue({ value: other });
+    expect((await POST(post("", command))).status).toBe(409);
+    expect(workspace).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
   });
 
   it("refuses writes and price checks without a configured origin, before the workspace (rule 21)", async () => {

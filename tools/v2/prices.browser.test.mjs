@@ -91,6 +91,27 @@ for (const width of [360, 1280]) {
       await expect(content.getByTestId("rate-row").filter({ hasText: name })).toContainText("£70.00 each");
       await check(`Priced from your prices: ${name}, £70.00.`);
 
+      // Another tab saves first: this tab keeps its typed change and is shown the saved price to choose from.
+      await content.getByTestId("rate-row").filter({ hasText: name }).getByRole("button", { name: `Change ${name}`, exact: true }).click();
+      const other = await context.newPage();
+      try {
+        await other.goto(`${origin}/prices`);
+        const otherContent = other.getByRole("main").getByTestId("prices-content");
+        await otherContent.getByTestId("rate-row").filter({ hasText: name }).getByRole("button", { name: `Change ${name}`, exact: true }).click();
+        await otherContent.getByTestId("rate-form").getByLabel("Price (£)", { exact: true }).fill("72");
+        await otherContent.getByRole("button", { name: "Keep the change", exact: true }).click();
+        await expect(otherContent.getByTestId("rate-row").filter({ hasText: name })).toContainText("£72.00 each");
+      } finally { await other.close(); }
+      const editing = content.getByTestId("rate-form");
+      await editing.getByLabel("Price (£)", { exact: true }).fill("75");
+      await editing.getByRole("button", { name: "Keep the change", exact: true }).click();
+      await expect(content.getByTestId("rate-conflict")).toContainText("£72.00 each");
+      await expect(editing.getByLabel("Price (£)", { exact: true })).toHaveValue("75");
+      await content.getByTestId("rate-conflict").getByRole("button", { name: "Use the saved price", exact: true }).click();
+      await expect(editing.getByLabel("Price (£)", { exact: true })).toHaveValue("72.00");
+      await editing.getByRole("button", { name: "Cancel", exact: true }).click();
+      await check(`Priced from your prices: ${name}, £72.00.`);
+
       for (const button of await content.getByRole("button").all()) {
         const bounds = await button.boundingBox();
         assert.ok(bounds && bounds.height >= 44 && bounds.width >= 44, `Tap target too small: ${await button.innerText()}`);
