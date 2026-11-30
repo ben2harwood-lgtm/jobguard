@@ -14,21 +14,25 @@ const trade = z.string().trim().min(1).max(100).refine(text => !text.includes("\
 
 // Crew-facing text never carries money. A price, rate or currency word in scope wording is left out of the brief
 // (the accepted wording is frozen, so the brief can't wait for it to change); a measurement such as 2.40 m stays.
-const AMOUNT = String.raw`\d[\d,]*(?:\.\d+)?`, RANGE = String.raw`\s*(?:-|–|—|to)\s*`;
+// Digits, with commas only as thousands groups ("1,250"), so "6, £40" is a quantity then a price.
+const AMOUNT = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`, RANGE = String.raw`\s*(?:-|–|—|to)\s*`;
+// A written amount ("twenty", "two hundred and fifty").
+const NUMBER = String.raw`(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)`;
+const WRITTEN = String.raw`${NUMBER}(?:(?:\s+and\s+|[\s-]+)${NUMBER})*`;
 const SYMBOL = String.raw`[£$€]`, CODE = String.raw`(?:gbp|eur|usd)`;
-// A street named for a currency word ("20 Pound Lane") is an address, not a price.
+// A street named for a currency word ("20 Pound Lane", "20 Dollar Road") is an address, not a price.
 const STREET = String.raw`(?!\s+(?:lane|road|rd|street|st|close|way|hill|avenue|ave|place|court|green|drive|row|yard|walk|terrace|mews)\b)`;
-// After an amount: a currency word or code, or "p" (not "p.m.").
-const WORD = String.raw`(?:pounds?${STREET}|quid|pence|euros?|dollars?|${CODE}|p(?!\.\s*m\b))`;
+// After an amount: a currency word or code, or a lower-case "p" (not "p.m.", and not a pole count such as "3P").
+const WORD = String.raw`(?:(?:pounds?|quid|pence|euros?|dollars?|grand|${CODE})\b${STREET}|(?-i:p)\b(?!\.\s*m\b))`;
 // A rate's unit after a price ("/m²", "per day").
 const TAIL = String.raw`(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?`;
 // A bare amount per unit of labour time is a rate even without a currency ("250/day", "250 a day"); a measurement isn't.
 const LABOUR = String.raw`(?:half[- ]?day|day|hr|hour|week|wk|visit|shift)s?`;
 const MONEY = new RegExp(
-  String.raw`(?:(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}(?:${RANGE}(?:${SYMBOL}|\b${CODE})?\s*${AMOUNT})?(?:\s*(?:k|p)\b(?!\.\s*m\b))?${TAIL}` +
-  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*${WORD}\b${TAIL}` +
-  // An amount then its currency mark ("40€/m²").
-  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*${SYMBOL}${TAIL}` +
+  String.raw`(?:(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}(?:${RANGE}(?:${SYMBOL}|\b${CODE})?\s*${AMOUNT})?(?:\s*(?:k\b|(?-i:p)\b(?!\.\s*m\b)))?${TAIL}` +
+  String.raw`|\b(?:${AMOUNT}(?:${RANGE}${AMOUNT})?|${WRITTEN})\s*${WORD}${TAIL}` +
+  // An amount then its currency mark ("40€/m²"); a mark followed by digits belongs to the next price instead.
+  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*${SYMBOL}(?!\s*\d)${TAIL}` +
   String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*(?:\/|per\b|an?\b)\s*${LABOUR}\b` +
   // A currency mark or code on its own. A word such as "pound" needs an amount, so "Pound Lane" stays.
   String.raw`|${SYMBOL}|\b(?:${CODE}|quid)\b)`, "giu");
@@ -36,6 +40,12 @@ export const PRICE_LEFT_OUT = "(price left out)";
 export const hasPricedWording = (text: string) => new RegExp(MONEY.source, MONEY.flags).test(text);
 export const withoutPrices = (text: string) => text.replace(MONEY, PRICE_LEFT_OUT);
 const unpriced = (text: string | null | undefined) => text == null ? null : withoutPrices(text);
+// A quantity and unit that together read as money ("500 pounds", a cash allowance) are both left out; a physical
+// quantity such as "500 mm" stays as it is.
+const unpricedQuantity = (quantity: string | null, unit: string | null) =>
+  quantity != null && unit != null && hasPricedWording(`${quantity} ${unit}`)
+    ? { quantity: PRICE_LEFT_OUT, unit: PRICE_LEFT_OUT }
+    : { quantity, unit: unpriced(unit) };
 // Only the brief's own refusals mean the plan no longer produces it; any other failure is raised, not shown as stale.
 const staleOnly = (error: unknown) => { if (error instanceof CrewBriefError) return null; throw error; };
 export const crewBriefQueryV1 = z.strictObject({
@@ -370,7 +380,7 @@ export class CrewBriefRepository {
       tasks: tasks.map((task, index) => {
         const source = plan.sources.get(task.scopeItemId)!;
         return { position: index + 1, scopeItemId: task.scopeItemId, taskKey: task.key, title: withoutPrices(task.title),
-          scope: { description: withoutPrices(source.description), quantity: source.quantity, unit: unpriced(source.unit) },
+          scope: { description: withoutPrices(source.description), ...unpricedQuantity(source.quantity, source.unit) },
           durationMinutes: task.durationMinutes, visit: task.scheduledDate ?? null, owner: owner(task),
           ...(task.assigneeRef && { ownerRef: task.assigneeRef }),
           ...(task.needsReview && { needsReview: true as const }),
