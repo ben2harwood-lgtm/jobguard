@@ -84,33 +84,74 @@ function words(text: string): Set<string> {
 function tokens(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) ?? []).map(token => /[\p{L}\p{N}]/u.test(token) ? singular(token) : "|");
 }
+/** Quantities said as words: "six double sockets", "a pair of doors". */
+const NUMBER_WORDS = new Set(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+  "fifteen", "twenty", "dozen", "pair", "couple"]);
+/** Fitting the item: the work an item's fitted price, or a material's sell price, covers. */
+const FITTING = new Set(["fit", "fitted", "fitting", "supply", "supplied", "supplying", "install", "installed", "installing",
+  "hang", "hung", "hanging", "lay", "laid", "laying", "mount", "mounted", "mounting", "provide", "provided"]);
+/** Preparing for the fit, said before the item and only alongside a fitting word: "chase, wire and fit double sockets". */
+const PREP = new Set(["cut", "cutting", "chase", "chased", "chasing", "wire", "wired", "wiring", "drill", "drilled", "drilling",
+  "prepare", "prepared", "prep", "mark"]);
+/** Finishing the fit, only alongside a fitting word: "fit double sockets, then test"; "test and commission" alone is not fitting. */
+const FINISH = new Set(["test", "tested", "testing", "commission", "commissioned", "commissioning", "connect", "connected",
+  "connecting", "check", "checked"]);
+/** Words that start a place or purpose after the item: "doors, for the loft", "sockets in the service cupboard". */
+const QUALIFIER_STARTS = new Set(["in", "on", "to", "for", "at", "from", "into", "near", "behind", "under", "above", "below",
+  "inside", "outside", "throughout", "upstairs", "downstairs", "across", "between", "along", "around", "over"]);
+const JOIN_WORDS = new Set(["and", "plus", "then"]);
+const isNumber = (token: string): boolean => /^\p{N}+$/u.test(token) || NUMBER_WORDS.has(token);
+
+/** "1,200" is one number, not a list. */
+function groupedNumbers(text: string): string {
+  return text.replace(/(\p{N}),(?=\p{N}{3}(?!\p{N}))/gu, "$1");
+}
+
 /**
- * The rate's name must be one phrase in the line that ends the item: "Door" prices "hang two doors in the hall" but not
- * "door handle" (another content word follows it), and "Double socket" prices "six double sockets" but not
- * "single sockets in the double bedroom" (its qualifier belongs to another noun). Only stop words may sit inside the
- * phrase ("box of screws"); punctuation or any other word breaks it.
+ * The rate's name must be one phrase in the line (only stop words may sit inside it, as in "box of screws"), and every
+ * other word in the line must be one the fitted price covers. Before the item: quantities, stop words and fitting
+ * words, with preparing or finishing words only alongside a fitting word. After it: quantities, a place or purpose
+ * ("in the double bedroom", "for the loft"), or finishing work ("then test"). Any other word, such as "handle" in "door
+ * handle", "wire" in "supply double sockets and wire", or "strip out" in "strip out LED strip", leaves the line open.
+ * A missed match only costs the builder a typed price; a wrong match would price work the rate does not cover.
  */
-function phraseEndsItem(nameTokens: readonly string[], lineTokens: readonly string[]): boolean {
+function itemPhraseFits(nameTokens: readonly string[], lineTokens: readonly string[]): boolean {
   if (nameTokens.length === 0) return false;
   return lineTokens.some((token, index) => {
     if (token !== nameTokens.at(-1)) return false;
-    const next = lineTokens[index + 1];
-    if (!(next === undefined || next === "|" || STOP_WORDS.has(next) || /^\p{N}+$/u.test(next))) return false;
     let at = index - 1;
     for (let wanted = nameTokens.length - 2; wanted >= 0; wanted -= 1) {
-      while (at >= 0 && STOP_WORDS.has(lineTokens[at]!)) at -= 1;
+      while (at >= 0 && STOP_WORDS.has(lineTokens[at]!) && lineTokens[at] !== nameTokens[wanted]) at -= 1;
       if (lineTokens[at] !== nameTokens[wanted]) return false;
       at -= 1;
     }
-    return true;
+    return coveredByFit(lineTokens.slice(0, at + 1), lineTokens.slice(index + 1));
   });
+}
+
+function coveredByFit(before: readonly string[], after: readonly string[]): boolean {
+  let fitting = false, needsFitting = false;
+  for (const token of before) {
+    if (FITTING.has(token)) fitting = true;
+    else if (PREP.has(token) || FINISH.has(token)) needsFitting = true;
+    else if (!(token === "|" || JOIN_WORDS.has(token) || STOP_WORDS.has(token) || isNumber(token))) return false;
+  }
+  let qualifying = false;
+  for (const token of after) {
+    if (token === "|" || JOIN_WORDS.has(token)) { qualifying = false; continue; }
+    if (qualifying) continue;
+    if (QUALIFIER_STARTS.has(token)) qualifying = true;
+    else if (FINISH.has(token)) needsFitting = true;
+    else if (!(STOP_WORDS.has(token) || isNumber(token))) return false;
+  }
+  return fitting || !needsFitting;
 }
 
 /**
  * How well a rate fits a line, or null when it does not. Trade must match, and every word of the rate's name must
  * be in the line's words. A labour rate also needs the line measured in its own unit (day or hour); its unit words
  * ("day", "rate") are not part of the match. An item or material also needs its name to be one phrase that ends the
- * item in the line (see phraseEndsItem) and the units to agree; a line without a unit fits an "each" rate.
+ * item in the line (see itemPhraseFits) and the units to agree; a line without a unit fits an "each" rate.
  */
 function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, lineTokens: readonly string[]): number | null {
   if (rate.trade !== line.trade) return null;
@@ -119,30 +160,19 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   const nameFits = named.length > 0 && named.every(word => lineWords.has(word));
   if (!nameFits) return null;
   if (rate.kind === "labour") return lineUnit === rateUnit ? named.length : null;
-  // "Remove double sockets" is not fitting them: the fitted price does not apply unless the rate names that work.
-  const rateWork = new Set([...words(rate.name)].map(notFittingBase));
-  if ([...lineWords].some(word => { const base = notFittingBase(word); return base !== null && !rateWork.has(base); })) return null;
-  if (!phraseEndsItem(tokens(rate.name).filter(token => token !== "|" && !STOP_WORDS.has(token)), lineTokens)) return null;
+  if (!itemPhraseFits(tokens(rate.name).filter(token => token !== "|" && !STOP_WORDS.has(token)), lineTokens)) return null;
   // "6 sockets" has unit "socket" or none; both meet a "Double socket, each" rate. Only the item's own noun counts:
   // "days" or "m" is a different unit even when the line also names the item.
   const unitFits = lineUnit === rateUnit || (rateUnit === "each" && (lineUnit === "" || lineUnit === "each" || named.includes(lineUnit)));
   return unitFits ? named.length : null;
 }
 
-/** Where a line can join one item to another: "and", "plus", "then", "&", "+", a comma or a semicolon (not 1,200). */
-const ITEM_JOINS = /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[&+;]|,(?!\d)/u;
+/** Where a line can join one item to another: "and", "plus", "then", "&", "+", a comma or a semicolon. */
+const ITEM_JOINS = /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[&+;,]/u;
 /** Words that say what is done, not what is priced: "supply and fit", "remove and refit", "fit, then test". */
 const WORK_VERBS = new Set(["install", "hang", "rehang", "refit", "reinstall", "remove", "removal", "strip", "test", "commission",
   "connect", "reconnect", "disconnect", "prepare", "prep", "make", "good", "finish", "clean", "dispose", "take", "out", "up", "down",
   "away", "off", "lay", "fix", "secure", "replace", "renew", "repair", "move", "relocate", "set", "mark", "check", "cut", "chase", "drill", "wire", "seal", "it", "them"]);
-/**
- * Work that is not fitting a new item: an item's fitted price (or a material's sell price) never covers it, unless the
- * rate's own name says that work ("Remove radiator").
- */
-const NOT_FITTING = new Set(["remove", "removal", "strip", "disconnect", "dispose", "move", "relocate", "repair", "refit", "rehang",
-  "reinstall", "reuse", "take", "clear", "demolish", "service", "overhaul", "refurbish", "reposition", "lift"]);
-const NOT_FITTING_IRREGULAR: Record<string, string> = { took: "take", taken: "take", taking: "take" };
-
 /** A work verb in any common form: "cutting", "tested", "installed". */
 function isWorkVerb(word: string): boolean {
   if (WORK_VERBS.has(word)) return true;
@@ -154,26 +184,17 @@ function isWorkVerb(word: string): boolean {
   return false;
 }
 
-/** The not-fitting work a word names, in any verb form ("removing", "removed", "stripped"), or null. */
-function notFittingBase(word: string): string | null {
-  if (NOT_FITTING.has(word)) return word;
-  if (NOT_FITTING_IRREGULAR[word]) return NOT_FITTING_IRREGULAR[word];
-  for (const suffix of ["ing", "ed", "es", "s"]) {
-    if (!word.endsWith(suffix)) continue;
-    const stem = word.slice(0, -suffix.length);
-    for (const base of [stem, `${stem}e`, stem.slice(0, -1)]) if (NOT_FITTING.has(base)) return base;
-  }
-  return null;
-}
-
 /**
  * A line names several items when two or more of its joined parts hold a word that is not a work word: "double sockets
  * and single sockets", "doors, then skirting" and "grout and silicone" do; "supply and fit double sockets" and "fit
  * double sockets, then test" do not. One rate never prices several items.
  */
 function namesSeveralItems(description: string): boolean {
-  const parts = description.toLowerCase().split(new RegExp(ITEM_JOINS.source, "gu"));
-  return parts.filter(part => [...words(part)].some(word => !isWorkVerb(word) && !/^\p{N}+$/u.test(word))).length > 1;
+  const parts = groupedNumbers(description.toLowerCase()).split(new RegExp(ITEM_JOINS.source, "gu"));
+  // "Hang doors, for the loft": a part that starts with a place or purpose qualifies the item before it.
+  const items = parts.filter(part => !QUALIFIER_STARTS.has(part.trim().split(/[^\p{L}\p{N}]+/u)[0] ?? "")
+    && [...words(part)].some(word => !isWorkVerb(word) && !isNumber(word)));
+  return items.length > 1;
 }
 
 /**
@@ -191,7 +212,7 @@ export function priceFromBook(lines: readonly PriceableLine[], rates: readonly P
     const line = parsed.data;
     if (line.unitPricePence !== null) return { source: "said", unitPricePence: line.unitPricePence };
     if (namesSeveralItems(line.description)) return { source: "needs_price", unitPricePence: null, reason: "several_items" };
-    const lineWords = words(line.description), lineTokens = tokens(line.description);
+    const lineWords = words(line.description), lineTokens = tokens(groupedNumbers(line.description));
     const scored = book.flatMap(rate => { const score = fit(rate, line, lineWords, lineTokens); return score === null ? [] : [{ rate, score }]; });
     if (scored.length === 0) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };
     const best = Math.max(...scored.map(item => item.score));
