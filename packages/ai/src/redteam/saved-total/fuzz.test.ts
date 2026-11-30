@@ -83,5 +83,6 @@ describe("SQ-1000 seeded property test", () => {
       expect(faults.length, `more money faults than the baseline:\n${faults.join("\n")}`).toBeLessThanOrEqual(known.faults);
       if (faults.length < known.faults) process.stdout.write(`Fewer faults than the baseline (${known.faults}): lower fuzz-baseline.v1.json\n`);
     } else expect(faults, "no baseline for this seed and run count: every money fault fails").toEqual([]);
-  });
+    // 2,000 full reads take about 2 s alone but up to 15 s beside the whole @jobguard/ai suite in CI.
+  }, 120_000);
 });
