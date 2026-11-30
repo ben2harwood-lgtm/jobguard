@@ -1,6 +1,8 @@
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
 export type { PaymentScheduleView } from "@jobguard/db";
+// V2-K2A
+import { CalendarFeedApplication } from "./calendar-feed.application.js";
 import { CommercialIntegrityV3Application } from "../commercial-integrity-v3.application.js";
 import { PaymentFeeApplication } from "../payment-fee.application.js";
 import { OidcApplication } from "../auth/sso/oidc.application.js";
@@ -133,6 +135,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   // V2-C6 add a line to a quote before it is sent.
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
   return Object.freeze({ planClashes, measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
+    // V2-K2A: builder calendar link; no outbound actions.
+    calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance, quoteLines,
