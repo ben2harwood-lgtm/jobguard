@@ -2120,6 +2120,49 @@ for (const laterStage of [true, false]) {
   });
 }
 
+// Desktop Codex P1 on 844748a1: an approval that turns the triggering extra into an omission, open while the task is
+// recorded, is waited for. The task-done command then reads the plan without that task and refuses; nothing is frozen.
+test("K5A-2 race: an omission approved on the triggering extra while its task is recorded leaves no frozen stage", async () => {
+  const job = await k5AcceptedJob();
+  const { app, draftJob, sessionId } = job;
+  await app.quote.activate(draftJob, switchLive());
+  const price = { quantity: "1", unit: "item", unitRatePence: 700, direction: "addition" };
+  const extraId = randomUUID(), extraScope = randomUUID();
+  const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId: extraId,
+    scopeItemId: extraScope, existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional race shelf",
+    captureText: "Fictional race shelf requested", price });
+  const addition = proposed.variations.find(item => item.id === extraId).currentRevisionId;
+  const attestation = "Builder-recorded practice acceptance — not an authenticated customer signature";
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve", variationId: extraId,
+    revisionId: addition, approvalId: randomUUID(), attestation });
+  await job.edit({ ...planEdit(await job.read(), { scopeItemId: extraScope, key: customTaskKey },
+    { position: 1, trade: "joiner", durationMinutes: 45 }), variationRevisionId: addition });
+  const trigger = { kind: "task", scopeItemId: extraScope, taskKey: customTaskKey };
+  const view = await app.paymentSchedule.read(draftJob);
+  await app.paymentSchedule.set(draftJob, k5Command(view, [{ kind: "acceptance" }, trigger, { kind: "date", date: "2099-01-01" }]));
+  const omissionRevision = randomUUID();
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "revise", variationId: extraId,
+    expectedRevisionId: addition, revisionId: omissionRevision, description: "Fictional race shelf not needed",
+    price: { ...price, direction: "omission" } });
+  const held = heldCommitPool();
+  const gate = held.hold();
+  // A: the omission's approval holds its variation row and waits at COMMIT.
+  const approval = createWorkspaceApplication({ pool: held.pool, sessionId }).variation.command(draftJob, {
+    version: "variation-command.v1", action: "approve", variationId: extraId, revisionId: omissionRevision,
+    approvalId: randomUUID(), attestation });
+  await gate.atCommit;
+  // B: the task-done command waits for A instead of reading the plan before A and freezing after it.
+  const done = k5TaskDone(view, trigger);
+  const taskDone = app.paymentSchedule.set(draftJob, done).then(() => "recorded", error => error.code);
+  const early = await Promise.race([taskDone, new Promise(resolve => setTimeout(() => resolve("waiting"), 1500))]);
+  assert.equal(early, "waiting", "the task-done command waits for the open approval of its own extra");
+  gate.release();
+  await approval;
+  assert.equal(await taskDone, "SCHEDULE_INVALID", "with the omission committed the task is gone, so it is refused");
+  assert.deepEqual(await frozenRows(draftJob, done.commandId), []);
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_payment_schedule_task_done WHERE command_id=$1", [done.commandId])).rowCount, 0);
+});
+
 test("K5A-2 frozen rows: second firm can't read or write, runtime can't update or delete, 2071 reruns on saved rows", async () => {
   const { app, draftJob, view } = await k5CustomTaskJob();
   const set = k5Command(view, Array.from({ length: 3 }, () => ({ kind: "acceptance" })));
@@ -4713,6 +4756,22 @@ test("C6 preview: a tab showing an older revision is refused, and an exclusion s
   assert.deepEqual(await sends(), { sends: 1, outbox: 1 });
   const { rows: sent } = await admin.query("SELECT document_id::text AS id, recipients FROM app.quote_send WHERE job_id=$1", [draftJob]);
   assert.deepEqual(sent.map(row => [row.id, row.recipients]), [[back.view.documentId, [recipient]]]);
+  // Desktop Codex P1 on 844748a1: once that document is sent, an unsent preview for another recipient doesn't hide it.
+  // Going back to the first recipient returns the sent document, and its acceptance is recorded with no second send.
+  const { cookies } = await signIn("builder");
+  const delivered = await json(await request(`/api/jobs/${draftJob}/quotes/delivery/execute`, { cookies,
+    body: { version: "quote-execute-command.v1", documentId: back.view.documentId, mode: "success" } }));
+  assert.equal(delivered.status, "simulated_delivery");
+  const laterOther = await quote.preview(draftJob, { version: "quote-preview-command.v1", recipient: other, quoteRevision: 3 });
+  assert.ok(laterOther.document.documentVersion > back.document.documentVersion, "the other recipient's preview is newer");
+  const reopened = await preview(3);
+  assert.deepEqual([reopened.view.documentId, reopened.view.contentHash], [back.view.documentId, back.view.contentHash],
+    "the sent document, not a new unsent one");
+  const acceptance = await quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId: back.view.documentId, documentVersion: back.view.documentVersion, documentHash: back.view.contentHash,
+    statedCustomerName: "Fictional Two-Tab Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  assert.equal(acceptance.activeAcceptance.documentId, back.view.documentId);
+  assert.deepEqual(await sends(), { sends: 1, outbox: 1 }, "nothing is sent again");
 });
 
 // Run last: these synthetic cases add jobs after the seed's exact-count and

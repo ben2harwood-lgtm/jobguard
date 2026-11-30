@@ -191,11 +191,15 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     const delta = money(fact.pence).pence - previous;
     variations.set(fact.variationId, fact.pence);
     extras = money(extras + delta).pence;
-    // A revision first takes back what its earlier amount put outside the stages, then shares the rest
-    // (desktop Codex P1 on the K5 train: a £20 omission revised to £5 must leave £5 to draft, not £25).
+    // A revision first takes back what its earlier amount put outside the stages (desktop Codex P1 on the K5 train:
+    // a £20 omission revised to £5 must leave £5 to draft, not £25), then takes its earlier share back off the stages
+    // still planned, and only then shares the full new amount, so it lands where the same amount approved directly
+    // would (desktop Codex P1 on 844748a1: a £5 omission revised to £20 leaves the £10 stage whole and £20 outside).
     const before = outside.get(fact.variationId) ?? 0;
     unallocated = money(unallocated - before).pence;
-    outside.set(fact.variationId, share(money(fact.pence - (previous - before)).pence));
+    const inside = money(previous - before).pence;
+    const reversed = inside === 0 ? 0 : share(-inside);
+    outside.set(fact.variationId, money(reversed + share(money(fact.pence).pence)).pence);
   }
   const before = [...priorVariations.values()].reduce((sum, pence) => money(sum + pence).pence, 0);
   return { amounts, due, extrasBeforeSchedule: before, extrasSinceSchedule: extras, unscheduledExtras: unallocated };
