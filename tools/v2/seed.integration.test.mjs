@@ -2920,10 +2920,10 @@ test("audit-chain: packages/db/src/v2-choice-allowance-repository.ts#ChoiceAllow
   const repo = new ChoiceAllowanceRepository(runtime);
   assert.equal(await repo.step(context, jobId, sessionId, { factId, version: 1, step: "priced", outcome: null }), false);
   await assert.rejects(repo.step(context, jobId, sessionId, { factId, version: 1, step: "current", outcome: "withdrawn" }), { code: "CHOICE_ALLOWANCE_STEP_INVALID" });
-  await choices.read(jobId);
+  await choices.resume(jobId);
   assert.deepEqual(await e9Events(jobId, "v2.choice_allowance.step"), steps, "audit-chain: replay");
 
-  // Fail the audit append after a step insert: the transaction keeps neither, and the next read finishes it.
+  // Fail the audit append after a step insert: the transaction keeps neither, and the next resume finishes it.
   const next = command(1, { chosen: { item: "Fictional zellige tile", amount: "40.00" } });
   await repo.set(context, jobId, sessionId, next);
   await assert.rejects(new ChoiceAllowanceRepository(e9FailingAuditPool()).step(context, jobId, sessionId,
@@ -2931,7 +2931,7 @@ test("audit-chain: packages/db/src/v2-choice-allowance-repository.ts#ChoiceAllow
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_choice_allowance_step WHERE fact_id = $1 AND version = 2", [factId])).rows[0].n, 0,
     "audit-chain: rollback");
   assert.deepEqual(await e9Events(jobId, "v2.choice_allowance.step"), steps);
-  const [finished] = await choices.read(jobId);
+  const [finished] = await choices.resume(jobId);
   assert.equal(finished.chosen.amount, "40.00");
   assert.equal(finished.draft.amount, "90.00");
   await verifyTenantChain(context.tenantId);
@@ -3030,13 +3030,13 @@ function e9FailingStepPool(step) {
 }
 
 for (const seam of ["before:propose", "after:propose", "before:revise", "step:priced"]) {
-  test(`e9: a failure at ${seam} ends, after a read, with one variation, one priced revision, one receipt and one event per step`, async () => {
+  test(`e9: a failure at ${seam} ends, after a resume, with one variation, one priced revision, one receipt and one event per step`, async () => {
     const { jobId, choices: real, command, factId, sessionId, app } = await e9Setup();
     const broken = seam.startsWith("step:") ? new ChoiceAllowanceApplication(e9FailingStepPool(seam.slice(5)), sessionId, app.variation)
       : new ChoiceAllowanceApplication(runtime, sessionId, e9Seam(app.variation, seam));
     const set = command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } });
     await assert.rejects(broken.command(jobId, set), { code: "SEAM" });
-    const [view] = await real.read(jobId);
+    const [view] = await real.resume(jobId);
     const proposalId = choiceUuid(DEMO_TENANT_ID, `${factId}:1:excess`);
     assert.deepEqual(view.draft, { variationId: proposalId, revisionId: choiceUuid(proposalId, "price"), state: "awaiting_approval", amount: "36.00" });
     assert.equal(view.unfinished, null);
@@ -3051,12 +3051,12 @@ for (const seam of ["before:propose", "after:propose", "before:revise", "step:pr
   });
 }
 
-test("e9: a failure after the withdrawal commits finishes on the next read without a second rejection", async () => {
+test("e9: a failure after the withdrawal commits finishes on the next resume without a second rejection", async () => {
   const { jobId, choices: real, command, sessionId, app } = await e9Setup();
   const { choices: [over] } = await real.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
   const broken = new ChoiceAllowanceApplication(e9FailingStepPool("current"), sessionId, app.variation);
   await assert.rejects(broken.command(jobId, command(1, { chosen: { item: "Fictional zellige tile", amount: "40.00" } })), { code: "SEAM" });
-  const [view] = await real.read(jobId);
+  const [view] = await real.resume(jobId);
   assert.equal(view.draft.amount, "90.00");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_rejection WHERE variation_id = $1", [over.draft.variationId])).rows[0].n, 1);
   assert.deepEqual((await e9Drafts(jobId)).map(d => d.state).sort(), ["priced", "rejected"]);
@@ -3075,7 +3075,7 @@ test("e9: a builder re-price after a committed withdrawal never sticks the choic
   const repriced = (await app.variation.get(jobId)).variations.find(item => item.id === old.id);
   assert.equal(repriced.state, "priced", "the builder's re-price makes the withdrawn extra current again");
   assert.notEqual(repriced.currentRevisionId, old.currentRevisionId);
-  const [view] = await real.read(jobId);
+  const [view] = await real.resume(jobId);
   assert.equal(view.unfinished, null, "the committed withdrawal is recovered, not retried");
   assert.equal(view.draft.amount, "90.00");
   assert.deepEqual(view.withdrawn.map(entry => entry.outcome), ["withdrawn"]);
@@ -3087,7 +3087,7 @@ test("e9: a builder re-price after a committed withdrawal never sticks the choic
   assert.equal((await app.variation.get(jobId)).pendingExtrasPence, 9000, "one approvable extra for the choice, not £90 + £30");
   await assert.rejects(app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: old.id,
     revisionId: settled.currentRevisionId, approvalId: randomUUID(), attestation: e9Attestation }));
-  const [again] = await real.read(jobId);
+  const [again] = await real.resume(jobId);
   assert.equal(again.draft.amount, "90.00", "a second read changes nothing");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_rejection WHERE variation_id = $1", [old.id])).rows[0].n, 2);
 });
@@ -3124,9 +3124,9 @@ async function e9ReviveWithdrawn(approve) {
   return { jobId, choices, app, command, oldId: old.id, revisionId, replacementId: replaced.draft.variationId };
 }
 
-test("e9: an extra re-priced in Extras after its choice was replaced is withdrawn again on the next read", async () => {
+test("e9: an extra re-priced in Extras after its choice was replaced is withdrawn again on the next resume", async () => {
   const { jobId, choices, app, oldId, revisionId } = await e9ReviveWithdrawn(false);
-  const [view] = await choices.read(jobId);
+  const [view] = await choices.resume(jobId);
   assert.equal(view.draft.amount, "90.00");
   assert.equal(view.unfinished, null);
   assert.equal(view.warning, null);
@@ -3137,14 +3137,14 @@ test("e9: an extra re-priced in Extras after its choice was replaced is withdraw
   assert.equal((await app.variation.get(jobId)).pendingExtrasPence, 9000, "only the £90 replacement can be approved");
   await assert.rejects(app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: oldId,
     revisionId, approvalId: randomUUID(), attestation: e9Attestation }));
-  await choices.read(jobId);
+  await choices.resume(jobId);
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_rejection WHERE variation_id = $1", [oldId])).rows[0].n, 2,
     "a second read adds no rejection");
 });
 
 test("e9: a withdrawn extra re-priced and approved in Extras is left alone and the choice warns", async () => {
   const { jobId, choices, app, oldId, revisionId } = await e9ReviveWithdrawn(true);
-  const [view] = await choices.read(jobId);
+  const [view] = await choices.resume(jobId);
   assert.equal(view.draft.amount, "90.00");
   assert.equal(view.unfinished, null);
   assert.equal(view.warning, "A withdrawn extra for this choice was re-priced and approved in Extras: check it isn't charged twice");
@@ -3188,6 +3188,83 @@ test("e9: a pending replacement is withdrawn, not orphaned, when the old extra w
   assert.equal(after.pendingExtrasPence, 0);
   assert.equal(after.variations.find(item => item.id === oldId).revisions.find(revision => revision.id === revisionId).approved, true);
   assert.deepEqual(view.withdrawn.map(entry => [entry.variationId, entry.outcome]).filter(([id]) => id === replacementId), [[replacementId, "withdrawn"]]);
+});
+
+async function e9Rows(jobId) {
+  const { rows: [counts] } = await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.variation WHERE job_id = $1) AS variations,
+    (SELECT count(*)::int FROM app.variation_revision r JOIN app.variation v ON v.id = r.variation_id WHERE v.job_id = $1) AS revisions,
+    (SELECT count(*)::int FROM app.variation_rejection r JOIN app.variation v ON v.id = r.variation_id WHERE v.job_id = $1) AS rejections,
+    (SELECT count(*)::int FROM app.v2_choice_allowance WHERE job_id = $1) AS versions,
+    (SELECT count(*)::int FROM app.v2_choice_allowance_step WHERE job_id = $1) AS steps,
+    (SELECT count(*)::int FROM app.audit_event WHERE subject_ref = $1::text) AS events`, [jobId]);
+  return counts;
+}
+
+test("e9: a read changes nothing; an interrupted change and a revived extra wait for resume", async () => {
+  const { jobId, choices: real, command, sessionId, app } = await e9Setup();
+  const broken = new ChoiceAllowanceApplication(runtime, sessionId, e9Seam(app.variation, "before:revise"));
+  await assert.rejects(broken.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } })), { code: "SEAM" });
+  const before = await e9Rows(jobId);
+  const [view] = await real.read(jobId);
+  assert.equal(view.unfinished, "UNFINISHED");
+  assert.deepEqual(await e9Rows(jobId), before, "a read writes no variation, step or audit row");
+  const [done] = await real.resume(jobId);
+  assert.equal(done.unfinished, null);
+  assert.equal(done.draft.amount, "36.00");
+  // A withdrawn extra re-priced in Extras is flagged by a read and withdrawn only by resume.
+  const revived = await e9ReviveWithdrawn(false);
+  const quiet = await e9Rows(revived.jobId);
+  assert.equal((await revived.choices.read(revived.jobId))[0].unfinished, "UNFINISHED");
+  assert.deepEqual(await e9Rows(revived.jobId), quiet);
+  const live = (await revived.app.variation.get(revived.jobId)).variations.find(item => item.id === revived.oldId);
+  assert.equal(live.revisions.find(revision => revision.id === revived.revisionId).rejected, false);
+  assert.equal((await revived.choices.resume(revived.jobId))[0].unfinished, null);
+});
+
+test("e9: a malformed save changes nothing, not even another choice's unfinished work", async () => {
+  const { jobId, choices: real, command, sessionId, app } = await e9Setup();
+  const broken = new ChoiceAllowanceApplication(runtime, sessionId, e9Seam(app.variation, "before:revise"));
+  await assert.rejects(broken.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } })), { code: "SEAM" });
+  const before = await e9Rows(jobId);
+  await assert.rejects(real.command(jobId, { ...command(1, {}), allowance: { basis: "total", amount: "nope" } }), { code: "CHOICE_ALLOWANCE_INVALID_COMMAND" });
+  await assert.rejects(real.command(jobId, null), { code: "CHOICE_ALLOWANCE_INVALID_COMMAND" });
+  assert.deepEqual(await e9Rows(jobId), before);
+});
+
+test("e9: on a job that is no longer live, a change needing an extra is refused before it is recorded", async () => {
+  const { jobId, choices, command, app } = await e9Setup();
+  const { choices: [over] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  await admin.query("UPDATE app.job SET status = 'invoiced' WHERE id = $1", [jobId]);
+  const before = await e9Rows(jobId);
+  // A new excess, and a correction that would withdraw the £36, both need Extras: neither is recorded.
+  await assert.rejects(choices.command(jobId, command(1, { chosen: { item: "Fictional zellige tile", amount: "40.00" } })), { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
+  await assert.rejects(choices.command(jobId, command(1, { chosen: { item: "Fictional plain tile", amount: "20.00" } })), { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
+  assert.deepEqual(await e9Rows(jobId), before);
+  // A change that needs no extra (only the decide-by day) still saves, and the £36 is untouched.
+  const { choices: [kept] } = await choices.command(jobId, command(1, { decideBy: "2099-02-01", chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  assert.equal(kept.unfinished, null);
+  assert.equal(kept.draft.variationId, over.draft.variationId);
+  assert.equal((await app.variation.get(jobId)).variations.length, 1);
+});
+
+test("e9: a job that leaves live mid-change ends that change visibly, and a correction within allowance replaces it", async () => {
+  const { jobId, choices, command, sessionId, app } = await e9Setup();
+  const closing = { get: jobRef => app.variation.get(jobRef), async command(jobRef, body) {
+    if (body.action === "propose") await admin.query("UPDATE app.job SET status = 'invoiced' WHERE id = $1", [jobId]);
+    return app.variation.command(jobRef, body);
+  } };
+  const racing = new ChoiceAllowanceApplication(runtime, sessionId, closing);
+  const { choices: [stuck] } = await racing.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  assert.equal(stuck.unfinished, "JOB_CLOSED", "the save reports the job closed instead of an error");
+  assert.equal(stuck.draft?.state ?? "being_drafted", "being_drafted");
+  assert.equal((await choices.read(jobId))[0].unfinished, "JOB_CLOSED");
+  assert.equal((await choices.resume(jobId))[0].unfinished, "JOB_CLOSED", "resume does not retry a change that can't finish");
+  const { choices: [fixed] } = await choices.command(jobId, command(1, { chosen: { item: "Fictional plain tile", amount: "20.00" } }));
+  assert.equal(fixed.unfinished, null);
+  assert.equal(fixed.draft, null);
+  assert.equal(fixed.chosen.amount, "20.00");
+  assert.equal((await app.variation.get(jobId)).variations.length, 0, "no extra was made for the stranded change");
 });
 
 test("e9: the same choice version sent twice at once gives one variation", async () => {
@@ -3279,7 +3356,7 @@ test("e9: when the builder prices the draft in Extras before E9 does, the builde
   const builderRevision = randomUUID();
   await app.variation.command(jobId, { version: "variation-command.v1", action: "revise", variationId, revisionId: builderRevision,
     expectedRevisionId: null, description: "Builder's own tile price", price: { quantity: "6", unit: "m2", unitRatePence: 500, direction: "addition" } });
-  const [view] = await real.read(jobId);
+  const [view] = await real.resume(jobId);
   assert.equal(view.unfinished, null);
   assert.deepEqual(view.draft, { variationId, revisionId: builderRevision, state: "awaiting_approval", amount: "30.00" });
   assert.deepEqual((await e9Drafts(jobId)).map(d => [d.revisionId, d.revisions]), [[builderRevision, 1]], "E9 never adds a revision over the builder's");

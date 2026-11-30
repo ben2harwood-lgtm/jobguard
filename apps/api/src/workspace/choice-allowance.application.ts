@@ -1,4 +1,4 @@
-import { ChoiceAllowanceRepository, PracticeAccessError, choiceUuid, choiceVersionFinished,
+import { ChoiceAllowanceError, ChoiceAllowanceRepository, PracticeAccessError, choiceAllowanceCommandV1, choiceUuid, choiceVersionFinished,
   type ChoiceAllowanceCommand, type ChoiceAllowanceFact, type ChoiceAllowanceVersion, type ChoiceOutcome } from "@jobguard/db";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
@@ -39,6 +39,13 @@ const withdrawnNow = (variation: Variation) => variation.state === "rejected" &&
 // The badge follows the revision it shows: an earlier approval does not make a re-priced revision approved.
 const revisionApproved = (variation: Variation, revisionId: string | undefined) =>
   variation.revisions.some(revision => revision.id === revisionId && revision.approved);
+// An extra E9 withdrew that the builder re-priced in Extras and has not yet approved: the next resume withdraws it again.
+const revivedLive = (fact: ChoiceAllowanceFact, workspace: Workspace) => fact.versions.some(version => {
+  if (!version.withdrawVariationId || version.steps.find(step => step.step === "current")?.outcome !== "withdrawn") return false;
+  const variation = workspace.variations.find(item => item.id === version.withdrawVariationId);
+  const live = variation?.revisions.find(revision => revision.id === variation.currentRevisionId);
+  return !!live && !live.rejected && !live.approved;
+});
 // An extra E9 withdrew that the builder later re-priced and approved in Extras.
 const revived = (fact: ChoiceAllowanceFact, workspace: Workspace) => fact.versions.some(version => {
   if (!version.withdrawVariationId || version.steps.find(step => step.step === "current")?.outcome !== "withdrawn") return false;
@@ -58,14 +65,24 @@ export class ChoiceAllowanceApplication {
     this.choices = new ChoiceAllowanceRepository(pool);
   }
 
-  /** Finishes any unfinished choice change first, then shows each customer choice with its allowance. */
+  /** Shows each customer choice with its allowance. A read never changes anything: unfinished work is flagged for resume(). */
   async read(jobId: string): Promise<ChoiceAllowanceView[]> {
     const { context } = await this.authorize(jobId);
+    return this.view(await this.choices.read(context, jobId), await this.variations.get(jobId), new Map(),
+      await this.choices.jobLive(context, jobId));
+  }
+
+  /** Finishes any unfinished choice change and re-withdraws revived extras (an origin-checked POST), then shows the choices. */
+  async resume(jobId: string): Promise<ChoiceAllowanceView[]> {
+    const { context } = await this.authorize(jobId);
     const unfinished = await this.reconcile(context, jobId);
-    return this.view(await this.choices.read(context, jobId), await this.variations.get(jobId), unfinished);
+    return this.view(await this.choices.read(context, jobId), await this.variations.get(jobId), unfinished,
+      await this.choices.jobLive(context, jobId));
   }
 
   async command(jobId: string, command: ChoiceAllowanceCommand) {
+    // A malformed save changes nothing, not even another choice's unfinished work.
+    if (!choiceAllowanceCommandV1.safeParse(command).success) throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_INVALID_COMMAND");
     const { context } = await this.authorize(jobId);
     // Another choice that can't be finished never blocks this one; this choice's own failure is reported.
     const target = (command as { factId?: unknown })?.factId;
@@ -75,7 +92,8 @@ export class ChoiceAllowanceApplication {
     const agreedOutside = !!fact && revived(fact, await this.variations.get(jobId));
     const receipt = await this.choices.set(context, jobId, this.sessionId!, command, agreedOutside);
     const unfinished = await this.reconcile(context, jobId, receipt.factId);
-    return { receipt, choices: this.view(await this.choices.read(context, jobId), await this.variations.get(jobId), unfinished) };
+    return { receipt, choices: this.view(await this.choices.read(context, jobId), await this.variations.get(jobId), unfinished,
+      await this.choices.jobLive(context, jobId)) };
   }
 
   private async reconcile(context: Parameters<ChoiceAllowanceRepository["read"]>[0], jobId: string, strictFor: unknown = null) {
@@ -85,6 +103,8 @@ export class ChoiceAllowanceApplication {
       if (!latest || choiceVersionFinished(latest)) continue;
       try { await this.finish(context, jobId, fact, latest); }
       catch (error) {
+        // A job that left live mid-change can't finish it: that is final, and a correction that needs no extra may replace it.
+        if (!(await this.choices.jobLive(context, jobId))) { unfinished.set(fact.factId, "JOB_CLOSED"); continue; }
         if (typeof strictFor === "string" && strictFor.toLowerCase() === fact.factId) throw error;
         unfinished.set(fact.factId, errorCode(error));
       }
@@ -193,7 +213,7 @@ export class ChoiceAllowanceApplication {
     return "withdrawn";
   }
 
-  private view(facts: ChoiceAllowanceFact[], workspace: Workspace, unfinished: Map<string, string>): ChoiceAllowanceView[] {
+  private view(facts: ChoiceAllowanceFact[], workspace: Workspace, unfinished: Map<string, string>, live: boolean): ChoiceAllowanceView[] {
     return facts.map(fact => {
       const current = [...fact.versions].reverse().find(version => version.steps.some(step => step.step === "current")) ?? null;
       const kept = fact.versions.some(version => version.steps.some(step => step.outcome === "kept_agreed"));
@@ -216,7 +236,8 @@ export class ChoiceAllowanceApplication {
             reason: version.rejectionReason!, outcome }] : [];
         }),
         warning: kept ? CHOICE_AGREED_WARNING : revived(fact, workspace) ? CHOICE_REVIVED_WARNING : null,
-        unfinished: unfinished.get(fact.factId) ?? (fact.versions.at(-1) && !choiceVersionFinished(fact.versions.at(-1)!) ? "UNFINISHED" : null),
+        unfinished: unfinished.get(fact.factId) ?? (fact.versions.at(-1) && !choiceVersionFinished(fact.versions.at(-1)!)
+          ? (live ? "UNFINISHED" : "JOB_CLOSED") : live && revivedLive(fact, workspace) ? "UNFINISHED" : null),
       };
     });
   }

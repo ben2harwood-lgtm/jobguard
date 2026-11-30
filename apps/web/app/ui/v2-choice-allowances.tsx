@@ -40,6 +40,11 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
         if (!active) return;
         if (!response.ok) { setError("Customer choices unavailable. Try again."); return; }
         show(data); setError("");
+        // Loading changes nothing; an interrupted change is finished by one origin-checked request.
+        if (!(data as ChoiceAllowanceView[]).some(choice => choice.unfinished === "UNFINISHED")) return;
+        const resumed = await fetch(path, { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ version: "v2-choice-allowance-resume.v1" }) });
+        if (active && resumed.ok) show(await resumed.json());
       } catch { if (active) setError("Customer choices unavailable. Try again."); }
     })();
     return () => { active = false; };
@@ -60,6 +65,7 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
       const data = await response.json();
       if (!response.ok) {
         setError(data.code === "CHOICE_ALLOWANCE_VERSION_CONFLICT" ? "Someone else changed this choice. Reload before trying again."
+          : data.code === "CHOICE_ALLOWANCE_JOB_CLOSED" ? "This job is no longer live, so a choice can't add or withdraw an extra. Record the change in Extras instead."
           : data.code === "CHOICE_ALLOWANCE_DRAFT_REFUSED" ? "The extra could not be drafted. Switch the job live first, then try again."
           : "Could not save. Check the amounts (pounds, up to 2 decimal places) and dates.");
         return;
@@ -89,7 +95,8 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
         {choice.allowance && choice.chosen && !choice.draft && !choice.warning && <p>Within the allowance: no extra drafted.</p>}
         {choice.withdrawn.filter(entry => entry.outcome === "withdrawn").length > 0 && <p>Earlier draft withdrawn: superseded by a choice change.</p>}
         {choice.warning && <p role="alert">{choice.warning}</p>}
-        {choice.unfinished && <p role="alert">This choice change is not finished yet. Reload to finish it.</p>}
+        {choice.unfinished === "JOB_CLOSED" ? <p role="alert">The job stopped being live before this change finished, so it added no extra. Save a choice within the allowance to replace it.</p>
+          : choice.unfinished && <p role="alert">This choice change is not finished yet. Reload to finish it.</p>}
         <form onSubmit={event => { event.preventDefault(); void save(choice); }}>
           <fieldset disabled={busy} style={{ minWidth: 0 }}><legend>Allowance and choice</legend>
             <label>Allowance basis <select value={form.basis} onChange={event => change(choice.factId, { basis: event.target.value as Form["basis"] })}>
