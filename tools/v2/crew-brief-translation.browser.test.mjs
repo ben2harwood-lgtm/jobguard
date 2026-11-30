@@ -75,6 +75,23 @@ async function v2Context(browser, storageState, width) {
   return browser.newContext({ viewport: { width, height: 900 }, ignoreHTTPSErrors: true, storageState });
 }
 
+// V2-C9: reading never makes the plan and the seed makes none, so make it once before looking for brief cards.
+// Making is idempotent: a plan left by an earlier run is returned unchanged.
+async function makePlanOnce(browser, storageState, jobId) {
+  const context = await v2Context(browser, storageState, 1280);
+  try {
+    const page = await context.newPage();
+    await page.goto(`${v2Origin()}/jobs/${jobId}/work`);
+    const status = await page.evaluate(async path => (await fetch(path, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ version: "work-plan-make-command.v1" }),
+    })).status, `/api/v2-backend/jobs/${jobId}/work-plan/make`);
+    assert.equal(status, 200, "Make the plan must succeed before the brief cards can show a trade");
+  } finally {
+    await context.close();
+  }
+}
+
 // V2-D4B: copied D5B-B's Q22 sign-in pattern, including its navigation wait.
 // Run on the HTTPS phone origin using a production web build (or devIndicators: false).
 // Three passes, each with fresh bootstrap + seed and browser, are required evidence.
@@ -83,6 +100,7 @@ let browser, storageState, jobId;
 before(async () => {
   browser = await launchV2Browser();
   ({ storageState, jobId } = await signInOnce(browser));
+  await makePlanOnce(browser, storageState, jobId);
   if (process.env.V2_TEST_SCREENSHOTS) {
     const { mkdir } = await import("node:fs/promises");
     await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
