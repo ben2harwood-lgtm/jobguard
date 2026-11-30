@@ -18,10 +18,11 @@ export class FakeTranslator implements BriefTranslator {
   }
 }
 
-/** The complete allowlist crossing the translation port, in reconstruction order. */
+/** The complete allowlist crossing the translation port, in reconstruction order.
+ * D4 (#1139): a brief carries no quote wording, so no scope text crosses the port. */
 export function briefTextsForTranslation(content: CrewBriefContent): string[] {
   return [content.trade, content.accessWindow, ...content.tasks.flatMap(task => [
-    task.title, task.scope.description, ...(task.visit === null ? [] : [task.visit]), ...task.proofNeeded,
+    task.title, ...(task.visit === null ? [] : [task.visit]), ...task.proofNeeded,
   ]), ...content.proofNeeded];
 }
 
@@ -33,7 +34,7 @@ export function translatedBriefContent(content: CrewBriefContent, texts: string[
   let index = 0;
   const next = () => texts[index++]!;
   return { ...content, trade: next(), accessWindow: next(), tasks: content.tasks.map(task => ({
-    ...task, title: next(), scope: { ...task.scope, description: next() },
+    ...task, title: next(), scope: { ...task.scope },
     visit: task.visit === null ? null : next(), proofNeeded: task.proofNeeded.map(next),
   })), photos: content.photos.map(photo => ({ ...photo })), proofNeeded: content.proofNeeded.map(next) };
 }

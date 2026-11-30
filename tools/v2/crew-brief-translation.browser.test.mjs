@@ -126,7 +126,10 @@ for (const width of [360, 1280]) {
       await expect(access).toBeVisible();
       // Precondition, not a page-content leak assertion: a dev overlay invalidates this run.
       assert.equal(await page.locator("nextjs-portal").count(), 0, "Use a production build or disable dev indicators for browser evidence");
-      const original = `Weekday mornings ${width}px ${Date.now()}`;
+      // D4 (#1139) takes the access window only as days and times, so each run varies the start time to make a new version.
+      const second = Math.floor(Date.now() / 1000) % 600;
+      const start = `${String(6 + Math.floor(second / 60)).padStart(2, "0")}:${String(second % 60).padStart(2, "0")}`;
+      const original = `${width === 360 ? "Mondays" : "Fridays"} ${start} to 16:00`;
       await access.fill(original);
       const versionBefore = await card.locator(".tag").innerText();
       await card.getByRole("button", { name: versionBefore === "No brief yet" ? "Make brief" : "Make a new version", exact: true }).click();
@@ -153,12 +156,12 @@ for (const width of [360, 1280]) {
       for (const src of await section.locator("img").evaluateAll(images => images.map(image => image.src))) assert.equal(new URL(src).origin, origin);
       assert.equal(await section.evaluate(element => element.scrollWidth > element.clientWidth), false);
       if (process.env.V2_TEST_SCREENSHOTS) await section.screenshot({ path: `${process.env.V2_TEST_SCREENSHOTS}/v2-d4b-polish-${width}.png` });
-      await access.fill(`${original} afternoons`);
+      await access.fill(`${original}; Saturdays 09:00 to 12:00`);
       await card.getByRole("button", { name: "Make a new version", exact: true }).click();
       await expect(card.locator(".tag")).toHaveText(`Version ${firstVersion + 1}`);
       await expect(language).toHaveValue("");
       await language.selectOption("pl");
-      await expect(card).toContainText(`[pl] ${original} afternoons`);
+      await expect(card).toContainText(`[pl] ${original}; Saturdays 09:00 to 12:00`);
       assert.equal(translationPosts.length, 2);
       assert.equal(translationPosts[1].expectedVersion, firstVersion + 1);
     } finally { await context.close(); }

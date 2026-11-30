@@ -3,7 +3,8 @@
   "lanes": {
     "v2-d4": {
       "branches": [
-        "claude/project-thread-btt9d2"
+        "claude/project-thread-btt9d2",
+        "claude/project-thread-trp08u-d4lane"
       ],
       "note": "RED. Generate one unpriced V2 crew brief per trade from the accepted plan, with the builder's access window and picked photos. The validator includes config/lanes/v2-d4.json implicitly. Compare against the D1 base (codex/sandbox/v2-d1).",
       "allow": [

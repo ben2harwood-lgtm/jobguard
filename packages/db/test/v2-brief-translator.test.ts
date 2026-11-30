@@ -4,12 +4,12 @@ import { briefLanguages, briefTextsForTranslation, FakeTranslator, translatedBri
 import { crewBriefTranslationCommandV1 } from "../src/v2-crew-brief-translation-repository.js";
 
 const source: CrewBriefContent = {
-  version: "v2-crew-brief.v1", trade: "Tiler", quoteRevisionId: "quote-id-private", accessWindow: "Mornings",
+  version: "v2-crew-brief.v2", trade: "Tiler", quoteRevisionId: "quote-id-private", accessWindow: "Mornings",
   tasks: [{ position: 1, taskKey: "private-task", scopeItemId: "private-scope", title: "Lay tiles",
-    scope: { description: "Tile the wall", quantity: "91827", unit: "private-unit" },
+    scope: { quantity: "91827", unit: "private-unit" },
     durationMinutes: 177, visit: "Monday", owner: "private-owner", proofNeeded: ["Before", "After"] },
   { position: 2, taskKey: "private-task-2", scopeItemId: "private-scope", title: "Grout",
-    scope: { description: "Finish joints", quantity: null, unit: null },
+    scope: { quantity: null, unit: null },
     durationMinutes: 10, visit: null, owner: null, proofNeeded: [] }],
   photos: [{ evidenceId: "private-photo", scopeItemId: "private-scope", contentType: "image/jpeg" }],
   proofNeeded: ["Final photo"],
@@ -18,7 +18,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("V2-D4B offline translator", () => {
   it("sends exactly the allowed text list and none of the excluded values", () => {
     expect(briefTextsForTranslation(source)).toEqual([
-      "Tiler", "Mornings", "Lay tiles", "Tile the wall", "Monday", "Before", "After", "Grout", "Finish joints", "Final photo",
+      "Tiler", "Mornings", "Lay tiles", "Monday", "Before", "After", "Grout", "Final photo",
     ]);
     expect(JSON.stringify(briefTextsForTranslation(source))).not.toMatch(/private|91827|177|jpeg|quote-id/);
   });

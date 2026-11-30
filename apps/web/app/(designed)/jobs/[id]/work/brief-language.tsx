@@ -63,8 +63,8 @@ export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief 
     <p><strong>Access</strong> · {content.accessWindow}</p>
     <ol>{content.tasks.map(task => <li key={`${task.scopeItemId}/${task.taskKey}`}>
       <h4>{task.title}</h4>
-      <p><strong>What to do</strong> · {task.scope.description}
-        {task.scope.quantity !== null && ` · ${task.scope.quantity} ${task.scope.unit ?? ""}`}</p>
+      {/* D4 (#1139): a brief carries no quote wording, only a quantity in an allowed unit. */}
+      {task.scope.quantity !== null && <p><strong>Quantity</strong> · {task.scope.quantity} {task.scope.unit ?? ""}</p>}
       <p><strong>Duration</strong> · {task.durationMinutes} minutes</p>
       <p><strong>When</strong> · {task.visit ?? "To be agreed"}{task.owner && ` · ${task.owner}`}</p>
       <p><strong>Proof needed</strong> · {task.proofNeeded.join("; ") || "None recorded"}</p>
