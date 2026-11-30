@@ -1791,7 +1791,7 @@ async function briefSetup() {
   const tilingId = scope.find(line => line.category === "Tiling").scope_item_id;
   const decoratingId = scope.find(line => line.category === "Decorating").scope_item_id;
   const command = (trade, fields = {}) => ({ version: "v2-crew-brief-command.v1", commandId: randomUUID(), trade,
-    expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00, key from the fictional neighbour", photoIds: [], ...fields });
+    expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [], ...fields });
   return { owner, crewBriefs, workPlan, quoteRevisionId, tilingId, decoratingId, command };
 }
 
@@ -1832,15 +1832,15 @@ test("each trade's unpriced brief has only its own tasks and picked photos, and 
   const visit = key => planned(key).scheduledDate ?? null;
   const assignee = key => planned(key).assignee ?? null;
   assert.deepEqual(first.content, {
-    version: "v2-crew-brief.v1", trade: "tiler", quoteRevisionId,
-    accessWindow: "Weekdays 08:30 to 16:00, key from the fictional neighbour",
+    version: "v2-crew-brief.v2", trade: "tiler", quoteRevisionId,
+    accessWindow: "Weekdays 08:30 to 16:00",
     tasks: [
       { position: 1, scopeItemId: tilingId, taskKey: "tiling-prepare", title: "Prepare the surface",
-        scope: { description: "Fit and grout kitchen splashback tiles", quantity: "6", unit: "m2" },
+        scope: { quantity: "6", unit: "m2" },
         durationMinutes: 60, visit: visit("tiling-prepare"), owner: assignee("tiling-prepare"),
         proofNeeded: ["Photo of the prepared surface"] },
       { position: 2, scopeItemId: tilingId, taskKey: "tiling-tile", title: "Tile and grout",
-        scope: { description: "Fit and grout kitchen splashback tiles", quantity: "6", unit: "m2" },
+        scope: { quantity: "6", unit: "m2" },
         durationMinutes: 240, visit: visit("tiling-tile"), owner: assignee("tiling-tile"),
         proofNeeded: ["Photo of the finished tiling"] },
     ],
@@ -2907,9 +2907,10 @@ test("D4: a revoked or wrong-subject photo can't be picked, and a brief holding 
   assert.equal((await latest()).current, true, "a brief without the photo is current again");
 });
 
-// Desktop review P1 on 097eff78: scope wording is copied into the crew's brief, so money in it is left out there.
-// P2 on the same head: a certificate stored as an image is not a site photo.
-test("D4: crew text leaves prices out and keeps measurements, and only a site photo can be picked", async () => {
+// Desktop review P1s on 097eff78 through 921a45e6 (seven rounds): prices kept turning up in scope wording copied into
+// the brief. Scope cut: the brief carries structured fields only, so no quote-line wording reaches it at all.
+// P2 on 097eff78: a certificate stored as an image is not a site photo.
+test("D4: no quote-line wording reaches the brief or its export, and only a site photo can be picked", async () => {
   const { crewBriefs, workPlan, quoteRevisionId, tilingId, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const lineKey = [DEMO_TENANT_ID, jobId, quoteRevisionId, tilingId];
@@ -2929,71 +2930,58 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
       throw error;
     }
   };
-  // Desktop P1/P2 on 3d9e9467: a bare day rate and an amount then EUR are prices too; a street called Pound Lane isn't.
-  await setWording("Fit tiles at £65–70/m² along the 2.40 m splashback, 250 quid of adhesive, GBP 40/m² grout, " +
-    "labour at 250/day, 40 EUR/m² sealer, deliveries via Pound Lane, skip 30 a day, primer 40€/m², drop at 20 Pound Lane, " +
-    "fit 6, £40 each, a 3P isolator, 50p a tile, side gate on 20 Dollar Road, skip hire 250 + VAT, " +
-    "parking between 40 and 50 pounds, supply 12 tiles @ 4.50 each, skip 250 + 20% VAT, parking between 40 and £50, " +
-    "dry between 2 and 3 days, fix battens @ 400 mm centres, supply 12 tiles @ 4.50–5.00 each, parking passes, 4.50 each",
-    "m² @ £5");
+  // Every phrasing the reviews found, each one a price the old pattern list missed or a near miss it broke.
+  const phrasings = ["Fit tiles at £65–70/m² along the 2.40 m splashback", "250 quid of adhesive", "GBP 40/m² grout",
+    "labour at 250/day", "40 EUR/m² sealer", "deliveries via Pound Lane", "skip 30 a day", "primer 40€/m²",
+    "drop at 20 Pound Lane", "fit 6, £40 each", "a 3P isolator", "50p a tile", "side gate on 20 Dollar Road",
+    "skip hire 250 + VAT", "parking between 40 and 50 pounds", "supply 12 tiles @ 4.50 each", "skip 250 + 20% VAT",
+    "parking between 40 and £50", "dry between 2 and 3 days", "fix battens @ 400 mm centres",
+    "supply 12 tiles @ 4.50–5.00 each", "parking passes, 4.50 each", "Leave twenty pounds for parking"];
+  const wording = `Zanzibar marker: ${phrasings.join(", ")}`;
+  await setWording(wording, "m² @ £5");
   // Desktop P1 on 5a6e9fc4: the builder's own assignee text reaches the crew too.
   const plan = await workPlan.read(jobId, planQuery);
   const tiling = plan.tasks.find(task => task.scopeItemId === tilingId);
   const assigneeBefore = tiling.assignee ?? null;
   await workPlan.edit(jobId, planEdit(plan, tiling, { assignee: "Fictional Tess — £250/day" }));
   try {
-    assert.equal((await latest()).current, false, "the wording changed, so the old brief is out of date");
-    for (const accessWindow of ["Key under the mat, £20 deposit", "Key deposit GBP20", "Key deposit gbp 20",
-      "Labour 250/day if late", "Leave 20 pounds for parking", "Sealer 40 EUR/m²", "Labour 250 a day if late", "Sealer 40€/m²", "Leave twenty pounds for parking",
-      "Leave 20 dollars for parking", "Skip hire 250 + VAT", "Parking costs between 40 and 50 pounds",
-      "Skip hire 250 + 20% VAT", "Parking between 40 and £50", "Parking passes, 4.50 each", "Supply tiles @ 4.50–5.00 each"]) {
+    assert.equal((await latest()).current, false, "the plan changed, so the old brief is out of date");
+    // The access window takes days and times in a fixed form; free wording, priced or not, is refused.
+    for (const accessWindow of ["Key under the mat, £20 deposit", "Key deposit GBP20", "Labour 250/day if late",
+      "Leave twenty pounds for parking", "Skip hire 250 + 20% VAT", "Parking passes, 4.50 each",
+      "Supply tiles @ 4.50–5.00 each", "Weekdays 08:30 to 16:00, key from the fictional neighbour", "Weekdays 8:30 to 4"]) {
       await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow })),
-        { code: "CREW_BRIEF_INVALID_COMMAND" }, `a price typed in the access window: ${accessWindow}`);
+        { code: "CREW_BRIEF_INVALID_COMMAND" }, `free wording in the access window: ${accessWindow}`);
     }
-    const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
-      accessWindow: "Weekdays 08:30 to 16:00, or 2 p.m. to 4 p.m. on Fridays; collect the key at 20 Pound Lane or 20 Dollar Road; meet @ 08:30" }));
-    const briefTask = brief.content.tasks.find(task => task.scopeItemId === tilingId);
-    assert.equal(briefTask.scope.description,
-      "Fit tiles at (price left out) along the 2.40 m splashback, (price left out) of adhesive, (price left out) grout, " +
-      "labour at (price left out), (price left out) sealer, deliveries via Pound Lane, skip (price left out), " +
-      "primer (price left out), drop at 20 Pound Lane, fit 6, (price left out) each, a 3P isolator, (price left out) a tile, " +
-      "side gate on 20 Dollar Road, skip hire (price left out), parking (price left out), supply 12 tiles @ (price left out), " +
-      "skip (price left out), parking (price left out), dry between 2 and 3 days, fix battens @ 400 mm centres, " +
-      "supply 12 tiles @ (price left out), parking passes, (price left out)");
-    assert.equal(briefTask.scope.unit, "m² @ (price left out)");
-    assert.equal(briefTask.owner, "Fictional Tess — (price left out)");
+    // A trade is a name; one carrying an amount is refused.
+    for (const trade of ["tiler £250", "til\0er"]) {
+      await assert.rejects(crewBriefs.generate(jobId, command(trade, { expectedVersion: (await latest()).version })),
+        { code: "CREW_BRIEF_INVALID_COMMAND" }, `trade ${JSON.stringify(trade)}`);
+    }
+    const accessWindow = "Mondays to Fridays 08:30 to 16:00; Saturdays mornings only";
+    const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow }));
     assert.equal((await latest()).current, true);
+    assert.equal(brief.content.version, "v2-crew-brief.v2");
+    assert.equal(brief.content.accessWindow, accessWindow);
+    for (const task of brief.content.tasks) {
+      assert.deepEqual(Object.keys(task.scope).sort(), ["quantity", "unit"], "the scope carries no description");
+      assert.equal(task.title, ({ "tiling-prepare": "Prepare the surface", "tiling-tile": "Tile and grout" })[task.taskKey],
+        "the template's own task name");
+    }
+    const briefTask = brief.content.tasks.find(task => task.scopeItemId === tilingId);
+    assert.deepEqual(briefTask.scope, { quantity: null, unit: null }, "a unit outside the known units leaves both out");
+    assert.equal(briefTask.owner, null, "an assignee that isn't a plain name is left out");
     const exported = await crewBriefs.exportInternal(jobId, "tiler");
-    assert.doesNotMatch(exported, /£|€|quid|70\/m|GBP|EUR|250\/day|30 a day|40\/m/iu, "both ends of a price range, a GBP rate and a day rate are left out");
-    assert.match(exported, /2\.40 m splashback/u);
-    assert.match(exported, /deliveries via Pound Lane/u, "a street name isn't a price");
-    assert.match(exported, /collect the key at 20 Pound Lane/u, "a numbered address isn't a price");
-    assert.match(exported, /drop at 20 Pound Lane/u);
-    // Desktop P1/P2 on 04131ae8: a quantity before a price stays, a pole count isn't pence, and any currency street is an address.
-    assert.match(exported, /fit 6, \(price left out\) each/u);
-    assert.doesNotMatch(exported, /\b40 each|50p/u);
-    assert.match(exported, /a 3P isolator/u);
-    assert.match(exported, /side gate on 20 Dollar Road/u);
-    assert.match(exported, /20 Pound Lane or 20 Dollar Road/u);
-    // Desktop P1 on 2ef7efb3: an amount with VAT, and both ends of "between 40 and 50 pounds", are prices.
-    assert.doesNotMatch(exported, /250 \+ VAT|between 40|\b50 pounds/u);
-    // Desktop P1s on 4ce7e338: VAT with its rate, a unit price after "@" (the quantity stays), and a range whose second
-    // end carries the currency.
-    assert.match(exported, /supply 12 tiles @ \(price left out\)/u);
-    assert.doesNotMatch(exported, /4\.50|20% VAT|and £50|\b40 and\b/u);
-    assert.match(exported, /dry between 2 and 3 days/u, "a range of days isn't a price");
-    // Desktop P1s on aaed009b: a spacing or a time after "@" stays; a unit price range and a bare "4.50 each" go.
-    assert.match(exported, /fix battens @ 400 mm centres/u);
-    assert.match(exported, /meet @ 08:30/u);
-    assert.doesNotMatch(exported, /5\.00|4\.50/u);
+    for (const text of [exported, JSON.stringify(await latest())]) {
+      const plain = text.replace(uuidPattern, "<id>");
+      assert.ok(!plain.includes(wording) && !/zanzibar/iu.test(plain), "the quote line's wording is left out whole");
+      for (const phrasing of phrasings) assert.ok(!plain.includes(phrasing), `left out: ${phrasing}`);
+      assert.doesNotMatch(plain, /£|€|quid|GBP|EUR|VAT|pounds|4\.50|250|Tess/iu);
+    }
     // Desktop P2 on 3d9e9467: export names one trade; without one it is refused rather than sending the first brief.
     for (const trade of [undefined, "", "  ", "til\0er"]) {
       await assert.rejects(crewBriefs.exportInternal(jobId, trade), { code: "CREW_BRIEF_INVALID_QUERY" }, `trade ${JSON.stringify(trade)}`);
     }
-    assert.match(exported, /08:30 to 16:00, or 2 p\.m\. to 4 p\.m\. on Fridays/u, "a time isn't a price");
-    // Desktop P3 on 81c80982: a trade holding NUL is refused by the shared schema, not by the database.
-    await assert.rejects(crewBriefs.generate(jobId, command("til\0er", { expectedVersion: (await latest()).version })),
-      { code: "CREW_BRIEF_INVALID_COMMAND" });
 
     const certificate = await plantPhoto(jobId, tilingId, "image/png", "electrical_certificate");
     await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [certificate] })),
@@ -3002,7 +2990,7 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
     const withPhoto = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [completion] }));
     assert.deepEqual(withPhoto.content.photos.map(photo => photo.evidenceId), [completion]);
 
-    // Desktop P1 on 3d9e9467: an access window saved before the price rule (the earlier head accepted "Key deposit
+    // Desktop P1 on 3d9e9467: an access window saved before the fixed form (an earlier head accepted "Key deposit
     // GBP20"). As setWording does, a test administrator skips triggers to stand in for that stored brief. It is kept,
     // reads stale and is refused on export.
     const stored = "Key deposit GBP20";
@@ -3024,16 +3012,16 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
       "the stored brief is kept and reads stale");
     await assert.rejects(crewBriefs.exportInternal(jobId, "tiler"), { code: "CREW_BRIEF_OUT_OF_DATE" });
 
-    // Desktop P1 on 04131ae8: a cash allowance kept as quantity and unit ("500 pounds") is left out whole; a physical
-    // quantity ("500 mm") is kept.
-    // Desktop P1 on 2ef7efb3: so is a unit that is itself a currency ("GBP", "£").
-    const left = ["(price left out)", "(price left out)"];
+    // Desktop P1s on 04131ae8 and 2ef7efb3: a cash allowance kept as quantity and unit ("500 pounds", "GBP", "£") is
+    // left out whole; a known unit ("500 mm") keeps its quantity.
+    const left = [null, null];
     for (const [quantity, unit, expected] of [["500", "pounds", left], ["500", "GBP", left], ["500", "£", left], ["500", "mm", ["500", "mm"]]]) {
       await setWording("Tiling allowance", unit, quantity);
       const allowance = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, photoIds: [] }));
       const scope = allowance.content.tasks.find(task => task.scopeItemId === tilingId).scope;
-      assert.deepEqual([String(scope.quantity).replace(/\.0+$/u, ""), scope.unit], expected, `${quantity} ${unit}`);
+      assert.deepEqual([scope.quantity === null ? null : String(scope.quantity).replace(/\.0+$/u, ""), scope.unit], expected, `${quantity} ${unit}`);
       const sent = await crewBriefs.exportInternal(jobId, "tiler");
+      assert.doesNotMatch(sent, /Tiling allowance/u);
       if (expected === left) assert.doesNotMatch(sent, new RegExp(`\\b500\\b|${unit}`, "u"), `the ${unit} allowance amount and its currency are left out`);
       else assert.match(sent, /500/u);
     }

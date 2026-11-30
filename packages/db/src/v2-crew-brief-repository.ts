@@ -12,61 +12,31 @@ import type { WorkPlanTemplate } from "./v2-work-plan-repository.js";
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const trade = z.string().trim().min(1).max(100).refine(text => !text.includes("\0"));
 
-// Crew-facing text never carries money. A price, rate or currency word in scope wording is left out of the brief
-// (the accepted wording is frozen, so the brief can't wait for it to change); a measurement such as 2.40 m stays.
-// Digits, with commas only as thousands groups ("1,250"), so "6, £40" is a quantity then a price.
-const AMOUNT = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`, RANGE = String.raw`\s*(?:-|–|—|to)\s*`;
-// A written amount ("twenty", "two hundred and fifty").
-const NUMBER = String.raw`(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)`;
-const WRITTEN = String.raw`${NUMBER}(?:(?:\s+and\s+|[\s-]+)${NUMBER})*`;
-const SYMBOL = String.raw`[£$€]`, CODE = String.raw`(?:gbp|eur|usd)`;
-// A street named for a currency word ("20 Pound Lane", "20 Dollar Road") is an address, not a price.
-const STREET = String.raw`(?!\s+(?:lane|road|rd|street|st|close|way|hill|avenue|ave|place|court|green|drive|row|yard|walk|terrace|mews)\b)`;
-// After an amount: a currency word or code, or a lower-case "p" (not "p.m.", and not a pole count such as "3P").
-const WORD = String.raw`(?:(?:pounds?|quid|pence|euros?|dollars?|grand|${CODE})\b${STREET}|(?-i:p)\b(?!\.\s*m\b))`;
-// A rate's unit after a price ("/m²", "per day").
-const TAIL = String.raw`(?:\s*(?:\/|per\b)\s*[^\s,;.]+)?`;
-// A bare amount per unit of labour time is a rate even without a currency ("250/day", "250 a day"); a measurement isn't.
-const LABOUR = String.raw`(?:half[- ]?day|day|hr|hour|week|wk|visit|shift)s?`;
-// Units and times a number can carry that make it a measurement or a time, not money.
-const MEASURE = String.raw`(?:mm|cm|m|km|m²|m2|m³|m3|metres?|meters?|in|inch(?:es)?|ft|feet|kg|g|t|tonnes?|l|litres?|liters?|°|%|am|pm|a\.m\.|p\.m\.|hrs?|mins?|centres?|centers?|o'?clock)\b|°|%`;
-// VAT after an amount, with or without its rate ("250 + VAT", "250 + 20% VAT").
-const VAT = String.raw`\s*(?:\+|plus\b|inc\b\.?|incl\b\.?|including\b|inclusive\s+of\b|ex\b\.?|excl?\b\.?|excluding\b|exclusive\s+of\b|no\b)?\s*(?:\d+(?:\.\d+)?\s*%\s*)?vat\b`;
-// A price marked by its currency, a per-unit-of-time rate or VAT, once the amount is read.
-const MARK = String.raw`(?:\s*${WORD}|\s*${SYMBOL}(?!\s*\d)|\s*(?:\/|per\b|an?\b)\s*${LABOUR}\b|${VAT})`;
-const MONEY = new RegExp(
-  // Both ends of a range when either end carries a currency: "between £40 and 50", "between 40 and £50",
-  // "40 to £50", "between 40 and 50 pounds".
-  String.raw`(?:\bbetween\s+(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}\s+and\s+(?:${SYMBOL}|\b${CODE})?\s*${AMOUNT}(?:${MARK})?${TAIL}` +
-  String.raw`|\b(?:between\s+)?${AMOUNT}(?:\s+and\s+|${RANGE})(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}(?:${MARK})?${TAIL}` +
-  // A unit price written with "@" or "at … each" ("12 tiles @ 4.50 each"): the price goes, the quantity stays.
-  // "at 8 each morning" is a time.
-  // A measurement or a clock time after "@" ("@ 400 mm centres", "@ 08:30") isn't a price.
-  String.raw`|(?<=@\s*)${AMOUNT}(?:${RANGE}${AMOUNT})?(?!\d|[.,:]\d|\s*(?:${MEASURE}))(?:\s*(?:each|ea)\b)?${TAIL}` +
-  String.raw`|(?<=\bat\s+)${AMOUNT}(?:${RANGE}${AMOUNT})?\s*(?:each|ea)\b(?!\s+(?:morning|afternoon|evening|night|day|week|time|visit|shift)s?\b)` +
-  // An amount in pounds and pence then "each" ("passes, 4.50 each", "4.50–5.00 each").
-  String.raw`|\b\d+\.\d{2}(?:${RANGE}\d+\.\d{2})?\s*(?:each|ea)\b` +
-  String.raw`|\bbetween\s+${AMOUNT}\s+and\s+${AMOUNT}${MARK}${TAIL}` +
-  // An amount qualified by VAT ("250 + VAT") is a price even without a currency.
-  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?${VAT}` +
-  String.raw`|(?:${SYMBOL}|\b${CODE})\s*${AMOUNT}(?:${RANGE}(?:${SYMBOL}|\b${CODE})?\s*${AMOUNT})?(?:\s*(?:k\b|(?-i:p)\b(?!\.\s*m\b)))?${TAIL}` +
-  String.raw`|\b(?:${AMOUNT}(?:${RANGE}${AMOUNT})?|${WRITTEN})\s*${WORD}${TAIL}` +
-  // An amount then its currency mark ("40€/m²"); a mark followed by digits belongs to the next price instead.
-  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*${SYMBOL}(?!\s*\d)${TAIL}` +
-  String.raw`|\b${AMOUNT}(?:${RANGE}${AMOUNT})?\s*(?:\/|per\b|an?\b)\s*${LABOUR}\b` +
-  // A currency mark or code on its own. A word such as "pound" needs an amount, so "Pound Lane" stays.
-  String.raw`|${SYMBOL}|\b(?:${CODE}|quid)\b)`, "giu");
-export const PRICE_LEFT_OUT = "(price left out)";
-export const hasPricedWording = (text: string) => new RegExp(MONEY.source, MONEY.flags).test(text);
-export const withoutPrices = (text: string) => text.replace(MONEY, PRICE_LEFT_OUT);
-const unpriced = (text: string | null | undefined) => text == null ? null : withoutPrices(text);
-// A quantity and unit that together read as money ("500 pounds", or a unit that is itself a currency such as "GBP"
-// or "£", a cash allowance) are both left out; a physical quantity such as "500 mm" or "m² @ £5" keeps its quantity.
-const unpricedQuantity = (quantity: string | null, unit: string | null) =>
-  quantity != null && unit != null && (withoutPrices(unit).trimStart().startsWith(PRICE_LEFT_OUT)
-    || hasPricedWording(`${quantity} ${withoutPrices(unit)}`))
-    ? { quantity: PRICE_LEFT_OUT, unit: PRICE_LEFT_OUT }
-    : { quantity, unit: unpriced(unit) };
+// The brief carries structured fields only: the template's own task names, the trade, a quantity with a known unit,
+// dates, an access window in a fixed form, crew names and picked photos. No quote-line or scope wording reaches it,
+// so a price written into that wording can't either. This is a deliberate scope cut: the brief no longer reads free
+// text and pattern-matches prices out of it.
+// Measurement and count units a quantity may carry. Any other unit (a currency, "m² @ £5") leaves both out.
+const UNITS = new Set(["mm", "cm", "m", "m2", "m²", "sq m", "m3", "m³", "lm", "linear m", "kg", "t", "l", "litre", "litres",
+  "each", "item", "items", "nr", "no.", "unit", "units", "roll", "rolls", "tile", "tiles", "sheet", "sheets", "bag", "bags",
+  "length", "lengths", "point", "points", "door", "doors", "window", "windows", "room", "rooms"]);
+const measured = (quantity: string | null, unit: string | null) =>
+  quantity != null && unit != null && UNITS.has(unit.trim().toLowerCase())
+    ? { quantity, unit: unit.trim() } : { quantity: null, unit: null };
+// A person's or trade's name: letters, spaces and . ' - only, so no amount or currency mark can ride along.
+const NAME = /^\p{L}[\p{L}\p{M} .'’-]{0,99}$/u;
+const named = (text: string | null | undefined) => text != null && NAME.test(text) ? text : null;
+// The access window in a fixed form: days, part of day or a 24-hour time range, up to four parts
+// ("Weekdays 08:30 to 16:00", "Mondays to Fridays mornings only; Saturdays 09:00 to 12:00").
+const DAY = String.raw`(?:mon|tues|wednes|thurs|fri|satur|sun)days?`;
+const DAYS = String.raw`(?:weekdays|weekends|any\s+weekday|any\s+day|every\s+day|${DAY}(?:\s+(?:to|-|–)\s+${DAY})?)`;
+const PART = String.raw`(?:mornings?|afternoons?|evenings?|all\s+day)(?:\s+only)?`;
+const TIME = String.raw`(?:[01]\d|2[0-3]):[0-5]\d`;
+const SPAN = String.raw`${TIME}\s+to\s+${TIME}`;
+const SEGMENT = String.raw`(?:${DAYS}|${PART}|${SPAN})(?:\s+(?:${PART}|${SPAN}))?`;
+const ACCESS_WINDOW = new RegExp(String.raw`^${SEGMENT}(?:[,;]\s+${SEGMENT}){0,3}$`, "iu");
+export const isAccessWindow = (text: string) => ACCESS_WINDOW.test(text);
+const CUSTOM_TITLE = "Task from the quote";
 // Only the brief's own refusals mean the plan no longer produces it; any other failure is raised, not shown as stale.
 const staleOnly = (error: unknown) => { if (error instanceof CrewBriefError) return null; throw error; };
 export const crewBriefQueryV1 = z.strictObject({
@@ -76,20 +46,20 @@ export const crewBriefQueryV1 = z.strictObject({
 export const crewBriefCommandV1 = z.strictObject({
   version: z.literal("v2-crew-brief-command.v1"),
   commandId: uuid,
-  trade,
+  trade: trade.refine(text => NAME.test(text)),
   expectedVersion: z.number().int().min(0).max(2_147_483_646),
-  // The builder types the access window for the crew, so a price in it is refused rather than rewritten.
-  accessWindow: z.string().trim().min(1).max(200).refine(text => !text.includes("\0") && !hasPricedWording(text)),
+  // Days and times in a fixed form, never free wording.
+  accessWindow: z.string().trim().min(1).max(200).refine(isAccessWindow),
   photoIds: z.array(uuid).max(20).refine(ids => new Set(ids).size === ids.length),
 });
 
 export type CrewBriefQuery = z.infer<typeof crewBriefQueryV1>;
 export type CrewBriefCommand = z.infer<typeof crewBriefCommandV1>;
 
-// Everything a trade receives. Built only from plan tasks, scope wording and the
-// builder's chosen access window and photos: no price, value or finding source.
+// Everything a trade receives. Built only from structured plan fields and the builder's chosen access window and
+// photos: no quote-line wording, price, value or finding source.
 export type CrewBriefContent = {
-  version: "v2-crew-brief.v1";
+  version: "v2-crew-brief.v2";
   trade: string;
   quoteRevisionId: string;
   accessWindow: string;
@@ -99,7 +69,7 @@ export type CrewBriefContent = {
     // The plan task's key, so progress against this brief can name the exact task.
     taskKey: string;
     title: string;
-    scope: { description: string; quantity: string | null; unit: string | null };
+    scope: { quantity: string | null; unit: string | null };
     durationMinutes: number;
     visit: string | null;
     owner: string | null;
@@ -362,14 +332,14 @@ export class CrewBriefRepository {
       ORDER BY h.distance DESC, e.expected_version
     `, key);
     const { tasks, sources } = applyWorkPlanEdits([...scope, ...extras], [...base, ...extraTasks], edits);
-    return { tenantId, jobId, quoteRevisionId: head.quoteRevisionId, tasks, sources };
+    return { tenantId, jobId, quoteRevisionId: head.quoteRevisionId, template, tasks, sources };
   }
 
   private async compose(client: PoolClient, plan: Awaited<ReturnType<CrewBriefRepository["planTasks"]>>,
     trade: string, accessWindow: string, photoIds: string[]): Promise<CrewBriefContent> {
-    // The access window is the builder's own words, stored as typed. One saved before the current price rule (for
-    // example "Key deposit GBP20") no longer rebuilds, so its brief reads stale and can't be exported.
-    if (hasPricedWording(accessWindow)) throw new CrewBriefError("CREW_BRIEF_OUT_OF_DATE");
+    // An access window saved before the fixed form (for example "Key deposit GBP20") no longer rebuilds, so its
+    // brief reads stale and can't be exported.
+    if (!isAccessWindow(accessWindow)) throw new CrewBriefError("CREW_BRIEF_OUT_OF_DATE");
     const tasks = plan.tasks.filter(task => task.trade === trade);
     if (!tasks.length) throw new CrewBriefError("CREW_BRIEF_TRADE_NOT_FOUND");
     const { rows: found } = await client.query<CrewBriefContent["photos"][number]>(`
@@ -395,13 +365,15 @@ export class CrewBriefRepository {
     `, [plan.tenantId, refs]) : { rows: [] };
     const crewName = new Map(crew.map(row => [row.crewId, row.displayName]));
     const owner = (task: (typeof tasks)[number]) =>
-      unpriced(task.assigneeRef ? crewName.get(task.assigneeRef) : task.assignee);
+      named(task.assigneeRef ? crewName.get(task.assigneeRef) : task.assignee);
+    // A template task's own name; a custom task's title is the quote line's wording, so it gets a fixed one.
+    const title = (key: string) => plan.template.tasks.find(entry => entry.key === key)?.title ?? CUSTOM_TITLE;
     return {
-      version: "v2-crew-brief.v1", trade: withoutPrices(trade), quoteRevisionId: plan.quoteRevisionId, accessWindow,
+      version: "v2-crew-brief.v2", trade, quoteRevisionId: plan.quoteRevisionId, accessWindow,
       tasks: tasks.map((task, index) => {
         const source = plan.sources.get(task.scopeItemId)!;
-        return { position: index + 1, scopeItemId: task.scopeItemId, taskKey: task.key, title: withoutPrices(task.title),
-          scope: { description: withoutPrices(source.description), ...unpricedQuantity(source.quantity, source.unit) },
+        return { position: index + 1, scopeItemId: task.scopeItemId, taskKey: task.key, title: title(task.key),
+          scope: measured(source.quantity, source.unit),
           durationMinutes: task.durationMinutes, visit: task.scheduledDate ?? null, owner: owner(task),
           ...(task.assigneeRef && { ownerRef: task.assigneeRef }),
           ...(task.needsReview && { needsReview: true as const }),
