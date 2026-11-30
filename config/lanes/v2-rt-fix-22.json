@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-22": {
+      "branches": [
+        "codex/sandbox/rt-fix-22"
+      ],
+      "note": "RT-FIX-22: typed practice capture refusals and regression tests; reload resume design only. Practice data; commit only, no push.",
+      "test": "pnpm --filter @jobguard/db test test/capture.integration.test.ts && pnpm --filter @jobguard/web test --maxWorkers=2",
+      "allow": [
+        "packages/db/src/capture-repository.ts",
+        "packages/db/test/capture.integration.test.ts",
+        "apps/web/app/api/jobs/capture/route.test.ts",
+        "docs/testing/spoken-quote-hardening/RT-FIX-22-resume-spec.md",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md"
+      ]
+    }
+  }
+}
