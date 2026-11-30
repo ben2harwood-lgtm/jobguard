@@ -248,6 +248,8 @@ export { RamsRepository } from "./v2-rams-repository.js";
 export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
+// V2-Q92 price book.
+export * from "./v2-price-book-repository.js";
 export * from "./v2-work-plan-templates.js";
 
 // V2-SQ-A practice Sent list (read only).

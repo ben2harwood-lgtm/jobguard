@@ -88,6 +88,8 @@ try {
   // V2-E9 choices and allowances (2092) and their firm lock (2065).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2092_v2_choice_allowance.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2065_v2_choice_allowance_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-Q92 the firm's price book (2095), after the firm lock.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2095_v2_price_book.sql", import.meta.url), "utf8"));
   // V2-K4: local-only chasing tables, after the checked V2 boundary.
   await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
