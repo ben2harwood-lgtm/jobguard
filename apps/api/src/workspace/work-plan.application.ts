@@ -1,11 +1,14 @@
 import { PracticeAccessError, WorkPlanError, WorkPlanRepository, workPlanEditV1, workPlanQueryV1,
   type WorkPlan, type WorkPlanEdit } from "@jobguard/db";
 import type { Pool } from "pg";
-import type { z } from "zod";
+import { z } from "zod";
 import { PracticeAccess } from "../practice-access.js";
 
 export { workPlanEditV1, workPlanQueryV1, type WorkPlanEdit };
 export type WorkPlanQuery = z.infer<typeof workPlanQueryV1>;
+// V2-C9: the explicit command that makes the plan (the GET no longer does).
+export const workPlanMakeV1 = z.strictObject({ version: z.literal("work-plan-make-command.v1") });
+export type WorkPlanMake = z.infer<typeof workPlanMakeV1>;
 
 export class WorkPlanApplication {
   private readonly access: PracticeAccess;
@@ -19,6 +22,22 @@ export class WorkPlanApplication {
   async read(jobId: string, query: WorkPlanQuery): Promise<WorkPlan> {
     const { context } = await this.authorize(jobId);
     if (!workPlanQueryV1.safeParse(query).success) throw new WorkPlanError("WORK_PLAN_INVALID_QUERY");
+    return this.plans.open(context, jobId);
+  }
+
+  // V2-C9: the read-only view for GET. Null until the plan is made; making it is an explicit command (make).
+  async view(jobId: string, query: WorkPlanQuery): Promise<WorkPlan | null> {
+    const { context } = await this.authorize(jobId);
+    if (!workPlanQueryV1.safeParse(query).success) throw new WorkPlanError("WORK_PLAN_INVALID_QUERY");
+    return this.plans.readCurrent(context, jobId);
+  }
+
+  // V2-C9: makes the current revision's plan. Idempotent and safe under concurrency: generation takes the
+  // draft lock and inserts at most once, so two presses give one plan and the same answer.
+  async make(jobId: string, input: WorkPlanMake): Promise<WorkPlan> {
+    const { context } = await this.authorize(jobId);
+    if (!workPlanMakeV1.safeParse(input).success) throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
+    if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
     return this.plans.open(context, jobId);
   }
 
