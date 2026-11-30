@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { PriceBookTrade, PricedLine } from "@jobguard/core";
 import { Card, Head, Note, Screen, Shell, Tag } from "../designed-ui";
 import { PRICE_BOOK_MAX_PENCE } from "@jobguard/core";
-import { attemptFor, blankDraft, commandFor, draftOf, explain, kindLabel, loadProblemText, priceText, problems, problemText, reconcile, saveProblemText,
+import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, kindLabel, loadProblemText, priceText, problems, problemText, reconcile, saveProblemText,
   toPence, trades, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
@@ -61,7 +61,7 @@ function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict }:
         </fieldset>
         <label>Trade<select style={tap} value={draft.trade} onChange={e => set({ trade: e.target.value as PriceBookTrade })}>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
         <label>Name<input style={tap} value={draft.name} maxLength={100} placeholder="Double socket" onChange={e => set({ name: e.target.value })}/></label>
-        <p className="helper">A quote line gets this price only when the line is this name, perhaps with “fit” and a number first, such as “Fit six double sockets”.</p>
+        <p className="helper">{fitRule(draft.kind)}</p>
         {draft.kind === "labour"
           ? <label>Priced by<select style={tap} value={draft.unit} onChange={e => set({ unit: e.target.value })}><option value="day">Day</option><option value="hour">Hour</option></select></label>
           : <label>Priced by<input style={tap} value={draft.unit} maxLength={40} placeholder="each, m2, m, bag" onChange={e => set({ unit: e.target.value })}/></label>}
@@ -112,11 +112,11 @@ function CheckLine({ book, session, onStale }: { book: number; session: string |
   const shown = result && explain(result);
   return <Card title="Preview: how your prices will fill in a quote" sub="Try a line. Nothing is saved, and quotes do not use your prices yet.">
     <div className="card-body form" data-testid="check-line">
-      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise, one of your prices fits a line only when the line is just that price’s name, with the same trade and unit. It may start with “fit”, “install” or “supply and fit” and a number, such as “Fit six double sockets”.</li><li>Anything more, such as a room, a size, other work or a second item (“sockets and switches”), and the line stays “needs a price” for you to fill in. So does a line two prices fit equally. JobGuard never guesses.</li></ol>
+      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise one of your prices may fit, with the same trade and unit. {fitRule("item")} {fitRule("material")} {fitRule("labour")}</li><li>For a fitted price or a material, anything more, such as a room, a size, other work or a second item (“sockets and switches”), and the line stays “needs a price” for you to fill in. So does a line two prices fit equally. JobGuard never guesses.</li><li>Prices are for one unit: the quote multiplies by the number on the line.</li></ol>
       <label>Quote line<input style={tap} value={description} maxLength={500} placeholder="Fit six double sockets" onChange={e => edit(setDescription)(e.target.value)}/></label>
       <label>Trade<select style={tap} value={trade} onChange={e => edit(v => setTrade(v as PriceBookTrade))(e.target.value)}>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
       <label>Priced by<input style={tap} value={unit} maxLength={40} onChange={e => edit(setUnit)(e.target.value)}/></label>
-      <label>Price you said (£, optional)<input style={tap} inputMode="decimal" value={said} placeholder="Leave empty to use your prices" onChange={e => edit(setSaid)(e.target.value)}/></label>
+      <label>Price you said for one unit (£, optional)<input style={tap} inputMode="decimal" value={said} placeholder="Leave empty to use your prices" onChange={e => edit(setSaid)(e.target.value)}/></label>
       <Action onClick={() => void check()} disabled={busy}>{busy ? "Checking…" : "Check this line"}</Action>
       {problem && <Alert>{problem}</Alert>}
       {shown && <div role="status" data-testid="check-result"><Tag tone={shown[0]}>{shown[1]}</Tag><p>{shown[2]}</p></div>}
@@ -131,27 +131,33 @@ type Conflict = { latest: Rate | null };
  * Everything on this screen belongs to the session that first loaded it. A reload answered for another session (an
  * account switch in another tab) is never shown and never saved into: the screen goes stale and asks for a reload.
  */
-function Prices({ onBookChanged, onSession, onStale, refresh }: { onBookChanged: () => void; onSession: (session: string) => void; onStale: (why: Stale) => void; refresh: number }) {
+function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBookChanged: () => void; onStale: (why: Stale) => void; refresh: number }) {
   const [book, setBook] = useState<Book | null>(null), [loadFailed, setLoadFailed] = useState("");
   const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<string | null>(null);
   const [done, setDone] = useState(""), [failed, setFailed] = useState(""), [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
-  const bound = useRef<string | null>(null);
+  // Bound before this mounts: the page confirms the session first, so nothing here ever starts unbound.
+  const bound = useRef<string>(bind);
+  // Only the latest load applies: an older snapshot answered late never replaces a newer one or its error.
+  const loads = useRef(0);
   const load = useCallback(async (): Promise<Book | null> => {
+    const mine = ++loads.current;
     setLoadFailed("");
     try {
       const next = await call<unknown>(API);
       if (!isBook(next)) throw new PriceRequestError(undefined);
-      if (bound.current !== null && next.session !== bound.current) { onStale("switched"); return null; }
+      if (next.session !== bound.current) { onStale("switched"); return null; }
+      if (mine !== loads.current) return null;
       bound.current = next.session;
-      setBook(next); onSession(next.session); onBookChanged();
+      setBook(next); onBookChanged();
       return next;
     } catch (error) {
       const code = (error as PriceRequestError).code, lost = lostSession(code);
       if (lost) { onStale(lost); return null; }
+      if (mine !== loads.current) return null;
       setBook(null); setLoadFailed(loadProblemText(code)); return null;
     }
-  }, [onBookChanged, onSession, onStale]);
+  }, [onBookChanged, onStale]);
   const lastAttempt = useRef<Attempt | null>(null);
   useEffect(() => { void load(); }, [load]);
   // Asked for after the tab came back and its session was confirmed: the list may have changed meanwhile.
@@ -270,13 +276,15 @@ export function DesignedPrices() {
   const goneStale = useCallback((why: Stale) => setStale(why), []);
   const asked = useRef(0);
   const revalidate = useCallback(async () => {
-    if (document.visibilityState !== "visible" || !session) return;
+    // The first check binds the session; later ones (tab back in view) must find the same one.
+    if (session && document.visibilityState !== "visible") return;
     const mine = ++asked.current;
     setChecking("pending");
     try {
       const next = await call<unknown>(API);
       if (mine !== asked.current) return;
       if (!isBook(next)) { setChecking("failed"); return; }
+      if (!session) { setSession(next.session); setChecking(null); return; }
       if (next.session !== session) { setStale("switched"); return; }
       setChecking(null); setRefresh(n => n + 1);
     } catch (error) {
@@ -290,23 +298,37 @@ export function DesignedPrices() {
     window.addEventListener("focus", listen); document.addEventListener("visibilitychange", listen);
     return () => { window.removeEventListener("focus", listen); document.removeEventListener("visibilitychange", listen); };
   }, [revalidate]);
+  // While the session is being checked, a native modal (Sent, Settings) would keep the rest of the page inert, Try
+  // again included. Close any that is open, and any the shell opens meanwhile (a panel can mount after the check
+  // starts); closing one tells the shell to drop it.
+  useEffect(() => {
+    if (!checking) return;
+    const shut = () => document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach(dialog => dialog.close());
+    shut();
+    const watch = new MutationObserver(shut);
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+    return () => watch.disconnect();
+  }, [checking]);
+  // Bind once on arrival, before any account panel (Sent, recipients, job titles) can load.
+  useEffect(() => { void revalidate(); }, []);
   if (stale) return <StaleNotice why={stale}/>;
+  const status = checking ?? (session ? null : "pending");
   return <>
-    {checking && <main className="form" style={{ padding: 16, maxWidth: 640, margin: "0 auto" }} data-testid="prices-checking">
-      {checking === "pending"
+    {status && <main className="form" style={{ padding: 16, maxWidth: 640, margin: "0 auto" }} data-testid="prices-checking">
+      {status === "pending"
         ? <p role="status">Checking you are still signed in…</p>
         : <div role="alert"><Note tone="warning"><p>JobGuard could not check that you are still signed in, so your prices are hidden for now.</p>
             <p><Action primary onClick={() => void revalidate()}>Try again</Action></p></Note></div>}
     </main>}
-    <div hidden={!!checking} style={checking ? { display: "none" } : undefined} aria-hidden={checking ? true : undefined} data-testid="prices-page">
+    {session && <div hidden={!!checking} style={checking ? { display: "none" } : undefined} aria-hidden={checking ? true : undefined} data-testid="prices-page">
       <Screen title="Your prices" active="more">{workspace => <Shell workspace={workspace} title="Your prices" subtitle="Your rates, and a preview of how they will fill in quote lines you did not price aloud." active="more">
         <div className="form" style={{ overflowWrap: "anywhere" }}>
           <Head kicker="More › Your prices" title="Your prices" text="Practice workspace: made-up firm, nothing is sent or charged."/>
           <div className="form" data-testid="prices-content">
-            <Prices onBookChanged={changed} onSession={setSession} onStale={goneStale} refresh={refresh}/><CheckLine book={book} session={session} onStale={goneStale}/>
+            <Prices bind={session} onBookChanged={changed} onStale={goneStale} refresh={refresh}/><CheckLine book={book} session={session} onStale={goneStale}/>
           </div>
         </div>
       </Shell>}</Screen>
-    </div>
+    </div>}
   </>;
 }

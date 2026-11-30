@@ -39,7 +39,7 @@ for (const width of [360, 1280]) {
         await checker.getByLabel("Quote line", { exact: true }).fill(text);
         await checker.getByRole("combobox", { name: /^Trade/u }).selectOption("Electrics");
         await checker.getByLabel("Priced by", { exact: true }).fill("each");
-        await checker.getByLabel("Price you said (£, optional)", { exact: true }).fill(said);
+        await checker.getByLabel("Price you said for one unit (£, optional)", { exact: true }).fill(said);
         await checker.getByRole("button", { name: "Check this line", exact: true }).click();
         await expect(checker.getByTestId("check-result")).toContainText(expected);
       }
@@ -57,10 +57,10 @@ for (const width of [360, 1280]) {
       await expect(content.getByRole("status").first()).toContainText(`Added “${name}”`);
       const row = content.getByTestId("rate-row").filter({ hasText: name });
       await expect(row).toContainText("£65.00 each");
-      await check(`Priced from your prices: ${name}, £65.00.`);
-      await check("You said £75.00, so your said price is used.", { said: "75" });
+      await check(`Priced from your prices: ${name}, £65.00 a unit.`);
+      await check("You said £75.00 a unit, so your said price is used.", { said: "75" });
       await check("this line names more than one item. Split it", { text: `Fit socket ${tag} and switches` });
-      await check(`Priced from your prices: ${name}, £65.00.`);
+      await check(`Priced from your prices: ${name}, £65.00 a unit.`);
 
       // A material with a fractional markup lists its sell price, survives a reload, and opens for a change unaltered.
       await content.getByRole("button", { name: "Add a price", exact: true }).click();
@@ -81,7 +81,7 @@ for (const width of [360, 1280]) {
       await expect(content.getByTestId("rate-form").getByLabel("Markup (%)", { exact: true })).toHaveValue("12.5");
       await content.getByRole("button", { name: "Keep the change", exact: true }).click();
       await expect(content.getByTestId("rate-row").filter({ hasText: material })).toContainText("£20.25 per bag");
-      await check(`Priced from your prices: ${name}, £65.00.`);
+      await check(`Priced from your prices: ${name}, £65.00 a unit.`);
 
       await row.getByRole("button", { name: `Change ${name}`, exact: true }).click();
       await content.getByTestId("rate-form").getByLabel("Price (£)", { exact: true }).fill("70");
@@ -91,7 +91,7 @@ for (const width of [360, 1280]) {
       await expect(content.getByTestId("check-result")).toHaveCount(0);
       await page.reload();
       await expect(content.getByTestId("rate-row").filter({ hasText: name })).toContainText("£70.00 each");
-      await check(`Priced from your prices: ${name}, £70.00.`);
+      await check(`Priced from your prices: ${name}, £70.00 a unit.`);
 
       // Another tab saves first: this tab keeps its typed change and is shown the saved price to choose from.
       await content.getByTestId("rate-row").filter({ hasText: name }).getByRole("button", { name: `Change ${name}`, exact: true }).click();
@@ -112,7 +112,7 @@ for (const width of [360, 1280]) {
       await content.getByTestId("rate-conflict").getByRole("button", { name: "Use the saved price", exact: true }).click();
       await expect(editing.getByLabel("Price (£)", { exact: true })).toHaveValue("72.00");
       await editing.getByRole("button", { name: "Cancel", exact: true }).click();
-      await check(`Priced from your prices: ${name}, £72.00.`);
+      await check(`Priced from your prices: ${name}, £72.00 a unit.`);
 
       for (const button of await content.getByRole("button").all()) {
         const bounds = await button.boundingBox();
@@ -196,6 +196,30 @@ for (const width of [360, 1280]) {
       await expect(page.getByTestId("prices-stale")).toContainText("You are signed out");
       await expect(page.getByText(kept)).toHaveCount(0);
       await expect(page.getByText("Your messages")).toHaveCount(0);
+      await context.addCookies(storageState.cookies);
+      // A failed check with Sent open closes the panel, so Try again is not left behind an inert modal.
+      await page.goto(`${origin}/prices?panel=sent`);
+      await expect(page.getByRole("heading", { name: "Your messages" })).toBeVisible();
+      await page.route(book, route => route.abort());
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+      await page.unroute(book);
+      await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
+      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+      // A first load that fails shows no account panel at all; a retry after an account switch shows only the new
+      // account, so the earlier firm's Sent panel never sits beside the new firm's prices.
+      await page.route(book, route => route.abort());
+      await page.goto(`${origin}/prices?panel=sent`);
+      await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in");
+      await expect(page.getByTestId("prices-page")).toHaveCount(0);
+      await expect(page.getByText("Your messages")).toHaveCount(0);
+      await page.unroute(book);
+      await switchSession();
+      await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
+      await expect(content.getByRole("button", { name: "Add a price", exact: true })).toBeVisible();
+      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toHaveCount(0);
+      await context.clearCookies();
       await context.addCookies(storageState.cookies);
       await page.goto(`${origin}/prices`);
       const keptRow = content.getByTestId("rate-row").filter({ hasText: kept });

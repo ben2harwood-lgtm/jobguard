@@ -137,10 +137,17 @@ export function saveProblemText(code: string | undefined): string {
   return unconfirmed(code) ? "JobGuard could not confirm the save. Your prices have been reloaded: check the list. Saving the same thing again will not add it twice." : codes[code!]!;
 }
 
+/** When a quote line gets a rate of this kind, in the matcher's own terms (packages/core price-book). */
+export function fitRule(kind: Rate["kind"]): string {
+  if (kind === "labour") return "A day or hour rate fits a line measured in days or hours (the same unit) that has the rate’s work words in it, even with other words, such as “Plastering the kitchen ceiling” priced by the day for “Plastering day”. It never fits a line that supplies anything.";
+  if (kind === "material") return "A material fits a line that is just its name, perhaps with “supply” and a number first, such as “Supply plaster” for “Plaster”. A line that says “fit” does not get it.";
+  return "A fitted price fits a line that is just its name, perhaps with “fit”, “install” or “supply and fit” and a number first, such as “Fit six double sockets”.";
+}
+
 /** What the checker shows for one priced line: tag tone, tag, and the plain reason. */
 export function explain(result: PricedLine): [string, string, string] {
-  if (result.source === "price_book") return ["blue", "From your prices", `Priced from your prices: ${result.rate.name}, ${pounds(result.unitPricePence)}.`];
-  if (result.source === "said") return ["", "Your price", `You said ${pounds(result.unitPricePence)}, so your said price is used.`];
+  if (result.source === "price_book") return ["blue", "From your prices", `Priced from your prices: ${result.rate.name}, ${pounds(result.unitPricePence)} a unit.`];
+  if (result.source === "said") return ["", "Your price", `You said ${pounds(result.unitPricePence)} a unit, so your said price is used.`];
   return ["amber", "Needs a price", result.reason === "two_rates_fit"
     ? "Needs a price: two of your prices fit this line equally well, so neither is picked. Make one name more specific."
     : result.reason === "several_items"

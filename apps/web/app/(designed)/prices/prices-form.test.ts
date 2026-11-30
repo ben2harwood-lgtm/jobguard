@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { priceBookRateCommandV1 } from "@jobguard/db";
 import { priceFromBook } from "@jobguard/core";
-import { attemptFor, blankDraft, commandFor, draftOf, explain, loadProblemText, percentText, priceText, problems, problemText, reconcile, saveProblemText,
+import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, loadProblemText, percentText, priceText, problems, problemText, reconcile, saveProblemText,
   toBasisPoints, toPence, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
 
 const ids = { commandId: "11111111-1111-4111-8111-111111111111", rateId: "22222222-2222-4222-8222-222222222222" };
@@ -148,11 +148,32 @@ describe("V2-Q92-UI price form", () => {
     const line = (description: string, unitPricePence: number | null = null) => ({ description, unit: "each", trade: "Electrics", unitPricePence });
     const [specific, said, joined, none] = priceFromBook([line("Fit six double socket"), line("Fit a double socket", 7500), line("Fit sockets and switches"),
       line("Fit a cooker hood")], book);
-    expect(explain(specific!)[2]).toBe("Priced from your prices: Double socket, £65.00.");
-    expect(explain(said!)[2]).toBe("You said £75.00, so your said price is used.");
+    expect(explain(specific!)[2]).toBe("Priced from your prices: Double socket, £65.00 a unit.");
+    expect(explain(said!)[2]).toBe("You said £75.00 a unit, so your said price is used.");
     expect(explain(joined!)[2]).toBe("Needs a price: this line names more than one item. Split it into one line per item.");
     expect(explain(none!)[2]).toBe("Needs a price: none of your prices fits this line. Nothing is guessed.");
     expect(explain({ source: "needs_price", unitPricePence: null, reason: "two_rates_fit" })[2]).toContain("two of your prices fit this line equally well");
+  });
+
+  it("gives each kind of price its own rule, and each rule's examples do what the matcher does", () => {
+    const rate = ({ id, ...o }: { name: string; kind: "item" | "material" | "labour"; unit: string; trade: "Electrics" | "Plastering"; id: string }) =>
+      ({ rateId: `66666666-6666-4666-8666-${id}`, revision: 1, pencePerUnit: 1000, markupBasisPoints: 0, ...o });
+    const book = [rate({ name: "Double socket", kind: "item", unit: "each", trade: "Electrics", id: "000000000001" }),
+      rate({ name: "Plaster", kind: "material", unit: "bag", trade: "Plastering", id: "000000000002" }),
+      rate({ name: "Plastering day", kind: "labour", unit: "day", trade: "Plastering", id: "000000000003" })];
+    const fit = (description: string, unit: string, trade: string) => {
+      const [line] = priceFromBook([{ description, unit, trade, unitPricePence: null }], book);
+      return line!.source === "price_book" ? line!.rate.name : null;
+    };
+    expect(fitRule("item")).toContain("“Fit six double sockets”");
+    expect(fit("Fit six double sockets", "each", "Electrics")).toBe("Double socket");
+    expect(fit("Fit six double sockets in the kitchen", "each", "Electrics")).toBeNull();
+    expect(fitRule("material")).toContain("“Supply plaster” for “Plaster”");
+    expect(fit("Supply plaster", "bag", "Plastering")).toBe("Plaster");
+    expect(fit("Fit plaster", "bag", "Plastering")).toBeNull();
+    expect(fitRule("labour")).toContain("“Plastering the kitchen ceiling” priced by the day for “Plastering day”");
+    expect(fit("Plastering the kitchen ceiling", "day", "Plastering")).toBe("Plastering day");
+    expect(fit("Supply and plaster the kitchen ceiling", "day", "Plastering")).toBeNull();
   });
 
   it("turns a refusal code into a plain message, and an unknown one into a safe default", () => {
