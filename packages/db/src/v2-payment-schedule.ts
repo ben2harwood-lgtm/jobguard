@@ -30,6 +30,8 @@ export const paymentScheduleTaskDoneV1 = z.strictObject({
 export const stageDraftCommandV1 = z.strictObject({
   version: z.literal("v2-stage-draft-command.v1"), commandId: z.uuid(), quoteRevisionId: z.uuid(),
   stageIndex: z.number().int().min(0).max(19),
+  // The stage amount the screen showed (ex-VAT pounds, as the schedule view gives it); a different frozen amount is stale.
+  amount: z.string().regex(/^-?\d{1,9}\.\d{2}$/u),
 });
 export const stageDraftWithdrawCommandV1 = z.strictObject({
   version: z.literal("v2-stage-draft-withdraw-command.v1"), commandId: z.uuid(), quoteRevisionId: z.uuid(),

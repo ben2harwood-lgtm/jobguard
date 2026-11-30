@@ -33,8 +33,10 @@ async function v2Exclusions(db:TenantTransaction,quoteRevisionId:string){
   WHERE quote_revision_id=$1 AND NOT included AND nullif(exclusion_reason,'') IS NOT NULL ORDER BY ordinal`,[quoteRevisionId])).rows;
  return rows.flatMap(row=>v2ExclusionEntries(row.description,row.exclusion_reason));
 }
-// The exclusions a document of this revision must list now: the fixture's own line, then each saved V2 exclusion.
-const documentExclusions=async(db:TenantTransaction,quoteRevisionId:string)=>["Replace shelves — not in this practice quote",...await v2Exclusions(db,quoteRevisionId)];
+// The exclusions a document of this revision must list now. V2 lists only this quote's own excluded lines with their
+// reasons, so a priced "Replace shelves" line is never also listed as excluded (desktop Codex P1 on f84ee361); the
+// fixture's fixed line stays for the V1 practice journey.
+const documentExclusions=async(db:TenantTransaction,quoteRevisionId:string)=>process.env.JOBGUARD_LOCAL_V2==="1"?await v2Exclusions(db,quoteRevisionId):["Replace shelves — not in this practice quote"];
 export class QuoteDeliveryRepository{
  constructor(private readonly pool:Pool){}
  async preview(context:VerifiedTenantContext,jobId:string,recipient:string,expectedRevision?:number){

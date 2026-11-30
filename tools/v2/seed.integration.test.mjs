@@ -107,6 +107,7 @@ before(async () => {
   assert.equal(proposals.rowCount, 1);
   assert.equal(proposals.rows[0].model, "fixture-capture-v1");
   jobId = proposals.rows[0].job_id;
+  await installEnqueueLog();
 });
 after(async () => Promise.all([admin.end(), runtime.end(), identity.provider.repository.pool.end()]));
 
@@ -393,8 +394,8 @@ const planQuery = { version: "work-plan-query.v1" };
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
-  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"]) {
-  const { sessionId, realContext } = await signIn("builder");
+  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder") {
+  const { sessionId, realContext } = await signIn(localPart);
   const { capture, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
@@ -683,17 +684,114 @@ test("forced draft edit policies hide receipts and reject writes from the second
 
 const switchLive = () => ({ version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" });
 
+// V2-C7: the worker drains graphile jobs while a test runs, so counting the rows left in _private_jobs could
+// miss a job (19 -> 0) or catch one still draining (0 -> 2). Instead a test-setup-only trigger logs every insert
+// into _private_jobs with the database role that made it, so an enqueue counts even after the worker has
+// removed it. Two kinds are logged but not compared, because they happen on the minute whatever the test does:
+// the worker's own crontab ticks (graphile marks their payload _cron; the 0 -> 4 and 0 -> 5 failures), and the
+// jobs the worker's own roles enqueue from those ticks (discover_outbox re-enqueues execute_outbox for every
+// pending outbox row each minute). A step's own outbox rows and signals are still counted directly below, and
+// any job an app or test role enqueues counts, drained or not. The C7 guard test below checks this.
+const ENQUEUED = "graphile_worker jobs enqueued by the app";
+const WORKER_ROLES = ["jobguard_v2_queue", "jobguard_v2_actions", "jobguard_v2_shadow"];
+async function installEnqueueLog() {
+  // Each suite run starts a fresh log, even on a reused database.
+  await admin.query(`DROP TRIGGER IF EXISTS v2_seed_log_enqueue ON graphile_worker._private_jobs;
+    DROP TABLE IF EXISTS graphile_worker.v2_seed_enqueue_log;
+    CREATE TABLE graphile_worker.v2_seed_enqueue_log (
+      id bigserial PRIMARY KEY, task_id integer NOT NULL, cron boolean NOT NULL, enqueued_by name NOT NULL,
+      logged_at timestamptz NOT NULL DEFAULT clock_timestamp());
+    CREATE OR REPLACE FUNCTION graphile_worker.v2_seed_log_enqueue() RETURNS trigger LANGUAGE plpgsql
+      SECURITY DEFINER SET search_path = pg_catalog AS $$
+      BEGIN
+        -- session_user is the connecting role; SECURITY DEFINER changes only current_user.
+        INSERT INTO graphile_worker.v2_seed_enqueue_log (task_id, cron, enqueued_by)
+        VALUES (NEW.task_id, NEW.payload::jsonb ? '_cron', session_user);
+        RETURN NEW;
+      END $$;
+    REVOKE ALL ON FUNCTION graphile_worker.v2_seed_log_enqueue() FROM PUBLIC;
+    CREATE TRIGGER v2_seed_log_enqueue AFTER INSERT ON graphile_worker._private_jobs
+      FOR EACH ROW EXECUTE FUNCTION graphile_worker.v2_seed_log_enqueue();`);
+}
+// Wait until no job is locked or due, so a job a previous step enqueued late is not counted in the next window.
+// The wait is bounded and FAILS the test if the queue does not settle.
+async function settleQueue(timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { rows } = await admin.query(`SELECT t.identifier, count(*)::int AS n FROM graphile_worker._private_jobs j
+      JOIN graphile_worker._private_tasks t ON t.id = j.task_id
+      WHERE j.locked_at IS NOT NULL OR (j.attempts < j.max_attempts AND j.run_at <= now()) GROUP BY t.identifier`);
+    if (!rows.length) return;
+    if (Date.now() > deadline) assert.fail(`graphile queue did not settle in ${timeoutMs}ms: ${JSON.stringify(rows)}`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
 async function effectCounts() {
-  const tables = ["graphile_worker._private_jobs", "app.scheduled_readiness_plan", "app.practice_exposure_schedule",
+  await settleQueue();
+  const tables = ["app.scheduled_readiness_plan", "app.practice_exposure_schedule",
     "app.action_outbox", "infrastructure.outbox_signal", "app.job_assignment", "app.site_visit",
     "app.purchase_order_draft", "app.purchase_order_revision", "app.purchase_order_placement",
     "app.synthetic_obligation", "app.recovery_fee_derivation", "app.recovery_fee_journal", "app.success_fee_derivation",
     "app.success_fee_journal", "app.platform_fee_statement", "app.payment_fee_statement",
     "app.job_activation", "app.job_activation_terms", "app.cap_snapshot"];
-  const { rows: [counts] } = await admin.query(`SELECT ${tables.map(table =>
-    `(SELECT count(*)::int FROM ${table}) AS "${table}"`).join(", ")}`);
+  const { rows: [counts] } = await admin.query(`SELECT
+    (SELECT count(*)::int FROM graphile_worker.v2_seed_enqueue_log WHERE NOT cron AND enqueued_by <> ALL($1::name[])) AS "${ENQUEUED}",
+    ${tables.map(table => `(SELECT count(*)::int FROM ${table}) AS "${table}"`).join(", ")}`, [WORKER_ROLES]);
   return counts;
 }
+
+test("C7 effectCounts counts every app enqueue, even one already drained, and leaves out only the worker's own minute work", async () => {
+  const before = await effectCounts();
+  const probe = "v2_seed_c7_probe";
+  const { rows: [{ id }] } = await admin.query("SELECT (graphile_worker.add_job($1, '{}'::json)).id", [probe]);
+  // Drain it the way the worker would: the row is gone, the enqueue must still count.
+  await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [id]);
+  const drained = await effectCounts();
+  assert.equal(drained[ENQUEUED], before[ENQUEUED] + 1, "a drained enqueue still counts");
+  assert.deepEqual({ ...drained, [ENQUEUED]: before[ENQUEUED] }, before, "nothing else moved");
+  // A crontab tick is logged but does not count.
+  const { rows: [{ id: tick }] } = await admin.query(
+    `SELECT (graphile_worker.add_job($1, json_build_object('_cron', json_build_object('ts', now(), 'backfilled', false)))).id`, [probe]);
+  await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [tick]);
+  assert.deepEqual(await effectCounts(), drained, "a crontab tick does not count");
+  const { rows } = await admin.query(`SELECT cron FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 ORDER BY l.id`, [probe]);
+  assert.deepEqual(rows.map(row => row.cron), [false, true], "both enqueues were logged");
+  // Every job the app enqueues in this suite so far is app work: none carries the crontab marker.
+  const { rows: [{ n }] } = await admin.query(`SELECT count(*)::int AS n FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id
+    WHERE l.cron AND t.identifier NOT IN (SELECT identifier FROM graphile_worker._private_known_crontabs) AND t.identifier <> $1`, [probe]);
+  assert.equal(n, 0, "only the worker's own crontab tasks carry _cron");
+  // The roles left out are exactly the worker's, and they exist; the app's runtime role is never left out.
+  const { rows: roles } = await admin.query("SELECT rolname FROM pg_roles WHERE rolname = ANY($1::name[]) ORDER BY rolname", [WORKER_ROLES]);
+  assert.deepEqual(roles.map(row => row.rolname), [...WORKER_ROLES].sort());
+  assert.ok(!WORKER_ROLES.includes("jobguard_runtime") && !WORKER_ROLES.includes("jobguard_v2_admin"));
+  const { rows: [{ by }] } = await admin.query(`SELECT enqueued_by AS by FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 ORDER BY l.id LIMIT 1`, [probe]);
+  assert.equal(by, "jobguard_v2_admin", "the log names the role that enqueued");
+  // Each worker role, through its own login (not SET ROLE): a job it enqueues is logged under that
+  // login and is not counted. A worker login without access to the queue schema can't enqueue directly.
+  const logins = { jobguard_v2_queue: settings.GRAPHILE_DATABASE_URL, jobguard_v2_actions: settings.WORKER_DATABASE_URL,
+    jobguard_v2_shadow: settings.SHADOW_DATABASE_URL };
+  assert.deepEqual(Object.keys(logins).sort(), [...WORKER_ROLES].sort());
+  const enqueuedBy = [];
+  for (const [role, connectionString] of Object.entries(logins)) {
+    const worker = new Pool({ connectionString, max: 1 });
+    try {
+      assert.equal((await worker.query("SELECT session_user::text AS who")).rows[0].who, role, `${role} logs in as itself`);
+      const added = await worker.query("SELECT (graphile_worker.add_job($1, '{}'::json)).id", [probe]).then(result => result.rows[0].id,
+        error => { assert.equal(error.code, "42501", `${role} is refused only for lack of privilege`); return null; });
+      if (added === null) continue;
+      enqueuedBy.push(role);
+      await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [added]);
+    } finally { await worker.end(); }
+  }
+  assert.ok(enqueuedBy.includes("jobguard_v2_queue"), "the queue login, which runs the crontab, can enqueue");
+  const { rows: logged } = await admin.query(`SELECT enqueued_by::text AS by FROM graphile_worker.v2_seed_enqueue_log l
+    JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 AND NOT l.cron ORDER BY l.id`, [probe]);
+  assert.deepEqual(logged.map(row => row.by), ["jobguard_v2_admin", ...enqueuedBy], "each worker enqueue is logged under its own login");
+  assert.deepEqual(await effectCounts(), drained, "worker enqueues do not count");
+});
 
 test("exact acceptance freezes the issued revision without scheduling, sending, booking, ordering or charging", async () => {
   const { draftJob, lines, save, read, edit } = await draftForPlan();
@@ -3543,6 +3641,21 @@ test("C6 an added line excluded with a reason lets the quote issue unpriced, and
   assert.ok(entries.every(entry => entry.length <= 84));
 });
 
+// Desktop Codex P1 on f84ee361: V2 lists only the quote's own excluded lines, so a priced shelf replacement is never
+// also listed as excluded, and a genuinely excluded one is listed with its reason.
+test("C6 a priced Replace shelves line is not listed as excluded; an excluded one is, with its reason", async () => {
+  const { draftJob, lines, save, quoteLines, preview } = await c6Quote();
+  const shelves = await quoteLines.add(draftJob, addLine("Replace shelves", { promptId: "contingency" }));
+  await save(1, [...lines, pricedLine(shelves, { unitRatePence: 12000 })]);
+  const priced = (await preview()).document;
+  assert.ok(priced.lines.some(line => line.description === "Replace shelves"), "the priced shelf line is on the quote");
+  assert.ok(!priced.exclusions.some(entry => entry.includes("Replace shelves")), "and is not also listed as excluded, by a fixed V2 line or otherwise");
+  await save(2, [...lines, pricedLine(shelves, { included: false, exclusionReason: "Not part of this job" })]);
+  const excluded = (await preview()).document;
+  assert.ok(!excluded.lines.some(line => line.description === "Replace shelves"));
+  assert.deepEqual(excluded.exclusions.filter(entry => entry.includes("Replace shelves")), ["Replace shelves: Not part of this job"]);
+});
+
 test("C6 the second firm gets 404 and sees none of the added rows; off local V2 the add refuses", async () => {
   const { draftJob, quoteLines } = await c6Quote();
   const receipt = await quoteLines.add(draftJob, addLine("Protection and cleaning", { promptId: "protection" }));
@@ -3756,8 +3869,10 @@ test("FL-1: the core firm lock migration is safe to run twice", async () => {
 const k5bRevision = async jobId => (await admin.query(`SELECT q.quote_revision_id AS id FROM app.job j
   JOIN app.quote_document_version q ON (q.tenant_id,q.job_id,q.id)=(j.tenant_id,j.id,j.accepted_quote_version_id)
   WHERE j.id=$1`, [jobId])).rows[0]?.id;
-const k5bDraft = async (jobId, stageIndex, commandId = randomUUID()) => ({ version: "v2-stage-draft-command.v1", commandId,
-  quoteRevisionId: await k5bRevision(jobId), stageIndex });
+// It also names the stage amount the screen shows (desktop Codex P1 on f84ee361), read through the builder's own view.
+const k5bDraft = async (app, jobId, stageIndex, commandId = randomUUID()) => ({ version: "v2-stage-draft-command.v1", commandId,
+  quoteRevisionId: await k5bRevision(jobId), stageIndex,
+  amount: (await app.paymentSchedule.read(jobId)).schedule?.stages[stageIndex]?.amount });
 const k5bWithdraw = async (jobId, stageIndex, draftNo, commandId = randomUUID()) => ({ version: "v2-stage-draft-withdraw-command.v1",
   commandId, quoteRevisionId: await k5bRevision(jobId), stageIndex, draftNo, reason: "Fictional K5B-1 withdrawal" });
 const k5bFrozen = async (jobId, index) => (await admin.query(`SELECT amount_pence::text AS amount, counted_approval_ids::text[] AS ids
@@ -3775,12 +3890,43 @@ async function k5bSchedule(triggers) {
   return { ...fixture, view: await fixture.app.paymentSchedule.read(fixture.draftJob) };
 }
 
+// Desktop Codex P1 on f84ee361: a fresh schedule write takes the job row lock a cancelled acceptance takes, so a
+// cancellation that holds it first commits before the write reads the acceptance, and the write is refused.
+test("K5 a fresh schedule waits for a cancelling acceptance's job lock, then is refused with nothing written", async () => {
+  const fixture = await k5AcceptedJob();
+  await fixture.app.quote.activate(fixture.draftJob, switchLive());
+  const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
+  const cancelling = await admin.connect();
+  let pending;
+  try {
+    await cancelling.query("BEGIN");
+    await cancelling.query("SET LOCAL session_replication_role = replica");
+    await cancelling.query("SELECT 1 FROM app.job WHERE id=$1 FOR UPDATE", [fixture.draftJob]);
+    let settled = false;
+    pending = fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, [{ kind: "acceptance" },
+      { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]))
+      .finally(() => { settled = true; });
+    pending.catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(settled, false, "the fresh write waits for the job lock");
+    // Stand-in for a cancellation (as plantPhoto does, triggers skipped): the job no longer has an accepted quote.
+    await cancelling.query("UPDATE app.job SET accepted_quote_version_id=NULL WHERE id=$1", [fixture.draftJob]);
+    await cancelling.query("COMMIT");
+  } catch (error) {
+    await cancelling.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { cancelling.release(); }
+  await assert.rejects(pending, { code: "SCHEDULE_ACCEPTANCE_REQUIRED" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule WHERE job_id=$1", [fixture.draftJob])).rows[0].n, 0);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_stage_due WHERE job_id=$1", [fixture.draftJob])).rows[0].n, 0);
+});
+
 test("K5B-1 done when: the deposit's draft equals its frozen row; withdraw and draft again with the same amount; nothing else moves", async () => {
   const { app, draftJob, cookies, csrfToken } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
   const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
   const [frozen] = await k5bFrozen(draftJob, 0);
   const path = `/api/jobs/${draftJob}/payment-schedule`;
-  const first = await json(await request(path, { cookies, csrf: csrfToken, body: await k5bDraft(draftJob, 0) }));
+  const first = await json(await request(path, { cookies, csrf: csrfToken, body: await k5bDraft(app, draftJob, 0) }));
   assert.equal(first.draftNo, 1);
   assert.equal(k5Pence(first.amount), BigInt(frozen.amount));
   assert.deepEqual([...first.countedApprovalIds].sort(), [...frozen.ids].sort());
@@ -3789,10 +3935,10 @@ test("K5B-1 done when: the deposit's draft equals its frozen row; withdraw and d
   assert.deepEqual(read.schedule.stages[0].drafts.map(draft => draft.draftNo), [1]);
   assert.equal(read.schedule.stages[0].drafts[0].amount, read.schedule.stages[0].amount, "the draft shows what the screen showed");
   // A second draft while one is live is refused; withdraw, then draft 2 has the same frozen amount.
-  assert.equal((await json(await request(path, { cookies, csrf: csrfToken, body: await k5bDraft(draftJob, 0) }), 409)).code, "STAGE_DRAFT_LIVE");
+  assert.equal((await json(await request(path, { cookies, csrf: csrfToken, body: await k5bDraft(app, draftJob, 0) }), 409)).code, "STAGE_DRAFT_LIVE");
   const withdrawn = await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
   assert.ok(withdrawn.withdrawnAt);
-  const second = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  const second = await app.paymentSchedule.set(draftJob, await k5bDraft(app, draftJob, 0));
   assert.equal(second.draftNo, 2);
   assert.equal(second.amount, first.amount);
   assert.deepEqual(await k5bFrozen(draftJob, 0), [frozen], "the frozen row never changes");
@@ -3811,7 +3957,14 @@ test("K5B-1 a date stage due earlier is frozen by its draft at the due moment; a
   await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
   const shown = await app.paymentSchedule.read(draftJob);
   assert.equal(shown.schedule.stages[1].status, "due");
-  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
+  // Desktop Codex P1 on f84ee361: a press that names an amount other than the one this stage freezes at (an approval
+  // committed after the screen read) is stale, and neither the freeze nor a draft is kept.
+  const pressed = await k5bDraft(app, draftJob, 1);
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...pressed, amount: (Number(pressed.amount) + 12).toFixed(2) }), { code: "SCHEDULE_STALE" });
+  assert.equal((await k5bFrozen(draftJob, 1)).length, 0, "the refused press froze nothing");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n, 0);
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...pressed, amount: undefined }), { code: "SCHEDULE_INVALID" });
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(app, draftJob, 1));
   assert.equal(draft.amount, shown.schedule.stages[1].amount, "the draft equals the projection shown before the press");
   const [frozen] = await k5bFrozen(draftJob, 1);
   assert.equal(k5Pence(draft.amount), BigInt(frozen.amount));
@@ -3825,16 +3978,16 @@ test("K5B-1 a date stage due earlier is frozen by its draft at the due moment; a
 
 test("K5B-1 refusals: a stage not due, the database without a frozen row or with a different amount, replay and conflict, append only", async () => {
   const { app, draftJob, view } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
-  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1)), { code: "STAGE_NOT_DUE" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(app, draftJob, 1)), { code: "STAGE_NOT_DUE" });
   assert.equal((await k5bFrozen(draftJob, 1)).length, 0, "nothing frozen");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n, 0);
-  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 7)), { code: "SCHEDULE_INVALID" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(app, draftJob, 7)), { code: "SCHEDULE_INVALID" });
   await assert.rejects(app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1)), { code: "STAGE_DRAFT_NOT_FOUND" });
   // A stale tab names a quote revision that is no longer the accepted one: refused under the lock, nothing written.
-  await assert.rejects(app.paymentSchedule.set(draftJob, { ...(await k5bDraft(draftJob, 0)), quoteRevisionId: randomUUID() }),
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...(await k5bDraft(app, draftJob, 0)), quoteRevisionId: randomUUID() }),
     { code: "SCHEDULE_STALE" });
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n, 0);
-  const command = await k5bDraft(draftJob, 0);
+  const command = await k5bDraft(app, draftJob, 0);
   const made = await app.paymentSchedule.set(draftJob, command);
   assert.deepEqual(await app.paymentSchedule.set(draftJob, command), made, "a replay returns the stored draft");
   await assert.rejects(app.paymentSchedule.set(draftJob, { ...command, stageIndex: 1 }), { code: "STAGE_DRAFT_COMMAND_CONFLICT" });
@@ -3856,11 +4009,11 @@ test("K5B-1 refusals: a stage not due, the database without a frozen row or with
 
 test("K5B-1 the second firm sees and writes no draft or withdrawal, and 2080 reruns without change", async () => {
   const { app, draftJob, view } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
-  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  await app.paymentSchedule.set(draftJob, await k5bDraft(app, draftJob, 0));
   await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
   const outsider = await signIn("second-builder");
   const otherApp = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
-  await assert.rejects(otherApp.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0)), { code: "NOT_FOUND" });
+  await assert.rejects(otherApp.paymentSchedule.set(draftJob, await k5bDraft(app, draftJob, 0)), { code: "NOT_FOUND" });
   const { context: otherPractice } = await authenticatePracticeSession(runtime, outsider.sessionId);
   for (const context of [otherPractice, outsider.realContext]) {
     const query = (sql, values) => withTenant(runtime, context, db => db.$client.query(sql, values));
@@ -3893,7 +4046,7 @@ test("K5B-1 a draft lists only extras approved since the schedule; a draft's com
   const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
   const triggers = [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }];
   await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, triggers));
-  const draft = await fixture.app.paymentSchedule.set(fixture.draftJob, await k5bDraft(fixture.draftJob, 0));
+  const draft = await fixture.app.paymentSchedule.set(fixture.draftJob, await k5bDraft(fixture.app, fixture.draftJob, 0));
   assert.deepEqual(draft.extras, [], "an extra approved before the schedule is not in this draft");
   const used = draft.commandId;
   await assert.rejects(fixture.app.paymentSchedule.set(fixture.draftJob, { ...k5Command(view, triggers), commandId: used }), { code: "SCHEDULE_REPLAY_CONFLICT" });
@@ -3926,7 +4079,7 @@ test("K5 repair: a stage on an approved extra's task can be set, confirmed and d
   const after = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(after.schedule.stages.map(stage => stage.status), ["due", "due", "planned"]);
   const [frozen] = await k5bFrozen(draftJob, 1);
-  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(app, draftJob, 1));
   assert.equal(k5Pence(draft.amount), BigInt(frozen.amount), "the extra's stage drafts from its frozen row");
   // The database still binds a confirmation to this job's schedule: another job's revision is refused.
   const other = await k5AcceptedJob();
@@ -3968,7 +4121,7 @@ test("K5 repair: drafting a date stage late keeps the shown amount when an earli
   assert.deepEqual(taskRow.ids, [], "the task froze without the approval");
   const shown = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(shown.schedule.stages.map(stage => stage.status), ["due", "due", "planned"]);
-  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(app, draftJob, 0));
   assert.equal(draft.amount, shown.schedule.stages[0].amount, "the draft equals the amount shown before the press");
   assert.deepEqual(draft.countedApprovalIds, [], "the late approval stays after the task freeze");
   const after = await app.paymentSchedule.read(draftJob);
@@ -4020,7 +4173,7 @@ test("K5 repair: a draft lists each extra once, at its latest counted revision, 
   const { rows: [{ ids }] } = await admin.query(`SELECT array_agg(id::text) AS ids FROM app.variation_approval
     WHERE job_id=$1 AND variation_id=$2`, [draftJob, extra.variationId]);
   assert.equal(ids.length, 2, "two approved revisions of one extra");
-  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(app, draftJob, 1));
   assert.deepEqual([...draft.countedApprovalIds].sort(), [...ids].sort(), "the draft counts both approvals");
   assert.deepEqual(draft.extras, ["Fictional K5 extra, revised"], "one line, the latest counted revision");
   await revise("Fictional K5 extra, revised again", 20000, second);
@@ -4664,6 +4817,173 @@ test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
 });
 
 // must stay the last test: it signs the cached builder out
+// V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
+const clashApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).planClashes;
+const jobTitle = async id => (await admin.query("SELECT title FROM app.job WHERE id = $1", [id])).rows[0].title;
+const writeCounts = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.audit_event) AS events,
+  (SELECT count(*)::int FROM app.v2_work_plan) AS plans, (SELECT count(*)::int FROM app.v2_work_plan_edit) AS edits`)).rows[0];
+async function bookedPlan(crewId, date, localPart = "builder") {
+  const draft = await draftForPlan(undefined, undefined, localPart);
+  const plan = await draft.read();
+  const [task] = plan.tasks;
+  await draft.edit(planEdit(plan, task, { assigneeRef: crewId }));
+  await draft.edit(planEdit(await draft.read(), task, { scheduledDate: date }));
+  return { ...draft, task };
+}
+
+test("E5A: one crew record booked on the same day on two jobs reports the clash on both; moving a day clears it", async () => {
+  const { sessionId } = await signIn("builder");
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const first = await bookedPlan(tiler.crewId, "2027-03-01");
+  const second = await bookedPlan(tiler.crewId, "2027-03-01");
+  const clashes = clashApp(sessionId);
+  const before = await writeCounts();
+  const forFirst = await clashes.read(first.draftJob);
+  const forSecond = await clashes.read(second.draftJob);
+  assert.deepEqual(await writeCounts(), before, "the check writes nothing and appends no audit event");
+  assert.deepEqual(forFirst, { version: "v2-plan-clashes.v1", jobId: first.draftJob, tasks: [{ scopeItemId: first.task.scopeItemId,
+    taskKey: first.task.key, scheduledDate: "2027-03-01", clashes: [{ jobTitle: await jobTitle(second.draftJob), scheduledDate: "2027-03-01" }] }] });
+  assert.deepEqual(forSecond.tasks.map(task => [task.scopeItemId, task.taskKey, task.clashes]), [[second.task.scopeItemId,
+    second.task.key, [{ jobTitle: await jobTitle(first.draftJob), scheduledDate: "2027-03-01" }]]]);
+  assert.doesNotMatch(JSON.stringify(forFirst), new RegExp(`${second.draftJob}|${tiler.crewId}|Tia`, "u"),
+    "the other job is named by title and date only");
+
+  await second.edit(planEdit(await second.read(), second.task, { scheduledDate: "2027-03-02" }));
+  assert.deepEqual((await clashes.read(first.draftJob)).tasks, []);
+  assert.deepEqual((await clashes.read(second.draftJob)).tasks, []);
+});
+
+test("E5A: free text never matches, and the check never creates a plan", async () => {
+  const { sessionId } = await signIn("builder");
+  const fresh = await draftForPlan();
+  const plans = async () => (await admin.query("SELECT count(*)::int AS count FROM app.v2_work_plan WHERE job_id = $1",
+    [fresh.draftJob])).rows[0].count;
+  assert.deepEqual((await clashApp(sessionId).read(fresh.draftJob)).tasks, []);
+  assert.equal(await plans(), 0, "reading clashes before the Plan screen opens generates nothing");
+  // Two jobs with the same typed name on the same day: no crew record, so no clash.
+  for (const draft of [fresh, await draftForPlan()]) {
+    const plan = await draft.read();
+    await draft.edit(planEdit(plan, plan.tasks[0], { assignee: "Tia Fictional" }));
+    await draft.edit(planEdit(await draft.read(), plan.tasks[0], { scheduledDate: "2027-03-05" }));
+  }
+  assert.deepEqual((await clashApp(sessionId).read(fresh.draftJob)).tasks, []);
+});
+
+test("E5A: the second firm's same-named crew on the same day gives no clash and no data", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const mine = await crewApp(owner.sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const theirs = await crewApp(outsider.sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const ours = await bookedPlan(mine.crewId, "2027-03-10");
+  const other = await bookedPlan(theirs.crewId, "2027-03-10", "second-builder");
+  assert.deepEqual((await clashApp(owner.sessionId).read(ours.draftJob)).tasks, []);
+  assert.deepEqual((await clashApp(outsider.sessionId).read(other.draftJob)).tasks, []);
+  // The second firm cannot read the first firm's job through the check at all.
+  await assert.rejects(clashApp(outsider.sessionId).read(ours.draftJob), { code: "NOT_FOUND" });
+  // Even with a raw query in its own firm context, none of the first firm's plan edits are visible.
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const { rowCount } = await withTenant(runtime, context, db => db.$client.query(
+    "SELECT FROM app.v2_work_plan_edit WHERE job_id = $1", [ours.draftJob]));
+  assert.equal(rowCount, 0);
+  // A second booking in the first firm still clashes, so the empty result above is the firm boundary, not a miss.
+  const again = await bookedPlan(mine.crewId, "2027-03-10");
+  assert.deepEqual((await clashApp(owner.sessionId).read(ours.draftJob)).tasks[0].clashes,
+    [{ jobTitle: await jobTitle(again.draftJob), scheduledDate: "2027-03-10" }]);
+});
+
+// Issues a booked draft's quote through the app's own commands, as the acceptance test does.
+async function issuedBooking(booked) {
+  const { sessionId, cookies, csrfToken } = await signIn("builder");
+  const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const party = await parties.view({ sessionId }, booked.draftJob);
+  const email = "customer@jobguard-v2.invalid";
+  await parties.command({ sessionId }, booked.draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Clash Customer", email, phone: "+447700900046" },
+    customerRef: null, site: { version: "site.v1", addressLines: ["9 Pretend Row"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId, documentVersion, contentHash } } = await quote.preview(booked.draftJob, {
+    version: "quote-preview-command.v1", recipient: email });
+  await quote.issue(booked.draftJob, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash,
+    recipient: email });
+  await json(await request(`/api/jobs/${booked.draftJob}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId, mode: "success" } }));
+  const target = { documentId, documentVersion, documentHash: contentHash };
+  const dispose = kind => quote.disposition(booked.draftJob, { ...target, version: "quote-disposition-command.v1",
+    commandId: randomUUID(), kind, occurredAt: new Date().toISOString() });
+  const accept = () => quote.accept(booked.draftJob, { ...target, version: "quote-acceptance-command.v1",
+    commandId: randomUUID(), statedCustomerName: "Fictional Clash Customer", statedMethod: "verbal",
+    acceptedAt: new Date().toISOString() });
+  const activate = async () => json(await request(`/api/jobs/${booked.draftJob}/quotes/activation`,
+    { cookies, csrf: csrfToken, body: switchLive() }));
+  return { dispose, accept, activate };
+}
+
+test("E5A: a lost job and a cancelled acceptance book no one; accepting again books the crew again", async () => {
+  const { sessionId } = await signIn("builder");
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const own = await bookedPlan(tiler.crewId, "2027-03-20");
+  const declined = await bookedPlan(tiler.crewId, "2027-03-20");
+  const accepted = await bookedPlan(tiler.crewId, "2027-03-20");
+  const titlesFor = async job => ((await clashApp(sessionId).read(job.draftJob)).tasks[0]?.clashes ?? [])
+    .map(clash => clash.jobTitle);
+  const clashTitles = () => titlesFor(own);
+  const [declinedTitle, acceptedTitle] = [await jobTitle(declined.draftJob), await jobTitle(accepted.draftJob)];
+  assert.deepEqual(await clashTitles(), [declinedTitle, acceptedTitle].sort((a, b) => a.localeCompare(b)));
+
+  await (await issuedBooking(declined)).dispose("declined");
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "a lost job books no one");
+
+  const quote = await issuedBooking(accepted);
+  await quote.accept();
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "an accepted job still books its crew");
+  assert.deepEqual(await titlesFor(accepted), [await jobTitle(own.draftJob)]);
+  const plans = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan WHERE job_id = $1",
+    [accepted.draftJob])).rows[0].n;
+  const kept = await plans();
+  await quote.dispose("acceptance_cancelled");
+  assert.deepEqual(await clashTitles(), [], "a cancelled acceptance books no one");
+  assert.deepEqual(await titlesFor(accepted), [], "and its own card clears too");
+  assert.equal(await plans(), kept, "its plan is kept");
+  assert.equal((await accepted.read()).tasks[0].assigneeRef, tiler.crewId, "and so is its booking");
+  await quote.accept();
+  assert.deepEqual(await clashTitles(), [acceptedTitle], "accepting again books the crew again");
+  assert.deepEqual(await titlesFor(accepted), [await jobTitle(own.draftJob)]);
+});
+
+test("E5A: a closed live job books no one on either card, and its plan is kept", async () => {
+  const { sessionId } = await signIn("builder");
+  const { workState } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const own = await bookedPlan(tiler.crewId, "2027-03-25");
+  const live = await bookedPlan(tiler.crewId, "2027-03-25");
+  const quote = await issuedBooking(live);
+  await quote.accept();
+  await quote.activate();
+  const titlesFor = async job => ((await clashApp(sessionId).read(job.draftJob)).tasks[0]?.clashes ?? [])
+    .map(clash => clash.jobTitle);
+  const [ownTitle, liveTitle] = [await jobTitle(own.draftJob), await jobTitle(live.draftJob)];
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[liveTitle], [ownTitle]], "a live job books its crew");
+  const command = async (action, fields) => {
+    const state = await workState.get(live.draftJob);
+    return workState.command(live.draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+      expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action, ...fields(state) });
+  };
+  const closed = await command("close", () => ({ reason: "cancelled_by_customer", note: "Fictional customer cancelled the work" }));
+  assert.equal(closed.events.at(-1).kind, "closed");
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []], "a closed job books no one, on either card");
+  assert.equal((await live.read()).tasks[0].assigneeRef, tiler.crewId, "its plan and booking are kept");
+  // Reopening needs capacity admission, which the practice sandbox does not have yet, so the job stays
+  // closed and still books no one. The check reads the latest closed or reopened event, so a reopened
+  // job counts again once reopening is admitted.
+  await assert.rejects(command("reopen", () => ({ closeEventId: closed.events.at(-1).id })),
+    { code: "CAPACITY_ADMISSION_UNAVAILABLE" });
+  assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []]);
+});
+
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");

@@ -9,6 +9,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   bundle:
+    # Drafts skip the bundle; it runs when the pull request is ready.
+    if: ${{ github.event.pull_request.draft == false }}
     runs-on: ubuntu-latest  # The Next.js Cloudflare build is too heavy for the Mac runners (x64 under Rosetta).
     timeout-minutes: 30
     env:

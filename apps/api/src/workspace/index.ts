@@ -6,6 +6,8 @@ export * from "./crew-contact.application.js";
 export * from "./site-attendance.application.js";
 // V2-C6
 export * from "./quote-add-line.application.js";
+// V2-E5A
+export * from "./plan-clashes.application.js";
 export * from "./contracts.js";
 export * from "./workspace.service.js";
 export * from "./workspace-session.js";
