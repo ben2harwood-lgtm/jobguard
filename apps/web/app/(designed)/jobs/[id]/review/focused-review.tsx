@@ -336,7 +336,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       const stale = staleRoomPrice(root, nav.covered, nav.renamed);
       if (stale !== null) {
         event.preventDefault(); event.stopPropagation();
-        stay(`The rows in ${stale} changed after its one price was applied. Undo it, or press Set one price to apply it again, or choose Itemised, then save.`);
+        stay(`The rows in ${stale} changed after its one price was applied. Undo it, or press Set one price to apply it again, then save.`);
         return;
       }
       nav.pending = editorState(root);
