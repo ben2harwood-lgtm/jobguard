@@ -5,14 +5,14 @@
       "branches": [
         "claude/project-thread-trp08u-fljob"
       ],
-      "note": "RED tenancy. Q89 V2-FL-JOB: V2 migration 2102 replaces app.job's v2_practice_firm so an imported job in the shared practice tenant is visible only to its importing firm (0734's owned-job walk), plus the FL guard's root rule and the Q89 seed proofs. Folded in: Q100 (the audit chain's runtime firm filter, with stubbed export) and Q98 (the practice catalog).",
+      "note": "RED tenancy. Q89 V2-FL-JOB: V2 migration 2106 replaces app.job's v2_practice_firm so an imported job in the shared practice tenant is visible only to its importing firm (0734's owned-job walk), plus the FL guard's root rule and the Q89 seed proofs. Folded in: Q100 (the audit chain's runtime firm filter, with stubbed export) and Q98 (the practice catalog).",
       "allow": [
-        "packages/db/migration-notes/2102_v2_job_firm_owned_import.md",
-        "packages/db/migrations/2102_v2_job_firm_owned_import.sql",
+        "packages/db/migration-notes/2106_v2_job_firm_owned_import.md",
+        "packages/db/migrations/2106_v2_job_firm_owned_import.sql",
         "packages/db/src/audit-chain-stub.test.ts",
         "packages/db/src/audit-export-repository.ts",
         "packages/db/src/audit.ts",
-        "packages/db/test/migration-proofs/2102_v2_job_firm_owned_import.proof.json",
+        "packages/db/test/migration-proofs/2106_v2_job_firm_owned_import.proof.json",
         "tools/v2/bootstrap.mjs",
         "tools/v2/firm-lock/guard.mjs",
         "tools/v2/firm-lock/pending/FL-3.json",

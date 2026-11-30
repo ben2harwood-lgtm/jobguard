@@ -90,8 +90,8 @@ export async function handoffAuditExportCheckpoint(assurancePool: Pick<Pool | Po
 const actorV1 = z.object({ membershipId: uuid, identityUserId: uuid }).strict();
 const eventColumns = `id,version,actor_ref AS "actorRef",event_type AS "eventType",subject_type AS "subjectType",subject_ref AS "subjectRef",payload,tenant_id AS "tenantId",sequence::int,occurred_at AS "occurredAt",payload_hash AS "payloadHash",previous_hash AS "previousHash",event_hash AS "eventHash"`;
 const sharedPracticeTenant = "11111111-1111-4111-8111-111111111111";
-/** The tenant's whole chain. In the shared practice tenant runtime can't read other firms' events (V2 2102), so the
- * chain comes from app.v2_audit_chain, with those events as stubs; the function exists only where 2102 ran. */
+/** The tenant's whole chain. In the shared practice tenant runtime can't read other firms' events (V2 2106), so the
+ * chain comes from app.v2_audit_chain, with those events as stubs; the function exists only where 2106 ran. */
 async function chainOf(db: TenantTransaction, tenantId: string): Promise<(AuditEvent | AuditEventStub)[]> {
   const gated = tenantId === sharedPracticeTenant && (await db.$client.query<{ gated: boolean }>(
     "SELECT to_regprocedure('app.v2_audit_chain(uuid)') IS NOT NULL AS gated")).rows[0]!.gated;

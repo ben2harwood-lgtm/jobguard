@@ -1,4 +1,4 @@
-# 2102 · Q89 V2-FL-JOB: imported jobs belong to their importing firm (RED)
+# 2106 · Q89 V2-FL-JOB: imported jobs belong to their importing firm (RED)
 
 2001's `v2_practice_firm` policy on `app.job` let every job with no
 `practice_session_digest` through. An imported job is stored exactly that way
@@ -7,7 +7,7 @@ visible job" (2001, 2025, 2047, 2068 and the photo lock) inherited the opening.
 So a second linked firm sharing the practice tenant could read another firm's
 imported job and its proposal, scope, quote and import rows.
 
-2102 replaces only `app.job`'s own `v2_practice_firm` policy (still restrictive,
+2106 replaces only `app.job`'s own `v2_practice_firm` policy (still restrictive,
 `FOR ALL`, `jobguard_runtime` only, USING equal to WITH CHECK):
 
 - a job with a digest is its digest's firm's, as in 2001;
@@ -31,23 +31,23 @@ The V2 bootstrap applies this last, after 2047, only in `jobguard_v2_local` with
 2001's policy present; elsewhere it is a no-op, which the empty proof records.
 The FL guard's root rule is updated to this policy.
 
-Proofs are the Q89 block in `tools/v2/seed.integration.test.mjs`. Before 2102 the
+Proofs are the Q89 block in `tools/v2/seed.integration.test.mjs`. Before 2106 the
 second firm read 24 rows across 13 tables for an imported job and an ownerless
-one; with 2102 it reads none, on any direct or indirect locked table, and can't
+one; with 2106 it reads none, on any direct or indirect locked table, and can't
 update or delete the job. The owner still reads every row of its imported job and
-its session job; the ownerless job is hidden from it too. Running 2102 twice
+its session job; the ownerless job is hidden from it too. Running 2106 twice
 changes nothing.
 
 ## Two reads that skipped the job lock (desktop P1 on aee9200f)
 
 - `app.imported_job_baseline` holds an imported job's description and accepted
   net value. It had tenant isolation only, so a second firm in the practice
-  tenant could read it. 2102 gives it the standard `v2_practice_firm` lock
+  tenant could read it. 2106 gives it the standard `v2_practice_firm` lock
   (restrictive, `FOR ALL`, runtime only, a visible job). The table is taken out
   of FL-3's pending list; FL-3 must not lock it again.
 - `app.capture_source` has no `job_id`: the proposal points at the source, so
   the FL catalog doesn't reach it. 2001 let every source but one seed id
-  through. 2102 replaces that policy: a source a proposal claims is visible
+  through. 2106 replaces that policy: a source a proposal claims is visible
   only through a visible proposal (and so a visible job). The claim check
   `app.v2_capture_source_claimed(tenant, source)` is SQL, STABLE, SECURITY
   DEFINER owned by `jobguard_migration`, read-only, runtime-only EXECUTE. A
@@ -73,7 +73,7 @@ changes nothing.
   replays from it. A v3 receipt still in progress holds no result and stays
   readable to its tenant. Every other receipt is unchanged.
 
-## Rows that name a job, and claims made before 2102 (desktop P1s on 20f02a35)
+## Rows that name a job, and claims made before 2106 (desktop P1s on 20f02a35)
 
 Both practice firms share one backing tenant, so a tenant-isolated row that
 names a job showed that job to the other firm. The import receipt policy above
