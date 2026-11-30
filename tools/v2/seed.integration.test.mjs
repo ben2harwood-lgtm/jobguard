@@ -1921,12 +1921,8 @@ test("each trade's unpriced brief has only its own tasks and picked photos, and 
   assert.equal((await briefEvents()).length, 5);
   await verifyTenantChain(practice.tenantId);
 
-  // A worker may drain jobs that earlier tests queued while this test runs, so the
-  // queue may only shrink; every other effect table must be unchanged.
-  const { "graphile_worker._private_jobs": queuedAfter, ...effectsAfter } = await effectCounts();
-  const { "graphile_worker._private_jobs": queuedBefore, ...effectsBefore } = before;
-  assert.deepEqual(effectsAfter, effectsBefore);
-  assert.ok(queuedAfter <= queuedBefore, "briefs queue no worker jobs");
+  // effectCounts counts every app enqueue (drained or not), so briefs must leave it unchanged too.
+  assert.deepEqual(await effectCounts(), before, "briefs queue no worker jobs and touch no effect table");
   const { rows: [{ paid }] } = await admin.query(`SELECT count(*)::int AS paid
     FROM app.job_record_proposal WHERE model IS DISTINCT FROM 'fixture-capture-v1'`);
   assert.equal(paid, 0);
