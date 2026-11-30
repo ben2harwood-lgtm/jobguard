@@ -43,7 +43,7 @@ const unpriced = (text: string | null | undefined) => text == null ? null : with
 // A quantity and unit that together read as money ("500 pounds", a cash allowance) are both left out; a physical
 // quantity such as "500 mm" stays as it is.
 const unpricedQuantity = (quantity: string | null, unit: string | null) =>
-  quantity != null && unit != null && hasPricedWording(`${quantity} ${unit}`)
+  quantity != null && unit != null && hasPricedWording(`${quantity} ${withoutPrices(unit)}`)
     ? { quantity: PRICE_LEFT_OUT, unit: PRICE_LEFT_OUT }
     : { quantity, unit: unpriced(unit) };
 // Only the brief's own refusals mean the plan no longer produces it; any other failure is raised, not shown as stale.
