@@ -1,4 +1,4 @@
-import { CrewBriefError, WorkPlanError, crewBriefCommandV1, crewBriefQueryV1 } from "@jobguard/db";
+import { CrewBriefError, WorkPlanError, crewBriefCommandV1, crewBriefQueryV1, type CrewBriefCommand } from "@jobguard/db";
 import { NextResponse } from "next/server";
 import { isTrustedBrowserOrigin } from "../../../../contractor/origin";
 import { practiceFailure } from "../../../../../lib/synthetic-server";
@@ -48,10 +48,16 @@ export async function GET(request: Request, { params }: Route) {
 export async function POST(request: Request, { params }: Route) {
   if (!enabled()) return reply({ code: "NOT_FOUND" }, 404);
   if (!isTrustedBrowserOrigin(request)) return reply({ code: "ORIGIN_REFUSED" }, 403);
-  const command = crewBriefCommandV1.safeParse(await request.json().catch(() => null));
-  if (!command.success) return reply({ code: "CREW_BRIEF_INVALID_COMMAND" }, 400);
+  const body: unknown = await request.json().catch(() => null);
+  const command = crewBriefCommandV1.safeParse(body);
+  // An exact retry of a command saved before D4 fixed the access-window form must still reach D4, which finds its
+  // receipt or refuses it as INVALID_COMMAND itself (Codex P2 4737777705). Any other fault stops here.
+  const windowOnly = !command.success && command.error.issues.every(issue =>
+    issue.code === "custom" && issue.path.length === 1 && issue.path[0] === "accessWindow");
+  if (!command.success && !windowOnly) return reply({ code: "CREW_BRIEF_INVALID_COMMAND" }, 400);
   try {
     const { id } = await params;
-    return reply(await (await workspaceApplication()).crewBriefs.generate(id, command.data));
+    return reply(await (await workspaceApplication()).crewBriefs.generate(id,
+      command.success ? command.data : body as CrewBriefCommand));
   } catch (error) { return failure(error); }
 }
