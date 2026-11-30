@@ -253,6 +253,12 @@ describe("V2-SQ-D one-price scope text", () => {
     const long = [{ id: "x", room: "Bathroom", description: `Bathroom: ${"t".repeat(488)}`, parentScopeItemIds: ["a", "b"] }];
     expect(moveToRoom(long, "x", "Upstairs kitchen")[0]).toEqual({ ...long[0], room: "Upstairs kitchen", description: "t".repeat(488) });
   });
+  it("fourth desktop review P2-7: one room price is refused while a row's unit states a rate", () => {
+    const labour = { description: "Labour", unit: "day (£180/day)", quantity: "2" };
+    expect(onePricePricedWording([labour])).toEqual([labour]);
+    expect(onePricePricedWording([{ ...labour, unit: "day" }])).toEqual([]);
+    expect(onePriceBlocked("Bathroom", [labour])).toBe(true);
+  });
   it("never cuts work: too much to name in 500 characters returns null, so the room stays itemised", () => {
     expect(onePriceDescription("Bathroom", Array.from({ length: 40 }, (_, i) => r(`task number ${i + 1} with some words`)))).toBeNull();
     expect(onePriceDescription("Bathroom", [r("x".repeat(470)), r("tile the floor and walls")])).toBeNull();

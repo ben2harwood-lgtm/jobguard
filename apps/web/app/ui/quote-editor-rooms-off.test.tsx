@@ -49,3 +49,18 @@ it("#1132 review: a one-total room whose wording says a price is held back from 
  expect(unit).toContain("Bathroom is shown as one total, but the unit “day (£180/day)” for “Labour” says a price. Change the unit, or show Bathroom item by item.");
  expect(unit).not.toContain("Reword “Labour”");
 });
+const SAVED = 27; // the 28th useState: the saved revision's layout
+it("fourth desktop review P1-4: a revision saved without rooms reopens flat on V2, with no unsaved layout, until the builder lays it out by room", () => {
+ const render = (modes: Record<string, string> = {}) => { vi.stubGlobal("React", React); hooks.cursor = 0; hooks.at.set(ROOM_LAYOUT, true);
+  hooks.at.set(SAVED, { roomOf: {}, modes: {}, flat: true }); hooks.at.set(ROOM_MODES, modes);
+  return renderToStaticMarkup(<QuoteEditor jobId={jobId} source={source as never} questions={[]} back={() => undefined}/>); };
+ const flat = render();
+ expect(flat).toContain('data-testid="quote-flat-kept"');
+ expect(flat).toContain("Lay out by room</button>");
+ expect(flat).not.toContain('aria-label="Show Bathroom as"');
+ expect(flat).not.toContain("to keep the room layout before previewing");
+ const chosen = render({ Bathroom: "itemised" });
+ expect(chosen).not.toContain("quote-flat-kept");
+ expect(chosen).toContain('aria-label="Show Bathroom as"');
+ expect(chosen).toContain("to keep the room layout before previewing");
+});

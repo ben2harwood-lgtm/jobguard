@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { QUOTE_EXCLUSION_MAX, assertNoRoomTotalPriceWording, customerQuoteDocument, quoteDocumentV1, quotePdfText, renderQuotePdf, roomTotalPriceWording, roomTotals, statesPrice } from "./quote-document.js";
+import { QUOTE_EXCLUSION_MAX, QUOTE_PDF_LAYOUT, assertNoRoomTotalPriceWording, customerQuoteDocument, quoteDocumentV1, quotePdfText, renderQuotePdf, roomTotalPriceWording, roomTotals, statesPrice } from "./quote-document.js";
 import { sha256 } from "./evidence-pack.js";
 import { attachCancellationKit } from "./cancellation-kit.js";
 
@@ -128,7 +128,7 @@ describe("second desktop review P2-8: an exclusion at its allowed limits", () =>
   const words = `Replace ${"the kitchen shelves ".repeat(30)}`.slice(0, 500).trim().padEnd(500, "x"), reason = "Customer keeps them ".repeat(10).slice(0, 200).trim().padEnd(200, "y");
   const exclusion = `${words}: ${reason}`;
   expect(exclusion.length).toBe(QUOTE_EXCLUSION_MAX);
-  const document = quoteDocumentV1.parse({ ...base(2), exclusions: [exclusion] });
+  const document = quoteDocumentV1.parse({ ...base(2), pdfLayout: QUOTE_PDF_LAYOUT, exclusions: [exclusion] });
   const rows = quotePdfText(document), from = rows.indexOf("EXCLUSIONS") + 1, to = rows.indexOf("QUALIFICATIONS");
   expect(rows.slice(from, to).join(" ")).toBe(exclusion.replace(/\s+/gu, " "));
   expect(rows.slice(from, to).every(row => row.length <= 84 || !row.includes(" "))).toBe(true);
@@ -145,6 +145,17 @@ describe("third desktop review: older snapshots render as approved, and a unit c
   const exclusion = "Replace the kitchen shelves: the customer is keeping the existing shelves and will refit them after the tiling is finished";
   const pdf = renderQuotePdf(quoteDocumentV1.parse({ ...base(2), exclusions: [exclusion] }));
   expect(createHash("sha256").update(pdf).digest("hex")).toBe("743c02868ab2ea40727543ab94e6c6e641fd68bd8e0fb817aba3c188a5f51a16");
+ });
+ it("fourth desktop review P1-5: a new (marked) document wraps an ordinary 200-character exclusion to the page", () => {
+  const exclusion = `${"Replace the kitchen shelves ".repeat(4).trim()}: ${"the customer is keeping them ".repeat(3).trim()}`.padEnd(200, ".");
+  const rows = quotePdfText(quoteDocumentV1.parse({ ...base(2), pdfLayout: QUOTE_PDF_LAYOUT, exclusions: [exclusion] }));
+  const shown = rows.slice(rows.indexOf("EXCLUSIONS") + 1, rows.indexOf("QUALIFICATIONS"));
+  expect(shown.length).toBeGreaterThan(1);
+  expect(shown.every(row => row.length <= 84)).toBe(true);
+  expect(shown.join(" ")).toBe(exclusion);
+  // Unmarked, the same words print as they always did, on one line.
+  const legacy = quotePdfText(quoteDocumentV1.parse({ ...base(2), exclusions: [exclusion] }));
+  expect(legacy.slice(legacy.indexOf("EXCLUSIONS") + 1, legacy.indexOf("QUALIFICATIONS"))).toEqual([exclusion]);
  });
  it("P2-6: a one-total room refuses a unit that states a rate, and says which", () => {
   const doc = quoteDocumentV1.parse({ ...base(2), lines: base(2).lines.map((line, i) => ({ ...line, description: i ? "Labour" : "Tile the floor", unit: i ? "day (£180/day)" : "item" })),

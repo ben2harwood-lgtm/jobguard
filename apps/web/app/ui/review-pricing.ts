@@ -183,8 +183,9 @@ export function onePriceDescription(room: string, rows: readonly { description: 
  */
 /** #1132 review: rows whose wording says a price. One price for the room would carry those words to the customer
  * next to a single figure, so the row is reworded first (the wording is editable here, before scope is confirmed). */
-export function onePricePricedWording<R extends { description: string }>(absorbed: readonly R[]): R[] {
-  return absorbed.filter(row => statesPrice(row.description));
+export function onePricePricedWording<R extends { description: string; unit?: string | null }>(absorbed: readonly R[]): R[] {
+  // Fourth desktop review P2-7: the unit is folded into the one-price row's words ("Labour (2 day (£180/day))"), so it is checked too.
+  return absorbed.filter(row => statesPrice(row.description) || (typeof row.unit === "string" && statesPrice(row.unit)));
 }
 /** True when the room's work cannot be named in one 500-character price row, so one price is not offered (#1132). */
 export function onePriceBlocked(room: string, absorbed: readonly { description: string; quantity: string | null; unit: string | null }[]): boolean {

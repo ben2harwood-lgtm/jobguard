@@ -393,6 +393,16 @@ it("retains the nested editor when showing Scope and restores its identity on re
  expect(editor(pricing).props.hidden).toBe(false);
 });
 
+// Fourth desktop review P2-8: combining measured rows keeps each row's measure in the combined wording.
+it("combines 20 m² of flooring and 15 m of skirting into one row that still names both measures", () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }) })));
+  const floor = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description: "Lay flooring", quantity: "20", unit: "m²", unitPricePence: 3000, disposition: "accepted" };
+  const skirting = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description: "Fit skirting", quantity: "15", unit: "m", unitPricePence: 1000, disposition: "accepted" };
+  const p = panel({ ...fixture, review: { ...fixture.review!, lines: [floor, skirting] } } as ReviewCaptureResult);
+  for (const name of ["Lay flooring", "Fit skirting"]) all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.onChange({ target: { checked: true } });
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  expect(all(p.render(), n => n.props["aria-label"] === "Description Lay flooring (20 m²) + Fit skirting (15 m)")).toHaveLength(1);
+});
 // V2-SQ2: combine keeps the known sum, split never guesses, and the running total says when it is incomplete.
 it("combines two priced rows, splits the result blank, and saves the prices typed into each part", async () => {
   const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));

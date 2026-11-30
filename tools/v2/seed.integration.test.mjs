@@ -3002,10 +3002,11 @@ test("second desktop review P2-8: an exclusion with 500-character words and a 20
   assert.match(new TextDecoder().decode(pdf), /\(EXCLUSIONS\) Tj/u);
 });
 test("third desktop review P2-7: an unissued preview made before V2 exclusions is not reused for the same revision", async () => {
-  const { ids, save, preview } = await sqeQuote();
+  const { app, jobId, ids, save, preview } = await sqeQuote();
   await save(0, sqeLayout()(ids));
   const first = await preview();
-  const legacy = { ...first.document, exclusions: ["Replace shelves — not in this practice quote"] };
+  const { pdfLayout: _layout, ...frozen } = first.document;
+  const legacy = { ...frozen, exclusions: ["Replace shelves — not in this practice quote"] };
   const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(legacy))).digest("hex");
   // Set-up only: the preview as an older build froze it, written with triggers off (stored previews are immutable).
   const setup = await admin.connect();
@@ -3015,8 +3016,12 @@ test("third desktop review P2-7: an unissued preview made before V2 exclusions i
     await setup.query("UPDATE app.quote_document_version SET snapshot=$2, content_hash=$3 WHERE id=$1", [first.view.documentId, JSON.stringify(legacy), hash]);
     await setup.query("COMMIT");
   } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
+  // Fourth desktop review P2-6: a tab still holding the old preview cannot send it first.
+  await assert.rejects(app.quote.issue(jobId, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: first.view.documentId,
+    contentHash: hash, recipient: "rooms@jobguard-v2.invalid" }), { message: "QUOTE_CHANGED" });
   const again = await preview();
   assert.notEqual(again.view.documentId, first.view.documentId);
+  assert.equal(again.document.pdfLayout, 2, "a new preview is frozen with the wrapping layout");
   assert.deepEqual(again.document.exclusions, ["Replace the kitchen shelves: Customer is keeping the shelves"]);
 });
 test("SQ-E done when: the customer's quote is laid out by room, the bathroom as one figure, and reopening keeps it", async () => {
@@ -3998,6 +4003,30 @@ test("Q99: a V2 practice job issues a customer link; the customer signs in, read
   assert.match(JSON.stringify(builderView), /"customer_portal"/u);
 });
 
+test("#1132 + Q99: a customer signed in through the V2 link sees the rooms, the bathroom as one figure, and no bathroom line prices", async () => {
+  const localPart = "builder";
+  const { app, jobId: job, ids, save, preview } = await sqeQuote(localPart, q99Customer.email);
+  await save(0, sqeLayout()(ids));
+  const { view: { documentId, contentHash } } = await preview();
+  const { cookies } = await signIn(localPart);
+  await app.quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash, recipient: q99Customer.email });
+  const delivered = await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId, mode: "success" } }));
+  assert.equal(delivered.status, "simulated_delivery");
+  const { rows: [{ customer_id: customerId }] } = await admin.query(`SELECT b.customer_id
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [job]);
+  const issued = await json(await q99Issue({ job, customerId, documentId, cookies }));
+  const signedIn = await q99SignIn(q99Credential(issued.path));
+  assert.equal(signedIn.status, 200);
+  const view = await json(await q99Read(signedIn.cookie, job));
+  assert.deepEqual([view.quote.id, view.quote.hash], [documentId, contentHash]);
+  const { sections, lines } = view.quote.document;
+  assert.deepEqual(sections.map(room => [room.name, room.mode, room.totalPence]), [["Bathroom", "room_total", 130000], ["Kitchen", "itemised", undefined], ["Hallway", "itemised", undefined]]);
+  const bathroom = new Set(sections[0].scopeItemIds);
+  assert.ok(lines.filter(line => bathroom.has(line.scopeItemId)).every(line => !("netPence" in line)), "bathroom lines carry no price of their own");
+  assert.ok(lines.filter(line => !bathroom.has(line.scopeItemId)).every(line => Number.isInteger(line.netPence)));
+});
 test("Q99 refusals: other firm, other session, bad digest, oversized or non-.invalid content, revoked or expired, other job", async () => {
   const w = await q99Quote();
   const second = await signIn("second-builder");
