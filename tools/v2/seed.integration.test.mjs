@@ -2931,7 +2931,7 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
   };
   // Desktop P1/P2 on 3d9e9467: a bare day rate and an amount then EUR are prices too; a street called Pound Lane isn't.
   await setWording("Fit tiles at £65–70/m² along the 2.40 m splashback, 250 quid of adhesive, GBP 40/m² grout, " +
-    "labour at 250/day, 40 EUR/m² sealer, deliveries via Pound Lane", "m² @ £5");
+    "labour at 250/day, 40 EUR/m² sealer, deliveries via Pound Lane, skip 30 a day, primer 40€/m², drop at 20 Pound Lane", "m² @ £5");
   // Desktop P1 on 5a6e9fc4: the builder's own assignee text reaches the crew too.
   const plan = await workPlan.read(jobId, planQuery);
   const tiling = plan.tasks.find(task => task.scopeItemId === tilingId);
@@ -2940,29 +2940,34 @@ test("D4: crew text leaves prices out and keeps measurements, and only a site ph
   try {
     assert.equal((await latest()).current, false, "the wording changed, so the old brief is out of date");
     for (const accessWindow of ["Key under the mat, £20 deposit", "Key deposit GBP20", "Key deposit gbp 20",
-      "Labour 250/day if late", "Leave 20 pounds for parking", "Sealer 40 EUR/m²"]) {
+      "Labour 250/day if late", "Leave 20 pounds for parking", "Sealer 40 EUR/m²", "Labour 250 a day if late", "Sealer 40€/m²"]) {
       await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow })),
         { code: "CREW_BRIEF_INVALID_COMMAND" }, `a price typed in the access window: ${accessWindow}`);
     }
     const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
-      accessWindow: "Weekdays 08:30 to 16:00, or 2 p.m. to 4 p.m. on Fridays; use the gate on Pound Lane" }));
+      accessWindow: "Weekdays 08:30 to 16:00, or 2 p.m. to 4 p.m. on Fridays; collect the key at 20 Pound Lane" }));
     const briefTask = brief.content.tasks.find(task => task.scopeItemId === tilingId);
     assert.equal(briefTask.scope.description,
       "Fit tiles at (price left out) along the 2.40 m splashback, (price left out) of adhesive, (price left out) grout, " +
-      "labour at (price left out), (price left out) sealer, deliveries via Pound Lane");
+      "labour at (price left out), (price left out) sealer, deliveries via Pound Lane, skip (price left out), " +
+      "primer (price left out), drop at 20 Pound Lane");
     assert.equal(briefTask.scope.unit, "m² @ (price left out)");
     assert.equal(briefTask.owner, "Fictional Tess — (price left out)");
     assert.equal((await latest()).current, true);
     const exported = await crewBriefs.exportInternal(jobId, "tiler");
-    assert.doesNotMatch(exported, /£|quid|70\/m|GBP|EUR|250\/day|40\/m/iu, "both ends of a price range, a GBP rate and a day rate are left out");
+    assert.doesNotMatch(exported, /£|€|quid|70\/m|GBP|EUR|250\/day|30 a day|40\/m/iu, "both ends of a price range, a GBP rate and a day rate are left out");
     assert.match(exported, /2\.40 m splashback/u);
     assert.match(exported, /deliveries via Pound Lane/u, "a street name isn't a price");
-    assert.match(exported, /use the gate on Pound Lane/u);
+    assert.match(exported, /collect the key at 20 Pound Lane/u, "a numbered address isn't a price");
+    assert.match(exported, /drop at 20 Pound Lane/u);
     // Desktop P2 on 3d9e9467: export names one trade; without one it is refused rather than sending the first brief.
-    for (const trade of [undefined, "", "  "]) {
+    for (const trade of [undefined, "", "  ", "til\0er"]) {
       await assert.rejects(crewBriefs.exportInternal(jobId, trade), { code: "CREW_BRIEF_INVALID_QUERY" }, `trade ${JSON.stringify(trade)}`);
     }
     assert.match(exported, /08:30 to 16:00, or 2 p\.m\. to 4 p\.m\. on Fridays/u, "a time isn't a price");
+    // Desktop P3 on 81c80982: a trade holding NUL is refused by the shared schema, not by the database.
+    await assert.rejects(crewBriefs.generate(jobId, command("til\0er", { expectedVersion: (await latest()).version })),
+      { code: "CREW_BRIEF_INVALID_COMMAND" });
 
     const certificate = await plantPhoto(jobId, tilingId, "image/png", "electrical_certificate");
     await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [certificate] })),
