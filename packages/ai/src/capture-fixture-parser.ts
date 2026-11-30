@@ -684,7 +684,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // A trailing stated price is separate from the work description, and so is the "for" before it.
         // RT-FIX-21 item 17: no trailing comma or colon is left on a description ("Tile the floor,").
         const description = rate && (each || !after)
-          ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(each ? /[\s,;:]+$/u : /$^/u, "") : chunk.value;
+          ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[\s,;:]+$/u, "") : chunk.value;
         const kept = description.slice(0, 500);
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
         // A spoken count is kept when no price is stated, or when the price is for one. A price for several is a line price.

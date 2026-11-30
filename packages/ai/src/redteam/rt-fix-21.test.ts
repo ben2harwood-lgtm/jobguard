@@ -26,3 +26,18 @@ describe("RT-FIX-21 item 11 (P0, widened): a room sentence then one priced work 
     expect(room(text)).toEqual([name]);
   });
 });
+
+describe("RT-FIX-21 item 13: take out / take down are work, never timing", () => {
+  const kitchen = "Kitchen. Take out the old units, 400 pounds. Fit two new sockets at 85 pounds each. Bathroom. Tile the floor, 200 pounds. Hallway. Paint the walls.";
+  it("pins the kitchen, bathroom and hallway transcript", () => {
+    expect(rows(kitchen).map(row => [row.description, row.quantity, row.price])).toEqual([
+      ["Take out the old units", "1", 40000], ["Fit two new sockets", "2", 8500], ["Tile the floor", "1", 20000], ["Paint the walls", "1", null]]);
+    expect(room(kitchen)).toEqual(["Kitchen", "Kitchen", "Bathroom", "Hallway"]);
+  });
+  it("pins take down the old fence: three rows, £550", () => {
+    const fence = "Take down the old fence for 400 pounds. Fit new posts for 100 pounds. Paint the gate for 50 pounds.";
+    const lines = rows(fence);
+    expect(lines.map(row => row.description)).toEqual(["Take down the old fence", "Fit new posts", "Paint the gate"]);
+    expect(lines.reduce((sum, row) => sum + (row.total ?? 0), 0)).toBe(55000);
+  });
+});
