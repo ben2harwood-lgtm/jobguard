@@ -159,10 +159,9 @@ describe("V2-SQ-D rooms", () => {
       const counted = after.filter(line => line.room === room && countsTowardTotal(line));
       if (!before.length) { expect(after).toEqual(lines); continue; }
       // #1132: a room whose rows can't all be named in one 500-character row is never turned into one price.
-      const combined = before.length > 1;
       if (onePriceBlocked(room, before)) { expect(after).toEqual(lines); continue; }
-      // #1132 review: one row keeps its identity and its measure in its own words.
-      if (!combined) expect(counted[0]).toMatchObject({ id: before[0]!.id, scopeItemId: before[0]!.scopeItemId, description: absorbedText(before[0]!) });
+      // RT-FIX-24 P1-7: one row too gets its own one-price row, so a saved one price is known by its lineage.
+      const combined = true;
       expect(counted).toHaveLength(1);
       expect(counted[0]).toMatchObject({ quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" });
       expect(roomTotal(after, room)).toMatchObject({ pence, unpriced: 0, complete: true });

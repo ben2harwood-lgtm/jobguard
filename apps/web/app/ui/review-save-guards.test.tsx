@@ -2,7 +2,9 @@ import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { captureWorkspaceResponseV1 } from "@jobguard/api/capture-contracts";
 import { ReviewProposal, type ReviewCaptureResult } from "./review-proposal";
-import { onePriceDescription } from "./review-pricing";
+import { onePriceDescription as onePriceWords } from "./review-pricing";
+// #1132: one price names each row with its measure; these rows are each "1 item", so the words are the descriptions.
+const onePriceDescription = (room: string, descriptions: readonly string[]) => onePriceWords(room, descriptions.map(description => ({ description, quantity: "1", unit: "item" })))!;
 
 // Exercise event handlers with the existing job-sources hook-harness pattern.
 const hooks = vi.hoisted(() => {

@@ -527,8 +527,9 @@ it("#1088 finding 4: a lone £ never silently clears a price: it says why and bl
   expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
   price().props.onChange({ target: { value: "£" } });
   const tree = p.render();
-  expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)[0]).toContain("incomplete");
-  expect(text(all(tree, n => n.props.role === "alert"))).toContain("Check the price for Protect room");
+  // RT-FIX-24: a price that can't be read never changes the stored figure; it is named and blocks Save and Confirm.
+  expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)[0]).toContain("£120.00");
+  expect(text(all(tree, n => n.props.role === "alert"))).toContain("Fix the price for ‘Protect room’, then save.");
   expect(p.button(tree, "Save review").props.disabled).toBe(true);
   expect(p.button(tree, "Confirm scope").props.disabled).toBe(true);
   expect(all(tree, n => n.props["data-testid"] === "price-fix-first")).toHaveLength(1);
@@ -592,11 +593,11 @@ it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as o
   expect(byTestId(p.render(), "room-total")).toEqual(["£1,200.00", "£900.00", "£300.00"]);
   expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £2,400.00 · complete"]);
   expect(byTestId(p.render(), "row-origin")).toContain("Itemised incomplete · room price £900.00");
-  // #1132 P1: the two absorbed rows stay as history but offer no Accept, Split, Dismiss or Merge, so nothing is charged twice.
+  // #1132 P1 + RT-FIX-24: the two absorbed rows stay as history, with Accept, Split, Dismiss and Merge turned off, so nothing is charged twice.
   const replaced = all(p.render(), n => n.props["data-testid"] === "replaced-row");
   expect(replaced).toHaveLength(2);
   for (const name of ["Tile the floor", "Two sockets"]) {
-    expect(all(p.render(), n => n.props["aria-label"] === `Split ${name}` || n.props["aria-label"] === `Dismiss ${name}`)).toHaveLength(0);
+    for (const control of [`Split ${name}`, `Dismiss ${name}`]) expect(all(p.render(), n => n.props["aria-label"] === control).every(n => n.props.disabled === true)).toBe(true);
     expect(all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.disabled).toBe(true);
   }
   // Undo before save restores the rows.
