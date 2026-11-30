@@ -34,11 +34,14 @@ export async function GET(request: Request, { params }: Route) {
       if (error instanceof WorkPlanError && error.code === "QUOTE_REVISION_NOT_FOUND") { noQuote = true; return null; }
       throw error;
     });
+    // A plan made from a draft quote can't be briefed until the quote is accepted (D4 refuses with
+    // CREW_BRIEF_ACCEPTED_PLAN_REQUIRED), so it offers no Make brief (Codex P2 4697291975).
+    const draft = plan?.state === "draft";
     // D4 builds approved-extra tasks too (Codex P2 4735131702), so every trade on the stored plan gets a card.
-    const trades = [...new Set(plan?.tasks.map(task => task.trade) ?? [])]
+    const trades = draft ? [] : [...new Set(plan?.tasks.map(task => task.trade) ?? [])]
       .filter(trade => !query.data.trade || trade === query.data.trade);
-    return reply({ trades, briefs: await crewBriefs.read(id, query.data),
-      ...(plan ? {} : { code: noQuote ? "QUOTE_REVISION_NOT_FOUND" : "WORK_PLAN_NOT_MADE" }) });
+    const code = !plan ? (noQuote ? "QUOTE_REVISION_NOT_FOUND" : "WORK_PLAN_NOT_MADE") : draft ? "QUOTE_NOT_ACCEPTED" : null;
+    return reply({ trades, briefs: await crewBriefs.read(id, query.data), ...(code ? { code } : {}) });
   } catch (error) { return failure(error); }
 }
 
