@@ -50,7 +50,7 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
       const unaccepted = error instanceof Error && error.message === "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED";
       setStale(conflict);
       setProblem(conflict ? "The brief changed since you opened it. Reload before making another version."
-        : unaccepted ? "Accept the quote before making crew briefs. The job is unchanged."
+        : unaccepted ? "This job can't be briefed now. Briefs need an accepted quote and an open job. The job is unchanged."
         : invalid ? `Write the access window as days and times, for example "${ACCESS_EXAMPLE}".`
         : "Could not confirm the save. Try the same action again.");
     } finally { inFlight.current = false; setBusy(false); }
