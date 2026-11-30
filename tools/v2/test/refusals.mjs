@@ -48,6 +48,8 @@ export const builderGetRoutes = [
     : (assert.equal(body.planMade, true), assert.ok(Array.isArray(body.tasks)), assert.equal(typeof body.version, "number")) },
   // V2-E5A same-firm double-booking check.
   { path: "/api/v2-backend/jobs/{jobId}/plan-clashes", expect: (body, { jobId }) => { assert.equal(body.version, "v2-plan-clashes.v1"); assert.equal(body.jobId, jobId); assert.ok(Array.isArray(body.tasks)); } },
+  // V2-K2A: the builder's calendar link list.
+  { path: "/api/jobs/{jobId}/calendar-feeds", expect: body => { assert.equal(body.environment, "synthetic_demo"); assert.ok(Array.isArray(body.feeds)); } },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {
