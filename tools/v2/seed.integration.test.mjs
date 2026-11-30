@@ -2880,6 +2880,49 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   });
   assert.deepEqual(await companions(owner), [1, 1, 1], "the owner reads the import's decision, resolution and authorization");
   assert.deepEqual(await companions(other), [0, 0, 0], "the other firm reads none of them");
+  // Desktop P1s on cc545ade. A finding evaluation's receipt names the job only in its semantic key and holds the
+  // findings in its result; a quote send's and acceptance's decision names the quote document, not the job.
+  const evaluateCommand = randomUUID();
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) VALUES ($1, $2, 'finding.evaluate', $3, $4, 'succeeded', $5, $6, now())`,
+  [evaluateCommand, DEMO_TENANT_ID, `finding-evaluate:${importedJob}:${evaluateCommand}`, "d".repeat(64),
+    { decisions: [{ jobLabel: "Fictional imported job", title: "Required proof missing" }] }, actorId]);
+  const evaluateReceipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", [evaluateCommand]))).rows[0].n;
+  assert.deepEqual([await evaluateReceipts(owner), await evaluateReceipts(other)], [1, 0],
+    "a finding evaluation's receipt is the owner's only");
+  const docsSeen = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT id FROM app.quote_document_version"))).rows.map(row => row.id);
+  const otherDocs = new Set(await docsSeen(other));
+  const ownDoc = (await docsSeen(owner)).find(id => !otherDocs.has(id));
+  assert.ok(ownDoc, "the owner has a quote document the other firm can't see");
+  for (const [action, amount] of [["quote.send", null], ["quote.accept", 120000]]) {
+    const [quoteDecision, quoteResolution, quoteAuthorization] = [randomUUID(), randomUUID(), randomUUID()];
+    await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+        VALUES ($1, $4, 'quote_document', $5, $7) RETURNING id),
+      r AS (INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+        VALUES ($2, $4, $1, 'approved', $6) RETURNING id)
+      INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, content_hash,
+        aggregate_revision, amount_pence, currency, policy_version, expires_at)
+      VALUES ($3, $4, $1, $2, $6, $7, $8, 0, $9, CASE WHEN $9::bigint IS NULL THEN NULL ELSE 'GBP' END, 'synthetic_demo.v1',
+        now() + interval '1 minute')`,
+    [quoteDecision, quoteResolution, quoteAuthorization, DEMO_TENANT_ID, ownDoc, actorId, action, "c".repeat(64), amount]);
+    const quoteRows = async scope => withTenant(runtime, scope, async db => {
+      const count = async (table, id) => (await db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE id = $1`, [id])).rows[0].n;
+      return [await count("app.decision", quoteDecision), await count("app.decision_resolution", quoteResolution),
+        await count("app.action_authorization", quoteAuthorization)];
+    });
+    assert.deepEqual(await quoteRows(owner), [1, 1, 1], `the owner reads its ${action} decision, resolution and authorization`);
+    assert.deepEqual(await quoteRows(other), [0, 0, 0], `the other firm reads none of the ${action} rows`);
+  }
+  const sendCommand = randomUUID();
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) VALUES ($1, $2, 'quote.send', $3, $4, 'succeeded', $5, $6, now())`,
+  [sendCommand, DEMO_TENANT_ID, `quote-send:${ownDoc}:fl-job`, "b".repeat(64), { documentId: ownDoc,
+    recipient: "customer@jobguard-v2.invalid" }, actorId]);
+  const sendReceipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", [sendCommand]))).rows[0].n;
+  assert.deepEqual([await sendReceipts(owner), await sendReceipts(other)], [1, 0], "a quote send's receipt is the owner's only");
   // A claim made before 2102's one-firm trigger: the other firm's proposal already names the imported job's source.
   // Both firms then lose the source (it fails closed) and nothing is deleted; with the claim gone, the owner reads it again.
   const ownerSees = await sourcesSeen(owner, [claimed.source_id]);

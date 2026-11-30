@@ -145,24 +145,50 @@ BEGIN
   REVOKE ALL ON FUNCTION app.v2_job_hidden(uuid, text) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_job_hidden(uuid, text) TO jobguard_runtime;
 
+  -- A decision is about a hidden job when its subject is that job, a quote document of it (a quote send or acceptance
+  -- names the recipient, customer and price), or it is a finding's decision on that job. Takes the decision's own
+  -- fields, so the decision policy below never reads app.decision.
+  CREATE OR REPLACE FUNCTION app.v2_decision_subject_hidden(t uuid, st text, sr text, d uuid)
+  RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ SELECT (st = 'job' AND app.v2_job_hidden(t, sr))
+    OR (st = 'quote_document' AND EXISTS (SELECT 1 FROM app.quote_document_version q
+      WHERE q.tenant_id = t AND q.id = CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN sr::uuid END AND app.v2_job_hidden(q.tenant_id, q.job_id::text)))
+    OR EXISTS (SELECT 1 FROM app.job_finding f WHERE f.tenant_id = t AND f.decision_id = d
+      AND app.v2_job_hidden(f.tenant_id, f.job_id::text)) $fn$;
+  REVOKE ALL ON FUNCTION app.v2_decision_subject_hidden(uuid, text, text, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_decision_subject_hidden(uuid, text, text, uuid) TO jobguard_runtime;
+
   CREATE OR REPLACE FUNCTION app.v2_decision_hidden(t uuid, d uuid)
   RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.decision x WHERE x.tenant_id = t AND x.id = d AND x.subject_type = 'job'
-    AND app.v2_job_hidden(x.tenant_id, x.subject_ref)) $fn$;
+  AS $fn$ SELECT EXISTS (SELECT 1 FROM app.decision x WHERE x.tenant_id = t AND x.id = d
+    AND app.v2_decision_subject_hidden(x.tenant_id, x.subject_type, x.subject_ref, x.id)) $fn$;
   REVOKE ALL ON FUNCTION app.v2_decision_hidden(uuid, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_decision_hidden(uuid, uuid) TO jobguard_runtime;
 
-  -- Any receipt whose result names a job, whatever the command (a diary entry's receipt holds the job id and the note).
+  -- Any receipt that names a hidden job, whatever the command and wherever it names it: a diary entry's receipt holds
+  -- the job id in its result, and a finding evaluation's holds it in its semantic key with the findings in its result.
+  -- A quote send's receipt names the quote document instead, so an id that is a hidden job's quote document counts too.
+  -- Every id in the key or the result is checked, so receipts written before this migration are covered too.
+  CREATE OR REPLACE FUNCTION app.v2_receipt_hidden(t uuid, k text, r jsonb)
+  RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ SELECT EXISTS (SELECT 1 FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
+      '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)
+    WHERE app.v2_job_hidden(t, m.id[1]) OR EXISTS (SELECT 1 FROM app.quote_document_version q
+      WHERE q.tenant_id = t AND q.id = m.id[1]::uuid AND app.v2_job_hidden(q.tenant_id, q.job_id::text))) $fn$;
+  REVOKE ALL ON FUNCTION app.v2_receipt_hidden(uuid, text, jsonb) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_receipt_hidden(uuid, text, jsonb) TO jobguard_runtime;
   DROP POLICY IF EXISTS v2_practice_job_receipt ON app.command_receipt;
   CREATE POLICY v2_practice_job_receipt ON app.command_receipt AS RESTRICTIVE FOR SELECT TO jobguard_runtime
     USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid
-      OR NOT app.v2_job_hidden(tenant_id, result->>'jobId'));
-  -- A decision about a job, and its resolution and authorization (an import's holds the accepted net value).
+      OR NOT app.v2_receipt_hidden(tenant_id, semantic_key, result));
+  -- A decision about a hidden job, and its resolution and authorization (an import's holds the accepted net value).
   DROP POLICY IF EXISTS v2_practice_job_decision ON app.decision;
   CREATE POLICY v2_practice_job_decision ON app.decision AS RESTRICTIVE FOR SELECT TO jobguard_runtime
-    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR subject_type <> 'job'
-      OR NOT app.v2_job_hidden(tenant_id, subject_ref));
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_decision_subject_hidden(tenant_id, subject_type, subject_ref, id));
   DROP POLICY IF EXISTS v2_practice_job_decision ON app.decision_resolution;
   CREATE POLICY v2_practice_job_decision ON app.decision_resolution AS RESTRICTIVE FOR SELECT TO jobguard_runtime
     USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_decision_hidden(tenant_id, decision_id));

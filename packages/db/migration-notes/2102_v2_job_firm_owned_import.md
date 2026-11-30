@@ -85,13 +85,26 @@ only covered import keys.
   exists and that firm can't see. A job not created yet is not hidden, so a
   decision recorded before its job row still reads back.
 - `v2_practice_job_receipt` (restrictive runtime `SELECT` on
-  `app.command_receipt`): in the practice tenant, a receipt whose
-  `result.jobId` names a hidden job is not readable, whatever the command. A
-  diary entry's receipt holds the job id and the note text.
-- `v2_practice_job_decision` on `app.decision` (`subject_type = 'job'`), and on
-  `app.decision_resolution` and `app.action_authorization` through
-  `app.v2_decision_hidden(tenant, decision)`. An import's authorization holds
-  the accepted net value.
+  `app.command_receipt`): in the practice tenant, a receipt that names a hidden
+  job anywhere in its semantic key or result is not readable, whatever the
+  command (`app.v2_receipt_hidden(tenant, key, result)` checks every id in
+  both). A diary entry's receipt holds the job id and the note text in its
+  result; a finding evaluation's holds the job id in its key and the findings
+  in its result (desktop P1 on cc545ade). An id that is a hidden job's quote
+  document counts too (a quote send's key names the document). Existing
+  receipts are covered.
+- `v2_practice_job_decision` on `app.decision`, `app.decision_resolution` and
+  `app.action_authorization`, through
+  `app.v2_decision_subject_hidden(tenant, subject type, subject ref, decision)`
+  (and `app.v2_decision_hidden(tenant, decision)` for the two child tables). A
+  decision is hidden when its subject is a hidden job, a quote document of a
+  hidden job (a quote send names the recipient, an acceptance the customer and
+  amount; desktop P1 on cc545ade), or it is a finding's decision on a hidden
+  job. An import's authorization holds the accepted net value. The decision
+  policy takes the row's own fields, so it never reads `app.decision` itself.
+- Still LATER (P2 on cc545ade): these definers answer true only for a job
+  that exists, so a direct runtime call can tell a hidden job from an absent
+  id. Marked LATER past the P2 round cap.
 - `app.capture_source`: a source claimed by proposals on two firms' jobs,
   from before the one-firm trigger, now fails closed. While any claim sits on
   a job the current firm can't see
