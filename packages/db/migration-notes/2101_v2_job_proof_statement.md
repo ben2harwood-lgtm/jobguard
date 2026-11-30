@@ -1,6 +1,6 @@
-# 2091 · V2 linked builder answers the job proof statement (Q91 V2-PROOF-STMT)
+# 2101 · V2 linked builder answers the job proof statement (Q91 V2-PROOF-STMT)
 
-The checked V2 bootstrap applies 2091 straight after 2089. The shared runner leaves databases
+The checked V2 bootstrap applies 2101 straight after 2089. The shared runner leaves databases
 without the dedicated V2 database name and firm policy untouched.
 
 Main's `app.answer_job_proof_statement` (0734) runs only on the demo database (it checks
@@ -9,7 +9,7 @@ linked V2 session never has. So on V2 nobody could answer "Does this job include
 every job kept the default requirement (an electrical certificate), and the handover (G2, which
 leaves certificates out on purpose, F6) showed no photo. 0734, its grants and the F6 rule are unchanged.
 
-2091 adds `app.v2_answer_job_proof_statement(credential_digest, job, command)`, a security-definer
+2101 adds `app.v2_answer_job_proof_statement(credential_digest, job, command)`, a security-definer
 function owned by `jobguard_migration` (as 0734's writer is), with a `pg_catalog, pg_temp` search path.
 Only `jobguard_runtime` may execute it. From the command check to the answer, its body is 0734's line
 for line, except:
@@ -29,4 +29,4 @@ The firm lock is in the function: `jobguard_runtime` has no privilege on `app.jo
 at all, so the only way in is through a definer, and this one refuses a job the bound firm doesn't
 own. The seed parity test "Q91 parity" compares the two bodies with exactly these differences.
 
-For a forward fix, add a subsequent V2 migration. Dropping the function returns the state before 2091.
+For a forward fix, add a subsequent V2 migration. Dropping the function returns the state before 2101.

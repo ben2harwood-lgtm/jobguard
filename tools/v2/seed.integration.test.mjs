@@ -4446,7 +4446,7 @@ test("AUTH-1 the 2089 migration is safe to run twice", async () => {
   assert.deepEqual(await policies(), before);
 });
 
-// Q91 V2-PROOF-STMT (migration 2091): the linked builder answers "Does this job include electrical work?".
+// Q91 V2-PROOF-STMT (migration 2101): the linked builder answers "Does this job include electrical work?".
 const q91Statement = jobId => admin.query(`SELECT revision, includes_electrical_work, membership_id FROM app.job_proof_statement
   WHERE job_id = $1 ORDER BY revision`, [jobId]).then(result => result.rows);
 const q91Answer = (includesElectricalWork, commandId = randomUUID()) => auth1Command("answer_statement", { commandId, includesElectricalWork });
@@ -4567,10 +4567,10 @@ test("Q91 the statement writer refuses the other firm, a broken or made-up crede
   assert.equal((await auth1Post(jobId, builder, q91Answer(false))).status, 200, "restored, the builder can answer");
 });
 
-test("Q91 the 2091 migration is safe to run twice", async () => {
+test("Q91 the 2101 migration is safe to run twice", async () => {
   const definition = async () => (await admin.query("SELECT pg_get_functiondef('app.v2_answer_job_proof_statement(text,uuid,jsonb)'::regprocedure) AS d")).rows[0].d;
   const before = await definition();
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2091_v2_job_proof_statement.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2101_v2_job_proof_statement.sql", import.meta.url), "utf8"));
   assert.equal(await definition(), before);
 });
 

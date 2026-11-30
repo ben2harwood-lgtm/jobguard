@@ -34,9 +34,9 @@ const v2StatementCommand = z.object({ version: z.literal("practice-proof-command
   commandId: z.string().uuid(), includesElectricalWork: z.boolean() }).strict();
 
 /**
- * Q91 (migration 2091): a linked V2 builder answers "Does this job include electrical work?". Main's
+ * Q91 (migration 2101): a linked V2 builder answers "Does this job include electrical work?". Main's
  * JobProofStatementService calls 0734's writer, which runs only on the demo database and refuses a linked
- * session. This calls 2091's V2 mirror, which checks the linked credential, the bound firm and the
+ * session. This calls 2101's V2 mirror, which checks the linked credential, the bound firm and the
  * firm's ownership of the job, and then writes exactly what 0734 would. The command and the result are
  * checked as main's service checks them, and refusals keep main's codes.
  */

@@ -35,7 +35,7 @@ type Spec = { commandId: string; jobId: string; action: WriteCommand["action"]; 
  *   still require the practice tenant's own member, so they are given the shared practice membership,
  *   as everywhere else on the practice stack.
  * - Q91: the job proof statement ("Does this job include electrical work?") is answered through
- *   migration 2091's V2 mirror of 0734's writer, before any upload, with the binding re-checked in the
+ *   migration 2101's V2 mirror of 0734's writer, before any upload, with the binding re-checked in the
  *   same transaction. A "No" makes the required proof a completion photo. Main's writer runs only on
  *   the demo database and refuses a linked session.
  */
@@ -94,7 +94,7 @@ export class V2ProofApplication {
     }).catch(error => { throw asApplicationError(error); }) as Promise<Awaited<ReturnType<V2ProofApplication["get"]>>>;
   }
 
-  /** Q91: the statement, through 2091's V2 writer, after the binding is re-checked in the same transaction. */
+  /** Q91: the statement, through 2101's V2 writer, after the binding is re-checked in the same transaction. */
   private answer(context: Awaited<ReturnType<PracticeAccess["job"]>>["context"], editor: string, jobId: string,
     command: Extract<Command, { action: "answer_statement" }>) {
     return withTenant(this.pool, context, async db => {
