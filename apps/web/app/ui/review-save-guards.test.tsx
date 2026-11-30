@@ -337,16 +337,14 @@ it("P1-4: merging rooms never drops a typed or applied room price", () => {
 });
 
 // RT-FIX-24 repair 4 (Ben allowed, 30 Nov 20:50): desktop review 7290500549 P1-7 to P1-9. Each failed before the fix.
-it("P1-7: a single-row one price is known by its lineage after a reload, so its quantity stays 1", async () => {
-  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }]), fetch = server(result);
+it("P1-7: a saved multi-row one price keeps quantity 1 after a reload even when its description is edited", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }, { id: "b", description: "Paint", room: "Kitchen", pence: 20000 }]), fetch = server(result);
   vi.stubGlobal("fetch", fetch);
   const p = panel(result);
   applyRoomPrice(p, "Kitchen", "900");
   p.button(p.render(), "Save review").props.onClick(); await settle();
-  const saved = reviewBody(fetch).lines as { description: string; disposition: string; parentScopeItemIds: string[]; unitPricePence: number | null }[];
+  const saved = reviewBody(fetch).lines as { description: string; disposition: string; parentScopeItemIds: string[] }[];
   const child = saved.find(line => line.disposition === "accepted")!;
-  expect(child.parentScopeItemIds).toHaveLength(1);
-  // Reload the saved review, rename the row (description no longer matches), then change its quantity to 2.
   hooks.reset();
   const reloaded = { ...result, review: { ...result.review!, lines: saved } } as ReviewCaptureResult, again = server(reloaded);
   vi.stubGlobal("fetch", again);
