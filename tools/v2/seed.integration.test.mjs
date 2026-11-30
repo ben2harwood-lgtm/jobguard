@@ -3372,6 +3372,34 @@ test("e9: invoicing after the extra is proposed but before it is priced keeps th
   assert.equal((await e9Drafts(jobId)).length, 1);
 });
 
+test("e9: a date-only save on a closed job keeps an unpriced extra waiting to be priced, and reopening prices it", async () => {
+  const { jobId, choices, command, sessionId, app } = await e9Setup();
+  const invoicing = { get: jobRef => app.variation.get(jobRef), async command(jobRef, body) {
+    if (body.action === "revise") await admin.query("UPDATE app.job SET status = 'invoiced' WHERE id = $1", [jobId]);
+    return app.variation.command(jobRef, body);
+  } };
+  const { choices: [cut] } = await new ChoiceAllowanceApplication(runtime, sessionId, invoicing)
+    .command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  const [proposal] = await e9Drafts(jobId);
+  assert.equal(proposal.revisionId, null, "proposed, never priced");
+  const { choices: [dated] } = await choices.command(jobId, command(cut.latestVersion,
+    { decideBy: "2099-02-01", chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  assert.equal(dated.unfinished, "JOB_CLOSED", "still waiting to be priced, not shown as finished");
+  assert.equal(dated.draft.variationId, proposal.id);
+  // Reopening site work needs capacity admission the sandbox lacks, so the job is put back to live directly.
+  await admin.query("UPDATE app.job SET status = 'live' WHERE id = $1", [jobId]);
+  assert.equal((await choices.read(jobId))[0].unfinished, "UNFINISHED");
+  const [priced] = await choices.resume(jobId);
+  assert.equal(priced.unfinished, null);
+  assert.deepEqual([priced.draft.variationId, priced.draft.amount], [proposal.id, "36.00"]);
+  assert.deepEqual((await e9Drafts(jobId)).map(item => [item.id, item.state]), [[proposal.id, "priced"]]);
+  // The extra can then be replaced normally.
+  const { choices: [fixed] } = await choices.command(jobId, command(priced.latestVersion, { chosen: { item: "Fictional plain tile", amount: "20.00" } }));
+  assert.equal(fixed.unfinished, null);
+  assert.equal(fixed.draft, null);
+  assert.deepEqual((await e9Drafts(jobId)).map(item => [item.id, item.state]), [[proposal.id, "rejected"]]);
+});
+
 test("e9: the same choice version sent twice at once gives one variation", async () => {
   const { jobId, choices, command } = await e9Setup();
   const set = command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } });

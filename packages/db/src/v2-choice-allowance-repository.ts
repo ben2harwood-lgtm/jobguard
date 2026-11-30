@@ -221,6 +221,7 @@ export class ChoiceAllowanceRepository {
       const agreedBefore = agreedOutside || versions.some(v => v.steps.some(step => step.outcome === "kept_agreed"));
       const draft = !stranded ? effectiveDraft(latest) : strandedCurrent ? (strandedProposal ? effectiveDraft(latest) : null)
         : effectiveDraft(basis);
+      const unpriced = !!draft && strandedCurrent && latest!.draftKind === "new" && !latest!.steps.some(step => step.step === "priced");
       let plan: { withdraw: string | null; draftKind: "new" | "carried" | null; proposalId: string | null; revisionId: string | null } =
         { withdraw: null, draftKind: null, proposalId: null, revisionId: null };
       if (agreedBefore) {
@@ -229,14 +230,16 @@ export class ChoiceAllowanceRepository {
         plan = { withdraw: draft?.proposalId ?? null, draftKind: null, proposalId: null, revisionId: null };
       } else if (draft && excess > 0 && basis!.excessRatePence === excess && basis!.quantity === row.quantity &&
         basis!.unit === row.unit && basis!.chosenItem === row.chosenItem) {
-        plan = { withdraw: null, draftKind: "carried", ...draft };
+        // A proposal the stranded change made but never priced is carried as still to price (same ids, so propose
+        // replays and revise prices it once Extras reopen); carrying it as finished would leave it unpriced for good.
+        plan = { withdraw: null, draftKind: unpriced ? "new" : "carried", ...draft };
       } else {
         const proposalId = excess > 0 ? choiceUuid(context.tenantId, `${command.factId}:${version}:excess`) : null;
         plan = { withdraw: draft?.proposalId ?? null, draftKind: proposalId ? "new" : null, proposalId,
           revisionId: proposalId ? choiceUuid(proposalId, "price") : null };
       }
       // Checked before the intent is recorded, so a closed job never strands a change it can't finish.
-      if (!live && (plan.withdraw || plan.draftKind === "new")) throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_JOB_CLOSED");
+      if (!live && (plan.withdraw || (plan.draftKind === "new" && plan.proposalId !== draft?.proposalId))) throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_JOB_CLOSED");
       const { rows: [saved] } = await $client.query<VersionRow>(`
         INSERT INTO app.v2_choice_allowance (tenant_id, job_id, fact_id, version, command_id, request_digest, basis,
           allowance_pence, quantity, unit, decide_by, chosen_item, chosen_pence, withdraw_variation_id, rejection_id,
