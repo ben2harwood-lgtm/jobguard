@@ -3000,20 +3000,92 @@ test("Q89 V2-FL-JOB: a valid v1 import is its owner's only; mismatched parties o
 // Q96 V2-FL-ROOT (on 2090): the root lock proved table by table. Every direct table locked through app.job that
 // holds a row on any job gets a real row on firm A's imported job, copied as admin from another job's row with
 // fresh key identities. The owner reads every such row; a second practice firm reads none of them.
-// A copied row's foreign keys into job-bound parents (desktop P2 on aee9200f) point at a parent row on the same
-// imported job: the copy of that parent (copied first, in key order) or the job's own row. Each key's columns are
-// set together from one parent row, so composite keys stay whole; the copy is then checked against every key.
-async function parentKeysOn(client, foreignKeys, jobBound, jobId) {
-  const values = {};
-  for (const { parent, pairs } of foreignKeys ?? []) {
-    if (!jobBound.has(parent)) continue;
-    const own = pairs.filter(([child]) => !["tenant_id", "job_id"].includes(child));
-    if (own.length === 0) continue;
-    const { rows: [row] } = await client.query(`SELECT ${own.map(([, key]) => `p."${key}"::text AS "${key}"`).join(", ")}
-      FROM ${parent} p WHERE p.job_id = $1 ORDER BY p.ctid LIMIT 1`, [jobId]);
-    if (row) for (const [child, key] of own) values[child] = row[key];
-  }
-  return values;
+// A Q96 copy keeps the source row's relations (desktop P2 on aee9200f). Every uuid gets one mapping for the whole
+// test (md5 of old value and salt), so ids that were equal stay equal, within a row (a check such as quote_id =
+// item_id) and across rows; the job id becomes the imported job's. A uuid that is a foreign key into a table outside
+// the job (a membership, a firm setting) keeps its value. Before a row is written, each job-bound parent it names is
+// copied too, from the source row it named, so the copy's keys reach real parent rows on the imported job; the
+// copy is then checked against every key, since foreign-key triggers are off for it. Keyed text changes only if
+// the first insert collides on it.
+const q96Uuid = (value, salt) => {
+  const hex = createHash("md5").update(`${value}${salt}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+function q96Copier(client, jobId, salt, keysOf, jobBound) {
+  const shapes = new Map();
+  const shape = async table => {
+    if (!shapes.has(table)) {
+      const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+          EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
+        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
+      const keys = keysOf[table] ?? [];
+      const outside = new Set(keys.filter(({ parent }) => !jobBound.has(parent)).flatMap(({ pairs }) => pairs.map(([child]) => child)));
+      const mapped = new Set(columns.filter(c => c.type === "uuid" && !["tenant_id", "job_id"].includes(c.name) && !outside.has(c.name))
+        .map(c => c.name));
+      shapes.set(table, { columns, keys, mapped });
+    }
+    return shapes.get(table);
+  };
+  const camel = name => name.replace(/_([a-z])/gu, (_, letter) => letter.toUpperCase());
+  const valueOf = (mapped, name, value) => name === "job_id" ? jobId : value != null && mapped.has(name) ? q96Uuid(value, salt) : value;
+  const copied = new Set();
+  const copy = async (table, where, params) => {
+    const { columns, keys, mapped } = await shape(table);
+    const { rows: [source] } = await client.query(`SELECT to_jsonb(r) AS row FROM ${table} r WHERE ${where}
+      ORDER BY r.job_id, r.ctid LIMIT 1`, params);
+    if (!source) return `no ${table} row where ${where}`;
+    const old = source.row;
+    const identity = `${table} ${JSON.stringify(old)}`;
+    if (copied.has(identity)) return 1;
+    copied.add(identity);
+    for (const { parent, pairs } of keys) {
+      if (parent === table || !jobBound.has(parent) || pairs.some(([child]) => old[child] == null)) continue;
+      const parentShape = await shape(parent);
+      const target = pairs.map(([child, key]) => [key, valueOf(parentShape.mapped, key, old[child])]);
+      const { rowCount } = await client.query(`SELECT 1 FROM ${parent} p WHERE ${target.map(([key], i) => `p."${key}"::text = $${i + 1}`).join(" AND ")}`,
+        target.map(([, value]) => String(value)));
+      if (rowCount) continue;
+      const result = await copy(parent, pairs.map(([, key], i) => `r."${key}"::text = $${i + 1}`).join(" AND "),
+        pairs.map(([child]) => String(old[child])));
+      if (result !== 1) return `${parent} for ${table}: ${result}`;
+    }
+    const row = {};
+    for (const { name, type } of columns) {
+      let value = valueOf(mapped, name, old[name]);
+      if (type === "jsonb" && value && typeof value === "object" && !Array.isArray(value)) {
+        value = { ...value };
+        if ("jobId" in value) value.jobId = jobId;
+        for (const id of mapped) if (camel(id) in value && old[id] != null) value[camel(id)] = q96Uuid(old[id], salt);
+      }
+      row[name] = value;
+    }
+    const list = columns.map(c => `"${c.name}"`).join(", ");
+    const insert = async values => {
+      await client.query("SAVEPOINT q96_copy");
+      try {
+        const { rowCount } = await client.query(`INSERT INTO ${table} (${list}) SELECT ${list}
+          FROM jsonb_populate_record(NULL::${table}, $1::jsonb)`, [JSON.stringify(values)]);
+        await client.query("RELEASE SAVEPOINT q96_copy");
+        return rowCount;
+      } catch (error) {
+        await client.query("ROLLBACK TO SAVEPOINT q96_copy");
+        return error;
+      }
+    };
+    let result = await insert(row);
+    const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character varying")) && row[c.name] != null);
+    if (result?.code === "23505" && text.length) {
+      const suffixed = { ...row };
+      for (const { name, type } of text) {
+        const max = Number(type.match(/\((\d+)\)/u)?.[1] ?? 0);
+        suffixed[name] = `${max ? String(row[name]).slice(0, max - 4) : row[name]}-q96`;
+      }
+      result = await insert(suffixed);
+    }
+    return typeof result === "number" ? result : `${result.code} ${result.message}`;
+  };
+  return { onto: table => copy(table, "r.job_id <> $1", [jobId]) };
 }
 
 async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
@@ -3028,54 +3100,6 @@ async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
   return orphans;
 }
 
-async function copyRowOnto(client, table, jobId, salt, parentKeys = {}) {
-  const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
-      EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
-    FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
-  // Keyed uuids get fresh values so the copy can't collide with its source. The mapping is one salt for the whole
-  // test over the old value, so ids that matched still match, within a row (a check such as "tapped by the
-  // builder") and across tables (a copied draft still points at its copied plan); a NULL stays NULL. A JSON
-  // snapshot naming the job or a mapped id is rewritten to match. Keyed text changes only if the first copy
-  // collides on it.
-  const keyed = columns.filter(c => c.keyed && !["tenant_id", "job_id"].includes(c.name) && !(c.name in parentKeys));
-  const fresh = keyed.filter(c => c.type === "uuid").map(c => c.name);
-  const text = keyed.filter(c => c.type === "text" || c.type.startsWith("character varying"));
-  const camel = name => name.replace(/_([a-z])/gu, (_, letter) => letter.toUpperCase());
-  const json = columns.filter(c => c.type === "jsonb").map(c => {
-    let value = `r."${c.name}"`;
-    value = `CASE WHEN jsonb_typeof(${value}) = 'object' AND ${value} ? 'jobId' THEN jsonb_set(${value}, '{jobId}', to_jsonb($1::text)) ELSE ${value} END`;
-    for (const name of fresh) value = `CASE WHEN jsonb_typeof(${value}) = 'object' AND ${value} ? '${camel(name)}' AND r."${name}" IS NOT NULL
-      THEN jsonb_set(${value}, '{${camel(name)}}', to_jsonb(md5(r."${name}"::text || '${salt}')::uuid::text)) ELSE ${value} END`;
-    return `'${c.name}', ${value}`;
-  });
-  const attempt = async withText => {
-    const typeOf = Object.fromEntries(columns.map(c => [c.name, c.type]));
-    const overrides = ["'job_id', $1::uuid",
-      ...fresh.map(name => `'${name}', md5(r."${name}"::text || '${salt}')::uuid`),
-      ...Object.entries(parentKeys).map(([name, value]) => `'${name}', ${value === null ? "NULL" : `'${value.replace(/'/gu, "''")}'`}::${typeOf[name]}`),
-      ...json,
-      ...(withText ? text.map(({ name, type }) => {
-        const max = Number(type.match(/\((\d+)\)/u)?.[1] ?? 0);
-        return `'${name}', ${max ? `left(r."${name}", ${max - 4})` : `r."${name}"`} || '-q96'`;
-      }) : [])].join(", ");
-    const list = columns.map(c => `"${c.name}"`).join(", ");
-    await client.query("SAVEPOINT q96_copy");
-    try {
-      const { rowCount } = await client.query(`INSERT INTO ${table} (${list}) SELECT ${columns.map(c => `x."${c.name}"`).join(", ")}
-        FROM (SELECT (jsonb_populate_record(NULL::${table}, to_jsonb(r) || jsonb_build_object(${overrides}))).*
-          FROM ${table} r WHERE r.job_id <> $1 ORDER BY r.job_id, r.ctid LIMIT 1) x`, [jobId]);
-      await client.query("RELEASE SAVEPOINT q96_copy");
-      return rowCount;
-    } catch (error) {
-      await client.query("ROLLBACK TO SAVEPOINT q96_copy");
-      return error;
-    }
-  };
-  let result = await attempt(false);
-  if (result?.code === "23505" && text.length) result = await attempt(true);
-  return typeof result === "number" ? result : `${result.code} ${result.message}`;
-}
-
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
 test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
@@ -3087,10 +3111,11 @@ test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
 
 // Desktop P2 on aee9200f: after the chasing rehearsal, so its chase rows are on the inventory too.
 test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its firm's only", async t => {
-  const catalog = (await firmLockCatalog(admin)).filter(row => row.firm_policy && row.runtime_access);
+  const whole = await firmLockCatalog(admin);
+  const catalog = whole.filter(row => row.firm_policy && row.runtime_access);
   const direct = catalog.filter(row => row.kind === "direct").map(row => row.relation);
-  const keysOf = Object.fromEntries(catalog.map(row => [row.relation, row.foreign_keys ?? []]));
-  const jobBound = new Set(direct);
+  const keysOf = Object.fromEntries(whole.map(row => [row.relation, row.foreign_keys ?? []]));
+  const jobBound = new Set(whole.filter(row => row.kind === "direct").map(row => row.relation));
   const { importedJob, sessionId } = await flJobFixture();
   const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
   const outsider = await signIn("second-builder");
@@ -3102,15 +3127,8 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
     db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob]))).rows[0].n;
 
   // Tables V2 holds rows on: each must end with a row on the imported job.
-  const unordered = [];
-  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) unordered.push(table);
-  // Parents before children, so a child's key can point at its parent's copy.
   const held = [];
-  while (held.length < unordered.length) {
-    const ready = unordered.filter(table => !held.includes(table) && keysOf[table].every(({ parent }) =>
-      parent === table || held.includes(parent) || !unordered.includes(parent)));
-    held.push(...(ready.length ? ready : unordered.filter(table => !held.includes(table)).slice(0, 1)));
-  }
+  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) held.push(table);
   const orphans = [];
   const client = await admin.connect();
   const refused = {};
@@ -3118,11 +3136,11 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL session_replication_role = replica");
+    const copier = q96Copier(client, importedJob, salt, keysOf, jobBound);
     for (const table of held) {
       // The admin pool's one connection is this transaction's, so the check reads through it.
       if ((await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n > 0) continue;
-      const result = await copyRowOnto(client, table, importedJob, salt,
-        await parentKeysOn(client, keysOf[table].filter(({ parent }) => parent !== table), jobBound, importedJob));
+      const result = await copier.onto(table);
       if (result !== 1) refused[table] = result;
     }
     for (const table of held) orphans.push(...await orphanKeys(client, table, keysOf[table], jobBound, importedJob));
