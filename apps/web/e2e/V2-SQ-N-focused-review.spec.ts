@@ -200,6 +200,28 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   expect((await roomSaved).status()).toBe(200);
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
   await expect(page.getByRole("alert").filter({ hasText: "room price above is not applied" })).toHaveCount(0);
+  // Codex P1 on 0825c07b: a row quantity changed after the room price was applied and saved (no reload) means that
+  // price no longer stands, so Confirm scope is stopped and nothing is sent until it is applied again.
+  await page.getByRole("radio", { name: "Itemised" }).last().check();
+  const quantity = page.getByLabel(/^Quantity /u).last();
+  const keptQuantity = await quantity.inputValue();
+  await quantity.fill(String(Number(keptQuantity) * 2));
+  await page.getByRole("radio", { name: "One price for the room" }).last().check();
+  page.on("request", countRoomPost);
+  await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "A room price above is not applied yet." })).toBeVisible();
+  await expect(page).toHaveURL(/\/review$/u);
+  expect(roomPosts).toBe(0);
+  page.off("request", countRoomPost);
+  await page.getByRole("radio", { name: "Itemised" }).last().check();
+  await quantity.fill(keptQuantity);
+  await page.getByRole("radio", { name: "One price for the room" }).last().check();
+  await page.getByRole("button", { name: /^Set one price/u }).last().click();
+  await page.getByRole("dialog", { name: /^One price for / }).getByRole("button", { name: "Apply one price", exact: true }).click();
+  const reapplied = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
+  expect((await reapplied).status()).toBe(200);
+  await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
   const totalAt950 = await totalPence();
   await page.reload();
   await expect(page.getByTestId("focused-review")).toBeVisible({ timeout: 30_000 });

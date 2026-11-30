@@ -285,10 +285,11 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       history.back();
     };
     window.addEventListener("popstate", back);
-    // A row's own price typed after a room price was applied: that room price no longer stands.
+    // A row's own price, quantity or unit changed after a room price was applied: that room price no longer stands
+    // (a quantity of 2 would double it).
     const rowPrice = (event: Event) => {
       const label = (event.target as Element | null)?.getAttribute?.("aria-label") ?? "";
-      if (label.startsWith("Price ")) nav.applied.clear();
+      if (/^(?:Price|Quantity|Unit) /u.test(label)) nav.applied.clear();
     };
     root.addEventListener("input", rowPrice, true);
     root.addEventListener("input", later);
