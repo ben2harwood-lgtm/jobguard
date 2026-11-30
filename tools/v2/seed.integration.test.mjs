@@ -4027,6 +4027,32 @@ test("#1132 + Q99: a customer signed in through the V2 link sees the rooms, the 
   assert.ok(lines.filter(line => bathroom.has(line.scopeItemId)).every(line => !("netPence" in line)), "bathroom lines carry no price of their own");
   assert.ok(lines.filter(line => !bathroom.has(line.scopeItemId)).every(line => Number.isInteger(line.netPence)));
 });
+test("fourth desktop review P1-4: a flat quote issued before the upgrade reopens as the same document and takes the customer's acceptance", async () => {
+  const { app, jobId: job, save, preview } = await sqeQuote("builder", q99Customer.email);
+  await save(0);
+  const first = await preview();
+  assert.equal(first.document.sections, undefined);
+  // Set-up only: the preview as the build before round 10 froze it (no layout mark), written with triggers off.
+  const { pdfLayout: _layout, ...legacy } = first.document;
+  const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(legacy))).digest("hex");
+  const setup = await admin.connect();
+  try {
+    await setup.query("BEGIN");
+    await setup.query("SET LOCAL session_replication_role = replica");
+    await setup.query("UPDATE app.quote_document_version SET snapshot=$2, content_hash=$3, object_version_id=$4 WHERE id=$1", [first.view.documentId, JSON.stringify(legacy), hash, hash]);
+    await setup.query("COMMIT");
+  } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
+  const { cookies } = await signIn("builder");
+  await app.quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: first.view.documentId, contentHash: hash, recipient: q99Customer.email });
+  assert.equal((await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId: first.view.documentId, mode: "success" } }))).status, "simulated_delivery");
+  const reopened = await preview();
+  assert.equal(reopened.view.documentId, first.view.documentId, "the issued document is reopened, not remade");
+  assert.equal(reopened.view.contentHash, hash);
+  await app.quote.accept(job, { version: "quote-acceptance-command.v1", commandId: randomUUID(), documentId: first.view.documentId,
+    documentVersion: legacy.documentVersion, documentHash: hash, statedCustomerName: "Fictional Link Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  assert.equal((await admin.query("SELECT accepted_quote_version_id FROM app.job WHERE id = $1", [job])).rows[0].accepted_quote_version_id, first.view.documentId);
+});
 test("Q99 refusals: other firm, other session, bad digest, oversized or non-.invalid content, revoked or expired, other job", async () => {
   const w = await q99Quote();
   const second = await signIn("second-builder");
