@@ -13,7 +13,7 @@ import { CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-F8
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
-import { QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
+import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -4032,10 +4032,8 @@ test("fourth desktop review P1-4: a flat quote issued before the upgrade reopens
   await save(0);
   const first = await preview();
   assert.equal(first.document.sections, undefined);
-  // Set-up only: the preview as the build before round 10 froze it (no layout mark), written with triggers off. Fifth desktop
-  // review P1-5: it also names the firm's old contact email, as if the firm edited its profile after sending.
-  const { pdfLayout: _layout, ...unmarked } = first.document;
-  const legacy = { ...unmarked, issuer: { ...unmarked.issuer, email: "old-contact@jobguard-v2.invalid" } };
+  // Set-up only: the preview as the build before round 10 froze it (no layout mark), written with triggers off.
+  const { pdfLayout: _layout, ...legacy } = first.document;
   const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(legacy))).digest("hex");
   const setup = await admin.connect();
   try {
@@ -4048,9 +4046,18 @@ test("fourth desktop review P1-4: a flat quote issued before the upgrade reopens
   await app.quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: first.view.documentId, contentHash: hash, recipient: q99Customer.email });
   assert.equal((await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, {
     cookies, body: { version: "quote-execute-command.v1", documentId: first.view.documentId, mode: "success" } }))).status, "simulated_delivery");
+  // Fifth desktop review P1-5: the firm then edits its contact email; the sent copy still reopens as it was sent.
+  const { sessionId } = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const profiles = new FirmProfileRepository(runtime);
+  const { profile } = await profiles.read(context);
+  assert.ok(profile && profile.contactEmail === first.document.issuer.email, "the edit below changes the issuer a new preview would freeze");
+  await profiles.save(context, { ...profile, contactEmail: "new-contact@jobguard-v2.invalid" });
+  try {
   const reopened = await preview();
   assert.equal(reopened.view.documentId, first.view.documentId, "the issued document is reopened, not remade");
   assert.equal(reopened.view.contentHash, hash);
+  assert.equal(reopened.document.issuer.email, legacy.issuer.email);
   // The customer's link still opens the copy they were sent.
   const { rows: [{ customer_id: customerId }] } = await admin.query(`SELECT b.customer_id
     FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
@@ -4062,6 +4069,7 @@ test("fourth desktop review P1-4: a flat quote issued before the upgrade reopens
   await app.quote.accept(job, { version: "quote-acceptance-command.v1", commandId: randomUUID(), documentId: first.view.documentId,
     documentVersion: legacy.documentVersion, documentHash: hash, statedCustomerName: "Fictional Link Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
   assert.equal((await admin.query("SELECT accepted_quote_version_id FROM app.job WHERE id = $1", [job])).rows[0].accepted_quote_version_id, first.view.documentId);
+  } finally { await profiles.save(context, profile); }
 });
 test("Q99 refusals: other firm, other session, bad digest, oversized or non-.invalid content, revoked or expired, other job", async () => {
   const w = await q99Quote();
