@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_MONEY_PENCE } from "@jobguard/core";
 // The parser is not a package export; the test reads its source so the four examples run end to end.
 import { parseCaptureFixture } from "../../../../packages/ai/src/capture-fixture-parser";
-import { absorbedText, combinedPrice, combineLabel, countsTowardTotal, lineTotalPence, mergeableRows, moveToRoom, onePriceBlocked, onePriceDescription, onePriceForRoom, onePriceNote, originNote, priceFromText,
+import { absorbedText, combinedPrice, combineLabel, countsTowardTotal, lineTotalPence, mergeableRows, moveToRoom, onePriceBlocked, onePriceDescription, onePricePricedWording, onePriceForRoom, onePriceNote, originNote, priceFromText,
   renameRoom, roomName, roomsOf, roomTotal, roomTotalLabel, runningTotal, splitBeforeLabel, totalLabel, wholeJobLabel, wholeJobWords } from "./review-pricing";
 
 type Row = { scopeItemId: string; quantity: string | null; unit: string | null; unitPricePence: number | null; disposition: string; parentScopeItemIds: string[] };
@@ -216,6 +216,18 @@ describe("V2-SQ-D one-price scope text", () => {
     const long = { ...floor, description: "x".repeat(495) };
     expect(onePriceBlocked("Bathroom", [long])).toBe(true);
     expect(onePriceForRoom([long], "Bathroom", 60000, () => "new")).toEqual([long]);
+  });
+  it("#1132 review: a row whose wording says a price is never folded into one room price", () => {
+    const floor = { id: "a", scopeItemId: "sa", room: "Bathroom", description: "tile the floor", parentScopeItemIds: [], quantity: "1", unit: "item",
+      unitPricePence: 50000, disposition: "accepted", origin: "proposal" as const, category: "Tiling", dismissalReason: null, sourceExcerpt: null };
+    const sockets = { ...floor, id: "b", scopeItemId: "sb", description: "move two sockets ninety pounds and in the hallway", unitPricePence: 9000 };
+    expect(onePricePricedWording([floor, sockets])).toEqual([sockets]);
+    expect(onePriceBlocked("Bathroom", [floor, sockets])).toBe(true);
+    expect(onePriceBlocked("Bathroom", [sockets])).toBe(true);
+    expect(onePriceForRoom([floor, sockets], "Bathroom", 90000, () => "new")).toEqual([floor, sockets]);
+    const reworded = { ...sockets, description: "move two sockets" };
+    expect(onePriceBlocked("Bathroom", [floor, reworded])).toBe(false);
+    expect(onePriceForRoom([floor, reworded], "Bathroom", 90000, () => "new").filter(row => countsTowardTotal(row)).map(row => row.description)).toEqual(["Bathroom: tile the floor; move two sockets"]);
   });
   it("#1132 review 4: renaming a room renames a one-price row's room prefix and keeps the builder's other words", () => {
     const rows = [{ room: "Bathroom", description: "Bathroom: Tile the floor; Fit taps", parentScopeItemIds: ["a", "b"] },

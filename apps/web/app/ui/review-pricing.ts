@@ -1,4 +1,4 @@
-import { calculateNetLine, MAX_MONEY_PENCE, money, parsePoundsToPence, parseQuantity } from "@jobguard/core";
+import { calculateNetLine, MAX_MONEY_PENCE, money, parsePoundsToPence, parseQuantity, statesPrice } from "@jobguard/core";
 
 // V2-SQ2: review-row prices and the running total, in integer pence. The quote
 // editor stays the place a rate is confirmed; these are draft figures only.
@@ -171,8 +171,14 @@ export function onePriceDescription(room: string, rows: readonly { description: 
  * typed figure. Two or more: the existing combine, then the typed figure, so there is one row and one price.
  * The combined row records every row it absorbed as its parents (a merge).
  */
+/** #1132 review: rows whose wording says a price. One price for the room would carry those words to the customer
+ * next to a single figure, so the row is reworded first (the wording is editable here, before scope is confirmed). */
+export function onePricePricedWording<R extends { description: string }>(absorbed: readonly R[]): R[] {
+  return absorbed.filter(row => statesPrice(row.description));
+}
 /** True when the room's work cannot be named in one 500-character price row, so one price is not offered (#1132). */
 export function onePriceBlocked(room: string, absorbed: readonly { description: string; quantity: string | null; unit: string | null }[]): boolean {
+  if (onePricePricedWording(absorbed).length) return true;
   if (absorbed.length === 1) return absorbedText(absorbed[0]!).length > 500;
   return absorbed.length > 1 && onePriceDescription(room, absorbed) === null;
 }

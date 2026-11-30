@@ -2982,7 +2982,7 @@ test("SQ-E done when: the customer's quote is laid out by room, the bathroom as 
   assert.match(text, /\(TOTAL GBP 2604\.00\) Tj/u, "the total is unchanged by the layout");
   assert.equal(document.totalPence, 260400);
   assert.ok(!layout.flatMap(room => room.scopeItemIds).includes(ids[3]));
-  assert.ok(document.exclusions.length > 0);
+  assert.deepEqual(document.exclusions, ["Replace the kitchen shelves: Customer is keeping the shelves"]); // #1132 review: the saved revision's own exclusion, not a fixed line
   const reopened = await app.quote.get(roomsJob);
   assert.deepEqual(reopened.revisions.at(-1).sections, layout);
   // The customer's page reads this frozen snapshot.

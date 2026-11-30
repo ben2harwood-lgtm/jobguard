@@ -41,6 +41,7 @@ it("#1132 review: a one-total room whose wording says a price is held back from 
  const held = render({ Bathroom: "room_total" });
  expect(held).toContain('data-testid="room-price-wording"');
  expect(held).toContain("Bathroom is shown as one total, but “move two sockets ninety pounds” says a price.");
+ expect(held).toContain("Reword “move two sockets ninety pounds”</button>");
  expect(render({ Bathroom: "itemised" })).not.toContain("room-price-wording");
  expect(render({ Bathroom: "room_total" }, [{ ...source[0]!, description: "Move two sockets" }])).not.toContain("room-price-wording");
 });
