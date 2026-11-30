@@ -48,11 +48,12 @@ export const isAccessWindow = (text: string) => ACCESS_WINDOW.test(text);
 const CUSTOM_TITLE = "Planned task";
 // The crew sees a trade by its template name; a trade the builder typed on the plan is shown by a fixed name.
 const TRADE_FALLBACK = "Trade on the plan";
-const CONTENT_VERSION = "v2-crew-brief.v4";
+export const CREW_BRIEF_CONTENT_VERSION = "v2-crew-brief.v4";
 // A stored brief made before the current contract (an earlier content version, or an access window saved before the
 // fixed form) is kept, but its content is not handed back: it has to be made again (desktop P2 on 9bcbfc14).
-const meetsContract = (content: CrewBriefContent | null) =>
-  content?.version === CONTENT_VERSION && isAccessWindow(content.accessWindow);
+// Exported so a reader of stored brief content (the crew translation) applies the same rule.
+export const briefMeetsContract = (content: CrewBriefContent | null) =>
+  content?.version === CREW_BRIEF_CONTENT_VERSION && isAccessWindow(content.accessWindow);
 // Only the brief's own refusals mean the plan no longer produces it; any other failure is raised, not shown as stale.
 const staleOnly = (error: unknown) => { if (error instanceof CrewBriefError) return null; throw error; };
 export const crewBriefQueryV1 = z.strictObject({
@@ -81,7 +82,7 @@ export type CrewBriefCommand = z.infer<typeof crewBriefCommandV1>;
 // Everything a trade receives. Built only from structured plan fields and the builder's chosen access window and
 // photos: no quote-line wording, price, value or finding source.
 export type CrewBriefContent = {
-  version: typeof CONTENT_VERSION;
+  version: typeof CREW_BRIEF_CONTENT_VERSION;
   // The template's trade name, or TRADE_FALLBACK for a trade typed on the plan.
   trade: string;
   quoteRevisionId: string;
@@ -147,7 +148,7 @@ const canonical = (value: unknown): string => Array.isArray(value) ? `[${value.m
   : JSON.stringify(value);
 
 const publicBrief = ({ accessWindow: _a, photoIds: _p, expectedVersion: _e, ...brief }: BriefRow): CrewBrief =>
-  meetsContract(brief.content) ? brief : { ...brief, content: null, regenerationRequired: true };
+  briefMeetsContract(brief.content) ? brief : { ...brief, content: null, regenerationRequired: true };
 
 export class CrewBriefRepository {
   constructor(private readonly pool: Pool, private readonly template: WorkPlanTemplate = splashbackDecoratingTemplate) {}
@@ -391,7 +392,7 @@ export class CrewBriefRepository {
     // A template task's own name; a custom task's title is the quote line's wording, so it gets a fixed one.
     const title = (key: string) => plan.template.tasks.find(entry => entry.key === key)?.title ?? CUSTOM_TITLE;
     return {
-      version: CONTENT_VERSION,
+      version: CREW_BRIEF_CONTENT_VERSION,
       trade: plan.template.tasks.some(entry => entry.trade === trade) ? trade : TRADE_FALLBACK, quoteRevisionId: plan.quoteRevisionId, accessWindow,
       tasks: tasks.map((task, index) => {
         const source = plan.sources.get(task.scopeItemId)!;
