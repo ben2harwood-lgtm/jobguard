@@ -227,6 +227,19 @@ describe("K5 train review repairs", () => {
     expect([drafted.amounts, drafted.unscheduledExtras, drafted.due]).toEqual([[90000, 5000], -10000, [true, true]]);
     expect(drafted.amounts.reduce((a, b) => a + b, 0) + drafted.unscheduledExtras).toBe(85000);
   });
+  it("re-approving a variation at the same amount leaves it where it sits (desktop Codex P1 on 89fd2f32)", () => {
+    // £900 due and £100 open. A £200 omission can't fit and waits outside; a £300 extra makes the open stage £400. The
+    // omission is re-approved at £200 with a new description: the stage stays £400 and freezes there, with -£200 outside.
+    const two = [split("fixed", "900.00"), split("percentage", "100")];
+    const change = (id: string, pence: number, at: string) => ({ kind: "extra" as const, variationId: id, pence, at });
+    const facts = [due(0), change("omission", -20000, "2026-11-24T13:00:00.000Z"), change("extra", 30000, "2026-11-24T13:30:00.000Z"),
+      change("omission", -20000, "2026-11-24T14:00:00.000Z")];
+    const same = replayPaymentSchedule(100000, two, facts, now);
+    expect([same.amounts, same.unscheduledExtras]).toEqual([[90000, 40000], -20000]);
+    const drafted = replayPaymentSchedule(100000, two, facts, now,
+      [{ index: 1, at: "2026-11-24T15:00:00.000Z", countedApprovalIds: [], amountPence: same.amounts[1]! }]);
+    expect([drafted.amounts, drafted.unscheduledExtras]).toEqual([[90000, 40000], -20000]);
+  });
   it("a corrected omission is shared by the planned split, not by the rounded balances the first one left (desktop Codex P1 on 107aebfd)", () => {
     const halves = [{ label: "First half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "acceptance" as const } },
       { label: "Second half", split: { kind: "percentage" as const, value: "50" }, trigger: { kind: "date" as const, date: "2099-01-01" } }];

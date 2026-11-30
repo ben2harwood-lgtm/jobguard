@@ -196,6 +196,9 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     if (fact.kind === "prior_extra") { priorVariations.set(fact.variationId, fact.pence); continue; }
     const previous = variations.get(fact.variationId) ?? 0;
     const delta = money(fact.pence).pence - previous;
+    // A revision that keeps the approved amount (a new description, say) leaves where that amount sits as it is
+    // (desktop Codex P1 on 89fd2f32: re-approving a -£200 omission that waited outside moved it onto the open stage).
+    if (variations.has(fact.variationId) && delta === 0) continue;
     variations.set(fact.variationId, fact.pence);
     extras = money(extras + delta).pence;
     // A revision first takes back what its earlier amount put outside the stages (desktop Codex P1 on the K5 train:

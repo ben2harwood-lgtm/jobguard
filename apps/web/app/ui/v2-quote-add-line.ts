@@ -6,7 +6,10 @@ export const addLineInputLabel = "Describe the line to add";
 export const addLineButton = "Add this line";
 export const addLineHelp = "It is added without a price. Price it, or exclude it with a reason, then save a draft revision.";
 
-export type AddLineReceipt = { scopeItemId: string; scopeRevisionId: string; description: string };
+// A confirmed scope item read back from the workspace carries its stored quantity and unit; a fresh add-line receipt
+// doesn't, and starts as one item.
+export type AddLineReceipt = { scopeItemId: string; scopeRevisionId: string; description: string;
+  quantity?: string | null; unit?: string | null };
 
 export function addLineCommand(description: string, promptId?: string) {
   return { version: "v2-quote-add-line.v1" as const, commandId: crypto.randomUUID(), description: description.trim(),
@@ -28,10 +31,12 @@ export function settleAddLineCommand(jobId: string, description: string, promptI
   unsettled.delete(unsettledKey(jobId, description, promptId));
 }
 
-/** The new quote line: added by the builder, included, and not priced yet. */
+/** The new quote line: included and not priced yet. A confirmed item keeps its stored quantity and unit (desktop
+ * Codex P1 on 89fd2f32: a 12 m² line left out of a saved draft came back as 1 item, so £40 priced £480 of work). */
 export function addedLine(receipt: AddLineReceipt): QuoteLine {
   return { id: crypto.randomUUID(), scopeItemId: receipt.scopeItemId, scopeRevisionId: receipt.scopeRevisionId,
-    description: receipt.description, origin: "human", included: true, exclusionReason: null, quantity: "1", unit: "item",
+    description: receipt.description, origin: "human", included: true, exclusionReason: null,
+    quantity: receipt.quantity || "1", unit: receipt.unit || "item",
     unitRatePence: null, discountPercent: "0", taxTreatment: "standard_rate_20", rateProvenance: null, category: null, region: null };
 }
 
