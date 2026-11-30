@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, amountPoints, grossQuestion, grossVat, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -390,7 +390,12 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     }
     if (priceBasis === "each" && quantity.value === null) questions.push(`Confirm how many: “${label()}” is priced each.`);
   }
-  if (vatSaid) questions.push(vatQuestion(value));
+  // RT-FIX-21 P1-2: a price said including VAT is a gross figure, never stored as a net rate; it stays open.
+  const grossSaid = vatSaid && price.value !== null ? grossVat.exec(value.slice(descriptionEnd)) : null;
+  if (grossSaid) {
+    price = { value: null, provenance: { kind: "defaulted", note: "Said including VAT; the price before VAT was not said" } };
+    questions.push(grossQuestion(value.slice(descriptionEnd, descriptionEnd + grossSaid.index)));
+  } else if (vatSaid) questions.push(vatQuestion(value));
   const { trade, word } = tradeOf(description, room);
   return {
     line: {

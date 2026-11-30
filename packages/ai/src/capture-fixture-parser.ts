@@ -254,6 +254,9 @@ export function saidAmountOpen(before: string, after: string, rates: "open" | "l
 }
 // "plus VAT", "inc VAT", "ex VAT": VAT words never change the stated number, and VAT is asked about, not worked out.
 const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
+// RT-FIX-21 P1-2: VAT-inclusive words after a price (a gross figure).
+export const grossVat = /[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+vat\b|[\s,]*\bvat\s+(?:inc(?:l|luded|lusive)?)\b/iu;
+export const grossQuestion = (said: string) => `You said “${said.replace(/^[\s,]*(?:(?:for|at)\s+)?/iu, "").trim().slice(0, 300)}” including VAT. Confirm the price before VAT.`;
 const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
 // Continuous speech has no punctuation, so a new work item also starts at one of these verbs
 // unless the word before it ties it to the clause (for example "the", "to" or "and").
@@ -737,8 +740,11 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
         if (rate && after.trim() && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
-        if (rate && vatWords.test(after)) questions.push(question(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`));
-        const rateValue = rate ? rate.pence : null;
+        // RT-FIX-21 P1-2: a price said including VAT is gross; it is never kept as a net rate.
+        const gross = rate ? grossVat.exec(after) : null;
+        if (gross) questions.push(question(grossQuestion(chunk.value.slice(rate!.at, rate!.at + rate!.value.length + gross.index))));
+        else if (rate && vatWords.test(after)) questions.push(question(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`));
+        const rateValue = rate && !gross ? rate.pence : null;
         // A trailing stated price is separate from the work description, and so is the "for" before it.
         // RT-FIX-21 item 17: no trailing comma or colon is left on a description ("Tile the floor,").
         const description = rate && (each || !after)

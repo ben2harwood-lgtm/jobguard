@@ -270,13 +270,18 @@ describe("continuous spoken quotes", () => {
       expect(citations(text).lines[0]!.unitPricePence.value).toBeNull();
     }
   });
-  it.each(["fit six doors at fifty pounds a door plus VAT", "fit six doors at fifty pounds per door inc VAT", "fit six doors at fifty pounds each plus VAT"])(
+  it.each(["fit six doors at fifty pounds a door plus VAT", "fit six doors at fifty pounds each plus VAT"])(
     "reads a per-item price with VAT words after it, keeps the number and asks about VAT: %s", text => {
       const result = citations(text);
       expect(rows(text)).toEqual([["fit six doors", "6", "doors", 5000]]);
       expect(cited(text, result.lines[0]!)).toBe("fifty pounds");
       expect(result.questions.map(q => q.question.value)).toContain(`Confirm VAT: you said “${text}”. The price is kept as said; VAT is not added or taken off.`);
     });
+  it("RT-FIX-21 P1-2: a per-item price said inc VAT stays open, never a net rate", () => {
+    const text = "fit six doors at fifty pounds per door inc VAT";
+    expect(rows(text)).toEqual([["fit six doors", "6", "doors", null]]);
+    expect(citations(text).questions.map(q => q.question.value)).toContain("You said “fifty pounds per door” including VAT. Confirm the price before VAT.");
+  });
   it.each(["fit six doors at fifty pounds a day plus VAT", "fit six doors at fifty pounds a day including materials", "fit six doors at fifty pounds a visit for the hall"])(
     "leaves a per-item price open when its word is not the counted thing, whatever follows: %s", text => {
       const result = citations(text);

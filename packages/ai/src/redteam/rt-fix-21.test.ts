@@ -158,3 +158,28 @@ describe("RT-FIX-21 items 3 and 17: euro and supply and fit", () => {
     expect(room(text)).toEqual(["Kitchen"]);
   });
 });
+
+describe("RT-FIX-21 pre-review and desktop review 7282058581: inc VAT, slash counts, square rate on a linear measure", () => {
+  const totalSaved = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-vat")).lines
+    .reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0);
+  it.each(["Fit ten doors at fifty pounds per door inc VAT.", "Fit six doors at fifty pounds per door including VAT.", "Paint the walls for £300 inc VAT."])(
+    "P1-2: a price said inc VAT stays open in both readers and the saved proposal prices nothing: %s", async text => {
+      expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(capture(text).questions.map(q => q.question.value).join(" ")).toMatch(/including VAT\. Confirm the price before VAT\./u);
+      expect(await totalSaved(text)).toBe(0);
+    });
+  it("P1-2: plus VAT keeps the net figure and asks about VAT, as before", () => {
+    expect(capture("Paint the walls for £300 plus VAT.").lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+  });
+  it.each(["Hang 6 doors at £50/door.", "Hang 6 doors at £50 / door.", "Kitchen. Hang 6 doors at £50/door. Paint the walls £300."])(
+    "a slash rate for a counted thing is never one item at £50; it stays open with a question: %s", text => {
+      for (const lines of [capture(text).lines, readSpokenJob("s", text).lines]) expect(lines[0]!.unitPricePence.value).toBeNull();
+      expect(capture(text).questions.map(q => q.question.value).join(" ")).toMatch(/Confirm price: Hang 6 doors at £50 ?\/ ?door/u);
+    });
+  it.each(["Skirting 10 metres at £25 per square metre.", "Fit skirting, 10 metres at £25 per square metre."])(
+    "a linear measure at a square-metre rate stays open in both readers: %s", text => {
+      expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    });
+});
