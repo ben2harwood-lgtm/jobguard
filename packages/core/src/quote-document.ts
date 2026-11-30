@@ -54,13 +54,14 @@ const PRICE_WORDING=/[£$€]|\bgbp\b|\b(?:pounds?|quid|pence|grand)\b|\d\s*p\b|
 const NUMBER=String.raw`(?:\d[\d,]*(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)`;
 const MEASURE=String.raw`(?:m²|m2|m\b|mm\b|cm\b|metres?\b|meters?\b|sq\b|square\b|linear\b|lm\b|kg\b|litres?\b|kw\b|watts?\b|x\b|by\b|of\b)`;
 /** A number after a price word ("for", "at", "costs") that is not followed by what it counts. "for 2 days" and "for 2 doors" pass, "for 2400" and "for 2400 and tile" do not. */
-const AFTER_PRICE_WORD=new RegExp(String.raw`\b(?:for|at|costs?|costing|charged?|price[ds]?|pay|paid|budget|quoted?|totals?|totalling|plus)\s+(?:about\s+|around\s+|roughly\s+|approx\.?\s+|just\s+|only\s+|another\s+|an?\s+extra\s+)?${NUMBER}(?:\s+${NUMBER})*(?=\s*$|\s*[^\s\w²]|\s+(?:and|or|plus|then|but|so|the|a|an|per|each|every|apiece|all|in|inc|incl|including|ex|exc|excl|excluding|vat|total|labour|materials?|supply|supplied|fitted|cash|to|for|with|on)\b)`,"iu");
-/** A rate: a number then "a metre", "each", "per door" or "/m²". */
-const RATE=new RegExp(String.raw`${NUMBER}\s*(?:each\b|apiece\b|\/\s*[a-z]|per\s+\w|an?\s+(?:metre|meter|m|m²|m2|square|sq|door|unit|item|hour|day|week|room|length|coat|socket|window|panel|tile|sheet|board|roll|job|visit)\b)`,"iu");
+const AFTER_PRICE_WORD=new RegExp(String.raw`\b(?:for|at|costs?|costing|charged?|price[ds]?|pay|paid|budget|quoted?|totals?|totalling|plus)\s+(?:about\s+|around\s+|roughly\s+|approx\.?\s+|just\s+|only\s+|another\s+|an?\s+extra\s+)?${NUMBER}(?:\s+${NUMBER})*(?=\s*$|\s*(?![:.]\d)[^\s\w²]|\s+(?:and|or|plus|then|but|so|the|a|an|per|each|every|apiece|all|in|inc|incl|including|ex|exc|excl|excluding|vat|total|labour|materials?|supply|supplied|fitted|cash|to|for|with|on)\b)`,"iu");
+/** A rate: a number then "a metre", "each", "per door" or "/m²". A single unit or one to nine before "each" or "per" is a count ("one each side", "2 per room"). */
+const RATE_FIGURE=String.raw`(?:\d[\d,]*\d(?:\.\d+)?|\d\.\d+|[1-9]?0|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)`;
+const RATE=new RegExp(String.raw`(?<![\w.,])(?:${NUMBER}\s*\/\s*[a-z]|${RATE_FIGURE}\s*(?:each\b(?!\s+(?:side|end|way|room|wall|floor))|apiece\b|per\s+\w|an?\s+(?:metre|meter|m|m²|m2|square|sq|door|unit|item|hour|day|week|room|length|coat|socket|window|panel|tile|sheet|board|roll|job|visit)\b))`,"iu");
 /** A three-figure number, or one with a thousands comma or pence, that measures nothing: "fit 3200", "two coats, 650". */
 const BIG_FIGURE=new RegExp(String.raw`(?:\b\d{3,}|\b\d{1,3}(?:,\d{3})+|\b\d+\.\d{2})\b(?!\s*${MEASURE})`,"u");
-/** A small figure standing on its own at the end of a clause: "two coats, 65." */
-const TRAILING_FIGURE=/[,;:–—-]\s*\d+(?:\.\d+)?\s*(?:[.;,!?]|$)/u;
+/** A small figure standing on its own at the end of a clause: "two coats, 65." Not a range ("bedrooms 1-3") or a time ("8:30"). */
+const TRAILING_FIGURE=/[,;]\s*\d+(?:\.\d+)?\s*(?:[.;,!?]|$)/u;
 const MAGNITUDE=new RegExp(String.raw`\b(?:hundred|thousand)\b(?!\s*${MEASURE})`,"iu");
 /** Fails closed: a builder can always reword a row; a customer can never unread a price. */
 export function statesPrice(description:string):boolean{return [PRICE_WORDING,AFTER_PRICE_WORD,RATE,BIG_FIGURE,TRAILING_FIGURE,MAGNITUDE].some(pattern=>pattern.test(description));}

@@ -108,7 +108,7 @@ describe("#1132 review: a one-total room never states a line price in its wordin
    expect(clauses.join(" ")).toContain(said.replace(/\.$/u, ""));
   for (const said of ["fit new ones for 2400", "fit new ones for 2400,", "fit new ones for 2400 and tile the floor", "tile the floor about 12 square metres at 60 a metre", "new suite supply and fit 3200", "Paint the hallway and landing, two coats, 650.", "two coats, 65", "doors 50 each", "tile at £50/m²", "tile 20 m² at 50/m²", "fit doors at fifty a door", "fit doors for fifty", "ones for two thousand four hundred", "costs 90", "sockets for 1,200", "sockets 90.00", "fit 3 doors at 60 per door"])
    expect(statesPrice(said), said).toBe(true);
-  for (const plain of ["rip out the old units", "tile the floor about 12 square metres", "get the sparky to move two sockets", "Paint the hallway and landing, two coats", "Fit locks for 2 doors", "Scaffold for 2 weeks", "Tile 2400 mm wall", "Skirting 120 m", "Paint bedroom 2", "Fit 6 doors"])
+  for (const plain of ["rip out the old units", "tile the floor about 12 square metres", "get the sparky to move two sockets", "Paint the hallway and landing, two coats", "Fit locks for 2 doors", "Scaffold for 2 weeks", "Tile 2400 mm wall", "Skirting 120 m", "Paint bedroom 2", "Fit 6 doors", "Fit one each side", "Fit 2 per room", "Done per room", "someone each day", "height a metre", "Paint bedrooms 1-3", "Start at 8:30", "Fit a shelf each side"])
    expect(statesPrice(plain), plain).toBe(false);
  });
  it("lists only lines in one-total rooms, and the gate refuses that document", () => {
