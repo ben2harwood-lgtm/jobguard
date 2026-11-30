@@ -38,7 +38,7 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
   const release = () => { clearTimeout(limit); stream.getTracks().forEach(track => track.stop()); };
   recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
   const limit = setTimeout(() => { if (!settled) onLimit(); }, maxSeconds * 1000);
-  recorder.start(1000);
+  try { recorder.start(1000); } catch (error) { settled = true; release(); throw error; }
   return {
     stop() {
       if (settled) return Promise.resolve(null);

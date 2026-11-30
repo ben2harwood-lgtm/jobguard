@@ -29,12 +29,13 @@ const hosted = vi.hoisted(() => ({
   supported: true, available: { available: true, maxSeconds: 120 },
   recording: { stop: async () => ({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }) as { blob: Blob; seconds: number } | null, cancel: () => {} },
   result: { ok: true, text: "Kitchen. New worktop, £600." } as { ok: true; text: string } | { ok: false },
-  calls: { start: 0, transcribe: 0, cancel: 0 },
+  calls: { start: 0, transcribe: 0, cancel: 0, probe: 0 },
+  onLimit: null as null | (() => void),
 }));
 vi.mock("./hosted-speech", () => ({
   hostedSpeechSupported: () => hosted.supported,
-  hostedSpeechAvailable: async () => hosted.available,
-  startHostedRecording: async () => { hosted.calls.start++; return { stop: () => hosted.recording.stop(), cancel: () => { hosted.calls.cancel++; } }; },
+  hostedSpeechAvailable: async () => { hosted.calls.probe++; return hosted.available; },
+  startHostedRecording: async (_max: number, onLimit: () => void) => { hosted.calls.start++; hosted.onLimit = onLimit; return { stop: () => hosted.recording.stop(), cancel: () => { hosted.calls.cancel++; } }; },
   transcribeHostedClip: async () => { hosted.calls.transcribe++; return hosted.result; },
 }));
 const local = vi.hoisted(() => ({ created: 0 }));
@@ -60,9 +61,9 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
 const HOSTED_NOTICE = "Your recording is sent to JobGuard's speech service to be turned into words, and is not kept. The words you check are sent to JobGuard when you press Make my draft.";
 const LOCAL_NOTICE = "Your voice is turned into words on this device and no audio leaves it.";
 
-function solo() {
+function solo(hostedSpeech = true) {
   const onUse = vi.fn();
-  const render = () => { hooks.render("solo"); return LocalDictation({ onUse, submitLabel: "Make my draft" }); };
+  const render = () => { hooks.render("solo"); return LocalDictation({ onUse, submitLabel: "Make my draft", hostedSpeech }); };
   const button = (label: string) => all(render(), node => node.type === "button" && text(node.props.children) === label)[0];
   return { render, button, onUse };
 }
@@ -73,7 +74,7 @@ beforeEach(() => {
   hosted.supported = true; hosted.available = { available: true, maxSeconds: 120 };
   hosted.recording = { stop: async () => ({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }), cancel: () => {} };
   hosted.result = { ok: true, text: "Kitchen. New worktop, £600." };
-  hosted.calls = { start: 0, transcribe: 0, cancel: 0 }; local.created = 0;
+  hosted.calls = { start: 0, transcribe: 0, cancel: 0, probe: 0 }; hosted.onLimit = null; local.created = 0;
 });
 afterEach(() => { hooks.cleanup(); vi.unstubAllGlobals(); });
 
@@ -95,7 +96,7 @@ it("records, sends on Stop, and puts the returned words in the review box withou
   expect(s.onUse).not.toHaveBeenCalled();
   box.props.onChange({ target: { value: "Kitchen. New worktop, £650." } });
   s.button("Use these words")!.props.onClick();
-  expect(s.onUse).toHaveBeenCalledWith("Kitchen. New worktop, £650.", "Kitchen. New worktop, £600.");
+  expect(s.onUse).toHaveBeenCalledWith("Kitchen. New worktop, £650.", "Kitchen. New worktop, £600.", "hosted");
   expect(local.created).toBe(0);
 });
 
@@ -154,4 +155,44 @@ it("an empty answer asks the person to try again instead of filling the box", as
   s.button("Stop listening")!.props.onClick(); await flush();
   expect(text(s.render())).toContain("We didn't hear anything.");
   expect(text(s.render())).toContain(HOSTED_NOTICE);
+});
+
+it("callers that do not opt in (such as Log an extra) never probe or use hosted speech", async () => {
+  const s = solo(false);
+  s.render(); await flush();
+  expect(hosted.calls.probe).toBe(0);
+  expect(text(s.render())).toContain(LOCAL_NOTICE);
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  expect(hosted.calls.start).toBe(0);
+  expect(local.created).toBe(1);
+});
+
+it("cancel while Stop is still finishing sends nothing and adds no words", async () => {
+  const s = solo();
+  s.render(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  let resolveStop!: (value: { blob: Blob; seconds: number }) => void;
+  hosted.recording.stop = () => new Promise(resolve => { resolveStop = resolve; });
+  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Cancel dictation")!.props.onClick(); await flush();
+  resolveStop({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }); await flush();
+  expect(hosted.calls.transcribe).toBe(0);
+  expect(all(s.render(), node => node.type === "textarea")).toHaveLength(0);
+});
+
+it("at the time limit the recording stops and is sent only if the person chooses to", async () => {
+  const s = solo();
+  s.render(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  expect(text(s.render())).toContain("Recording stops by itself after 2 minutes.");
+  hosted.onLimit!(); await flush();
+  expect(hosted.calls.transcribe).toBe(0);
+  expect(text(s.render())).toContain("Recording stopped at 2 minutes. Send it to be turned into words, or discard it.");
+  s.button("Discard recording")!.props.onClick(); await flush();
+  expect(hosted.calls.transcribe).toBe(0);
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  hosted.onLimit!(); await flush();
+  s.button("Turn into words")!.props.onClick(); await flush();
+  expect(hosted.calls.transcribe).toBe(1);
+  expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £600.");
 });
