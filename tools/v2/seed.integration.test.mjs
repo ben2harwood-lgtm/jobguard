@@ -4623,6 +4623,12 @@ test("C6 preview: a tab showing an older revision is refused, and an exclusion s
     old = await preview(3);
   } finally { process.env.JOBGUARD_LOCAL_V2 = original; }
   assert.ok(!old.document.exclusions.includes(exclusion));
+  const issue = view => quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, contentHash: view.contentHash, recipient });
+  // Desktop P1 on 59adf1e3: before anyone previews again, the pre-upgrade PDF is the newest document of the current
+  // revision, yet it leaves out the saved exclusion, so it can't be sent either.
+  await assert.rejects(issue(old.view), /QUOTE_CHANGED/u);
+  assert.deepEqual(await sends(), { sends: 0, outbox: 0 });
   const upgraded = await preview(3);
   assert.notEqual(upgraded.view.documentId, old.view.documentId);
   assert.ok(upgraded.document.exclusions.includes(exclusion));
@@ -4630,16 +4636,22 @@ test("C6 preview: a tab showing an older revision is refused, and an exclusion s
   const { rows: [kept] } = await admin.query("SELECT content_hash FROM app.quote_document_version WHERE id=$1", [old.view.documentId]);
   assert.equal(kept.content_hash, old.view.contentHash);
   assert.deepEqual(await preview(3).then(again => again.view.documentId), upgraded.view.documentId);
-  // Desktop P1 on e86cd537: the older PDF of the same revision (without the exclusion) can't be sent; only its
-  // replacement queues a practice delivery.
-  const issue = view => quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
-    documentId: view.documentId, contentHash: view.contentHash, recipient });
+  // Desktop P1 on e86cd537: the older PDF of the same revision (without the exclusion) can't be sent.
   await assert.rejects(issue(old.view), /QUOTE_CHANGED/u);
   assert.deepEqual(await sends(), { sends: 0, outbox: 0 });
-  await issue(upgraded.view);
+  // Desktop P1 on 59adf1e3: a preview for another recipient, then back to the first, makes a new sendable document
+  // instead of reusing the first recipient's older one, which Send would refuse.
+  const other = "other-customer@jobguard-v2.invalid";
+  const toOther = await quote.preview(draftJob, { version: "quote-preview-command.v1", recipient: other, quoteRevision: 3 });
+  assert.notEqual(toOther.view.documentId, upgraded.view.documentId);
+  const back = await preview(3);
+  assert.notEqual(back.view.documentId, upgraded.view.documentId, "the first recipient's older document isn't reused");
+  assert.ok(back.document.documentVersion > toOther.document.documentVersion);
+  await assert.rejects(issue(upgraded.view), /QUOTE_CHANGED/u);
+  await issue(back.view);
   assert.deepEqual(await sends(), { sends: 1, outbox: 1 });
-  const { rows: sent } = await admin.query("SELECT document_id::text AS id FROM app.quote_send WHERE job_id=$1", [draftJob]);
-  assert.deepEqual(sent.map(row => row.id), [upgraded.view.documentId]);
+  const { rows: sent } = await admin.query("SELECT document_id::text AS id, recipients FROM app.quote_send WHERE job_id=$1", [draftJob]);
+  assert.deepEqual(sent.map(row => [row.id, row.recipients]), [[back.view.documentId, [recipient]]]);
 });
 
 // Run last: these synthetic cases add jobs after the seed's exact-count and
