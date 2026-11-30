@@ -113,13 +113,27 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
   ["allocations", `SELECT a.id,a.run_id,a.export_line_id,a.source_ref,a.rule,a.matched_extra_numerator::text n,a.matched_extra_denominator::text d,
      NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current
     FROM app.contractor_receipt_line_allocation a WHERE a.tenant_id=$1 AND a.export_line_id IN(SELECT id FROM export_lines)`, "t.run_id,t.id"],
-  ["billing_facts", `SELECT f.id,f.job_id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at FROM app.billing_fact f
+  ["billing_facts", `SELECT f.id,f.job_id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at,
+     f.payload->>'reconciliationId' reconciliation_id,
+     (SELECT coalesce(jsonb_agg(x->>'externalInvoiceLineId'),'[]'::jsonb) FROM jsonb_array_elements(coalesce(f.payload->'lineAdjustments','[]'::jsonb)) x) adjusted_lines
+    FROM app.billing_fact f
     WHERE f.tenant_id=$1 AND (f.job_id,f.source,f.invoice_number) IN(SELECT job_id,source,invoice_number FROM matches)`, "t.server_recorded_at,t.id"],
 ];
 export const FACTS_STATEMENT = `WITH ${FACT_SETS.map(([name, sql]) => `${name} AS MATERIALIZED (${sql})`).join(",\n")}
 SELECT jsonb_build_object(${FACT_SETS.map(([name, , order]) => `'${name}',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY ${order}),'[]'::jsonb) FROM ${name} t)`).join(",")}) facts`;
 /** Top-level timestamp columns (every `*_at`, and the order revision's `created_at`) come back as Date, as node-postgres returns them. */
 const revive = (rows: Row[]): Row[] => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k.endsWith("_at") && typeof v === "string" ? new Date(v) : v])));
+
+/**
+ * One invoice can carry lines from several jobs (and the original order). Only facts about this extra's own invoice line belong in its
+ * history: the invoice itself, a credit or rejection that adjusts this line, and a payment or reversal allocated to this line.
+ */
+function concernsLine(f: Row, lineIds: string[], lineAllocations: Row[]) {
+  if (f.fact_type === "invoiced") return true;
+  if (f.fact_type === "credited" || f.fact_type === "rejected") return (f.adjusted_lines as string[]).some(id => lineIds.includes(id));
+  // Allocations carry the movement's economic identity (its reconciliation id), or the observation id when it has none.
+  return lineAllocations.some(a => a.source_ref === f.reconciliation_id || a.source_ref === f.source_event_id);
+}
 
 async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], extra: string | null) {
   const raw = (await db.$client.query<{ facts: Record<string, Row[]> }>(FACTS_STATEMENT, [tenant, jobs, extra])).rows[0]!.facts;
@@ -141,6 +155,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
       const rate = current?.basis_sor_code ? { version: current.basis_sor_version_id as string, code: current.basis_sor_code as string }
         : e.sor_code ? { version: e.sor_version_id as string, code: e.sor_code as string } : null;
       const lineMatches = exportLine ? matches.filter(m => m.export_line_id === exportLine.id) : [];
+      const lineAllocations = exportLine ? allocations.filter(x => x.export_line_id === exportLine.id) : [];
       return { row: e, id, jobId: e.job_id as string, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null,
         requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [] }) as Row & { steps: Row[]; escalations: Row[] }), links: lk.get(id) ?? [],
         duplicateLinks: duplicateLinks.filter(l => l.duplicate_id === id || l.canonical_id === id),
@@ -149,8 +164,8 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
         rateItem: rate ? rateItems.find(i => i.version_id === rate.version && i.code === rate.code) ?? null : null,
         rateIncludes: rate ? (rateIncludes.find(i => i.version_id === rate.version && i.code === rate.code)?.includes_text as string | undefined) ?? null : null,
         exportLine, invoiceLines: lineMatches.map(m => ({ match: m, run: runs.find(r => r.source === m.source && r.invoice_number === m.invoice_number && r.job_id === m.job_id) ?? null })),
-        allocations: exportLine ? allocations.filter(x => x.export_line_id === exportLine.id) : [],
-        billingFacts: billingFacts.filter(f => lineMatches.some(m => m.job_id === f.job_id && m.source === f.source && m.invoice_number === f.invoice_number)) };
+        allocations: lineAllocations, billingFacts: billingFacts.filter(f => lineMatches.some(m => m.job_id === f.job_id && m.source === f.source && m.invoice_number === f.invoice_number)
+          && concernsLine(f, lineMatches.map(m => m.external_invoice_line_id as string), lineAllocations)) };
     }),
   };
 }
@@ -247,6 +262,8 @@ export class ExtraCommercialReadRepository {
         // The duplicate groups come from app.cr_read_scope, a separate statement (and snapshot) from the facts. A capture, price
         // revision or disposition committing in between could pair groups and facts that never coexisted, so the scope is read again
         // after the facts and the read is retried until both scope reads agree (dispositions are append-only, so no change reverts).
+        // A per-job read only consumes that job's grant and groups, so changes on the caller's other jobs never force a retry.
+        const consistencyKey = (s: Scope) => JSON.stringify(job === null ? s : { ...s, jobs: s.jobs.filter(j => j.jobId === lc(job)) });
         let scope = await readScope(), facts: Facts | null = null, jobs: string[] = [];
         for (let attempt = 0; attempt < 3 && facts === null; attempt++) {
           if (!extraCommercialReadAllowed(scope.role, read)) throw new ExtraCommercialReadError("PERMISSION_DENIED");
@@ -254,7 +271,7 @@ export class ExtraCommercialReadRepository {
           jobs = job === null ? scope.jobs.map(j => j.jobId) : scope.jobs.some(j => j.jobId === lc(job)) ? [lc(job)] : [];
           if (job !== null && jobs.length === 0) throw new ExtraCommercialReadError("NOT_FOUND");
           const loaded = await loadFacts(db, tenant, jobs, extra === null ? null : lc(extra)), again = await readScope();
-          if (JSON.stringify(again) === JSON.stringify(scope)) facts = loaded;
+          if (consistencyKey(again) === consistencyKey(scope)) facts = loaded;
           scope = again;
         }
         if (facts === null) throw new ExtraCommercialReadError("DATABASE_UNAVAILABLE");

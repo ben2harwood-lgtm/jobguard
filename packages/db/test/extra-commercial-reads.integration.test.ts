@@ -163,7 +163,11 @@ describe("credits, reversals and part payments", () => {
     await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment]));
     const partPaid = await itemOf(fin, b.s.extraId);
     expect(partPaid).toMatchObject({ state: "part_paid", nextAction: "chase_balance" });
-    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal]));
+    // A credit on another line of the same invoice (here the original order line; on a mixed invoice, another job's extra) is not
+    // this extra's history.
+    const otherCredit = b.event("credited", { sourceEventId: "order-credit", originalEventId: "invoice", effectiveAt: "2026-10-06T12:00:00Z", amount: { netPence: 1000, vatPence: 200, grossPence: 1200 },
+      lineAdjustments: [{ externalInvoiceLineId: "order", netPence: 1000, vatPence: 200, grossPence: 1200 }] });
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal, otherCredit]));
     const claim = await all(fin, b.s.jobId, b.s.extraId).claim();
     expect(claim.billing.exportLine).toMatchObject({ approvedNetPence: 24000, requestId: b.s.requestId });
     const line = claim.billing.invoiceLines[0]!;
@@ -174,6 +178,9 @@ describe("credits, reversals and part payments", () => {
     expect(after?.balance).toEqual(line.balance);
     expect(claim.billing.allocations.length).toBeGreaterThan(0);
     expect(claim.history.filter(h => h.kind === "billing_fact").map(h => h.detail.factType)).toEqual(expect.arrayContaining(["invoiced", "paid", "credited", "payment_reversed"]));
+    expect(claim.history.filter(h => h.kind === "billing_fact" && h.detail.factType === "credited")).toHaveLength(1);
+    const otherCreditId = (await c.admin.query<{ id: string }>(`SELECT id FROM app.billing_fact WHERE source_event_id='order-credit' AND job_id=$1`, [b.s.jobId])).rows[0]!.id;
+    expect(claim.history.some(h => h.ref === otherCreditId)).toBe(false);
     expect(claim.history.some(h => h.kind === "exported")).toBe(true);
     // Fees: the retained fee reader sees the (empty) stored contributions; no other role sees fees at all.
     expect(claim.fees).toEqual({ contributions: [] });
