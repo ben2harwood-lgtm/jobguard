@@ -76,6 +76,25 @@ export function pendingRoomChange(root: ParentNode, applied: ReadonlyMap<string,
   for (const input of root.querySelectorAll<HTMLInputElement>('input[aria-label="Add a room"]')) if (input.value.trim()) return "room";
   return null;
 }
+/** What a room's applied one price covers: its rows' wording, quantity, unit and price as the editor shows them. */
+export function roomRows(root: ParentNode, room: string) {
+  const group = [...root.querySelectorAll<HTMLElement>("section.room-group")].find(section => section.getAttribute("aria-label") === room);
+  if (!group) return null;
+  return JSON.stringify([...group.querySelectorAll("article.review-line")].map(row => [...row.querySelectorAll<HTMLInputElement>(
+    'input[aria-label^="Description "], input[aria-label^="Quantity "], input[aria-label^="Unit "], input[aria-label^="Price "]')]
+    .map(input => input.value)));
+}
+/** A room whose rows changed after its one price was applied (a quantity edited while Undo shows, or a row moved in),
+ * so the applied price no longer covers what is shown. A room the builder switched to Itemised is priced by its rows. */
+export function staleRoomPrice(root: ParentNode, covered: ReadonlyMap<string, string | null>) {
+  for (const [room, rows] of covered) {
+    if (rows === null) continue;
+    const group = [...root.querySelectorAll<HTMLElement>("section.room-group")].find(section => section.getAttribute("aria-label") === room);
+    if (group?.querySelector<HTMLInputElement>("fieldset.room-quote input[type=radio]")?.checked) continue;
+    if (roomRows(root, room) !== rows) return room;
+  }
+  return null;
+}
 const pushReviewCopy = () => history.pushState(history.state, "", location.href);
 
 /** Controls that take the builder off this review: links to another page, and the shell's route buttons (rail,
@@ -144,7 +163,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   // Unsaved edits: what the review shows now, against what it showed when it last loaded or saved. Leaving with
   // unsaved edits never saves for the builder; the screen stays and says to save first.
   const [nav] = useState(() => ({ base: null as string | null, pending: null as string | null, dirty: false,
-    onCopy: false, applied: new Map<string, string>() }));
+    onCopy: false, applied: new Map<string, string>(), covered: new Map<string, string | null>() }));
   const [unsaved, setUnsaved] = useState(false);
   const [leaveProblem, setLeaveProblem] = useState("");
   const tenantId = workspace?.tenantId ?? null;
@@ -176,6 +195,8 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     const at = root();
     nav.base = nav.pending !== null && at && editorState(at) !== nav.pending ? nav.pending : null;
     nav.pending = null;
+    // What a saved one price covers is read again once the saved review shows.
+    if (nav.base === null) for (const room of nav.covered.keys()) nav.covered.set(room, null);
     setCapture(next);
   };
   const root = () => typeof document === "undefined" ? null : document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
@@ -186,7 +207,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   /** Open the full job, unless the review has unsaved edits: then stay, keep them, and say to save first. */
   const leave = () => {
     const at = root();
-    if (at && ((nav.base !== null && editorState(at) !== nav.base) || pendingRoomChange(at, nav.applied))) { stay(); return; }
+    if (at && ((nav.base !== null && editorState(at) !== nav.base) || pendingRoomChange(at, nav.applied) || staleRoomPrice(at, nav.covered))) { stay(); return; }
     location.assign(full);
   };
   // replace, so browser Back does not return to a confirmed review that would only redirect again.
@@ -204,7 +225,10 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       if (!busy && editor?.hasAttribute("inert")) { editor.removeAttribute("inert"); editor.removeAttribute("aria-busy"); }
       setLive(root.querySelector("[data-testid=running-total]")?.textContent ?? null);
       setChecks(liveChecks(root));
-      nav.dirty = (nav.base !== null && editorState(root) !== nav.base) || pendingRoomChange(root, nav.applied) !== null;
+      // A one price just applied: record the rows it covers, as the editor now shows them.
+      for (const [room, rows] of nav.covered) if (rows === null) nav.covered.set(room, roomRows(root, room));
+      nav.dirty = (nav.base !== null && editorState(root) !== nav.base) || pendingRoomChange(root, nav.applied) !== null
+        || staleRoomPrice(root, nav.covered) !== null;
       // Browser Back and Forward between app routes change the page without unloading it. While edits are unsaved,
       // a copy of this entry is pushed once: that drops any Forward entries, and Back lands on this same page.
       // Nothing is stepped over when the edits are saved (that would race a reload); Back does it, below.
@@ -238,13 +262,14 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
           stay("The room price was changed after it was checked. Press Cancel, then press Apply one price for the new amount.");
           return;
         }
-        if (room !== undefined && stated) nav.applied.set(room, stated);
+        if (room !== undefined && stated) { nav.applied.set(room, stated); nav.covered.set(room, null); }
         later();
         return;
       }
       if (label?.startsWith("Undo one price")) {
         // Undo puts the rows back, so the room's price is no longer applied (desktop P1 on 99b31afc).
         nav.applied.delete(label.slice("Undo one price for ".length));
+        nav.covered.delete(label.slice("Undo one price for ".length));
         later();
         return;
       }
@@ -260,6 +285,12 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         stay(room === "price" ? "A room price above is not applied yet. Press Apply one price, or clear it, then save."
           : room === "room" ? "A new room above is not added yet. Press Add room, or clear its name, then save."
           : "A room name above is not renamed yet. Press Rename, or put the name back, then save.");
+        return;
+      }
+      const stale = staleRoomPrice(root, nav.covered);
+      if (stale !== null) {
+        event.preventDefault(); event.stopPropagation();
+        stay(`The rows in ${stale} changed after its one price was applied. Undo it, or press Set one price to apply it again, or choose Itemised, then save.`);
         return;
       }
       nav.pending = editorState(root);
@@ -285,11 +316,13 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       history.back();
     };
     window.addEventListener("popstate", back);
-    // A row's own price, quantity or unit changed after a room price was applied: that room price no longer stands
-    // (a quantity of 2 would double it).
+    // A row's own price, quantity or unit changed after its room's price was applied: that room price no longer
+    // stands (a quantity of 2 would double it). Other rooms keep theirs.
     const rowPrice = (event: Event) => {
-      const label = (event.target as Element | null)?.getAttribute?.("aria-label") ?? "";
-      if (/^(?:Price|Quantity|Unit) /u.test(label)) nav.applied.clear();
+      const target = event.target as Element | null;
+      const label = target?.getAttribute?.("aria-label") ?? "";
+      const room = target?.closest?.("section.room-group")?.getAttribute("aria-label");
+      if (/^(?:Price|Quantity|Unit) /u.test(label) && room != null) nav.applied.delete(room);
     };
     root.addEventListener("input", rowPrice, true);
     root.addEventListener("input", later);

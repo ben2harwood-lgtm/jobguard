@@ -222,6 +222,46 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await page.getByRole("button", { name: "Save review", exact: true }).click();
   expect((await reapplied).status()).toBe(200);
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+  // Desktop P1s on fb969d3c: the rows a one price covers can't change under it. A quantity edited while Undo still
+  // shows (the room price box is hidden), or a row moved into the room after it is saved, stops Confirm scope with
+  // nothing sent; Undo, or putting the row back, clears it.
+  const stalePrice = page.getByRole("alert").filter({ hasText: "The rows in Hallway changed after its one price was applied." });
+  const applyHallway = async () => {
+    await page.getByRole("radio", { name: "One price for the room" }).last().check();
+    await page.getByRole("button", { name: /^Set one price/u }).last().click();
+    await page.getByRole("dialog", { name: /^One price for / }).getByRole("button", { name: "Apply one price", exact: true }).click();
+  };
+  await applyHallway();
+  await expect(page.getByRole("button", { name: "Undo one price for Hallway", exact: true })).toBeVisible();
+  const merged = page.getByLabel(/^Quantity /u).last();
+  const mergedQuantity = await merged.inputValue();
+  await merged.fill(String(Number(mergedQuantity) * 2));
+  page.on("request", countRoomPost);
+  await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
+  await expect(stalePrice).toBeVisible();
+  await expect(page).toHaveURL(/\/review$/u);
+  expect(roomPosts).toBe(0);
+  page.off("request", countRoomPost);
+  await page.getByRole("button", { name: "Undo one price for Hallway", exact: true }).click();
+  await applyHallway();
+  const hallwaySaved = page.waitForResponse(r => r.url().endsWith("/review") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Save review", exact: true }).click();
+  expect((await hallwaySaved).status()).toBe(200);
+  await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+  await page.getByRole("button", { name: "Move tile the floor", exact: true }).click();
+  await page.getByRole("dialog", { name: "Move tile the floor" }).getByRole("button", { name: "Hallway", exact: true }).click();
+  page.on("request", countRoomPost);
+  await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
+  await expect(stalePrice).toBeVisible();
+  await expect(page).toHaveURL(/\/review$/u);
+  expect(roomPosts).toBe(0);
+  page.off("request", countRoomPost);
+  await page.getByRole("button", { name: "Move tile the floor", exact: true }).click();
+  // Bathroom emptied, so the row goes back as a new room of that name.
+  await page.getByRole("dialog", { name: "Move tile the floor" }).getByLabel("New room name").fill("Bathroom");
+  await page.getByRole("dialog", { name: "Move tile the floor" }).getByRole("button", { name: "Move to new room", exact: true }).click();
+  await expect(stalePrice).toHaveCount(0);
+  await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
   const totalAt950 = await totalPence();
   await page.reload();
   await expect(page.getByTestId("focused-review")).toBeVisible({ timeout: 30_000 });
