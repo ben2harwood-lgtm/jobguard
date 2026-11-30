@@ -13,7 +13,7 @@ export class CaptureFixtureError extends Error {
 export const trimSourceText = (value: string) => value.replace(/^[^\S\uFEFF]+|[^\S\uFEFF]+$/gu, "");
 // Offset calculations use the original prefix length, never indices from a shortened recognition copy.
 export const leadingContentOffset = (value: string) => /^[\s\p{Cf}\p{Default_Ignorable_Code_Point}]*/u.exec(value)![0].length;
-export type Cell = { value: string; start: number; inferred?: boolean; originalValue?: string; correction?: string };
+export type Cell = { value: string; start: number; inferred?: boolean; originalValue?: string; correction?: string; openPrice?: true };
 function cells(raw: string, start: number): Cell[] {
   let offset = 5;
   return raw.slice(5).split("|").map(part => {
@@ -109,7 +109,13 @@ export const numberWords: Record<string, number> = { zero: 0, one: 1, two: 2, th
 const numberWord = `(?:${Object.keys(numberWords).sort((a, b) => b.length - a.length).join("|")})`;
 // A number word, digit, fraction or multiplier next to an amount, with only "and", "a", "an", "of", hyphens or spaces between.
 const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|thousand|million|billion|trillion|grand|k|point|half|halves|quarters?|thirds?|couple|few|dozen|score)(?![\\p{L}]))`;
-const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b/iu;
+/** RT-FIX-21 repair 3: a clause that says the work is not being done (or is the customer's own job). */
+export const negatedWork = /^(?:(?:right|ok(?:ay)?|so|well|and|then|but|oh)\b[,\s]+)*(?:(?:we|they|i|you)(?:['’]re|['’]ll)?\s+(?:are\s+)?(?:not|don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|wont|will\s+not|aren['’]?t|needn['’]?t|shan['’]?t)\b|(?:don['’]?t|do\s+not|never\s+mind|not|no\s+need\s+to)\b|they\s+don['’]?t\s+want\s+us\s+to\b|leave\s+(?:the|that|those|it|them)\b|(?:the\s+)?(?:customer|client|homeowner|owner|they|she|he)\b[^.!?;]{0,80}\b(?:themselves|himself|herself)\b)/iu;
+/** A payment already made, a deposit or up-front money: never a work line. */
+export const paymentWords = /\b(?:already\s+paid|paid|deposit|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?)\b/iu;
+/** A said total ("That's £855 for the kitchen", "The whole job comes to £800"): never another line. */
+export const saidTotal = /^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total)\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b/iu;
+const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b|\bignore\s+(?:that|this|the\s+last(?:\s+one)?)\b|\bdisregard\s+(?:that|this)\b/iu;
 // An object followed by a work predicate is an instruction ("make that wall good").
 // Articles still permit noun-led replacements ("make that a fire door £200");
 // all other correction filler keeps the existing unbounded amount-waiting grammar.
@@ -236,6 +242,8 @@ const limitAfter = /^\s*(?:[-–−)]|(?:pounds?\s+|quid\s+)?(?:minimum|maximum|
  * Line prices read "each" and "per door" rates themselves, so plainPrice passes rates "line" and only the rest apply.
  */
 export function saidAmountOpen(before: string, after: string, rates: "open" | "line" = "open", unit?: string | null): boolean {
+  // RT-FIX-21 repair 3 (SQK-10): "three hundred n fifty pounds": number words joined by n / & are not read, so open.
+  if (new RegExp(`\\b(?:${numberWord}|hundred|thousand)\\s*(?:n|&|['’]n['’]?|an)\\s*$`, "iu").test(before)) return true;
   after = after.replace(/^[\s,]+/u, " ");
   // A prefix before a work/title/room clause is harmless, even when the numeric checker includes the title.
   // Keep a prefix directly beside the amount, and every invisible character inside the clause or amount.
@@ -257,7 +265,11 @@ export function saidAmountOpen(before: string, after: string, rates: "open" | "l
 // "plus VAT", "inc VAT", "ex VAT": VAT words never change the stated number, and VAT is asked about, not worked out.
 const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
 // RT-FIX-21 P1-2: VAT-inclusive words after a price (a gross figure).
-export const grossVat = /[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+vat\b|[\s,]*\bvat\s+(?:inc(?:l|luded|lusive)?)\b/iu;
+export const grossVat = /[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|[\s,]*\bvat\s+(?:inc(?:l|luded|lusive)?)\b/iu;
+/** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
+export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
+/** "All prices include VAT": every price said is gross. */
+export const allPricesGross = /\b(?:all\s+)?(?:(?:the\s+)?prices?|figures?|everything|all\s+of\s+that|those)\s+(?:are\s+|is\s+)?(?:include|includes|including|inclusive\s+of|with)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
 export const grossQuestion = (said: string) => `You said “${said.replace(/^[\s,]*(?:(?:for|at)\s+)?/iu, "").trim().slice(0, 300)}” including VAT. Confirm the price before VAT.`;
 const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
 // Continuous speech has no punctuation, so a new work item also starts at one of these verbs
@@ -358,7 +370,7 @@ export function plainItemBoundary(text: string, i: number, start: number,
       && !/^supply\s+(?:and|&)\s+(?:fit|install)(?:ed)?(?:\s*$|\s+(?:for|at)\b|\s*£)/iu.test(nextAt(i + 1))
       && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2
       // RT-FIX-21 repair 2 (P1-1): "We won't fit the basin …" stays one clause, so the withdrawal sees its own price.
-      && !/(?:\bnot|n['’]t|\bnever)\s*$/iu.test(text.slice(Math.max(start, i - 12), i))) {
+      && !/(?:\bnot|n['’]t|\bnever|\bwont|\bdont|\bcant)\s*$/iu.test(text.slice(Math.max(start, i - 12), i))) {
       return 1;
     }
     return 0;
@@ -419,7 +431,9 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     // RT-FIX-21: punctuated hosted speech. A chatty opener ("Right, so", "and") is not work, a leading "in the kitchen,"
     // opens that room for what follows, and "we're" before the work is not part of its description.
     // RT-FIX-21 repair 1 (P1-3): "We're not fitting the basin for £150" is a withdrawal before any price is read.
-    if (/^(?:(?:right|ok(?:ay)?|so|well|and|then)\b[,\s]+)*(?:we['’]re\s+not|we\s+are\s+not|we\s+aren['’]t|we\s+won['’]t|we\s+will\s+not|i['’]m\s+not|i\s+am\s+not|not)\s+\p{L}/iu.test(value) && amounts(value).length) {
+    // RT-FIX-21 repair 3 (SQK-07, FZ-2, SQK-02/FZ-3, SQK-03): work said as not being done, a payment or deposit, and a
+    // said total are never work lines; their amounts are asked about.
+    if (amounts(value).length && negatedWork.test(value)) {
       chunks.push({ value, start: at, correction: value });
       return;
     }
@@ -494,6 +508,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     if ((/[.!?;\r\n]/u.test(char) || char === "—" && startsWithCorrection(recognition.next(i + 1))) && !points.has(i)) {
       // This raw prefix test permits unbounded whitespace; use the full suffix, never a window.
       if (char === "." && /\bapprox$/iu.test(text.slice(start, i)) && /^\s*£?\d/u.test(text.slice(i + 1))) continue;
+      // RT-FIX-21 repair 3 (SQK-05): "V.A.T." is one word.
+      if (char === "." && /(?:^|[^\p{L}])v(?:\.a(?:\.t)?)?$/iu.test(text.slice(Math.max(start, i - 4), i)) && /^(?:a\.t|t|a\.t\.)?/iu.test(text.slice(i + 1, i + 5)) && /\bv\.a\.t\b/iu.test(text.slice(Math.max(0, i - 4), i + 5))) continue;
       // RT-FIX-21 repair 1 (P1-4): "inc. VAT" / "excl. VAT" is one phrase, never a sentence break.
       if (char === "." && /\b(?:inc|incl|ex|excl)$/iu.test(text.slice(Math.max(start, i - 6), i)) && /^\s{0,3}vat\b/iu.test(text.slice(i + 1, i + 8))) continue;
       // Pauses inside a correction stay with it; following work or a room heading starts a new clause.
@@ -502,7 +518,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       if (correctionInChunkEnd >= start && !isWork(next, true) && !roomOnly.test(next.split(/[.!?;\r\n]/u, 1)[0]!)) continue;
       add(start, i); start = i + 1;
     } else {
-      const separator = plainItemBoundary(text, i, start, isNext, recognition);
+      // RT-FIX-21 repair 3 (SQK-01): the comma inside "£1,500 all in" belongs to the amount.
+      const separator = points.has(i) || char === "," && /\d/u.test(text[i - 1] ?? "") && /^\d{3}(?!\d)/u.test(text.slice(i + 1, i + 5)) ? 0 : plainItemBoundary(text, i, start, isNext, recognition);
       if (!awaitingCorrection && separator) {
         if (recognition.unpunctuated && /^\s+(?:and\s+then|then|next|also)\s+/iu.test(text.slice(i))) spokenJoins = true;
         add(start, i); start = i + separator; i = start - 1;
@@ -529,6 +546,12 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     const named = cue ? subjectWords(said.split(new RegExp(`[,;.!?]|\\d|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!).filter(word => !(word in numberWords)
       && !/^(?:hundred|thousand|million|pounds?|quid|pence|grand|and|details?|include|includes|including)$/u.test(word)) : [];
     // Only a withdrawal naming other work moves out ("… wall £300 cancel that door"); one naming this work stays with it.
+    // RT-FIX-21 repair 3 (SQK-06): "… cancel the first one" names the first line, never this one.
+    const firstNamed = !!cue && withdrawal.test(cue[0]) && /^\s*(?:the\s+)?first(?:\s+(?:one|item|price|line))?\b/iu.test(said) && index > 0;
+    if (firstNamed && isWork(head) && amounts(head).length && !mentionedAmounts(said).length) {
+      separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: chunk.value.slice(cue!.index), start: chunk.start + cue!.index });
+      continue;
+    }
     if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length && !amounts(said).length && !mentionedAmounts(said).length
       && named.length && !named.some(word => subjectWords(description(head)).includes(word))
       && chunks.slice(0, index).some(earlier => subjectWords(description(earlier.value)).some(word => named.includes(word)))) {
@@ -543,7 +566,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       const candidates = corrected.filter(item => originalCandidate(item) || captureWorkClause(item.value));
       // Include the named noun inside cues such as "revise the fence price" and "leave the lounge out".
       const allNamed = subjectWords(chunk.value);
-      const explicit = /\bfirst\s+(?:price|item|figure)\b/iu.test(chunk.value);
+      const explicit = /\bfirst\s+(?:price|item|figure|one)\b/iu.test(chunk.value);
       const backReference = /\b(?:first|revise|figure was wrong)\b/iu.test(chunk.value);
       const resolve = (choices: Cell[]) => {
         const matches = choices.filter(item => subjectWords(description(item.value)).some(word => allNamed.includes(word)));
@@ -601,6 +624,19 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const title = first && titleValue ? { value: titleValue, start: first.start + first.value.indexOf(titleValue) } : null;
   const work = chunks.filter((chunk, index) => {
     if (isTiming(chunk.value)) { notes.push(`Confirm timing: ${chunk.value.slice(0, 450)}`); return false; }
+    // RT-FIX-21 repair 3 (SQK-02/FZ-3, SQK-03): money already paid, a deposit or up-front sum, and a said total are asked
+    // about, never added as another line.
+    if (!amounts(chunk.value).length && allPricesGross.test(chunk.value) && !isWork(chunk.value)) {
+      notes.push(`You said “${chunk.value.slice(0, 400)}”. Every price said includes VAT, so none is kept as a net price; confirm the prices before VAT.`);
+      return false;
+    }
+    if (!chunk.correction && amounts(chunk.value).length && !isWork(chunk.value) && !captureWorkClause(chunk.value)
+      && (paymentWords.test(chunk.value) || saidTotal.test(visibleWorkText(chunk.value)))) {
+      notes.push(paymentWords.test(chunk.value)
+        ? `You said “${chunk.value.slice(0, 400)}”. Is this money already paid, a deposit or up-front? It is not counted as a work price; confirm before quoting.`
+        : `You said “${chunk.value.slice(0, 400)}”. That is a total, so it is not added as a line; check it against the rows.`);
+      return false;
+    }
     if (!isWork(chunk.value) && (total.test(chunk.value) || overallPrice.test(visibleWorkText(chunk.value)))) {
       if (chunk.correction) notes.push(correctionQuestion(chunk.correction));
       if (vatWords.test(chunk.value)) notes.push(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. VAT is not added or taken off.`);
@@ -623,7 +659,10 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     }
     if (bareRoomOpening && !chunk.correction && (unfinishedPrice || !spokenVerb.test(chunks[index + 1]?.value ?? "") && !followingMakeWork)) {
       notes.push(`Check the opening work and any spoken correction: “${chunk.value.slice(0, 340)}”. Confirm the item, room, quantity and price before quoting.`);
-      return false;
+      // RT-FIX-21 repair 3 (SQK-04, FZ-1): priced opening work stays a row with its price open, so the total is
+      // never shown complete without it.
+      if (!amounts(chunk.value).length || chunks.length < 2) return false;
+      chunk.openPrice = true;
     }
     return !/^JOB:/u.test(visibleWorkText(chunk.value)) && !(index === 0 && !isWork(chunk.value) && !captureWorkClause(chunk.value) && !amounts(chunk.value).length && (!recognition.unpunctuated || namedClause(chunk.value)) && !(recognition.unpunctuated && roomOnly.test(chunk.value)) && !chunk.correction);
   });
@@ -775,21 +814,25 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const rateUnit = /^\s*(?:(?:a|per)\s+)?(?:\/\s*)?(?:square\s|sq\.?\s*m\b|m2\b|m²)/iu.test(after) ? "m²" : /^\s+(?:a|per)\s+linear\s|^\s+(?:a|per)\s+met(?:re|er)\b/iu.test(after) ? "m" : null;
         // RT-FIX-21 repair 2 (P1-4): "20 m² at £25 per metre" names a length rate for an area: open. The colloquial
         // "12 square metres at £60 a metre" stays a square-metre rate.
-        const unitMismatch = !!measureSaid && rateUnit !== null && (measureSaid.unit === "m²" ? /^\s+(?:a|per)\s+linear\s|^\s+per\s+met(?:re|er)\b/iu.test(after) : rateUnit === "m²");
+        // RT-FIX-21 repair 3 (SQK-08): skirting, coving, pipe … are lengths; an area measure for them is unclear: open.
+        const lengthWork = /\b(?:skirting|architrave|coving|cornice|dado|picture\s+rail|beading|edging|guttering|gutters?|pipes?|pipework|cables?|fenc(?:e|ing)|kerbs?|trim)\b/iu.test(chunk.value.slice(0, found?.at ?? 0));
+        const unitMismatch = !!measureSaid && (measureSaid.unit === "m²" && lengthWork || rateUnit !== null && (measureSaid.unit === "m²" ? /^\s+(?:a|per)\s+linear\s|^\s+per\s+met(?:re|er)\b/iu.test(after) : rateUnit === "m²"));
         if (unitMismatch)
           questions.push(question(`Confirm the unit: you said “${chunk.value.slice(0, 400)}”; the rate is for a different unit from the measure.`));
         const measured = !unitMismatch && found && per?.[1] && !unpunctuatedSpeech(text) && /^(?:square|met(?:re|er)s?|sq|m2|m²|m)$/iu.test(per[1]) ? measureBefore(chunk.value.slice(0, found.at)) : null;
         const perCount = found && per ? spokenQuantity(chunk.value.slice(0, found.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/[,;:]$/u, "").trimEnd()) : null;
         const each = !!measured || new RegExp(`^\\s+(?:each|apiece|a piece)${vatTail}?\\.?$`, "iu").test(after) || (!!per && !!perCount && !!per[1] && sameUnit(perCount.unit, per[1]));
         // A per-item word anywhere else is not read, so the price stays open rather than becoming a line price.
-        const rate = !unitMismatch && found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
+        // RT-FIX-21 repair 3 (SQK-10): "… and a toilet for two hundred" after the price is more priced work: open.
+        const morePriced = found && new RegExp(`\\b(?:for|at)\\s+(?:£|\\d[\\d,.]*\\s*(?:pounds|quid|k\\b|grand)|(?:a|${numberWord})\\s+(?:hundred|thousand|grand)|${numberWord}\\s+(?:pounds|quid))`, "iu").test(after);
+        const rate = !chunk.openPrice && !morePriced && !unitMismatch && found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
         if (!rate && !chunk.correction && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
         if (rate && after.trim() && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
         // RT-FIX-21 P1-2: a price said including VAT is gross; it is never kept as a net rate.
         // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
-        const gross = rate ? grossVat.exec(after) ?? (/\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+vat\b/iu.test(chunk.value.slice(0, rate.at)) ? { index: 0 } : null) : null;
+        const gross = rate ? grossVat.exec(after) ?? (grossVatBefore.test(chunk.value.slice(0, rate.at)) || allPricesGross.test(text) ? { index: 0 } : null) : null;
         if (gross) questions.push(question(grossQuestion(chunk.value.slice(rate!.at, rate!.at + rate!.value.length + gross.index))));
         else if (rate && vatWords.test(after)) questions.push(question(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`));
         const rateValue = rate && !gross ? rate.pence : null;
@@ -813,7 +856,10 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
           ?? (nounLed && (/^\d/u.test(nounLed[1]!) ? Number(nounLed[1]) : spokenCount[nounLed[1]!.toLowerCase()])
             ? { count: /^\d/u.test(nounLed[1]!) ? Number(nounLed[1]) : spokenCount[nounLed[1]!.toLowerCase()]!, said: nounLed[1]!, unit: nounLed[2]!, unitStart: kept.length - nounLed[2]!.length } : null);
         if (each && !counted && !measured) questions.push(question(`Confirm how many: “${kept.slice(0, 200)}” is priced at ${rate!.value} each.`));
-        if (counted && rate && !each && counted.count > 1) {
+        // RT-FIX-21 repair 3 (SQK-09): "Fit 3 sockets at £85" without "each" may be per socket or for all: open, asked.
+        const atRate = !!counted && !!rate && !each && counted.count > 1 && /\bat\s*$/iu.test(chunk.value.slice(0, rate.at));
+        if (atRate) questions.push(question(`Check “${kept.slice(0, 200)}”: is ${rate!.value} for each or for all ${counted!.count}? Confirm before quoting.`));
+        else if (counted && rate && !each && counted.count > 1) {
           questions.push(question(`Check “${kept.slice(0, 200)}”: ${rate.value} is kept as the price for the whole line, not for each.`));
         }
         const keepCount = counted && (!rate || each || counted.count === 1);
@@ -827,7 +873,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
           unit: measured ? { value: measured.unit, provenance: extracted(chunk.start + measured.unitAt, measured.unitText.length) }
             : keepCount ? { value: counted.unit, provenance: extracted(chunk.start + counted.unitStart, counted.unit.length) }
             : { value: "item", provenance: defaulted("Draft work item; confirm before quoting") },
-          unitPricePence: { value: rateValue, provenance: rateValue !== null && rate
+          unitPricePence: { value: atRate ? null : rateValue, provenance: rateValue !== null && rate && !atRate
             ? extracted(rate.start, rate.value.length) : defaulted("Rate not stated exactly; never invented") },
         };
       });

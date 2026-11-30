@@ -228,11 +228,10 @@ it("fault 6 (money P1): a row absorbed by a one price can't be accepted again, s
   const p = panel(result);
   applyRoomPrice(p, "Kitchen", "900");
   p.button(p.render(), "Save review").props.onClick(); await settle();
-  // Repair 4 (P1-8): Accept is disabled on an absorbed row, so pressing it changes nothing and the room stays £900.
-  expect(p.button(p.render(), "Accept Paint").props.disabled).toBe(true);
   p.button(p.render(), "Accept Paint").props.onClick();
-  p.button(p.render(), "Save review").props.onClick(); await settle();
-  for (let i = 0; i < fetch.mock.calls.length; i++) expect(countedPence(reviewBody(fetch, i).lines)).toBe(90000);
+  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("‘Paint’ is already inside a combined row"); }
+  expect(sent(fetch)).toEqual(["review"]);
+  expect(countedPence(reviewBody(fetch).lines)).toBe(90000);
 });
 it("fault 6: Save and Confirm refuse a review where an absorbed row and its combined row both count", async () => {
   const result = rooms([
@@ -270,10 +269,9 @@ it("fault 6 (repair 2): a row absorbed by a one price, then split, can't count a
   p.button(p.render(), "Split Kitchen: Fit units; Paint").props.onClick();
   for (const part of ["part A", "part B"]) p.button(p.render(), `Accept Kitchen: Fit units; Paint — ${part}`).props.onClick();
   mode(p, "Kitchen", "itemised");
-  expect(p.button(p.render(), "Accept Paint").props.disabled).toBe(true);
   p.button(p.render(), "Accept Paint").props.onClick();
-  p.button(p.render(), "Save review").props.onClick(); await settle();
-  for (let i = 0; i < fetch.mock.calls.length; i++) expect(reviewBody(fetch, i).lines.find((l: { description: string }) => l.description === "Paint").disposition).toBe("merged");
+  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("‘Paint’ is already inside a combined row"); }
+  expect(sent(fetch)).toEqual(["review"]);
 });
 
 // RT-FIX-24 repair 3 (Ben allowed, 30 Nov 14:31): desktop review of 3561cb96, P1-1 to P1-4. Each failed before the fix.
@@ -286,7 +284,6 @@ it("P1-1: an absorbed row accepted again can't be merged with its one price, so 
   const p = panel(result);
   applyRoomPrice(p, "Kitchen", "900");
   mode(p, "Kitchen", "itemised");
-  expect(p.button(p.render(), "Accept Paint walls").props.disabled).toBe(true);
   p.button(p.render(), "Accept Paint walls").props.onClick();
   const one = onePriceDescription("Kitchen", ["Paint walls", "Fit units"]);
   select(p, "Paint walls"); select(p, one);
