@@ -12,6 +12,12 @@ const API = "/api/v2-backend/price-book";
 class PriceRequestError extends Error { constructor(readonly code: string | undefined) { super(code ?? "UNAVAILABLE"); } }
 
 type Book = { rates: Rate[]; session: string; canEdit: boolean };
+/** Why the screen cleared itself: another account's session, or no session at all. */
+type Stale = "switched" | "signed_out";
+/** A code that means this tab no longer holds the session its prices belong to. */
+function lostSession(code: string | undefined): Stale | null {
+  return code === "PRICE_BOOK_SESSION_CHANGED" ? "switched" : code === "UNAUTHENTICATED" ? "signed_out" : null;
+}
 const SESSION_HEADER = "x-price-book-session";
 
 /** A body that cannot be read, even after a 200, is no answer at all: the caller treats it as unknown, never as empty. */
@@ -73,7 +79,7 @@ function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict }:
 }
 
 /** `book` changes whenever the list of prices is reloaded: an answer from the old book is cleared, never shown. */
-function CheckLine({ book, session, onStale }: { book: number; session: string | null; onStale: () => void }) {
+function CheckLine({ book, session, onStale }: { book: number; session: string | null; onStale: (why: Stale) => void }) {
   const [description, setDescription] = useState(""), [trade, setTrade] = useState<PriceBookTrade>("Electrics"), [unit, setUnit] = useState("each");
   const [said, setSaid] = useState("");
   const [result, setResult] = useState<PricedLine | null>(null), [problem, setProblem] = useState(""), [busy, setBusy] = useState(false);
@@ -95,7 +101,8 @@ function CheckLine({ book, session, onStale }: { book: number; session: string |
       if (mine === asked.current) setResult(lines[0] ?? null);
     } catch (error) {
       const code = (error as PriceRequestError).code;
-      if (code === "PRICE_BOOK_SESSION_CHANGED") { onStale(); return; }
+      const lost = lostSession(code);
+      if (lost) { onStale(lost); return; }
       if (mine === asked.current) setProblem(problemText(code));
     }
     finally { if (mine === asked.current) setBusy(false); }
@@ -122,7 +129,7 @@ type Conflict = { latest: Rate | null };
  * Everything on this screen belongs to the session that first loaded it. A reload answered for another session (an
  * account switch in another tab) is never shown and never saved into: the screen goes stale and asks for a reload.
  */
-function Prices({ onBookChanged, onSession, onStale }: { onBookChanged: () => void; onSession: (session: string) => void; onStale: () => void }) {
+function Prices({ onBookChanged, onSession, onStale }: { onBookChanged: () => void; onSession: (session: string) => void; onStale: (why: Stale) => void }) {
   const [book, setBook] = useState<Book | null>(null), [loadFailed, setLoadFailed] = useState("");
   const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<string | null>(null);
   const [done, setDone] = useState(""), [failed, setFailed] = useState(""), [busy, setBusy] = useState(false);
@@ -133,12 +140,37 @@ function Prices({ onBookChanged, onSession, onStale }: { onBookChanged: () => vo
     try {
       const next = await call<unknown>(API);
       if (!isBook(next)) throw new PriceRequestError(undefined);
-      if (bound.current !== null && next.session !== bound.current) { onStale(); return null; }
+      if (bound.current !== null && next.session !== bound.current) { onStale("switched"); return null; }
       bound.current = next.session;
       setBook(next); onSession(next.session); onBookChanged();
       return next;
-    } catch (error) { setBook(null); setLoadFailed(loadProblemText((error as PriceRequestError).code)); return null; }
+    } catch (error) {
+      const code = (error as PriceRequestError).code, lost = lostSession(code);
+      if (lost) { onStale(lost); return null; }
+      setBook(null); setLoadFailed(loadProblemText(code)); return null;
+    }
   }, [onBookChanged, onSession, onStale]);
+  // Coming back to the tab checks the session again, so a sign-out or account switch elsewhere clears this screen
+  // before anything else is read. The same session only refreshes the list, and only when it changed.
+  const shownRates = useRef("");
+  useEffect(() => { shownRates.current = JSON.stringify(book?.rates ?? null); }, [book]);
+  useEffect(() => {
+    async function revalidate() {
+      if (document.visibilityState !== "visible" || bound.current === null) return;
+      try {
+        const next = await call<unknown>(API);
+        if (!isBook(next)) return;
+        if (next.session !== bound.current) { onStale("switched"); return; }
+        if (JSON.stringify(next.rates) !== shownRates.current) { setBook(next); onBookChanged(); }
+      } catch (error) {
+        const lost = lostSession((error as PriceRequestError).code);
+        if (lost) onStale(lost);
+      }
+    }
+    const listen = () => void revalidate();
+    window.addEventListener("focus", listen); document.addEventListener("visibilitychange", listen);
+    return () => { window.removeEventListener("focus", listen); document.removeEventListener("visibilitychange", listen); };
+  }, [onBookChanged, onStale]);
   const lastAttempt = useRef<Attempt | null>(null);
   useEffect(() => { void load(); }, [load]);
   const rates = book?.rates ?? null;
@@ -163,7 +195,8 @@ function Prices({ onBookChanged, onSession, onStale }: { onBookChanged: () => vo
       close();
     } catch (error) {
       const code = (error as PriceRequestError).code;
-      if (code === "PRICE_BOOK_SESSION_CHANGED") { onStale(); return; }
+      const lost = lostSession(code);
+      if (lost) { onStale(lost); return; }
       setFailed(saveProblemText(code));
       if (code === "PRICE_BOOK_VERSION_CONFLICT" && !retired) {
         // Keep the builder's edits; show what was saved instead and let them choose.
@@ -231,15 +264,18 @@ function Prices({ onBookChanged, onSession, onStale }: { onBookChanged: () => vo
 }
 
 export function DesignedPrices() {
-  const [book, setBook] = useState(0), [session, setSession] = useState<string | null>(null), [stale, setStale] = useState(false);
+  const [book, setBook] = useState(0), [session, setSession] = useState<string | null>(null), [stale, setStale] = useState<Stale | null>(null);
   const changed = useCallback(() => setBook(n => n + 1), []);
-  const goneStale = useCallback(() => setStale(true), []);
+  const goneStale = useCallback((why: Stale) => setStale(why), []);
   return <Screen title="Your prices" active="more">{workspace => <Shell workspace={workspace} title="Your prices" subtitle="Your rates, and a preview of how they will fill in quote lines you did not price aloud." active="more">
     <div className="form" style={{ overflowWrap: "anywhere" }}>
       <Head kicker="More › Your prices" title="Your prices" text="Practice workspace: made-up firm, nothing is sent or charged."/>
       <div className="form" data-testid="prices-content">{stale
-        ? <div role="alert" data-testid="prices-stale"><Note tone="warning"><p>You signed in again, perhaps as someone else, in another tab. This page was showing the earlier account’s prices, so they have been cleared and nothing was saved.</p>
-            <p><Action primary onClick={() => window.location.reload()}>Reload your prices</Action></p></Note></div>
+        ? <div role="alert" data-testid="prices-stale"><Note tone="warning">{stale === "signed_out"
+            ? <><p>You are signed out, so your prices have been cleared from this page.</p><p><a className="btn primary" style={tap} href="/sign-in">Sign in again</a></p></>
+            : <><p>You signed in again, perhaps as someone else, in another tab. This page was showing the earlier account’s prices, so they have been cleared.</p>
+              <p>Reload, then check the list before saving anything again.</p>
+              <p><Action primary onClick={() => window.location.reload()}>Reload your prices</Action></p></>}</Note></div>
         : <><Prices onBookChanged={changed} onSession={setSession} onStale={goneStale}/><CheckLine book={book} session={session} onStale={goneStale}/></>}</div>
     </div>
   </Shell>}</Screen>;
