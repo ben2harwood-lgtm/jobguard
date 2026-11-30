@@ -154,6 +154,10 @@ describe("V2-Q92 price book", () => {
       [fencing, panels])[0]).toEqual(expect.objectContaining({ source: "needs_price" }));
     expect(priceFromBook([line({ description: "Fencing", trade: "Carpentry", unit: "days" })], [fencing])[0])
       .toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 20_000 }));
+    // A closer rate that fails its exact match never hands the line to a looser one (desktop review on #1149).
+    const included = rate({ name: "Fencing including panels", trade: "Carpentry", unit: "day", pencePerUnit: 45_000 });
+    expect(priceFromBook([line({ description: "Fencing including panels in the rear garden", trade: "Carpentry", unit: "days" })],
+      [fencing, included])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
     const fd30 = rate({ name: "FD30 fire door", trade: "Carpentry", pencePerUnit: 30_000 });
     const fd30s = rate({ name: "FD30S fire door", trade: "Carpentry", pencePerUnit: 34_000 });
     const doors = line({ description: "Supply and fit FD30S fire doors", trade: "Carpentry", unit: null });

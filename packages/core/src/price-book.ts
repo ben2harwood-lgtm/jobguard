@@ -173,6 +173,14 @@ export function priceFromBook(lines: readonly PriceableLine[], rates: readonly P
     const scored = book.flatMap(rate => { const score = fit(rate, line, lineWords, lineTokens); return score === null ? [] : [{ rate, score }]; });
     if (scored.length === 0) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };
     const best = Math.max(...scored.map(item => item.score));
+    // A closer rate that names more of the line but does not fit it exactly means the line is not what the looser rate
+    // covers ("Fencing including panels in the garden" against a "Fencing including panels" rate and a "Fencing day"
+    // rate): it needs a price, never the looser rate.
+    const closer = book.some(rate => rate.trade === line.trade && !scored.some(item => item.rate === rate) && (() => {
+      const named = [...words(plain(rate.name))].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
+      return named.length > best && named.every(word => lineWords.has(word));
+    })());
+    if (closer) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };
     const top = scored.filter(item => item.score === best);
     if (top.length > 1) return { source: "needs_price", unitPricePence: null, reason: "two_rates_fit" };
     const { rate } = top[0]!;
