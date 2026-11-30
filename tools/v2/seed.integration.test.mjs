@@ -4774,6 +4774,45 @@ test("C6 preview: a tab showing an older revision is refused, and an exclusion s
   assert.deepEqual(await sends(), { sends: 1, outbox: 1 }, "nothing is sent again");
 });
 
+// Desktop Codex P1 on 86329aa0: after a send to A and a later send to B, reopening for A makes a fresh preview to approve
+// and send, not A's first document, which acceptance refuses because a newer one was sent (0743).
+test("C6 preview: reopening for a recipient after a later send to someone else makes a new document, not one acceptance refuses", async () => {
+  const { draftJob, sessionId } = await draftForPlan(["Joinery"], ["Fit a shelf"]);
+  const { parties, quote } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const partyView = await parties.view({ sessionId }, draftJob);
+  const first = "customer@jobguard-v2.invalid", second = "other-customer@jobguard-v2.invalid";
+  await parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Resend Customer", email: first, phone: "+447700900043" },
+    customerRef: null,
+    site: { version: "site.v1", addressLines: ["45 Make-Believe Mews"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const preview = recipient => quote.preview(draftJob, { version: "quote-preview-command.v1", recipient, quoteRevision: 1 });
+  const issue = (view, recipient) => quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, contentHash: view.contentHash, recipient });
+  const accept = view => quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
+    statedCustomerName: "Fictional Resend Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  const toFirst = await preview(first);
+  await issue(toFirst.view, first);
+  const toSecond = await preview(second);
+  await issue(toSecond.view, second);
+  // A's first document is no longer the newest sent one, so reopening for A makes a newer document.
+  const reopened = await preview(first);
+  assert.notEqual(reopened.view.documentId, toFirst.view.documentId, "A's first document is not reused after a later send");
+  assert.ok(reopened.document.documentVersion > toSecond.document.documentVersion);
+  assert.deepEqual(await preview(first).then(again => again.view.documentId), reopened.view.documentId, "and it is stable");
+  // The database guard still refuses the first document, so nothing above relied on the app check alone.
+  await assert.rejects(accept(toFirst.view));
+  await issue(reopened.view, first);
+  const { rows } = await admin.query("SELECT document_id::text AS id FROM app.quote_send WHERE job_id=$1", [draftJob]);
+  assert.equal(rows.length, 3);
+  assert.equal((await accept(reopened.view)).activeAcceptance.documentId, reopened.view.documentId);
+});
+
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
 test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
