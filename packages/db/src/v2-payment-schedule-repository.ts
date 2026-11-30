@@ -102,7 +102,7 @@ export class PaymentScheduleRepository {
       }
       // A command id is tenant-wide: a task-done, draft or withdrawal command with this id refuses (K5B-1, both directions).
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
-      const head = await this.head(client, context.tenantId, jobId);
+      const head = await this.head(client, context.tenantId, jobId, true);
       if (command.expectedVersion !== 0 || head.revision !== command.quoteRevisionId ||
         (await client.query(`SELECT 1 FROM app.v2_payment_schedule WHERE (tenant_id,job_id,quote_revision_id)=($1,$2,$3)`,
           [context.tenantId, jobId, head.revision])).rowCount) throw new PaymentScheduleError("SCHEDULE_STALE");
@@ -158,7 +158,7 @@ export class PaymentScheduleRepository {
         return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:replay.recordedAt.toISOString()};
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
-      const head = await this.head(client, context.tenantId, jobId);
+      const head = await this.head(client, context.tenantId, jobId, true);
       const schedule = await this.schedule(client, context.tenantId, jobId, command.quoteRevisionId);
       if (!schedule || head.revision !== command.quoteRevisionId ||
         await this.currentVersion(client,context.tenantId,jobId,head.revision) !== command.expectedVersion) {
@@ -214,7 +214,7 @@ export class PaymentScheduleRepository {
         return publicDraft(prior);
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
-      const head = await this.head(client, context.tenantId, jobId);
+      const head = await this.head(client, context.tenantId, jobId, true);
       // Checked under the schedule lock: the screen's accepted revision must still be the accepted one.
       if (command.quoteRevisionId !== head.revision) throw new PaymentScheduleError("SCHEDULE_STALE");
       const saved = await this.schedule(client, context.tenantId, jobId, head.revision);
@@ -229,6 +229,10 @@ export class PaymentScheduleRepository {
         await this.freeze(db, Number(head.net), saved, [command.stageIndex], due.at, command.commandId, actor);
         frozen = (await this.frozenRows(client, ...key)).find(row => row.index === command.stageIndex)!;
       }
+      // The screen's amount must be the one frozen (desktop Codex P1 on f84ee361): an approval that committed after
+      // the screen read, before this stage froze, changes it, and the builder must see the new amount first.
+      // Refused before anything is written, so the freeze above rolls back too.
+      if (pounds(frozen.amountPence!) !== command.amount) throw new PaymentScheduleError("SCHEDULE_STALE");
       const drafts = (await this.drafts(client, ...key)).filter(draft => draft.stageIndex === command.stageIndex);
       if (drafts.some(draft => !draft.withdrawnAt)) throw new PaymentScheduleError("STAGE_DRAFT_LIVE");
       const draftNo = drafts.length + 1;
@@ -265,7 +269,7 @@ export class PaymentScheduleRepository {
         if (prior.requestDigest !== requestDigest) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
       } else {
         if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
-        const head = await this.head(client, context.tenantId, jobId);
+        const head = await this.head(client, context.tenantId, jobId, true);
         if (command.quoteRevisionId !== head.revision) throw new PaymentScheduleError("SCHEDULE_STALE");
         const draft = (await this.drafts(client, context.tenantId, jobId, head.revision))
           .find(row => row.stageIndex === command.stageIndex && row.draftNo === command.draftNo);
@@ -319,7 +323,13 @@ export class PaymentScheduleRepository {
       environment: "synthetic_demo", realExternalActions: 0 };
   }
 
-  private async head(client: PoolClient, tenantId: string, jobId: string) {
+  /**
+   * The accepted quote this job is billed against. A fresh write passes lock: it first takes the job row's share lock
+   * (inside app.require_current_job_parties, the same row lock a cancelled acceptance takes FOR UPDATE), so a
+   * cancellation either commits before this read or waits for this write (desktop Codex P1 on f84ee361).
+   */
+  private async head(client: PoolClient, tenantId: string, jobId: string, lock = false) {
+    if (lock) await client.query("SELECT app.require_current_job_parties($1,$2)", [tenantId, jobId]);
     const { rows: [head] } = await client.query<{revision: string; net: string}>(`
       SELECT q.quote_revision_id AS revision, q.snapshot->>'netPence' AS net
       FROM app.job j JOIN app.quote_document_version q
