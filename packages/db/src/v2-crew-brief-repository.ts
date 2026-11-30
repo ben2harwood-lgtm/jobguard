@@ -20,12 +20,20 @@ const trade = z.string().trim().min(1).max(100).refine(text => !text.includes("\
 const UNITS = new Set(["mm", "cm", "m", "m2", "m²", "sq m", "m3", "m³", "lm", "linear m", "kg", "t", "l", "litre", "litres",
   "each", "item", "items", "nr", "no.", "unit", "units", "roll", "rolls", "tile", "tiles", "sheet", "sheets", "bag", "bags",
   "length", "lengths", "point", "points", "door", "doors", "window", "windows", "room", "rooms"]);
-const measured = (quantity: string | null, unit: string | null) =>
-  quantity != null && unit != null && UNITS.has(unit.trim().toLowerCase())
-    ? { quantity, unit: unit.trim() } : { quantity: null, unit: null };
-// A crew record's name: letters, spaces and . ' - only, so no amount or currency mark can ride along.
-const NAME = /^\p{L}[\p{L}\p{M} .'’-]{0,99}$/u;
-const named = (text: string | null | undefined) => text != null && NAME.test(text) ? text : null;
+// The rate baseline's spellings of a unit (packages/core rate-baseline) read as their canonical unit first, so
+// "6 metre" and "6 m" reach the crew the same way (desktop P2 on 56f57715).
+const UNIT_ALIASES: Record<string, string> = { metre: "m", metres: "m", meter: "m", meters: "m", "m²": "m2",
+  "sq m": "m2", "m³": "m3", ea: "each", unit: "each", hr: "hour", hrs: "hour", hour: "hour", hours: "hour" };
+const UNITS_KNOWN = new Set([...UNITS, "hour"]);
+const measured = (quantity: string | null, unit: string | null) => {
+  const plain = unit?.trim().toLowerCase();
+  const canonical = plain == null ? null : UNIT_ALIASES[plain] ?? plain;
+  return quantity != null && canonical != null && UNITS_KNOWN.has(canonical)
+    ? { quantity, unit: canonical } : { quantity: null, unit: null };
+};
+// A task assigned to a crew record shows this fixed label with the record's id (ownerRef). A crew record's display
+// name is still typed text, so "Tess two hundred pounds a day" would reach the crew (desktop P1 on 56f57715).
+const OWNER_LABEL = "Assigned crew member";
 // The access window in a fixed form: days, part of day or a 24-hour time range, up to four parts
 // ("Weekdays 08:30 to 16:00", "Mondays to Fridays mornings only; Saturdays 09:00 to 12:00").
 const DAY = String.raw`(?:mon|tues|wednes|thurs|fri|satur|sun)days?`;
@@ -40,7 +48,7 @@ export const isAccessWindow = (text: string) => ACCESS_WINDOW.test(text);
 const CUSTOM_TITLE = "Planned task";
 // The crew sees a trade by its template name; a trade the builder typed on the plan is shown by a fixed name.
 const TRADE_FALLBACK = "Trade on the plan";
-const CONTENT_VERSION = "v2-crew-brief.v3";
+const CONTENT_VERSION = "v2-crew-brief.v4";
 // A stored brief made before the current contract (an earlier content version, or an access window saved before the
 // fixed form) is kept, but its content is not handed back: it has to be made again (desktop P2 on 9bcbfc14).
 const meetsContract = (content: CrewBriefContent | null) =>
@@ -51,15 +59,20 @@ export const crewBriefQueryV1 = z.strictObject({
   version: z.literal("v2-crew-brief-query.v1"),
   trade: trade.optional(),
 });
-export const crewBriefCommandV1 = z.strictObject({
+// The command's shape before the access-window form is checked: an exact replay of a command saved before the fixed
+// form finds its receipt first (desktop P2 on 56f57715).
+const crewBriefCommandShape = z.strictObject({
   version: z.literal("v2-crew-brief-command.v1"),
   commandId: uuid,
   // The plan's stored trade, exactly: it selects the tasks. The crew sees a label for it (TRADE_FALLBACK).
   trade,
   expectedVersion: z.number().int().min(0).max(2_147_483_646),
+  accessWindow: z.string().trim().min(1).max(200),
+  photoIds: z.array(uuid).max(20).refine(ids => new Set(ids).size === ids.length),
+});
+export const crewBriefCommandV1 = crewBriefCommandShape.extend({
   // Days and times in a fixed form, never free wording.
   accessWindow: z.string().trim().min(1).max(200).refine(isAccessWindow),
-  photoIds: z.array(uuid).max(20).refine(ids => new Set(ids).size === ids.length),
 });
 
 export type CrewBriefQuery = z.infer<typeof crewBriefQueryV1>;
@@ -159,7 +172,7 @@ export class CrewBriefRepository {
   }
 
   async generate(context: VerifiedTenantContext, jobId: string, sessionId: string, input: CrewBriefCommand) {
-    const parsed = crewBriefCommandV1.safeParse(input);
+    const parsed = crewBriefCommandShape.safeParse(input);
     if (!parsed.success) throw new CrewBriefError("CREW_BRIEF_INVALID_COMMAND");
     const command = parsed.data;
     return withTenant(this.pool, context, async database => {
@@ -185,6 +198,8 @@ export class CrewBriefRepository {
         }
         return publicBrief((await this.revision($client, context.tenantId, jobId, prior.trade, prior.briefVersion))!);
       }
+      // A new command needs the fixed form.
+      if (!isAccessWindow(command.accessWindow)) throw new CrewBriefError("CREW_BRIEF_INVALID_COMMAND");
 
       const { rows: [latest] } = await $client.query<BriefRow>(`
         SELECT ${briefColumns} FROM app.v2_crew_brief b WHERE (tenant_id, job_id, trade) = ($1, $2, $3)
@@ -256,7 +271,10 @@ export class CrewBriefRepository {
   private async planTasks(client: PoolClient, tenantId: string, jobId: string) {
     const { rows: [head] } = await client.query<{ quoteRevisionId: string | null; templateKey: string | null; active: boolean }>(`
       SELECT q.quote_revision_id AS "quoteRevisionId", p.template_key AS "templateKey",
-        (a.id IS NOT NULL OR j.accepted_quote_version_id IS NOT NULL) AS active
+        (a.id IS NOT NULL OR j.accepted_quote_version_id IS NOT NULL)
+          -- A job whose latest closed/reopened event is a closure briefs no crew (as v2-plan-clashes reads it).
+          AND COALESCE((SELECT w.kind FROM app.job_work_state_event w WHERE (w.tenant_id, w.job_id) = (j.tenant_id, j.id)
+            AND w.kind IN ('closed', 'reopened') ORDER BY w.sequence DESC LIMIT 1), 'reopened') <> 'closed' AS active
       FROM app.job j
       LEFT JOIN app.job_activation a ON (a.tenant_id, a.job_id) = (j.tenant_id, j.id)
       LEFT JOIN app.quote_document_version q ON (q.tenant_id, q.job_id, q.id) = (j.tenant_id, j.id,
@@ -369,18 +387,7 @@ export class CrewBriefRepository {
     `, [plan.tenantId, plan.jobId, photoIds]);
     const photos = photoIds.map(id => found.find(photo => photo.evidenceId === id));
     if (photos.some(photo => !photo)) throw new CrewBriefError("CREW_BRIEF_PHOTO_NOT_FOUND");
-    // A task assigned to a crew record (C3C assigneeRef) shows that record's latest name, so a
-    // reassignment or a name correction changes the brief and marks the old one out of date.
-    const refs = [...new Set(tasks.flatMap(task => task.assigneeRef ? [task.assigneeRef] : []))];
-    const { rows: crew } = refs.length ? await client.query<{ crewId: string; displayName: string }>(`
-      SELECT DISTINCT ON (crew_id) crew_id AS "crewId", display_name AS "displayName"
-      FROM app.v2_crew_contact WHERE tenant_id = $1 AND crew_id = ANY($2::uuid[])
-      ORDER BY crew_id, revision DESC
-    `, [plan.tenantId, refs]) : { rows: [] };
-    const crewName = new Map(crew.map(row => [row.crewId, row.displayName]));
-    // Only a crew record's name is shown: a name typed on the plan is unverified text, so it is left out (desktop P1
-    // on 9bcbfc14: "Tess - two hundred pounds a day" is all letters).
-    const owner = (task: (typeof tasks)[number]) => task.assigneeRef ? named(crewName.get(task.assigneeRef)) : null;
+    const owner = (task: (typeof tasks)[number]) => task.assigneeRef ? OWNER_LABEL : null;
     // A template task's own name; a custom task's title is the quote line's wording, so it gets a fixed one.
     const title = (key: string) => plan.template.tasks.find(entry => entry.key === key)?.title ?? CUSTOM_TITLE;
     return {
