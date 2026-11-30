@@ -84,44 +84,41 @@ function words(text: string): Set<string> {
 function tokens(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) ?? []).map(token => /[\p{L}\p{N}]/u.test(token) ? singular(token) : "|");
 }
-/** Quantities said as words: "thirteen double sockets", "a pair of doors". */
+/** Quantities said as words: "thirteen double sockets". */
 const NUMBER_WORDS = new Set(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
   "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty",
-  "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "dozen", "pair", "couple"]);
-/** Supplying the item: covered by an item's fitted price and a material's sell price. */
-const SUPPLY = new Set(["supply", "supplied", "supplying", "new"]);
-/** Fitting the item: covered by an item's fitted price, never by a material's cost. */
-const FITTING = new Set(["fit", "fitted", "fitting", "install", "installed", "installing", "hang", "hung", "hanging", "lay",
-  "laid", "laying", "mount", "mounted", "mounting"]);
-/** Words that never change what is priced: "box of the screws". "x" is kept, because "4 x 2 timber" names a size. */
-const FILLER = new Set(["a", "an", "the", "of"]);
+  "sixty", "seventy", "eighty", "ninety", "hundred", "thousand"]);
 const isNumber = (token: string): boolean => /^\p{N}+$/u.test(token) || NUMBER_WORDS.has(token);
+/** The only ways a line may start before its quantity and name. A material is a cost, so only "supply" leads it. */
+const ITEM_LEADS: readonly (readonly string[])[] = [[], ["supply"], ["fit"], ["install"], ["hang"], ["lay"], ["supply", "and", "fit"],
+  ["supply", "and", "install"]];
+const MATERIAL_LEADS: readonly (readonly string[])[] = [[], ["supply"]];
 
-/** "1,200" is one number, not a list. */
-function groupedNumbers(text: string): string {
-  return text.replace(/(\p{N}),(?=\p{N}{3}(?!\p{N}))/gu, "$1");
+/** One spelling for a line: "1,200" is one number, "4 × 2" is "4 x 2", and "&" is "and". */
+function plain(text: string): string {
+  return text.toLowerCase().replace(/(\p{N}),(?=\p{N}{3}(?!\p{N}))/gu, "$1").replace(/(\p{N})\s*[×x]\s*(?=\p{N})/gu, "$1 x ")
+    .replace(/&/gu, " and ").replace(/\s+/gu, " ").trim();
 }
 
 /**
- * An item or material rate prices a line only when the line is the rate's name and nothing else, apart from a quantity
- * before it ("six", "12", "two boxes of"), supplying words, and, for an item, fitting words ("supply and fit"). Any
- * other word, such as a place, a second thing, other work or a finishing step ("in the hall", "and wire", "strip out",
- * "then test"), leaves the line needing a price. A missed match only costs the builder a typed price; a wrong one would
- * price work the rate does not cover. A material is a cost, so a line that also fits it needs a fitted-item rate.
- * Every start is tried, so a full name such as "4 x 2 timber" is matched before its numbers are read as a quantity.
+ * An item or material rate prices a line only when the line is exactly: an allowed lead ("supply and fit"), an
+ * optional count ("six", "12"), then the rate's name, word for word with plurals dropped. Anything else, such as a
+ * place, a size or rating, a second thing or other work, leaves the line needing a price. A missed match only costs
+ * the builder a typed price; a wrong one would price work the rate does not cover.
  */
 function nameIsTheLine(rate: PriceBookRate, lineTokens: readonly string[]): boolean {
-  const name = tokens(rate.name).filter(token => token !== "|" && !FILLER.has(token));
-  if (name.length === 0) return false;
-  const core = lineTokens.filter(token => !FILLER.has(token));
-  const unitWord = normalUnit(rate.unit);
-  const leads = (token: string): boolean => token === "|" || token === "and" || SUPPLY.has(token) || isNumber(token)
-    || token === unitWord || (rate.kind === "item" && FITTING.has(token));
-  for (let start = 0; start + name.length <= core.length; start += 1) {
-    if (name.every((word, offset) => core[start + offset] === word) && core.slice(start + name.length).every(token => token === "|")) return true;
-    if (!leads(core[start]!)) return false;
-  }
-  return false;
+  const name = tokens(plain(rate.name));
+  if (name.length === 0 || name.includes("|")) return false;
+  const leads = rate.kind === "material" ? MATERIAL_LEADS : ITEM_LEADS;
+  const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((token, i) => token === b[i]);
+  let end = lineTokens.length;
+  while (end > 0 && lineTokens[end - 1] === "|") end -= 1; // a full stop at the end changes nothing
+  const line = lineTokens.slice(0, end);
+  return leads.some(lead => {
+    if (!same(line.slice(0, lead.length), lead)) return false;
+    const rest = line.slice(lead.length);
+    return same(rest, name) || (rest.length > 0 && isNumber(rest[0]!) && same(rest.slice(1), name));
+  });
 }
 
 /**
@@ -133,7 +130,7 @@ function nameIsTheLine(rate: PriceBookRate, lineTokens: readonly string[]): bool
 function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, lineTokens: readonly string[]): number | null {
   if (rate.trade !== line.trade) return null;
   const lineUnit = normalUnit(line.unit), rateUnit = normalUnit(rate.unit);
-  const named = [...words(rate.name)].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
+  const named = [...words(plain(rate.name))].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
   const nameFits = named.length > 0 && named.every(word => lineWords.has(word));
   if (!nameFits) return null;
   if (rate.kind === "labour") return lineUnit === rateUnit ? named.length : null;
@@ -144,30 +141,14 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   return unitFits ? named.length : null;
 }
 
-/** Where a line can join one item to another: "and", "plus", "then", "&", "+", a comma or a semicolon. */
-const ITEM_JOINS = /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[&+;,]/u;
-/** Words that say what is done, not what is priced: "supply and fit", "remove and refit", "fit, then test". */
-const WORK_VERBS = new Set(["install", "hang", "rehang", "refit", "reinstall", "remove", "removal", "strip", "test", "commission",
-  "connect", "reconnect", "disconnect", "dispose", "take", "out", "lay", "replace", "renew", "repair", "move", "relocate"]);
-/** A work verb in any common form: "cutting", "tested", "installed". */
-function isWorkVerb(word: string): boolean {
-  if (WORK_VERBS.has(word) || SUPPLY.has(word) || FITTING.has(word)) return true;
-  for (const suffix of ["ing", "ed"]) {
-    if (!word.endsWith(suffix)) continue;
-    const stem = word.slice(0, -suffix.length);
-    if ([stem, `${stem}e`, stem.slice(0, -1)].some(base => WORK_VERBS.has(base))) return true;
-  }
-  return false;
-}
-
 /**
- * A line names several items when two or more of its joined parts hold a word that is not a work word: "double sockets
- * and single sockets", "doors, then skirting" and "grout and silicone" do; "supply and fit double sockets" and "fit
- * double sockets, then test" do not. One rate never prices several items.
+ * A line names several items when anything is joined after its lead: "and", "plus", "then", a comma, a semicolon or
+ * "+". Only "supply and fit" (or "supply and install") at the start is one piece of work. One rate never prices several
+ * items, so the builder prices a joined line.
  */
 function namesSeveralItems(description: string): boolean {
-  const parts = groupedNumbers(description.toLowerCase()).split(new RegExp(ITEM_JOINS.source, "gu"));
-  return parts.filter(part => [...words(part)].some(word => !isWorkVerb(word) && !isNumber(word))).length > 1;
+  const text = plain(description).trim().replace(/^supply and (?:fit|install)\b/u, "");
+  return /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[;,+]/u.test(text);
 }
 
 /**
@@ -185,7 +166,7 @@ export function priceFromBook(lines: readonly PriceableLine[], rates: readonly P
     const line = parsed.data;
     if (line.unitPricePence !== null) return { source: "said", unitPricePence: line.unitPricePence };
     if (namesSeveralItems(line.description)) return { source: "needs_price", unitPricePence: null, reason: "several_items" };
-    const lineWords = words(line.description), lineTokens = tokens(groupedNumbers(line.description));
+    const text = plain(line.description), lineWords = words(text), lineTokens = tokens(text);
     const scored = book.flatMap(rate => { const score = fit(rate, line, lineWords, lineTokens); return score === null ? [] : [{ rate, score }]; });
     if (scored.length === 0) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };
     const best = Math.max(...scored.map(item => item.score));
