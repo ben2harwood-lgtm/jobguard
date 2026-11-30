@@ -389,3 +389,41 @@ it("P1-9: a room price moves with its mode into a room left itemised, so it is n
   expect(fetch).not.toHaveBeenCalled();
   expect(alerts(p.render())).toMatch(/not applied/u);
 });
+
+// Coordinator pre-review of 510ba629c: two rows that share only a split ancestor are a valid quote.
+it.each([
+  ["A: part A merged with another row, part B accepted", [
+    { id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    { id: "d", description: "Paint walls — part A", room: "Kitchen", pence: 10000, disposition: "merged", parents: ["a"] },
+    { id: "e", description: "Paint walls — part B", room: "Kitchen", pence: 10000, parents: ["a"] },
+    { id: "x", description: "Fit units", room: "Kitchen", pence: 70000, disposition: "merged" },
+    { id: "m", description: "Paint walls — part A + Fit units", room: "Kitchen", pence: 80000, parents: ["d", "x"] }]],
+  ["B: part B moved to the lounge, then one price for the kitchen", [
+    { id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    { id: "d", description: "Paint walls — part A", room: "Kitchen", pence: 10000, disposition: "merged", parents: ["a"] },
+    { id: "e", description: "Paint walls — part B", room: "Lounge", pence: 10000, parents: ["a"] },
+    { id: "x", description: "Fit units", room: "Kitchen", pence: 70000, disposition: "merged" },
+    { id: "m", description: onePriceDescription("Kitchen", ["Paint walls — part A", "Fit units"]), room: "Kitchen", pence: 90000, parents: ["d", "x"] }]],
+] as const)("split siblings may count side by side: %s", async (_name, rows) => {
+  const result = rooms(rows.map(row => "parents" in row ? { ...row, parents: [...row.parents] } : { ...row })), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(alerts(p.render())).not.toMatch(/comes from work already counted inside/u);
+  expect(sent(fetch)).toEqual(["review"]);
+});
+it("the deep case is still refused: a combined row of a combined row, with its consumed work accepted again and split", async () => {
+  const result = rooms([
+    { id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    { id: "b", description: "Fit units", room: "Kitchen", pence: 70000, disposition: "merged" },
+    { id: "c", description: "Paint walls + Fit units", room: "Kitchen", pence: 90000, disposition: "merged", parents: ["a", "b"] },
+    { id: "x", description: "Tile floor", room: "Kitchen", pence: 10000, disposition: "merged" },
+    { id: "E", description: "Paint walls + Fit units + Tile floor", room: "Kitchen", pence: 100000, parents: ["c", "x"] },
+    { id: "d", description: "Paint walls — part A", room: "Kitchen", pence: 10000, parents: ["a"] },
+  ]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(alerts(p.render())).toMatch(/comes from work already counted inside/u);
+  expect(fetch).not.toHaveBeenCalled();
+});

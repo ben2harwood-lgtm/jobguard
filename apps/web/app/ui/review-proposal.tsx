@@ -85,8 +85,19 @@ const refuseReasons:string[]=[
     :`‘${line.description}’ combines other rows, so its quantity stays 1. Set the quantity back to 1, or split the row to itemise it.`),
   // RT-FIX-24 repair 4 (P1-8): work a counted combined row consumed can't count again through another row's lineage
   // (accepted again, then split): checked on every save and confirm, existing drafts included.
-  ...(()=>{const consumed=new Map<string,Line>();for(const child of lines.filter(line=>countsTowardTotal(line)&&isCombinedRow(line)))for(const id of ancestorsOf(child))if(!consumed.has(id))consumed.set(id,child);
-    return lines.filter(line=>countsTowardTotal(line)&&!combinedParents.has(line.scopeItemId)).flatMap(line=>{const mine=ancestorsOf(line);const owner=[...mine].map(id=>consumed.get(id)).find(child=>child&&child!==line&&!mine.has(child.scopeItemId));
+  // Work is consumed where a combined row's own edge enters it (a merge edge). A split divides its parent's work between
+  // its children, so rows that meet only above a split ancestor they share (a split, then a merge of one part) are valid.
+  ...(()=>{const byScope=new Map(lines.map(row=>[row.scopeItemId,row]));
+    const reach=(start:Line)=>{const consumed=new Set<string>(),all=new Set<string>(),seen=new Set<string>();const stack=[start];
+      while(stack.length){const row=stack.pop()!;if(seen.has(row.scopeItemId))continue;seen.add(row.scopeItemId);const merge=isCombinedRow(row);
+        for(const id of row.parentScopeItemIds){all.add(id);if(merge)consumed.add(id);const parent=byScope.get(id);if(parent)stack.push(parent)}}
+      return{consumed,all}};
+    const counted=lines.filter(countsTowardTotal),reached=new Map(counted.map(row=>[row,reach(row)]));
+    const conflict=(one:Line,two:Line)=>{const a=reached.get(one)!,b=reached.get(two)!;if(a.all.has(two.scopeItemId)||b.all.has(one.scopeItemId))return false;
+      const shared=[...a.all].filter(id=>b.all.has(id)),under=new Set<string>();
+      for(const id of shared){const row=byScope.get(id);if(row?.disposition==="split")for(const above of ancestorsOf(row))under.add(above)}
+      return shared.some(id=>(a.consumed.has(id)||b.consumed.has(id))&&!under.has(id))};
+    return counted.filter(line=>!combinedParents.has(line.scopeItemId)).flatMap(line=>{const owner=counted.find(other=>other!==line&&isCombinedRow(other)&&conflict(line,other))??counted.find(other=>other!==line&&conflict(line,other));
       return owner?[`‘${line.description}’ comes from work already counted inside ‘${owner.description}’. Undo the one price or split the combined row instead.`]:[]})})(),
 ];
 const invalidPrice=priceReasons.length>0;
