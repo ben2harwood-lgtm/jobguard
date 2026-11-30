@@ -2967,7 +2967,7 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
         { code: "CREW_BRIEF_INVALID_COMMAND" }, `free wording in the access window: ${accessWindow}`);
     }
     // A brief is made for a trade on the plan, named exactly as stored; a trade the plan doesn't have is not found.
-    await assert.rejects(crewBriefs.generate(jobId, command("tiler £250", { expectedVersion: (await latest()).version })),
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler £250", { expectedVersion: 0 })),
       { code: "CREW_BRIEF_TRADE_NOT_FOUND" });
     await assert.rejects(crewBriefs.generate(jobId, command("til\0er", { expectedVersion: (await latest()).version })),
       { code: "CREW_BRIEF_INVALID_COMMAND" });
