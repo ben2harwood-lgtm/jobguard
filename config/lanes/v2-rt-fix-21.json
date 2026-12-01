@@ -53,7 +53,8 @@
         "packages/ai/src/redteam/test/plain-draft-rt17-records.ts",
         "packages/ai/src/redteam/test/plain-draft-rt17-records.v1.json",
         "packages/core/src/job-understanding.ts",
-        "packages/db/test/capture.integration.test.ts"
+        "packages/db/test/capture.integration.test.ts",
+        "packages/ai/src/redteam/rt-fix-21-r5.test.ts"
       ]
     }
   }
