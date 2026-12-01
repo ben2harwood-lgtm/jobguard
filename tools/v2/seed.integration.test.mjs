@@ -5801,26 +5801,32 @@ test("EXTRAS-GUARD: a withdrawal is refused after the final-account lock, and a 
   const extra = await x.propose("fictional threshold strip", 1500);
   const { rows: [revision] } = await admin.query(`SELECT tenant_id, confirmed_by_membership_id AS actor FROM app.variation_revision
     WHERE id = $1`, [extra.revisionId]);
-  await admin.query("BEGIN");
+  // A stand-in lock row, written with its own checks off and committed, so main's real withdrawal runs the guard as runtime.
+  const lockId = randomUUID();
+  const replica = async sql => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await sql();
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  };
+  await replica(() => admin.query(`INSERT INTO app.final_account_lock(tenant_id, job_id, id, final_account_revision_id,
+    baseline_quote_version_id, capture_register_hash, line_set_hash, scope_disposition_hash, snapshot_digest, snapshot, declaration,
+    declaration_version, onboarding_terms_version, locking_membership_id, locked_at, command_id, audit_event_id)
+    VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid(), $4, $4, $4, $4, '{}',
+    'I''ve reviewed the work and extras on this job and this is my complete final account.', 'final_account_declaration.v1',
+    'synthetic_final_check_terms.v1', $5, clock_timestamp(), gen_random_uuid(), gen_random_uuid())`,
+  [revision.tenant_id, x.jobId, lockId, "a".repeat(64), revision.actor]));
   try {
-    // Only a stand-in lock row (its own checks off), then the guard runs as usual on main's own withdrawal insert.
-    await admin.query("SET LOCAL session_replication_role = replica");
-    const hash = "a".repeat(64);
-    await admin.query(`INSERT INTO app.final_account_lock(tenant_id, job_id, id, final_account_revision_id, baseline_quote_version_id,
-      capture_register_hash, line_set_hash, scope_disposition_hash, snapshot_digest, snapshot, declaration, declaration_version,
-      onboarding_terms_version, locking_membership_id, locked_at, command_id, audit_event_id)
-      VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), $3, $3, $3, $3, '{}',
-      'I''ve reviewed the work and extras on this job and this is my complete final account.', 'final_account_declaration.v1',
-      'synthetic_final_check_terms.v1', $4, clock_timestamp(), gen_random_uuid(), gen_random_uuid())`,
-    [revision.tenant_id, x.jobId, hash, revision.actor]);
-    await admin.query("SET LOCAL session_replication_role = origin");
-    // The guard reads as its definer under FORCE RLS, so it needs the tenant every runtime transaction sets.
-    await admin.query("SELECT set_config('app.tenant_id', $1, true)", [revision.tenant_id]);
-    await assert.rejects(admin.query(`INSERT INTO app.variation_rejection(id, tenant_id, job_id, variation_id, revision_id,
-      actor_membership_id, reason_code, rejected_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'customer_did_not_approve', now())`,
-    [revision.tenant_id, x.jobId, extra.id, extra.revisionId, revision.actor]), { message: "VARIATION_LOCKED_BY_FINAL_ACCOUNT" });
+    const before = await x.rows();
+    await assert.rejects(x.reject(extra), { code: "VARIATION_LOCKED_BY_FINAL_ACCOUNT" });
+    assert.deepEqual(await x.rows(), before);
   } finally {
-    await admin.query("ROLLBACK");
+    await replica(() => admin.query("DELETE FROM app.final_account_lock WHERE id = $1", [lockId]));
   }
   // While Close or the final-account lock holds the job, Extras doesn't wait behind it: the command is a conflict to retry.
   await admin.query("BEGIN");
