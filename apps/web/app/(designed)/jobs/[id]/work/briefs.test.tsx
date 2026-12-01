@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepNewer } from "./briefs";
+import { keepNewer, readSequence } from "./briefs";
 
 const brief = (trade: string, version: number, current = true) => ({ trade, version, current, commandId: `c-${trade}-${version}`,
   actorMembershipId: "m", recordedAt: new Date("2026-12-01T10:00:00Z"), content: null });
@@ -21,5 +21,15 @@ describe("V2-D5B-B Briefs refresh ordering", () => {
   it("uses the response as it is when nothing is shown yet", () => {
     const next = { trades: [], briefs: [], code: "QUOTE_NOT_ACCEPTED" as const };
     expect(keepNewer(undefined, next)).toBe(next);
+  });
+});
+
+describe("V2-D5B-B Briefs read sequence", () => {
+  it("only the newest of overlapping reads may land, whatever order they return in", () => {
+    const ticket = readSequence();
+    const initial = ticket(), firstRefresh = ticket(), secondRefresh = ticket();
+    expect([initial(), firstRefresh(), secondRefresh()]).toEqual([false, false, true]);
+    const later = ticket();
+    expect([secondRefresh(), later()]).toEqual([false, true]);
   });
 });
