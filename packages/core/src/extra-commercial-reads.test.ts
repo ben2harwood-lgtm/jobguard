@@ -109,6 +109,24 @@ describe("work list precedence", () => {
     expect(state(base({ entitlement: { flags: ["ancillary_rule"], validDecision: "included_in_rate" } }))).toBe("included_withdraw");
     expect(state(base({ lifecycle: "rejected", entitlement: { flags: ["ancillary_rule"], validDecision: "included_in_rate" } }))).toBe("rejected");
   });
+  it("CC-S2c: an unflagged extra the guard still holds needs a decision, and a stale price needs pricing again", () => {
+    // A decision made before an order revision (or an inherited included/unclear hold) holds approval with no flag at all.
+    expect(state(base({ entitlement: { flags: [], validDecision: null, reconsider: true } }))).toBe("waiting_for_entitlement_decision");
+    expect(state(logged({ entitlement: { flags: [], validDecision: null, reconsider: true } }))).toBe("waiting_for_entitlement_decision");
+    // A current unclear decision on an unflagged binding is held unclear, not sent to the supervisor (#1152 item 2).
+    expect(state(base({ entitlement: { flags: [], validDecision: "unclear", reconsider: true } }))).toBe("held_unclear");
+    expect(state(base({ entitlement: { flags: [], validDecision: "included_in_rate", reconsider: true } }))).toBe("included_withdraw");
+    // No decision clears a price that no longer matches the current order: the surveyor prices again first.
+    for (const validDecision of [null, "additional", "unclear"] as const) {
+      expect(state(base({ entitlement: { flags: ["order_revised"], validDecision, needsReprice: true } }))).toBe("waiting_for_pricing");
+      expect(state(logged({ entitlement: { flags: ["order_revised"], validDecision, needsReprice: true } }))).toBe("waiting_for_pricing");
+    }
+    // Neither applies once the outcome is final.
+    expect(state(base({ lifecycle: "approved", entitlement: { flags: [], validDecision: null, reconsider: true, needsReprice: true } }))).toBe("approved_not_exported");
+    expect(state(base({ lifecycle: "rejected", entitlement: { flags: [], validDecision: null, reconsider: true, needsReprice: true } }))).toBe("rejected");
+    // Absent reads as false (the v1 input).
+    expect(state(base({ entitlement: { flags: [], validDecision: null, reconsider: false, needsReprice: false } }))).toBe("waiting_for_contractor_approval");
+  });
   it("unknown evidence rules are not missing evidence", () => {
     expect(state(logged({ evidence: null }))).toBe("priced_not_submitted");
   });

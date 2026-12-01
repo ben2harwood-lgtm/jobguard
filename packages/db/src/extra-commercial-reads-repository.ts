@@ -93,7 +93,7 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     WHERE tenant_id=$1 AND id IN(SELECT origin_revision_id FROM extras UNION SELECT current_revision_id FROM extras)`, "t.id"],
   ["order_lines", `SELECT revision_id,position,scope_item_id,client_line_reference,sor_code,unit,quantity,rate_pence FROM app.work_order_line
     WHERE tenant_id=$1 AND revision_id IN(SELECT origin_revision_id FROM extras UNION SELECT current_revision_id FROM extras)`, "t.revision_id,t.position"],
-  ["contract_versions", `SELECT cv.id,cv.contract_id,cv.revision,cv.rule_version_id,rv.revision rule_revision FROM app.client_contract_version cv
+  ["contract_versions", `SELECT cv.id,cv.contract_id,cv.revision,cv.rule_version_id,rv.revision rule_revision,cv.document->'inclusionRule' inclusion_rule FROM app.client_contract_version cv
     JOIN app.approval_rule_version rv ON(rv.tenant_id,rv.id)=(cv.tenant_id,cv.rule_version_id) WHERE cv.tenant_id=$1 AND cv.id IN(SELECT contract_version_id FROM extras)`, "t.id"],
   ["rate_items", `SELECT i.version_id,i.code,i.description,i.unit,i.rate_pence,s.reference,s.effective_from::text effective_from FROM app.sor_item i
     JOIN app.sor_version s ON(s.tenant_id,s.id)=(i.tenant_id,i.version_id)
@@ -102,6 +102,20 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
   ["rate_includes", `SELECT x.version_id,x.code,x.includes_text FROM app.sor_item_includes x
     WHERE x.tenant_id=$1 AND (x.version_id,x.code) IN(SELECT sor_version_id,sor_code FROM extras WHERE sor_code IS NOT NULL
      UNION SELECT basis_sor_version_id,basis_sor_code FROM bindings WHERE basis_sor_code IS NOT NULL)`, "t.version_id,t.code"],
+  // CC-S2c: the current (latest) binding judged by the guard's own routines (0787, EXECUTE for the runtime since 0789), in the same snapshot.
+  ["entitlement", `SELECT x.extra_id variation_id,cb.id binding_id,app.xa_entitlement_flags($1,x.job_id,x.extra_id,cb.id) flags,
+     CASE WHEN cb.id IS NULL THEN NULL ELSE app.xa_entitlement_valid_outcome($1,x.job_id,x.extra_id,cb.id) END valid_outcome,
+     CASE WHEN cb.id IS NULL THEN false ELSE app.xa_entitlement_needs_reprice($1,x.job_id,x.extra_id,cb.id) END needs_reprice,
+     CASE WHEN cb.id IS NULL THEN NULL ELSE app.xa_entitlement_inherited_outcome($1,x.job_id,x.extra_id,cb.id) END inherited_outcome
+    FROM extras x LEFT JOIN LATERAL (SELECT b.id FROM app.extra_approval_revision_binding b WHERE (b.tenant_id,b.job_id,b.variation_id)=($1,x.job_id,x.extra_id)
+     ORDER BY b.logical_revision DESC LIMIT 1) cb ON true`, "t.variation_id"],
+  ["decisions", `SELECT d.variation_id,d.decision_number,d.binding_id,d.work_order_revision_id,d.outcome,d.reason_code,d.rationale,to_jsonb(d.flags) flags,
+     d.actor_membership_id,d.decided_at FROM app.extra_entitlement_decision d
+    WHERE d.tenant_id=$1 AND d.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR d.variation_id=$3)`, "t.variation_id,t.decision_number"],
+  ["request_evidence", `SELECT l.request_id,l.item_count,
+     coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256) ORDER BY e.ordinal)
+      FROM app.extra_request_evidence e WHERE (e.tenant_id,e.request_id)=(l.tenant_id,l.request_id)),'[]'::jsonb) items
+    FROM app.extra_request_evidence_list l WHERE l.tenant_id=$1 AND l.request_id IN(SELECT id FROM requests)`, "t.request_id"],
   ["export_lines", `SELECT l.id,l.extra_id,l.batch_id,l.approval_request_id,l.approved_net_pence,b.server_recorded_at exported_at FROM app.billing_export_line l
     JOIN app.billing_export_batch b ON(b.tenant_id,b.id)=(l.tenant_id,l.batch_id) WHERE l.tenant_id=$1 AND l.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR l.extra_id=$3)`, "t.id"],
   ["matches", `SELECT m.export_line_id,f.source,f.invoice_number,m.external_invoice_line_id,f.job_id,f.id fact_id,f.source_event_id FROM app.billing_line_match m
@@ -159,10 +173,11 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
   const extras = set("extras"), events = set("events"), sor = set("sor"), bindings = set("bindings"), requests = set("requests"), steps = set("steps"),
     escalations = set("escalations"), links = set("links"), duplicateLinks = set("duplicate_links"), orderRevisions = set("order_revisions"), orderLines = set("order_lines"),
     contractVersions = set("contract_versions"), rateItems = set("rate_items"), rateIncludes = set("rate_includes"), exportLines = set("export_lines"), matches = set("matches"), runs = set("runs"),
-    allocations = set("allocations"), billingFacts = set("billing_facts");
+    allocations = set("allocations"), billingFacts = set("billing_facts"), entitlement = set("entitlement"), decisions = set("decisions"), requestEvidence = set("request_evidence");
   const by = <T extends Row>(rows: T[], key: string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = r[key] as string; const bucket = m.get(k); if (bucket) bucket.push(r); else m.set(k, [r]); } return m; };
   const ev = by(events, "variation_id"), bi = by(bindings, "variation_id"), rq = by(requests, "variation_id"), st = by(steps, "request_id"), es = by(escalations, "request_id"),
-    lk = by(links, "variation_id"), ex = by(exportLines, "extra_id"), sr = by(sor, "variation_id");
+    lk = by(links, "variation_id"), ex = by(exportLines, "extra_id"), sr = by(sor, "variation_id"), en = by(entitlement, "variation_id"), de = by(decisions, "variation_id"),
+    re = new Map(requestEvidence.map(r => [r.request_id as string, r]));
   const revisions = new Map(orderRevisions.map(r => [r.id as string, { ...r, lines: orderLines.filter(l => l.revision_id === r.id) } as Row & { lines: Row[] }]));
   return {
     extras: extras.map(e => {
@@ -180,7 +195,8 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
       const lineAllocations = allocations.filter(a => ownMatches.some(m => a.run_job_id === m.job_id && a.run_source === m.source
         && a.run_invoice_number === m.invoice_number && a.external_invoice_line_id === m.external_invoice_line_id));
       return { row: e, id, jobId: e.job_id as string, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null,
-        requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [] }) as Row & { steps: Row[]; escalations: Row[] }), links: lk.get(id) ?? [],
+        requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [], evidence: re.get(r.id as string) ?? null }) as Row & { steps: Row[]; escalations: Row[]; evidence: Row | null }), links: lk.get(id) ?? [],
+        entitlement: en.get(id)?.[0] ?? null, decisions: de.get(id) ?? [],
         duplicateLinks: duplicateLinks.filter(l => l.duplicate_id === id || l.canonical_id === id),
         originRevision: revisions.get(e.origin_revision_id as string) ?? null, currentRevision: revisions.get(e.current_revision_id as string) ?? null,
         contract: contractVersions.find(c => c.id === e.contract_version_id) ?? null,
@@ -236,6 +252,37 @@ function billingTotals(e: Extra) {
   return { billedNet: serializeExactPence(sum(lines.map(l => l.billed))), creditedNet: serializeExactPence(sum(lines.map(l => l.credited))),
     paidNet: serializeExactPence(sum(lines.map(l => l.paid))), rejected: lines.some(l => l.rejected) };
 }
+const inclusionRule = (e: Extra) => {
+  const r = e.contract?.inclusion_rule as { ratesIncludeAncillaries?: "yes" | "no" | "unknown"; clause?: string } | null | undefined;
+  return r ? { recorded: true, ratesIncludeAncillaries: r.ratesIncludeAncillaries ?? "unknown", clause: r.clause ?? null } : { recorded: false, ratesIncludeAncillaries: "unknown" as const, clause: null };
+};
+const decisionOf = (d: Row) => ({ decisionNumber: Number(d.decision_number), bindingId: d.binding_id as string, workOrderRevisionId: d.work_order_revision_id as string,
+  outcome: d.outcome as "additional", reasonCode: d.reason_code as "not_on_order", rationale: d.rationale as string, flags: d.flags as "no_rate_code"[],
+  actorMembershipId: d.actor_membership_id as string, decidedAt: iso(d.decided_at) });
+/**
+ * The current binding's entitlement state, as app.xa_entitlement_blocked judges it from the same four routines: the valid decision is the latest one
+ * on the binding made against the order's current revision; decisions that exist but none valid (an order revision since) need a fresh one; an
+ * included or unclear hold on an earlier binding carries over to an undecided reprice.
+ */
+function entitlementState(e: Extra) {
+  const x = e.entitlement;
+  if (!x) throw new ExtraCommercialReadError("INCONSISTENT_WORK_INPUT");
+  const binding = (x.binding_id as string | null) ?? null, flags = (x.flags as string[]) as "no_rate_code"[];
+  const own = binding === null ? [] : e.decisions.filter(d => d.binding_id === binding);
+  const valid = own.filter(d => d.work_order_revision_id === e.row.current_revision_id).at(-1) ?? null;
+  if ((valid?.outcome ?? null) !== ((x.valid_outcome as string | null) ?? null)) throw new ExtraCommercialReadError("INCONSISTENT_WORK_INPUT");
+  const staleDecision = valid === null && own.length > 0, inherited = (x.inherited_outcome as "additional" | null) ?? null, needsReprice = Boolean(x.needs_reprice);
+  const reconsider = valid !== null ? valid.outcome !== "additional" : staleDecision || (inherited !== null && inherited !== "additional");
+  const blocked = binding !== null && (needsReprice || (valid !== null ? valid.outcome !== "additional" : own.length > 0 || (inherited ?? "additional") !== "additional" || flags.length > 0));
+  return { bindingId: binding, flags, latestDecisionNumber: e.decisions.reduce((m, d) => Math.max(m, Number(d.decision_number)), 0),
+    validDecision: valid ? decisionOf(valid) : null, staleDecision, inheritedOutcome: inherited, needsReprice, blocked, reconsider };
+}
+/** The state without the classifier-only `reconsider` (it is `blocked` without the reprice part). */
+const publicState = ({ reconsider: _reconsider, ...rest }: ReturnType<typeof entitlementState>) => rest;
+const requestEvidenceOf = (r: Extra["requests"][number]) => r.evidence
+  ? { status: "recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision), items: r.evidence.items as { ordinal: number; role: "origin_photo"; evidenceId: string; sha256: string }[] }
+  : { status: "not_recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision) };
+
 function workInput(e: Extra, scope: Scope): ExtraWorkInput {
   const latest = e.requests.at(-1) ?? null, life = lifecycle(e);
   const group = scope.jobs.find(j => j.jobId === e.jobId)?.duplicateGroups.find(g => g.extras.some(x => x.extraId === e.id)) ?? null;
@@ -246,7 +293,11 @@ function workInput(e: Extra, scope: Scope): ExtraWorkInput {
     evidence: null,
     priced: life === "logged" ? e.bindings.length > 0 || e.sor !== null : latest?.net_pence !== null && latest?.net_pence !== undefined,
     request: life === "logged" ? null : latest ? { nextStep: latest.outcome_kind ? null : nextStep(latest) } : null,
-    entitlement: { flags: null, validDecision: null },
+    entitlement: (() => {
+      const x = entitlementState(e);
+      // A decision is recorded against a binding (xa_decide_entitlement), so an unbound capture is not offered one: submitting binds it.
+      return x.bindingId === null ? { flags: [], validDecision: null } : { flags: x.flags, validDecision: x.validDecision?.outcome ?? null, reconsider: x.reconsider, needsReprice: x.needsReprice };
+    })(),
     duplicate: { unresolved: group !== null, excludedMembershipIds: [] },
     billing: life === "exported" ? billingTotals(e) : null,
   };
@@ -311,6 +362,7 @@ export class ExtraCommercialReadRepository {
     return this.read(context, session, "entitlement_context", jobId, extraId, async (_db, scope, facts) => {
       const e = facts.extras[0]!, binding = e.bindings.at(-1) ?? null, s = e.sor, item = e.rateItem, contract = e.contract;
       if (!contract) throw new ExtraCommercialReadError("NOT_FOUND");
+      const state = entitlementState(e), latestRequest = e.requests.at(-1) ?? null;
       const groups = scope.jobs.find(j => j.jobId === e.jobId)!.duplicateGroups.filter(g => g.extras.some(x => x.extraId === e.id));
       return extraEntitlementContextV1.parse({
         version: "extra-entitlement-context.v1", environment: "synthetic_demo", jobId: e.jobId, extraId: e.id,
@@ -321,7 +373,8 @@ export class ExtraCommercialReadRepository {
         rateItem: item ? { rateListVersionId: item.version_id, rateListReference: item.reference, effectiveFrom: item.effective_from, code: item.code, description: item.description, unit: item.unit, ratePence: Number(item.rate_pence) } : null,
         contract: { clientContractId: contract.contract_id, versionId: contract.id, revision: Number(contract.revision), ruleVersionId: contract.rule_version_id, ruleRevision: Number(contract.rule_revision) },
         currentBinding: binding ? { bindingId: binding.id, logicalRevision: Number(binding.logical_revision), sourceKind: binding.source_kind, netPence: num(binding.net_pence), basis: basis(binding) } : null,
-        inclusionRule: notRecorded("CC-S2"), rateIncludes: item ? (e.rateIncludes === null ? { recorded: false } : { recorded: true, text: e.rateIncludes }) : null, flags: notRecorded("CC-S2"), decision: notRecorded("CC-S2"), requestEvidence: notRecorded("CC-S2"),
+        inclusionRule: inclusionRule(e), rateIncludes: item ? (e.rateIncludes === null ? { recorded: false } : { recorded: true, text: e.rateIncludes }) : null,
+        flags: state.flags, decision: publicState(state), requestEvidence: latestRequest ? requestEvidenceOf(latestRequest) : null,
         originEvidence: { photoEvidenceId: e.row.evidence_id ?? null, residentConfirmationEvidenceId: e.row.resident_confirmation_evidence_id ?? null },
         duplicateCandidates: groups.map(g => ({ groupId: g.groupId, extras: g.extras.map(x => ({ extraId: x.extraId, description: x.description })) })),
       });
@@ -394,6 +447,8 @@ export class ExtraCommercialReadRepository {
         push(k.server_recorded_at as Date, "client_link_issued", k.id as string, { requestId: k.request_id });
         if (k.closed_kind) push(k.closed_at as Date, "client_link_closed", k.id as string, { kind: k.closed_kind });
       }
+      for (const d of e.decisions) push(d.decided_at as Date, "entitlement_decided", `${e.id}:decision:${d.decision_number}`, { decisionNumber: Number(d.decision_number), outcome: d.outcome as string,
+        reasonCode: d.reason_code as string, bindingId: d.binding_id as string });
       for (const l of e.duplicateLinks) push(l.server_recorded_at as Date, "duplicate_link", l.id as string, { kind: l.kind, duplicateId: l.duplicate_id, canonicalId: l.canonical_id });
       if (e.exportLine) push(e.exportLine.exported_at as Date, "exported", e.exportLine.id as string, { batchId: e.exportLine.batch_id, approvedNetPence: num(e.exportLine.approved_net_pence) });
       for (const f of e.billingFacts) push(f.server_recorded_at as Date, "billing_fact", f.id as string, { factType: f.fact_type, source: f.source, invoiceNumber: f.invoice_number, matchValid: Boolean(f.match_valid) });
@@ -406,8 +461,8 @@ export class ExtraCommercialReadRepository {
         origin: { kind: e.row.origin_kind, description: e.row.description, rateCode: e.row.sor_code ?? null, raisedAt: iso(e.row.raised_at), raisedByMembershipId: e.row.raising_membership_id ?? null,
           siteVisitId: e.row.site_visit_id ?? null, photoEvidenceId: e.row.evidence_id ?? null, residentConfirmationEvidenceId: e.row.resident_confirmation_evidence_id ?? null },
         pricing: e.bindings.map(b => ({ bindingId: b.id, logicalRevision: Number(b.logical_revision), sourceKind: b.source_kind, netPence: num(b.net_pence), basis: basis(b), recordedAt: iso(b.server_recorded_at) })),
-        entitlement: { flags: notRecorded("CC-S2"), decisions: notRecorded("CC-S2") },
-        requests: revisionsOf(e), requestEvidence: notRecorded("CC-S2"),
+        entitlement: { inclusionRule: inclusionRule(e), current: publicState(entitlementState(e)), decisions: e.decisions.map(decisionOf) },
+        requests: revisionsOf(e), requestEvidence: e.requests.map(requestEvidenceOf),
         duplicates: { links: e.duplicateLinks.map(l => ({ linkId: l.id, kind: l.kind, duplicateId: l.duplicate_id, canonicalId: l.canonical_id, recordedAt: iso(l.server_recorded_at) })),
           unresolvedCandidates: groups.map(g => ({ groupId: g.groupId, extras: g.extras.map(x => ({ extraId: x.extraId, description: x.description })) })) },
         billing: {

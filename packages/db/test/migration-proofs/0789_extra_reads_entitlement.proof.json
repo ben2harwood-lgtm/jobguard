@@ -1,0 +1,365 @@
+{
+  "migration": "0789_extra_reads_entitlement.sql",
+  "lp0": [
+    {
+      "section": "authorityPaths",
+      "before": null,
+      "after": {
+        "id": "ap-extra-reads-entitlement",
+        "title": "Commercial reads of the entitlement state",
+        "description": "EP-CC-S2c commercial reads of the entitlement state: the contractor's entitlement-context, work-list and claim-record reads call the 0787 guard's own read routines (app.xa_entitlement_flags, app.xa_entitlement_valid_outcome, app.xa_entitlement_needs_reprice, app.xa_entitlement_inherited_outcome) so they judge an extra exactly as app.xa_entitlement_guard does. The four become EXECUTE for jobguard_runtime only. They are SQL STABLE SECURITY INVOKER routines with a pinned search_path, owned by jobguard_migration, that write nothing; as invoker routines they read only rows the runtime's own tenant RLS already shows it, so another tenant's ids read nothing. app.xa_entitlement_blocked, the guard trigger function and the decision writer are unchanged and stay as they were.",
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the four read routines invoker-rights so every row they read stays under the caller's tenant RLS.",
+          "LP-12": "Keep the reads write-free: the routines are STABLE SQL with no writes, and the decision writer and guard are unchanged."
+        },
+        "sources": [
+          "packages/db/migrations/0789_extra_reads_entitlement.sql",
+          "packages/db/src/extra-commercial-reads-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-commercial-reads-entitlement.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "groups",
+      "before": null,
+      "after": {
+        "id": "a-extra-reads-entitlement",
+        "title": "Commercial reads of the entitlement state",
+        "kind": "evidence",
+        "status": "approved_current",
+        "target": {
+          "state": "review_at_card",
+          "note": "Keep the four entitlement read routines invoker-rights, write-free and EXECUTE for the runtime only."
+        },
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the four read routines invoker-rights so every row they read stays under the caller's tenant RLS.",
+          "LP-12": "Keep the reads write-free: the routines are STABLE SQL with no writes, and the decision writer and guard are unchanged."
+        },
+        "downstream": "EP-CC-S2c commercial reads of the entitlement state: the contractor's entitlement-context, work-list and claim-record reads call the 0787 guard's own read routines (app.xa_entitlement_flags, app.xa_entitlement_valid_outcome, app.xa_entitlement_needs_reprice, app.xa_entitlement_inherited_outcome) so they judge an extra exactly as app.xa_entitlement_guard does. The four become EXECUTE for jobguard_runtime only. They are SQL STABLE SECURITY INVOKER routines with a pinned search_path, owned by jobguard_migration, that write nothing; as invoker routines they read only rows the runtime's own tenant RLS already shows it, so another tenant's ids read nothing. app.xa_entitlement_blocked, the guard trigger function and the decision writer are unchanged and stay as they were.",
+        "path": "ap-extra-reads-entitlement",
+        "sources": [
+          "packages/db/migrations/0789_extra_reads_entitlement.sql",
+          "packages/db/src/extra-commercial-reads-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-commercial-reads-entitlement.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.xa_entitlement_flags(uuid,uuid,uuid,uuid)|jobguard_runtime|EXECUTE|-",
+        "group": "a-extra-reads-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid)|jobguard_runtime|EXECUTE|-",
+        "group": "a-extra-reads-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid)|jobguard_runtime|EXECUTE|-",
+        "group": "a-extra-reads-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid)|jobguard_runtime|EXECUTE|-",
+        "group": "a-extra-reads-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.xa_entitlement_flags(uuid,uuid,uuid,uuid)|jobguard_migration",
+        "group": "a-extra-reads-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid)|jobguard_migration",
+        "group": "a-extra-reads-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid)|jobguard_migration",
+        "group": "a-extra-reads-entitlement"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid)|jobguard_migration",
+        "group": "a-extra-reads-entitlement"
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.xa_entitlement_flags(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "2bfb80e2778e9ebe02ea704ba13d4d6856b3cd63279f52049c25f5abf0835a11",
+        "staticWrites": [],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:app.xa_entitlement_flags(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "2bfb80e2778e9ebe02ea704ba13d4d6856b3cd63279f52049c25f5abf0835a11",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "5e22749366353518e3405c9ee50285a6db8dc1a895eb89d02a7e456d87347ad4",
+        "staticWrites": [],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:app.xa_entitlement_valid_outcome(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "5e22749366353518e3405c9ee50285a6db8dc1a895eb89d02a7e456d87347ad4",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "e4892968c7fc7a6984d70062aa98b4a727582865cc13bc0101337de836a010cb",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.sor_line_net_pence"
+        ]
+      },
+      "after": {
+        "identity": "function:app.xa_entitlement_needs_reprice(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "e4892968c7fc7a6984d70062aa98b4a727582865cc13bc0101337de836a010cb",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.sor_line_net_pence"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "6fbedf0a8f6eb195cf81df1b2274be62a4211b19ef6b1e607969dfb5c474c1ac",
+        "staticWrites": [],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:app.xa_entitlement_inherited_outcome(uuid,uuid,uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "6fbedf0a8f6eb195cf81df1b2274be62a4211b19ef6b1e607969dfb5c474c1ac",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "routines",
+      "before": {
+        "nspname": "app",
+        "proname": "xa_entitlement_flags",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      },
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_flags",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "nspname": "app",
+        "proname": "xa_entitlement_inherited_outcome",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      },
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_inherited_outcome",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "nspname": "app",
+        "proname": "xa_entitlement_needs_reprice",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      },
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_needs_reprice",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "nspname": "app",
+        "proname": "xa_entitlement_valid_outcome",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      },
+      "after": {
+        "nspname": "app",
+        "proname": "xa_entitlement_valid_outcome",
+        "args": "p_tenant uuid, p_job uuid, p_variation uuid, p_binding uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": false,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    }
+  ],
+  "tenancy": []
+}

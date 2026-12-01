@@ -76,9 +76,10 @@ describe("acceptance families 1-3 on stored rows", () => {
     const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
     expect(await itemOf(sur, extraId)).toMatchObject({ state: "waiting_for_pricing", rateCode: null, nextAction: "price" });
     const ctx0 = await all(sur, jobId, extraId).entitlement();
+    // CC-S2c: a free-text capture reads its capture-only flags; no binding, no decision, no request yet, and the fixture contract has no inclusion rule.
     expect(ctx0).toMatchObject({ extra: { rateCode: null }, rateItem: null, currentBinding: null, claimed: { status: "not_recorded", source: "CC-S1" },
-      flags: { status: "not_recorded", source: "CC-S2" }, decision: { status: "not_recorded", source: "CC-S2" }, inclusionRule: { status: "not_recorded", source: "CC-S2" },
-      requestEvidence: { status: "not_recorded", source: "CC-S2" }, orderRevisionCurrent: true });
+      flags: expect.arrayContaining(["no_rate_code"]), decision: { bindingId: null, latestDecisionNumber: 0, validDecision: null, staleDecision: false, inheritedOutcome: null, needsReprice: false, blocked: false },
+      inclusionRule: { recorded: false, ratesIncludeAncillaries: "unknown", clause: null }, requestEvidence: null, orderRevisionCurrent: true });
     expect(ctx0.originOrder.lines.length).toBeGreaterThan(0);
     // Submitted unpriced: still waiting for pricing, and the asked figure is unknown, never zero.
     await approvals().submitExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId });
@@ -102,7 +103,11 @@ describe("acceptance families 1-3 on stored rows", () => {
     expect(ctx.claimed).toMatchObject({ rateCode: "CLEAR-GUTTER", claimedQuantity: "100" });
     expect(ctx.rateItem).toMatchObject({ code: "CLEAR-GUTTER" });
     expect(ctx.contract.clientContractId).toBe(w.demo.contractId);
-    expect(ctx.flags).toEqual({ status: "not_recorded", source: "CC-S2" });
+    // CC-S2c: the fixture contract has no inclusion rule, so it reads unknown and the ordered work raises ancillary_rule (0787).
+    expect(ctx.flags).toEqual(["ancillary_rule"]);
+    // A capture-time price has no approval binding yet: a decision needs one (xa_decide_entitlement), so the work list offers submit, which binds the
+    // price and opens the request with its rule step held (0787).
+    expect(ctx.decision).toMatchObject({ bindingId: null, latestDecisionNumber: 0, validDecision: null, needsReprice: false, blocked: false });
     // CC-R1b: the bound rate list's includes text for the claimed code and version (0785), never another code's.
     expect(ctx.rateIncludes).toEqual({ recorded: false });
     const includes = async (code: string, text: string) => c.admin.query(`INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256)
