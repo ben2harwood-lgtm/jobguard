@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOSTED_SPEECH_CLIPS_PER_HOUR, HOSTED_SPEECH_MAX_BYTES, NOVA3_MODEL, WHISPER_MODEL, hostedSpeechStatus, sniffAudio, transcribeClip, type AiBinding, type ReadLimited } from "./hosted-speech-server";
+import { HOSTED_SPEECH_CLIPS_PER_HOUR, HOSTED_SPEECH_MAX_BYTES, HOSTED_SPEECH_SECONDS_PER_HOUR, NOVA3_MODEL, WHISPER_MODEL, hostedSpeechStatus, sniffAudio, transcribeClip, type AiBinding, type ReadLimited } from "./hosted-speech-server";
 import { applyQuota, emptyQuota, memoryQuota, type QuotaState } from "./speech-quota";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, "../../test/fixtures/audio", name)));
@@ -101,7 +101,7 @@ describe("hosted speech route rules", () => {
     laced[at + 5]! |= 0x02;
     for (const bytes of [webmHeaderOnly(8_000), laced]) {
       const state = emptyQuota(), model = ai(async (name: string) => ok(name));
-      expect(await call({ ai: model, state, readBody: body(bytes), contentLength: String(bytes.byteLength) })).toEqual({ status: 415, body: { code: "UNSUPPORTED_AUDIO", fallback: true } });
+      expect(await call({ ai: model, state, readBody: body(bytes), contentLength: String(bytes.byteLength) })).toEqual({ status: 415, body: { code: "UNREADABLE_AUDIO", fallback: true } });
       expect(model.run).not.toHaveBeenCalled();
       expect(state.neurons).toBe(0);
     }
@@ -138,17 +138,60 @@ describe("hosted speech route rules", () => {
     expect(await call({ ai: null })).toEqual({ status: 503, body: { code: "SPEECH_UNAVAILABLE", fallback: true } });
   });
 
-  it("two Worker instances share one quota: the hourly clip limit holds across them, also for overlapping uploads", async () => {
+  it("refuses an MP4 whose frames cannot be counted, before any model call or charge", async () => {
+    // An MP4 sample entry with an unknown sound-entry version: the frames are not counted, so the length is unbounded.
+    const bytes = fixture("aac-fragmented-2_5s.mp4");
+    const mp4a = bytes.findIndex((_, i) => [0x6d, 0x70, 0x34, 0x61].every((c, j) => bytes[i + j] === c));
+    bytes[mp4a + 4 + 9] = 7;
+    const state = emptyQuota(), model = ai(async (name: string) => ok(name));
+    const answer = await call({ ai: model, state, contentType: "audio/mp4", readBody: body(bytes), contentLength: String(bytes.byteLength) });
+    expect(answer).toEqual({ status: 415, body: { code: "UNREADABLE_AUDIO", fallback: true } });
+    expect(model.run).not.toHaveBeenCalled();
+    expect(state.neurons).toBe(0);
+  });
+
+  it("names a quota Worker that cannot answer, instead of calling it a used allowance", async () => {
+    const broken = { run: async () => ({ ok: false, code: "BAD_REQUEST" as const }) };
+    expect(await call({ ai: ai(async (name: string) => ok(name)), quota: broken })).toEqual({ status: 503, body: { code: "QUOTA_UNAVAILABLE", fallback: true } });
+  });
+
+  it("a route from before seconds were counted still reserves: each clip counts 45 s, its old 20 an hour", () => {
+    const state = emptyQuota();
+    for (let i = 0; i < 20; i++) expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 1, now: NOON, id: `o${i}` })).toEqual({ ok: true });
+    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 1, now: NOON, id: "o20" })).toEqual({ ok: false, code: "TOO_MANY_CLIPS" });
+  });
+
+  it("two Worker instances share one quota: the hourly audio-seconds limit holds across them, also for overlapping uploads", async () => {
     const shared = emptyQuota(), model = ai(async (name: string) => ok(name));
     // Two instances = two route calls with their own memory, both reaching the same quota state (the Durable Object).
     const instance = () => memoryQuota(shared);
-    const overlapping = Array.from({ length: HOSTED_SPEECH_CLIPS_PER_HOUR + 3 }, (_, i) => call({ ai: model, quota: instance(), holdId: () => `h${i}` }));
-    const statuses = (await Promise.all(overlapping)).map(answer => answer.status);
-    expect(statuses.filter(status => status === 200)).toHaveLength(HOSTED_SPEECH_CLIPS_PER_HOUR);
-    expect(statuses.filter(status => status === 429)).toHaveLength(3);
+    // This session has already sent all but 21 s this hour; the 6.2 s clip is charged as 7 s, so exactly 3 more fit.
+    applyQuota(shared, { op: "reserve", principal: "principal-1", neurons: 0, seconds: HOSTED_SPEECH_SECONDS_PER_HOUR - 21, now: NOON, id: "earlier" });
+    const overlapping = Array.from({ length: 6 }, (_, i) => call({ ai: model, quota: instance(), holdId: () => `h${i}` }));
+    const answers = await Promise.all(overlapping);
+    expect(answers.filter(answer => answer.status === 200)).toHaveLength(3);
+    expect(answers.filter(answer => answer.body.code === "TOO_MANY_CLIPS")).toHaveLength(3);
+    const heard = shared.hours["principal-1"]!.reduce((sum, item) => sum + item.seconds, 0);
+    expect(heard).toBe(HOSTED_SPEECH_SECONDS_PER_HOUR);
     expect((await hostedSpeechStatus(practice, model, instance(), "principal-1", NOON)).body.available).toBe(false);
     expect((await hostedSpeechStatus(practice, model, instance(), "principal-2", NOON)).body.available).toBe(true);
     expect((await call({ ai: model, quota: instance(), now: () => NOON + 3_660_000 })).status).toBe(200);
+  });
+
+  it("many short clips cost the same hourly allowance as one long one", () => {
+    const short = emptyQuota(), long = emptyQuota();
+    for (let i = 0; i < 9; i++) expect(applyQuota(short, { op: "reserve", principal: "a", neurons: 1, seconds: 100, now: NOON, id: `s${i}` })).toEqual({ ok: true });
+    expect(applyQuota(short, { op: "reserve", principal: "a", neurons: 1, seconds: 1, now: NOON, id: "s9" })).toEqual({ ok: false, code: "TOO_MANY_CLIPS" });
+    expect(applyQuota(long, { op: "reserve", principal: "a", neurons: 1, seconds: 900, now: NOON, id: "l" })).toEqual({ ok: true });
+    expect(applyQuota(long, { op: "reserve", principal: "a", neurons: 1, seconds: 1, now: NOON, id: "l2" })).toEqual({ ok: false, code: "TOO_MANY_CLIPS" });
+    // Tiny clips are capped by count too, so they cannot flood the quota itself.
+    const tiny = emptyQuota();
+    for (let i = 0; i < HOSTED_SPEECH_CLIPS_PER_HOUR; i++) applyQuota(tiny, { op: "reserve", principal: "a", neurons: 1, seconds: 1, now: NOON, id: `t${i}` });
+    expect(applyQuota(tiny, { op: "reserve", principal: "a", neurons: 1, seconds: 1, now: NOON, id: "t-last" })).toEqual({ ok: false, code: "TOO_MANY_CLIPS" });
+    // State saved before seconds were counted (bare timestamps) reads each entry as a full two-minute clip.
+    const old = { day: "2026-11-30", neurons: 0, hours: { a: Array.from({ length: 7 }, () => NOON) }, holds: {} } as unknown as QuotaState;
+    expect(applyQuota(old, { op: "reserve", principal: "a", neurons: 1, seconds: 61, now: NOON, id: "o" })).toEqual({ ok: false, code: "TOO_MANY_CLIPS" });
+    expect(applyQuota(old, { op: "reserve", principal: "a", neurons: 1, seconds: 60, now: NOON, id: "o2" })).toEqual({ ok: true });
   });
 
   it("stops before the free daily allowance across instances: Nova-3 first, then Whisper only, then refuses until the next day", async () => {
@@ -198,21 +241,21 @@ describe("hosted speech route rules", () => {
 describe("shared quota core", () => {
   it("reserve, extend, settle and release keep the day total exact and refuse bad input", () => {
     const state = emptyQuota();
-    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 100, now: NOON, id: "1" })).toEqual({ ok: true });
-    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 100, now: NOON, id: "1" })).toEqual({ ok: false, code: "BAD_REQUEST" });
+    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 100, seconds: 1, now: NOON, id: "1" })).toEqual({ ok: true });
+    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 100, seconds: 1, now: NOON, id: "1" })).toEqual({ ok: false, code: "BAD_REQUEST" });
     expect(applyQuota(state, { op: "extend", id: "1", neurons: 50, now: NOON })).toEqual({ ok: true });
     expect(state.neurons).toBe(150);
     expect(applyQuota(state, { op: "settle", id: "1", neurons: 70, now: NOON })).toEqual({ ok: true });
     expect(state.neurons).toBe(70);
     expect(state.holds).toEqual({}); // a settled clip leaves no hold behind
     expect(applyQuota(state, { op: "release", id: "1", now: NOON })).toEqual({ ok: false, code: "UNKNOWN_HOLD" });
-    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 30, now: NOON, id: "1b" })).toEqual({ ok: true });
+    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 30, seconds: 1, now: NOON, id: "1b" })).toEqual({ ok: true });
     expect(applyQuota(state, { op: "release", id: "1b", now: NOON })).toEqual({ ok: true });
-    expect(state).toMatchObject({ neurons: 70, hours: { a: [NOON] }, holds: {} });
+    expect(state).toMatchObject({ neurons: 70, hours: { a: [{ at: NOON, seconds: 1 }] }, holds: {} });
     expect(applyQuota(state, { op: "settle", id: "nope", neurons: 1, now: NOON })).toEqual({ ok: false, code: "UNKNOWN_HOLD" });
-    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 6_001, now: NOON, id: "2" })).toEqual({ ok: false, code: "DAILY_ALLOWANCE_USED" });
-    expect(applyQuota(state, { op: "reserve", principal: "", neurons: 1, now: NOON, id: "3" })).toEqual({ ok: false, code: "BAD_REQUEST" });
-    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: -1, now: NOON, id: "4" })).toEqual({ ok: false, code: "BAD_REQUEST" });
+    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 6_001, seconds: 1, now: NOON, id: "2" })).toEqual({ ok: false, code: "DAILY_ALLOWANCE_USED" });
+    expect(applyQuota(state, { op: "reserve", principal: "", neurons: 1, seconds: 1, now: NOON, id: "3" })).toEqual({ ok: false, code: "BAD_REQUEST" });
+    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: -1, seconds: 1, now: NOON, id: "4" })).toEqual({ ok: false, code: "BAD_REQUEST" });
     expect(applyQuota(state, { op: "nonsense" } as never)).toEqual({ ok: false, code: "BAD_REQUEST" });
   });
 
@@ -220,11 +263,11 @@ describe("shared quota core", () => {
     const state = emptyQuota();
     const late = Date.UTC(2026, 10, 30, 23, 59);
     const early = Date.UTC(2026, 11, 1, 0, 1);
-    for (let i = 0; i < 20; i++) expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 10, now: late, id: `m${i}` })).toEqual({ ok: true });
+    for (let i = 0; i < 20; i++) expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 10, seconds: 45, now: late, id: `m${i}` })).toEqual({ ok: true });
     for (let i = 1; i < 20; i++) applyQuota(state, { op: "settle", id: `m${i}`, neurons: 10, now: late });
-    applyQuota(state, { op: "reserve", principal: "b", neurons: 500, now: late - 11 * 60_000, id: "stale" });
-    // After midnight: the in-flight clip's 10 Neurons carry over, the stale hold does not, and "a" still has no clips left.
-    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 10, now: early, id: "next" })).toEqual({ ok: false, code: "TOO_MANY_CLIPS" });
+    applyQuota(state, { op: "reserve", principal: "b", neurons: 500, seconds: 1, now: late - 11 * 60_000, id: "stale" });
+    // After midnight: the in-flight clip's 10 Neurons carry over, the stale hold does not, and "a" still has no audio seconds left this hour (20 × 45 s = 900 s).
+    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 10, seconds: 1, now: early, id: "next" })).toEqual({ ok: false, code: "TOO_MANY_CLIPS" });
     expect(state.day).toBe("2026-12-01");
     expect(state.neurons).toBe(10);
     expect(Object.keys(state.holds)).toEqual(["m0"]);

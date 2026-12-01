@@ -87,3 +87,33 @@ it("refuses an AAC config whose rate disagrees with the sample entry or is outsi
   forged.set([0x5d, 0xc0], mp4a + 4 + 24); // sample entry says 24,000 Hz; the decoder config says 48,000 Hz
   expect(audioFacts("audio/mp4", forged).seconds).toBeNull();
 });
+
+// Apple writers may use a QuickTime version 1 sound entry (16 more bytes before the child boxes), as Safari can.
+function asVersion1SoundEntry(original: Uint8Array): Uint8Array {
+  const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const path: number[] = [];
+  let from = 0, to = original.length;
+  for (const [type, skip] of [["moov", 0], ["trak", 0], ["mdia", 0], ["minf", 0], ["stbl", 0], ["stsd", 8], ["mp4a", 0]] as const) {
+    let at = from, found = -1;
+    while (at + 8 <= to) {
+      const size = view(original).getUint32(at);
+      if (ascii(type).every((c, i) => original[at + 4 + i] === c)) { found = at; break; }
+      at += size;
+    }
+    if (found < 0) throw new Error(`no ${type}`);
+    path.push(found);
+    from = found + 8 + skip; to = found + view(original).getUint32(found);
+  }
+  const mp4a = path.at(-1)!, insertAt = mp4a + 8 + 28;
+  const out = new Uint8Array(original.length + 16);
+  out.set(original.subarray(0, insertAt));
+  out.set(original.subarray(insertAt), insertAt + 16);
+  for (const start of path) view(out).setUint32(start, view(out).getUint32(start) + 16);
+  view(out).setUint16(mp4a + 8 + 8, 1); // sound entry version 1
+  return out;
+}
+
+it("reads a fragmented MP4 whose sound entry is QuickTime version 1, as Apple writers can produce", () => {
+  const facts = audioFacts("audio/mp4", asVersion1SoundEntry(fixture("aac-fragmented-2_5s.mp4")));
+  expect(Math.abs(facts.seconds! - 2.5)).toBeLessThan(0.3);
+});
