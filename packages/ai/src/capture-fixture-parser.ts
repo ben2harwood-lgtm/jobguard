@@ -389,6 +389,11 @@ export function plainItemBoundary(text: string, i: number, start: number,
     return 0;
   }
   const next = nextAt(i + separator.length);
+  // RT-FIX-19 round 9 (pre-review 7310502526): never cut inside a cancellation's list of names ("Cancel the door and the
+  // roof then fit a fence"): an unpriced clause that starts with a withdrawal keeps "and" / "," with its names.
+  const listWindow = text.slice(Math.max(start, i - 80), i), lastCancel = [...listWindow.matchAll(/\b(?:cancel|scratch|scrap|forget)\b/giu)].at(-1);
+  if (lastCancel && !amounts(listWindow.slice(lastCancel.index)).length && !/^(?:then|next|also)\b/iu.test(next)
+    && !(separator.trim() === "," ? false : /^(?:and\s+)?(?:then|next)\b/iu.test(next)) && !spokenVerb.test(next)) return 0;
   // A condition qualifies this clause's price; an explicit next work item still starts a new clause.
   if (startsWithCorrection(next)) return 0;
   // Keep the disposal phrase attached to the removal it describes.
