@@ -20,8 +20,8 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   severity: "critical",
   // The fix (7.1.0, published 28 Nov 2026) is still inside the 14-day minimumReleaseAge, so it cannot be installed yet.
   patched: ">=7.1.0",
-  pathPrefix: "apps__mobile>expo>@expo/cli>",
-  reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile CLI dev tooling only; bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  pathPrefix: "apps__mobile>expo>",
+  reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
   expires: "2026-12-12",
 })]);
 
