@@ -51,7 +51,9 @@ export function suggestCapturePartyClause(text: string): {
   site: { text: string; start: number; end: number };
 } | null {
   // RT-FIX-21 item 6: a customer name is at most a title and four words, so the scan is bounded (linear on long notes).
-  const clauses = [...text.matchAll(/\bfor\s+([^,;!?\r\n]{1,80}?)\s+at\s+/giu)];
+  // RT-FIX-21 repair 4: the name starts with a letter and every whitespace run is bounded, so a long run of spaces
+  // after "for" is scanned once, never revisited.
+  const clauses = [...text.matchAll(/\bfor[ \t]{1,8}(\p{L}[^,;!?\r\n]{0,79}?)[ \t]{1,8}at[ \t]{1,8}/giu)];
   if (clauses.length !== 1) return null;
   const clause = clauses[0]!;
   const name = clause[1]!;
