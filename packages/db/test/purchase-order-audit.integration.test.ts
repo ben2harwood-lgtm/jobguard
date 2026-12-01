@@ -49,7 +49,7 @@ beforeAll(async () => {
         "_v2_open_fact.sql",
         "_v2_choice_allowance.sql",
         // V2-C3C
-        "_v2_crew_contact.sql",
+        "_v2_crew_contact.sql", "_v2_crew_brief.sql",
         "_v2_materials_enquiry.sql",
         // V2-K2A: local-only table, provisioned by the V2 bootstrap.
         "_v2_calendar_feed.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
@@ -74,6 +74,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_measurement') AS measurement")).rows[0].measurement).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_open_fact') AS fact, to_regclass('app.v2_open_fact_change') AS change")).rows[0]).toEqual({ fact: null, change: null });
   expect((await admin.query("SELECT to_regclass('app.v2_choice_allowance') AS allowance, to_regclass('app.v2_choice_allowance_step') AS step")).rows[0]).toEqual({ allowance: null, step: null });
+  expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
 }, 60000);
 afterAll(async () => {
