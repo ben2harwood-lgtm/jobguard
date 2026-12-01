@@ -1,4 +1,3 @@
-import { priceV2, reviseV2, fixturePrice, fixtureRevise } from "./extra-price-v2-fixtures.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -34,7 +33,7 @@ it('joins actual immutable origin, revision, requirement and approval facts; rep
   await expect(read({ ...w.members.surveyor.member, tenantId: randomUUID() })).rejects.toBeDefined();
   await expect(read(w.members.surveyor.member, { ...q, jobId: randomUUID() })).rejects.toBeDefined();
   await expect(read(w.members.surveyor.member, { ...q, extraId: randomUUID() })).rejects.toBeDefined();
-  await fixtureRevise(c, repo, await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, netPence: 40001 });
+  await repo.reviseExtra(await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { version: 'revise-extra.v1', commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, netPence: 40001 });
   await expect(read()).rejects.toBeDefined();
 });
 
@@ -62,7 +61,7 @@ it.each(['bundle', 'Northside'] as const)('LATER-SAFETY-47 %s follows exact dupl
   const actor = w.members.supervisor.member;
   const canonicalId = await raiseOn(c, w, s.jobId);
   // LS-111 requires an approved canonical for an approved duplicate.
-  await fixturePrice(c, approvals, await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId, netPence: 24000 });
+  await approvals.priceExtra(await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { version: 'price-extra.v1', commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId, netPence: 24000 });
   const canonical = await approvals.submitExtra(await testActorContext(c.admin, ctx, actor), actor, { version: 'submit-extra.v1', commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId });
   await approvals.approveExtraStep(await testActorContext(c.admin, ctx, actor), actor, approveInput({ jobId: s.jobId, requestId: canonical.requestId as string, hash: canonical.revisionHash as string, net: 24000 }, 0));
   const query = { version: 'contractor-bundle-query.v1', jobId: s.jobId, extraId: s.extraId, requestId: s.requestId };
@@ -104,7 +103,7 @@ it.each(['bundle', 'Northside'] as const)('LATER-SAFETY-47 %s follows exact dupl
   await read('approved');
   // The fixture canonical is no longer linked. Give it an unapproved revision
   // so the billing assertion still concerns only the original approved extra.
-  await fixtureRevise(c, approvals, await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId, netPence: 24001 });
+  await approvals.reviseExtra(await testActorContext(c.admin, ctx, w.members.surveyor.member), w.members.surveyor.member, { version: 'revise-extra.v1', commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId, netPence: 24001 });
   // The existing billing writer still exports the original approved identity and value.
   const batch = await f.exported();
   const lines = (await f.repo.read(ctx, f.session, s.jobId)).exports.find(row => row.id === batch.batchId)!.artifact.lines;
@@ -179,28 +178,3 @@ it.each(['credited', 'billing_rejected'])('LATER-SAFETY-89 refuses latest %s eve
   expect(result).toMatchObject({ reason: 'APPROVAL_OR_SCOPE_INVALID', report: null, manifestDigest: null });
   expect(result.sections.every(section => section.state === 'not_checked')).toBe(true);
 }, 180_000);
-it('EP-CC-S1: the approved binding\'s pricing-contract-v2 basis is in the bundle, pinned to that binding', async () => {
-  const w = await chainWorld(c), ctx = await w.ctx, repo = new ExtraApprovalRepository(c.runtime);
-  const s = await submitted(c, w, 40000);
-  await repo.approveExtraStep(await testActorContext(c.admin, ctx, w.members.supervisor.member), w.members.supervisor.member, approveInput(s, 0));
-  const actor = w.members.surveyor.member, q = { version: 'contractor-bundle-query.v1', jobId: s.jobId, extraId: s.extraId, requestId: s.requestId };
-  const loaded = await withEvidencePackV3Snapshot(c.runtime, await testActorContext(c.admin, ctx, actor), tx => loadContractorBundleSources(tx, actor, q));
-  const sources = await hydrateContractorBundleSources(loaded, storage);
-  const basis = (await c.admin.query('SELECT id,binding_id,basis_hash FROM app.extra_pricing_basis WHERE variation_id=$1', [s.extraId])).rows;
-  expect(basis).toHaveLength(1);
-  const binding = sources.find(x => x.sourceId === `extra_approval_revision_binding:${basis[0].binding_id}`)!, record = sources.find(x => x.sourceId === `extra_pricing_basis:${basis[0].id}`)!;
-  expect(JSON.parse(record.content)).toMatchObject({ basis_hash: basis[0].basis_hash, net_pence: '40000', pricing_basis: 'surveyor_quoted' });
-  expect(record.links).toEqual([{ sourceId: binding.sourceId, sourceVersion: binding.sourceVersion, objectVersion: binding.objectVersion, sha256: binding.sha256 }]);
-  expect(sources.filter(x => x.sourceId === binding.sourceId)).toHaveLength(1);
-  const pack = assembleEvidenceBundle({ version: 'evidence-bundle-input.v1', subject: { kind: 'extra', ...loaded.owner }, lifecycle: { state: 'ordinary' },
-    recipients: [w.members.supervisor.member.membershipId], checkpoint: null, sources,
-    selected: sources.map(({ sourceId, sourceVersion, objectVersion, sha256 }) => ({ sourceId, sourceVersion, objectVersion, sha256, disclosure: 'metadata' })), absentSections: loaded.absentSections });
-  expect(pack.manifest.entries.map(e => e.sourceId)).toContain(record.sourceId);
-  expect(verifyEvidenceBundle(pack.zip).content).toBe('intact');
-});
-it('EP-CC-S1: a free-text extra submitted before it is priced has no approved binding, so the contractor bundle refuses it', async () => {
-  const w = await chainWorld(c), ctx = await w.ctx, actor = w.members.surveyor.member;
-  const s = await submitted(c, w, null);
-  const q = { version: 'contractor-bundle-query.v1', jobId: s.jobId, extraId: s.extraId, requestId: s.requestId };
-  await expect(withEvidencePackV3Snapshot(c.runtime, await testActorContext(c.admin, ctx, actor), tx => loadContractorBundleSources(tx, actor, q))).rejects.toBeInstanceOf(EvidenceBundleError);
-});

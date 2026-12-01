@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { z } from "zod";
-import { SorIncludesRepository, SorRepository, WorkOrderRepository, generateWorkOrderSample, prepareWorkOrderDemo, workOrderFailure } from "@jobguard/db";
+import { SorRepository, WorkOrderRepository, generateWorkOrderSample, prepareWorkOrderDemo, workOrderFailure } from "@jobguard/db";
 import { WorkOrderError, workOrderFailureV1, workOrderHttpStatus, workOrderImportRequestV1, type WorkOrderImportRequest } from "@jobguard/core";
 import { workOrderPrincipalV1 } from "./work-order.contracts.js";
 
@@ -11,8 +11,7 @@ import { workOrderPrincipalV1 } from "./work-order.contracts.js";
 export class WorkOrderApplication {
   private readonly orders: WorkOrderRepository;
   private readonly rates: SorRepository;
-  private readonly ratesV2: SorIncludesRepository;
-  constructor(private readonly pool: Pool) { this.orders = new WorkOrderRepository(pool); this.rates = new SorRepository(pool); this.ratesV2 = new SorIncludesRepository(pool); }
+  constructor(private readonly pool: Pool) { this.orders = new WorkOrderRepository(pool); this.rates = new SorRepository(pool); }
   private async member(raw: unknown) {
     if (process.env.JOBGUARD_ENV !== "synthetic_demo") throw new WorkOrderError("MODE_FORBIDDEN");
     const parsed = workOrderPrincipalV1.safeParse(raw);
@@ -44,14 +43,9 @@ export class WorkOrderApplication {
   }
   async batch(principal: unknown, batchId: string) { return this.orders.batch(await this.member(principal), batchId); }
   async revisions(principal: unknown, workOrderId: string) { return this.orders.revisions(await this.member(principal), workOrderId); }
-  /** sor-version-import.v1 goes to SorRepository unchanged; .v2 (optional per-item includes text, CC-I1) to SorIncludesRepository. */
-  async importSorVersion(principal: unknown, raw: unknown) {
-    const member = await this.member(principal);
-    return isSorImportV2(raw) ? this.ratesV2.importVersion(member, raw) : this.rates.importVersion(member, raw);
-  }
+  async importSorVersion(principal: unknown, raw: unknown) { return this.rates.importVersion(await this.member(principal), raw); }
   async sorVersions(principal: unknown) { return this.rates.list(await this.member(principal)); }
 }
-const isSorImportV2 = (raw: unknown) => typeof raw === "object" && raw !== null && (raw as { version?: unknown }).version === "sor-version-import.v2";
 export const createWorkOrderApplication = (dependencies: { pool: Pool }) => new WorkOrderApplication(dependencies.pool);
 export function workOrderHttpFailure(error: unknown) {
   const failure = workOrderFailure(error);

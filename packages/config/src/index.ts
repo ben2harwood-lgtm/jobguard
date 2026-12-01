@@ -10,7 +10,3 @@ export * from "./connector-environment.js";
 export * from "./auth-url.js";
 export * from "./enterprise-real-data.js";
 export * from "./release-inventory.js";
-
-export * from "./pilot-resources.js";
-export * from "./pilot-operations.js";
-export * from "./commercial-email-environment.js";

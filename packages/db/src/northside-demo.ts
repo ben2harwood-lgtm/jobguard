@@ -142,14 +142,6 @@ export type NorthsideExtra = {
   hasPhoto: boolean; residentConfirmed: boolean; quotedPence: number | null; netPence: number | null; requestId: string | null; revisionHash: string | null;
   steps: Array<{ index: number; role: string; done: boolean }>; nextStepIndex: number | null; nextStepRole: string | null; clientRequired: boolean;
   linkIssued: boolean; linkClosed: string | null; outcome: string | null; clientApproverMembershipId: string | null; clientApproverEmail: string | null;
-  /** EP-CC-S2a: the extra's current priced binding, the order's current revision (the one this screen shows), and the entitlement outcome valid for both, if any. */
-  bindingId: string | null; workOrderRevisionId: string | null; entitlement: string | null;
-  /** The number of the extra's latest entitlement decision (0 for none), which a decision must name. */
-  decisionNumber: number | null;
-  /** What the decision is about (surveyor only): the order's current revision number and lines, what the latest price claims, and whether the order
-   * has changed since that price was worked out (the order_revised flag). Null for other roles. */
-  orderRevision: number | null; orderLines: Array<{ code: string; quantity: string }> | null;
-  claim: { sorCode: string | null; claimedQuantity: string | null } | null; orderChangedSincePrice: boolean | null;
 };
 export async function northsideRole(pool: Pool, member: AuthenticatedMembership, context: VerifiedTenantContext): Promise<string | null> {
   return withTenant(pool, context, async db => (await db.$client.query<{ role: string }>("SELECT role FROM app.membership WHERE tenant_id=$1 AND id=$2 AND app.contractor_member_active(id)", [member.tenantId, member.membershipId])).rows[0]?.role ?? null);
@@ -180,24 +172,6 @@ export async function northsideExtras(pool: Pool, member: AuthenticatedMembershi
           LEFT JOIN app.extra_sor_revision s ON(s.tenant_id,s.job_id,s.variation_id,s.id)=(b.tenant_id,b.job_id,b.variation_id,b.sor_revision_id)
           LEFT JOIN app.variation_revision r ON(r.tenant_id,r.job_id,r.variation_id,r.id)=(b.tenant_id,b.job_id,b.variation_id,b.variation_revision_id)
           WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id ORDER BY b.logical_revision DESC LIMIT 1) quoted,
-        (SELECT b.id FROM app.extra_approval_revision_binding b WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id ORDER BY b.logical_revision DESC LIMIT 1) binding_id,
-        (SELECT cur.revision_id FROM app.work_order_current cur WHERE(cur.tenant_id,cur.work_order_id)=(w.tenant_id,w.id)) order_revision_id,
-        (SELECT r.revision FROM app.work_order_current cur JOIN app.work_order_revision r ON(r.tenant_id,r.work_order_id,r.id)=(cur.tenant_id,cur.work_order_id,cur.revision_id)
-          WHERE(cur.tenant_id,cur.work_order_id)=(w.tenant_id,w.id)) order_revision_no,
-        (SELECT coalesce(json_agg(json_build_object('code',l.sor_code,'quantity',l.quantity) ORDER BY l.position),'[]'::json) FROM app.work_order_current cur
-          JOIN app.work_order_line l ON l.tenant_id=cur.tenant_id AND l.revision_id=cur.revision_id WHERE(cur.tenant_id,cur.work_order_id)=(w.tenant_id,w.id)) order_lines,
-        (SELECT json_build_object('sorCode',coalesce(p.sor_code,s.sor_code),'claimedQuantity',coalesce(p.claimed_quantity,s.claimed_quantity),'pricedAgainst',coalesce(p.work_order_revision_id,s.work_order_revision_id))
-          FROM app.extra_approval_revision_binding b
-          LEFT JOIN app.extra_pricing_basis p ON(p.tenant_id,p.job_id,p.variation_id,p.binding_id)=(b.tenant_id,b.job_id,b.variation_id,b.id) AND p.basis_version='extra-pricing-basis.v2'
-          LEFT JOIN app.extra_sor_revision s ON b.source_kind='server_sor' AND(s.tenant_id,s.job_id,s.id)=(b.tenant_id,b.job_id,b.sor_revision_id)
-          WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id ORDER BY b.logical_revision DESC LIMIT 1) price_context,
-        (SELECT coalesce(max(d.decision_number),0) FROM app.extra_entitlement_decision d WHERE(d.tenant_id,d.job_id,d.variation_id)=(o.tenant_id,o.job_id,o.variation_id)) decision_number,
-        (SELECT d.outcome FROM app.extra_approval_revision_binding b
-          JOIN app.extra_entitlement_decision d ON(d.tenant_id,d.job_id,d.variation_id,d.binding_id)=(b.tenant_id,b.job_id,b.variation_id,b.id)
-          JOIN app.work_order_current cur ON(cur.tenant_id,cur.work_order_id)=(d.tenant_id,d.work_order_id) AND cur.revision_id=d.work_order_revision_id
-          WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id
-            AND b.logical_revision=(SELECT max(x.logical_revision) FROM app.extra_approval_revision_binding x WHERE (x.tenant_id,x.job_id,x.variation_id)=(o.tenant_id,o.job_id,o.variation_id))
-          ORDER BY d.decision_number DESC LIMIT 1) entitlement,
         o.server_recorded_at,q.id request_id,q.net_pence::text net,q.revision_hash,q.requirement,
         (SELECT coalesce(array_agg(f.step_index ORDER BY f.step_index),'{}') FROM app.extra_approval_step_fact f WHERE f.tenant_id=q.tenant_id AND f.request_id=q.id) done,
         EXISTS(SELECT 1 FROM app.extra_client_link k WHERE k.tenant_id=q.tenant_id AND k.request_id=q.id) link_issued,
@@ -216,13 +190,7 @@ export async function northsideExtras(pool: Pool, member: AuthenticatedMembershi
       return { extraId: r.variation_id, jobId: r.job_id, orderReference: r.reference, description: r.description, note: r.capture_text, state: r.state, loggedAt: new Date(r.server_recorded_at).toISOString(),
         hasPhoto: r.has_photo, residentConfirmed: r.confirmed, quotedPence: r.quoted === null || r.quoted === undefined ? null : Number(r.quoted), netPence: r.net === null || r.net === undefined ? null : Number(r.net), requestId: r.request_id ?? null, revisionHash: r.revision_hash ?? null,
         steps, nextStepIndex: next?.index ?? null, nextStepRole: next?.role ?? null, clientRequired: steps.some(s => s.role === "client_approver"),
-        linkIssued: !!r.link_issued, linkClosed: r.link_closed ?? null, outcome: r.outcome ?? null, clientApproverMembershipId: r.client_member ?? null, clientApproverEmail: r.client_email ?? null,
-        // The entitlement step is the covered surveyor's: other roles (operative, client approver, supervisor, ...) never receive its fields.
-        ...(role === "surveyor" ? { bindingId: r.binding_id ?? null, workOrderRevisionId: r.order_revision_id ?? null, entitlement: r.entitlement ?? null, decisionNumber: Number(r.decision_number ?? 0),
-            orderRevision: r.order_revision_no === null || r.order_revision_no === undefined ? null : Number(r.order_revision_no), orderLines: r.order_lines ?? [],
-            claim: r.price_context ? { sorCode: r.price_context.sorCode ?? null, claimedQuantity: r.price_context.claimedQuantity ?? null } : null,
-            orderChangedSincePrice: r.price_context?.pricedAgainst ? r.price_context.pricedAgainst !== r.order_revision_id : false }
-          : { bindingId: null, workOrderRevisionId: null, entitlement: null, decisionNumber: null, orderRevision: null, orderLines: null, claim: null, orderChangedSincePrice: null }) };
+        linkIssued: !!r.link_issued, linkClosed: r.link_closed ?? null, outcome: r.outcome ?? null, clientApproverMembershipId: r.client_member ?? null, clientApproverEmail: r.client_email ?? null };
     });
   });
 }

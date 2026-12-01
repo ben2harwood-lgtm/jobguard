@@ -13,27 +13,24 @@ export {
   type VerifiedTenantContext,
 } from "./tenant-context.js";
 export * from "./evidence.js";
-export * from "./site-day-summary-repository.js";
-export * from "./quote-line-pack-repository.js";
-export * from "./variation-photo.js";
 
 export * from "./job-repository.js";
 
 export * from "./ledger.js";
 export * from "./commands.js";
 export * from "./outbox.js";
-export { CommercialEmailOutbox } from "./commercial-email-outbox.js";
-export { InvoiceEmailRepository } from "./invoice-email-repository.js";
 export * from "./capture-repository.js";
 export * from "./review-repository.js";
 export * from "./quote-repository.js";
+export * from "./v2-work-plan-repository.js";
+export * from "./v2-measurement-repository.js";
+export * from "./v2-materials-enquiry-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";
 
 export * from "./decision-repository.js";
 export * from "./variation-repository.js";
-export * from "./variation-register-repository.js";
 export * from "./proof-repository.js";
 export * from "./proof-application-repository.js";
 export * from "./final-account-repository.js";
@@ -51,7 +48,6 @@ export * from "./job-import-repository.js";
 export * from "./sandbox-repository.js";
 
 export * from "./quote-delivery-repository.js";
-export * from "./pilot-quote-delivery-repository.js";
 export * from "./recovery-demo-repository.js";
 export * from "./fee-illustration-repository.js";
 export * from "./practice-scope.js";
@@ -82,7 +78,6 @@ export * from "./identity-repository.js";
 export * from "./practice-feed-repository.js";
 export * from "./work-order-repository.js";
 export * from "./sor-repository.js";
-export * from "./sor-includes-repository.js";
 export * from "./job-scheduling-repository.js";
 export * from "./work-order-fixtures.js";
 
@@ -242,9 +237,29 @@ export * from "./job-proof-statement.js";
 
 export * from "./worker-action-executor.js";
 export { closeOutboundWorkerPool, outboundWorkerPool } from "./worker-pool.js";
+export { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
 
-export { assertPilotConnection } from "./pilot-connection.js";
+export { V2FilesystemStorage, isV2FileVersion } from "@jobguard/storage";
 
-export { PilotJobRepository } from "./pilot-job-repository.js";
-export * from "./snag-repository.js";
-export * from "./extra-commercial-reads-repository.js";
+// Q06 V2-K9 RAMS draft (separate registration block).
+export { RamsRepository } from "./v2-rams-repository.js";
+export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
+// V2-C3C crew records.
+export * from "./v2-crew-contact-repository.js";
+// V2-Q92 price book.
+export * from "./v2-price-book-repository.js";
+export * from "./v2-work-plan-templates.js";
+
+// V2-SQ-A practice Sent list (read only).
+export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";
+// V2-F8 who was on site today.
+export * from "./v2-site-attendance-repository.js";
+// V2-K4: fictional automatic chasing; never a production send capability.
+export { V2ChaseRepository } from "./v2-chase-repository.js";
+export { V2ChaseError, requireV2Chasing } from "./v2-chase-policy.js";
+
+// V2-E5A same-firm double-booking check (read-only).
+export * from "./v2-plan-clashes.js";
+// V2-K2A: builder-only calendar link.
+export * from "./v2-calendar-feed.js";
+export * from "./v2-calendar-feed-repository.js";

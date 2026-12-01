@@ -58,8 +58,6 @@ export const clientContractDocumentV1 = z.object({
   version: z.literal("client-contract.v1"), reference: z.string().min(1).max(80), startsOn: date, endsOn: date.nullable(),
   sorVersionIds: z.array(uuid).max(100), tenderedAdjustment: z.object({ numerator: z.string().regex(/^-?(0|[1-9]\d{0,11})$/u), denominator: z.string().regex(/^[1-9]\d{0,11}$/u) }).strict(),
   photoRule: z.enum(["required", "optional"]), vatCode: z.literal("synthetic-unreviewed"), exportedNotBilledAlertDays: z.number().int().min(1).max(3650).prefault(30),
-  /** EP-CC-S2a: whether this contract's rates include ancillary work, typed by the contractor from its own contract. Absent reads as unknown. */
-  inclusionRule: z.object({ ratesIncludeAncillaries: z.enum(["yes", "no", "unknown"]), clause: z.string().min(1).max(1000).refine(s => s.trim().length > 0).optional() }).strict().optional(),
 }).strict().refine(v => !v.endsOn || v.endsOn >= v.startsOn, { message: "End date precedes start date", path: ["endsOn"] });
 const base = { version: z.literal("contractor-command.v1"), environment: z.literal("synthetic_demo"), commandId: uuid, expectedRevision: z.number().int().nonnegative(), id: uuid };
 export const contractorCommandV1 = z.discriminatedUnion("kind", [

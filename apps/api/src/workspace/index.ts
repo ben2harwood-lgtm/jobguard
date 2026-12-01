@@ -1,4 +1,12 @@
 export * from "./application.js";
+export * from "./work-plan.application.js";
+export * from "./measurement.application.js";
+export * from "./materials.application.js";
+export * from "./crew-contact.application.js";
+export * from "./price-book.application.js";
+export * from "./site-attendance.application.js";
+// V2-E5A
+export * from "./plan-clashes.application.js";
 export * from "./contracts.js";
 export * from "./workspace.service.js";
 export * from "./workspace-session.js";
@@ -17,7 +25,6 @@ export * from "../decisions/decisions.application.js";
 
 export * from "../proof/contracts.js";
 export * from "../proof/proof.application.js";
-export * from "../snag.application.js";
 export * from "./fee-illustration.contracts.js";
 export * from "./fee-illustration.application.js";
 
@@ -81,7 +88,6 @@ export { ContractorPracticeSessionApplication, assertContractorPracticeSessionMo
 export { SiteExtraApplication, assertSiteExtraMode, siteExtraHttpFailure } from "../contractor/site-extra.application.js";
 export { sorSiteExtraHttpFailure } from "../contractor/site-extra.application.js";
 export { siteVisitHttpFailure } from "../contractor/site-extra.application.js";
-export { ExtraPricingApplication, ExtraPricingError, assertExtraPricingMode, extraPricingHttpFailure, extraPricingHttpStatus, extraPricingErrorCodes } from "../contractor/extra-pricing.application.js";
 export * from "../auth/sso/scim.application.js";
 export * from "../auth/sso/scim.contracts.js";
 export * from "../recovery-allocation.application.js";
@@ -90,8 +96,6 @@ export * from "../recovery-allocation.contracts.js";
 export * from "../job-source.application.js";
 export * from "../job-source.contracts.js";
 export * from "../job-source.errors.js";
-export * from "../site-day-summary.application.js";
-export * from "../quote-line-packs.application.js";
 
 export * from "../plan-entitlements.application.js";
 export * from "../contractor/practice-worker-switch.application.js";
@@ -136,4 +140,8 @@ export { NoticeFixtureApplication, assertNoticeFixtureMode, noticeFixtureFailure
 
 export { InterimDraftApplication, interimDraftFailure } from "../interim-draft.application.js";
 export { ConnectorPromotionApplication } from "../connectors/promotion.application.js";
-export * from "../variation-register.application.js";
+
+// Q06 V2-K9 RAMS draft (separate registration block).
+export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.js";
+// V2-K2A: builder-only calendar link application.
+export { CalendarFeedApplication, type CalendarFeed } from "./calendar-feed.application.js";

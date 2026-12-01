@@ -55,14 +55,13 @@ export default function ExtraApprovals() {
       setStatus("Your decision is recorded.");
     } catch (e) {
       const code = (e as Error).message;
-      if (["STALE_REVISION", "HASH_MISMATCH", "ALREADY_DECIDED", "LINK_REPLAYED", "ENTITLEMENT_UNDECIDED"].includes(code)) pending.current = null;
+      if (["STALE_REVISION", "HASH_MISMATCH", "ALREADY_DECIDED", "LINK_REPLAYED"].includes(code)) pending.current = null;
       if (authorityRefused(code)) {
         ++load.current; setItems([]); setPast([]); setHistoryError("");
         setError(accessRefused); setBusy(false); return;
       }
       if (code === "LINK_EXPIRED") setItems([]);
-      setError(["STALE_REVISION", "LINK_EXPIRED", "ALREADY_DECIDED"].includes(code) ? queueFailure(code) : code === "HASH_MISMATCH" ? "The revision or amount did not match. No decision was recorded."
-        : code === "ENTITLEMENT_UNDECIDED" ? "Not approved yet: the contractor's surveyor must first confirm whether this is extra work. You can still decline it now." : "Decision could not be confirmed. Retry the same decision or sign in again.");
+      setError(["STALE_REVISION", "LINK_EXPIRED", "ALREADY_DECIDED"].includes(code) ? queueFailure(code) : code === "HASH_MISMATCH" ? "The revision or amount did not match. No decision was recorded." : "Decision could not be confirmed. Retry the same decision or sign in again.");
       setBusy(false); return;
     }
     try { await refresh(job); } finally { setBusy(false); }

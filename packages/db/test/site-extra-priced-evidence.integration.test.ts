@@ -1,4 +1,3 @@
-import { fixtureDecideLatest } from "./extra-price-v2-fixtures.js";
 import { bindIssuedCredential } from "../src/tenant-context.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { randomUUID } from "node:crypto";
@@ -96,7 +95,6 @@ it("work statements do not alter price, requirement, origin or timing; finished 
   expect(stored.recorded_at).toBeInstanceOf(Date);
   const { work_status: _status, recorded_at: _time, ...unchanged } = stored; rows.push(unchanged);
   const request = await approvals.submitExtra(await testActorContext(c.admin, w.ctx, actor), actor, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: logged.variationId });
-  await fixtureDecideLatest(c, approvals, await testActorContext(c.admin, w.ctx, w.members.surveyor.member), w.members.surveyor.member, { jobId, extraId: logged.variationId });
   const snapshot = (await c.admin.query("SELECT requirement,comparisons FROM app.extra_approval_request WHERE tenant_id=$1 AND id=$2", [w.p.tenantId, request.requestId])).rows[0]!;
   requirements.push(snapshot);
   expect(snapshot.comparisons.withinProceedLimit).toBe(false);

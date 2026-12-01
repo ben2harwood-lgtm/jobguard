@@ -6,6 +6,7 @@ export * from "./principal-bridge.js";
 export * from "./identity-email.js";
 export * from "./persisted-auth-provider.js";
 export * from "./synthetic-session.js";
+export * from "./linked-practice-pair.js";
 
 export * from "./sso/sso.application.js";
 export * from "./sso/sso.contracts.js";
@@ -21,6 +22,3 @@ export * from "./customer-stages.js";
 export * from "./customer-variation.js";
 
 export * from "./extra-customer.js";
-
-export { hasNonPilotCookie } from "../pilot-ingress.js";
-export { requirePilotG1, requirePilotResources, refusePilotResourcesOutsidePilot } from "@jobguard/config";

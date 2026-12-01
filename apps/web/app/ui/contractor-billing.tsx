@@ -42,14 +42,9 @@ export function practiceBillingEvents(view: ContractorBillingRead, step: Practic
   if (!line.success) return null;
   const { approvedNet, ...match } = line.data;
   const originalNet = 100000, total = originalNet + approvedNet.pence;
-  // Fictional 20% VAT in whole pence per invoice line (net/5 never ends in exactly half a penny, so Math.round is exact). An extra priced by the
-  // database (e.g. 338p after the tendered adjustment) need not be a multiple of 10p, so the two payments split the invoice's own net and VAT:
-  // the part payment takes the lower half of each and the balance the rest, and together they pay the invoice exactly.
-  const amount = (netPence: number, vatPence = Math.round(netPence / 5)) => ({ netPence, vatPence, grossPence: netPence + vatPence });
-  const orderLine = amount(originalNet), extraLine = amount(approvedNet.pence);
-  const declared = amount(total, orderLine.vatPence + extraLine.vatPence);
-  const part = amount(Math.floor(declared.netPence / 2), Math.floor(declared.vatPence / 2));
-  const payment = step === "part" ? part : amount(declared.netPence - part.netPence, declared.vatPence - part.vatPence);
+  // Both equal payments and both invoice lines must have whole-penny VAT.
+  if (total % 10 !== 0) return null;
+  const amount = (netPence: number) => ({ netPence, vatPence: netPence / 5, grossPence: netPence + netPence / 5 });
   const invoice = step === "invoice";
   const existedAt = "2026-10-01T00:00:00Z";
   const event = billingStatusV1.safeParse({
@@ -57,10 +52,10 @@ export function practiceBillingEvents(view: ContractorBillingRead, step: Practic
     sourceEventId: `northside-${step}-${match.exportLineId}`, invoiceNumber: "NS-INVOICE-1",
     factType: invoice ? "invoiced" : "paid", effectiveAt: `2026-10-0${{ invoice: 2, part: 3, balance: 4 }[step]}T12:00:00Z`,
     remittanceReference: null, reconciliationId: invoice ? null : `northside-${step}`, originalEventId: null,
-    amount: invoice ? declared : payment,
-    composition: invoice ? { declared, lines: [
-      { externalInvoiceLineId: "order", kind: "original_order", existedAt, ...orderLine, match: null },
-      { externalInvoiceLineId: "extra", kind: "extra", existedAt, ...extraLine, match },
+    amount: amount(invoice ? total : total / 2),
+    composition: invoice ? { declared: amount(total), lines: [
+      { externalInvoiceLineId: "order", kind: "original_order", existedAt, ...amount(originalNet), match: null },
+      { externalInvoiceLineId: "extra", kind: "extra", existedAt, ...amount(approvedNet.pence), match },
     ] } : null,
     explicit: null, separateInvoice: false, lineAdjustments: [],
   });
@@ -151,7 +146,7 @@ export function BillingView({ jobId, view, send, busy = false, practice = false 
             <label>Destination <input value={route(e.id).destination} onChange={x => setRoutes({ ...routes, [e.id]: { ...route(e.id), destination: x.target.value } })}/></label>
             <button type="button" disabled={busy} onClick={() => send(deliveryCommand(e, route(e.id).channel, route(e.id).destination, crypto.randomUUID(), new Date()))}>Approve delivery</button>
           </fieldset>}
-          {sent.some(d => d.adapter === "fake_download" && d.status === "succeeded") && <a className={styles.action} href={`/api/contractor/jobs/${jobId}/billing/download?batchId=${e.id}`} download>Download CSV</a>}
+          {sent.some(d => d.adapter === "fake_download" && d.status === "succeeded") && <a className={styles.action} href={`/api/contractor/jobs/${jobId}/billing/download?batchId=${e.id}`}>Download CSV</a>}
         </div>; }) : <p className={styles.muted}>No export batches yet.</p>}
     </section>
     <section aria-label="Invoices and payments">

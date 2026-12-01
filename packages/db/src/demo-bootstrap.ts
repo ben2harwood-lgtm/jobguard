@@ -14,16 +14,14 @@ export class DemoBootstrapSafetyError extends Error { readonly code = "DEMO_BOOT
 function connection(value: string, label: string) {
   let parsed: URL;
   try { parsed = new URL(value); } catch { throw new DemoBootstrapSafetyError(`${label} must be a PostgreSQL URL`); }
-  if (!/^postgres(?:ql)?:$/.test(parsed.protocol) || !parsed.hostname || parsed.hash ||
-      parsed.pathname.slice(1) !== SYNTHETIC_DATABASE_NAME ||
-      (parsed.search !== "" && !/^\?sslmode=(?:require|verify-ca|verify-full)$/u.test(parsed.search))) {
+  if (!/^postgres(?:ql)?:$/.test(parsed.protocol) || parsed.pathname.slice(1) !== SYNTHETIC_DATABASE_NAME) {
     throw new DemoBootstrapSafetyError(`${label} must target the database ${SYNTHETIC_DATABASE_NAME}`);
   }
   return parsed;
 }
 const quoteIdentifier = (value: string) => `"${value.replaceAll('"', '""')}"`;
 const quoteLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`;
-async function ensureRoles(admin: PoolClient, runtimePassword: string) {
+async function ensureRoles(admin: PoolClient, runtimePassword: string, databaseName = SYNTHETIC_DATABASE_NAME) {
   await admin.query(`DO $$ BEGIN CREATE ROLE jobguard_migration NOLOGIN NOCREATEDB NOCREATEROLE NOINHERIT; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
   await admin.query(`DO $$ BEGIN CREATE ROLE jobguard_runtime LOGIN NOCREATEDB NOCREATEROLE NOINHERIT; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
   await admin.query(`DO $$ BEGIN CREATE ROLE jobguard_infrastructure NOLOGIN NOCREATEDB NOCREATEROLE NOINHERIT; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
@@ -39,7 +37,7 @@ async function ensureRoles(admin: PoolClient, runtimePassword: string) {
       runtimeRole.rolcreatedb || runtimeRole.rolcreaterole || runtimeRole.rolinherit || !runtimeRole.rolcanlogin) {
     throw new Error("jobguard_runtime does not have the required least-privilege posture");
   }
-  for (const name of ["jobguard_shadow", "jobguard_shadow_emergency_access", "jobguard_meter", "jobguard_meter_owner", "jobguard_audit_writer", "jobguard_command_writer", "jobguard_outbound_operator", "jobguard_connector", "jobguard_machine", "jobguard_binding_owner", "jobguard_worker", "jobguard_session_lookup", "jobguard_money_owner", "jobguard_worm_executor", "jobguard_worm_operator", "jobguard_scim", "jobguard_pilot_final_check"]) {
+  for (const name of ["jobguard_shadow", "jobguard_shadow_emergency_access", "jobguard_meter", "jobguard_meter_owner", "jobguard_audit_writer", "jobguard_command_writer", "jobguard_outbound_operator", "jobguard_connector", "jobguard_machine", "jobguard_binding_owner", "jobguard_worker", "jobguard_session_lookup", "jobguard_money_owner", "jobguard_worm_executor", "jobguard_worm_operator", "jobguard_scim"]) {
     await admin.query(`DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='${name}') THEN
       CREATE ROLE ${name} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
       END IF; END $$`);
@@ -58,7 +56,7 @@ async function ensureRoles(admin: PoolClient, runtimePassword: string) {
   // which is why the support route checks USAGE), but it is the one holder bootstrap cannot appoint or
   // remove. Accept exactly that shape and nothing else: any other member, or any holder that can use or
   // assume the role, fails closed. Neither bootstrap nor the migration appoints a support holder.
-  for (const name of ["jobguard_shadow", "jobguard_shadow_emergency_access", "jobguard_meter", "jobguard_meter_owner", "jobguard_audit_writer", "jobguard_command_writer", "jobguard_outbound_operator", "jobguard_connector", "jobguard_machine", "jobguard_binding_owner", "jobguard_session_lookup", "jobguard_money_owner", "jobguard_worm_executor", "jobguard_worm_operator", "jobguard_scim", "jobguard_pilot_final_check"]) {
+  for (const name of ["jobguard_shadow", "jobguard_shadow_emergency_access", "jobguard_meter", "jobguard_meter_owner", "jobguard_audit_writer", "jobguard_command_writer", "jobguard_outbound_operator", "jobguard_connector", "jobguard_machine", "jobguard_binding_owner", "jobguard_session_lookup", "jobguard_money_owner", "jobguard_worm_executor", "jobguard_worm_operator", "jobguard_scim"]) {
     const holders = await admin.query<{ member: string; admin_option: boolean; inherit_option: boolean; set_option: boolean }>(
       `SELECT pg_get_userbyid(m.member) AS member,m.admin_option,m.inherit_option,m.set_option
        FROM pg_auth_members m WHERE m.roleid=(SELECT oid FROM pg_roles WHERE rolname=$1)`, [name]);
@@ -77,7 +75,7 @@ async function ensureRoles(admin: PoolClient, runtimePassword: string) {
   await admin.query(`GRANT jobguard_migration TO ${quoteIdentifier(owner)}`);
   await admin.query(`GRANT jobguard_runtime TO ${quoteIdentifier(owner)}`);
   await admin.query(`GRANT jobguard_infrastructure TO ${quoteIdentifier(owner)}`);
-  await admin.query(`GRANT CREATE ON DATABASE ${quoteIdentifier(SYNTHETIC_DATABASE_NAME)} TO jobguard_migration`);
+  await admin.query(`GRANT CREATE ON DATABASE ${quoteIdentifier(databaseName)} TO jobguard_migration`);
   await admin.query("GRANT USAGE,CREATE ON SCHEMA public TO jobguard_migration");
 }
 /** Administrative post-migration step; never executed as jobguard_migration.
@@ -254,6 +252,14 @@ async function seedDatabase(client: PoolClient) {
     await client.query("COMMIT");
   } catch (error) { await client.query("ROLLBACK"); throw error; }
 }
+/** Schema only. The caller must verify the connection before invoking this privileged setup. */
+export async function provisionSyntheticSchema(client: PoolClient, databaseName: string, runtimePassword: string) {
+  await ensureRoles(client, runtimePassword, databaseName);
+  const migrations = await migrateAsMigrationOwner(client);
+  await finalizeMeterLifecycleOwnership(client);
+  return migrations;
+}
+
 export async function bootstrapSyntheticDemo(options: { ownerUrl: string; runtimeUrl: string }) {
   if (process.env.JOBGUARD_ENV !== "synthetic_demo") throw new DemoBootstrapSafetyError("JOBGUARD_ENV=synthetic_demo is required");
   const owner = connection(options.ownerUrl, "MIGRATION_DATABASE_URL");

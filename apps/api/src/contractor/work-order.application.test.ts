@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
 import { HttpException } from "@nestjs/common";
 import { WorkOrderError, workOrderErrorCodes, workOrderFailureV1 } from "@jobguard/core";
-import { SorIncludesRepository, SorRepository } from "@jobguard/db";
 import { WorkOrderApplication, workOrderHttpFailure } from "./work-order.application.js";
 import { SchedulingApplication } from "./scheduling.application.js";
 import { WorkOrderController } from "./work-order.controller.js";
@@ -56,19 +55,6 @@ describe("ENT-2 application boundary (adapter tests, not PostgreSQL proof)", () 
     for (const code of workOrderErrorCodes) expect(workOrderFailureV1.safeParse(workOrderHttpFailure(new WorkOrderError(code)).body).success).toBe(true);
     // An unexpected failure (even one that mentions a resident) is the generic retryable error, never its text.
     expect(workOrderHttpFailure(new Error("resident@example.invalid exploded"))).toEqual({ status: 503, body: { version: "work-order-error.v1", code: "DATABASE_UNAVAILABLE", recoverable: true } });
-  });
-});
-
-describe("CC-I1 rate-list import routing (adapter test, not PostgreSQL proof)", () => {
-  it("sends sor-version-import.v2 to the includes repository and everything else to the unchanged v1 repository", async () => {
-    const member = { tenantId: id, membershipId: other };
-    vi.spyOn(WorkOrderApplication.prototype as unknown as { member: () => Promise<unknown> }, "member").mockResolvedValue(member);
-    const v1 = vi.spyOn(SorRepository.prototype, "importVersion").mockResolvedValue({ v: 1 } as never);
-    const v2 = vi.spyOn(SorIncludesRepository.prototype, "importVersion").mockResolvedValue({ v: 2 } as never);
-    const orders = new WorkOrderApplication(new Pool());
-    expect(await orders.importSorVersion(principal, { version: "sor-version-import.v2" })).toEqual({ v: 2 });
-    for (const body of [{ version: "sor-version-import.v1" }, { version: "sor-version-import.v3" }, {}, null, "sor-version-import.v2"]) expect(await orders.importSorVersion(principal, body)).toEqual({ v: 1 });
-    expect(v2).toHaveBeenCalledTimes(1); expect(v2).toHaveBeenCalledWith(member, { version: "sor-version-import.v2" }); expect(v1).toHaveBeenCalledTimes(5);
   });
 });
 
