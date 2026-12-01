@@ -482,6 +482,36 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
       expect(rows.find(([description]) => /paint wall/iu.test(String(description)))![1]).toBe(30000);
     }
   });
+  it("article-led work naming something new stays an open line in both readers (review 7309151466)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = "Fit door £100 then make that a wider opening £200 then paint wall £300";
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+      expect(job.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
+        ["Fit door £100 then make that a wider opening £200", null], ["make that a wider opening", null], ["paint wall", 30000]]);
+  });
+  it.each(["Fit door £100 then make that the front door £200", "Fit doors £100 then make that a pair of doors £200", "Fit door £100 then make that a total of £200"])(
+    "an article-led rename of the same item, or a price word, adds no line: %s", async text => {
+      const { readSpokenJob } = await import("./context-reader.js");
+      for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+        expect(job.lines.filter(line => /^make that/iu.test(line.description.value))).toEqual([]);
+    });
+  it.each([
+    ["Fit door £100 then make that a wider opening in the wall £200 then paint wall £300", "make that a wider opening in the wall"],
+    ["Fit door £100 then make that a little opening £200 then paint wall £300", "make that a little opening"],
+  ])("article-led work with modifiers and prepositions stays an open line in both readers (review 7309438227): %s", async (text, open) => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)]) {
+      expect(job.lines.filter(line => line.description.value === open).map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(job.lines.find(line => line.description.value === "paint wall")?.unitPricePence.value).toBe(30000);
+    }
+  });
+  it.each(["Fit door £100. Make that a fire door £200.", "Fit door £100\nMake that a fire door £200", "Fit door £100 then make that a fire door £200",
+    "Fit door £100 then make that a little more", "Fit door £100 then make that a bit less £90", "Fit door £100 then make that the same price"])(
+    "an article-led rename of the corrected line, punctuated or not, or a price change adds no line (review 7309438227): %s", async text => {
+      const { readSpokenJob } = await import("./context-reader.js");
+      for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+        expect(job.lines.filter(line => /^make that/iu.test(line.description.value))).toEqual([]);
+    });
   it("an amount quoted without any surrounding source words covers nothing", async () => {
     const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
     expect(unplacedAmountQuestions("deposit £100 then door £100", [], ["Is £100 right?"])).toHaveLength(2);

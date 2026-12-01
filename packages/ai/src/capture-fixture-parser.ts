@@ -156,6 +156,8 @@ const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|
 // open line and asked about (correctionWorkClauses). The pattern below only shapes clause boundaries.
 const ordinaryMakeThat = new RegExp(`^make\\s+that(?=${makeThatWork})`, "iu");
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
+/** RT-FIX-19 repair: work said as not being done, in a structured ITEM line. */
+const itemWithdrawn = /^(?:(?:we|they|i)(?:['’]re|['’]ll|['’]m)?\s+)?(?:(?:are|am|will)\s+)?(?:not|don['’]?t|do\s+not|won['’]?t|no\s+longer|never)\b|\b(?:not\s+doing|no\s+longer\s+doing|leave\s+(?:the|that|it|them)\s+out)\b|\b(?:customer|client|homeowner|owner)\b[^|]{0,80}\b(?:themselves|himself|herself)\b/iu;
 export const spokenCorrection = new RegExp(
   `\\b(?:(?:no[\\s,]+)?make\\s+(?:that(?=\\s)|it(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}|with\\b|without\\b|including\\b|excluding\\b)))` +
   `|oh[\\s,]+it['’]?s|it['’]?s\\s+actually` +
@@ -174,10 +176,33 @@ const correctionAtStart = new RegExp(spokenCorrection.source, "iuy");
 // price word, a number or an article may be work ("make that opening bigger"), so they are kept, unpriced, and asked.
 const correctionNotObject = "price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|it|one|that|this|a|an|the|bit|lot|much|more|less|slightly|little|way|instead|euros?|pounds?|quid|each|plus|vat|extra|ex|inc|including|excluding|without|with|after|before|on|upon|following|having|given|thinking|considering|actually|sorry|um|uh|er|erm|well|so|now|just|really|again|then|in|at|for|to|by|from|if|when|once|since|as|because|once|okay|ok|right|yes|no|maybe|probably|say|call|about|around|roughly|approximately|nearly|almost|over|under|up|down|back|another|other|same";
 const correctionWork = new RegExp(`\\bmake\\s+that\\s+(?!(?:${correctionNotObject}|${numberWord})\\b)(?![\\p{L}’'-]*(?:${numberWord})\\b)[\\p{L}]{2}[\\p{L}’'-]+(?![\\d£$€])(?:\\s+(?!(?:for|at|and|then|or|but|hundred|thousand|pounds?|quid|${numberWord})\\b)[\\p{L}’'-]+){0,5}`, "iu");
+// #1127 review 7309151466: article-led words ("make that a wider opening") are work too when they name something the
+// corrected item did not ("opening" after "Fit door"). "make that a fire door" after "Fit door" renames the same item
+// (GitHub comment 4732547140), so the correction question alone covers it.
+// #1127 review 7309438227: "a little opening" is work ("a little more" is still a price change: "more" rules it out).
+const articleNotWork = correctionNotObject.replace("|little|", "|") + "|tad|touch|lots|grand|ton|pony|monkey|score|couple|few|dozen|half|quarters?|thirds?|hundreds?|thousands?|million";
+// "a wider opening in the wall": a closing place phrase says where the work is; it never makes the words a price.
+const workPlace = /\s+(?:in|on|into|onto|to|by|from|with|above|below|under|over|behind|beside|between|inside|outside|round|around|near)\s+(?:(?:the|a|an|this|that|its|their|our|my|your)\s+)?[\p{L}’'-]+$/iu;
+const correctionArticleWork = new RegExp(`\\bmake\\s+that\\s+(?:a|an|the)\\s+(?!(?:${articleNotWork}|${numberWord})\\b)[\\p{L}]{2}[\\p{L}’'-]+(?![\\d£$€])(?:\\s+(?!(?:for|at|and|then|or|but|hundred|thousand|pounds?|quid|${numberWord})\\b)[\\p{L}’'-]+){0,4}`, "iu");
+const workWords = (value: string) => (value.toLowerCase().match(/[\p{L}’'-]{3,}/gu) ?? []).map(word => word.replace(/(?:es|s)$/u, ""));
+function articleWork(said: string, item = ""): RegExpExecArray | null {
+  const found = correctionArticleWork.exec(said);
+  if (!found) return null;
+  // The corrected item is named before "make that" in the same words, or is the line the correction is attached to
+  // ("Fit door £100. Make that a fire door £200."; review 7309438227 P2).
+  const named = new Set(workWords(`${item} ${said.slice(0, found.index)}`));
+  const phrase = found[0].replace(/^make\s+that\s+(?:a|an|the)\s+/iu, "").replace(workPlace, "");
+  const words = workWords(phrase);
+  const priceWord = new RegExp(`^(?:${articleNotWork}|${numberWord})$`, "iu");
+  // The thing named is the last word ("a wider opening" names an opening; "a fire door" and "a pair of doors" a door).
+  // "a couple of hundred": words that run on into a number ("… of") are a price, never work.
+  return !words.length || /\s(?:of|and)$/iu.test(found[0]) || (phrase.match(/[\p{L}’'-]+/gu) ?? []).some(word => priceWord.test(word))
+    || named.has(words.at(-1)!) ? null : found;
+}
 /** The ordinary work words said inside spoken corrections, with their source start: kept as open lines, never priced. */
 export function correctionWorkClauses(text: string, corrections: readonly Cell[], seen = new Set<number>()): { text: string; start: number }[] {
   return corrections.flatMap(chunk => (chunk.correction ?? "").split("; ").flatMap(said => {
-    const found = correctionWork.exec(said);
+    const found = correctionWork.exec(said) ?? articleWork(said, chunk.value.split(/\bmake\s+that\b/iu)[0]);
     // Reader A moves a chunk's start past its room label ("Kitchen: fit door …"), while the correction keeps the label.
     const after = found ? text.indexOf(said, chunk.start) : -1;
     const at = after >= 0 || !found ? after : text.lastIndexOf(said, chunk.start);
@@ -1047,8 +1072,14 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       const rateCells = attributes.filter(cell => /^(?:£|RATE:)/u.test(cell.value));
       const rate = rateCells.length === 1
         ? (rateCells[0]!.value.startsWith("RATE:") ? explicit(rateCells, "RATE:") : rateCells[0]!) : null;
-      const rateValue = rate ? exactRate(rate.value) : null;
-      if (rateCells.length && rateValue === null) questions.push(question(`Confirm rate for ${label}`));
+      // RT-FIX-19 repair (desktop review 7309152189 P1): an ITEM line said with a correction or a withdrawal ("Cancel fit
+      // door", "scratch that", "make that …", "not doing the door") never keeps its price, so it can't confirm a total.
+      // Pre-review 7309408730: every other non-price cell too ("| cancel", "| NOTE: scratch that"), its label set aside.
+      const said = [description.value, ...attributes.filter(cell => !/^(?:£|RATE:|QTY:|UNIT:)/u.test(cell.value)).map(cell => cell.value.replace(/^[A-Z][A-Z ]{0,30}:\s*/u, ""))];
+      const withdrawn = said.some(value => { spokenCorrection.lastIndex = 0; return spokenCorrection.test(value) || itemWithdrawn.test(value); });
+      if (withdrawn) questions.push(question(correctionQuestion(keptDescription)));
+      const rateValue = rate && !withdrawn ? exactRate(rate.value) : null;
+      if (rateCells.length && rateValue === null && !withdrawn) questions.push(question(`Confirm rate for ${label}`));
       const quantityCells = attributes.filter(cell => cell.value.startsWith("QTY:"));
       const quantity = explicit(quantityCells, "QTY:");
       const validQuantity = quantity && /^(?:0|[1-9]\d{0,8})(?:\.\d{1,6})?$/u.test(quantity.value)
@@ -1071,7 +1102,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         unitPricePence: {
           value: rateValue,
           provenance: rateValue !== null ? extracted(rate!.start, rate!.value.length)
-            : defaulted(rateCells.length ? "Rate needs confirmation; never guessed" : "Rate not stated; never invented"),
+            : defaulted(withdrawn ? "Said with a correction or withdrawal; never kept" : rateCells.length ? "Rate needs confirmation; never guessed" : "Rate not stated; never invented"),
         },
       };
     });

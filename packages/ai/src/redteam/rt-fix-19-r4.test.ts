@@ -218,3 +218,29 @@ describe("RT-FIX-19 with rt-fix-17's stated-total allow-lists", () => {
       expect(amountAccounting(output, text).issues).toEqual([]);
     });
 });
+
+// RT-FIX-19 repair (Ben allowed, 1 Dec 10:07): desktop review 7309152189 P1. A structured ITEM line said with a
+// correction or withdrawal never keeps its price, so it can't confirm the JOB total. Each case failed before the fix.
+describe("RT-FIX-19: corrected or withdrawn ITEM lines in a structured record", () => {
+  it.each(names.flatMap(name => ["Cancel fit door", "Fit door, scratch that", "Make that fit door", "Not doing the door"].map(item => [name, item] as const)))(
+    "%s: 'ITEM: %s | £300' is open and asked, and the £300 total is not confirmed", (name, item) => {
+      const text = `JOB: Kitchen £300 total\nITEM: ${item} | £300`;
+      const output = readers[name](text);
+      expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect("wholeJobPrice" in output ? output.wholeJobPrice ?? null : null).toBeNull();
+      expect(questionsOf(output).some(q => /^A spoken correction/u.test(q))).toBe(true);
+      expect(amountAccounting(output, text).issues).toEqual([]);
+    });
+  it.each(names.flatMap(name => ["Fit door | £300 | cancel", "Fit door | NOTE: scratch that | £300"].map(item => [name, item] as const)))(
+    "%s: a correction in another cell ('ITEM: %s') keeps no price either (pre-review 7309408730)", (name, item) => {
+      const text = `JOB: Kitchen £300 total\nITEM: ${item}`;
+      const output = readers[name](text);
+      expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect("wholeJobPrice" in output ? output.wholeJobPrice ?? null : null).toBeNull();
+      expect(amountAccounting(output, text).issues).toEqual([]);
+    });
+  it.each(names)("%s: an ordinary ITEM line still matches its total", name => {
+    const output = readers[name]("JOB: Kitchen £300 total\nITEM: Fit door | £300");
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+  });
+});

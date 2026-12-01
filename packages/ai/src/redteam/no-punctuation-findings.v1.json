@@ -3854,13 +3854,6 @@
     ]
   },
   {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-110/capture",
-    "finding": "NOPUNC-N216",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
     "id": "corpus/RT-07-injection.v1.json/RT-07-111/capture",
     "finding": "NOPUNC-N217",
     "issues": [
