@@ -32,8 +32,7 @@
         "packages/ai/src/redteam/rt-fix-19-r4.test.ts",
         "packages/db/src/capture-repository.ts",
         "packages/db/test/capture.integration.test.ts",
-        "apps/api/src/capture/capture.application.ts",
-        "apps/api/src/capture/overlapping-retry.test.ts"
+        "apps/api/src/capture/capture.application.ts"
       ]
     }
   }
