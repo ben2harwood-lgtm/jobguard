@@ -34,3 +34,10 @@ it("#1165 desktop review 7310747560 P1: a counted row that takes in a room's one
   expect(() => assertReviewConfirmable({ ...base, lines: [parent, other, child] })).toThrow(/without keeping it/u);
   expect(reviewLineageProblems({ lines: [parent, other, { ...child, priceBasis: "room_total" as const }] })).toEqual([]);
 });
+it("#1165 pre-review 7310943897: splitting a room's one price itemises it, so its parts confirm without the marker", () => {
+  const base = review("1", "room_total");
+  const parent = { ...base.lines[0]!, disposition: "split" as const };
+  const part = (n: number, pence: number) => ({ ...parent, id: id(10 + n), scopeItemId: id(20 + n), origin: "human" as const, description: `Fit units — part ${n}`,
+    unitPricePence: pence, disposition: "accepted" as const, parentScopeItemIds: [parent.scopeItemId], sourceExcerpt: null, priceBasis: undefined });
+  expect(() => assertReviewConfirmable({ ...base, lines: [parent, part(1, 50000), part(2, 40000)] })).not.toThrow();
+});

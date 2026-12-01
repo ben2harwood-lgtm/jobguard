@@ -89,7 +89,9 @@ export function reviewLineageProblems(review: Pick<ProposalReview, "lines">): st
     // #1165 desktop review 7310747560 P1: a counted row built from a room's one price carries that marker too, or the
     // room would reload as itemised and take more rows on top of its fixed price.
     if ((line as { priceBasis?: string | null }).priceBasis !== "room_total"
-      && line.parentScopeItemIds.some(id => (byScope.get(id) as { priceBasis?: string | null } | undefined)?.priceBasis === "room_total"))
+      // Merge edges only (pre-review 7310943897): a split of the room's one price itemises it, so its parts carry no marker.
+      && line.parentScopeItemIds.some(id => { const parent = byScope.get(id) as ({ priceBasis?: string | null } & ProposalReview["lines"][number]) | undefined;
+        return parent?.disposition === "merged" && parent.priceBasis === "room_total"; }))
       problems.push(`“${line.description}” takes in a room's one price without keeping it; clear the room price first`);
     if ((line.parentScopeItemIds.length >= 2 || (line as { priceBasis?: string | null }).priceBasis === "room_total") && line.quantity !== null && !/^1(?:\.0{1,6})?$/u.test(line.quantity))
       problems.push(`“${line.description}” combines rows or is a room's one price, so its quantity stays 1`);

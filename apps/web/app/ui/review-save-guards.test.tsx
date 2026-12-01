@@ -727,3 +727,22 @@ it("#1165 desktop review 7310747560 P1: a row holding the room price is never me
   const saved = reviewBody(fetch).lines as { description: string; priceBasis?: string; disposition: string }[];
   expect(saved.find(line => line.description === "Fit units")).toMatchObject({ priceBasis: "room_total", disposition: "accepted" });
 });
+it("#1165 pre-review 7310943897: room price, save, reload, split, accept both parts: Confirm is sent", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  applyRoomPrice(p, "Kitchen", "900");
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  hooks.reset();
+  const reloaded = { ...result, review: { ...result.review!, lines: reviewBody(fetch).lines } } as ReviewCaptureResult, again = server(reloaded);
+  vi.stubGlobal("fetch", again);
+  const q = panel(reloaded);
+  q.button(q.render(), "Split Fit units").props.onClick();
+  for (const part of ["A", "B"]) {
+    q.button(q.render(), `Accept Fit units — part ${part}`).props.onClick();
+    input(q.render(), `Price Fit units — part ${part}`).props.onChange({ target: { value: part === "A" ? "500" : "400" } });
+  }
+  q.button(q.render(), "Confirm scope").props.onClick(); await settle();
+  expect(alerts(q.render())).not.toMatch(/without keeping it|clear the room price/iu);
+  expect(sent(again)).toContain("confirm");
+});
