@@ -84,7 +84,7 @@ export class ConfirmProposalReview implements CommandMutation<{jobId:string;revi
     }
     for(const line of this.review.lines.filter(x=>x.disposition==="dismissed"||x.disposition==="split"||x.disposition==="merged")) await db.$client.query(`UPDATE app.scope_identity SET state='retired' WHERE tenant_id=$1 AND job_id=$2 AND id=$3`,[tenantId,this.review.jobId,line.scopeItemId]);
     if(this.failAfterScope) throw new Error("SYNTHETIC_CONFIRMATION_FAILURE");
-    const transitioned=(await db.$client.query<{revision:number}>(`SELECT revision FROM app.start_quote_from_review($1,$2,$3,$4,$5,$6,$7,$8)`,[tenantId,this.review.jobId,job.revision,command.actorMembershipId,command.commandId,command.authorizationId,this.review.reviewId,JSON.stringify(this.review)])).rows[0]!;
+    const transitioned=(await db.$client.query<{revision:number}>(`SELECT revision FROM app.start_quote_from_review($1,$2,$3,$4,$5,$6,$7,$8)`,[tenantId,this.review.jobId,job.revision,command.actorMembershipId,command.commandId,command.authorizationId,this.review.reviewId,confirmedReviewContent(this.review)])).rows[0]!;
     return {jobId:this.review.jobId,reviewId:this.review.reviewId,jobRevision:transitioned.revision,status:"quoting" as const};
   }
 }
@@ -101,7 +101,11 @@ export class DiscardDraftJob implements CommandMutation<{ jobId: string; revisio
   }
 }
 
-export function reviewContentHash(review:ProposalReview){return createHash("sha256").update(JSON.stringify(review)).digest("hex");}
+// #1165 e2e (V2-SQ-N): app.start_quote_from_review (0521) rebuilds the saved review without price_basis and refuses
+// any difference, so a room priced as one could never be confirmed. The confirmed content and its hash leave the
+// marker out; the review revision, checked on both sides, still refuses any save made after the authorisation.
+export function confirmedReviewContent(review:ProposalReview){return JSON.stringify({...review,lines:review.lines.map(({priceBasis:_,...line})=>line)});}
+export function reviewContentHash(review:ProposalReview){return createHash("sha256").update(confirmedReviewContent(review)).digest("hex");}
 
 /** RT-FIX-24 repair 5 (P1-3): the edge kind is the parent's own recorded operation (a one-row room price is a merge into
  * one row, a split part is a split); only a parent the review doesn't hold falls back to the parent count. */
