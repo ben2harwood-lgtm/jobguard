@@ -376,6 +376,25 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
     const questions = parseCaptureFixture("source", `JOB: Fictional check ${said}\nITEM: Paint walls | QTY: ${quantity} | ${price}`).questions.map(q => q.question.value);
     expect(questions.some(q => /Which work is this price for/u.test(q))).toBe(asked);
   });
+  it.each([
+    ["Total £100 inc. tax", "£100", "\nITEM: Paint walls | £100.00"], ["Total £100 labour-only", "£100", "\nITEM: Paint walls | £100.00"],
+    ["Total £100, strike that", "£100", "\nITEM: Paint walls | £100.00"], ["Total £1,200 provisional", "£1,200", rows],
+    ["Total £1,200 downpayment", "£1,200", rows], ["Total fit door £1,200", "£1,200", rows],
+  ])("a total cue does not hide a qualifier, withdrawal or work (review 7306895569): %s", (said, amount, items) => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}${items}`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes(`“${amount}”`) && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it("questions about one occurrence never cover another occurrence of the same wording (review 7306895569)", () => {
+    const questions = parseCaptureFixture("source", "JOB: Total £100 deposit\nITEM: Fit door £100 | QTY: bad | RATE: unknown").questions.map(q => q.question.value);
+    expect(questions).toEqual([
+      "Confirm disposal and waste allowance", "Confirm rate for Fit door £100", "Confirm quantity for Fit door £100",
+      "You said “£100” (source characters 12-15). Which work is this price for? Confirm it before quoting.",
+    ]);
+  });
+  it("an amount quoted without any surrounding source words covers nothing", async () => {
+    const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
+    expect(unplacedAmountQuestions("deposit £100 then door £100", [], ["Is £100 right?"])).toHaveLength(2);
+  });
   it("matching with a fractional quantity is the stated total: no question", () => {
     const questions = parseCaptureFixture("source", "JOB: Fictional check £1,200 job\nITEM: Paint walls | QTY: 2.5 | £400.00\nITEM: Protect room | £200.00").questions.map(q => q.question.value);
     expect(questions).toEqual(["Confirm disposal and waste allowance"]);

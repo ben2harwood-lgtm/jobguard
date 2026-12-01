@@ -744,26 +744,78 @@ export function mentionedAmounts(text: string): Amount[] {
   return [...exact, ...fallback];
 }
 
+/** Source positions of amount occurrences that the questions quote. A quoted amount is tied to one occurrence by
+ * the longest run of question words around it that also appears in the source; that run must hold at least one
+ * letter or digit besides the amount, or the amount alone is not identity and covers nothing. Equal runs (the same
+ * words said twice) are consumed in source order, one occurrence per quote. Binary search keeps it near-linear.
+ */
+function coveredOccurrences(text: string, questions: string[], sourceAmounts: Amount[]): Set<number> {
+  const at = new Map(sourceAmounts.map(amount => [amount.index, amount]));
+  const covered = new Set<number>();
+  const cursor = new Map<string, number>();
+  const has = (segment: string) => text.includes(segment);
+  // An earlier amount question names its own source span: it covers exactly those occurrences. The grouped form
+  // ("You said “X” N times …") covers N occurrences of that exact wording, listed spans first.
+  const spanned = /^You said “([^”]*)”(?: (\d+) times)? \(source characters ([\d, -]+)(?: and \d+ more)?\)/gu;
+  for (const asked of questions) {
+    for (const match of asked.matchAll(spanned)) {
+      const said = match[1]!.replace(/…$/u, ""), times = match[2] ? Number(match[2]) : 1;
+      let left = times;
+      for (const [, first, last] of match[3]!.matchAll(/(\d+)-(\d+)/gu)) {
+        const amount = at.get(Number(first) - 1);
+        if (left > 0 && amount && amount.index + amount.text.length === Number(last) && amount.text.startsWith(said) && !covered.has(amount.index)) { covered.add(amount.index); left--; }
+      }
+      for (const amount of sourceAmounts) {
+        if (left <= 0 || !match[2]) break;
+        if (amount.text === said && !covered.has(amount.index)) { covered.add(amount.index); left--; }
+      }
+    }
+  }
+  for (const asked of questions) {
+    for (const quoted of mentionedAmounts(asked)) {
+      const start = quoted.index, end = start + quoted.text.length;
+      if (!has(quoted.text)) continue;
+      const longest = (limit: number, piece: (k: number) => string) => {
+        let low = 0, high = limit;
+        while (low < high) { const mid = (low + high + 1) >> 1; if (has(piece(mid))) low = mid; else high = mid - 1; }
+        return low;
+      };
+      const left = longest(start, k => asked.slice(start - k, end));
+      const right = longest(asked.length - end, k => asked.slice(start, end + k));
+      let from = start - left, to = end + right;
+      if (!has(asked.slice(from, to))) { if (left >= right) to = end; else from = start; }
+      const context = asked.slice(from, to), offset = start - from;
+      if (!/[\p{L}\p{N}]/u.test(context.slice(0, offset) + context.slice(offset + quoted.text.length))) continue;
+      let position = cursor.get(context) ?? 0;
+      for (;;) {
+        const found = text.indexOf(context, position);
+        if (found < 0) { position = text.length + 1; break; }
+        position = found + 1;
+        const amount = at.get(found + offset);
+        if (amount && amount.text === quoted.text && !covered.has(amount.index)) { covered.add(amount.index); break; }
+      }
+      cursor.set(context, position);
+    }
+  }
+  return covered;
+}
+
 /** A price can be left open, but its words must remain visible in an explicit question.
  * Use source spans rather than equal numeric values: two mentions are two obligations.
  */
 export function unplacedAmountQuestions(text: string, prices: JobRecordProposal["lines"][number]["unitPricePence"][], questions: string[]): string[] {
   const placed = new Set(prices.flatMap(price => price.value !== null && price.provenance.kind === "extracted"
     ? [`${price.provenance.span.start}:${price.provenance.span.end}`] : []));
-  // Each unplaced occurrence needs its own question. A question that quotes an amount covers one occurrence of that
-  // wording per time it quotes it, so a second "£100" elsewhere is still asked about (#1127 review 7306563150).
-  // Counted once over all question text (linear): each quoted amount is one available cover for that wording.
-  const available = new Map<string, number>();
-  for (const quoted of mentionedAmounts(questions.join("\n"))) {
-    const key = quoted.text.toLowerCase();
-    available.set(key, (available.get(key) ?? 0) + 1);
-  }
+  // Each unplaced occurrence needs its own question, and a question covers only the occurrence it quotes: its own
+  // words around the amount must locate that occurrence in the source (#1127 reviews 7306563150, 7306895569). Two
+  // questions quoting the same ITEM "£100" cover that one occurrence, never a header "£100" elsewhere.
+  const sourceAmounts = mentionedAmounts(text);
+  const covered = coveredOccurrences(text, questions, sourceAmounts);
   // No occurrence is silently covered by another occurrence's question.
   const open = new Map<string, Amount[]>();
-  for (const amount of mentionedAmounts(text)) {
-    if (placed.has(`${amount.index}:${amount.index + amount.text.length}`)) continue;
-    const key = amount.text.toLowerCase(), left = available.get(key) ?? 0;
-    if (left > 0) { available.set(key, left - 1); continue; }
+  for (const amount of sourceAmounts) {
+    if (placed.has(`${amount.index}:${amount.index + amount.text.length}`) || covered.has(amount.index)) continue;
+    const key = amount.text.toLowerCase();
     const list = open.get(key);
     if (list) list.push(amount); else open.set(key, [amount]);
   }
