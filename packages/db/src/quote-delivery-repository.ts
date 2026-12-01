@@ -3,26 +3,45 @@ import type {Pool} from "pg";
 import {QUOTE_PDF_LAYOUT,assertNoRoomTotalPriceWording,attachCancellationKit,evaluateDraftQuote,quoteDocumentV1,renderQuotePdf,type QuoteLine} from "@jobguard/core";
 import {ActionExecutor,reconcileOutbox,type OutboundAction,type OutboundAdapter,type SafeTelemetry} from "./outbox.js";
 import {IssueQuoteMutation} from "./quote-document-repository.js";
-import {assertQuoteScopeCoverage,readQuoteSections} from "./quote-repository.js";
+import {assertQuoteScopeCoverage,lockQuoteScope,readQuoteSections} from "./quote-repository.js";
 import {UserCommandDispatcher} from "./commands.js";
 import {DEMO_MEMBERSHIP_ID} from "./demo-seed.js";
-import {withTenant,type VerifiedTenantContext} from "./tenant-context.js";import {firmProfileIssuer} from "./firm-profile-repository.js";
+import {withTenant,type TenantTransaction,type VerifiedTenantContext} from "./tenant-context.js";import {firmProfileIssuer} from "./firm-profile-repository.js";
 
-const synchronousFakeExecutions=new Map<string,Promise<void>>();/* #1132 review: V2 lists the saved revision's own exclusions and reasons. Fourth desktop review P2-6: preview and first send both read them here. */const revisionExclusions=(excluded:Array<{description:string;reason:string|null}>)=>process.env.JOBGUARD_LOCAL_V2==="1"?excluded.map(x=>x.reason?`${x.description}: ${x.reason}`:x.description):["Replace shelves — not in this practice quote"];
+const synchronousFakeExecutions=new Map<string,Promise<void>>();/* #1132 review: V2 lists the saved revision's own exclusions and reasons. Fourth desktop review P2-6: preview and first send both read them here. */const revisionExclusions=(excluded:Array<{description:string;reason:string|null}>)=>process.env.JOBGUARD_LOCAL_V2==="1"?excluded.flatMap(x=>x.reason?v2ExclusionEntries(x.description,x.reason):exclusionRows(x.description)):["Replace shelves — not in this practice quote"];
 // Additive fields are optional for existing supplied views; repository responses populate both.
 export type QuoteDeliveryView={documentId:string;reference?:string;documentVersion:number;quoteRevision:number;acceptedDocumentReferences?:Record<string,{reference:string;documentVersion:number}>;contentHash:string;recipient:string;status:"previewed"|"queued"|"simulated_delivery"|"outcome_unknown"|"cancelled";attempts:number;receiptCount:number;effects:{platformDebt:0;chargeAttempts:0;realExternalActions:0}};
+// V2-C6: on the local V2 launcher a line excluded with a reason reaches the document's exclusions, in the
+// editor's own wording ("description: reason"). The PDF prints each exclusion entry as one row of at most 84
+// characters (the width it wraps included work to), so the text is wrapped at word boundaries into as many entries
+// as it needs. A word longer than a row is split into row-sized pieces, so no entry passes the row width (and so
+// never the document's 500-character entry limit); other words are not cut. Main's preview is unchanged.
+export const V2_EXCLUSION_ROW_WIDTH=84;
+export function v2ExclusionEntries(description:string,reason:string):string[]{return exclusionRows(`${description}: ${reason}`);}
+/** #1132 desktop review 7322681004 D-1: every V2 exclusion, with or without a reason, is cut into rows that fit the PDF. */
+function exclusionRows(text:string):string[]{
+ const out:string[]=[];let row="";
+ const words=text.split(/\s+/u).filter(Boolean)
+  .flatMap(word=>word.length>V2_EXCLUSION_ROW_WIDTH?word.match(new RegExp(`.{1,${V2_EXCLUSION_ROW_WIDTH}}`,"gsu"))??[]:[word]);
+ for(const word of words){
+  if(row&&`${row} ${word}`.length>V2_EXCLUSION_ROW_WIDTH){out.push(row);row=word;}else row=row?`${row} ${word}`:word;
+ }
+ if(row)out.push(row);
+ return out;
+}
 export class QuoteDeliveryRepository{
  constructor(private readonly pool:Pool){}
  async preview(context:VerifiedTenantContext,jobId:string,recipient:string,expectedRevision?:number){
   if(!recipient.endsWith(".invalid"))throw new Error("SYNTHETIC_RECIPIENT_REQUIRED");
   return withTenant(this.pool,context,async db=>{
+   await lockQuoteScope(db,jobId);
    // Bind credentials first, then let the allocator lock firm and job before any
    // party/replay/version read. Reservation and immutable preview commit together.
    const reference=(await db.$client.query<{reference:string}>(`SELECT app.allocate_quote_job_reference($1) AS reference`,[jobId])).rows[0]!.reference;
    const parties=(await db.$client.query(`SELECT app.require_current_job_parties($1,$2) AS snapshot`,[context.tenantId,jobId])).rows[0]?.snapshot;
    if(!parties)throw new Error("JOB_PARTIES_REQUIRED");
    const r=(await db.$client.query<any>(`SELECT qr.*,coalesce(json_agg(json_build_object('id',ql.id,'scopeItemId',ql.scope_item_id,'scopeRevisionId',ql.scope_revision_id,'description',ql.description,'origin',ql.origin,'included',ql.included,'exclusionReason',ql.exclusion_reason,'quantity',ql.quantity_decimal,'unit',ql.unit,'unitRatePence',ql.unit_rate_pence,'discountPercent',ql.discount_decimal,'taxTreatment',ql.tax_treatment,'rateProvenance',ql.rate_provenance,'category',ql.category,'region',ql.region) ORDER BY ql.ordinal) FILTER(WHERE ql.included),'[]') lines,coalesce(json_agg(json_build_object('description',ql.description,'reason',ql.exclusion_reason) ORDER BY ql.ordinal) FILTER(WHERE NOT ql.included),'[]') excluded FROM app.quote_revision qr JOIN app.quote_draft qd ON(qd.tenant_id,qd.current_revision_id)=(qr.tenant_id,qr.id) LEFT JOIN app.quote_line ql ON(ql.tenant_id,ql.quote_revision_id)=(qr.tenant_id,qr.id) WHERE qr.job_id=$1 AND qr.issuable=true GROUP BY qr.tenant_id,qr.id`,[jobId])).rows[0];
-   if(!r)throw new Error("QUOTE_NOT_ISSUABLE");if(expectedRevision!==undefined&&Number(r.revision)!==expectedRevision)throw new Error("QUOTE_CHANGED");/* #1132: preview only the saved revision the builder is looking at. */if(!evaluateDraftQuote({currency:r.currency,taxPolicyVersion:r.tax_policy_version,lines:r.lines as QuoteLine[]}).issuable)throw new Error("QUOTE_NOT_ISSUABLE");/* #1132 review: a draft saved under older rules (a 0 quantity) is checked again here. */
+   if(!r)throw Object.assign(new Error("QUOTE_NOT_ISSUABLE"),{code:"QUOTE_NOT_ISSUABLE"});/* The same code as the coverage refusal (quote-repository). */if(expectedRevision!==undefined&&Number(r.revision)!==expectedRevision)throw new Error("QUOTE_CHANGED");/* #1132: preview only the saved revision the builder is looking at. */if(!evaluateDraftQuote({currency:r.currency,taxPolicyVersion:r.tax_policy_version,lines:r.lines as QuoteLine[]}).issuable)throw new Error("QUOTE_NOT_ISSUABLE");/* #1132 review: a draft saved under older rules (a 0 quantity) is checked again here. */
    await assertQuoteScopeCoverage(db,context.tenantId,jobId,r.id);
    const lines=(r.lines as QuoteLine[]).map(line=>({scopeItemId:line.scopeItemId,description:line.description,quantity:line.quantity,unit:line.unit,netPence:evaluateDraftQuote({currency:r.currency,taxPolicyVersion:r.tax_policy_version,lines:[line]}).totals.net.pence}));
    if(lines.reduce((total,line)=>total+line.netPence,0)!==Number(r.net_pence))throw new Error("QUOTE_LINE_TOTALS_MISMATCH");
