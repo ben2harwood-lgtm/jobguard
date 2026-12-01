@@ -179,22 +179,30 @@ const correctionWork = new RegExp(`\\bmake\\s+that\\s+(?!(?:${correctionNotObjec
 // #1127 review 7309151466: article-led words ("make that a wider opening") are work too when they name something the
 // corrected item did not ("opening" after "Fit door"). "make that a fire door" after "Fit door" renames the same item
 // (GitHub comment 4732547140), so the correction question alone covers it.
-const correctionArticleWork = new RegExp(`\\bmake\\s+that\\s+(?:a|an|the)\\s+(?!(?:${correctionNotObject}|${numberWord})\\b)[\\p{L}]{2}[\\p{L}’'-]+(?![\\d£$€])(?:\\s+(?!(?:for|at|and|then|or|but|hundred|thousand|pounds?|quid|${numberWord})\\b)[\\p{L}’'-]+){0,4}`, "iu");
+// #1127 review 7309438227: "a little opening" is work ("a little more" is still a price change: "more" rules it out).
+const articleNotWork = correctionNotObject.replace("|little|", "|") + "|tad|touch|lots|grand|ton|pony|monkey|score|couple|few|dozen|half|quarters?|thirds?|hundreds?|thousands?|million";
+// "a wider opening in the wall": a closing place phrase says where the work is; it never makes the words a price.
+const workPlace = /\s+(?:in|on|into|onto|to|by|from|with|above|below|under|over|behind|beside|between|inside|outside|round|around|near)\s+(?:(?:the|a|an|this|that|its|their|our|my|your)\s+)?[\p{L}’'-]+$/iu;
+const correctionArticleWork = new RegExp(`\\bmake\\s+that\\s+(?:a|an|the)\\s+(?!(?:${articleNotWork}|${numberWord})\\b)[\\p{L}]{2}[\\p{L}’'-]+(?![\\d£$€])(?:\\s+(?!(?:for|at|and|then|or|but|hundred|thousand|pounds?|quid|${numberWord})\\b)[\\p{L}’'-]+){0,4}`, "iu");
 const workWords = (value: string) => (value.toLowerCase().match(/[\p{L}’'-]{3,}/gu) ?? []).map(word => word.replace(/(?:es|s)$/u, ""));
-function articleWork(said: string): RegExpExecArray | null {
+function articleWork(said: string, item = ""): RegExpExecArray | null {
   const found = correctionArticleWork.exec(said);
   if (!found) return null;
-  const named = new Set(workWords(said.slice(0, found.index)));
-  const words = workWords(found[0].replace(/^make\s+that\s+(?:a|an|the)\s+/iu, ""));
-  const priceWord = new RegExp(`^(?:${correctionNotObject}|${numberWord}|hundred|thousand|grand|ton|pony|monkey|score|couple|few|dozen|half|quarter|third)$`, "iu");
+  // The corrected item is named before "make that" in the same words, or is the line the correction is attached to
+  // ("Fit door £100. Make that a fire door £200."; review 7309438227 P2).
+  const named = new Set(workWords(`${item} ${said.slice(0, found.index)}`));
+  const phrase = found[0].replace(/^make\s+that\s+(?:a|an|the)\s+/iu, "").replace(workPlace, "");
+  const words = workWords(phrase);
+  const priceWord = new RegExp(`^(?:${articleNotWork}|${numberWord})$`, "iu");
   // The thing named is the last word ("a wider opening" names an opening; "a fire door" and "a pair of doors" a door).
   // "a couple of hundred": words that run on into a number ("… of") are a price, never work.
-  return !words.length || /\s(?:of|and)$/iu.test(found[0]) || words.some(word => priceWord.test(word)) || named.has(words.at(-1)!) ? null : found;
+  return !words.length || /\s(?:of|and)$/iu.test(found[0]) || (phrase.match(/[\p{L}’'-]+/gu) ?? []).some(word => priceWord.test(word))
+    || named.has(words.at(-1)!) ? null : found;
 }
 /** The ordinary work words said inside spoken corrections, with their source start: kept as open lines, never priced. */
 export function correctionWorkClauses(text: string, corrections: readonly Cell[], seen = new Set<number>()): { text: string; start: number }[] {
   return corrections.flatMap(chunk => (chunk.correction ?? "").split("; ").flatMap(said => {
-    const found = correctionWork.exec(said) ?? articleWork(said);
+    const found = correctionWork.exec(said) ?? articleWork(said, chunk.value.split(/\bmake\s+that\b/iu)[0]);
     // Reader A moves a chunk's start past its room label ("Kitchen: fit door …"), while the correction keeps the label.
     const after = found ? text.indexOf(said, chunk.start) : -1;
     const at = after >= 0 || !found ? after : text.lastIndexOf(said, chunk.start);
