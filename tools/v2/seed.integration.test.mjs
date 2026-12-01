@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
@@ -7,7 +8,7 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, statesPrice } from "../../packages/core/dist/index.js";
-import { DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
+import { DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-F8
@@ -25,7 +26,7 @@ import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
 import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
-import { firmLockCatalog, firmLockFailures, lockProblems, pendingTables } from "./firm-lock/guard.mjs";
+import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -2737,6 +2738,518 @@ test("F8: the attendance route answers the signed-in builder and refuses typed c
   assert.equal((await request(`/jobs/${jobId}/records`, { cookies })).status, 200);
 });
 
+// Q89 V2-FL-JOB (migration 2106): an imported job is the importing firm's own on app.job and on every table
+// locked through a visible job. Firm A's draft becomes an imported copy of another of A's jobs (main's import
+// shape: provenance 'imported', no session digest, a job_import_v3 row naming the source), written as admin
+// because main's import definer refuses on the V2 database. A second copy has no import row and no owner.
+async function flJobFixture() {
+  const { draftJob: sourceJob, sessionId } = await draftForPlan();
+  const { draftJob: importedJob } = await draftForPlan();
+  const { draftJob: orphanJob } = await draftForPlan();
+  const { rows: [{ digest }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [sourceJob]);
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL
+      WHERE id = ANY($1::uuid[])`, [[importedJob, orphanJob]]);
+    await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
+      public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
+    [DEMO_TENANT_ID, randomUUID(), importedJob, sourceJob, digest, randomUUID(), "a".repeat(64),
+      { jobId: importedJob, sourceJobId: sourceJob }, randomUUID()]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+  return { sourceJob, importedJob, orphanJob, sessionId };
+}
+
+test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other firm, on app.job and every job-locked table", async () => {
+  const catalog = (await firmLockCatalog(admin)).filter(row => row.firm_policy && row.runtime_access);
+  const direct = catalog.filter(row => row.kind === "direct").map(row => row.relation);
+  const indirect = catalog.filter(row => row.kind === "indirect").map(row => row.relation);
+  const outsider = await signIn("second-builder");
+  const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const wholeCounts = async scope => Object.fromEntries(await Promise.all(["app.job", ...direct, ...indirect].map(async table =>
+    [table, (await withTenant(runtime, scope, db => db.$client.query(`SELECT count(*)::int AS n FROM ${table}`))).rows[0].n])));
+  const otherBefore = await wholeCounts(other);
+
+  const { sourceJob, importedJob, orphanJob, sessionId } = await flJobFixture();
+  const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+  assert.equal(other.tenantId, owner.tenantId, "both firms' practice sessions share one backing tenant");
+  const rowsOf = async (scope, table, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [job]))).rows[0].n;
+  const adminRows = async (table, job) => (await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [job])).rows[0].n;
+  const jobRow = async (scope, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT 1 FROM app.job WHERE id = $1", [job]))).rowCount;
+
+  // The fixture is real: the imported copy carries rows on several locked tables.
+  const populated = (await Promise.all(direct.map(async table => [table, await adminRows(table, importedJob)])))
+    .filter(([, n]) => n > 0).map(([table]) => table);
+  assert.ok(populated.length >= 5, `imported job rows on ${populated.join(", ")}`);
+
+  // The other firm sees nothing of the imported job, nor of the ownerless one.
+  const leaks = [];
+  for (const job of [importedJob, orphanJob]) {
+    if (await jobRow(other, job)) leaks.push(`app.job:${job === importedJob ? "imported" : "orphan"}`);
+    for (const table of direct) if (await rowsOf(other, table, job)) leaks.push(`${table}:${job === importedJob ? "imported" : "orphan"}`);
+  }
+  assert.deepEqual(leaks, [], "rows the second firm can read");
+  assert.deepEqual(await wholeCounts(other), otherBefore, "the second firm sees no new row on any locked table, direct or indirect");
+  // Writes (desktop Codex P2 on bd1160808): runtime has no UPDATE or DELETE on app.job, so a write is proved
+  // through a child table runtime may INSERT into, locked through app.job. The owner's write lands; the other
+  // firm's, and a write to the ownerless job, are refused by row-level security itself, not by a missing grant.
+  const today = await londonToday();
+  const tap = (scope, job) => withTenant(runtime, scope, db => db.$client.query(`INSERT INTO app.v2_site_attendance
+    (tenant_id, job_id, day, person_kind, builder_membership_id, revision, expected_version, command_id, on_site, tapped_by_membership_id)
+    VALUES ($1, $2, $3, 'builder', $4, 1, 0, $5, true, $4)`, [scope.tenantId, job, today, randomUUID(), randomUUID()]));
+  const rlsRefused = error => error.code === "42501" && /row-level security/u.test(error.message);
+  assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_site_attendance', 'INSERT') AS ok")).rows[0].ok, true);
+  assert.equal((await tap(owner, importedJob)).rowCount, 1, "the owner writes to its imported job");
+  await assert.rejects(tap(other, importedJob), rlsRefused, "the other firm's write to the imported job");
+  await assert.rejects(tap(owner, orphanJob), rlsRefused, "a write to the ownerless job");
+
+  // The owning firm still reads its imported job and every row of it; its session job is unchanged.
+  assert.equal(await jobRow(owner, importedJob), 1);
+  assert.equal(await jobRow(owner, sourceJob), 1);
+  for (const table of populated) {
+    assert.equal(await rowsOf(owner, table, importedJob), await adminRows(table, importedJob), `${table} owner rows`);
+    assert.equal(await rowsOf(owner, table, sourceJob), await adminRows(table, sourceJob), `${table} session rows`);
+    assert.equal(await rowsOf(other, table, sourceJob), 0, `${table} session rows hidden`);
+  }
+  // Desktop P1 on aee9200f: the imported job's original capture text. The proposal points at the source, so the
+  // catalog's job-bound walk doesn't reach app.capture_source; check the fixture's own source ids under both firms.
+  const sourceIds = async job => (await admin.query("SELECT source_id FROM app.job_record_proposal WHERE job_id = $1", [job]))
+    .rows.map(row => row.source_id);
+  const sourcesSeen = async (scope, ids) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT count(*)::int AS n FROM app.capture_source WHERE id = ANY($1::uuid[])", [ids]))).rows[0].n;
+  const importedSources = await sourceIds(importedJob), orphanSources = await sourceIds(orphanJob);
+  assert.ok(importedSources.length > 0 && orphanSources.length > 0, "both imported jobs have capture sources");
+  assert.equal(await sourcesSeen(owner, importedSources), importedSources.length, "the owner reads its imported job's source");
+  assert.equal(await sourcesSeen(other, importedSources), 0, "the other firm can't read the imported job's source");
+  assert.equal(await sourcesSeen(owner, orphanSources), 0, "nobody reads the ownerless job's source");
+  assert.equal(await sourcesSeen(other, await sourceIds(sourceJob)), 0, "nor another firm's session job's source");
+  // Desktop P1 on db6a7cf6: the other firm can't claim the imported job's source with a proposal on its own job.
+  const { capture: otherCapture } = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  const { jobId: otherJob } = await otherCapture.create({
+    contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
+    fixtureId: "v2-c2-draft-editing", source: { kind: "text", text: "JOB: The other firm's own job\nITEM: Paint a wall | QTY: 1 | UNIT: item | RATE: £95.00" },
+  });
+  const { rows: [claimed] } = await admin.query(`SELECT source_id, source_version, source_sha256, prompt_version, schema_version, model, proposal
+    FROM app.job_record_proposal WHERE job_id = $1 LIMIT 1`, [importedJob]);
+  await assert.rejects(withTenant(runtime, other, db => db.$client.query(`INSERT INTO app.job_record_proposal
+      (id, tenant_id, capture_id, job_id, source_id, source_version, source_sha256, prompt_version, schema_version, model, proposal)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, [randomUUID(), other.tenantId, randomUUID(), otherJob, claimed.source_id,
+      claimed.source_version, claimed.source_sha256, claimed.prompt_version, claimed.schema_version, claimed.model, claimed.proposal])),
+    error => error.code === "42501" && /V2_CAPTURE_SOURCE_CLAIMED/u.test(error.message), "a second firm's claim on the source");
+  assert.equal(await sourcesSeen(other, [claimed.source_id]), 0, "the source stays hidden from the other firm");
+  // Desktop P1 on db6a7cf6: a v3 import receipt names the imported job and its amounts; only the owner reads it.
+  const receiptKey = `import-v3:${randomUUID()}`;
+  await admin.query(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) SELECT $1, $2, 'job.adopt_in_flight', $3, $4, 'succeeded', $5, id, now()
+    FROM app.membership WHERE tenant_id = $2 LIMIT 1`, [randomUUID(), DEMO_TENANT_ID, receiptKey, "d".repeat(64),
+    { jobId: importedJob, sourceJobId: sourceJob, lines: [{ netPence: 19000 }] }]);
+  const receipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE semantic_key = $1", [receiptKey]))).rows[0].n;
+  assert.deepEqual([await receipts(owner), await receipts(other)], [1, 0], "the v3 import receipt is the owner's only");
+  // Desktop P1s on 20f02a35. As setWording and plantPhoto do, a test administrator writes these rows with triggers
+  // skipped, in the shapes the real writers leave: a diary entry's receipt (keyed by its command id, holding the job id
+  // and the note), and an import's decision, resolution and authorization (naming the job and its accepted net value).
+  const asAdmin = async (sql, params) => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      const result = await client.query(sql, params);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+  const { rows: [{ id: actorId }] } = await admin.query("SELECT id FROM app.membership WHERE tenant_id = $1 LIMIT 1", [DEMO_TENANT_ID]);
+  const diaryCommand = randomUUID();
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) VALUES ($1, $2, 'job_source.diary', $6, $3, 'succeeded', $4, $5, now())`,
+  [diaryCommand, DEMO_TENANT_ID, "e".repeat(64), { version: "job-source-intake-receipt.v1", jobId: importedJob, sourceKind: "diary",
+    record: { text: "Fictional diary note on the imported job" } }, actorId, diaryCommand]);
+  const diaryReceipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", [diaryCommand]))).rows[0].n;
+  assert.deepEqual([await diaryReceipts(owner), await diaryReceipts(other)], [1, 0], "a diary entry's receipt is the owner's only");
+  const [decisionId, resolutionId, authorizationId] = [randomUUID(), randomUUID(), randomUUID()];
+  await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+      VALUES ($1, $4, 'job', $5, 'job.adopt_in_flight_v3') RETURNING id),
+    r AS (INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+      VALUES ($2, $4, $1, 'approved', $6) RETURNING id)
+    INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, content_hash,
+      aggregate_revision, amount_pence, currency, policy_version, expires_at)
+    VALUES ($3, $4, $1, $2, $6, 'job.adopt_in_flight_v3', $7, 0, 19000, 'GBP', 'synthetic_demo_import.v3', now() + interval '1 minute')`,
+  [decisionId, resolutionId, authorizationId, DEMO_TENANT_ID, importedJob, actorId, "f".repeat(64)]);
+  const companions = async scope => withTenant(runtime, scope, async db => {
+    const count = async (table, id) => (await db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE id = $1`, [id])).rows[0].n;
+    return [await count("app.decision", decisionId), await count("app.decision_resolution", resolutionId),
+      await count("app.action_authorization", authorizationId)];
+  });
+  assert.deepEqual(await companions(owner), [1, 1, 1], "the owner reads the import's decision, resolution and authorization");
+  assert.deepEqual(await companions(other), [0, 0, 0], "the other firm reads none of them");
+  // Desktop P1s on cc545ade. A finding evaluation's receipt names the job only in its semantic key and holds the
+  // findings in its result; a quote send's and acceptance's decision names the quote document, not the job.
+  const evaluateCommand = randomUUID();
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) VALUES ($1, $2, 'finding.evaluate', $3, $4, 'succeeded', $5, $6, now())`,
+  [evaluateCommand, DEMO_TENANT_ID, `finding-evaluate:${importedJob}:${evaluateCommand}`, "d".repeat(64),
+    { decisions: [{ jobLabel: "Fictional imported job", title: "Required proof missing" }] }, actorId]);
+  const evaluateReceipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", [evaluateCommand]))).rows[0].n;
+  assert.deepEqual([await evaluateReceipts(owner), await evaluateReceipts(other)], [1, 0],
+    "a finding evaluation's receipt is the owner's only");
+  const docsSeen = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT id FROM app.quote_document_version"))).rows.map(row => row.id);
+  const otherDocs = new Set(await docsSeen(other));
+  const ownDoc = (await docsSeen(owner)).find(id => !otherDocs.has(id));
+  assert.ok(ownDoc, "the owner has a quote document the other firm can't see");
+  for (const [action, amount] of [["quote.send", null], ["quote.accept", 120000]]) {
+    const [quoteDecision, quoteResolution, quoteAuthorization] = [randomUUID(), randomUUID(), randomUUID()];
+    await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+        VALUES ($1, $4, 'quote_document', $5, $7) RETURNING id),
+      r AS (INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+        VALUES ($2, $4, $1, 'approved', $6) RETURNING id)
+      INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, content_hash,
+        aggregate_revision, amount_pence, currency, policy_version, expires_at)
+      VALUES ($3, $4, $1, $2, $6, $7, $8, 0, $9, CASE WHEN $9::bigint IS NULL THEN NULL ELSE 'GBP' END, 'synthetic_demo.v1',
+        now() + interval '1 minute')`,
+    [quoteDecision, quoteResolution, quoteAuthorization, DEMO_TENANT_ID, ownDoc, actorId, action, "c".repeat(64), amount]);
+    const quoteRows = async scope => withTenant(runtime, scope, async db => {
+      const count = async (table, id) => (await db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE id = $1`, [id])).rows[0].n;
+      return [await count("app.decision", quoteDecision), await count("app.decision_resolution", quoteResolution),
+        await count("app.action_authorization", quoteAuthorization)];
+    });
+    assert.deepEqual(await quoteRows(owner), [1, 1, 1], `the owner reads its ${action} decision, resolution and authorization`);
+    assert.deepEqual(await quoteRows(other), [0, 0, 0], `the other firm reads none of the ${action} rows`);
+    if (action !== "quote.send") continue;
+    // Desktop P1 on bb463056: the send's outbox row holds the recipient and the rendered document, and has its own read
+    // grant. Planted in the shape a quote send leaves, with one attempt.
+    const [outboxId, attemptId] = [randomUUID(), randomUUID()];
+    await asAdmin(`WITH o AS (INSERT INTO app.action_outbox (id, tenant_id, authorization_id, adapter, provider_effect_key,
+        action_type, recipient, content_hash, immutable_content, aggregate_revision, policy_version, authorization_expires_at,
+        status) VALUES ($1, $3, $4, 'fake_email', $5, 'quote.send', 'customer@jobguard-v2.invalid', $6,
+        'Fictional rendered quote for the owner firm', 0, 'synthetic_demo.v1', now() + interval '1 minute', 'succeeded')
+        RETURNING id)
+      INSERT INTO app.action_attempt (id, tenant_id, action_id, attempt_number, outcome, provider_reference)
+      VALUES ($2, $3, $1, 1, 'succeeded', 'fake-provider-reference')`,
+    [outboxId, attemptId, DEMO_TENANT_ID, quoteAuthorization, `quote-send:${outboxId}`, "a".repeat(64)]);
+    const sendRows = async scope => withTenant(runtime, scope, async db => {
+      const count = async (table, id) => (await db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE id = $1`, [id])).rows[0].n;
+      return [await count("app.action_outbox", outboxId), await count("app.action_attempt", attemptId)];
+    });
+    assert.deepEqual(await sendRows(owner), [1, 1], "the owner reads its quote send's outbox row and attempt");
+    assert.deepEqual(await sendRows(other), [0, 0], "the other firm reads neither");
+  }
+  // Desktop P1 on bb463056: a finding dismissal's receipt is keyed by the fingerprint and names only the decision.
+  const [findingDecision, findingId] = [randomUUID(), randomUUID()];
+  // Its own fingerprint: Q96 later copies the imported job's findings, and a fingerprint is unique in the tenant.
+  const fingerprint = createHash("sha256").update(findingId).digest("hex");
+  await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+      VALUES ($1, $3, 'job_finding', $2::text, 'finding.resolve') RETURNING id)
+    INSERT INTO app.job_finding (id, tenant_id, job_id, decision_id, fingerprint, kind, classification, title, detail,
+      subject_ref, action_type, snapshot_revision) VALUES ($2::uuid, $3, $4::uuid, $1, $5, 'required_proof', 'mandatory',
+      'Required proof missing', 'Fictional finding on the imported job', $4::text, 'finding.resolve', 0)`,
+  [findingDecision, findingId, DEMO_TENANT_ID, importedJob, fingerprint]);
+  const dismissCommand = randomUUID();
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) VALUES ($1, $2, 'finding.resolve', $3, $4, 'succeeded', $5, $6, now())`,
+  [dismissCommand, DEMO_TENANT_ID, `dismiss:${fingerprint}`, "8".repeat(64),
+    { decisionId: findingDecision, resolution: "dismissed", authorizedAction: false }, actorId]);
+  const dismissReceipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", [dismissCommand]))).rows[0].n;
+  assert.deepEqual([await dismissReceipts(owner), await dismissReceipts(other)], [1, 0],
+    "a finding dismissal's receipt is the owner's only");
+  // The planted finding goes again, so Q96 (which copies one row of each table onto its own imported job) never meets
+  // a fingerprint it can't copy: a finding's fingerprint is unique in the tenant.
+  await asAdmin("DELETE FROM app.job_finding WHERE id = $1", [findingId]);
+  // Desktop P1 on bb463056: a merchant order's and a recovery message's approval name the order revision or the message,
+  // not the job. Planted on the imported job, with the approval's decision, resolution and authorization.
+  const [orderDraft, orderRevision, recoveryMessage] = [randomUUID(), randomUUID(), randomUUID()];
+  await asAdmin(`WITH d AS (INSERT INTO app.purchase_order_draft (id, tenant_id, job_id, requirement_id)
+      VALUES ($1, $3, $4, $5) RETURNING id)
+    INSERT INTO app.purchase_order_revision (id, tenant_id, job_id, draft_id, revision, quantity_decimal, unit_price_pence,
+      order_net_pence, agreed_net_pence, recipient, required_date, authority_hash)
+    VALUES ($2, $3, $4, $1, 1, '12', 450, 5400, 5400, 'merchant@jobguard-v2.invalid', current_date + 7, $6)`,
+  [orderDraft, orderRevision, DEMO_TENANT_ID, importedJob, randomUUID(), "7".repeat(64)]);
+  const { rows: [message] } = await admin.query("SELECT * FROM app.recovery_message LIMIT 1");
+  for (const [subjectType, subjectRef] of [["purchase_order", orderRevision], ...(message ? [["recovery_message", recoveryMessage]] : [])]) {
+    if (subjectType === "recovery_message") {
+      await asAdmin(`INSERT INTO app.recovery_message SELECT (jsonb_populate_record(m, jsonb_build_object('id', $1::uuid,
+        'job_id', $2::uuid, 'command_id', $5::uuid, 'case_id', $6::uuid))).* FROM app.recovery_message m WHERE m.tenant_id = $3 AND m.id = $4`,
+      [recoveryMessage, importedJob, message.tenant_id, message.id, randomUUID(), randomUUID()]);
+    }
+    const [d, r, a] = [randomUUID(), randomUUID(), randomUUID()];
+    await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+        VALUES ($1, $4, $5::text, $6::text, $5::text || '.approve') RETURNING id),
+      r AS (INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+        VALUES ($2, $4, $1, 'approved', $7) RETURNING id)
+      INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, content_hash,
+        aggregate_revision, amount_pence, currency, policy_version, expires_at)
+      VALUES ($3, $4, $1, $2, $7, $5::text || '.approve', $8, 0, 5400, 'GBP', 'synthetic_demo.v1', now() + interval '1 minute')`,
+    [d, r, a, DEMO_TENANT_ID, subjectType, subjectRef, actorId, "6".repeat(64)]);
+    const rows = async scope => withTenant(runtime, scope, async db => {
+      const count = async (table, id) => (await db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE id = $1`, [id])).rows[0].n;
+      return [await count("app.decision", d), await count("app.decision_resolution", r), await count("app.action_authorization", a)];
+    });
+    assert.deepEqual(await rows(owner), [1, 1, 1], `the owner reads its ${subjectType} approval`);
+    assert.deepEqual(await rows(other), [0, 0, 0], `the other firm reads none of the ${subjectType} approval rows`);
+  }
+  const sendCommand = randomUUID();
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+    result, actor_membership_id, completed_at) VALUES ($1, $2, 'quote.send', $3, $4, 'succeeded', $5, $6, now())`,
+  [sendCommand, DEMO_TENANT_ID, `quote-send:${ownDoc}:fl-job`, "b".repeat(64), { documentId: ownDoc,
+    recipient: "customer@jobguard-v2.invalid" }, actorId]);
+  const sendReceipts = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", [sendCommand]))).rows[0].n;
+  assert.deepEqual([await sendReceipts(owner), await sendReceipts(other)], [1, 0], "a quote send's receipt is the owner's only");
+  // A claim made before 2106's one-firm trigger: the other firm's proposal already names the imported job's source.
+  // Both firms then lose the source (it fails closed) and nothing is deleted; with the claim gone, the owner reads it again.
+  const ownerSees = await sourcesSeen(owner, [claimed.source_id]);
+  assert.equal(ownerSees, 1, "the owner reads its own job's source");
+  const planted = randomUUID();
+  await asAdmin(`INSERT INTO app.job_record_proposal (id, tenant_id, capture_id, job_id, source_id, source_version, source_sha256,
+      prompt_version, schema_version, model, proposal) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+  [planted, DEMO_TENANT_ID, randomUUID(), otherJob, claimed.source_id, claimed.source_version, claimed.source_sha256,
+    claimed.prompt_version, claimed.schema_version, claimed.model, claimed.proposal]);
+  try {
+    assert.deepEqual([await sourcesSeen(owner, [claimed.source_id]), await sourcesSeen(other, [claimed.source_id])], [0, 0],
+      "a source two firms' jobs claim is hidden from both");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.capture_source WHERE id = $1", [claimed.source_id])).rows[0].n, 1,
+      "the source is kept for reconciliation");
+  } finally {
+    await asAdmin("DELETE FROM app.job_record_proposal WHERE id = $1", [planted]);
+  }
+  assert.equal(await sourcesSeen(owner, [claimed.source_id]), 1);
+  // Desktop P1 #4 on bb463056 (Q100, folded here): the import's audit event names the imported job and its source.
+  // Written through the real append path as the owner, in the v3 writer's shape, with an event that names only the
+  // import's decision beside it.
+  const [importEvent, decisionEvent] = await withTenant(runtime, owner, db => appendAuditBatch(db, [
+    { id: randomUUID(), version: "audit.v1", actorRef: `membership:${actorId}`, eventType: "job.imported_baseline_attested",
+      subjectType: "job", subjectRef: importedJob, payload: { references: { sourceJobId: sourceJob, baselineId: randomUUID() },
+        hashes: { baselineHash: "c".repeat(64) }, classifications: { action: "commercial" } } },
+    { id: randomUUID(), version: "audit.v1", actorRef: `membership:${actorId}`, eventType: "decision.recorded",
+      subjectType: "decision", subjectRef: decisionId, payload: { references: { authorization: authorizationId } } },
+  ]));
+  const eventsOn = async (scope, ids) => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.audit_event WHERE id = ANY($1::uuid[])", [ids]))).rows[0].n;
+  assert.deepEqual([await eventsOn(owner, [importEvent.id, decisionEvent.id]), await eventsOn(other, [importEvent.id, decisionEvent.id])],
+    [2, 0], "the import's audit events are the owner's only");
+  const jobEvents = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref = $1", [importedJob]))).rows[0].n;
+  const allJobEvents = (await admin.query("SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref = $1", [importedJob])).rows[0].n;
+  assert.ok(allJobEvents > 1, "the imported job has its own history too");
+  assert.deepEqual([await jobEvents(owner), await jobEvents(other)], [allJobEvents, 0], "every event on the imported job is the owner's only");
+  // The export still verifies the whole chain: the other firm's read cuts the owner's events to stubs, and the chain holds.
+  const chainFor = scope => withTenant(runtime, scope, async db => (await db.$client.query(`SELECT id, version, actor_ref AS "actorRef",
+      event_type AS "eventType", subject_type AS "subjectType", subject_ref AS "subjectRef", payload, tenant_id AS "tenantId",
+      sequence::int, occurred_at AS "occurredAt", payload_hash AS "payloadHash", previous_hash AS "previousHash", event_hash AS "eventHash", redacted
+    FROM app.v2_audit_chain($1)`, [scope.tenantId])).rows);
+  const { rows: [{ n: tenantEvents }] } = await admin.query("SELECT count(*)::int AS n FROM app.audit_event WHERE tenant_id = $1", [DEMO_TENANT_ID]);
+  const asChain = rows => rows.map(({ redacted, ...event }) => redacted
+    ? { redacted: true, tenantId: event.tenantId, sequence: event.sequence, previousHash: event.previousHash, eventHash: event.eventHash } : event);
+  for (const [scope, label] of [[other, "other firm"], [owner, "owner"]]) {
+    const rows = await chainFor(scope);
+    assert.ok(rows.length >= tenantEvents, `${label}: the chain is whole`);
+    const stub = rows.find(row => row.sequence === importEvent.sequence);
+    if (scope === other) {
+      assert.deepEqual(Object.entries(stub).filter(([, value]) => value !== null).map(([key]) => key).sort(),
+        ["eventHash", "previousHash", "redacted", "sequence", "tenantId"], "the other firm's copy of the import event is hashes only");
+    } else assert.equal(stub.redacted, false, "the owner reads its own import event in full");
+    verifyAuditChain(asChain(rows));
+  }
+  await assert.rejects(withTenant(runtime, other, db => db.$client.query("SELECT * FROM app.v2_audit_chain($1)", [randomUUID()])),
+    error => error.code === "42501", "the chain is only the bound tenant's");
+  // Q98's catalog: a customer revision holds the name and contact details and a site revision the address. The imported
+  // job's party revisions are the owner's only.
+  let { rows: [binding] } = await admin.query("SELECT customer_revision_id, site_revision_id FROM app.job_party_binding WHERE job_id = $1 LIMIT 1", [importedJob]);
+  if (!binding) {
+    const [c, cr, st, sr, b] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await asAdmin(`WITH c AS (INSERT INTO app.customer (tenant_id, id) VALUES ($1, $2) RETURNING id),
+        cr AS (INSERT INTO app.customer_revision (tenant_id, id, customer_id, revision, payload) VALUES ($1, $3, $2, 1,
+          '{"version":"customer.v1","name":"Fictional Imported Customer","type":"person","email":"imported-customer@jobguard-v2.invalid"}') RETURNING id),
+        s AS (INSERT INTO app.site (tenant_id, id) VALUES ($1, $4) RETURNING id),
+        sr AS (INSERT INTO app.site_revision (tenant_id, id, site_id, revision, payload, match_key) VALUES ($1, $5, $4, 1,
+          '{"version":"site.v1","addressLines":["9 Fictional Imported Road"],"town":"London","postcode":"SW1A 1AA"}', '[]') RETURNING id)
+      INSERT INTO app.job_party_binding (tenant_id, id, job_id, revision, customer_id, customer_revision_id, paying_party_id,
+        paying_party_revision_id, site_id, site_revision_id, provenance)
+      SELECT $1, $6, j.id, j.revision, $2, $3, $2, $3, $4, $5, 'backfilled_synthetic_fixture' FROM app.job j WHERE j.tenant_id = $1 AND j.id = $7`,
+    [DEMO_TENANT_ID, c, cr, st, sr, b, importedJob]);
+    binding = { customer_revision_id: cr, site_revision_id: sr };
+  }
+  const partyRows = async scope => withTenant(runtime, scope, async db => [
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE id = $1", [binding.customer_revision_id])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.site_revision WHERE id = $1", [binding.site_revision_id])).rows[0].n]);
+  assert.deepEqual(await partyRows(owner), [1, 1], "the owner reads its imported job's customer and site");
+  assert.deepEqual(await partyRows(other), [0, 0], "the other firm reads neither");
+  // Pre-review P1 on 582c31f6: creating, revising and binding are separate commands, so a party can stay unbound. A
+  // customer created on the imported job, then revised, and a site created there, none of them bound: each is the
+  // owner's through the job.parties event that names the job, and the other firm reads none. A party nothing links to a
+  // job is nobody's.
+  const [loneCustomer, loneSite, strayCustomer] = [randomUUID(), randomUUID(), randomUUID()];
+  const [firstRevision, secondRevision, siteRevision, strayRevision] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await asAdmin(`WITH c AS (INSERT INTO app.customer (tenant_id, id) VALUES ($1, $2), ($1, $6) RETURNING id),
+      cr AS (INSERT INTO app.customer_revision (tenant_id, id, customer_id, revision, payload) VALUES
+        ($1, $3, $2, 1, '{"version":"customer.v1","name":"Fictional Unbound Customer","type":"person","email":"unbound@jobguard-v2.invalid"}'),
+        ($1, $4, $2, 2, '{"version":"customer.v1","name":"Fictional Unbound Customer","type":"person","email":"revised@jobguard-v2.invalid"}'),
+        ($1, $7, $6, 1, '{"version":"customer.v1","name":"Fictional Stray Customer","type":"person","email":"stray@jobguard-v2.invalid"}') RETURNING id),
+      s AS (INSERT INTO app.site (tenant_id, id) VALUES ($1, $5) RETURNING id)
+    INSERT INTO app.site_revision (tenant_id, id, site_id, revision, payload, match_key) VALUES ($1, $8, $5, 1,
+      '{"version":"site.v1","addressLines":["3 Fictional Unbound Lane"],"town":"London","postcode":"SW1A 1AA"}', '[]')`,
+  [DEMO_TENANT_ID, loneCustomer, firstRevision, secondRevision, loneSite, strayCustomer, strayRevision, siteRevision]);
+  const partyEvent = (action, identityId) => ({ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actorId}`,
+    eventType: `job.parties.${action}`, subjectType: "job", subjectRef: importedJob,
+    payload: { references: { commandId: randomUUID(), identityId }, hashes: { request: "b".repeat(64) }, classifications: { action: "operational" } } });
+  await withTenant(runtime, owner, db => appendAuditBatch(db, [partyEvent("create_customer", loneCustomer),
+    partyEvent("revise_customer", loneCustomer), partyEvent("create_site", loneSite)]));
+  const unbound = async scope => withTenant(runtime, scope, async db => [
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE customer_id = $1", [loneCustomer])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.site_revision WHERE site_id = $1", [loneSite])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE customer_id = $1", [strayCustomer])).rows[0].n]);
+  assert.deepEqual(await unbound(owner), [2, 1, 0], "the owner reads its unbound customer's two revisions and its unbound site; nobody reads the stray");
+  assert.deepEqual(await unbound(other), [0, 0, 0], "the other firm reads none of them");
+  // Desktop P1 on 7068b0f7: a due recovery follow-up's reminder approval. Its decision names "<follow-up>:<period>",
+  // its authorization the recipient and amount, its outbox row the message, and its receipt is keyed by the message.
+  // A second decision is reached only through recovery_follow_up_due, a job table that names it.
+  const [followUp, dueDecision, approval, approvalResolution, approvalAuthorization, approvalOutbox, approvalCommand] =
+    Array.from({ length: 7 }, () => randomUUID());
+  await asAdmin(`INSERT INTO app.recovery_follow_up (id, tenant_id, job_id, case_id, run_id, source_message_id, source_message_sequence,
+      case_revision, case_event_sequence, created_tick, due_tick, due_after_ticks, fixture_version, command_id, request_hash,
+      actor_membership_id, environment) VALUES ($1, $2, $3, $4, $5, $6, 1, 1, 1, 0, 1, 1, 'recovery-follow-up-fixture.v1', $7, $8, $9, 'synthetic_demo')`,
+  [followUp, DEMO_TENANT_ID, importedJob, randomUUID(), randomUUID(), randomUUID(), randomUUID(), "5".repeat(64), actorId]);
+  await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type) VALUES
+        ($1, $3, 'recovery_follow_up', $4::text, 'recovery.follow_up.approve_reminder'),
+        ($2, $3, 'recovery_follow_up', $5::text, 'recovery.follow_up.approve_reminder') RETURNING id)
+    INSERT INTO app.recovery_follow_up_due (tenant_id, job_id, case_id, follow_up_id, period, decision_id, due_tick, clock_tick, environment)
+    VALUES ($3, $6::uuid, $7, $8, 1, $2, 1, 1, 'synthetic_demo')`,
+  [approval, dueDecision, DEMO_TENANT_ID, `${followUp}:1`, `${randomUUID()}:1`, importedJob, randomUUID(), randomUUID()]);
+  await asAdmin(`WITH r AS (INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+        VALUES ($1, $3, $4, 'approved', $5) RETURNING id),
+      a AS (INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, recipient,
+        content_hash, aggregate_revision, amount_pence, currency, policy_version, expires_at)
+        VALUES ($2, $3, $4, $1, $5, 'recovery.follow_up.approve_reminder', 'payer@jobguard-v2.invalid', $6, 1, 4200, 'GBP',
+          'synthetic_demo.v1', now() + interval '1 minute') RETURNING id)
+    INSERT INTO app.action_outbox (id, tenant_id, authorization_id, adapter, provider_effect_key, action_type, recipient, content_hash,
+      immutable_content, aggregate_revision, amount_pence, currency, policy_version, authorization_expires_at, status)
+    VALUES ($7, $3, $2, 'fake_email', $8, 'recovery.follow_up.approve_reminder', 'payer@jobguard-v2.invalid', $6,
+      'Fictional reminder for the owner firm', 1, 4200, 'GBP', 'synthetic_demo.v1', now() + interval '1 minute', 'succeeded')`,
+  [approvalResolution, approvalAuthorization, DEMO_TENANT_ID, approval, actorId, "4".repeat(64), approvalOutbox, `reminder:${approvalOutbox}`]);
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status, result,
+    actor_membership_id, completed_at) VALUES ($1, $2, 'recovery.follow_up.approve_reminder', $3, $4, 'succeeded', $5, $6, now())`,
+  [approvalCommand, DEMO_TENANT_ID, `recovery-follow-up-approve:${randomUUID()}`, "3".repeat(64),
+    { outboxActionId: approvalOutbox, authorizationId: approvalAuthorization }, actorId]);
+  const reminderRows = async scope => withTenant(runtime, scope, async db => {
+    const count = async (sql, id) => (await db.$client.query(sql, [id])).rows[0].n;
+    return [await count("SELECT count(*)::int AS n FROM app.decision WHERE id = $1", approval),
+      await count("SELECT count(*)::int AS n FROM app.decision WHERE id = $1", dueDecision),
+      await count("SELECT count(*)::int AS n FROM app.action_authorization WHERE id = $1", approvalAuthorization),
+      await count("SELECT count(*)::int AS n FROM app.action_outbox WHERE id = $1", approvalOutbox),
+      await count("SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", approvalCommand)];
+  });
+  assert.deepEqual(await reminderRows(owner), [1, 1, 1, 1, 1], "the owner reads its reminder approval, its due decision, authorization, outbox row and receipt");
+  assert.deepEqual(await reminderRows(other), [0, 0, 0, 0, 0], "the other firm reads none of them");
+  // The planted follow-up and its due row go again, as the finding did, so Q96 copies the job tables it always has.
+  await asAdmin("DELETE FROM app.recovery_follow_up_due WHERE follow_up_id = $1 OR decision_id = $2", [followUp, dueDecision]);
+  await asAdmin("DELETE FROM app.recovery_follow_up WHERE id = $1", [followUp]);
+  // Desktop P1 on 7068b0f7: a capture source no proposal claims is nobody's in the practice tenant.
+  const unclaimedSource = randomUUID();
+  const sourceText = "Fictional capture text no proposal claims";
+  await asAdmin(`INSERT INTO app.capture_source (id, tenant_id, kind, content_bytes, content_text, sha256, audio_byte_length)
+    VALUES ($1, $2, 'text', $3, $4, $5, 0)`, [unclaimedSource, DEMO_TENANT_ID, Buffer.from(sourceText),
+    sourceText, createHash("sha256").update(sourceText).digest("hex")]);
+  assert.deepEqual([await sourcesSeen(owner, [unclaimedSource]), await sourcesSeen(other, [unclaimedSource])], [0, 0],
+    "an unclaimed source is hidden from both firms");
+  // Desktop P1 on cb445907: a saved audit export is the firm that saved it's only; one saved with no firm is nobody's.
+  const savedExport = async (scope, id) => withTenant(runtime, scope, async db => {
+    await appendAuditBatch(db, [{ id, version: "audit.v1", actorRef: `membership:${actorId}`, eventType: "audit.export.created",
+      subjectType: "audit-export", subjectRef: id, payload: { references: { environment: "synthetic_demo" }, classifications: { action: "security" } } }]);
+    await db.$client.query(`INSERT INTO app.audit_export (tenant_id, id, actor_membership_id, created_at, entry_count, head_hash, file)
+      VALUES ($1, $2, $3, now(), 1, $4, '{"version":"audit-export-file.v1","entries":["Fictional hidden event"]}')`,
+    [DEMO_TENANT_ID, id, actorId, "6".repeat(64)]);
+  });
+  const ownerExport = randomUUID();
+  await savedExport(owner, ownerExport);
+  // A firmless export, as one saved before 2106 would be, on an existing event (the chain is left as it is).
+  const { rows: [{ id: legacyExport }] } = await asAdmin(`INSERT INTO app.audit_export (tenant_id, id, actor_membership_id,
+      created_at, entry_count, head_hash, file, v2_firm_key)
+    SELECT e.tenant_id, e.id, $2, now(), 1, $3, '{"version":"audit-export-file.v1"}', NULL FROM app.audit_event e
+    WHERE e.tenant_id = $1 AND NOT EXISTS (SELECT FROM app.audit_export x WHERE (x.tenant_id, x.id) = (e.tenant_id, e.id))
+    ORDER BY e.sequence LIMIT 1 RETURNING id`, [DEMO_TENANT_ID, actorId, "7".repeat(64)]);
+  const exportsSeen = async scope => withTenant(runtime, scope, async db => [
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.audit_export WHERE id = $1", [ownerExport])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.audit_export WHERE id = $1", [legacyExport])).rows[0].n]);
+  assert.deepEqual(await exportsSeen(owner), [1, 0], "the owner reads its own saved export; a firmless one is nobody's");
+  assert.deepEqual(await exportsSeen(other), [0, 0], "the other firm reads neither");
+  // Desktop P1 on 9f03281f: a discrepancy review names its finding and a supplier supersession its fact revision, not
+  // the job; the job row each writes records the event. Both events are the owner's only, in reads and in the chain.
+  const [reviewEvent, supersedeEvent, reviewRow, supersedeRow] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await withTenant(runtime, owner, db => appendAuditBatch(db, [
+    { id: reviewEvent, version: "audit.v1", actorRef: "system:q89-fixture", eventType: "discrepancy.dismissed",
+      subjectType: "discrepancy_finding", subjectRef: randomUUID(), payload: { hashes: { payloadHash: "8".repeat(64) }, classifications: { action: "operational" } } },
+    { id: supersedeEvent, version: "audit.v1", actorRef: "system:q89-fixture", eventType: "supplier_bill.superseded",
+      subjectType: "supplier_fact", subjectRef: randomUUID(), payload: { hashes: { payloadHash: "9".repeat(64) }, classifications: { action: "operational" } } }]));
+  await asAdmin(`INSERT INTO app.discrepancy_review_outcome (id, tenant_id, job_id, finding_id, command_id, revision, outcome, reason,
+      actor_ref, subject_ref, payload_hash, audit_event_id, created_at)
+    SELECT $1, $2, $3, subject_ref::uuid, $4, 1, 'dismissed', 'Fictional reason', 'member:synthetic-builder', subject_ref::uuid, $5, id, now()
+    FROM app.audit_event WHERE tenant_id = $2 AND id = $6`, [reviewRow, DEMO_TENANT_ID, importedJob, randomUUID(), "8".repeat(64), reviewEvent]);
+  await asAdmin(`INSERT INTO app.supplier_bill_supersession (id, tenant_id, job_id, command_id, revision, original_fact_revision_id,
+      replacement_fact_revision_id, confirmed_reduction_pence, actor_ref, subject_ref, payload_hash, audit_event_id, created_at)
+    SELECT $1, $2, $3, $4, 1, subject_ref::uuid, $5, 100, 'member:synthetic-builder', subject_ref::uuid, $6, id, now()
+    FROM app.audit_event WHERE tenant_id = $2 AND id = $7`, [supersedeRow, DEMO_TENANT_ID, importedJob, randomUUID(), randomUUID(), "9".repeat(64), supersedeEvent]);
+  const rowEvents = async scope => withTenant(runtime, scope, async db => [
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.audit_event WHERE id = ANY ($1::uuid[])", [[reviewEvent, supersedeEvent]])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.v2_audit_chain($1) c WHERE c.id = ANY ($2::uuid[])",
+      [DEMO_TENANT_ID, [reviewEvent, supersedeEvent]])).rows[0].n]);
+  assert.deepEqual(await rowEvents(owner), [2, 2], "the owner reads both events, whole in its chain");
+  assert.deepEqual(await rowEvents(other), [0, 0], "the other firm reads neither, and its chain cuts both to stubs");
+  // Desktop P1 on 868ec337: supplier fact confirmation names the supplier document (and its proposal), and writes no row
+  // recorded with the event. The document is a row of the job, so the event resolves to the job through its subject.
+  const [supplierDocument, confirmEvent] = [randomUUID(), randomUUID()];
+  await asAdmin(`INSERT INTO app.supplier_document (id, tenant_id, job_id, supplier_context, document_type, content_hash, status)
+    VALUES ($1, $2, $3, 'Fictional Supplier Ltd', 'invoice', $4, 'ready')`, [supplierDocument, DEMO_TENANT_ID, importedJob, "a".repeat(64)]);
+  await withTenant(runtime, owner, db => appendAuditBatch(db, [{ id: confirmEvent, version: "audit.v1", actorRef: "system:q89-fixture",
+    eventType: "supplier_facts.confirmed", subjectType: "supplier_document", subjectRef: supplierDocument,
+    payload: { references: { proposalId: randomUUID() }, hashes: { payloadHash: "a".repeat(64) }, classifications: { action: "operational" } } }]));
+  const confirmSeen = async scope => withTenant(runtime, scope, async db => [
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.audit_event WHERE id = $1", [confirmEvent])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.v2_audit_chain($1) c WHERE c.id = $2", [DEMO_TENANT_ID, confirmEvent])).rows[0].n]);
+  assert.deepEqual(await confirmSeen(owner), [1, 1], "the owner reads its supplier confirmation, whole in its chain");
+  assert.deepEqual(await confirmSeen(other), [0, 0], "the other firm reads none of it");
+  // The planted rows go again, as the finding did, so Q96 copies the job tables it always has.
+  await asAdmin("DELETE FROM app.supplier_document WHERE id = $1", [supplierDocument]);
+  await asAdmin("DELETE FROM app.discrepancy_review_outcome WHERE id = $1", [reviewRow]);
+  await asAdmin("DELETE FROM app.supplier_bill_supersession WHERE id = $1", [supersedeRow]);
+  // An imported job no firm imported is visible to no practice firm, its "importer" included.
+  assert.equal(await jobRow(owner, orphanJob), 0);
+  for (const table of populated) assert.equal(await rowsOf(owner, table, orphanJob), 0, `${table} orphan rows`);
+
+  const { rows: grants } = await admin.query(`SELECT r.rolname FROM pg_roles r
+    WHERE has_function_privilege(r.oid, 'app.v2_firm_owns_imported_job(uuid, uuid)', 'EXECUTE')
+      AND r.rolname IN ('jobguard_runtime', 'jobguard_worker', 'jobguard_shadow') ORDER BY 1`);
+  assert.deepEqual(grants.map(row => row.rolname), ["jobguard_runtime"]);
+});
+
+test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
+  const policy = async () => (await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c
+    FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`)).rows;
+  const before = await policy();
+  assert.equal(before.length, 1);
+  assert.match(before[0].q, /v2_firm_owns_imported_job/u);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policy(), before);
+});
+
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
   const { draftJob, read } = await draftForPlan();
   const { cookies } = await signIn("builder");
@@ -3286,6 +3799,230 @@ test("SQ-E: the room layout migration is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2105_v2_quote_section.sql", import.meta.url), "utf8"));
   assert.deepEqual(await shape(), before);
 });
+// Q89 desktop Codex P2 on 2de43dd: a legacy v1 import (no job_import_v3 row) is owned only through 2106's other
+// branch: the imported job's frozen parties equal one of the firm's own jobs' parties, plus a succeeded adopt receipt
+// naming both jobs. Written as admin with triggers off, as flJobFixture does, because main's import definer refuses here.
+async function flJobV1Fixture(fault = "none") {
+  const { draftJob: sourceJob, sessionId } = await draftForPlan();
+  const { draftJob: importedJob } = await draftForPlan();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const partyView = await app.parties.view({ sessionId }, sourceJob);
+  await app.parties.command({ sessionId }, sourceJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional V1 Import Customer",
+      email: "v1-import@jobguard-v2.invalid", phone: "+447700900043" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["7 Imaginary Row"], town: "Sampleford", postcode: "ZY1 0AB" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const { rows: [origin] } = await client.query(`SELECT b.* FROM app.job_party_current c
+      JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (c.tenant_id, c.job_id, c.binding_id) WHERE c.job_id = $1`, [sourceJob]);
+    assert.ok(origin, "the source job has saved parties");
+    await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL
+      WHERE id = $1`, [importedJob]);
+    const binding = randomUUID();
+    await client.query(`INSERT INTO app.job_party_binding (tenant_id, id, job_id, revision, customer_id, customer_revision_id,
+      paying_party_id, paying_party_revision_id, site_id, site_revision_id, provenance)
+      VALUES ($1, $2, $3, 1000, $4, $5, $6, $7, $8, $9, 'work_order_import')`, [DEMO_TENANT_ID, binding, importedJob,
+      origin.customer_id, origin.customer_revision_id, origin.paying_party_id, origin.paying_party_revision_id, origin.site_id,
+      fault === "parties" ? randomUUID() : origin.site_revision_id]);
+    await client.query(`INSERT INTO app.imported_job_baseline (id, tenant_id, job_id, provenance, lineage_strength, baseline_hash,
+      baseline_description, accepted_value_source, accepted_net_value_pence, currency, recovery_cap_pence, fee_policy_version,
+      import_terms_version, attested_by_membership_id, attested_at, party_binding_id)
+      VALUES ($1, $2, $3, 'imported', 'builder_attested_weaker', $4, 'Fictional v1 import', 'builder_attestation', 0, 'GBP',
+        app.reference_recovery_cap(0), 'reference_fee_policy_v1', 'synthetic_import_terms_candidate.v1', $5, now(), $6)`,
+    [randomUUID(), DEMO_TENANT_ID, importedJob, "d".repeat(64),
+      (await client.query("SELECT id FROM app.membership WHERE tenant_id = $1 LIMIT 1", [DEMO_TENANT_ID])).rows[0].id, binding]);
+    if (fault !== "no receipt") {
+      const failed = fault === "unfinished receipt";
+      await client.query(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
+        result, actor_membership_id, completed_at) SELECT $1, $2, 'job.adopt_in_flight', $3, $4, $5, $6, id, $7
+        FROM app.membership WHERE tenant_id = $2 LIMIT 1`, [randomUUID(), DEMO_TENANT_ID, `import:${importedJob}`, "c".repeat(64),
+        failed ? "processing" : "succeeded", failed ? null : { jobId: importedJob, sourceJobId: sourceJob }, failed ? null : new Date()]);
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+  assert.equal((await admin.query("SELECT 1 FROM app.job_import_v3 WHERE job_id = $1", [importedJob])).rowCount, 0, "a v1 import");
+  return { sourceJob, importedJob, sessionId };
+}
+
+test("Q89 V2-FL-JOB: a valid v1 import is its owner's only; mismatched parties or a missing or unfinished receipt hide it from everyone", async () => {
+  const outsider = await signIn("second-builder");
+  const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const sees = async (scope, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT 1 FROM app.job WHERE id = $1", [job]))).rowCount === 1;
+  // Desktop P1 on aee9200f: the v1 baseline (description, accepted value) follows the job's visibility too.
+  const baselines = async (scope, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT count(*)::int AS n FROM app.imported_job_baseline WHERE job_id = $1", [job]))).rows[0].n;
+  // Desktop P1 on db6a7cf6: so does the v1 import receipt (the job id and accepted value).
+  const receipts = async (scope, job) => (await withTenant(runtime, scope, db =>
+    db.$client.query("SELECT count(*)::int AS n FROM app.command_receipt WHERE semantic_key = $1", [`import:${job}`]))).rows[0].n;
+  const results = {};
+  for (const fault of ["none", "parties", "no receipt", "unfinished receipt"]) {
+    const { sourceJob, importedJob, sessionId } = await flJobV1Fixture(fault);
+    const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+    assert.equal(await sees(owner, sourceJob), true, "the owner still sees its own source job");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.imported_job_baseline WHERE job_id = $1",
+      [importedJob])).rows[0].n, 1, "the v1 fixture has its baseline row");
+    results[fault] = { owner: await sees(owner, importedJob), other: await sees(other, importedJob),
+      ownerBaseline: await baselines(owner, importedJob), otherBaseline: await baselines(other, importedJob),
+      ownerReceipt: await receipts(owner, importedJob), otherReceipt: await receipts(other, importedJob) };
+  }
+  assert.deepEqual(results, {
+    none: { owner: true, other: false, ownerBaseline: 1, otherBaseline: 0, ownerReceipt: 1, otherReceipt: 0 },
+    parties: { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0, ownerReceipt: 0, otherReceipt: 0 },
+    "no receipt": { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0, ownerReceipt: 0, otherReceipt: 0 },
+    "unfinished receipt": { owner: false, other: false, ownerBaseline: 0, otherBaseline: 0, ownerReceipt: 0, otherReceipt: 0 },
+  });
+});
+
+// Q96 V2-FL-ROOT (on 2106): the root lock proved table by table. Every direct table locked through app.job that
+// holds a row on any job gets a real row on firm A's imported job, copied as admin from another job's row with
+// fresh key identities. The owner reads every such row; a second practice firm reads none of them.
+// A Q96 copy keeps the source row's relations (desktop P2 on aee9200f). Every uuid gets one mapping for the whole
+// test (md5 of old value and salt), so ids that were equal stay equal, within a row (a check such as quote_id =
+// item_id) and across rows; the job id becomes the imported job's. A uuid that is a foreign key into a table outside
+// the job (a membership, a firm setting) keeps its value. Before a row is written, each job-bound parent it names is
+// copied too, from the source row it named, so the copy's keys reach real parent rows on the imported job; the
+// copy is then checked against every key, since foreign-key triggers are off for it. Keyed text changes only if
+// the first insert collides on it.
+const q96Uuid = (value, salt) => {
+  const hex = createHash("md5").update(`${value}${salt}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
+  const shapes = new Map();
+  const shape = async table => {
+    if (!shapes.has(table)) {
+      const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+          EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
+        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
+      const keys = keysOf[table] ?? [];
+      const outside = new Set(keys.filter(({ parent }) => !jobBound.has(parent)).flatMap(({ pairs }) => pairs.map(([child]) => child)));
+      const mapped = new Set(columns.filter(c => c.type === "uuid" && !["tenant_id", "job_id"].includes(c.name) && !outside.has(c.name))
+        .map(c => c.name));
+      shapes.set(table, { columns, keys, mapped });
+    }
+    return shapes.get(table);
+  };
+  const camel = name => name.replace(/_([a-z])/gu, (_, letter) => letter.toUpperCase());
+  // A parent the imported job can hold only once (its quote draft) can't be copied again; the copy then points at
+  // the job's own row, and every later reference to the same source id follows it.
+  const alias = new Map();
+  const valueOf = (mapped, name, value) => name === "job_id" ? jobId : value != null && alias.has(value) ? alias.get(value)
+    : value != null && mapped.has(name) ? q96Uuid(value, salt) : value;
+  // Each source row is copied once: a later reference gets the first attempt's outcome (a failure stays a failure),
+  // and a reference back to a row still being copied (a cycle, or a row naming itself) is left to that copy.
+  const copied = new Map();
+  const copy = async (table, where, params) => {
+    const { rows: [source] } = await client.query(`SELECT to_jsonb(r) AS row FROM ${table} r WHERE ${where}
+      ORDER BY r.job_id::text = $${params.length + 1} DESC, r.job_id, r.ctid LIMIT 1`, [...params, prefer ?? ""]);
+    if (!source) return `no ${table} row where ${where}`;
+    const identity = `${table} ${JSON.stringify(source.row)}`;
+    if (copied.has(identity)) return copied.get(identity) ?? 1;
+    copied.set(identity, undefined);
+    const result = await write(table, source.row);
+    copied.set(identity, result);
+    return result;
+  };
+  const write = async (table, old) => {
+    const { columns, keys, mapped } = await shape(table);
+    // A row's own table can be its parent too (a revision naming the revision before it).
+    for (const { parent, pairs } of keys) {
+      if (!jobBound.has(parent) || pairs.some(([child]) => old[child] == null)) continue;
+      const parentShape = await shape(parent);
+      const target = pairs.map(([child, key]) => [key, valueOf(parentShape.mapped, key, old[child])]);
+      const { rowCount } = await client.query(`SELECT 1 FROM ${parent} p WHERE ${target.map(([key], i) => `p."${key}"::text = $${i + 1}`).join(" AND ")}`,
+        target.map(([, value]) => String(value)));
+      if (rowCount) continue;
+      const result = await copy(parent, pairs.map(([, key], i) => `r."${key}"::text = $${i + 1}`).join(" AND "),
+        pairs.map(([child]) => String(old[child])));
+      if (result === 1) continue;
+      const own = pairs.filter(([child]) => !["tenant_id", "job_id"].includes(child));
+      const { rows: [existing] } = String(result).startsWith("23505") && own.length
+        ? await client.query(`SELECT ${own.map(([, key]) => `p."${key}"::text AS "${key}"`).join(", ")} FROM ${parent} p
+          WHERE p.job_id = $1 ORDER BY p.ctid LIMIT 1`, [jobId]) : { rows: [] };
+      if (!existing) return `${parent} for ${table}: ${result}`;
+      for (const [child, key] of own) alias.set(old[child], existing[key]);
+    }
+    const row = {};
+    for (const { name, type } of columns) {
+      let value = valueOf(mapped, name, old[name]);
+      if (type === "jsonb" && value && typeof value === "object" && !Array.isArray(value)) {
+        value = { ...value };
+        if ("jobId" in value) value.jobId = jobId;
+        for (const id of mapped) if (camel(id) in value && old[id] != null) value[camel(id)] = valueOf(mapped, id, old[id]);
+      }
+      row[name] = value;
+    }
+    const list = columns.map(c => `"${c.name}"`).join(", ");
+    const insert = async values => {
+      await client.query("SAVEPOINT q96_copy");
+      try {
+        const { rowCount } = await client.query(`INSERT INTO ${table} (${list}) SELECT ${list}
+          FROM jsonb_populate_record(NULL::${table}, $1::jsonb)`, [JSON.stringify(values)]);
+        await client.query("RELEASE SAVEPOINT q96_copy");
+        return rowCount;
+      } catch (error) {
+        await client.query("ROLLBACK TO SAVEPOINT q96_copy");
+        return error;
+      }
+    };
+    let result = await insert(row);
+    const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character varying")) && row[c.name] != null);
+    // On a collision, keyed text is suffixed and a keyed uuid kept for a table outside the job (an authorization)
+    // is given a fresh value too; that reference isn't job-bound, so no lock depends on it.
+    const outsideKeyed = columns.filter(c => c.keyed && c.type === "uuid" && !mapped.has(c.name)
+      && !["tenant_id", "job_id"].includes(c.name) && row[c.name] != null);
+    if (result?.code === "23505" && (text.length || outsideKeyed.length)) {
+      const suffixed = { ...row };
+      for (const { name } of outsideKeyed) suffixed[name] = q96Uuid(row[name], salt);
+      for (const { name, type } of text) {
+        const max = Number(type.match(/\((\d+)\)/u)?.[1] ?? 0);
+        suffixed[name] = `${max ? String(row[name]).slice(0, max - 4) : row[name]}-q96`;
+      }
+      result = await insert(suffixed);
+    }
+    return typeof result === "number" ? result : `${result.code} ${result.message}`;
+  };
+  // A row written while a parent it names was still being copied (a quote draft and its current revision name each
+  // other) took that parent's mapped id; when the parent then fell back to the job's own row, the row is repointed.
+  const settle = async () => {
+    const uuidText = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+    // Only a uuid key is mapped; a keyed text value (a hash) that fell back keeps its own column.
+    for (const [old, target] of alias) if (uuidText.test(String(old)) && uuidText.test(String(target)))
+      for (const [table, { mapped }] of shapes) for (const name of mapped)
+      // A chase log's item id is its quote or invoice id (a check constraint), so the three move together, whichever
+      // of them is reached first.
+      await client.query(`UPDATE ${table} SET ${table === "app.v2_chase_log" && ["quote_id", "invoice_id", "item_id"].includes(name)
+        ? "item_id = $1, quote_id = CASE WHEN kind = 'quote' THEN $1::uuid END, invoice_id = CASE WHEN kind = 'invoice' THEN $1::uuid END"
+        : `"${name}" = $1`} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
+  };
+  return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
+}
+
+async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
+  const orphans = [];
+  for (const { parent, pairs } of foreignKeys ?? []) {
+    if (!jobBound.has(parent)) continue;
+    const { rows: [{ n }] } = await client.query(`SELECT count(*)::int AS n FROM ${table} c WHERE c.job_id = $1
+      AND ${pairs.map(([child]) => `c."${child}" IS NOT NULL`).join(" AND ")}
+      AND NOT EXISTS (SELECT FROM ${parent} p WHERE ${pairs.map(([child, key]) => `p."${key}" = c."${child}"`).join(" AND ")})`, [jobId]);
+    if (n > 0) orphans.push(`${table}(${pairs.map(([child]) => child).join(", ")}) -> ${parent}`);
+  }
+  return orphans;
+}
 
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
@@ -3294,6 +4031,75 @@ test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
   if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
   const { runChasingProof } = await import("./chasing.integration.test.mjs");
   await runChasingProof(t, { admin, runtime, firstSession, secondSession });
+});
+
+// Desktop P2 on aee9200f: after the chasing rehearsal, so its chase rows are on the inventory too.
+test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its firm's only", async t => {
+  const whole = await firmLockCatalog(admin);
+  const catalog = whole.filter(row => row.firm_policy && row.runtime_access);
+  const direct = catalog.filter(row => row.kind === "direct").map(row => row.relation);
+  const keysOf = Object.fromEntries(whole.map(row => [row.relation, row.foreign_keys ?? []]));
+  const jobBound = new Set(whole.filter(row => row.kind === "direct").map(row => row.relation));
+  const { importedJob, sessionId } = await flJobFixture();
+  const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+  const outsider = await signIn("second-builder");
+  const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(other.tenantId, owner.tenantId, "both firms share the backing practice tenant");
+  const adminRows = async (table, where = "job_id = $1") =>
+    (await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`, [importedJob])).rows[0].n;
+  const rowsOf = async (scope, table) => (await withTenant(runtime, scope, db =>
+    db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob]))).rows[0].n;
+
+  // Tables V2 holds rows on: each must end with a row on the imported job.
+  const held = [];
+  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) held.push(table);
+  const orphans = [];
+  const client = await admin.connect();
+  const refused = {};
+  const salt = randomUUID();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    // Rows are copied from one source job where it has them: the job holding the most of these tables. Mixing jobs
+    // copies two drafts' revisions onto the imported job's one draft, and their numbers collide (job ids are random,
+    // so which job sorted first used to decide that).
+    const holders = new Map();
+    for (const table of held) for (const { job } of (await client.query(`SELECT DISTINCT job_id::text AS job FROM ${table}
+      WHERE job_id <> $1`, [importedJob])).rows) holders.set(job, (holders.get(job) ?? 0) + 1);
+    const prefer = [...holders].sort(([a, m], [b, n]) => n - m || a.localeCompare(b))[0]?.[0];
+    const copier = q96Copier(client, importedJob, salt, keysOf, jobBound, prefer);
+    for (const table of held) {
+      // The admin pool's one connection is this transaction's, so the check reads through it.
+      if ((await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n > 0) continue;
+      const result = await copier.onto(table);
+      if (result !== 1) refused[table] = result;
+    }
+    await copier.settle();
+    for (const table of held) orphans.push(...await orphanKeys(client, table, keysOf[table], jobBound, importedJob));
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+  const populated = [];
+  for (const table of held) if (await adminRows(table) > 0) populated.push(table);
+  t.diagnostic(`Q96 imported job has rows on ${populated.length} of ${direct.length} job-locked tables (${held.length} hold rows)`);
+  assert.deepEqual(held.filter(table => !populated.includes(table)).map(table => `${table}: ${refused[table]}`), [],
+    "every table V2 holds rows on has a row on the imported job");
+  assert.ok(populated.length >= 25, `rows on ${populated.join(", ")}`);
+  assert.deepEqual(orphans, [], "copied rows whose key names no parent row (foreign-key triggers were off for the copy)");
+
+  const ownerMissing = [];
+  const otherLeaks = [];
+  for (const table of populated) {
+    const expected = await adminRows(table);
+    if (await rowsOf(owner, table) !== expected) ownerMissing.push(table);
+    if (await rowsOf(other, table) !== 0) otherLeaks.push(table);
+  }
+  assert.deepEqual(otherLeaks, [], "tables where the second firm reads the imported job's rows");
+  assert.deepEqual(ownerMissing, [], "tables where the owner doesn't read every row of its imported job");
 });
 
 // V2-K2A: builder calendar link. Persistence, audit, replay, failure, bearer reads and firm boundary proofs.
@@ -4346,6 +5152,32 @@ test("Q99 knock-on: a customer of one firm's V2 job can't reach the other firm's
   assert.deepEqual(await q99Effects(), before);
 });
 
+// Pre-review P1 on cb445907: a practice customer link writes a decision about its grant, an authorization and a fake
+// email row naming the customer's address, a receipt and audit events. All of them are the issuing firm's only.
+test("Q99 knock-on: a practice customer link's decision, authorization, email row, receipts and audit are its firm's only", async () => {
+  const w = await q99Quote("builder");
+  assert.equal((await json(await q99Issue(w))).delivery, "simulated_delivery");
+  const { rows: [g] } = await admin.query(`SELECT g.id, g.outbox_id, o.authorization_id, a.decision_id FROM app.customer_portal_grant g
+    JOIN app.action_outbox o ON (o.tenant_id, o.id) = (g.tenant_id, g.outbox_id)
+    JOIN app.action_authorization a ON (a.tenant_id, a.id) = (o.tenant_id, o.authorization_id) WHERE g.job_id = $1`, [w.job]);
+  const named = [g.id, g.outbox_id, g.authorization_id, g.decision_id].join("|");
+  const counts = async query => [
+    (await query("SELECT count(*)::int AS n FROM app.decision WHERE id = $1", [g.decision_id])).rows[0].n,
+    (await query("SELECT count(*)::int AS n FROM app.action_authorization WHERE id = $1", [g.authorization_id])).rows[0].n,
+    (await query("SELECT count(*)::int AS n FROM app.action_outbox WHERE id = $1", [g.outbox_id])).rows[0].n,
+    (await query("SELECT count(*)::int AS n FROM app.command_receipt WHERE (semantic_key || ' ' || coalesce(result::text, '')) ~ $1", [named])).rows[0].n,
+    (await query("SELECT count(*)::int AS n FROM app.audit_event WHERE (subject_ref || ' ' || coalesce(payload::text, '')) ~ $1", [named])).rows[0].n];
+  const all = await counts((sql, values) => admin.query(sql, values));
+  assert.deepEqual(all.slice(0, 3), [1, 1, 1]);
+  assert.ok(all[4] > 0, "the link is audited");
+  const scoped = async sessionId => {
+    const { context } = await authenticatePracticeSession(runtime, sessionId);
+    return withTenant(runtime, context, db => counts((sql, values) => db.$client.query(sql, values)));
+  };
+  assert.deepEqual(await scoped(w.sessionId), all, "the issuing firm reads every row of its link");
+  assert.deepEqual(await scoped((await signIn("second-builder")).sessionId), [0, 0, 0, 0, 0], "the other firm reads none");
+});
+
 test("Q99 knock-on: practice pay-now in V2 reads a real practice invoice, and writes, queues and sends nothing", async () => {
   const a = await q99Linked();
   const { prosrc } = await q99Catalog("identity.customer_practice_pay_now");
@@ -4389,6 +5221,32 @@ test("Q99 knock-on: practice pay-now in V2 reads a real practice invoice, and wr
   assert.deepEqual(await durable(), before);
 });
 
+// Desktop P1 on 652ab1c0: a firm profile, crew contact, price book rate or audit export event is its owning firm's only.
+// (Before the SX signout test, which must stay last to sign builders in.)
+test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit events", async () => {
+  const subjects = auditSubjects();
+  // No firm reads another firm's firm-owned events.
+  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
+    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
+    return withTenant(runtime, context, async db => ({ key: (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k,
+      seen: (await db.$client.query("SELECT subject_type, subject_ref FROM app.audit_event WHERE subject_type = ANY ($1::text[])",
+        [Object.keys(subjects.firm)])).rows }));
+  }));
+  for (const firm of firms) {
+    const { rows: foreign } = await admin.query(`SELECT e.subject_type, e.subject_ref FROM app.audit_event e
+      WHERE e.tenant_id = $1 AND e.subject_type = ANY ($2::text[]) AND NOT (e.subject_type = 'audit-export' AND e.subject_ref = e.tenant_id::text)
+        AND coalesce(CASE e.subject_type WHEN 'firm_profile' THEN e.subject_ref
+          WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = e.tenant_id AND x.crew_id::text = e.subject_ref)
+          WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = e.tenant_id AND x.rate_id::text = e.subject_ref)
+          WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = e.tenant_id AND x.id::text = e.subject_ref) END, '') <> $3`,
+    [DEMO_TENANT_ID, Object.keys(subjects.firm), firm.key]);
+    const leaked = firm.seen.filter(row => foreign.some(f => f.subject_type === row.subject_type && f.subject_ref === row.subject_ref));
+    assert.deepEqual(leaked, [], `firm ${firm.key} reads no other firm's firm-owned events`);
+  }
+  assert.ok(firms[0].key !== firms[1].key);
+  assert.ok(firms.some(firm => firm.seen.length > 0), "a firm still reads its own firm-owned events");
+});
+
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
@@ -4396,3 +5254,41 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
   });
 });
 
+// Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
+test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
+  const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
+  const readable = await runtimeReadable(admin);
+  const classes = practiceCatalogClasses();
+  const practiceRows = async relation => (await admin.query(`SELECT count(*)::int AS n FROM ${relation} WHERE tenant_id = $1`, [DEMO_TENANT_ID])).rows[0].n;
+  assert.deepEqual(await practiceCatalogProblems(readable, jobBound, classes, practiceRows), [], "the practice catalog");
+  assert.deepEqual(await firmLockFailures(admin), [], "and the job-bound tables it leaves to the firm-lock guard");
+  // 2106 hides a practice audit event unless it resolves to the caller's firm. Every subject type the code writes is
+  // classed in the catalog; the firm-owned ones are the ones the policy resolves to a firm; no contractor-only type
+  // appears in the practice tenant; and every event this run wrote there resolves (one that doesn't is hidden from its
+  // own firm too, so its command needs a resolution).
+  const subjects = auditSubjects();
+  const classed = Object.values(subjects).flatMap(Object.keys);
+  assert.deepEqual(codeAuditSubjects(fileURLToPath(new URL("../..", import.meta.url))).filter(type => !classed.includes(type)), [],
+    "audit subject types the code writes that the catalog doesn't class");
+  const { rows: [{ src }] } = await admin.query("SELECT prosrc AS src FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure");
+  assert.deepEqual([...src.matchAll(/WHEN '([^']+)' THEN/gu)].map(m => m[1]).sort(), Object.keys(subjects.firm).sort(), "firm-owned subjects");
+  const { rows: contractor } = await admin.query("SELECT DISTINCT subject_type FROM app.audit_event WHERE tenant_id = $1 AND subject_type = ANY ($2::text[])",
+    [DEMO_TENANT_ID, Object.keys(subjects.contractor)]);
+  assert.deepEqual(contractor, [], "contractor-only subjects in the practice tenant");
+  assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture"), [], "practice audit events that resolve to no firm");
+  // The check can fail: rates with no firm record, and decisions whose subject resolves to nothing.
+  assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("DELETE FROM app.v2_price_book_rate WHERE tenant_id = $1", [DEMO_TENANT_ID]);
+  })).includes("price_book_rate v2.price_book.rate_recorded"), "a rate event with no rate");
+  assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.decision SET subject_type = 'probe', subject_ref = 'probe' WHERE tenant_id = $1", [DEMO_TENANT_ID]);
+  })).includes("outbox_action outbox.succeeded"), "an outbox event whose decision resolves to nothing");
+  // The check can fail: a relation it doesn't know, a firm rule taken away, and practice rows in an "empty" table.
+  const revisions = readable.find(row => row.relation === "app.customer_revision");
+  const probe = [...readable.filter(row => row.relation !== "app.customer_revision"), { ...revisions, restrictive: [] },
+    { relation: "app.v2_unlisted_probe", kind: "r", invoker: false, restrictive: [], permissive: [] }];
+  assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
+    "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
+});

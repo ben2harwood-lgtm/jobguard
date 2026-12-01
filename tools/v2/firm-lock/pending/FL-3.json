@@ -4,7 +4,6 @@
   "note": "Copied from reviews/v2/codex-queue/Q37-v2-fl3-firm-lock-orders-site.md at a3f4c1462. The slice deletes this file when it locks these tables.",
   "tables": [
     "app.activation_acceptance_operation_use",
-    "app.imported_job_baseline",
     "app.late_source_import",
     "app.material_requirement",
     "app.planned_work_revision",
