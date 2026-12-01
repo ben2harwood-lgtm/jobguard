@@ -6,8 +6,8 @@ import { pathToFileURL } from "node:url";
 import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
 import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, expect } from "vitest";
-import type { amounts, readInPart, parseCaptureFixture, plainDraft } from "../capture-fixture-parser.js";
-import type { readSpokenJob } from "../context-reader.js";
+import type { amounts, readInPart, parseCaptureFixture, plainDraft } from "../../capture-fixture-parser.js";
+import type { readSpokenJob } from "../../context-reader.js";
 
 const baseline = "bb3dd5768de3a314e8a8a9c677b74391ba14463b";
 let directory: string;

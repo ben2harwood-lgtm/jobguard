@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect } from "vitest";
 import { expectHistoricalOutcome, expectOracleRecords, type OracleRecords, priceChanges } from "./plain-draft-oracle.js";
 
-const data = JSON.parse(readFileSync(new URL("./plain-draft-rt17-records.v1.json", import.meta.url), "utf8")) as {
+const data = JSON.parse(readFileSync(new URL("../plain-draft-rt17-records.v1.json", import.meta.url), "utf8")) as {
   repair3Cases: string[]; repair3Money: ({ id: string; reason?: string } & ReturnType<typeof priceChanges>)[];
   neutralTitles: string[]; strictExceptions: OracleRecords["strictExceptions"]; openFindings: OracleRecords["openFindings"];
 };

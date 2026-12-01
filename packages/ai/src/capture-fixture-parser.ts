@@ -684,7 +684,20 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       };
     });
   }
-  questions.push(...unplacedAmountQuestions(text, lines.map(line => line.unitPricePence),
+  // A structured JOB: header that names exactly one amount equal to the sum of every priced ITEM row is the
+  // stated job total, not unplaced work money. Any other header amount is still asked about.
+  const statedTotal = (): JobRecordProposal["lines"][number]["unitPricePence"][] => {
+    if (!items.length || titles.length !== 1 || !title) return [];
+    const sum = lines.reduce<number | null>((total, line) => {
+      const quantity = Number(line.quantity.value);
+      return total === null || line.unitPricePence.value === null || !Number.isInteger(quantity) || quantity < 1
+        ? null : total + line.unitPricePence.value * quantity;
+    }, 0);
+    const said = amounts(title.raw);
+    if (!sum || said.length !== 1 || said[0]!.pence !== sum) return [];
+    return [{ value: sum, provenance: extracted(title.start + said[0]!.index, said[0]!.text.length) }];
+  };
+  questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence), ...statedTotal()],
     questions.map(item => item.question.value)).map(question));
   return {
     title: titleValue && title

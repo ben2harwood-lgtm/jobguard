@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parseCaptureFixture, plainDraft } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
-import { checkRT17Outcome, finishRT17Oracle } from "./plain-draft-rt17-records.js";
+import { checkRT17Outcome, finishRT17Oracle } from "./test/plain-draft-rt17-records.js";
 afterAll(() => finishRT17Oracle("window/"));
 function historical(kind: string, actual: unknown) {
   const id = `window/${kind}/${expect.getState().currentTestName}`;

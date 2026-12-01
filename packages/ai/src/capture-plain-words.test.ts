@@ -332,3 +332,19 @@ it.each([["two hundred pounds", 200], ["sixty quid", 60], ["a thousand pounds", 
   ["twenty five pounds", 25], ["two two pounds", null], ["hundred pounds", null], ["fifteen hundred pounds", 1500], ["two hundred three hundred pounds", null]])("reads spoken pounds: %s", (words, value) => {
   expect(spokenPounds(words)).toBe(value);
 });
+
+describe("RT-FIX-17: a structured JOB: header amount", () => {
+  const rows = "\nITEM: Protect room | £600.00\nITEM: Paint walls | £600.00";
+  it("equal to the sum of the priced ITEM rows is the stated total: no question", () => {
+    const questions = parseCaptureFixture("source", `JOB: Fictional check £1,200 job${rows}`).questions.map(q => q.question.value);
+    expect(questions).toEqual(["Confirm disposal and waste allowance"]);
+  });
+  it.each([["£1,500", "£1,500"], ["£600 or £1,200", "£600"]])("that does not match the rows is still asked about: %s", (said, asked) => {
+    const questions = parseCaptureFixture("source", `JOB: Fictional check ${said} job${rows}`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes(`“${asked}”`) && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it("with an unpriced row is still asked about", () => {
+    const questions = parseCaptureFixture("source", "JOB: Fictional check £1,200 job\nITEM: Protect room | £600.00\nITEM: Paint walls").questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£1,200”"))).toBe(true);
+  });
+});
