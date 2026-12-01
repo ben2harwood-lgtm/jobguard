@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calculateNetLine, money, parseQuantity } from "@jobguard/core";
 import { extractCaptureFixture } from "../capture.js";
-import { parseCaptureFixture } from "../capture-fixture-parser.js";
+import { allPricesGross, groupCount, parseCaptureFixture, paymentWords, saysPriceNumber } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
 // RT-FIX-21 (V2 spoken-quote hardening for the voice demo). Each case failed before its fix.
@@ -525,5 +525,141 @@ describe("RT-FIX-21 repair 4: stress-test SQK-13..16 (PR #1160 FINDINGS)", () =>
   it.fails("SQK-14 LATER: a row said with no price gets a price question too", async () => {
     const proposal = await saved("Hallway. Paint the walls.");
     expect(proposal.questions.some(q => /price/iu.test(q.question.value))).toBe(true);
+  });
+});
+
+// #1156 review 7309804065 and #1132 pre-review 7309821189 (reader P1-3..P1-7): one fail-safe rule. Money words next to a
+// payment verb, VAT said anywhere except right after its own amount, a multiplier, or a count-or-price clash are asked
+// about, never kept.
+describe("RT-FIX-21 reader fail-safe round", () => {
+  const all = { capture: (t: string) => parseCaptureFixture("s", t), reader: (t: string) => readSpokenJob("s", t) };
+  const asked = (job: { questions: unknown[] }) => job.questions.map(q => JSON.stringify(q)).join("\n");
+  const priced = (job: { lines: { unitPricePence: { value: number | null } }[] }) => job.lines.map(line => line.unitPricePence.value).filter(value => value !== null);
+  it.each(["JOB: Kitchen\nITEM: Fit door including VAT | £120.00", "JOB: Kitchen, all prices include VAT\nITEM: Fit door | £120.00",
+    "JOB: Kitchen\nITEM: Fit door | £120.00 | NOTE: inc VAT"])("a structured ITEM said including VAT keeps no net price: %j", text => {
+    for (const job of Object.values(all).map(read => read(text))) {
+      expect(priced(job)).toEqual([]);
+      expect(asked(job)).toMatch(/VAT/u);
+    }
+  });
+  it.each(["JOB: Kitchen\nITEM: Fit door | £120.00", "JOB: Kitchen\nITEM: Fit door | £120.00 | NOTE: ex VAT", "JOB: Kitchen\nITEM: Fit door plus VAT | £120.00"])(
+    "a structured ITEM net or plus VAT keeps its price in capture: %j", text => {
+      expect(priced(all.capture(text))).toEqual([12000]);
+    });
+  it("a room total said including VAT competes with the room's other total, so neither is offered", () => {
+    const job = readSpokenJob("s", "In the bathroom tile the floor £300. Bathroom all in £500. Bathroom all in £600 including VAT.");
+    expect(job.areaPrices).toEqual([]);
+    expect(asked(job)).toMatch(/one including VAT/u);
+  });
+  it.each(["Paint the walls £300. All inc VAT.", "Paint the walls £300. Prices are all inc VAT.", "Paint the walls £300. Everything I've quoted includes VAT.",
+    "Paint the walls £300. VAT is included in all prices.", "Paint the walls £300, tile floor £200, both including VAT.", "JOB: Kitchen\nITEM: Fit door including VAT | £120.00\nITEM: Paint wall | £200.00"])(
+    "VAT said anywhere but right after its own amount makes every price asked: %j", text => {
+      for (const job of Object.values(all).map(read => read(text))) {
+        expect(priced(job)).toEqual([]);
+        expect(job.lines.some(line => /\bvat\b/iu.test(line.description.value) && !/^(?:ITEM:\s*)?fit door/iu.test(line.description.value))).toBe(false);
+      }
+    });
+  it.each([["Paint the walls £300 including VAT. Tile floor £200.", [20000]], ["Paint the walls £300 plus VAT. Tile floor £200.", [30000, 20000]]] as const)(
+    "VAT right after one amount stays with that amount: %j", (text, kept) => {
+      expect(priced(readSpokenJob("s", text))).toEqual(kept);
+    });
+  it.each(["Fit the front door £400. Customer gave £100.", "Fit the front door £400. They put down one hundred pounds.", "Fit the front door £400. Customer has transferred £100.",
+    "Fit the front door £400. They've stumped up £100.", "Fit the front door £400. customer's given a hundred quid"])("money moved by the customer is a payment, never work: %j", text => {
+    for (const job of Object.values(all).map(read => read(text))) {
+      expect(priced(job)).toEqual([40000]);
+      expect(job.lines).toHaveLength(1);
+      expect(asked(job)).toMatch(/100|hundred/u);
+    }
+  });
+  it.each(["Fit the tap eighty including parts.", "Fit the tap 80 including parts.", "Hang the door 250 cash.", "Fit the door 300 labour."])(
+    "a number before price words is never a count, and its price is asked: %j", text => {
+      for (const job of Object.values(all).map(read => read(text))) {
+        expect(job.lines.map(line => line.quantity.value).filter(value => value !== null && value !== "1")).toEqual([]);
+        expect(priced(job)).toEqual([]);
+        expect(asked(job)).toMatch(/price/iu);
+      }
+    });
+  it.each(["Fit sockets ×3 at £85.", "Fit sockets x3 at £85.", "Fit sockets 3 times at £85."])("a multiplier before a price keeps no price: %j", text => {
+    for (const job of Object.values(all).map(read => read(text))) expect(priced(job)).toEqual([]);
+  });
+  it("ordinary work and counts are unchanged", () => {
+    expect(priced(readSpokenJob("s", "Take down the wall £500"))).toEqual([50000]);
+    expect(readSpokenJob("s", "Fit six sockets").lines[0]!.quantity.value).toBe("6");
+    expect(priced(readSpokenJob("s", "Fit two doors for £300"))).toEqual([30000]);
+  });
+  it("every new pattern stays linear on long hostile input (CPU time)", () => {
+    const cpuMs = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
+    // P1-4: "1,1,1,…" restarted the "£X down" branch at every comma (3.9 s at 50k); each new pattern is checked alone here.
+    const commas = "1,".repeat(25000), started = cpuMs();
+    for (const check of [(t: string) => paymentWords.test(t), (t: string) => allPricesGross.test(t), (t: string) => saysPriceNumber(t), (t: string) => groupCount.test(t)]) check(commas);
+    expect(cpuMs() - started).toBeLessThan(500);
+    const hostile = ["£1 including VAT ".repeat(3000), "inc VAT ".repeat(6000), "VAT is ".repeat(7000), "eighty including ".repeat(3000), "gave ".repeat(10000), "x3 ".repeat(15000)];
+    for (const text of hostile) {
+      const start = cpuMs();
+      for (const read of Object.values(all)) { try { read(text); } catch { /* row limit */ } }
+      expect(cpuMs() - start, text.slice(0, 20)).toBeLessThan(4000);
+    }
+  }, 120_000);
+});
+
+// Pre-review 7310501904 on aeab3d6c: four inputs the base reader asked about were kept by the fail-safe round. Every
+// pre-review example from both 1 Dec rounds is pinned here and above, so one fix cannot silently undo another.
+describe("RT-FIX-21 fail-safe round 2: pre-review examples stay asked", () => {
+  const all = { capture: (t: string) => parseCaptureFixture("s", t), reader: (t: string) => readSpokenJob("s", t) };
+  const asked = (job: { questions: unknown[] }) => job.questions.map(q => JSON.stringify(q)).join("\n");
+  const priced = (job: { lines: { unitPricePence: { value: number | null } }[] }) => job.lines.map(line => line.unitPricePence.value).filter(value => value !== null);
+  it.each(["Fit the front door £400. Customer is giving us £100.", "Fit the front door £400. She is handing me £100 tomorrow.",
+    "Fit the front door £400. Customer handing us £100.", "Fit the front door £400. They handed over £100."])("P1-1: giving and handing money is a payment, never work: %j", text => {
+    for (const job of Object.values(all).map(read => read(text))) {
+      expect(priced(job)).toEqual([40000]);
+      expect(job.lines).toHaveLength(1);
+      expect(asked(job)).toMatch(/100/u);
+    }
+  });
+  it.each(["Tile the bathroom. Bathroom all in £500. Bathroom all in £600 given the access.", "Rewire the kitchen. Kitchen all in £2500. Kitchen all in £3000 wired and tested."])(
+    "P1-2: a work word like given or wired never hides a competing room total: %j", text => {
+      const job = readSpokenJob("s", text);
+      expect(job.areaPrices).toEqual([]);
+      expect(asked(job)).toMatch(/more than one price/u);
+    });
+  it.each([["Fit 2 fitted wardrobes £1200.", "2"], ["Fit 3 supplied doors £450.", "3"], ["Replace 2 fixed panes £300.", "2"]] as const)(
+    "P1-3: a count before a describing word is asked, never hidden: %j", (text, count) => {
+      const job = readSpokenJob("s", text);
+      expect(asked(job)).toContain(count);
+      expect(asked(job)).toMatch(/how many|each/iu);
+    });
+  it.each(["Fit two fitted wardrobes, three doors on each, at £400 each.", "Hang two fitted blinds and three curtains at £40 each.", "Fit two supplied radiators plus four valves at £50 each."])(
+    "P1-4: a later number for another noun is never taken as the count: %j", text => {
+      const job = readSpokenJob("s", text);
+      for (const line of job.lines) expect(["3", "4"]).not.toContain(line.quantity.value);
+      expect(job.questions.length).toBeGreaterThan(0);
+    });
+  it("P2-5: a left handed door keeps its price", () => {
+    expect(priced(readSpokenJob("s", "Fit a left handed door £250."))).toEqual([25000]);
+    expect(paymentWords.test("givenchy wallpaper")).toBe(false);
+  });
+  it("ordinary counts with describing words before no price still read", () => {
+    expect(readSpokenJob("s", "Fit six sockets").lines[0]!.quantity.value).toBe("6");
+  });
+});
+
+// Pre-review 7310926890 on dcea3035: trade wording after giving/wiring/sending stays work; the count rules ask less noise.
+describe("RT-FIX-21 fail-safe round 3: pre-review examples", () => {
+  const all = { capture: (t: string) => parseCaptureFixture("s", t), reader: (t: string) => readSpokenJob("s", t) };
+  const priced = (job: { lines: { unitPricePence: { value: number | null } }[] }) => job.lines.map(line => line.unitPricePence.value).filter(value => value !== null);
+  it.each([["Paint the hall, giving them two coats £300.", 30000], ["Fit lights, wiring 4 downlights £200.", 20000], ["Fit sockets, wiring them into the board £120.", 12000],
+    ["Clear the rubble, sending them to the tip £80.", 8000], ["Refit the bathroom, giving her a walk-in shower £3000.", 300000], ["Fit sockets, wiring 3 new sockets £150.", 15000]] as const)(
+    "P1-4: work wording after a money verb keeps its price: %j", (text, pence) => {
+      expect(priced(readSpokenJob("s", text))).toContain(pence);
+      expect(paymentWords.test(text)).toBe(false);
+    });
+  it.each(["Customer is giving us £100", "She is handing me £100", "They sent over £100", "Customer has transferred £100", "He gave 100 pounds", "customer's given a hundred quid"])(
+    "money moved by the customer still reads as a payment: %j", text => { expect(paymentWords.test(text)).toBe(true); });
+  it("P2-5: a count before each asks nothing new", () => {
+    expect(readSpokenJob("s", "Fit two each side, £80 each.").questions.filter(q => /may be a count or part of the price/u.test(JSON.stringify(q)))).toEqual([]);
+  });
+  it("pre-existing: a count of one before a describing word never lets a later number become the count", () => {
+    const job = readSpokenJob("s", "Fit one fitted wardrobe, three doors on each, at £400 each.");
+    for (const line of job.lines) expect(line.quantity.value).not.toBe("3");
   });
 });

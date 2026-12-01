@@ -136,13 +136,20 @@ export const saidNumber = new RegExp(`[£€$]|\\d|\\b(?:${numberWord}|hundred|t
 // numbers left once counts are set aside can be an unread price ("for 5", "two fifty", "six hundred bounds"). After "for" or
 // "at" a number is always a price ("for two ton", "for fifty pond"). Before money slang ("two ton", "fifty pond",
 // "two monkey") a number is never a count (#1156 pre-review 7308714234).
-const countBeforeNoun = new RegExp(`(?<![\\p{L}\\d])(?<!\\b(?:for|at|costs?|price|is|was|about|around)\\s+)(?:\\d+|${numberWord})(?:[\\s-]+${numberWord})?\\s+(?!(?:${numberWord}|pounds?|quid|pence|p|hundred|thousand|grand|bounds|k|each|for|at|tons?|ponds?|ponies|pony|monkeys?|scores?|nicker|bags|squid|notes|fivers?|tenners?|bob|large|g)\\b)(?=\\p{L})`, "giu");
+const countBeforeNoun = new RegExp(`(?<![\\p{L}\\d])(?<!\\b(?:for|at|costs?|price|is|was|about|around)\\s+)(?:\\d+|${numberWord})(?:[\\s-]+${numberWord})?\\s+(?!(?:${numberWord}|pounds?|quid|pence|p|hundred|thousand|grand|bounds|k|each|for|at|tons?|ponds?|ponies|pony|monkeys?|scores?|nicker|bags|squid|notes|fivers?|tenners?|bob|large|g|cash|labou?r|including|inc|incl|plus|parts|materials?|all|total|ex|excl|excluding|vat|net|gross|odd|ish|only|flat|fixed|supplied|fitted|altogether|the|in|on|to|and|or|with|without|then|so)\\b)(?=\\p{L})`, "giu");
 export const saysPriceNumber = (value: string) => saidNumber.test(value.replace(countBeforeNoun, " "));
 /** RT-FIX-21 repair 4 (SQK-13): "… so no £180 for that" withdraws its own clause, never the work after it. */
 export const ownWithdrawal = /\bno\s+(?:£\s?)?\d[\d,.]*(?:\s*(?:pounds|quid))?\s+for\s+(?:that|it|this|those|them)\b/iu;
 /** A payment already made, a deposit or up-front money: never a work line. */
 // RT-FIX-21 repair 5 (#1132 P1-7): also "put down £100", "£100 down", "gave us / given me / handed over", "towards it".
-export const paymentWords = /\b(?:already\s+paid|paid|deposit|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money)|(?:gave|given|giving|handed|handing)\s+(?:us|me|him|her|them|you)\b|hand(?:ed|ing)?\s+over|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?:£\s?\d[\d,.]*|\b\d[\d,.]*\s*(?:pounds|quid))\s+down\b/iu;
+// #1132 pre-review 7309821189 P1-5, general fail-safe: any money-moving verb (gave, given, handed, transferred, sent us,
+// stumped up, put down …) or payment word beside an amount is a payment, never a work line: it is asked about. P1-4: the
+// "£X down" branch never restarts inside a number, so a long "1,1,1,…" run is scanned once.
+// Pre-review 7310501904 P1-1/P1-2/P2-5: a bare money verb is a payment only beside a person or an amount ("giving us £100",
+// "handing me", "gave £100"); "given the access", "wired and tested" and "left handed door" stay work.
+// Pre-review 7310926890 P1-4: only us/me/over or a money amount ("giving them two coats", "wiring 4 downlights" stay work);
+// 7311344930 P1-2: him/her/them/you/through/across count when an amount follows straight after ("gave you £500").
+export const paymentWords = new RegExp(String.raw`\b(?:already\s+paid|paid|pays?\s+(?:us|me|you)|deposit|down\s+payment|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?:gave|given|giving|handed|handing|transferr?(?:ed|ing)|wired|wiring|sent|sending)\s+(?:(?:us|me|over)\b|(?:him|her|them|you|through|across)\s+(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b))|hand(?:ed|ing)?\s+over\b|stump(?:ed|ing)?\s+up|chipped\s+in|fork(?:ed|ing)\s+out|cough(?:ed|ing)\s+up|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?<![\d,.£])(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:pounds|quid))\s+down\b`, "iu");
 /** A said total ("That's £855 for the kitchen", "The whole job comes to £800"): never another line. */
 // RT-FIX-21 repair 5 (#1132 P1-4): a room as the subject ("Kitchen comes to £500") is a said total too.
 export const saidTotal = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total|(?:the\s+)?${roomPart})\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b`, "iu");
@@ -351,7 +358,7 @@ export const grossVat = /(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusiv
 /** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
 export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
 /** "All prices include VAT": every price said is gross. */
-export const allPricesGross = new RegExp([
+const listedPricesGross = new RegExp([
   // RT-FIX-21 repair 5 (#1132 P1-2): "Prices inc VAT", "All prices quoted include VAT", "That all includes VAT".
   String.raw`\b(?:all\s+)?(?:(?:the\s+|my\s+|our\s+)?prices?|figures?|everything|all\s+of\s+that|those|(?:that|it|this)\s+all)\s+(?:(?:quoted|given|said|above|here)\s+)?(?:are\s+|is\s+|all\s+)?(?:(?:inc|incl)\.?|include|includes|including|inclusive\s+of|with)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])`,
   // "All prices are VAT inclusive".
@@ -360,6 +367,21 @@ export const allPricesGross = new RegExp([
   String.raw`\b(?:in\s+total|total|altogether|all\s+in|comes?\s+to|adds?\s+up\s+to)\b[^.!?;]{0,40}?\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\b`,
   String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\s+(?:in\s+total|altogether|all\s+in|overall)\b`,
 ].join("|"), "iu");
+// #1132 pre-review 7309821189 P1-6, general fail-safe: VAT-inclusive words anywhere that do not follow an amount ("All
+// inc VAT.", "Everything I've quoted includes VAT", "VAT is included in all prices", "£300 and £200, both including VAT",
+// "ITEM: Fit door including VAT | £120") make every price gross, so each is asked about and none is kept as net. Words
+// right after an amount ("£120 including VAT") stay with that one price. Every part is bounded: no nested repetition.
+const grossVatWords = /\b(?:inc|incl|including|inclusive\s+of|includes?|included|with)\.?\s{1,3}(?:the\s{1,3})?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|\b(?:vat|v\.a\.t\.?)\s{1,3}(?:(?:is|are)\s{1,3}(?:all\s{1,3})?)?(?:inc|incl|included|inclusive|includes?)\b/giu;
+const amountJustBefore = new RegExp(`(?:[£€$]\\s?\\d[\\d,]{0,15}(?:\\.\\d{1,2})?|\\d[\\d,]{0,15}(?:\\.\\d{1,2})?\\s?(?:k|pounds?|quid)?|\\b(?:${numberWord}|hundred|thousand|grand)(?:\\s(?:pounds?|quid))?)[\\s,]{0,3}(?:(?:for|at)\\s)?$`, "iu");
+export const allPricesGross = {
+  test(text: string): boolean {
+    if (listedPricesGross.test(text)) return true;
+    grossVatWords.lastIndex = 0;
+    for (let found = grossVatWords.exec(text); found; found = grossVatWords.exec(text))
+      if (!amountJustBefore.test(text.slice(Math.max(0, found.index - 32), found.index))) return true;
+    return false;
+  },
+};
 export const grossQuestion = (said: string) => `You said “${said.replace(/^[\s,]*(?:(?:for|at)\s+)?/iu, "").trim().slice(0, 300)}” including VAT. Confirm the price before VAT.`;
 const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
 // Continuous speech has no punctuation, so a new work item also starts at one of these verbs
@@ -426,6 +448,26 @@ export function plainRecognition(text: string) {
 const spokenRoomJoin = new RegExp(`^(\\s+(?:and\\s+)?)in\\s+(?:the\\s+)?${roomPart}(?![\\p{L}])\\s+`, "iu");
 const namedCorrection = /^actually\s+(?:the\s+)?[\p{L}]+(?:\s+[\p{L}]+){0,5}\s+should\s+be\b/iu;
 
+/**
+ * RT-FIX-19 round 10 (pre-review 7310926890): a cancellation's list of names stays in one clause ("Cancel the door and
+ * the roof then fit a fence"), only when the withdrawal verb leads its clause (after a sentence mark, a price or a filler,
+ * never "don't forget" or "strip out and scrap"), the join is not "then", and the next words are a bare named target
+ * with no amount. Bounded: 80 characters back, 120 ahead.
+ */
+function cancelListContinues(text: string, i: number, start: number, separator: string, next: string): boolean {
+  // The cheap, bounded checks first: most boundaries have no withdrawal verb in the last 80 characters.
+  if (/^[\s,]*(?:and\s+)?(?:then|next)\b/iu.test(separator.trim())) return false;
+  const from = Math.max(start, i - 80), window = text.slice(from, i);
+  const cancel = [...window.matchAll(/\b(?:cancel|scratch|scrap|forget(?:\s+about)?)\s+(?:the|that|this|those|them|it|my|our)\b/giu)].at(-1);
+  if (!cancel || amounts(window.slice(cancel.index)).length
+    || !/(?:^|[,;.!?]|\d|\b(?:pounds|quid|oh|um|er|erm|so|just|actually|please|right|okay|ok|now))\s*$/iu.test(text.slice(Math.max(0, from - 40), from + cancel.index))) return false;
+  // Only a bare named target ("the roof"): some callers see the clause with its amount already taken out.
+  const name = text.slice(i + separator.length, i + separator.length + 120).split(/[,;.!?]|\s+(?:then|and|next|also)\s+/iu, 1)[0]!;
+  const ahead = next.slice(0, 120);
+  return /^\s*(?:the|that|this|those|these|my|our|them|it)\s+\p{L}/iu.test(name) && !amounts(name).length
+    && !/^(?:then|next|also)\b/iu.test(ahead) && !spokenVerb.test(ahead) && !/^in\s+(?:the\s+)?\p{L}/iu.test(ahead);
+}
+
 /** The draft's next-item boundary length, or zero. Shared with numeric checks and total clauses. */
 export function plainItemBoundary(text: string, i: number, start: number,
   isNext: (value: string, from: number) => boolean = value => workClause(value, true),
@@ -441,7 +483,9 @@ export function plainItemBoundary(text: string, i: number, start: number,
     const join = pricedJoin.exec(text.slice(i, i + 40));
     if (join && (recognition ? recognition.pricedBetween(start, i) : amounts(text.slice(start, i)).length > 0)) {
       const next = nextAt(i + join[0].length);
-      if (!startsWithCorrection(next) && !notAnItem.test(next) && !/^(?:then|next)\b/iu.test(next) && (isNext(next, i + join[0].length) || ellipticalItem.test(next))) return join[0].length;
+      // RT-FIX-19 round 9 merge (round 10 rules): never inside a cancellation's list of names ("… cancel the door and the roof then …").
+      const inCancelList = cancelListContinues(text, i, start, join[0], next);
+      if (!inCancelList && !startsWithCorrection(next) && !notAnItem.test(next) && !/^(?:then|next)\b/iu.test(next) && (isNext(next, i + join[0].length) || ellipticalItem.test(next))) return join[0].length;
     }
   }
   // Room joins belong to the following work, never the previous description. Only
@@ -490,6 +534,12 @@ export function plainItemBoundary(text: string, i: number, start: number,
     return 0;
   }
   const next = nextAt(i + separator.length);
+  // RT-FIX-19 round 9 (pre-review 7310502526): never cut inside a cancellation's list of names ("Cancel the door and the
+  // roof then fit a fence"): a clause that starts with a withdrawal keeps "and" / "," with a bare name after it.
+  // Round 10 (pre-review 7310926890): only when the clause itself starts with the withdrawal verb ("Clear the scrap …",
+  // "don't forget the handle" never count), never across "then", and only while the next name, up to its own boundary,
+  // is a bare named target with no amount: "Cancel the door, new boiler £2000" keeps the boiler as its own priced item.
+  if (cancelListContinues(text, i, start, separator, next)) return 0;
   // A condition qualifies this clause's price; an explicit next work item still starts a new clause.
   if (startsWithCorrection(next)) return 0;
   // Keep the disposal phrase attached to the removal it describes.
@@ -664,6 +714,13 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     const at = amounts(value)[0]?.index ?? value.length;
     return value.slice(0, at).toLowerCase().replace(/^yeah[,\s]+/u, "").replace(/\s+(?:for|at)\s*$/u, "").trim();
   };
+  // RT-FIX-19 round 8 (pre-review on e00b52020): a cancellation can name several items ("cancel the door and the wall"):
+  // its targets are the names split on "and", ",", "plus" and "as well as".
+  const nameGroups = (afterCue: string) => afterCue.split(new RegExp(`[;.!?]|£?\\d|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!
+    .split(/\s*,\s*|\s+(?:and|plus|as\s+well\s+as)\s+/iu)
+    .map(part => subjectWords(part).filter(word => !(word in numberWords) && !/^(?:hundred|thousand|million|pounds?|quid|pence|grand|and|details?|include|includes|including)$/u.test(word)))
+    .filter(group => group.length);
+  const carries = (item: Cell, group: readonly string[]) => { const names = subjectWords(description(item.value.slice(0, spokenCorrection.exec(item.value)?.index))); return group.every(word => names.includes(word)); };
   // A named withdrawal after a complete priced item in the same run ("paint wall £300 cancel that door") is its own
   // correction chunk, so it resolves against the item it names, never the work it was spoken after.
   const separated: Cell[] = [];
@@ -684,14 +741,26 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       continue;
     }
     // RT-FIX-19 round 6: "… cancel the door at £100" repeating the door's own price still names other work.
-    const repeatsNamed = (value: string) => mentionedAmounts(value).every(amount => amount.pence !== null && earlierPence.has(amount.pence));
-    if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length && (!mentionedAmounts(said).length || repeatsNamed(said))
+    // RT-FIX-19 round 8 (desktop review 7309772300 P1): the name alone decides; a new amount said with the cancellation
+    // ("cancel the door at £150") stays open and asked, and never keeps the cancellation on the work it followed.
+    if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length
       // RT-FIX-19 round 5: the whole name decides ("cancel the front door" after "the back door …" names other work,
       // although both say "door"); the earlier work must carry every named word.
       // RT-FIX-19 round 7: when the name fits this item AND an earlier one ("… back door £120 cancel the door" after
       // "the front door £100"), it moves out too, so the cancellation is resolved against both and asks which one.
-      && named.length && chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))) {
-      separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: chunk.value.slice(cue.index), start: chunk.start + cue.index });
+      && named.length && (chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))
+        // Several named targets: each fits this item or an earlier one, and at least one is earlier work.
+        // Several named targets, any of them earlier work (coordinator fail-safe: when in doubt, ask, never keep).
+        || (() => { const groups = nameGroups(said); return groups.length > 1
+          && groups.some(group => chunks.slice(0, index).some(item => carries(item, group))); })())) {
+      // RT-FIX-19 round 8: new work said after the cancellation's own clause ("… scratch that … then Fit door 200 pounds")
+      // is its own item, never swallowed by the correction.
+      const tail = chunk.value.slice(cue.index), joins = /(?:[,;.]\s*|\s+(?:and\s+then|then|next|also|and)\s+)/gu;
+      let cut = -1;
+      let seen = 0;
+      for (const join of tail.matchAll(joins)) { if (++seen > 40) break; const rest = tail.slice(join.index + join[0].length); if (join.index > cue[0].length && isWork(rest) && spokenVerb.test(rest)) { cut = join.index; break; } }
+      separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: cut < 0 ? tail : tail.slice(0, cut), start: chunk.start + cue.index });
+      if (cut >= 0) { const rest = tail.slice(cut).replace(/^(?:[,;.]\s*|\s+(?:and\s+then|then|next|also|and)\s+)/u, ""); separated.push({ ...chunk, value: rest, start: chunk.start + cue.index + tail.length - rest.length }); }
     } else separated.push(chunk);
   }
   for (const chunk of separated) {
@@ -721,6 +790,16 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
         const names = subjectWords(description(item.value.slice(0, spokenCorrection.exec(item.value)?.index)));
         return withdrawalNames.every(word => names.includes(word));
       });
+      // Several named targets, each fitting exactly one line: every one of them is cancelled (left open and asked).
+      const groups = withdrawal.test(cue[0]) ? nameGroups(chunk.value.slice(cue.index + cue[0].length)) : [];
+      const groupTargets = groups.length > 1 ? groups.map(group => candidates.filter(item => carries(item, group))) : [];
+      // Any target found: every matched line, and (when a name matches nothing) the line the cancellation followed, is left
+      // open with the correction question, which quotes the unmatched name too. Nothing named is kept priced.
+      if (groupTargets.some(found => found.length)) {
+        const followed = groupTargets.some(found => !found.length) ? corrected.filter(originalCandidate).slice(-1) : [];
+        for (const target of new Set([...groupTargets.flat(), ...followed])) target.correction = [target.correction, chunk.value].filter(Boolean).join("; ");
+        continue;
+      }
       if (namedWithdrawalTargets.length && completeWithdrawalTargets.length !== 1) {
         // Partial or tied names cannot cancel work or fall back to the last item.
         const prompt = `Confirm cancellation: “${chunk.value.slice(0, 120)}”. Which line did you mean`;
@@ -831,7 +910,8 @@ export const spokenCount: Record<string, number> = { one: 1, two: 2, three: 3, f
 /** RT-FIX-21 repair 5 (#1132 P1-6): a price with words run on after it, in words or figures ("poundsfit", "£300fit"). */
 export const gluedPrice = /\b(?:pounds|quid|pence)\p{L}|£\s?\d[\d,.]*(?!(?:k|m|p|ish)(?![\p{L}]))\p{L}{2}/iu;
 /** RT-FIX-21 repair 5 (#1132 P1-5): count words other than a number ("sockets x3", "a pair of", "both", "a dozen"). */
-export const groupCount = /(?:^|\s)(?:x\s?\d+|\d+\s?x|(?:a\s+)?pairs?\s+of|both|(?:a\s+)?couple\s+of|(?:a\s+|half\s+a\s+)?dozen|several|(?:a\s+)?few)(?![\p{L}\d])/iu;
+// #1132 pre-review 7309821189 P1-7: the multiplication sign and "times" are counts too ("×3", "3 times").
+export const groupCount = /(?:^|\s)(?:[x×]\s?\d+|\d+\s?[x×]|\d+\s+times|(?:a\s+)?pairs?\s+of|both|(?:a\s+)?couple\s+of|(?:a\s+|half\s+a\s+)?dozen|several|(?:a\s+)?few)(?![\p{L}\d])/iu;
 export function spokenQuantity(description: string): { count: number; said: string; unit: string; unitStart: number } | null {
   const offset = leadingContentOffset(description);
   const visible = description.slice(offset);
@@ -1078,8 +1158,11 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       const said = [description.value, ...attributes.filter(cell => !/^(?:£|RATE:|QTY:|UNIT:)/u.test(cell.value)).map(cell => cell.value.replace(/^[A-Z][A-Z ]{0,30}:\s*/u, ""))];
       const withdrawn = said.some(value => { spokenCorrection.lastIndex = 0; return spokenCorrection.test(value) || itemWithdrawn.test(value); });
       if (withdrawn) questions.push(question(correctionQuestion(keptDescription)));
-      const rateValue = rate && !withdrawn ? exactRate(rate.value) : null;
-      if (rateCells.length && rateValue === null && !withdrawn) questions.push(question(`Confirm rate for ${label}`));
+      // #1156 review 7309804065 P1: an ITEM said including VAT, in any cell or job-wide, is gross: never kept as net.
+      const grossItem = !withdrawn && !!rate && ([description.value, ...attributes.map(cell => cell.value)].some(value => grossVatBefore.test(value) || grossVat.test(value)) || allPricesGross.test(text));
+      if (grossItem) questions.push(question(grossQuestion(rate!.value.replace(/^RATE:\s*/u, ""))));
+      const rateValue = rate && !withdrawn && !grossItem ? exactRate(rate.value) : null;
+      if (rateCells.length && rateValue === null && !withdrawn && !grossItem) questions.push(question(`Confirm rate for ${label}`));
       const quantityCells = attributes.filter(cell => cell.value.startsWith("QTY:"));
       const quantity = explicit(quantityCells, "QTY:");
       const validQuantity = quantity && /^(?:0|[1-9]\d{0,8})(?:\.\d{1,6})?$/u.test(quantity.value)
@@ -1102,7 +1185,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         unitPricePence: {
           value: rateValue,
           provenance: rateValue !== null ? extracted(rate!.start, rate!.value.length)
-            : defaulted(withdrawn ? "Said with a correction or withdrawal; never kept" : rateCells.length ? "Rate needs confirmation; never guessed" : "Rate not stated; never invented"),
+            : defaulted(withdrawn ? "Said with a correction or withdrawal; never kept" : grossItem ? "Said including VAT; confirm the price before VAT" : rateCells.length ? "Rate needs confirmation; never guessed" : "Rate not stated; never invented"),
         },
       };
     });
@@ -1164,6 +1247,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence),
     ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
+  questions.push(...withdrawnWorkQuestions(text, lines, questions.map(item => item.question.value)).map(question));
   // RT-FIX-21 repair 4 (SQK-14): every row left without a price gets a price question of its own.
   for (const line of lines) {
     if (line.unitPricePence.value !== null) continue;
@@ -1292,8 +1376,11 @@ export function ownedAmounts(text: string, questions: readonly string[], said: r
     for (const quoted of [...question.matchAll(/“([^”]{1,400})”/gu), ...(priceWords ? [[priceWords, priceWords]] : [])]) {
       const words = quoted[1]!.replace(/…$/u, "");
       if (!words) continue;
-      for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1))
-        for (let k = firstAtOrAfter(at); k < order.length && said[order[k]!]!.index + said[order[k]!]!.text.length <= at + words.length; k++) owned.add(order[k]!);
+      // RT-FIX-19 round 8 (desktop review 7309772300 P2): quoted words said more than once can't tell which occurrence
+      // they mean, so they own none; each occurrence keeps its own position question.
+      const first = text.indexOf(words);
+      if (first < 0 || text.indexOf(words, first + 1) >= 0) continue;
+      for (let k = firstAtOrAfter(first); k < order.length && said[order[k]!]!.index + said[order[k]!]!.text.length <= first + words.length; k++) owned.add(order[k]!);
     }
     return owned;
   });
@@ -1304,6 +1391,36 @@ export function quotesItsCorrection(question: string, text: string): boolean {
     ?? /^Confirm price: (.{1,450}?)(?:; confirm what the stated amount includes\.)?$/u.exec(question)?.[1])?.replace(/…$/u, "");
   return !!quoted && text.includes(quoted);
 }
+/**
+ * Accounting safety net (coordinator, 1 Dec 12:35; pre-reviews 7311344930 P1-3/P1-4): any priced line whose name is said
+ * again after a withdrawal verb ("Also cancel the door and roof, fit a fence £500") gets a question unless one already
+ * names it, whatever the clause boundaries made of the cancellation. Bounded: 200 withdrawals, 120 characters each.
+ */
+export function withdrawnWorkQuestions(text: string, lines: readonly { description: { value: string; provenance: { kind: string; span?: { start: number } } }; unitPricePence: { value: number | null } }[],
+  questions: readonly string[]): string[] {
+  const nameWords = (value: string) => (value.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(word => !withdrawnFiller.has(word) && !spokenVerb.test(word));
+  const asked: string[] = [];
+  let seen = 0;
+  for (const verb of text.matchAll(/\b(?:cancel|scratch|scrap|forget(?:\s+about)?)\b/giu)) {
+    if (++seen > 200) break;
+    if (/\b(?:don['’]?t|dont|do\s+not|never|not)\s+$/iu.test(text.slice(Math.max(0, verb.index - 12), verb.index))) continue;
+    const clause = text.slice(verb.index + verb[0].length, verb.index + verb[0].length + 120).split(/[.;!?]|£|\d|\b(?:then|next)\b/iu, 1)[0]!;
+    const named = new Set(nameWords(clause));
+    if (!named.size) continue;
+    for (const line of lines) {
+      const start = line.description.provenance.span?.start;
+      if (line.unitPricePence.value === null || start === undefined || start >= verb.index) continue;
+      const description = line.description.value.trim();
+      if (!nameWords(description).some(word => named.has(word))) continue;
+      const short = description.slice(0, 80);
+      if ([...questions, ...asked].some(question => question.includes(short))) continue;
+      asked.push(`Check “${short}”: you said “${(verb[0] + clause).trim().slice(0, 120)}”. Is this work cancelled? Confirm it before quoting.`);
+    }
+  }
+  return asked;
+}
+const withdrawnFiller = new Set("the and that this those these them its our my all also with from into then next please just about now new old some".split(" "));
+
 export function unplacedAmountQuestions(text: string, prices: JobRecordProposal["lines"][number]["unitPricePence"][], questions: string[]): string[] {
   const placed = new Set(prices.flatMap(price => price.value !== null && price.provenance.kind === "extracted"
     ? [`${price.provenance.span.start}:${price.provenance.span.end}`] : []));
@@ -1314,7 +1431,29 @@ export function unplacedAmountQuestions(text: string, prices: JobRecordProposal[
   const covered = coveredOccurrences(text, questions, sourceAmounts);
   // RT-FIX-19 round 5/7: a correction question owns the amounts its quote locates by position.
   const corrections = questions.filter(question => quotesItsCorrection(question, text));
-  if (corrections.length) for (const set of ownedAmounts(text, corrections, sourceAmounts)) for (const index of set) covered.add(sourceAmounts[index]!.index);
+  // Accounting safety net (coordinator, 1 Dec 12:35; pre-review 7311344930 P1-1): an amount said after a withdrawal verb
+  // inside a correction's quote ("Cancel the door, the new boiler £2000") is never covered by that correction alone. It
+  // gets its own "which work is this price for?" question, so it can't vanish into the cancellation.
+  const afterWithdrawal = (question: string) => {
+    const quoted = /^A spoken correction was made: “([^”]{1,400})”/u.exec(question)?.[1]?.replace(/…$/u, "");
+    const at = quoted ? text.indexOf(quoted) : -1, verb = quoted ? withdrawal.exec(quoted) : null;
+    return at >= 0 && verb ? at + verb.index : Infinity;
+  };
+  if (corrections.length) ownedAmounts(text, corrections, sourceAmounts).forEach((set, which) => {
+    const from = afterWithdrawal(corrections[which]!);
+    for (const index of set) if (sourceAmounts[index]!.index < from) covered.add(sourceAmounts[index]!.index);
+  });
+  // Pre-review 7311619670: position-independent. An amount anywhere after the withdrawal verb inside a withdrawal's
+  // quote ("… the new boiler £2000 and the flue") is uncovered again unless a question other than a correction holds it.
+  const withdrawalSpans = corrections.flatMap(question => {
+    const quoted = /^A spoken correction was made: “([^”]{1,400})”/u.exec(question)?.[1]?.replace(/…$/u, "");
+    const from = afterWithdrawal(question);
+    return quoted && from !== Infinity ? [{ from, end: text.indexOf(quoted) + quoted.length }] : [];
+  });
+  if (withdrawalSpans.length) {
+    const others = coveredOccurrences(text, questions.filter(question => !/^A spoken correction was made: /u.test(question)), sourceAmounts);
+    for (const amount of sourceAmounts) if (withdrawalSpans.some(span => amount.index >= span.from && amount.index < span.end) && !others.has(amount.index)) covered.delete(amount.index);
+  }
   // No occurrence is silently covered by another occurrence's question.
   // One occurrence per source position: exact and fallback recognition of "£100-" are the same occurrence, placed
   // when either reading is placed, and asked once with its longest wording (#1127 review 7307029718).

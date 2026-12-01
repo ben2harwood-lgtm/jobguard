@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -113,6 +113,7 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
     output.questions.push(...unplacedAmountQuestions(sourceText, placedPrices,
       output.questions.map(question => question.text)).map(text => ({ text })));
+    output.questions.push(...withdrawnWorkQuestions(sourceText, output.lines, output.questions.map(question => question.text)).map(text => ({ text })));
     if (output.questions.length > 200) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
     return output;
   };
@@ -261,7 +262,13 @@ function sameUnit(unit: string, perWord: string): boolean {
   return [a, `${a}s`, `${a}es`].includes(b) || [`${b}s`, `${b}es`].includes(a);
 }
 const vatQuestion = (value: string) => `Confirm VAT: you said “${value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`;
+// #1132 pre-review 7309821189 P1-3: a number followed by price words ("eighty including parts", "250 cash", "300 labour")
+// may be the price, never a count: it is left for the price question.
 const notCounted = /^(?:coats?|days?|weeks?|hours?|men|lads|pounds|quid|grand|hundred|thousand|times|layers|percent|metres?|meters?|square|sq|m2|m²|of|the|a|an|and|or|to|in|on|for|at)$/iu;
+// RT-FIX-21 fail-safe round: a price word after a number ("eighty including parts", "250 cash") is not a count, and
+// a describing word ("2 fitted wardrobes") may hide one. Either way the number is never kept and a later number is
+// never taken in its place (pre-review 7310501904 P1-3/P1-4): a number above one before these words asks.
+const priceOrDescribingWord = /^(?:cash|labou?r|including|inc|incl|plus|parts|materials?|all|total|ex|excl|excluding|vat|net|gross|odd|ish|only|flat|fixed|supplied|fitted|altogether|each|apiece|per|quote|quoted|tops|max|maximum|minimum|min)$/iu;
 
 type Field<T> = { value: T; provenance: { kind: "extracted"; span: { sourceId: string; sourceVersion: 1; start: number; end: number } }
   | { kind: "inferred" | "defaulted"; note: string } };
@@ -379,6 +386,12 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       // "three no four wall units": a count corrected while speaking is never resolved.
       if (/^(?:no|or|sorry|actually|make)$/iu.test(words[0]!) || /\b(?:no|or|sorry|actually)\s+$/iu.test(description.slice(0, match.index))) {
         questions.push(`You said “${match[0]}”. Check how many for “${label()}”; corrections are not applied.`);
+        break;
+      }
+      if (counted && count !== null && priceOrDescribingWord.test(words[0]!)) {
+        // Pre-review 7310926890: "two each side, £80 each" asks nothing new (P2-5; 7311344930 P1-5: only when the price is said each), and a count of one stops too, so a
+        // later number for another noun is never taken ("one fitted wardrobe, three doors on each").
+        if (count > 1 && price.value !== null && !(/^(?:each|plus)$/iu.test(words[0]!) && priceBasis === "each")) questions.push(`Check how many for “${label()}”: “${match[0].trim()}” may be a count or part of the price.`);
         break;
       }
       if (!counted || notCounted.test(words[0]!) || count === null || count < 1 || /^(?:one)$/iu.test(match[1]!) && /^(?:of|more)$/iu.test(words[0]!)) continue;
@@ -712,6 +725,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   const areaPrices: JobUnderstanding["areaPrices"] = [];
   let wholeJobPrice: JobUnderstanding["wholeJobPrice"] = null;
   let wholeJobConflict = false;
+  const grossRooms: string[] = [];
   for (const price of priced) {
     if (price.pence === null) {
       // An unresolved whole-job total cannot leave another total looking definite.
@@ -721,7 +735,12 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const provenance = { kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: price.start, end: price.end } };
     const tail = price.tail;
     // RT-FIX-21 repair 1 (P1-4): a room or whole-job price said including VAT is gross: never offered as a net price.
-    if (grossVat.test(tail.slice(0, 40))) { questions.push({ text: `You said “${price.text.slice(0, 300)}”. That price includes VAT; confirm the price before VAT.` }); continue; }
+    // #1156 review 7309804065 P2: the gross figure still competes, so no other total for that room (or job) is offered.
+    if (grossVat.test(tail.slice(0, 40))) {
+      questions.push({ text: `You said “${price.text.slice(0, 300)}”. That price includes VAT; confirm the price before VAT.` });
+      if (price.room) grossRooms.push(keyOf(price.room)); else wholeJobConflict = true;
+      continue;
+    }
     if (vatWords.test(tail)) questions.push({ text: vatQuestion(price.text) });
     else if (includedTail.test(tail)) questions.push({ text: `Confirm price: ${price.text.slice(0, 400)}; confirm what the stated amount includes.` });
     // "the WC all in 1100" after "Downstairs WC": the room already open whose name ends with the said words.
@@ -739,6 +758,12 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     }
   }
   if (wholeJobConflict) wholeJobPrice = null;
+  for (const gross of grossRooms) {
+    const held = areaPrices.filter(price => price.areaKey === gross || price.areaKey.endsWith(`-${gross}`));
+    if (!held.length) continue;
+    questions.push({ text: `You said more than one price for ${areas.find(area => area.key === held[0]!.areaKey)?.name.value ?? gross}, one including VAT. Check which applies.`.slice(0, 500), areaKey: held[0]!.areaKey });
+    areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => !held.includes(price)));
+  }
   // Two different totals for one room ("Bathroom all in 500 pounds. Bathroom all in 600 pounds."): neither is offered.
   // The same figure said twice is kept once.
   for (const key of new Set(areaPrices.map(price => price.areaKey))) {

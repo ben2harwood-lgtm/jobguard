@@ -244,3 +244,111 @@ describe("RT-FIX-19: corrected or withdrawn ITEM lines in a structured record", 
     expect(output.lines.map(line => line.unitPricePence.value)).toEqual([30000]);
   });
 });
+
+// RT-FIX-19 round 8 (Ben allowed, 1 Dec 10:07; round 2 of 3): desktop review 7309772300.
+describe("RT-FIX-19 round 8", () => {
+  it.each(names.flatMap(name => ["Fit door £100 then paint wall £300 cancel the door at £150", "Fit door £100. Paint wall £300. Cancel the door at £150."].map(text => [name, text] as const)))(
+    "P1 %s: a named cancel with a new amount clears the door, keeps the wall: %s", (name, text) => {
+      const output = readers[name](text);
+      expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, 30000]);
+      expect(questionsOf(output).some(q => /^A spoken correction/u.test(q))).toBe(true);
+      expect(amountAccounting(output, text).issues).toEqual([]);
+    });
+  it.each(names)("P2 %s: the same correction said twice keeps a position question for each £120", name => {
+    const text = "Fit door £100. Make that £120. Paint wall £200. Make that £120.";
+    const output = readers[name](text);
+    expect(questionsOf(output).some(q => q.includes("source characters 26-29"))).toBe(true);
+    expect(questionsOf(output).some(q => q.includes("source characters 59-62"))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});
+
+// RT-FIX-19 round 8 (coordinator, 11:44): differential/mix/972. Work said after a named cancellation's own clause stays on
+// a line ("… scratch that … then Fit door 200 pounds"), never lost.
+describe("RT-FIX-19 round 8: work after a cancellation", () => {
+  it.each(names.flatMap(name => [0, 60, 401].map(filler => [name, filler] as const)))("%s keeps 'then Fit door' (filler %i)", (name, filler) => {
+    const pad = "the details include ".repeat(60).slice(0, filler);
+    const text = `tile floor £1,200.50.make that ${pad}a hundred and twenty.paint wall £1,200.50, scratch that ${pad}a hundred and twenty then Fit door 200 pounds`;
+    const output = readers[name](text);
+    expect(output.lines.some(line => /Fit door/u.test(line.description.value))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});
+
+// RT-FIX-19 round 8 (pre-review on e00b52020 P1): a cancellation naming two earlier items cancels both.
+describe("RT-FIX-19 round 8: a cancellation naming several items", () => {
+  it.each(names.flatMap(name => ["cancel the door and the wall", "scratch the wall and the door"].map(said => [name, said] as const)))("%s: '%s' opens both lines and asks", (name, said) => {
+    const text = `Fit door £100 then paint wall £300 ${said}`;
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
+    expect(questionsOf(output).filter(q => /^A spoken correction/u.test(q)).length).toBeGreaterThanOrEqual(1);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});
+describe("RT-FIX-19 round 8: a cancellation where one name matches nothing (coordinator fail-safe)", () => {
+  it.each(names)("%s: '…cancel the door and the roof' opens the door and the wall, and asks about the roof", name => {
+    const text = "Fit door £100 then paint wall £300 cancel the door and the roof";
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
+    expect(questionsOf(output).some(q => /^A spoken correction/u.test(q) && /roof/u.test(q))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});
+
+// RT-FIX-19 round 9 (Ben allowed, 1 Dec 10:07; round 3 of 3): pre-review 7310502526. New work after a several-name
+// cancellation never splits the names, so no cancelled item keeps its price.
+describe("RT-FIX-19 round 9: work after a several-name cancellation", () => {
+  const forms = ["Fix roof £500. Fit door £100. Paint wall £300. Cancel the door and the roof then fit a fence for £50.",
+    "Fix roof £500. Fit door £100. Paint wall £300. Cancel the door and the roof, then fit a fence for £50.",
+    "Fix roof £500. Fit door £100. Paint wall £300. Cancel the door and the roof, fit a fence £50.",
+    "fix roof five hundred pounds fit door a hundred pounds paint wall three hundred pounds cancel the door and the roof then fit a fence for 50 pounds"];
+  it.each(names.flatMap(name => forms.map(text => [name, text] as const)))("%s: %s", (name, text) => {
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, null, 30000, 5000]);
+    expect(questionsOf(output).some(q => /^A spoken correction/u.test(q) && /roof/u.test(q))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+  it.each(names)("%s: with no roof line, the followed line opens and the fence keeps £50", name => {
+    const text = "Fit door £100. Paint wall £300. Cancel the door and the roof then fit a fence for £50.";
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, null, 5000]);
+    expect(questionsOf(output).some(q => /^A spoken correction/u.test(q) && /roof/u.test(q))).toBe(true);
+  });
+});
+
+// RT-FIX-19 round 10 (coordinator, under Ben's full autonomy, 1 Dec 12:17): pre-review 7310926890. The cancel-list guard
+// never swallows a later priced item, never holds across "then", and only counts a withdrawal verb that leads its clause.
+describe("RT-FIX-19 round 10: a cancellation never swallows the next priced item", () => {
+  const kept = [
+    ["Fit door £100. Paint wall £300. Cancel the door, new boiler £2000.", 200000],
+    ["Fit door £100. Paint wall £300. Scratch that, new boiler £2000.", 200000],
+    ["Fit door £100. Paint wall £300. Cancel the door then new boiler £2000.", 200000],
+    ["Fit door £100. Paint wall £300. Cancel the door, in the kitchen fit units £2000.", 200000],
+    ["Clear the scrap from the yard, new gate £200.", 20000],
+    ["Strip out and scrap the old units, new worktops £800.", 80000],
+  ] as const;
+  it.each(names.flatMap(name => kept.map(([text, pence]) => [name, text, pence] as const)))("%s keeps the new priced item: %s", (name, text, pence) => {
+    expect(readers[name](text).lines.map(line => line.unitPricePence.value)).toContain(pence);
+  });
+  // Every pre-review form: no amount is ever lost silently. Each one is kept on a line or quoted in a question.
+  const forms = [...kept.map(([text]) => text),
+    "Fit door £100. Paint wall £300. Cancel the door, plastering the hall £300.", "Fit door £100. Paint wall £300. Cancel the door, decorating the lounge £600.",
+    "Fit door £100. Paint wall £300. Forget the door, rewiring the kitchen £1500.", "Fit door £100. Paint wall £300. Cancel the door, and tiled the bathroom £400.",
+    "Fit door £100. Paint wall £300. Cancel the door, and, um, new boiler £2000.", "Fit door £100. Paint wall £300. Cancel the door then tiled the bathroom £400.",
+    "Fit the door £100, dont forget the handle, and a new lock for £40.", "Take out the window £200, scrap the old frame, a new sill for £60."];
+  it.each(names.flatMap(name => forms.map(text => [name, text] as const)))("%s accounts for every amount: %s", (name, text) => {
+    expect(amountAccounting(readers[name](text), text).issues).toEqual([]);
+  });
+});
+
+// Desktop review 7311053973 on 1985db9ca (P1 forms; fixed by round 10): "new …" after "and"/"then" and an ordinary
+// "scrap" never hold a priced item inside a cancellation.
+describe("RT-FIX-19 round 10: desktop review 7311053973 forms", () => {
+  const forms = [["Fit door £100. Cancel the door and new boiler £2000.", 200000], ["Fit door £100. Cancel the door then new boiler £2000.", 200000],
+    ["Remove scrap metal and new boiler £2000.", 200000]] as const;
+  it.each(names.flatMap(name => forms.map(([text, pence]) => [name, text, pence] as const)))("%s keeps the boiler: %s", (name, text, pence) => {
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toContain(pence);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});
