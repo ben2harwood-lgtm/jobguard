@@ -3,7 +3,8 @@
   "lanes": {
     "v2-rt-fix-21": {
       "branches": [
-        "codex/sandbox/rt-fix-21"
+        "codex/sandbox/rt-fix-21",
+        "codex/sandbox/rt-fix-21-vat"
       ],
       "note": "RT-FIX-21: spoken-quote hardening for the voice demo (room sentences, take out/down, per-unit and slash rates, VAT basis, structured double count, ReDoS and timing). Practice data only; no migration. The review UI files (review-proposal, review-pricing, review-save-guards test) arrive only by merging #1148's head (RT-FIX-24 repair 3); this lane does not edit them itself. RT-FIX-19's capture-repository, amount-accounting, rt-fix-19-r4 test and overlapping-retry test arrive by merging #1140's head.",
       "test": "pnpm eval --maxWorkers=2",
