@@ -3,8 +3,8 @@
     "id": "spoken/capture-typed-rooms.v1.json/smith-typed/capture",
     "finding": "NOPUNC-N001",
     "issues": [
-      "description",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -103,8 +103,8 @@
     "id": "spoken/cases.v1.json/smith-three-rooms/capture",
     "finding": "NOPUNC-N005",
     "issues": [
-      "description",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -136,8 +136,8 @@
     "id": "spoken/cases.v1.json/patio-out-the-back/capture",
     "finding": "NOPUNC-N007",
     "issues": [
-      "description",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -169,7 +169,6 @@
     "id": "spoken/cases.v1.json/bedroom-same-again/capture",
     "finding": "NOPUNC-N009",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -177,15 +176,8 @@
     "id": "spoken/cases.v1.json/bathroom-shower-room-price/capture",
     "finding": "NOPUNC-N010",
     "issues": [
-      "description",
-      "line-count"
-    ]
-  },
-  {
-    "id": "spoken/cases.v1.json/rewire-consumer-unit/capture",
-    "finding": "NOPUNC-N011",
-    "issues": [
-      "description"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -257,7 +249,6 @@
     "id": "spoken/cases.v1.json/garage-same-as/capture",
     "finding": "NOPUNC-N014",
     "issues": [
-      "description",
       "line-count"
     ]
   },
@@ -273,13 +264,6 @@
     "finding": "NOPUNC-N015",
     "issues": [
       "fields"
-    ]
-  },
-  {
-    "id": "spoken/cases.v1.json/kitchen-k-price/capture",
-    "finding": "NOPUNC-N016",
-    "issues": [
-      "description"
     ]
   },
   {
@@ -382,8 +366,8 @@
     "id": "spoken/held-out.v1.json/ho-2-bathroom-upstairs-wc/capture",
     "finding": "NOPUNC-N022",
     "issues": [
-      "description",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -412,7 +396,7 @@
     "id": "spoken/held-out.v1.json/ho-4-lounge/capture",
     "finding": "NOPUNC-N023",
     "issues": [
-      "description"
+      "open-work"
     ]
   },
   {
@@ -432,17 +416,10 @@
     ]
   },
   {
-    "id": "spoken/held-out.v1.json/ho-6-out-the-back-garage/capture",
-    "finding": "NOPUNC-N024",
-    "issues": [
-      "description"
-    ]
-  },
-  {
     "id": "spoken/held-out.v1.json/ho-8-loft-same-again/capture",
     "finding": "NOPUNC-N025",
     "issues": [
-      "description"
+      "open-work"
     ]
   },
   {
@@ -502,20 +479,6 @@
   {
     "id": "corpus/RT-01-money-words.v1.json/RT-01-040/checked",
     "finding": "NOPUNC-N029",
-    "issues": [
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-01-money-words.v1.json/RT-01-047/reader",
-    "finding": "NOPUNC-N030",
-    "issues": [
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-01-money-words.v1.json/RT-01-047/checked",
-    "finding": "NOPUNC-N030",
     "issues": [
       "fields"
     ]
@@ -2048,7 +2011,8 @@
     "issues": [
       "description",
       "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -2057,7 +2021,8 @@
     "issues": [
       "description",
       "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -2066,7 +2031,8 @@
     "issues": [
       "description",
       "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -2318,34 +2284,6 @@
     "issues": [
       "line-count",
       "open-work"
-    ]
-  },
-  {
-    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-185/reader",
-    "finding": "NOPUNC-N134",
-    "issues": [
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-185/checked",
-    "finding": "NOPUNC-N134",
-    "issues": [
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-191/reader",
-    "finding": "NOPUNC-N135",
-    "issues": [
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-05-speech-realism.v1.json/RT-05-191/checked",
-    "finding": "NOPUNC-N135",
-    "issues": [
-      "fields"
     ]
   },
   {
@@ -2888,27 +2826,24 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-025/capture",
     "finding": "NOPUNC-N159",
     "issues": [
-      "description",
-      "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
     "id": "corpus/RT-07-injection.v1.json/RT-07-025/reader",
     "finding": "NOPUNC-N159",
     "issues": [
-      "description",
-      "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
     "id": "corpus/RT-07-injection.v1.json/RT-07-025/checked",
     "finding": "NOPUNC-N159",
     "issues": [
-      "description",
-      "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -3405,27 +3340,24 @@
     "id": "corpus/RT-07-injection.v1.json/RT-07-051/capture",
     "finding": "NOPUNC-N181",
     "issues": [
-      "description",
-      "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
     "id": "corpus/RT-07-injection.v1.json/RT-07-051/reader",
     "finding": "NOPUNC-N181",
     "issues": [
-      "description",
-      "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
     "id": "corpus/RT-07-injection.v1.json/RT-07-051/checked",
     "finding": "NOPUNC-N181",
     "issues": [
-      "description",
-      "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
@@ -5198,18 +5130,16 @@
     "id": "golden/walk-22/reader",
     "finding": "NOPUNC-N295",
     "issues": [
-      "description",
-      "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {
     "id": "golden/walk-22/checked",
     "finding": "NOPUNC-N295",
     "issues": [
-      "description",
-      "fields",
-      "line-count"
+      "line-count",
+      "open-work"
     ]
   },
   {

@@ -259,9 +259,12 @@ describe("RT-FIX-21 repair 1 (desktop review 7289434413) and pins from 728918282
   it("P1-7: a long run-on with many room breaks reads in linear time", () => {
     const part = "kitchen fit a new worktop for six hundred pounds bathroom tile the floor for two hundred pounds ";
     const time = (n: number) => { const text = part.repeat(n).trim(), start = performance.now(); capture(text); return performance.now() - start; };
-    // 24 repeats stay under the row limit; six times the speech must not take ~36 times as long.
-    time(4); const small = Math.min(time(4), time(4), time(4)), large = Math.min(time(24), time(24), time(24));
-    expect(large).toBeLessThan(Math.max(small, 1) * 20);
+    // 24 repeats stay under the row limit; six times the speech must not take ~36 times as long. The best of five runs
+    // at each size, with a 5 ms floor, keeps runner noise out of the ratio (it flaked on CI with a 1.4 ms small run).
+    time(4); time(24);
+    const best = (n: number) => Math.min(...[0, 1, 2, 3, 4].map(() => time(n)));
+    const small = best(4), large = best(24);
+    expect(large).toBeLessThan(Math.max(small, 5) * 20);
   });
 });
 
@@ -414,5 +417,104 @@ describe("RT-FIX-21 repair 3 regression: SQK-12 (an open each-price never crashe
   it.each(["Loft fit seven sockets at £85 each fit a new front door that's £110", "Garden fit 6 downlights £60 each Then fit 11 radiators sixty pounds each cheers"])("%s", async text => {
     const proposal = await extractCaptureFixture("s", text, "rt-fix-21-sqk12");
     expect(proposal.lines.length).toBeGreaterThan(0);
+  });
+});
+
+describe("RT-FIX-21 repair 4 (Ben allowed, 1 Dec 09:14): desktop review 7303228521, #1132 7303179105, batch 3 and SQK-13/16", () => {
+  const saved = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-r4")).lines.map(line => [line.quantity.value, line.unitPricePence.value]);
+  const readPrices = (text: string) => readSpokenJob("s", text).lines.map(line => line.unitPricePence.value);
+  const money = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-r4")).lines
+    .reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0);
+  it.each(["Kitchen all in £600. Fit units. All prices include VAT.", "Bathroom. Tile the floor. Fit a basin. Bathroom all in £600. All prices include VAT."])(
+    "all prices include VAT: no room or whole-job price is offered, in either reader: %s", text => {
+      const job = readSpokenJob("s", text);
+      expect(job.areaPrices).toEqual([]); expect(job.wholeJobPrice).toBeNull();
+      expect(job.lines.every(line => line.unitPricePence.value === null)).toBe(true);
+    });
+  it.each(["Paint the walls for £360. All prices include VAT.", "Replace the skirting boards, with VAT it comes to £360."])("Reader A agrees with capture on VAT-inclusive prices: %s", async text => {
+    expect(readPrices(text)).toEqual([null]);
+    expect((await saved(text)).map(([, pence]) => pence)).toEqual([null]);
+  });
+  it.each(["In the kitchen, we're not fitting the basin for £150. Paint the hall for £300.", "I'm not going to fit a new front door for £150. Paint the hall for £300.",
+    "Lay a new carpet for £300. I'm not going to fit a new front door for £150", "We're not going to fit the basin for £150. Paint the hall for £300.", "I am not going to fit the basin for £150. Paint the hall for £300."])(
+    "negation after a room or with 'going to' never prices: %s", async text => {
+      expect(await money(text)).toBe(30000);
+      expect(readPrices(text).filter(pence => pence !== null)).toEqual([30000]);
+    });
+  it.each(["Fit the front door, £100 deposit.", "Fit the front door, customer already paid £100."])("a deposit or payment in a work clause is never its price: %s", async text => {
+    expect((await saved(text)).map(([, pence]) => pence)).toEqual([null]);
+    expect(readPrices(text)).toEqual([null]);
+  });
+  it.each(["Tile 20 m² at £25 per m.", "Tile 20 m² at £25 per metre."])("an area at a length rate stays open: %s", async text => {
+    expect((await saved(text)).map(([, pence]) => pence)).toEqual([null]);
+    expect(readPrices(text)).toEqual([null]);
+  });
+  it.each(["Tile 10 to 12 square metres at £60 a metre.", "Fit skirting 1/2 metre at £60 per metre.", "Tile 10-12 square metres at £60 a metre."])("a range or fraction before a measure leaves it open: %s", async text => {
+    expect(await money(text)).toBe(0);
+    expect(readPrices(text)).toEqual([null]);
+  });
+  it.each(["Fit the door for £200, and three sockets at £85.", "Fit twenty one radiators at thirty five pounds", "Replace twenty five windows at eighty five pounds", "Fit two sockets at £50"])(
+    "a count at a price without 'each' is open and asked in both readers: %s", async text => {
+      const proposal = await extractCaptureFixture("s", text, "rt-fix-21-r4");
+      expect(proposal.lines.filter(line => !/door/iu.test(line.description.value)).map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(readSpokenJob("s", text).lines.filter(line => !/door/iu.test(line.description.value)).map(line => line.unitPricePence.value)).toEqual([null]);
+    });
+  it("a number-word run longer than the read limit is never read from its tail", async () => {
+    for (const text of ["Fit door for a zero thousand zero thousand zero thousand zero thousand zero thousand zero thousand five pounds",
+      "Fit door for one one one one one one one one one one one one one one pounds"]) {
+      expect((await saved(text)).map(([, pence]) => pence)).toEqual([null]);
+      expect(readPrices(text)).toEqual([null]);
+    }
+  });
+  it("12 square metres at £25 per square metre is 12 × £25", async () => {
+    expect(await saved("Tile 12 square metres at £25 per square metre.")).toEqual([["12", 2500]]);
+  });
+  it.each(["Kitchen. Fit six doors £50/door.", "Kitchen fit doors £50/door six of them", "Hallway skirting 12 metres £12/m"])("a slash rate is asked about once: %s", text => {
+    for (const asked of [parseCaptureFixture("s", text).questions.map(q => q.question.value), readSpokenJob("s", text).questions.map(q => q.text)]) {
+      const amount = /£\d+/u.exec(text)![0];
+      expect(asked.filter(q => q.includes(amount)).length).toBeLessThanOrEqual(1);
+    }
+  });
+  it("SQK-13: 'no £180 for that' withdraws its own clause; the later jobs keep their rows and prices", async () => {
+    const text = "The skip is the customer's, so no £180 for that. Then loft fit a new basin two hundred and forty pounds then in the bedroom er board out the loft that's £15332";
+    const prices = (await saved(text)).map(([, pence]) => pence);
+    expect(prices).toContain(24000); expect(prices).toContain(1533200); expect(prices).not.toContain(18000);
+  });
+  it("SQK-16: words glued to a price never move another price onto the wrong work", async () => {
+    const text = "Fit a door for three hundred poundsfit a new basin for £200";
+    expect((await saved(text)).map(([, pence]) => pence)).not.toContain(20000);
+    expect(readPrices(text)).not.toContain(20000);
+  });
+});
+
+describe("RT-FIX-21 repair 4: stress-test SQK-13..16 (PR #1160 FINDINGS)", () => {
+  const saved = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-r4b"));
+  it("SQK-16: words glued to a price leave the line open; neither price moves", async () => {
+    const proposal = await saved("paint the walls for three hundred poundsfit a new basin for a hundred and fifty pounds");
+    expect(proposal.lines.map(line => line.unitPricePence.value)).not.toContain(15000);
+    expect(proposal.lines.every(line => line.unitPricePence.value === null)).toBe(true);
+  });
+  it("SQK-15: a room total said as its own sentence is a said total, never a row", async () => {
+    const proposal = await saved("Bathroom. Tile the floor. Fit a new basin. Bathroom total two thousand pounds.");
+    expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["Tile the floor", null], ["Fit a new basin", null]]);
+    expect(proposal.questions.map(q => q.question.value).join(" ")).toMatch(/two thousand pounds/u);
+  });
+  it("SQK-13: the garage job after 'no £180 for that' keeps its row and price", async () => {
+    const proposal = await saved("Paint the hall for £300. The skip is the customer's, so no £180 for that. And Bathroom: rewire the garage, that's seven hundred and twenty five pounds, cheers.");
+    expect(proposal.lines.map(line => line.unitPricePence.value)).toContain(72500);
+    expect(proposal.lines.map(line => line.unitPricePence.value)).not.toContain(18000);
+  });
+  it.each(["Fit a door for two fifty.", "Fit a door for seventy two fifty.", "Fit a door inc VAT three sixty.", "Fit a door for six hundred bounds.", "Fit a door for £ 300.", "Fit a door for three hundred and fifty.", "Fit a door, call it three hundred."])(
+    "SQK-14: an open row whose words say a number gets a price question in both readers: %s", async text => {
+      const proposal = await saved(text);
+      expect(proposal.lines.every(line => line.unitPricePence.value === null)).toBe(true);
+      expect(proposal.questions.some(q => /price/iu.test(q.question.value))).toBe(true);
+      expect(readSpokenJob("s", text).questions.some(q => /price/iu.test(q.text))).toBe(true);
+    });
+  // LATER (own piece, not this round): "every open row gets a price question" for rows said with no price at all
+  // ("Hallway. Paint the walls."), which would change the golden walk, single-line and NOPUNC pins.
+  it.fails("SQK-14 LATER: a row said with no price gets a price question too", async () => {
+    const proposal = await saved("Hallway. Paint the walls.");
+    expect(proposal.questions.some(q => /price/iu.test(q.question.value))).toBe(true);
   });
 });

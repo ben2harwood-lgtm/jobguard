@@ -5,7 +5,7 @@
       "branches": [
         "codex/sandbox/rt-fix-21"
       ],
-      "note": "RT-FIX-21: spoken-quote hardening for the voice demo (room sentences, take out/down, per-unit and slash rates, VAT basis, structured double count, ReDoS and timing). Practice data only; no migration. The review UI files (review-proposal, review-pricing, review-save-guards test) arrive only by merging #1148's head (RT-FIX-24 repair 3); this lane does not edit them itself.",
+      "note": "RT-FIX-21: spoken-quote hardening for the voice demo (room sentences, take out/down, per-unit and slash rates, VAT basis, structured double count, ReDoS and timing). Practice data only; no migration. The review UI files (review-proposal, review-pricing, review-save-guards test) arrive only by merging #1148's head (RT-FIX-24 repair 3); this lane does not edit them itself. RT-FIX-19's capture-repository, amount-accounting, rt-fix-19-r4 test and overlapping-retry test arrive by merging #1140's head.",
       "test": "pnpm eval --maxWorkers=2",
       "allow": [
         "packages/ai/src/capture-fixture-parser.ts",
@@ -31,7 +31,14 @@
         "packages/ai/src/redteam/corpus/RT-07-injection.v1.json",
         "packages/core/src/capture.ts",
         "apps/api/src/capture/capture.application.ts",
-        "packages/ai/src/redteam/rt-fix-21-speed.test.ts"
+        "packages/ai/src/redteam/rt-fix-21-speed.test.ts",
+        "apps/api/src/capture/overlapping-retry.test.ts",
+        "packages/ai/src/redteam/amount-accounting.ts",
+        "packages/ai/src/redteam/rt-fix-19-r4.test.ts",
+        "packages/db/src/capture-repository.ts",
+        "packages/ai/src/redteam/corpus/RT-01-money-words.v1.json",
+        "packages/ai/src/redteam/corpus/RT-05-speech-realism.v1.json",
+        "packages/ai/src/redteam/redos-trim.test.ts"
       ]
     }
   }
