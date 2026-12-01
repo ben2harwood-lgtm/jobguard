@@ -3558,9 +3558,11 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     // Only a uuid key is mapped; a keyed text value (a hash) that fell back keeps its own column.
     for (const [old, target] of alias) if (uuidText.test(String(old)) && uuidText.test(String(target)))
       for (const [table, { mapped }] of shapes) for (const name of mapped)
-      // A chase log's item id is its quote or invoice id (a check constraint), so it moves with it.
-      await client.query(`UPDATE ${table} SET "${name}" = $1${table === "app.v2_chase_log" && ["quote_id", "invoice_id"].includes(name)
-        ? ", item_id = $1" : ""} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
+      // A chase log's item id is its quote or invoice id (a check constraint), so the three move together, whichever
+      // of them is reached first.
+      await client.query(`UPDATE ${table} SET ${table === "app.v2_chase_log" && ["quote_id", "invoice_id", "item_id"].includes(name)
+        ? "item_id = $1, quote_id = CASE WHEN kind = 'quote' THEN $1::uuid END, invoice_id = CASE WHEN kind = 'invoice' THEN $1::uuid END"
+        : `"${name}" = $1`} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
   };
   return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
 }
