@@ -3556,11 +3556,32 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
   const settle = async () => {
     const uuidText = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
     // Only a uuid key is mapped; a keyed text value (a hash) that fell back keeps its own column.
+    // Rows copied from different source jobs can land on one parent with the same keyed number (two drafts' revision
+    // 2 both repointed to the job's own draft); each such row is moved row by row, and on a collision its keyed
+    // numbers are lifted clear of the job's own.
     for (const [old, target] of alias) if (uuidText.test(String(old)) && uuidText.test(String(target)))
-      for (const [table, { mapped }] of shapes) for (const name of mapped)
-      // A chase log's item id is its quote or invoice id (a check constraint), so it moves with it.
-      await client.query(`UPDATE ${table} SET "${name}" = $1${table === "app.v2_chase_log" && ["quote_id", "invoice_id"].includes(name)
-        ? ", item_id = $1" : ""} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
+      for (const [table, { mapped, columns }] of shapes) for (const name of mapped) {
+        // A chase log's item id is its quote or invoice id (a check constraint), so it moves with it.
+        const set = `"${name}" = $1${table === "app.v2_chase_log" && ["quote_id", "invoice_id"].includes(name) ? ", item_id = $1" : ""}`;
+        const numbers = columns.filter(c => c.keyed && ["integer", "bigint", "smallint"].includes(c.type)).map(c => c.name);
+        const { rows } = await client.query(`SELECT ctid::text AS at FROM ${table} WHERE job_id = $1 AND "${name}" = $2`,
+          [jobId, q96Uuid(old, salt)]);
+        for (const [index, { at }] of rows.entries()) {
+          const lifts = [0, ...(numbers.length ? [1000 * (index + 1), 100000 * (index + 1)] : [])];
+          for (const [attempt, lift] of lifts.entries()) {
+            await client.query("SAVEPOINT q96_settle");
+            try {
+              await client.query(`UPDATE ${table} SET ${set}${numbers.map(n => `, "${n}" = "${n}" + ${lift}`).join("")}
+                WHERE ctid = $2::tid`, [target, at]);
+              await client.query("RELEASE SAVEPOINT q96_settle");
+              break;
+            } catch (error) {
+              await client.query("ROLLBACK TO SAVEPOINT q96_settle");
+              if (error.code !== "23505" || attempt === lifts.length - 1) throw error;
+            }
+          }
+        }
+      }
   };
   return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
 }
