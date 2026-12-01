@@ -115,7 +115,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         <p>£{view.schedule.unscheduledExtras} approved after the last stage was due. It goes on the final account (ex-VAT).</p>}
       <p>Stages already due stay fixed at the amount shown when they became due. Extras are shared across planned stages in proportion to their amounts; the last takes the remainder.</p>
     </> : view && <form onSubmit={event => { event.preventDefault(); void save(); }}>
-      <p>Set this schedule once for the accepted quote. The last stage takes the remainder. Percentage-only splits must total 100%.</p>
+      <p>Set this schedule once for the accepted quote. Fixed amounts come first. Percentages share what is left and must total 100%. With no percentages, the fixed amounts must add up to the quote.</p>
       {stages.map((stage, index) => <fieldset key={index} style={{ minWidth: 0, marginBottom: 16 }}>
         <legend>Stage {index + 1}</legend>
         <label>Label <input required maxLength={100} value={stage.label} onChange={event => change(index, { label: event.target.value })}/></label>
