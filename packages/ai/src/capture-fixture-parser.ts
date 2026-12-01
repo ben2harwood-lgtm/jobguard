@@ -390,10 +390,23 @@ export function plainItemBoundary(text: string, i: number, start: number,
   }
   const next = nextAt(i + separator.length);
   // RT-FIX-19 round 9 (pre-review 7310502526): never cut inside a cancellation's list of names ("Cancel the door and the
-  // roof then fit a fence"): an unpriced clause that starts with a withdrawal keeps "and" / "," with its names.
-  const listWindow = text.slice(Math.max(start, i - 80), i), lastCancel = [...listWindow.matchAll(/\b(?:cancel|scratch|scrap|forget)\b/giu)].at(-1);
-  if (lastCancel && !amounts(listWindow.slice(lastCancel.index)).length && !/^(?:then|next|also)\b/iu.test(next)
-    && !(separator.trim() === "," ? false : /^(?:and\s+)?(?:then|next)\b/iu.test(next)) && !spokenVerb.test(next)) return 0;
+  // roof then fit a fence"): a clause that starts with a withdrawal keeps "and" / "," with a bare name after it.
+  // Round 10 (pre-review 7310926890): only when the clause itself starts with the withdrawal verb ("Clear the scrap …",
+  // "don't forget the handle" never count), never across "then", and only while the next name, up to its own boundary,
+  // is a bare named target with no amount: "Cancel the door, new boiler £2000" keeps the boiler as its own priced item.
+  if (separator.trim().toLowerCase() !== "then") {
+    const from = Math.max(start, i - 80), window = text.slice(from, i);
+    const cancel = [...window.matchAll(/\b(?:cancel|scratch|scrap|forget(?:\s+about)?)\s+(?:the|that|this|those|them|it|my|our)\b/giu)].at(-1);
+    // The withdrawal verb leads its clause: after a sentence mark, a price or a filler word, never "don't forget" or
+    // "strip out and scrap".
+    if (cancel && /(?:^|[,;.!?]|\d|\b(?:pounds|quid|oh|um|er|erm|so|just|actually|please|right|okay|ok|now))\s*$/iu.test(text.slice(Math.max(0, from - 40), from + cancel.index))
+      && !amounts(window.slice(cancel.index)).length) {
+      const name = text.slice(i + separator.length, i + separator.length + 120).split(/[,;.!?]|\s+(?:then|and|next|also)\s+/iu, 1)[0]!;
+      // Only a bare named target ("the roof"): some callers see the clause with its amount already taken out.
+      if (/^\s*(?:the|that|this|those|these|my|our|them|it)\s+\p{L}/iu.test(name)
+        && !amounts(name).length && !/^(?:then|next|also)\b/iu.test(next) && !spokenVerb.test(next) && !/^in\s+(?:the\s+)?\p{L}/iu.test(next)) return 0;
+    }
+  }
   // A condition qualifies this clause's price; an explicit next work item still starts a new clause.
   if (startsWithCorrection(next)) return 0;
   // Keep the disposal phrase attached to the removal it describes.
