@@ -382,7 +382,12 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       const target = event.target as HTMLSelectElement | null;
       const label = target?.getAttribute?.("aria-label") ?? "";
       const from = /^Merge (.+) into$/u.exec(label)?.[1];
-      if (from && target?.value) renameRoom(nav, from, target.value);
+      // RT-FIX-24 repair 5 (P2-6): move the records only once the editor has merged the rooms (a refused merge leaves both).
+      const to = target?.value;
+      if (from && to) setTimeout(() => {
+        const left = [...root.querySelectorAll("section.room-group")].some(section => section.getAttribute("aria-label") === from);
+        if (!left) renameRoom(nav, from, to);
+      }, 0);
     };
     root.addEventListener("change", mergeRoom, true);
     root.addEventListener("input", rowPrice, true);

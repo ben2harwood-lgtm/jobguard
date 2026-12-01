@@ -422,3 +422,104 @@ it("the deep case is still refused: a combined row of a combined row, with its c
   expect(alerts(p.render())).toMatch(/comes from work already counted inside/u);
   expect(fetch).not.toHaveBeenCalled();
 });
+
+// RT-FIX-24 repair 5 (Ben allowed, 1 Dec 09:14): desktop review 7292559086 P1-1, P1-2, P2-5, P2-7..P2-10 and split, Accept,
+// split again (7303228521). Each failed before the fix.
+it("repair 5 P1-1: a combined row above quantity 1 never merges into an inflated price", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }, { id: "b", description: "Paint", room: "Kitchen", pence: 20000 }, { id: "c", description: "Tile floor", room: "Kitchen", pence: 10000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  mode(p, "Kitchen", "one");
+  input(p.render(), "Room price Kitchen").props.onChange({ target: { value: "900" } });
+  // Apply covers all three rows; use two rows only by dismissing the third first.
+  p.button(p.render(), "Dismiss Tile floor").props.onClick();
+  p.button(p.render(), "Set one price for Kitchen").props.onClick();
+  p.button(dialog(p.render())!, "Apply one price").props.onClick();
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  p.button(p.render(), "Accept Tile floor").props.onClick();
+  mode(p, "Kitchen", "itemised");
+  const one = onePriceDescription("Kitchen", ["Fit units", "Paint"]);
+  input(p.render(), `Quantity ${one}`).props.onChange({ target: { value: "2" } });
+  select(p, one); select(p, "Tile floor");
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  expect(alerts(p.render())).toMatch(/quantity stays 1/u);
+  for (let i = 0; i < fetch.mock.calls.length; i++) expect(countedPence(reviewBody(fetch, i).lines)).not.toBe(190000);
+});
+it("repair 5 P1-2: a combined row and parts of work inside it never merge into one price", () => {
+  const result = rooms([
+    { id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    { id: "b", description: "Fit units", room: "Kitchen", pence: 70000, disposition: "merged" },
+    { id: "c", description: "Paint walls + Fit units", room: "Kitchen", pence: 90000, parents: ["a", "b"] },
+    { id: "d", description: "Paint walls — part A", room: "Kitchen", pence: 10000, parents: ["a"] },
+    { id: "e", description: "Paint walls — part B", room: "Kitchen", pence: 10000, parents: ["a"] },
+  ]);
+  vi.stubGlobal("fetch", server(result));
+  const p = panel(result);
+  for (const d of ["Paint walls + Fit units", "Paint walls — part A", "Paint walls — part B"]) select(p, d);
+  p.button(p.render(), "Merge selected (3)").props.onClick();
+  expect(alerts(p.render())).toMatch(/hold the same work/u);
+  expect(all(p.render(), n => n.props["aria-label"] === "Select Paint walls + Fit units + Paint walls — part A + Paint walls — part B for merge")).toHaveLength(0);
+});
+it("repair 5 P2-5: a renamed saved room price still checks the room after reload", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000, disposition: "merged" }, { id: "b", description: "Paint", room: "Kitchen", pence: 20000, disposition: "merged" },
+    { id: "c", description: "Kitchen work", room: "Kitchen", pence: 90000, parents: ["a", "b"] }, { id: "d", description: "Fit a door", room: "Kitchen", pence: 10000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  mode(p, "Kitchen", "one");
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(alerts(p.render())).toMatch(/Kitchen shows one price of £900\.00/u);
+});
+it("repair 5 P2-7: a saved room price can be cleared, so two formerly priced rooms can merge", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 30000 }, { id: "b", description: "Paint", room: "Lounge", pence: 20000 }]);
+  vi.stubGlobal("fetch", server(result));
+  const p = panel(result);
+  applyRoomPrice(p, "Kitchen", "300"); applyRoomPrice(p, "Lounge", "200");
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  input(p.render(), "Merge Kitchen into").props.onChange({ target: { value: "Lounge" } });
+  expect(roomNotice(p.render())).toMatch(/both have a room price/u);
+  for (const room of ["Kitchen", "Lounge"]) p.button(p.render(), `Clear room price for ${room}`).props.onClick();
+  input(p.render(), "Merge Kitchen into").props.onChange({ target: { value: "Lounge" } });
+  expect(roomNotice(p.render())).toBe("Kitchen merged into Lounge.");
+});
+it("repair 5 P2-8: a retired row's price can't be edited", () => {
+  const result = rooms([{ id: "a", description: "Paint walls", room: "Whole job", pence: 20000, disposition: "merged" }, { id: "b", description: "Fit door", room: "Whole job", pence: 5000, disposition: "merged" },
+    { id: "c", description: "Paint walls + Fit door", room: "Whole job", pence: 25000, parents: ["a", "b"] }]);
+  vi.stubGlobal("fetch", server(result));
+  const p = panel(result);
+  expect(input(p.render(), "Price Paint walls").props.readOnly).toBe(true);
+  expect(input(p.render(), "Price Paint walls + Fit door").props.readOnly).toBe(false);
+});
+it.each([["1.00", true], ["2", false]] as const)("repair 5 P2-9: a combined row at quantity %s %s", async (quantity, saves) => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000, disposition: "merged" }, { id: "b", description: "Paint", room: "Kitchen", pence: 20000, disposition: "merged" },
+    { id: "c", description: "Fit units + Paint", room: "Kitchen", pence: 90000, quantity, parents: ["a", "b"] }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(fetch.mock.calls.length > 0).toBe(saves);
+});
+it("repair 5 P2-10: an ordinary 100-row itemised quote renders without the pair search", () => {
+  const rows = Array.from({ length: 100 }, (_, i) => ({ id: `r${i}`, description: `Task ${i}`, room: "Whole job", pence: 1000 }));
+  const result = rooms(rows);
+  vi.stubGlobal("fetch", server(result));
+  const p = panel(result);
+  const start = performance.now();
+  for (let i = 0; i < 5; i++) p.render();
+  expect(performance.now() - start).toBeLessThan(1500);
+});
+it("split, Accept the split row, split again: refused, and a draft with two sets of parts is refused on save", async () => {
+  const result = rooms([{ id: "a", description: "Paint walls", room: "Kitchen", pence: 20000 }]);
+  vi.stubGlobal("fetch", server(result));
+  const p = panel(result);
+  p.button(p.render(), "Split Paint walls").props.onClick();
+  p.button(p.render(), "Accept Paint walls").props.onClick();
+  p.button(p.render(), "Split Paint walls").props.onClick();
+  expect(alerts(p.render())).toMatch(/already split/u);
+  const drafted = rooms([{ id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    ...["A", "B", "C", "D"].map(part => ({ id: part, description: `Paint walls — part ${part}`, room: "Kitchen", pence: 10000, parents: ["a"] }))]), fetch = server(drafted);
+  hooks.reset(); vi.stubGlobal("fetch", fetch);
+  const q = panel(drafted);
+  q.button(q.render(), "Save review").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(alerts(q.render())).toMatch(/split more than once/u);
+});

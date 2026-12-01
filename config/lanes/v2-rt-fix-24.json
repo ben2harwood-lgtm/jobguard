@@ -13,7 +13,9 @@
         "apps/web/app/ui/review-proposal.test.tsx",
         "apps/web/app/(designed)/jobs/[id]/review/focused-review.tsx",
         "docs/testing/spoken-quote-hardening/FINDINGS.md",
-        "apps/web/app/ui/review-pricing.ts"
+        "apps/web/app/ui/review-pricing.ts",
+        "packages/db/src/review-repository.ts",
+        "packages/db/src/review-lineage-kind.test.ts"
       ]
     }
   }

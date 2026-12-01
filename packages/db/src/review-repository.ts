@@ -78,7 +78,7 @@ export class ConfirmProposalReview implements CommandMutation<{jobId:string;revi
       const total=line.unitPricePence===null?null:calculateNetLine(parseQuantity(line.quantity!),money(line.unitPricePence)).pence;
       await db.$client.query(`INSERT INTO app.scope_revision(id,tenant_id,job_id,scope_item_id,revision,description,quantity_decimal,unit,unit_price_pence,total_pence) VALUES($1,$2,$3,$4,1,$5,$6,$7,$8,$9)`,[randomUUID(),tenantId,this.review.jobId,line.scopeItemId,line.description,line.quantity,line.unit,line.unitPricePence,total]);
       await db.$client.query(`INSERT INTO app.scope_progress(tenant_id,job_id,scope_item_id) VALUES($1,$2,$3)`,[tenantId,this.review.jobId,line.scopeItemId]);
-      for(const parent of line.parentScopeItemIds) await db.$client.query(`INSERT INTO app.scope_lineage(tenant_id,job_id,parent_scope_item_id,child_scope_item_id,kind) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[tenantId,this.review.jobId,parent,line.scopeItemId,line.parentScopeItemIds.length>1?"merge":"split"]);
+      for(const parent of line.parentScopeItemIds) await db.$client.query(`INSERT INTO app.scope_lineage(tenant_id,job_id,parent_scope_item_id,child_scope_item_id,kind) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[tenantId,this.review.jobId,parent,line.scopeItemId,lineageKind(this.review.lines.find(other=>other.scopeItemId===parent)?.disposition,line.parentScopeItemIds.length)]);
     }
     for(const line of this.review.lines.filter(x=>x.disposition==="dismissed"||x.disposition==="split"||x.disposition==="merged")) await db.$client.query(`UPDATE app.scope_identity SET state='retired' WHERE tenant_id=$1 AND job_id=$2 AND id=$3`,[tenantId,this.review.jobId,line.scopeItemId]);
     if(this.failAfterScope) throw new Error("SYNTHETIC_CONFIRMATION_FAILURE");
@@ -100,3 +100,11 @@ export class DiscardDraftJob implements CommandMutation<{ jobId: string; revisio
 }
 
 export function reviewContentHash(review:ProposalReview){return createHash("sha256").update(JSON.stringify(review)).digest("hex");}
+
+/** RT-FIX-24 repair 5 (P1-3): the edge kind is the parent's own recorded operation (a one-row room price is a merge into
+ * one row, a split part is a split); only a parent the review doesn't hold falls back to the parent count. */
+export function lineageKind(parentDisposition: string | undefined, parents: number): "merge" | "split" {
+  if (parentDisposition === "merged") return "merge";
+  if (parentDisposition === "split") return "split";
+  return parents > 1 ? "merge" : "split";
+}
