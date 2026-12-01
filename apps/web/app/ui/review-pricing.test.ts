@@ -219,9 +219,9 @@ describe("V2-SQ-D one-price scope text", () => {
   it("#1132 review 3/4: one price on a single measured row keeps the 20 m² and the row's own identity", () => {
     const floor = { id: "a", scopeItemId: "sa", room: "Bathroom", description: "Lay flooring", parentScopeItemIds: [], quantity: "20", unit: "m²",
       unitPricePence: 4500, disposition: "accepted", origin: "proposal" as const, category: "Flooring", dismissalReason: null, sourceExcerpt: null };
-    expect(onePriceForRoom([floor], "Bathroom", 60000, () => "new")).toEqual([{ ...floor, description: "Lay flooring (20 m²)", quantity: "1", unit: "item", unitPricePence: 60000 }]);
+    expect(onePriceForRoom([floor], "Bathroom", 60000, () => "new")).toEqual([{ ...floor, description: "Lay flooring (20 m²)", quantity: "1", unit: "item", unitPricePence: 60000, priceBasis: "room_total" }]);
     const plain = { ...floor, quantity: "1", unit: "item" };
-    expect(onePriceForRoom([plain], "Bathroom", 60000, () => "new")).toEqual([{ ...plain, unitPricePence: 60000 }]);
+    expect(onePriceForRoom([plain], "Bathroom", 60000, () => "new")).toEqual([{ ...plain, unitPricePence: 60000, priceBasis: "room_total" }]);
     // Too long to keep its measure: nothing changes, and one price is not offered.
     const long = { ...floor, description: "x".repeat(495) };
     expect(onePriceBlocked("Bathroom", [long])).toBe(true);
