@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { cancelLocalSpeech, createLocalSpeechAdapter, LOCAL_SPEECH_DOWNLOAD_MIB } from "./local-speech";
-import { hostedSpeechAvailable, hostedSpeechBlocker, hostedSpeechSupported, primeHostedAudio, SPEECH_LEVEL, startHostedRecording, transcribeHostedClip, type HostedClip, type HostedRecording } from "./hosted-speech";
+import { hostedSpeechAvailable, hostedSpeechBlocker, hostedSpeechSupported, primeHostedAudio, SPEECH_LEVEL, startHostedRecording, transcribeHostedClip, isLost, type HostedClip, type HostedPart, type HostedRecording } from "./hosted-speech";
 
 export type LocalAvailability = "installed" | "downloadable" | "downloading" | "unavailable";
 export type LocalSpeechSession = { stop():void; cancel():void };
@@ -68,13 +68,15 @@ export function hostedFailureReason(code:string):string{
     case "TOO_MANY_CLIPS":return "You've recorded a lot in the last hour. Wait a few minutes and try again.";
     case "UNAUTHENTICATED":return "Your practice session has ended. Reload the page to start again.";
     case "SPEECH_TIMED_OUT":return "The speech service took too long to answer.";
+    case "TIMEOUT":return "The speech service didn't answer in time.";
+    case "RECORDING_FAILED":return "Part of the recording failed on this device.";
     case "NETWORK":return "The recording didn't reach the speech service. Check the internet connection.";
     case "UNREADABLE_AUDIO":case "UNSUPPORTED_AUDIO":case "INVALID_CLIP":case "CLIP_TOO_LARGE":case "CLIP_TOO_LONG":return "The speech service couldn't read this recording.";
     default:return "The speech service isn't working right now.";
   }
 }
 // Trying again cannot help these, so the screen goes straight to on-device voice (still saying why).
-const NO_RETRY=new Set(["DAILY_ALLOWANCE_USED","UNAUTHENTICATED"]);
+const NO_RETRY=new Set(["DAILY_ALLOWANCE_USED","UNAUTHENTICATED","RECORDING_FAILED"]);
 export const MISSED_WORDS = "(missed a few words)";
 /** The words of a take so far, in order; a clip that failed shows as a marker the person can fix in review. */
 const spoken = (words:(string|null)[])=>words.map(word=>word===null?MISSED_WORDS:word.trim()).filter(Boolean).join(" ");
@@ -152,7 +154,10 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   }
   // One hosted take: its clips (one per phrase) are sent as they end and their words shown in order as they come back.
   function newTake():Take{setRetry(null);const t:Take={controller:new AbortController(),next:0,appended:0,outstanding:0,results:new Map(),words:[],ended:false,discarded:false,clips:new Map(),codes:new Map(),retried:false};take.current=t;request.current=t.controller;setLiveWords("");return t}
-  function sendPart(t:Take,clip:HostedClip){
+  function sendPart(t:Take,part:HostedPart){
+    // A phrase whose recorder failed has no audio to send: it takes its place in order as missed words.
+    if(isLost(part)){const n=t.next++;t.codes.set(n,"RECORDING_FAILED");t.results.set(n,null);appendReady(t);maybeFinish(t);return}
+    const clip=part;
     const n=t.next++;t.outstanding++;t.clips.set(n,clip);
     // A phrase that fails is sent once more by itself before it counts as missed.
     const once=()=>transcribeHostedClip(clip,t.controller.signal);
@@ -161,9 +166,12 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
       // The meter is feedback, not proof: a quiet phrase is sent like any other, and if it fails it is shown as missed.
       if(result.ok)t.clips.delete(n);else t.codes.set(n,result.code??"BAD_ANSWER");
       t.results.set(n,result.ok?result.text:null);t.outstanding--;
-      while(t.results.has(t.appended)){t.words.push(t.results.get(t.appended)!);t.results.delete(t.appended);t.appended++}
-      setLiveWords(spoken(t.words));maybeFinish(t);
+      appendReady(t);maybeFinish(t);
     });
+  }
+  function appendReady(t:Take){
+    while(t.results.has(t.appended)){t.words.push(t.results.get(t.appended)!);t.results.delete(t.appended);t.appended++}
+    setLiveWords(spoken(t.words));
   }
   function maybeFinish(t:Take){
     if(take.current!==t||!t.ended||t.outstanding>0)return;
@@ -188,7 +196,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     const clip=await recording.stop();
     if(!active.current||t.controller.signal.aborted||take.current!==t)return;
     setFinishing(false);
-    if(clip&&atLimit){setTranscribing(false);setPendingClip(clip);setMessage(`Recording stopped at ${Math.round(hostedLimit.current/60)} minutes. Send the last part to be turned into words, or discard it.`);return}
+    if(clip&&atLimit&&!isLost(clip)){setTranscribing(false);setPendingClip(clip);setMessage(`Recording stopped at ${Math.round(hostedLimit.current/60)} minutes. Send the last part to be turned into words, or discard it.`);return}
     if(clip)sendPart(t,clip);
     t.ended=true;maybeFinish(t);
   }

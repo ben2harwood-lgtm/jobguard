@@ -4,8 +4,15 @@
 export const HOSTED_SPEECH_ROUTE = "/api/speech/transcribe";
 /** heard: false when the meter worked and never reached speech level during the clip. */
 export type HostedClip = { blob: Blob; seconds: number; heard?: boolean };
+/** A phrase whose recorder failed: its audio is gone, so the screen shows it as missed words instead of leaving a gap. */
+export type LostClip = { lost: true };
+export type HostedPart = HostedClip | LostClip;
+export const LOST_CLIP: LostClip = { lost: true };
+export const isLost = (part: HostedPart): part is LostClip => "lost" in part;
+/** A request to the speech service that has had no answer after this long is given up (and resent once by the screen). */
+export const TRANSCRIBE_DEADLINE_MS = 30_000;
 /** level(): loudness now, 0 to 1, from the microphone stream on this device (nothing is sent); null if it can't be measured. */
-export type HostedRecording = { stop(): Promise<HostedClip | null>; cancel(): void; level(): number | null; stopsAfterSeconds: number };
+export type HostedRecording = { stop(): Promise<HostedPart | null>; cancel(): void; level(): number | null; stopsAfterSeconds: number };
 /** Loudness (from level()) treated as speech for the meter and the "can't hear you" message. */
 export const SPEECH_LEVEL = 0.15;
 /** If the recorder has produced no audio data this long after starting, it is treated as not working. */
@@ -66,7 +73,7 @@ export const SEGMENT = { pauseMs: 700, minSpeechMs: 1_500, maxMs: 20_000, tickMs
  * at most every 20 s; each clip is its own MediaRecorder run, so it decodes alone, and is handed over as it ends.
  * stop() ends the take and returns the last clip. If a new run cannot start, the current one simply carries on.
  */
-export async function startHostedRecording(maxSeconds: number, onLimit: () => void, onNoData: () => void = () => {}, onSegment?: (clip: HostedClip) => void): Promise<HostedRecording> {
+export async function startHostedRecording(maxSeconds: number, onLimit: () => void, onNoData: () => void = () => {}, onSegment?: (part: HostedPart) => void): Promise<HostedRecording> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
   const mimeType = recorderType();
   let settled = false, gotData = false;
@@ -83,15 +90,16 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
     const blob = new Blob(run.chunks.splice(0), { type: (run.recorder.mimeType || mimeType || "audio/webm").split(";")[0] ?? "audio/webm" });
     return blob.size ? { blob, seconds, ...(run.measured && !run.heard ? { heard: false } : {}) } : null;
   };
-  // A run's clip once its recorder has stopped. A recorder that errors gives nothing; one whose stop event never
-  // comes gives what it has after STOP_WAIT_MS, so Finish can never wait for ever.
-  const finish = (run: Run) => new Promise<HostedClip | null>(resolve => {
+  // A run's clip once its recorder has stopped. A recorder that errors gives LOST_CLIP (shown as missed words); one whose
+  // stop event never comes gives what it has after STOP_WAIT_MS (LOST_CLIP if nothing), so Finish never waits for ever.
+  const finish = (run: Run) => new Promise<HostedPart | null>(resolve => {
     let over = false;
-    const end = (clip: HostedClip | null) => { if (over) return; over = true; clearTimeout(wait); resolve(clip); };
-    const wait = setTimeout(() => end(clipOf(run)), STOP_WAIT_MS);
+    const end = (part: HostedPart | null) => { if (over) return; over = true; clearTimeout(wait); resolve(part); };
+    const salvage = () => end(clipOf(run) ?? LOST_CLIP);
+    const wait = setTimeout(salvage, STOP_WAIT_MS);
     run.recorder.onstop = () => end(clipOf(run));
-    run.recorder.onerror = () => { run.chunks.length = 0; end(null); };
-    try { run.recorder.stop(); } catch { end(clipOf(run)); }
+    run.recorder.onerror = () => { run.chunks.length = 0; end(LOST_CLIP); };
+    try { run.recorder.stop(); } catch { salvage(); }
   });
   let current: Run;
   try { current = begin(); } catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
@@ -160,14 +168,27 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
 }
 
 /** Send one clip; returns the words or a plain failure (the screen then offers on-device voice). */
-export async function transcribeHostedClip(clip: HostedClip, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<HostedTranscript> {
-  try {
+export async function transcribeHostedClip(clip: HostedClip, signal?: AbortSignal, fetchImpl: typeof fetch = fetch, deadlineMs = TRANSCRIBE_DEADLINE_MS): Promise<HostedTranscript> {
+  // Its own deadline, so a request that never answers ends as a failure (TIMEOUT) instead of holding the take open.
+  const controller = new AbortController();
+  let late = false;
+  const deadline = setTimeout(() => { late = true; controller.abort(); }, deadlineMs);
+  const forward = () => controller.abort();
+  if (signal?.aborted) controller.abort(); else signal?.addEventListener("abort", forward, { once: true });
+  const ask = async (): Promise<HostedTranscript> => {
     const response = await fetchImpl(HOSTED_SPEECH_ROUTE, {
-      method: "POST", credentials: "same-origin", cache: "no-store", ...(signal ? { signal } : {}), body: clip.blob,
+      method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal, body: clip.blob,
       headers: { "Content-Type": clip.blob.type || "audio/webm", "X-Clip-Seconds": String(clip.seconds) },
     });
     const body = await response.json().catch(() => ({})) as { text?: unknown; code?: unknown };
     if (!response.ok) return { ok: false, code: typeof body.code === "string" && /^[A-Z_]{1,40}$/.test(body.code) ? body.code : `HTTP_${response.status}` };
     return typeof body.text === "string" ? { ok: true, text: body.text.trim() } : { ok: false, code: "BAD_ANSWER" };
-  } catch { return { ok: false, code: "NETWORK" }; }
+  };
+  const given = new Promise<never>((_, reject) => {
+    if (controller.signal.aborted) reject(new Error("aborted"));
+    else controller.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+  });
+  try { return await Promise.race([ask(), given]); }
+  catch { return { ok: false, code: late ? "TIMEOUT" : "NETWORK" }; }
+  finally { clearTimeout(deadline); signal?.removeEventListener("abort", forward); }
 }
