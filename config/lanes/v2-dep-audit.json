@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-dep-audit": {
+      "branches": [
+        "claude/project-thread-h334d4"
+      ],
+      "note": "Dependency-review fix for v2/main: glob override 14.0.6 (GHSA-qxr8-q827-836c) and a time-boxed cross-spawn audit exception to 12 Dec (GHSA-ghv9-86vm-4v8m; fix 7.1.0 is inside the 14-day release-age rule).",
+      "test": "node --test tools/dependency-audit.test.mjs && pnpm install --frozen-lockfile",
+      "allow": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "tools/dependency-audit.mjs",
+        "tools/dependency-audit.test.mjs"
+      ]
+    }
+  }
+}
