@@ -311,10 +311,13 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         }
         return;
       }
-      if (label?.startsWith("Undo one price")) {
-        // Undo puts the rows back, so the room's price is no longer applied (desktop P1 on 99b31afc).
-        nav.applied.delete(label.slice("Undo one price for ".length));
-        nav.covered.delete(label.slice("Undo one price for ".length));
+      if (label?.startsWith("Undo one price") || label?.startsWith("Clear room price for ")) {
+        // Undo puts the rows back, so the room's price is no longer applied (desktop P1 on 99b31afc). Clear room price
+        // itemises the room the same way, so its records go too (RT-FIX-24 repair 6, P2).
+        const room = label.startsWith("Undo") ? label.slice("Undo one price for ".length) : label.slice("Clear room price for ".length);
+        nav.applied.delete(room);
+        nav.covered.delete(room);
+        nav.recover.delete(room);
         later();
         return;
       }

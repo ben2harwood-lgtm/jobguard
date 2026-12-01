@@ -523,3 +523,33 @@ it("split, Accept the split row, split again: refused, and a draft with two sets
   expect(fetch).not.toHaveBeenCalled();
   expect(alerts(q.render())).toMatch(/split more than once/u);
 });
+it("repair 6 P1: a draft's two sets of split parts can't be merged away, and a merged set still counts as parts", async () => {
+  const drafted = rooms([{ id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    ...["A", "B", "C", "D"].map(part => ({ id: part, description: `Paint walls — part ${part}`, room: "Kitchen", pence: 10000, parents: ["a"] }))]), fetch = server(drafted);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(drafted);
+  for (const part of ["A", "B", "C", "D"]) input(p.render(), `Select Paint walls — part ${part} for merge`).props.onChange({ target: { checked: true } });
+  p.button(p.render(), "Merge selected (4)").props.onClick();
+  expect(alerts(p.render())).toMatch(/split more than once/u);
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  // A legacy draft where the four parts were already merged into one £400 row is refused too.
+  const merged = rooms([{ id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    ...["A", "B", "C", "D"].map(part => ({ id: part, description: `Paint walls — part ${part}`, room: "Kitchen", pence: 10000, parents: ["a"], disposition: "merged" })),
+    { id: "m", description: "Paint walls parts", room: "Kitchen", pence: 40000, parents: ["A", "B", "C", "D"] }]), again = server(merged);
+  hooks.reset(); vi.stubGlobal("fetch", again);
+  const q = panel(merged);
+  q.button(q.render(), "Confirm scope").props.onClick(); await settle();
+  q.button(q.render(), "Save review").props.onClick(); await settle();
+  expect(again).not.toHaveBeenCalled();
+  expect(alerts(q.render())).toMatch(/split more than once/u);
+});
+it("repair 6 P1: one split, its two parts merged back, still saves", async () => {
+  const drafted = rooms([{ id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    ...["A", "B"].map(part => ({ id: part, description: `Paint walls — part ${part}`, room: "Kitchen", pence: 10000, parents: ["a"], disposition: "merged" })),
+    { id: "m", description: "Paint walls parts", room: "Kitchen", pence: 20000, parents: ["A", "B"] }]), fetch = server(drafted);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(drafted);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(sent(fetch)).toEqual(["review"]);
+});
