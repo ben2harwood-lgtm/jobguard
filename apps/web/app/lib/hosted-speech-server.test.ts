@@ -93,11 +93,18 @@ describe("hosted speech route rules", () => {
     }
   });
 
-  it("an unreadable length goes only to Whisper, charged as two minutes", async () => {
-    const state = emptyQuota(), model = ai(async (name: string) => ok(name));
-    expect((await call({ ai: model, state, readBody: body(webmHeaderOnly(8_000)) })).body.engine).toBe("whisper-large-v3-turbo");
-    expect(model.run).toHaveBeenCalledTimes(1);
-    expect(state.neurons).toBe(Math.ceil(46.63 * 2));
+  it("refuses a clip whose length cannot be read from its frames, before any model call or charge", async () => {
+    // A laced WebM block: the real 6.2 s clip with its first SimpleBlock's lacing bits set, so its frames are not counted.
+    const laced = clip.slice();
+    const at = laced.findIndex((v, i) => v === 0xa3 && laced[i + 2] === 0x81 && (laced[i + 5]! & 0x06) === 0);
+    expect(at).toBeGreaterThan(0);
+    laced[at + 5]! |= 0x02;
+    for (const bytes of [webmHeaderOnly(8_000), laced]) {
+      const state = emptyQuota(), model = ai(async (name: string) => ok(name));
+      expect(await call({ ai: model, state, readBody: body(bytes), contentLength: String(bytes.byteLength) })).toEqual({ status: 415, body: { code: "UNSUPPORTED_AUDIO", fallback: true } });
+      expect(model.run).not.toHaveBeenCalled();
+      expect(state.neurons).toBe(0);
+    }
   });
 
   it("falls back to Whisper turbo when Nova-3 refuses or answers in another shape", async () => {

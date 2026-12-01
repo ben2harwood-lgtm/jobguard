@@ -27,6 +27,9 @@ function recorderType(): string | undefined {
 }
 
 /** Starts recording after the microphone is granted. Throws getUserMedia's DOMException on refusal. */
+/** Seconds short of the server's limit at which recording stops by itself. */
+export const HOSTED_STOP_MARGIN_SECONDS = 3;
+
 export async function startHostedRecording(maxSeconds: number, onLimit: () => void): Promise<HostedRecording> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
   const mimeType = recorderType();
@@ -37,7 +40,9 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
   let settled = false;
   const release = () => { clearTimeout(limit); stream.getTracks().forEach(track => track.stop()); };
   recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-  const limit = setTimeout(() => { if (!settled) onLimit(); }, maxSeconds * 1000);
+  // Stop a little before the server's limit: timers run late and the encoder's last chunk can add up to a second,
+  // and the server counts the actual frames.
+  const limit = setTimeout(() => { if (!settled) onLimit(); }, Math.max(1, maxSeconds - HOSTED_STOP_MARGIN_SECONDS) * 1000);
   try { recorder.start(1000); } catch (error) { settled = true; release(); throw error; }
   return {
     stop() {

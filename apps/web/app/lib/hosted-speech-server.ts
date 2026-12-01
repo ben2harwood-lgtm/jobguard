@@ -14,7 +14,6 @@ export const HOSTED_SPEECH_MAX_BYTES = 2 * 1024 * 1024;
 // Opus clips are recorded at 32 kbit/s, so two minutes is about 480 KB; only Safari's AAC (mp4) needs the larger cap.
 const MAX_BYTES_BY_TYPE: Record<string, number> = { "audio/webm": 640 * 1024, "audio/ogg": 640 * 1024, "audio/mp4": HOSTED_SPEECH_MAX_BYTES };
 export const HOSTED_SPEECH_MAX_SECONDS = 120;
-const UNVERIFIED_MAX_BYTES = 960 * 1024;
 export const HOSTED_SPEECH_CLIPS_PER_HOUR = QUOTA_CLIPS_PER_HOUR;
 export const HOSTED_SPEECH_DAILY_NEURONS = QUOTA_DAILY_NEURONS;
 /** A model call that takes longer than this is abandoned. */
@@ -116,14 +115,12 @@ export async function transcribeClip(input: {
   const facts = audioFacts(type, bytes);
   if (facts.video) return unavailable(415, "UNSUPPORTED_AUDIO");
   if (facts.seconds !== null && facts.seconds > HOSTED_SPEECH_MAX_SECONDS) return unavailable(413, "CLIP_TOO_LONG");
-  // An unreadable length is treated as the full two minutes and only goes to the cheaper model.
-  const verified = facts.seconds !== null;
-  // Unverified clips are also held to two minutes at 64 kbit/s, which bounds what a very low bitrate could hide.
-  if (!verified && bytes.byteLength > UNVERIFIED_MAX_BYTES) return unavailable(413, "CLIP_TOO_LARGE");
+  // A clip whose frames cannot be counted is refused: size alone cannot bound how long a low-bitrate clip plays.
+  if (facts.seconds === null) return unavailable(415, "UNSUPPORTED_AUDIO");
   // The size gives a floor too: a clip is charged as at least as long as its bytes would last at the highest bitrate
   // accepted for its type (the per-type cap is two minutes at that bitrate), whatever its frames say.
   const sizeSeconds = Math.ceil((bytes.byteLength * HOSTED_SPEECH_MAX_SECONDS) / MAX_BYTES_BY_TYPE[type]!);
-  const seconds = verified ? Math.max(1, Math.ceil(facts.seconds!), sizeSeconds) : HOSTED_SPEECH_MAX_SECONDS;
+  const seconds = Math.max(1, Math.ceil(facts.seconds), sizeSeconds);
   if (cancelled()) return unavailable(499, "CANCELLED");
 
   const id = (input.holdId ?? (() => crypto.randomUUID()))();
@@ -134,9 +131,9 @@ export async function transcribeClip(input: {
   // Charge the length the model heard if it is longer than the reading (never less than the reading).
   const charge = (model: SpeechModel, heard: number) => cost(model, Math.max(seconds, Math.ceil(heard)));
 
-  // Nova-3 first (better on accents and trade words) when the length is verified and the allowance covers it;
-  // otherwise, or if Nova-3 refuses or answers in another shape, Whisper turbo.
-  let reservation = verified ? await reserve(cost(NOVA3_MODEL, seconds)) : { ok: false, code: "DAILY_ALLOWANCE_USED" as const };
+  // Nova-3 first (better on accents and trade words) when the allowance covers it; otherwise, or if Nova-3 refuses or
+  // answers in another shape, Whisper turbo.
+  let reservation = await reserve(cost(NOVA3_MODEL, seconds));
   const novaAllowed = reservation.ok;
   if (!novaAllowed) {
     if (reservation.code === "TOO_MANY_CLIPS") return unavailable(429, "TOO_MANY_CLIPS");

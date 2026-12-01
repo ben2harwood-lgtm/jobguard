@@ -12,6 +12,7 @@
         "apps/web/app/lib/hosted-speech-server.ts",
         "apps/web/app/lib/hosted-speech-server.test.ts",
         "apps/web/app/ui/hosted-speech.ts",
+        "apps/web/app/ui/hosted-speech.test.ts",
         "apps/web/app/ui/hosted-dictation.test.tsx",
         "apps/web/app/ui/local-dictation.tsx",
         "apps/web/app/ui/jobguard-app.tsx",
