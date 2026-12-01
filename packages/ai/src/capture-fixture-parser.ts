@@ -757,6 +757,45 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       };
     });
   }
+  // A structured JOB: header that names exactly one amount equal to the sum of every priced ITEM row is the
+  // stated job total, not unplaced work money. Any other header amount is still asked about: a second number, a
+  // qualifier (deposit, plus materials, about, VAT …), a correction or alternative, or rows that do not add up.
+  const statedTotal = (): JobRecordProposal["lines"][number]["unitPricePence"][] => {
+    if (!items.length || titles.length !== 1 || !title || !titleValue) return [];
+    const said = amounts(titleValue);
+    if (said.length !== 1 || mentionedAmounts(titleValue).length !== 1 || said[0]!.pence === null) return [];
+    const amount = said[0]!;
+    const before = titleValue.slice(0, amount.index), after = titleValue.slice(amount.index + amount.text.length);
+    if ((before + " " + after).match(/\d/u)) return [];
+    if (/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|incl(?:uding|usive|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only|deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding|scratch|scrap|forget|cancel|ignore|disregard|make\s+(?:that|it)|call\s+it|instead|actually|sorry|rather|or|then|no|not|each|per|a\s+day|an?\s+hour|weekly|monthly)\b|[+~–—/]/iu.test(titleValue)) return [];
+    if (saidAmountOpen(before, after)) return [];
+    // Allow-list, not deny-list (#1127 review 7306793181): the words after the amount must be exactly a total cue
+    // ("£30,000 job", "£855 all in", "£1,200 total"), and the words before it only name the job. Anything else (an
+    // estimate, a deduction, a withdrawal, labour only, tax …) keeps its question. "JOB: Fit door £100" names work.
+    if (!/^\s*(?:job|total|all\s+in|in\s+total|altogether|for\s+the\s+(?:job|lot|whole\s+job))\s*[.!]?\s*$/iu.test(after)) return [];
+    if (/[,;:()\[\]]|\b(?:estimates?|quotes?|quotation|provisional|budget|guide|ballpark|guess|for|at|minus|less|discount|off|tax|labou?r|strike|delete|remove|total|job)\s*$|\b(?:estimates?|quotes?|quotation|provisional|budget|ballpark|guess|minus|less|discount|tax|labou?r|strike|delete)\b/iu.test(before)) return [];
+    if (captureWorkClause(titleValue)) return [];
+    // The words before the amount are allow-listed too (#1127 review 7307029718): only a job name, each word
+    // capitalised ("Fictional Final Check") or "check", never a lower-case qualifier ("tentative", "withdrawn") or
+    // work ("fit door"). No word start may begin a work clause either, so "Fit Door £100 total" is still asked.
+    const words = before.trim().split(/\s+/u).filter(Boolean);
+    if (!words.length || !words.every(word => /^(?:\p{Lu}[\p{L}'’-]*|check)$/u.test(word))) return [];
+    if (/\b(?:tentative|superseded|withdrawn|cancell?ed|void|draft|old|previous|revised|pending|maybe|possibly|probably|likely|indicative|target|max(?:imum)?|min(?:imum)?|cap(?:ped)?|limit|wrong|mistake)\b/iu.test(before)) return [];
+    if (words.some((_, at) => captureWorkClause(words.slice(at).join(" ")))) return [];
+    // Exact decimal arithmetic: each row's quantity × pence must be whole pence, summed as integers.
+    let sum = 0n;
+    for (const line of lines) {
+      const quantity = /^\s*(\d{1,9})(?:\.(\d{1,6}))?\s*$/u.exec(line.quantity.value ?? ""), price = line.unitPricePence.value;
+      if (!quantity || price === null || !Number.isSafeInteger(price)) return [];
+      const fraction = quantity[2] ?? "", scale = 10n ** BigInt(fraction.length);
+      const scaled = BigInt(quantity[1]! + fraction) * BigInt(price);
+      if (scaled === 0n || scaled % scale !== 0n) return [];
+      sum += scaled / scale;
+    }
+    const total = amount.pence;
+    if (total === null || !Number.isSafeInteger(total) || sum !== BigInt(total)) return [];
+    return [{ value: total, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4) + amount.index, amount.text.length) }];
+  };
   const titleAmounts = titleValue ? mentionedAmounts(titleValue) : [];
   const stated = titleAmounts.length === 1 ? titleAmounts[0] : undefined;
   // A title total stands for the job only when every source line is a JOB or ITEM line (no unpriced work said
@@ -768,6 +807,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     && !/^\s*to\b/iu.test(titleValue!.slice(stated.index + stated.text.length))
     && !saidAmountOpen(titleValue!.slice(0, stated.index), titleValue!.slice(stated.index + stated.text.length))
     && fixedLinesMatchTotal(lines, stated.pence)
+    // #1127 allow-lists: the header must also be a plain stated total of the ITEM rows.
+    && statedTotal().some(total => total.value === stated.pence)
     ? { pence: stated.pence, provenance: extracted(title!.start + title!.raw.indexOf(titleValue!, 4) + stated.index, stated.text.length) }
     : undefined;
   questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence),
@@ -799,6 +840,62 @@ export function mentionedAmounts(text: string): Amount[] {
   const fallback = [...text.matchAll(moneyMention)].filter(match => (exactLengths.get(match.index) ?? -1) < match[0].replace(/[.,]$/u, "").length)
     .map(match => ({ text: match[0].replace(/[.,]$/u, ""), index: match.index, pence: null }));
   return [...exact, ...fallback];
+}
+
+/** Source positions of amount occurrences that the questions quote. A quoted amount is tied to one occurrence by
+ * the longest run of question words around it that also appears in the source; that run must hold at least one
+ * letter or digit besides the amount, or the amount alone is not identity and covers nothing. Equal runs (the same
+ * words said twice) are consumed in source order, one occurrence per quote. Binary search keeps it near-linear.
+ */
+function coveredOccurrences(text: string, questions: string[], sourceAmounts: Amount[]): Set<number> {
+  const at = new Map(sourceAmounts.map(amount => [amount.index, amount]));
+  const covered = new Set<number>();
+  const cursor = new Map<string, number>();
+  const has = (segment: string) => text.includes(segment);
+  // An earlier amount question names its own source span: it covers exactly those occurrences. The grouped form
+  // ("You said “X” N times …") covers N occurrences of that exact wording, listed spans first.
+  const spanned = /^You said “([^”]*)”(?: (\d+) times)? \(source characters ([\d, -]+)(?: and \d+ more)?\)/gu;
+  for (const asked of questions) {
+    for (const match of asked.matchAll(spanned)) {
+      const said = match[1]!.replace(/…$/u, ""), times = match[2] ? Number(match[2]) : 1;
+      let left = times;
+      for (const [, first, last] of match[3]!.matchAll(/(\d+)-(\d+)/gu)) {
+        const amount = at.get(Number(first) - 1);
+        if (left > 0 && amount && amount.index + amount.text.length === Number(last) && amount.text.startsWith(said) && !covered.has(amount.index)) { covered.add(amount.index); left--; }
+      }
+      for (const amount of sourceAmounts) {
+        if (left <= 0 || !match[2]) break;
+        if (amount.text === said && !covered.has(amount.index)) { covered.add(amount.index); left--; }
+      }
+    }
+  }
+  for (const asked of questions) {
+    for (const quoted of mentionedAmounts(asked)) {
+      const start = quoted.index, end = start + quoted.text.length;
+      if (!has(quoted.text)) continue;
+      const longest = (limit: number, piece: (k: number) => string) => {
+        let low = 0, high = limit;
+        while (low < high) { const mid = (low + high + 1) >> 1; if (has(piece(mid))) low = mid; else high = mid - 1; }
+        return low;
+      };
+      const left = longest(start, k => asked.slice(start - k, end));
+      const right = longest(asked.length - end, k => asked.slice(start, end + k));
+      let from = start - left, to = end + right;
+      if (!has(asked.slice(from, to))) { if (left >= right) to = end; else from = start; }
+      const context = asked.slice(from, to), offset = start - from;
+      if (!/[\p{L}\p{N}]/u.test(context.slice(0, offset) + context.slice(offset + quoted.text.length))) continue;
+      let position = cursor.get(context) ?? 0;
+      for (;;) {
+        const found = text.indexOf(context, position);
+        if (found < 0) { position = text.length + 1; break; }
+        position = found + 1;
+        const amount = at.get(found + offset);
+        if (amount && amount.text === quoted.text && !covered.has(amount.index)) { covered.add(amount.index); break; }
+      }
+      cursor.set(context, position);
+    }
+  }
+  return covered;
 }
 
 /** A price can be left open, but its words must remain visible in an explicit question.
@@ -843,14 +940,39 @@ export function quotesItsCorrection(question: string, text: string): boolean {
 export function unplacedAmountQuestions(text: string, prices: JobRecordProposal["lines"][number]["unitPricePence"][], questions: string[]): string[] {
   const placed = new Set(prices.flatMap(price => price.value !== null && price.provenance.kind === "extracted"
     ? [`${price.provenance.span.start}:${price.provenance.span.end}`] : []));
-  // RT-FIX-19 round 5: a correction question quotes its own words, so it owns only the amounts inside them; another
-  // occurrence of the same figure ("Make that £120. Paint wall £120.") still needs its own question.
-  const said = mentionedAmounts(text), corrections = questions.filter(question => quotesItsCorrection(question, text));
-  const asked = questions.filter(question => !quotesItsCorrection(question, text)).join("\n");
-  const owned = corrections.length ? new Set(ownedAmounts(text, corrections, said).flatMap(set => [...set])) : new Set<number>();
-  return said.filter((amount, index) => !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
-    // RT-FIX-19 round 7: a quoted correction owns only the amounts its quote locates ("ten pounds" inside "a hundred and
-    // ten pounds" is not the earlier "ten pounds").
-    && !mentionsAmount(asked, amount.text) && !owned.has(index))
-    .map(amount => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${amount.index + 1}-${amount.index + amount.text.length}). Which work is this price for? Confirm it before quoting.`);
+  // Each unplaced occurrence needs its own question, and a question covers only the occurrence it quotes: its own
+  // words around the amount must locate that occurrence in the source (#1127 reviews 7306563150, 7306895569). Two
+  // questions quoting the same ITEM "£100" cover that one occurrence, never a header "£100" elsewhere.
+  const sourceAmounts = mentionedAmounts(text);
+  const covered = coveredOccurrences(text, questions, sourceAmounts);
+  // RT-FIX-19 round 5/7: a correction question owns the amounts its quote locates by position.
+  const corrections = questions.filter(question => quotesItsCorrection(question, text));
+  if (corrections.length) for (const set of ownedAmounts(text, corrections, sourceAmounts)) for (const index of set) covered.add(sourceAmounts[index]!.index);
+  // No occurrence is silently covered by another occurrence's question.
+  // One occurrence per source position: exact and fallback recognition of "£100-" are the same occurrence, placed
+  // when either reading is placed, and asked once with its longest wording (#1127 review 7307029718).
+  const byStart = new Map<number, Amount>();
+  const placedStart = new Set<number>();
+  for (const amount of sourceAmounts) {
+    if (placed.has(`${amount.index}:${amount.index + amount.text.length}`)) placedStart.add(amount.index);
+    const seen = byStart.get(amount.index);
+    if (!seen || amount.text.length > seen.text.length) byStart.set(amount.index, amount);
+  }
+  const open = new Map<string, Amount[]>();
+  for (const amount of [...byStart.values()].sort((a, b) => a.index - b.index)) {
+    if (placedStart.has(amount.index) || covered.has(amount.index)) continue;
+    const key = amount.text.toLowerCase();
+    const list = open.get(key);
+    if (list) list.push(amount); else open.set(key, [amount]);
+  }
+  const span = (amount: Amount) => `${amount.index + 1}-${amount.index + amount.text.length}`;
+  const one = (amount: Amount) => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${span(amount)}). Which work is this price for? Confirm it before quoting.`;
+  // Up to five occurrences of a wording are asked one by one; more share one question naming them (bounded output).
+  return [...open.values()].flatMap(found => found.length <= 5 ? found.map(amount => ({ at: amount.index, text: one(amount) })) : [{ at: found[0]!.index, text: grouped(found) }])
+    .sort((a, b) => a.at - b.at).map(entry => entry.text);
+  function grouped(found: Amount[]) {
+    const said = `${found[0]!.text.slice(0, 200)}${found[0]!.text.length > 200 ? "…" : ""}`;
+    const listed = found.slice(0, 8).map(span).join(", ") + (found.length > 8 ? ` and ${found.length - 8} more` : "");
+    return `You said “${said}” ${found.length} times (source characters ${listed}). Which work is each price for? Confirm them before quoting.`;
+  }
 }

@@ -501,8 +501,9 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
   // RT-FIX-19 round 5: a record of only JOB and ITEM lines whose title amount is a deposit or part payment reads as the
   // capture grammar reads it ("JOB: Kitchen refit £300 deposit" is asked about, never a speech line priced £300).
   const recordOnly = text.split(/\r?\n/u).every(line => !line.trim() || /^\s*(?:JOB|ITEM):/u.test(line));
-  const partPayment = /\b(?:deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding|budget|estimate|estimated|quote|quoted|guide|provisional|ballpark)\b/iu;
-  if (!proposal.wholeJobPrice && !(recordOnly && partPayment.test(proposal.title.value) && mentionedAmounts(proposal.title.value).length)) return null;
+  // Merge of rt-fix-17 (#1127): any header amount that is not a plain stated total is asked about the same way
+  // ("JOB: Kitchen refit £300" without a total cue), never read as a spoken line priced £300.
+  if (!proposal.wholeJobPrice && !(recordOnly && mentionedAmounts(proposal.title.value).length)) return null;
   // A room named in the job title ("Kitchen refit") is where the items are, as the speech reader would place them.
   const titled = proposal.title.provenance.kind === "extracted" ? roomMention.exec(proposal.title.value) : null;
   const room = titled && proposal.title.provenance.kind === "extracted" ? { name: roomName(titled[0]), start: proposal.title.provenance.span.start + titled.index, length: titled[0].length } : null;

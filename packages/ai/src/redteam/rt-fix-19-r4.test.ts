@@ -109,13 +109,13 @@ describe("RT-FIX-19 round 5 P2s", () => {
       expect(questionsOf(output).some(q => q.includes("£300"))).toBe(true);
     });
   it("6: an item that names its room keeps it under a matching title total", () => {
-    const job = readSpokenJob("s", "JOB: Kitchen refit £300\nITEM: Tile the bathroom floor | £300");
+    const job = readSpokenJob("s", "JOB: Kitchen Project £300 total\nITEM: Tile the bathroom floor | £300");
     expect(job.lines.map(line => job.areas.find(area => area.key === line.areaKey)?.name.value)).toEqual(["Bathroom"]);
-    const titled = readSpokenJob("s", "JOB: Kitchen refit £300\nITEM: Fit units | £300");
+    const titled = readSpokenJob("s", "JOB: Kitchen Project £300 total\nITEM: Fit units | £300");
     expect(titled.lines.map(line => titled.areas.find(area => area.key === line.areaKey)?.name.value)).toEqual(["Kitchen"]);
   });
   it.each(names)("7: %s reads an indented record the same as capture", name => {
-    const output = readers[name]("  JOB: Kitchen refit £300\n  ITEM: Fit units | £300");
+    const output = readers[name]("  JOB: Kitchen Project £300 total\n  ITEM: Fit units | £300");
     expect("wholeJobPrice" in output ? output.wholeJobPrice?.pence : null).toBe(30000);
     expect(output.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["Fit units", 30000]]);
   });
@@ -196,4 +196,16 @@ describe("RT-FIX-19 round 7", () => {
     expect("wholeJobPrice" in output ? output.wholeJobPrice : null).toBeNull();
     expect(questionsOf(output).some(q => q.includes("£300"))).toBe(true);
   });
+});
+
+// Merge of rt-fix-17 (#1127) 333552f8d: a header amount needs a plain total cue as well as RT-FIX-19's whole-job rule.
+describe("RT-FIX-19 with rt-fix-17's stated-total allow-lists", () => {
+  it.each(names.flatMap(name => ["JOB: Kitchen refit £300", "JOB: Fixed job £300", "JOB: Extension to kitchen £300"].map(title => [name, title] as const)))(
+    "%s asks about a bare header amount: %s", (name, title) => {
+      const text = `${title}\nITEM: Fit units | £300`;
+      const output = readers[name](text);
+      expect("wholeJobPrice" in output ? output.wholeJobPrice ?? null : null).toBeNull();
+      expect(questionsOf(output).some(q => q.includes("£300"))).toBe(true);
+      expect(amountAccounting(output, text).issues).toEqual([]);
+    });
 });

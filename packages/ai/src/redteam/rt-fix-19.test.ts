@@ -224,7 +224,7 @@ describe("RT-FIX-19 repair 1 title total", () => {
     }
   });
   it("does not mistake a title's ordinary to for a price range", () => {
-    const text = fixedSource("Extension to kitchen £30,000");
+    const text = fixedSource("Extension To Kitchen £30,000 total");
     for (const read of Object.values(readers)) {
       const output = read(text);
       expect(output.wholeJobPrice?.pence).toBe(3000000);
@@ -249,7 +249,7 @@ describe("RT-FIX-19 repair 1 title total", () => {
     }
   });
   it("multiplies quantity by unit price before comparing the title", () => {
-    const text = "JOB: Fixed job £30,000\nITEM: Paint walls | QTY: 5 | £6000.00";
+    const text = "JOB: Fixed Price £30,000 total\nITEM: Paint walls | QTY: 5 | £6000.00";
     for (const read of Object.values(readers)) {
       const output = read(text);
       expect(output.wholeJobPrice?.pence).toBe(3000000);
