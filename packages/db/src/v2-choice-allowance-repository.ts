@@ -218,7 +218,18 @@ export class ChoiceAllowanceRepository {
         try { calculateNetLine(parseQuantity(row.quantity), money(excess)); }
         catch { throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_INVALID_COMMAND"); }
       }
-      const agreedBefore = agreedOutside || versions.some(v => v.steps.some(step => step.outcome === "kept_agreed"));
+      // Extras withdrawn for this choice are locked here, the same row lock main's approve and revise take, and read
+      // again: an approval or re-price in Extras either commits before this save (and is seen) or waits for it.
+      const withdrawnIds = [...new Set(versions.flatMap(v => v.withdrawVariationId &&
+        v.steps.find(step => step.step === "current")?.outcome === "withdrawn" ? [v.withdrawVariationId] : []))];
+      const { rows: [outside] } = withdrawnIds.length ? await $client.query<{ approved: boolean; live: boolean }>(`
+        WITH locked AS (SELECT id, current_revision_id FROM app.variation WHERE tenant_id = $1 AND id = ANY($2::uuid[]) FOR UPDATE)
+        SELECT EXISTS (SELECT FROM app.variation_approval a JOIN locked l ON a.variation_id = l.id WHERE a.tenant_id = $1) AS approved,
+          EXISTS (SELECT FROM locked l WHERE l.current_revision_id IS NOT NULL
+            AND NOT EXISTS (SELECT FROM app.variation_rejection r WHERE r.tenant_id = $1 AND r.revision_id = l.current_revision_id)
+            AND NOT EXISTS (SELECT FROM app.variation_approval a WHERE a.tenant_id = $1 AND a.revision_id = l.current_revision_id)) AS live
+      `, [context.tenantId, withdrawnIds]) : { rows: [{ approved: false, live: false }] };
+      const agreedBefore = agreedOutside || outside!.approved || versions.some(v => v.steps.some(step => step.outcome === "kept_agreed"));
       const draft = !stranded ? effectiveDraft(latest) : strandedCurrent ? (strandedProposal ? effectiveDraft(latest) : null)
         : effectiveDraft(basis);
       const unpriced = !!draft && strandedCurrent && latest!.draftKind === "new" && !latest!.steps.some(step => step.step === "priced");
@@ -237,6 +248,11 @@ export class ChoiceAllowanceRepository {
         const proposalId = excess > 0 ? choiceUuid(context.tenantId, `${command.factId}:${version}:excess`) : null;
         plan = { withdraw: draft?.proposalId ?? null, draftKind: proposalId ? "new" : null, proposalId,
           revisionId: proposalId ? choiceUuid(proposalId, "price") : null };
+      }
+      // A withdrawn extra re-priced in Extras and still approvable must be withdrawn again (resume does) before a new
+      // replacement is drafted beside it; otherwise both could be approved.
+      if (plan.draftKind === "new" && plan.proposalId !== draft?.proposalId && outside!.live) {
+        throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_PENDING");
       }
       // Checked before the intent is recorded, so a closed job never strands a change it can't finish.
       if (!live && (plan.withdraw || (plan.draftKind === "new" && plan.proposalId !== draft?.proposalId))) throw new ChoiceAllowanceError("CHOICE_ALLOWANCE_JOB_CLOSED");

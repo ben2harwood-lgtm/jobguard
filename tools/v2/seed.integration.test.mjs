@@ -6155,6 +6155,54 @@ test("e9: a withdrawn extra re-priced and approved in Extras is left alone and t
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_rejection WHERE variation_id = $1", [oldId])).rows[0].n, 1);
 });
 
+// The race: the builder re-prices (and maybe approves) a withdrawn extra in Extras after E9 last looked at Extras but
+// before its save commits. The app's own reads are pinned to the stale view, so only the save's locked re-check sees it.
+async function e9RaceAfterLook(approve) {
+  const { jobId, choices, command, sessionId, app } = await e9Setup();
+  const { choices: [over] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  await choices.command(jobId, command(1, { chosen: { item: "Fictional plain tile", amount: "20.00" } }));
+  const stale = await app.variation.get(jobId);
+  const old = stale.variations.find(item => item.id === over.draft.variationId);
+  assert.equal(old.state, "rejected");
+  const revisionId = randomUUID();
+  await app.variation.command(jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId,
+    expectedRevisionId: old.currentRevisionId, description: old.description,
+    price: { quantity: "6", unit: "m2", unitRatePence: 500, direction: "addition" } });
+  if (approve) await app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: old.id,
+    revisionId, approvalId: randomUUID(), attestation: e9Attestation });
+  const looked = new ChoiceAllowanceApplication(runtime, sessionId,
+    { get: async () => stale, command: (jobRef, body) => app.variation.command(jobRef, body) });
+  return { jobId, choices, command, app, looked, oldId: old.id, revisionId };
+}
+
+test("e9: an approval in Extras that lands after E9 looked is seen by the save, which drafts no second charge", async () => {
+  const { jobId, choices, command, app, looked, oldId, revisionId } = await e9RaceAfterLook(true);
+  await looked.command(jobId, command(2, { chosen: { item: "Fictional zellige tile", amount: "40.00" } }));
+  const after = await app.variation.get(jobId);
+  assert.deepEqual(after.variations.map(item => item.id), [oldId], "no £90 replacement beside the approved £30");
+  assert.equal(after.pendingExtrasPence, 0);
+  assert.equal(after.variations[0].revisions.find(revision => revision.id === revisionId).approved, true);
+  const [view] = await choices.read(jobId);
+  assert.equal(view.draft, null);
+  assert.equal(view.warning, "A withdrawn extra for this choice was re-priced and approved in Extras: check it isn't charged twice");
+});
+
+test("e9: a withdrawn extra re-priced in Extras after E9 looked blocks a new replacement until resume withdraws it", async () => {
+  const { jobId, choices, command, app, looked, oldId, revisionId } = await e9RaceAfterLook(false);
+  const before = await e9Rows(jobId);
+  await assert.rejects(looked.command(jobId, command(2, { chosen: { item: "Fictional zellige tile", amount: "40.00" } })),
+    { code: "CHOICE_ALLOWANCE_PENDING" });
+  assert.deepEqual(await e9Rows(jobId), before, "nothing recorded beside the approvable £30");
+  await choices.resume(jobId);
+  const old = (await app.variation.get(jobId)).variations.find(item => item.id === oldId);
+  assert.equal(old.revisions.find(revision => revision.id === revisionId).rejected, true, "resume withdrew the re-priced £30");
+  const { choices: [replaced] } = await choices.command(jobId, command(2, { chosen: { item: "Fictional zellige tile", amount: "40.00" } }));
+  assert.equal(replaced.draft.amount, "90.00");
+  const extras = await app.variation.get(jobId);
+  assert.equal(extras.variations.filter(item => item.revisions.some(revision => !revision.rejected && !revision.approved)).length, 1,
+    "only the £90 replacement is approvable");
+});
+
 test("e9: after a withdrawn extra is re-approved in Extras, the next over-allowance save drafts no second charge", async () => {
   const { jobId, choices, command, app } = await e9Setup();
   const { choices: [over] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
