@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-23b": {
+      "branches": [
+        "codex/sandbox/rt-fix-23b"
+      ],
+      "note": "RT-FIX-23B: the business-value page's Back to jobs link goes to /jobs; CH-9-business.spec.ts:28 pins /jobs with an equally strict exact href assertion. Practice data only.",
+      "test": "pnpm --filter @jobguard/web test --maxWorkers=2",
+      "allow": [
+        "apps/web/app/ui/business-value-v3.tsx",
+        "apps/web/e2e/CH-9-business.spec.ts",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md"
+      ]
+    }
+  }
+}
