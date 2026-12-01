@@ -4748,6 +4748,31 @@ test("Q99 knock-on: practice pay-now in V2 reads a real practice invoice, and wr
   assert.deepEqual(await durable(), before);
 });
 
+// Desktop P1 on 652ab1c0: a firm profile, crew contact, price book rate or audit export event is its owning firm's only.
+// (Before the SX signout test, which must stay last to sign builders in.)
+test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit events", async () => {
+  const subjects = auditSubjects();
+  // No firm reads another firm's firm-owned events.
+  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
+    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
+    return withTenant(runtime, context, async db => ({ key: (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k,
+      seen: (await db.$client.query("SELECT subject_type, subject_ref FROM app.audit_event WHERE subject_type = ANY ($1::text[])",
+        [Object.keys(subjects.firm)])).rows }));
+  }));
+  for (const firm of firms) {
+    const { rows: foreign } = await admin.query(`SELECT e.subject_type, e.subject_ref FROM app.audit_event e
+      WHERE e.tenant_id = $1 AND e.subject_type = ANY ($2::text[]) AND NOT (e.subject_type = 'audit-export' AND e.subject_ref = e.tenant_id::text)
+        AND coalesce(CASE e.subject_type WHEN 'firm_profile' THEN e.subject_ref
+          WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = e.tenant_id AND x.crew_id::text = e.subject_ref)
+          WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = e.tenant_id AND x.rate_id::text = e.subject_ref)
+          WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = e.tenant_id AND x.id::text = e.subject_ref) END, '') <> $3`,
+    [DEMO_TENANT_ID, Object.keys(subjects.firm), firm.key]);
+    const leaked = firm.seen.filter(row => foreign.some(f => f.subject_type === row.subject_type && f.subject_ref === row.subject_ref));
+    assert.deepEqual(leaked, [], `firm ${firm.key} reads no other firm's firm-owned events`);
+  }
+  assert.ok(firms[0].key !== firms[1].key);
+});
+
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
@@ -4786,25 +4811,6 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     await client.query("SET LOCAL session_replication_role = replica");
     await client.query("UPDATE app.decision SET subject_type = 'probe', subject_ref = 'probe' WHERE tenant_id = $1", [DEMO_TENANT_ID]);
   })).includes("outbox_action outbox.succeeded"), "an outbox event whose decision resolves to nothing");
-  // No firm reads another firm's firm-owned events.
-  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
-    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
-    return withTenant(runtime, context, async db => ({ key: (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k,
-      seen: (await db.$client.query("SELECT subject_type, subject_ref FROM app.audit_event WHERE subject_type = ANY ($1::text[])",
-        [Object.keys(subjects.firm)])).rows }));
-  }));
-  for (const firm of firms) {
-    const { rows: foreign } = await admin.query(`SELECT e.subject_type, e.subject_ref FROM app.audit_event e
-      WHERE e.tenant_id = $1 AND e.subject_type = ANY ($2::text[]) AND NOT (e.subject_type = 'audit-export' AND e.subject_ref = e.tenant_id::text)
-        AND coalesce(CASE e.subject_type WHEN 'firm_profile' THEN e.subject_ref
-          WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = e.tenant_id AND x.crew_id::text = e.subject_ref)
-          WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = e.tenant_id AND x.rate_id::text = e.subject_ref)
-          WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = e.tenant_id AND x.id::text = e.subject_ref) END, '') <> $3`,
-    [DEMO_TENANT_ID, Object.keys(subjects.firm), firm.key]);
-    const leaked = firm.seen.filter(row => foreign.some(f => f.subject_type === row.subject_type && f.subject_ref === row.subject_ref));
-    assert.deepEqual(leaked, [], `firm ${firm.key} reads no other firm's firm-owned events`);
-  }
-  assert.ok(firms[0].key !== firms[1].key);
   // The check can fail: a relation it doesn't know, a firm rule taken away, and practice rows in an "empty" table.
   const revisions = readable.find(row => row.relation === "app.customer_revision");
   const probe = [...readable.filter(row => row.relation !== "app.customer_revision"), { ...revisions, restrictive: [] },
