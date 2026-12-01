@@ -5,9 +5,11 @@ import { readSpokenJob } from "../context-reader.js";
 function measureRead(text: string) {
   readSpokenJob("warmup", text);
   const samples = Array.from({ length: 5 }, () => {
-    const start = process.cpuUsage();
+    // #1127 CI (job 142609239613): process.cpuUsage counts every vitest worker thread in the process, so a busy runner
+    // inflated this read to 5.4 s. Only this worker's own CPU time is measured.
+    const start = process.threadCpuUsage();
     const job = readSpokenJob("redos", text);
-    const cpu = process.cpuUsage(start);
+    const cpu = process.threadCpuUsage(start);
     return { job, elapsedMs: (cpu.user + cpu.system) / 1_000 };
   });
   const median = samples.sort((a, b) => a.elapsedMs - b.elapsedMs)[2]!;
@@ -21,7 +23,7 @@ describe("RT-FIX-1 description trimming", () => {
     const { job, elapsedMs } = measureRead(text);
     expect(elapsedMs, "24 spaces followed by x").toBeLessThan(50);
     expect(job.lines[0]!.description.value).toBe(text.slice(0, 500));
-  });
+  }, 60_000);
 
   test.fails("F-009 other regexes slow on 5,000 spaces (open, lane RT-06)", () => {
     const text = `Paint walls${" ".repeat(5_000)}x`;
@@ -36,7 +38,7 @@ describe("RT-FIX-1 description trimming", () => {
     const { job, elapsedMs } = measureRead(text);
     expect(elapsedMs, "5,000 spaces followed by x").toBeLessThan(2_000);
     expect(job.lines[0]!.description.value).toBe(text.slice(0, 500));
-  });
+  }, 60_000);
 
   it.each([
     ["Paint walls for 200", "Paint walls"],
