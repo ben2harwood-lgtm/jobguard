@@ -158,11 +158,9 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     const once=()=>transcribeHostedClip(clip,t.controller.signal);
     void once().then(first=>first.ok||t.controller.signal.aborted?first:once()).then(result=>{
       if(!active.current||take.current!==t||t.controller.signal.aborted)return;
-      // The meter is feedback, not proof: a quiet phrase is still sent. If one the meter heard nothing in fails, it is
-      // left out rather than shown as missed words.
-      const quietFailure=!result.ok&&clip.heard===false;
-      if(result.ok||quietFailure)t.clips.delete(n);else t.codes.set(n,result.code??"BAD_ANSWER");
-      t.results.set(n,result.ok?result.text:quietFailure?"":null);t.outstanding--;
+      // The meter is feedback, not proof: a quiet phrase is sent like any other, and if it fails it is shown as missed.
+      if(result.ok)t.clips.delete(n);else t.codes.set(n,result.code??"BAD_ANSWER");
+      t.results.set(n,result.ok?result.text:null);t.outstanding--;
       while(t.results.has(t.appended)){t.words.push(t.results.get(t.appended)!);t.results.delete(t.appended);t.appended++}
       setLiveWords(spoken(t.words));maybeFinish(t);
     });
