@@ -87,7 +87,7 @@ export class PaymentScheduleRepository {
         [createHash("sha256").update(sessionId).digest("hex")]);
       if (!actor?.id) throw new PaymentScheduleError("SCHEDULE_BUILDER_REQUIRED");
       // Serialize this tenant's two schedule commands, including cross-job replay identities.
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
+      await this.lock(client, context.tenantId, jobId);
       const head = await this.head(client, context.tenantId, jobId);
       const { rows: [existing] } = await client.query<Saved>(`SELECT * FROM app.v2_payment_schedule
         WHERE tenant_id=$1 AND command_id=$2`, [context.tenantId, command.commandId]);
@@ -144,7 +144,7 @@ export class PaymentScheduleRepository {
       const { rows: [actor] } = await client.query<{id:string|null}>("SELECT app.v2_work_plan_editor($1) AS id",
         [createHash("sha256").update(sessionId).digest("hex")]);
       if (!actor?.id) throw new PaymentScheduleError("SCHEDULE_BUILDER_REQUIRED");
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
+      await this.lock(client, context.tenantId, jobId);
       const head = await this.head(client, context.tenantId, jobId);
       const values = [context.tenantId, jobId, command.quoteRevisionId, command.commandId, command.expectedVersion,
         command.scopeItemId, command.taskKey, actor.id];
@@ -204,7 +204,7 @@ export class PaymentScheduleRepository {
     return withTenant(this.pool, context, async db => {
       const client = db.$client;
       const actor = await this.actor(client, sessionId);
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
+      await this.lock(client, context.tenantId, jobId);
       const head = await this.head(client, context.tenantId, jobId);
       const requestDigest = digest({ jobId, actor, command });
       const prior = await this.draftByCommand(client, context.tenantId, command.commandId);
@@ -252,7 +252,7 @@ export class PaymentScheduleRepository {
     return withTenant(this.pool, context, async db => {
       const client = db.$client;
       const actor = await this.actor(client, sessionId);
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${context.tenantId}`]);
+      await this.lock(client, context.tenantId, jobId);
       const head = await this.head(client, context.tenantId, jobId);
       const requestDigest = digest({ jobId, actor, command });
       const { rows: [prior] } = await client.query<{ requestDigest: string; quoteRevisionId: string }>(`SELECT request_digest AS "requestDigest",
@@ -381,6 +381,16 @@ export class PaymentScheduleRepository {
       FROM app.v2_payment_schedule
       WHERE (tenant_id,job_id,quote_revision_id)=($1,$2,$3)`, [tenantId, jobId, revision]);
     return saved;
+  }
+
+  /**
+   * One lock order for every schedule command: the job's quote draft row first, the plan editor's lock
+   * (WorkPlanRepository.planHead), then the tenant's schedule lock. A plan edit and a task record for the same
+   * job therefore run one after the other, so the effective plan read below is the committed one.
+   */
+  private async lock(client: PoolClient, tenantId: string, jobId: string) {
+    await client.query(`SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE`, [tenantId, jobId]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${tenantId}`]);
   }
 
   private async clock(client: PoolClient) {

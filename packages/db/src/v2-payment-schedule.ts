@@ -45,24 +45,35 @@ export const pounds = (pence: number) => {
   return `${exact < 0n ? "-" : ""}${absolute / 100n}.${String(absolute % 100n).padStart(2, "0")}`;
 };
 
-/** The last stage is the explicit remainder; the existing half-even kernel owns rounding. */
+/**
+ * Every entered split is honoured or the schedule is refused; nothing is capped or silently replaced.
+ * Fixed stages take their exact amount. Percentage stages share what the fixed stages leave, must add up to
+ * exactly 100%, and the last percentage stage takes the half-even rounding pennies. With no percentage stage the
+ * fixed amounts must add up to the total exactly.
+ */
 export function initialStageAmounts(total: number, stages: PaymentStage[]): number[] {
   money(total);
   if (total < 0 || !stages.length) throw new PaymentScheduleError("SCHEDULE_INVALID");
-  const percentageOnly = stages.every(stage => stage.split.kind === "percentage");
-  if (percentageOnly && stages.reduce((sum, stage) => sum + parsePoundsToPence(stage.split.value), 0) !== 10000) {
+  const values = stages.map(stage => parsePoundsToPence(stage.split.value));
+  const fixed = stages.reduce((sum, stage, index) => sum + (stage.split.kind === "fixed" ? values[index]! : 0), 0);
+  const percentages = stages.flatMap((stage, index) => stage.split.kind === "percentage" ? [index] : []);
+  if (values.some(value => value < 0) || fixed > total) throw new PaymentScheduleError("SCHEDULE_INVALID");
+  if (percentages.length ? percentages.reduce((sum, index) => sum + values[index]!, 0) !== 10000 : fixed !== total) {
     throw new PaymentScheduleError("SCHEDULE_INVALID");
   }
-  let remaining = total;
-  return stages.map((stage, index) => {
-    const value = parsePoundsToPence(stage.split.value);
-    if (stage.split.kind === "percentage" && value > 10000) throw new PaymentScheduleError("SCHEDULE_INVALID");
-    const amount = index === stages.length - 1 ? remaining : stage.split.kind === "fixed" ? value :
-      Math.min(remaining, Number(multiplyRatio(BigInt(total), BigInt(value), 10000n, "half_even")));
-    if (amount < 0 || amount > remaining) throw new PaymentScheduleError("SCHEDULE_INVALID");
+  const rest = total - fixed;
+  const last = percentages.at(-1);
+  let remaining = rest;
+  const amounts = stages.map((stage, index) => {
+    if (stage.split.kind === "fixed") return values[index]!;
+    if (index === last) return remaining;
+    // The percentages add up to 100%, so this only trims a rounding penny the earlier stages already took.
+    const amount = Math.min(remaining, Number(multiplyRatio(BigInt(rest), BigInt(values[index]!), 10000n, "half_even")));
     remaining -= amount;
     return amount;
   });
+  if (amounts.reduce((sum, amount) => sum + amount, 0) !== total) throw new PaymentScheduleError("SCHEDULE_INVALID");
+  return amounts;
 }
 export type ScheduleFact = { at: string; kind: "due"; index: number } |
   { at: string; kind: "extra" | "prior_extra"; variationId: string; pence: number; approvalId?: string };

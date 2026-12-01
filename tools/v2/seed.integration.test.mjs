@@ -2078,6 +2078,77 @@ test("K5A-2 a trigger task removed from the effective plan is refused and stays 
   assert.equal((await admin.query("SELECT 1 FROM app.v2_payment_schedule_task_done WHERE command_id=$1", [done.commandId])).rowCount, 0);
 });
 
+// K5 review: task completion and plan changes take the same plan lock (the job's quote draft row) in one order.
+async function k5WaitsOnPlanLock(client = admin) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    // A row-lock wait (on the holder's transaction or the row) is visible in pg_locks to every role.
+    const { rows: [row] } = await client.query(`SELECT count(*)::int AS n FROM pg_locks
+      WHERE NOT granted AND locktype IN ('transactionid','tuple')`);
+    if (row.n) return;
+    if (Date.now() > deadline) assert.fail("no command waited on the plan lock");
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+}
+
+test("K5 review: a task removed under the plan lock while its completion waits is refused", async () => {
+  const { app, draftJob, view, custom } = await k5CustomTaskJob();
+  await app.paymentSchedule.set(draftJob, k5Command(view, [{ kind: "acceptance" }, custom, { kind: "date", date: "2099-01-01" }]));
+  const done = k5TaskDone(view, custom);
+  // A second connection changes the plan the way a plan command does: plan lock first, then the change.
+  const plan = await admin.connect();
+  let completing;
+  try {
+    await plan.query("BEGIN");
+    await plan.query("SELECT 1 FROM app.quote_draft WHERE job_id=$1 FOR UPDATE", [draftJob]);
+    await plan.query(`DELETE FROM app.v2_work_plan_edit WHERE job_id=$1 AND scope_item_id=$2 AND template_task_key=$3`,
+      [draftJob, custom.scopeItemId, customTaskKey]);
+    completing = app.paymentSchedule.set(draftJob, done).then(() => "recorded", error => error.code ?? error.message);
+    await k5WaitsOnPlanLock(plan);
+    await plan.query("COMMIT");
+  } catch (error) {
+    await plan.query("ROLLBACK");
+    throw error;
+  } finally { plan.release(); }
+  assert.equal(await completing, "SCHEDULE_INVALID", "the completion reads the plan after the removal commits");
+  assert.deepEqual(await frozenRows(draftJob, done.commandId), []);
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_payment_schedule_task_done WHERE command_id=$1", [done.commandId])).rowCount, 0);
+});
+
+test("K5 review: a plan edit waits for a task completion holding the plan lock, and both land", async () => {
+  const { app, draftJob, sessionId, view, custom, read, edit } = await k5CustomTaskJob();
+  await app.paymentSchedule.set(draftJob, k5Command(view, [{ kind: "acceptance" }, custom, { kind: "date", date: "2099-01-01" }]));
+  const done = k5TaskDone(view, custom);
+  let reach, release;
+  const reached = new Promise(resolve => { reach = resolve; }), open = new Promise(resolve => { release = resolve; });
+  // Hold the completion at COMMIT, after it has recorded the task and frozen its stage.
+  const held = { query: (...args) => runtime.query(...args), async connect() {
+    const client = await runtime.connect(), query = client.query.bind(client), free = client.release.bind(client);
+    let recorded = false;
+    client.query = async (sql, ...rest) => {
+      const text = typeof sql === "string" ? sql : sql?.text ?? "";
+      if (/INSERT INTO app\.v2_payment_schedule_task_done/u.test(text)) recorded = true;
+      if (text === "COMMIT" && recorded) { recorded = false; reach(); await open; }
+      return query(sql, ...rest);
+    };
+    client.release = (...args) => { client.query = query; return free(...args); };
+    return client;
+  } };
+  const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const completing = new PaymentScheduleRepository(held).recordTaskDone(context, draftJob, sessionId, done);
+  await reached;
+  const plan = await read();
+  const editing = edit(planEdit(plan, { scopeItemId: custom.scopeItemId, key: customTaskKey }, { durationMinutes: 50 }));
+  await k5WaitsOnPlanLock();
+  release();
+  const [receipt] = await Promise.all([completing, editing]);
+  assert.equal(receipt.commandId, done.commandId);
+  assert.deepEqual((await frozenRows(draftJob, done.commandId)).map(row => row.stage_index), [1]);
+  const after = await read();
+  assert.equal(after.tasks.find(task => task.scopeItemId === custom.scopeItemId && task.key === customTaskKey).durationMinutes, 50);
+});
+
 // Hold one approval transaction open at COMMIT, so it starts before a task-done command but commits after it.
 function heldCommitPool() {
   let gate = null;

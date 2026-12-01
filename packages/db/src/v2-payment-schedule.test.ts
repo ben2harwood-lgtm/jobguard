@@ -16,6 +16,30 @@ describe("K5A payment schedule", () => {
       { ...stages[1]!, split: { kind: "percentage", value: "100" } }])).toEqual([1001,9000]);
     expect(() => initialStageAmounts(100, [{ ...stages[0]!, split: { kind: "fixed", value: "2.00" } }, stages[1]!])).toThrow();
   });
+  it("honours every entered split: a single stage, mixed splits and over-allocation", () => {
+    const pct = (value: string) => ({ ...stages[0]!, split: { kind: "percentage" as const, value } });
+    const fix = (value: string) => ({ ...stages[0]!, split: { kind: "fixed" as const, value } });
+    // A single stage entered as 10% is refused, never stretched to 100%.
+    expect(() => initialStageAmounts(10000, [pct("10")])).toThrow();
+    expect(initialStageAmounts(10000, [pct("100")])).toEqual([10000]);
+    expect(() => initialStageAmounts(10000, [fix("50.00")])).toThrow();
+    expect(initialStageAmounts(10000, [fix("100.00")])).toEqual([10000]);
+    // Percentages share what the fixed stages leave, wherever the fixed stage sits.
+    expect(initialStageAmounts(10001, [fix("10.01"), pct("50"), pct("50")])).toEqual([1001, 4500, 4500]);
+    expect(initialStageAmounts(10001, [pct("50"), fix("10.01"), pct("50")])).toEqual([4500, 1001, 4500]);
+    expect(initialStageAmounts(10000, [pct("25"), pct("75"), fix("20.00")])).toEqual([2000, 6000, 2000]);
+    // A mixed schedule whose percentages do not make 100% is refused, not capped.
+    expect(() => initialStageAmounts(10000, [fix("10.00"), pct("60"), pct("60")])).toThrow();
+    expect(() => initialStageAmounts(10000, [fix("10.00"), pct("30"), pct("30")])).toThrow();
+    expect(() => initialStageAmounts(10000, [pct("10"), fix("10.00")])).toThrow();
+    // Fixed stages over the total are refused.
+    expect(() => initialStageAmounts(10000, [fix("60.00"), fix("60.00"), pct("100")])).toThrow();
+    expect(() => initialStageAmounts(10000, [fix("60.00"), fix("60.00")])).toThrow();
+    for (let total = 0; total < 500; total++) {
+      expect(initialStageAmounts(total, [pct("33.33"), fix(total ? "0.01" : "0.00"), pct("66.67")])
+        .reduce((a, b) => a + b, 0)).toBe(total);
+    }
+  });
   it("freezes due amounts and re-splits only planned stages", () => {
     const result = projectPaymentSchedule(10000, stages, [due(0), extra(700)], now);
     expect(result.stages.map(stage => stage.amount)).toEqual(["30.00", "44.00", "33.00"]);
