@@ -370,9 +370,9 @@ const listedPricesGross = new RegExp([
 ].join("|"), "iu");
 // #1132 pre-review 7309821189 P1-6, general fail-safe: VAT-inclusive words anywhere that do not follow an amount ("All
 // inc VAT.", "Everything I've quoted includes VAT", "VAT is included in all prices", "£300 and £200, both including VAT",
-// "ITEM: Fit door including VAT | £120") make every price gross, so each is asked about and none is kept as net. Words
+// "ITEM: Fit door including VAT | £120", #1168 desktop review 7329833993: "VAT's included") make every price gross, so each is asked about and none is kept as net. Words
 // right after an amount ("£120 including VAT") stay with that one price. Every part is bounded: no nested repetition.
-const grossVatWords = /\b(?:inc|incl|including|inclusive\s+of|includes?|included|with)\.?\s{1,3}(?:the\s{1,3})?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|\b(?:vat|v\.a\.t\.?)\s{1,3}(?:(?:is|are)\s{1,3}(?:all\s{1,3})?)?(?:inc|incl|included|inclusive|includes?)\b/giu;
+const grossVatWords = /\b(?:inc|incl|including|inclusive\s+of|includes?|included|with)\.?\s{1,3}(?:the\s{1,3})?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|\b(?:vat|v\.a\.t\.?)(?:['’]s)?\s{1,3}(?:(?:is|are)\s{1,3}(?:all\s{1,3})?)?(?:inc|incl|included|inclusive|includes?)\b/giu;
 const amountJustBefore = new RegExp(`(?:[£€$]\\s?\\d[\\d,]{0,15}(?:\\.\\d{1,2})?|\\d[\\d,]{0,15}(?:\\.\\d{1,2})?\\s?(?:k|pounds?|quid)?|\\b(?:${numberWord}|hundred|thousand|grand)(?:\\s(?:pounds?|quid))?)[\\s,]{0,3}(?:(?:for|at)\\s)?$`, "iu");
 export const allPricesGross = {
   test(text: string): boolean {

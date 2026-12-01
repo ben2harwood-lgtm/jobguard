@@ -680,3 +680,23 @@ describe("#1156 desktop review 7317100003: \"VAT is included\" after a price is 
     expect(read.questions.map(q => q.question.value).join(" ")).toMatch(/Confirm VAT/u);
   });
 });
+
+describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes every price gross", () => {
+  const totalSaved = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-vat-job-wide")).lines
+    .reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0);
+  it.each([
+    "Paint the wall £300. Tile the floor £200. VAT's included in all prices.",
+    "Paint the wall £300. Tile the floor £200. VAT’s included.",
+    "Paint the wall £300. Tile the floor £200. VAT is included in all prices.",
+  ])("no net rate is kept in either reader, the builder is asked, and the saved proposal prices nothing: %s", async text => {
+    expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
+    expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
+    expect(capture(text).questions.length).toBeGreaterThan(0);
+    expect(await totalSaved(text)).toBe(0);
+  });
+  it.each(["VAT's not included", "VAT is not included"])("\"%s\" said job-wide is not read as gross: both figures are kept", phrase => {
+    const text = `Paint the wall £300. Tile the floor £200. ${phrase}.`;
+    expect(capture(text).lines.map(line => line.unitPricePence.value).slice(0, 2)).toEqual([30000, 20000]);
+    expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value).slice(0, 2)).toEqual([30000, 20000]);
+  });
+});
