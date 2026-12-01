@@ -55,10 +55,12 @@ export const workClause = (value: string, alreadyVisible = false) => {
 };
 // A room before a verb is work; a named job such as "Kitchen refit" is a title.
 const roomWorkPrefix = new RegExp(`^${roomLead}${roomPart}\\s+`, "iu");
+const roomLabelPrefix = new RegExp(`^${roomLead}${roomPart}\\s*[:,–-]\\s*`, "iu");
 const captureWorkClause = (value: string, alreadyVisible = false) => {
   const visible = alreadyVisible ? value : visibleWorkText(value);
   if (workClause(visible, true)) return true;
-  const room = roomWorkPrefix.exec(visible);
+  // "Kitchen: fit door £100" is work after a room label, so a correction after it can target it (#1140 pre-review).
+  const room = roomWorkPrefix.exec(visible) ?? roomLabelPrefix.exec(visible);
   const rest = room ? visible.slice(room[0].length) : "";
   return !!rest && !/^(?:refit|re-fit|refurb(?:ishment)?|job|conversion|renovation|makeover|works?)\b/iu.test(rest) && workClause(rest, true);
 };
@@ -138,7 +140,9 @@ const correctionWork = new RegExp(`\\bmake\\s+that\\s+(?!(?:${correctionNotObjec
 export function correctionWorkClauses(text: string, corrections: readonly Cell[], seen = new Set<number>()): { text: string; start: number }[] {
   return corrections.flatMap(chunk => (chunk.correction ?? "").split("; ").flatMap(said => {
     const found = correctionWork.exec(said);
-    const at = found ? text.indexOf(said, chunk.start) : -1;
+    // Reader A moves a chunk's start past its room label ("Kitchen: fit door …"), while the correction keeps the label.
+    const after = found ? text.indexOf(said, chunk.start) : -1;
+    const at = after >= 0 || !found ? after : text.lastIndexOf(said, chunk.start);
     // "make that fit a fire door" names the replacement work itself: the correction question already covers it.
     if (!found || at < 0 || seen.has(at + found.index) || spokenVerb.test(found[0].replace(/^make\s+that\s+/iu, ""))) return [];
     seen.add(at + found.index);
