@@ -4117,6 +4117,23 @@ test("fourth desktop review P1-4: a flat quote issued before the upgrade reopens
   assert.equal((await admin.query("SELECT accepted_quote_version_id FROM app.job WHERE id = $1", [job])).rows[0].accepted_quote_version_id, first.view.documentId);
   } finally { await profiles.save(context, profile); }
 });
+test("sixth desktop review P1-6: a sent copy passed over by a newer version is not reopened; a fresh preview is made for approval", async () => {
+  const email = "customer@jobguard-v2.invalid";
+  const { app, jobId: job, ids, save, preview } = await sqeQuote("builder", email);
+  await save(0, sqeLayout("itemised")(ids));
+  const first = await preview();
+  const { cookies } = await signIn("builder");
+  await app.quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: first.view.documentId, contentHash: first.view.contentHash, recipient: email });
+  assert.equal((await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId: first.view.documentId, mode: "success" } }))).status, "simulated_delivery");
+  // Before anyone else's preview, the sent copy is the one reopened.
+  assert.equal((await preview()).view.documentId, first.view.documentId);
+  const other = await app.quote.preview(job, { version: "quote-preview-command.v1", recipient: "second-builder@jobguard-v2.invalid" });
+  assert.notEqual(other.view.documentId, first.view.documentId);
+  const again = await preview();
+  assert.ok(![first.view.documentId, other.view.documentId].includes(again.view.documentId), "a fresh preview, not the passed-over sent copy");
+  assert.ok(again.view.documentVersion > other.view.documentVersion);
+});
 test("Q99 refusals: other firm, other session, bad digest, oversized or non-.invalid content, revoked or expired, other job", async () => {
   const w = await q99Quote();
   const second = await signIn("second-builder");
