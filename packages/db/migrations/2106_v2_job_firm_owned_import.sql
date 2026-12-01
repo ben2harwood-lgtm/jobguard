@@ -178,6 +178,9 @@ BEGIN
         WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
       OR (st = 'customer_invoice' AND EXISTS (SELECT 1 FROM app.customer_invoice x
         WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
+      -- A practice customer link (2103) names its grant (pre-review P1 on cb445907).
+      OR (st = 'customer_portal' AND EXISTS (SELECT 1 FROM app.customer_portal_grant x
+        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
       %s);
   END
   $fn$;
@@ -278,8 +281,11 @@ BEGIN
     SELECT array_agg(DISTINCT lower(m.id[1])::uuid) INTO ids FROM regexp_matches(sr || ' ' || coalesce(p::text, ''),
       '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id);
     IF ids IS NULL THEN RETURN false; END IF;
+    -- A customer link's audit events name only its grant or session (pre-review P1 on cb445907).
     SELECT array_agg(DISTINCT x.id) INTO named FROM app.job x WHERE x.tenant_id = t AND x.id IN (
-      SELECT unnest(ids) UNION SELECT q.job_id FROM app.quote_document_version q WHERE q.tenant_id = t AND q.id = ANY (ids));
+      SELECT unnest(ids) UNION SELECT q.job_id FROM app.quote_document_version q WHERE q.tenant_id = t AND q.id = ANY (ids)
+      UNION SELECT g.job_id FROM app.customer_portal_grant g WHERE g.tenant_id = t AND g.id = ANY (ids)
+      UNION SELECT c.job_id FROM app.customer_portal_session c WHERE c.tenant_id = t AND c.id = ANY (ids));
     IF named IS NOT NULL THEN
       firm := app.current_firm_profile_key();
       -- v2_job_hidden's rule, with the firm read once.

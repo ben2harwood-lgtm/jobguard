@@ -170,3 +170,11 @@ a party no visible job reaches is hidden, failing closed.
   tenants keep the mid-capture rule.
 - Q89 covers a due follow-up's reminder approval (decision, due decision, authorization, outbox row, receipt: owner
   reads all five, the other firm none) and an unclaimed source (neither firm reads it).
+
+## Practice customer links (pre-review P1 on cb445907)
+
+- 2103's practice customer link writes a decision about its grant (`customer_portal`), an authorization and a fake
+  email row naming the customer's address, and audit events naming only the grant. `v2_decision_subject_hidden`
+  resolves a `customer_portal` subject through `customer_portal_grant`, and `v2_audit_hidden` reads a grant's or a
+  customer session's job, so receipts and audit events follow. A Q99 knock-on test checks that the issuing firm reads
+  every row and the other firm none.

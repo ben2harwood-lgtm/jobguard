@@ -4618,6 +4618,32 @@ test("Q99 knock-on: a customer of one firm's V2 job can't reach the other firm's
   assert.deepEqual(await q99Effects(), before);
 });
 
+// Pre-review P1 on cb445907: a practice customer link writes a decision about its grant, an authorization and a fake
+// email row naming the customer's address, a receipt and audit events. All of them are the issuing firm's only.
+test("Q99 knock-on: a practice customer link's decision, authorization, email row, receipts and audit are its firm's only", async () => {
+  const w = await q99Quote("builder");
+  assert.equal((await json(await q99Issue(w))).delivery, "simulated_delivery");
+  const { rows: [g] } = await admin.query(`SELECT g.id, g.outbox_id, o.authorization_id, a.decision_id FROM app.customer_portal_grant g
+    JOIN app.action_outbox o ON (o.tenant_id, o.id) = (g.tenant_id, g.outbox_id)
+    JOIN app.action_authorization a ON (a.tenant_id, a.id) = (o.tenant_id, o.authorization_id) WHERE g.job_id = $1`, [w.job]);
+  const named = [g.id, g.outbox_id, g.authorization_id, g.decision_id].join("|");
+  const counts = async query => [
+    (await query("SELECT count(*)::int AS n FROM app.decision WHERE id = $1", [g.decision_id])).rows[0].n,
+    (await query("SELECT count(*)::int AS n FROM app.action_authorization WHERE id = $1", [g.authorization_id])).rows[0].n,
+    (await query("SELECT count(*)::int AS n FROM app.action_outbox WHERE id = $1", [g.outbox_id])).rows[0].n,
+    (await query("SELECT count(*)::int AS n FROM app.command_receipt WHERE (semantic_key || ' ' || coalesce(result::text, '')) ~ $1", [named])).rows[0].n,
+    (await query("SELECT count(*)::int AS n FROM app.audit_event WHERE (subject_ref || ' ' || coalesce(payload::text, '')) ~ $1", [named])).rows[0].n];
+  const all = await counts((sql, values) => admin.query(sql, values));
+  assert.deepEqual(all.slice(0, 3), [1, 1, 1]);
+  assert.ok(all[4] > 0, "the link is audited");
+  const scoped = async sessionId => {
+    const { context } = await authenticatePracticeSession(runtime, sessionId);
+    return withTenant(runtime, context, db => counts((sql, values) => db.$client.query(sql, values)));
+  };
+  assert.deepEqual(await scoped(w.sessionId), all, "the issuing firm reads every row of its link");
+  assert.deepEqual(await scoped((await signIn("second-builder")).sessionId), [0, 0, 0, 0, 0], "the other firm reads none");
+});
+
 test("Q99 knock-on: practice pay-now in V2 reads a real practice invoice, and writes, queues and sends nothing", async () => {
   const a = await q99Linked();
   const { prosrc } = await q99Catalog("identity.customer_practice_pay_now");
