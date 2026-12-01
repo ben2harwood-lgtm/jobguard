@@ -3,6 +3,7 @@ export * from "./work-plan.application.js";
 export * from "./measurement.application.js";
 export * from "./materials.application.js";
 export * from "./crew-contact.application.js";
+export * from "./crew-brief.application.js";
 export * from "./price-book.application.js";
 export * from "./site-attendance.application.js";
 // V2-E5A

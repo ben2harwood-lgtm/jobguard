@@ -8,7 +8,7 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY } from "../../packages/core/dist/index.js";
-import { DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
+import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-F8
@@ -395,6 +395,7 @@ test("forced work plan policies isolate the second firm's real and shared practi
 });
 
 const planQuery = { version: "work-plan-query.v1" };
+const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
@@ -800,7 +801,7 @@ test("C7 effectCounts counts every app enqueue, even one already drained, and le
 test("exact acceptance freezes the issued revision without scheduling, sending, booking, ordering or charging", async () => {
   const { draftJob, lines, save, read, edit } = await draftForPlan();
   const { sessionId, realContext, cookies } = await signIn("builder");
-  const { parties, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const { parties, quote, workPlan, crewBriefs } = createWorkspaceApplication({ pool: runtime, sessionId });
   const partyView = await parties.view({ sessionId }, draftJob);
   const customer = { version: "customer.v1", type: "person", name: "Fictional V2 Customer",
     email: "customer@jobguard-v2.invalid", phone: "+447700900042" };
@@ -860,9 +861,24 @@ test("exact acceptance freezes the issued revision without scheduling, sending, 
   const otherPlan = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).workPlan;
   await assert.rejects(otherPlan.exportInternal(draftJob, planQuery), { code: "NOT_FOUND" });
 
+  // D4 (desktop review P2 on 097eff78): a crew brief made while accepted is kept after cancellation, but reads
+  // as out of date and can't be exported or made again until the job is accepted again.
+  const briefTrade = edited.tasks[0].trade;
+  const briefCommand = expectedVersion => ({ version: "v2-crew-brief-command.v1", commandId: randomUUID(), trade: briefTrade,
+    expectedVersion, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] });
+  const briefBefore = await crewBriefs.generate(draftJob, briefCommand(0));
+  const briefNow = async () => (await crewBriefs.read(draftJob, { version: "v2-crew-brief-query.v1", trade: briefTrade }))[0];
+  assert.equal((await briefNow()).current, true);
+  await crewBriefs.exportInternal(draftJob, briefTrade);
+
   const cancel = await quote.disposition(draftJob, { ...target, version: "quote-disposition-command.v1",
     commandId: randomUUID(), kind: "acceptance_cancelled", occurredAt: new Date().toISOString() });
   assert.equal(cancel.jobStatus, "quoting");
+  const keptBrief = await briefNow();
+  assert.deepEqual({ ...keptBrief, current: true }, { ...briefBefore, current: true }, "the brief itself is kept");
+  assert.equal(keptBrief.current, false, "a brief after cancellation is out of date");
+  await assert.rejects(crewBriefs.exportInternal(draftJob, briefTrade), { code: "CREW_BRIEF_OUT_OF_DATE" });
+  await assert.rejects(crewBriefs.generate(draftJob, briefCommand(briefBefore.version)), { code: "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED" });
   assert.equal(cancel.activeAcceptance, null);
   assert.equal(cancel.events.at(-1).kind, "acceptance_cancelled");
   const { rows: [retained] } = await admin.query("SELECT document_id, document_hash FROM app.quote_acceptance WHERE id=$1",
@@ -895,6 +911,21 @@ async function verifyTenantChain(tenantId) {
     FROM app.audit_event WHERE tenant_id = $1 ORDER BY sequence`, [tenantId]);
   assert.ok(rows.length > 0);
   assert.doesNotThrow(() => verifyAuditChain(rows));
+}
+
+// Generates a crew brief and rolls it back, so a test can check the brief mid-way and leave nothing stored.
+async function previewBrief(sessionId, trade) {
+  const rollingBack = { async connect() {
+    const client = await runtime.connect();
+    const query = client.query.bind(client);
+    client.query = (sql, ...rest) => query(sql === "COMMIT" ? "ROLLBACK" : sql, ...rest);
+    const release = client.release.bind(client);
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  return new CrewBriefRepository(rollingBack).generate(context, jobId, sessionId, { version: "v2-crew-brief-command.v1",
+    commandId: randomUUID(), trade, expectedVersion: 0, accessWindow: "Any weekday", photoIds: [] });
 }
 
 test("existing Switch live activates a plan once and only approved variation revisions regenerate money scope", async () => {
@@ -981,6 +1012,17 @@ test("existing Switch live activates a plan once and only approved variation rev
     scheduledDate: "2026-12-10", assignee: "Fictional Jo Joiner" });
   assert.deepEqual(updated.unplanned, live.unplanned);
   assert.deepEqual(updated.agreement, expected);
+  // The joiner's crew brief carries the planned extra with its edits, and still no money. A custom task's title is
+  // the extra's own wording, so the brief gives it a fixed name and no description (D4 scope cut); an assignee typed
+  // on the plan is unverified text, so it is left out too (desktop P1 on 9bcbfc14).
+  const joinerBrief = await previewBrief(sessionId, "joiner");
+  assert.deepEqual(joinerBrief.content.tasks.map(task => [task.scopeItemId, task.taskKey, task.title, task.scope, task.visit,
+    task.owner]), [[scopeItemId, customTaskKey, "Planned task", { quantity: "1", unit: "item" },
+    "2026-12-10", null]]);
+  // "joiner" was typed on the plan, not a template trade, so the crew sees the fixed trade name.
+  assert.equal(joinerBrief.content.trade, "Trade on the plan");
+  assert.doesNotMatch(JSON.stringify(joinerBrief.content), /Add trim/u);
+  assert.doesNotMatch(JSON.stringify(joinerBrief.content).replace(uuidPattern, "<id>"), /12500|pence|price/iu);
   const { rows: saved } = await admin.query(`SELECT variation_revision_id FROM app.v2_work_plan_edit
     WHERE (job_id, scope_item_id) = ($1, $2)`, [jobId, scopeItemId]);
   assert.deepEqual(saved, [{ variation_revision_id: revisionId }, { variation_revision_id: revisionId }]);
@@ -1023,6 +1065,8 @@ test("existing Switch live activates a plan once and only approved variation rev
   assert.deepEqual(revised.agreement.approvedVariations.map(item => [item.scopeItemId, item.revisionId, item.signedDeltaPence]),
     [[scopeItemId, pendingId, 35000]]);
   assert.deepEqual(revised.tasks[1], { ...updated.tasks[1], title: "Unapproved replacement trim", needsReview: true });
+  assert.equal((await previewBrief(sessionId, "joiner")).content.tasks[0].needsReview, true,
+    "the crew brief keeps the plan's review flag");
   assert.deepEqual(revised.unplanned, live.unplanned);
   assert.equal(revised.scopeItems.find(item => item.scopeItemId === scopeItemId).variationRevisionId, pendingId);
   await assert.rejects(workPlan.edit(jobId, { ...planEdit(revised, revised.tasks[1], { durationMinutes: 60 }),
@@ -1034,6 +1078,7 @@ test("existing Switch live activates a plan once and only approved variation rev
   const replanned = await workPlan.read(jobId, planQuery);
   assert.equal(replanned.tasks[1].durationMinutes, 60);
   assert.equal(replanned.tasks[1].needsReview, undefined, "an edit against the approved revision clears the review flag");
+  assert.equal("needsReview" in (await previewBrief(sessionId, "joiner")).content.tasks[0], false);
 
   // An approved omission is removed work: its money stays in the agreement, but it never becomes a task,
   // even under a tiling parent whose template tasks would otherwise match.
@@ -1082,6 +1127,12 @@ test("existing Switch live activates a plan once and only approved variation rev
     { scopeItemId, title: "Trim no longer needed", reason: "omission", planningDropped: true });
   assert.equal(flipped.agreement.approvedVariations.find(item => item.scopeItemId === scopeItemId).signedDeltaPence, -12500);
   assert.equal(flipped.version, replanned.version, "removal by approval records no plan edit");
+  // Omitted and no-charge extras are not crew work either.
+  await assert.rejects(previewBrief(sessionId, "joiner"), { code: "CREW_BRIEF_TRADE_NOT_FOUND" });
+  assert.deepEqual((await previewBrief(sessionId, "tiler")).content.tasks.map(task => task.scopeItemId),
+    flipped.tasks.filter(task => task.trade === "tiler").map(task => task.scopeItemId));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_brief WHERE job_id = $1", [jobId])).rows[0].n, 0,
+    "previews leave no brief behind");
   assert.deepEqual(await effectCounts(), beforeApproval, "omissions schedule, send, book, order and charge nothing");
 
   const state = await workState.get(jobId);
@@ -1709,6 +1760,321 @@ test("measurement commands remain disabled outside local V2", async () => {
   } finally {
     if (previous === undefined) delete process.env.JOBGUARD_LOCAL_V2;
     else process.env.JOBGUARD_LOCAL_V2 = previous;
+  }
+});
+
+const briefQuery = { version: "v2-crew-brief-query.v1" };
+
+async function plantPhoto(targetJobId, scopeItemId, contentType = "image/jpeg", evidenceType = "site_photo") {
+  const uploadId = randomUUID();
+  const evidenceId = randomUUID();
+  const sha = randomUUID().replaceAll("-", "").repeat(2);
+  const objectKey = `v2-brief-test/${evidenceId}`;
+  // Stands in for photos verified on site while the job was live. An earlier test
+  // has since closed the seeded job, so skip the site-work triggers for this fixture only.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(`INSERT INTO app.evidence_upload (id, tenant_id, job_id, scope_item_id, object_key, expected_sha256,
+      expected_content_type, maximum_bytes, retention_class, state, object_version_id, server_verified_at, expires_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,1024,'standard_evidence','verified','v1',now(),now() + interval '1 day')`,
+    [uploadId, DEMO_TENANT_ID, targetJobId, scopeItemId, objectKey, sha, contentType]);
+    await admin.query(`INSERT INTO app.evidence_object (id, tenant_id, upload_id, job_id, scope_item_id, kind, evidence_type,
+      object_key, object_version_id, sha256, byte_length, content_type, retention_class, server_received_at, server_verified_at)
+      VALUES ($1,$2,$3,$4,$5,'original',$9,$6,'v1',$7,512,$8,'standard_evidence',now(),now())`,
+    [evidenceId, DEMO_TENANT_ID, uploadId, targetJobId, scopeItemId, objectKey, sha, contentType, evidenceType]);
+    await admin.query("COMMIT");
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+  return evidenceId;
+}
+
+// The latest closed or reopened event on a job, as the crew brief reads it.
+const lastCloseEvent = async targetJobId => (await admin.query(`SELECT id, kind FROM app.job_work_state_event
+  WHERE job_id = $1 AND kind IN ('closed', 'reopened') ORDER BY sequence DESC LIMIT 1`, [targetJobId])).rows[0];
+
+// Stands in for a close or a reopen. Reopening needs capacity admission, which the practice sandbox does not have
+// (see E5A), so this fixture writes the event with its receipt checks skipped.
+async function plantWorkEvent(targetJobId, kind, predecessorId = null) {
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(`INSERT INTO app.job_work_state_event (tenant_id, job_id, id, sequence, kind, fact_at,
+      actor_membership_id, command_id, predecessor_id, close_reason, close_note, request_hash, audit_event_id)
+      SELECT j.tenant_id, j.id, $2, COALESCE((SELECT max(w.sequence) FROM app.job_work_state_event w
+        WHERE (w.tenant_id, w.job_id) = (j.tenant_id, j.id)), 0) + 1, $3, now(),
+        (SELECT m.id FROM app.membership m WHERE m.tenant_id = j.tenant_id ORDER BY m.id LIMIT 1), $4, $5,
+        CASE WHEN $3 = 'closed' THEN 'cancelled_by_customer' END, CASE WHEN $3 = 'closed' THEN 'Fictional close' END,
+        repeat('a', 64), $6
+      FROM app.job j WHERE j.id = $1`, [targetJobId, randomUUID(), kind, randomUUID(), predecessorId, randomUUID()]);
+    await admin.query("COMMIT");
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+}
+
+async function briefSetup() {
+  // An earlier case closed the seeded job, and a closed job briefs no crew: these cases brief it as reopened.
+  const last = await lastCloseEvent(jobId);
+  if (last?.kind === "closed") await plantWorkEvent(jobId, "reopened", last.id);
+  const owner = await signIn("builder");
+  const { crewBriefs, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const { quoteRevisionId } = await acceptedPlanSource();
+  const { rows: scope } = await admin.query(`SELECT scope_item_id, category FROM app.quote_line
+    WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3) AND included`, [DEMO_TENANT_ID, jobId, quoteRevisionId]);
+  const tilingId = scope.find(line => line.category === "Tiling").scope_item_id;
+  const decoratingId = scope.find(line => line.category === "Decorating").scope_item_id;
+  const command = (trade, fields = {}) => ({ version: "v2-crew-brief-command.v1", commandId: randomUUID(), trade,
+    expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [], ...fields });
+  return { owner, crewBriefs, workPlan, quoteRevisionId, tilingId, decoratingId, command };
+}
+
+const briefEvents = async () => (await admin.query(`SELECT tenant_id, actor_ref, payload FROM app.audit_event
+  WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = 'v2_crew_brief.generated' ORDER BY sequence`, [jobId])).rows;
+
+const briefRows = async () => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.v2_crew_brief WHERE job_id = $1) AS briefs,
+  (SELECT count(*)::int FROM app.v2_crew_brief_photo WHERE job_id = $1) AS photos,
+  (SELECT count(*)::int FROM app.v2_crew_brief_command WHERE job_id = $1) AS receipts`, [jobId])).rows[0];
+
+test("each trade's unpriced brief has only its own tasks and picked photos, and generating twice keeps one current brief", async () => {
+  const { owner, crewBriefs, workPlan, quoteRevisionId, tilingId, decoratingId, command } = await briefSetup();
+  const before = await effectCounts();
+  assert.deepEqual(await crewBriefs.read(jobId, briefQuery), []);
+  const tilerPhoto = await plantPhoto(jobId, tilingId);
+  const hallPhoto = await plantPhoto(jobId, decoratingId);
+  const pdf = await plantPhoto(jobId, tilingId, "application/pdf");
+  const { rows: [other] } = await admin.query("SELECT id FROM app.job WHERE tenant_id = $1 AND id <> $2 LIMIT 1",
+    [DEMO_TENANT_ID, jobId]);
+  const elsewhere = await plantPhoto(other.id, null);
+  for (const photoIds of [[pdf], [elsewhere], [randomUUID()]]) {
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler", { photoIds })), { code: "CREW_BRIEF_PHOTO_NOT_FOUND" });
+  }
+  await assert.rejects(crewBriefs.generate(jobId, command("plumber")), { code: "CREW_BRIEF_TRADE_NOT_FOUND" });
+  for (const bad of [{ photoIds: [tilerPhoto, tilerPhoto] }, { accessWindow: " " }, { trade: "" }, { price: 1 }]) {
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler", bad)), { code: "CREW_BRIEF_INVALID_COMMAND" });
+  }
+
+  const tiler = command("tiler", { photoIds: [tilerPhoto] });
+  const [first, replay] = await Promise.all([crewBriefs.generate(jobId, tiler), crewBriefs.generate(jobId, tiler)]);
+  assert.deepEqual(replay, first);
+  assert.equal(first.version, 1);
+  assert.equal(first.actorMembershipId, owner.membershipId);
+  // Visit comes from the plan; the Switch live test edited whichever task the seed put first. An owner is shown only
+  // from a crew record, so a name typed on the plan is left out (desktop P1 on 9bcbfc14).
+  const livePlan = await workPlan.read(jobId, planQuery);
+  const planned = key => livePlan.tasks.find(task => task.key === key);
+  const visit = key => planned(key).scheduledDate ?? null;
+  assert.deepEqual(first.content, {
+    version: "v2-crew-brief.v4", trade: "tiler", quoteRevisionId,
+    accessWindow: "Weekdays 08:30 to 16:00",
+    tasks: [
+      { position: 1, scopeItemId: tilingId, taskKey: "tiling-prepare", title: "Prepare the surface",
+        scope: { quantity: "6", unit: "m2" },
+        durationMinutes: 60, visit: visit("tiling-prepare"), owner: null,
+        proofNeeded: ["Photo of the prepared surface"] },
+      { position: 2, scopeItemId: tilingId, taskKey: "tiling-tile", title: "Tile and grout",
+        scope: { quantity: "6", unit: "m2" },
+        durationMinutes: 240, visit: visit("tiling-tile"), owner: null,
+        proofNeeded: ["Photo of the finished tiling"] },
+    ],
+    photos: [{ evidenceId: tilerPhoto, scopeItemId: tilingId, contentType: "image/jpeg" }],
+    proofNeeded: ["Photo of the prepared surface", "Photo of the finished tiling"],
+  });
+  const decorator = await crewBriefs.generate(jobId, command("decorator", { photoIds: [hallPhoto] }));
+  assert.deepEqual(decorator.content.tasks.map(task => task.title),
+    ["Protect and prepare", "Paint and finish"]);
+  assert.deepEqual(decorator.content.photos.map(photo => photo.evidenceId), [hallPhoto]);
+  assert.deepEqual(decorator.content.tasks.map(task => task.scopeItemId), [decoratingId, decoratingId]);
+  // Each brief task carries the plan task's key, so progress can name the exact task.
+  assert.deepEqual(decorator.content.tasks.map(task => task.taskKey),
+    decorator.content.tasks.map(task => livePlan.tasks.find(item => item.title === task.title).key));
+  assert.ok(livePlan.tasks.some(task => task.assignee === "Fictional Tiler"), "the plan keeps its typed assignee");
+  assert.deepEqual([...first.content.tasks, ...decorator.content.tasks].filter(task => task.owner), [],
+    "a name typed on the plan reaches no brief");
+  const { rows: rates } = await admin.query("SELECT unit_rate_pence::text AS rate FROM app.quote_line WHERE quote_revision_id = $1",
+    [quoteRevisionId]);
+  for (const brief of [first, decorator]) {
+    // Random ids can hold "fee" or a rate's digits (e.g. "…45bfeeed…"), so blank ids before the money checks.
+    const text = JSON.stringify(brief.content)
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu, "<id>");
+    assert.doesNotMatch(text, /pence|price|rate|total|£|cost|fee/iu);
+    for (const { rate } of rates) assert.ok(!text.includes(rate), rate);
+  }
+
+  // Same inputs again: still one current brief. Stale or altered commands are refused.
+  const repeat = command("tiler", { expectedVersion: 1, photoIds: [tilerPhoto] });
+  assert.deepEqual(await crewBriefs.generate(jobId, repeat), first);
+  assert.deepEqual(await briefRows(), { briefs: 2, photos: 2, receipts: 3 });
+  // One audit event per recorded command, in its transaction; the concurrent replay appended nothing.
+  const events = await briefEvents();
+  assert.equal(events.length, 3);
+  const { context: practice } = await authenticatePracticeSession(runtime, owner.sessionId);
+  for (const event of events) {
+    assert.equal(event.tenant_id, practice.tenantId);
+    assert.equal(event.actor_ref, `membership:${owner.membershipId}`);
+    assert.equal("version" in event.payload.references, false);
+    assert.doesNotMatch(JSON.stringify(event.payload), /tiler|decorator|fictional neighbour|splashback/iu,
+      "free text stays out of the audit payload");
+    for (const value of Object.values(event.payload.hashes)) assert.match(value, /^[a-f0-9]{64}$/u);
+  }
+  assert.deepEqual(events.map(({ payload: { references: { auditActorKind, auditActorRef, auditTrust, ...own } } }) => own), [
+    { commandId: tiler.commandId, quoteRevisionId, expectedVersion: "0", briefVersion: "1", outcome: "created",
+      taskCount: "2", photoCount: "1" },
+    { commandId: events[1].payload.references.commandId, quoteRevisionId, expectedVersion: "0", briefVersion: "1",
+      outcome: "created", taskCount: "2", photoCount: "1" },
+    { commandId: repeat.commandId, quoteRevisionId, expectedVersion: "1", briefVersion: "1", outcome: "unchanged",
+      taskCount: "2", photoCount: "1" },
+  ]);
+  // The unchanged generation keeps its own receipt: a changed replay is refused, not applied.
+  await assert.rejects(crewBriefs.generate(jobId, { ...repeat, accessWindow: "Weekends" }), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
+  await assert.rejects(crewBriefs.generate(jobId, { ...tiler, accessWindow: "Weekends" }), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
+  await assert.rejects(crewBriefs.generate(jobId, command("tiler", { photoIds: [] })), { code: "CREW_BRIEF_VERSION_CONFLICT" });
+  const revised = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: 1, photoIds: [], accessWindow: "Mornings only" }));
+  assert.equal(revised.version, 2);
+  assert.deepEqual(revised.content.photos, []);
+  assert.equal(revised.content.accessWindow, "Mornings only");
+
+  const fresh = await enterPractice(owner.signedIn, owner.csrfToken);
+  const { crewBriefs: reopened } = createWorkspaceApplication({ pool: runtime, sessionId: fresh.sessionId });
+  assert.deepEqual(await reopened.read(jobId, briefQuery), [
+    { ...decorator, current: true }, { ...revised, current: true },
+  ]);
+  assert.deepEqual(await reopened.generate(jobId, tiler), first);
+
+  // A plan change leaves the stored brief intact but no longer current.
+  const plan = await workPlan.read(jobId, planQuery);
+  const task = plan.tasks.find(item => item.trade === "tiler" && item.key === "tiling-tile");
+  await workPlan.edit(jobId, planEdit(plan, task, { scheduledDate: "2026-12-10" }));
+  const [stale] = await reopened.read(jobId, { ...briefQuery, trade: "tiler" });
+  assert.deepEqual(stale, { ...revised, current: false });
+  const refreshed = await reopened.generate(jobId, command("tiler", { expectedVersion: 2, accessWindow: "Mornings only" }));
+  assert.equal(refreshed.version, 3);
+  assert.equal(refreshed.content.tasks[1].visit, "2026-12-10");
+  // Exact replays after the plan change still return their original results, and append nothing.
+  assert.deepEqual(await reopened.generate(jobId, repeat), first);
+  assert.deepEqual(await reopened.generate(jobId, tiler), first);
+  assert.equal((await briefEvents()).length, 5);
+
+  // Fail the audit append after the brief and receipt inserts: the transaction must keep none of them.
+  const failing = {
+    async connect() {
+      const client = await runtime.connect();
+      const query = client.query.bind(client);
+      client.query = (sql, ...rest) => typeof sql === "string" && sql.includes("app.append_audit(")
+        ? Promise.reject(Object.assign(new Error("forced audit failure"), { code: "FORCED" })) : query(sql, ...rest);
+      const release = client.release.bind(client);
+      client.release = (...args) => { client.query = query; return release(...args); };
+      return client;
+    },
+  };
+  const rowsBefore = await briefRows();
+  await assert.rejects(new CrewBriefRepository(failing).generate(practice, jobId, owner.sessionId,
+    command("tiler", { expectedVersion: 3, accessWindow: "Afternoons" })), { code: "FORCED" });
+  assert.deepEqual(await briefRows(), rowsBefore, "the brief and receipt rolled back with the audit event");
+  assert.equal((await briefEvents()).length, 5);
+  await verifyTenantChain(practice.tenantId);
+
+  assert.deepEqual(await effectCounts(), before, "briefs queue, schedule, send, book, order and charge nothing");
+  const { rows: [{ paid }] } = await admin.query(`SELECT count(*)::int AS paid
+    FROM app.job_record_proposal WHERE model IS DISTINCT FROM 'fixture-capture-v1'`);
+  assert.equal(paid, 0);
+});
+
+test("a planted hidden financial finding leaves the exported briefs byte-identical", async () => {
+  const { crewBriefs, command } = await briefSetup();
+  const [decorator, tiler] = await crewBriefs.read(jobId, briefQuery);
+  const exports = () => Promise.all(["decorator", "tiler"].map(trade => crewBriefs.exportInternal(jobId, trade)));
+  const rebuild = () => Promise.all([decorator, tiler].map(brief => crewBriefs.generate(jobId, command(brief.trade, {
+    expectedVersion: brief.version, accessWindow: brief.content.accessWindow,
+    photoIds: brief.content.photos.map(photo => photo.evidenceId) }))));
+  const cleanRebuild = await rebuild();
+  const clean = await exports();
+  const rows = await briefRows();
+  rows.receipts += 2;
+  const eventCount = (await briefEvents()).length + 2;
+  const findings = await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.commercial_integrity_value_fact) AS values,
+    (SELECT count(*)::int FROM app.commercial_integrity_activity_fact) AS activities`);
+
+  // The hidden finding: a final value far below the accepted value, plus an outside-app settlement.
+  await admin.query(`INSERT INTO app.commercial_integrity_value_fact
+    (id, tenant_id, job_id, value_kind, net_value_pence, currency, source_ref, occurred_at, synthetic)
+    VALUES ($1, $2, $3, 'final', 1, 'GBP', $4, now(), true)`, [randomUUID(), DEMO_TENANT_ID, jobId, randomUUID()]);
+  await admin.query(`INSERT INTO app.commercial_integrity_activity_fact (id, tenant_id, job_id, activity_kind, occurred_at, synthetic)
+    VALUES ($1, $2, $3, 'outside_app_settlement', now(), true)`, [randomUUID(), DEMO_TENANT_ID, jobId]);
+  const planted = await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.commercial_integrity_value_fact) AS values,
+    (SELECT count(*)::int FROM app.commercial_integrity_activity_fact) AS activities`);
+  assert.deepEqual(planted.rows[0], { values: findings.rows[0].values + 1, activities: findings.rows[0].activities + 1 });
+
+  assert.deepEqual(await exports(), clean);
+  assert.deepEqual(await rebuild(), cleanRebuild);
+  assert.deepEqual(await crewBriefs.read(jobId, briefQuery), [decorator, tiler]);
+  assert.deepEqual(await briefRows(), rows);
+  // Each rebuild appended one "unchanged" event, with the same content hash with or without the finding.
+  const events = await briefEvents();
+  assert.equal(events.length, eventCount);
+  // The two rebuilds run concurrently, so compare each pair as a set.
+  const hashes = events.slice(-4).map(event => event.payload.hashes.content);
+  assert.deepEqual(hashes.slice(2).sort(), hashes.slice(0, 2).sort());
+  assert.deepEqual(events.slice(-4).map(event => event.payload.references.outcome), Array(4).fill("unchanged"));
+  const exported = JSON.parse(clean[1]);
+  assert.deepEqual(exported, { version: "v2-crew-brief-export.v1", environment: "synthetic_demo",
+    notice: "Practice sandbox — synthetic data; nothing is sent or charged", brief: tiler.content });
+});
+
+test("forced crew brief policies hide briefs and photos and reject changes from the second firm", async () => {
+  const { owner, command } = await briefSetup();
+  const outsider = await signIn("second-builder");
+  const { crewBriefs } = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(crewBriefs.read(jobId, briefQuery), { code: "NOT_FOUND" });
+  await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: 3 })), { code: "NOT_FOUND" });
+  await assert.rejects(crewBriefs.exportInternal(jobId, "tiler"), { code: "NOT_FOUND" });
+
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const { context: ownerContext } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const query = (scope, sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+  const { rows: [photo] } = await admin.query("SELECT * FROM app.v2_crew_brief_photo WHERE job_id = $1 LIMIT 1", [jobId]);
+  for (const table of ["app.v2_crew_brief", "app.v2_crew_brief_photo", "app.v2_crew_brief_command"]) {
+    const { rows: [acl] } = await admin.query(`SELECT
+      relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+      has_table_privilege('jobguard_runtime', oid, 'SELECT') AS can_read,
+      has_table_privilege('jobguard_runtime', oid, 'INSERT') AS can_insert,
+      has_table_privilege('jobguard_runtime', oid, 'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+      has_table_privilege('jobguard_identity', oid, 'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+      has_table_privilege('jobguard_worker', oid, 'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+      has_table_privilege('jobguard_infrastructure', oid, 'SELECT,INSERT,UPDATE,DELETE') AS infra_access
+      FROM pg_class WHERE oid = $1::regclass`, [table]);
+    assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+      identity_access: false, worker_access: false, infra_access: false });
+    const select = `SELECT * FROM ${table} WHERE (tenant_id, job_id) = ($1, $2)`;
+    assert.ok((await query(ownerContext, select, [DEMO_TENANT_ID, jobId])).rowCount > 0);
+    for (const scope of [outsider.realContext, context]) {
+      assert.equal((await query(scope, select, [DEMO_TENANT_ID, jobId])).rowCount, 0);
+      await assert.rejects(query(scope, `UPDATE ${table} SET trade = 'tiler' WHERE job_id = $1`, [jobId]), { code: "42501" });
+      await assert.rejects(query(scope, `DELETE FROM ${table} WHERE job_id = $1`, [jobId]), { code: "42501" });
+    }
+    assert.equal((await runtime.query(select, [DEMO_TENANT_ID, jobId])).rowCount, 0);
+  }
+  for (const scope of [outsider.realContext, context]) {
+    await assert.rejects(query(scope, `INSERT INTO app.v2_crew_brief (tenant_id, job_id, trade, expected_version, command_id,
+      quote_revision_id, access_window, content, actor_membership_id)
+      VALUES ($1, $2, 'tiler', 99, $3, $5, 'Any time', '{}', $4)`,
+    [DEMO_TENANT_ID, jobId, randomUUID(), owner.membershipId, (await acceptedPlanSource()).quoteRevisionId]),
+    { code: "42501", message: /row-level security policy/u });
+    await assert.rejects(query(scope, `INSERT INTO app.v2_crew_brief_photo
+      (tenant_id, job_id, trade, expected_version, position, evidence_id) VALUES ($1, $2, $3, $4, 20, $5)`,
+    [DEMO_TENANT_ID, jobId, photo.trade, photo.expected_version, photo.evidence_id]),
+    { code: "42501", message: /row-level security policy/u });
+    await assert.rejects(query(scope, `INSERT INTO app.v2_crew_brief_command (tenant_id, job_id, command_id, trade,
+      expected_version, access_window, photo_ids, brief_version, actor_membership_id)
+      VALUES ($1, $2, $3, $4, $5, 'Any time', '{}', $5, $6)`,
+    [DEMO_TENANT_ID, jobId, randomUUID(), photo.trade, photo.expected_version, owner.membershipId]),
+    { code: "42501", message: /row-level security policy/u });
   }
 });
 
@@ -2420,8 +2786,8 @@ const photoTables = ["app.evidence_upload", "app.evidence_object", "app.syntheti
 const photoTablesByLink = { "app.evidence_invalidation": "evidence_id", "app.synthetic_evidence_chunk": "upload_id" };
 
 // A fresh live practice job of the builder's firm (the shared seeded job is closed by an earlier case).
-async function pxLiveJob() {
-  const { draftJob, lines, save } = await draftForPlan();
+async function pxLiveJob(...plan) {
+  const { draftJob, lines, save } = await draftForPlan(...plan);
   const { sessionId, cookies, csrfToken } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   await save(1, lines);
@@ -2448,7 +2814,7 @@ async function pxLiveJob() {
     statedCustomerName: "Fictional Photo Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
   await json(await request(`/api/jobs/${draftJob}/quotes/activation`, { cookies, csrf: csrfToken, body: switchLive() }));
   const { rows: [scope] } = await admin.query("SELECT id FROM app.scope_identity WHERE job_id = $1 ORDER BY id LIMIT 1", [draftJob]);
-  return { jobId: draftJob, scopeItemId: scope.id, sessionId };
+  return { jobId: draftJob, scopeItemId: scope.id, sessionId, lines };
 }
 
 test("PX: a real practice photo is locked to its own firm on every evidence and photo table", async () => {
@@ -2520,6 +2886,353 @@ test("PX: the photo lock migration is safe to run twice", async () => {
   const before = await policyCount();
   await admin.query(readFileSync(new URL("./migrations/2025_v2_evidence_firm_lock.sql", import.meta.url), "utf8"));
   assert.equal(await policyCount(), before);
+});
+
+test("D4: a task assigned to a crew record shows a fixed label and the record's id, never its typed name", async () => {
+  const { owner, crewBriefs, workPlan, command } = await briefSetup();
+  const crew = await crewApp(owner.sessionId).record(crewCommand({ displayName: "Dee two hundred pounds a day",
+    trade: "decorator" }));
+  const plan = await workPlan.read(jobId, planQuery);
+  const task = plan.tasks.find(item => item.trade === "decorator");
+  await workPlan.edit(jobId, planEdit(plan, task, { assigneeRef: crew.crewId }));
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "decorator" }))[0];
+  assert.equal((await latest()).current, false, "a new crew assignment makes the brief out of date");
+  await assert.rejects(crewBriefs.exportInternal(jobId, "decorator"), { code: "CREW_BRIEF_OUT_OF_DATE" },
+    "an out-of-date brief is not exported");
+  const generate = async () => crewBriefs.generate(jobId, command("decorator", { expectedVersion: (await latest()).version }));
+  const assigned = (await generate()).content.tasks.find(item => item.taskKey === task.key);
+  assert.equal(JSON.parse(await crewBriefs.exportInternal(jobId, "decorator")).brief.tasks
+    .find(item => item.taskKey === task.key).ownerRef, crew.crewId, "the regenerated brief exports");
+  assert.deepEqual([assigned.owner, assigned.ownerRef], ["Assigned crew member", crew.crewId]);
+  // A crew record's display name is typed text, so a rate written out in it never reaches the brief or its export
+  // (desktop P1 on 56f57715).
+  for (const text of [JSON.stringify(await latest()), await crewBriefs.exportInternal(jobId, "decorator")]) {
+    assert.doesNotMatch(text.replace(uuidPattern, "<id>"), /07700|jobguard-v2\.invalid|hundred|pounds|Dee/u,
+      "the brief keeps no crew name or contact details");
+  }
+
+  await crewApp(owner.sessionId).record(crewCommand({ crewId: crew.crewId, expectedRevision: 1, displayName: "Dee Renamed",
+    trade: "decorator" }));
+  assert.equal((await latest()).current, true, "renaming the crew record leaves the brief as it is");
+  const reassigned = await workPlan.read(jobId, planQuery);
+  await workPlan.edit(jobId, planEdit(reassigned, reassigned.tasks.find(item => item.key === task.key), { assigneeRef: null }));
+  assert.equal((await latest()).current, false, "taking the assignment off makes the brief out of date");
+  const unassigned = (await generate()).content.tasks.find(item => item.taskKey === task.key);
+  assert.deepEqual([unassigned.owner, unassigned.ownerRef], [null, undefined]);
+});
+
+test("D4: a closed job briefs no crew, and its brief counts again once the job is reopened", async () => {
+  const { crewBriefs, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest())?.version ?? 0 }));
+  assert.equal((await latest()).current, true, "a brief made while the job is open is current");
+  await plantWorkEvent(jobId, "closed");
+  try {
+    assert.equal((await latest()).current, false, "closing the job makes the brief out of date");
+    await assert.rejects(crewBriefs.exportInternal(jobId, "tiler"), { code: "CREW_BRIEF_OUT_OF_DATE" });
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version })),
+      { code: "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED" }, "a closed job can't be briefed");
+  } finally {
+    await plantWorkEvent(jobId, "reopened", (await lastCloseEvent(jobId)).id);
+  }
+  assert.equal((await latest()).current, true, "after reopening the brief is current again");
+  assert.equal(JSON.parse(await crewBriefs.exportInternal(jobId, "tiler")).brief.trade, "tiler");
+});
+
+// Desktop Codex P1 on 0148f108: a command id is claimed once in the tenant. Retrying it against another job conflicts,
+// and the database refuses a second receipt for it on any job, so two jobs racing with one id can't both brief.
+test("a crew brief command retried against another job conflicts and briefs nothing there", async () => {
+  const { crewBriefs, command } = await briefSetup();
+  const { draftJob } = await draftForPlan(["Tiling"], ["Tile the porch"]);
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const first = command("tiler", { expectedVersion: (await latest())?.version ?? 0 });
+  // Desktop P3 on b6568469: an uppercase job id still files the event under the job's own id.
+  await crewBriefs.generate(jobId.toUpperCase(), first);
+  const { rows: events } = await admin.query(`SELECT subject_ref FROM app.audit_event
+    WHERE event_type = 'v2_crew_brief.generated' AND payload->'references'->>'commandId' = $1`, [first.commandId]);
+  assert.deepEqual(events.map(event => event.subject_ref), [jobId.toLowerCase()]);
+  await assert.rejects(crewBriefs.generate(draftJob, first), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
+  const { rows: [other] } = await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.v2_crew_brief WHERE job_id = $1) AS briefs,
+    (SELECT count(*)::int FROM app.v2_crew_brief_command WHERE job_id = $1) AS receipts`, [draftJob]);
+  assert.deepEqual(other, { briefs: 0, receipts: 0 });
+  // The same claim holds in the database for a writer that skips the lookup (the concurrent case).
+  const { rows: [receipt] } = await admin.query("SELECT * FROM app.v2_crew_brief_command WHERE command_id = $1", [first.commandId]);
+  await assert.rejects(admin.query(`INSERT INTO app.v2_crew_brief_command (tenant_id, job_id, command_id, trade,
+    expected_version, access_window, photo_ids, brief_version, actor_membership_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [receipt.tenant_id, draftJob, first.commandId, receipt.trade,
+    receipt.expected_version, receipt.access_window, receipt.photo_ids, receipt.brief_version, receipt.actor_membership_id]),
+    error => error.code === "23505" && error.constraint === "v2_crew_brief_command_once");
+  // Desktop P1 on b6568469: a database made before the claim existed gets it when 2107 runs again.
+  const claim = async () => (await admin.query(`SELECT count(*)::int AS n FROM pg_constraint
+    WHERE conrelid = 'app.v2_crew_brief_command'::regclass AND conname = 'v2_crew_brief_command_once'`)).rows[0].n;
+  await admin.query("ALTER TABLE app.v2_crew_brief_command DROP CONSTRAINT v2_crew_brief_command_once");
+  assert.equal(await claim(), 0);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
+  assert.equal(await claim(), 1);
+  await assert.rejects(crewBriefs.generate(draftJob, first), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
+  // Desktop P1s on d6945276 and 1893d481: a brief whose own command has no receipt (the first D4 schema wrote none)
+  // stops the upgrade, even when a later unchanged command left a receipt for the same revision.
+  const current = await latest();
+  const later = command("tiler", { expectedVersion: current.version });
+  await crewBriefs.generate(jobId, later);
+  const { rows: [made] } = await admin.query(`SELECT command_id FROM app.v2_crew_brief
+    WHERE (job_id, trade, expected_version) = ($1, 'tiler', $2)`, [jobId, current.version - 1]);
+  assert.notEqual(made.command_id, later.commandId);
+  const { rows: [laterReceipt] } = await admin.query(`SELECT brief_version FROM app.v2_crew_brief_command
+    WHERE (job_id, command_id) = ($1, $2)`, [jobId, later.commandId]);
+  // A read brief's version is its stored expected_version plus one.
+  assert.equal(laterReceipt.brief_version, current.version - 1, "the later command's receipt points at the same revision");
+  const { rows: kept } = await admin.query("SELECT * FROM app.v2_crew_brief_command WHERE (job_id, command_id) = ($1, $2)",
+    [jobId, made.command_id]);
+  assert.equal(kept.length, 1);
+  await admin.query("DELETE FROM app.v2_crew_brief_command WHERE (job_id, command_id) = ($1, $2)", [jobId, made.command_id]);
+  try {
+    await assert.rejects(admin.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8")),
+      /a brief has no command receipt/u);
+    await admin.query("ROLLBACK");
+  } finally {
+    for (const row of kept) {
+      const columns = Object.keys(row);
+      await admin.query(`INSERT INTO app.v2_crew_brief_command (${columns.join(", ")})
+        VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")})`, columns.map(column => row[column]));
+    }
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_brief_command WHERE (job_id, command_id) = ($1, $2)",
+    [jobId, made.command_id])).rows[0].n, 1);
+});
+
+test("D4: a revoked or wrong-subject photo can't be picked, and a brief holding one reads as out of date", async () => {
+  const { crewBriefs, tilingId, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  // As plantPhoto does, skip the site-work triggers: the seeded job is closed by now.
+  const invalidate = async (evidenceId, reason) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      const { rowCount } = await admin.query(`INSERT INTO app.evidence_invalidation (id, tenant_id, evidence_id, actor_membership_id, reason_code)
+        SELECT $1, o.tenant_id, o.id, (SELECT m.id FROM app.membership m WHERE m.tenant_id = o.tenant_id ORDER BY m.id LIMIT 1), $3
+        FROM app.evidence_object o WHERE o.id = $2`, [randomUUID(), evidenceId, reason]);
+      assert.equal(rowCount, 1);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  };
+  const revoked = await plantPhoto(jobId, tilingId);
+  await invalidate(revoked, "object_revoked");
+  await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version,
+    photoIds: [revoked] })), { code: "CREW_BRIEF_PHOTO_NOT_FOUND" }, "a revoked photo can't be picked");
+
+  const kept = await plantPhoto(jobId, tilingId);
+  const brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, photoIds: [kept] }));
+  assert.equal((await latest()).current, true);
+  await invalidate(kept, "wrong_subject");
+  assert.equal((await latest()).current, false, "a brief holding a photo marked wrong subject is out of date");
+  await assert.rejects(crewBriefs.exportInternal(jobId, "tiler"), { code: "CREW_BRIEF_OUT_OF_DATE" });
+  await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [kept] })),
+    { code: "CREW_BRIEF_PHOTO_NOT_FOUND" }, "rebuilding with the invalidated photo is refused");
+  await crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [] }));
+  assert.equal((await latest()).current, true, "a brief without the photo is current again");
+});
+
+// Desktop review P1s on 097eff78 through 921a45e6 (seven rounds): prices kept turning up in scope wording copied into
+// the brief. Scope cut: the brief carries structured fields only, so no quote-line wording reaches it at all.
+// P2 on 097eff78: a certificate stored as an image is not a site photo.
+test("D4: no quote-line wording reaches the brief or its export, and only a site photo can be picked", async () => {
+  const { crewBriefs, workPlan, quoteRevisionId, tilingId, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const lineKey = [DEMO_TENANT_ID, jobId, quoteRevisionId, tilingId];
+  const { rows: [line] } = await admin.query(`SELECT description, unit, quantity_decimal::text AS quantity FROM app.quote_line
+    WHERE (tenant_id, job_id, quote_revision_id, scope_item_id) = ($1, $2, $3, $4)`, lineKey);
+  // The accepted wording is frozen; as plantPhoto does, skip its triggers to stand in for wording saved with a price.
+  const setWording = async (description, unit = line.unit, quantity = line.quantity) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      const { rowCount } = await admin.query(`UPDATE app.quote_line SET description = $5, unit = $6, quantity_decimal = $7::numeric
+        WHERE (tenant_id, job_id, quote_revision_id, scope_item_id) = ($1, $2, $3, $4)`, [...lineKey, description, unit, quantity]);
+      assert.equal(rowCount, 1);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  };
+  // Every phrasing the reviews found, each one a price the old pattern list missed or a near miss it broke.
+  const phrasings = ["Fit tiles at £65–70/m² along the 2.40 m splashback", "250 quid of adhesive", "GBP 40/m² grout",
+    "labour at 250/day", "40 EUR/m² sealer", "deliveries via Pound Lane", "skip 30 a day", "primer 40€/m²",
+    "drop at 20 Pound Lane", "fit 6, £40 each", "a 3P isolator", "50p a tile", "side gate on 20 Dollar Road",
+    "skip hire 250 + VAT", "parking between 40 and 50 pounds", "supply 12 tiles @ 4.50 each", "skip 250 + 20% VAT",
+    "parking between 40 and £50", "dry between 2 and 3 days", "fix battens @ 400 mm centres",
+    "supply 12 tiles @ 4.50–5.00 each", "parking passes, 4.50 each", "Leave twenty pounds for parking"];
+  // A description holds at most 500 characters, so the phrasings go in over a few saves.
+  const wordings = [];
+  for (const phrasing of phrasings) {
+    const next = wordings.length ? `${wordings.at(-1)}, ${phrasing}` : "";
+    if (wordings.length && next.length <= 500) wordings[wordings.length - 1] = next;
+    else wordings.push(`Zanzibar marker: ${phrasing}`);
+  }
+  await setWording(wordings[0], "m² @ £5");
+  // Desktop P1 on 5a6e9fc4: the builder's own assignee text reaches the crew too.
+  const plan = await workPlan.read(jobId, planQuery);
+  const tiling = plan.tasks.find(task => task.scopeItemId === tilingId);
+  const assigneeBefore = tiling.assignee ?? null;
+  // Desktop P1 on 9bcbfc14: a rate written out in letters passes any character check, so typed names are left out.
+  await workPlan.edit(jobId, planEdit(plan, tiling, { assignee: "Tess - two hundred pounds a day" }));
+  try {
+    assert.equal((await latest()).current, false, "the plan changed, so the old brief is out of date");
+    // The access window takes days and times in a fixed form; free wording, priced or not, is refused.
+    for (const accessWindow of ["Key under the mat, £20 deposit", "Key deposit GBP20", "Labour 250/day if late",
+      "Leave twenty pounds for parking", "Skip hire 250 + 20% VAT", "Parking passes, 4.50 each",
+      "Supply tiles @ 4.50–5.00 each", "Weekdays 08:30 to 16:00, key from the fictional neighbour", "Weekdays 8:30 to 4"]) {
+      await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow })),
+        { code: "CREW_BRIEF_INVALID_COMMAND" }, `free wording in the access window: ${accessWindow}`);
+    }
+    // A brief is made for a trade on the plan, named exactly as stored; a trade the plan doesn't have is not found.
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler £250", { expectedVersion: 0 })),
+      { code: "CREW_BRIEF_TRADE_NOT_FOUND" });
+    await assert.rejects(crewBriefs.generate(jobId, command("til\0er", { expectedVersion: (await latest()).version })),
+      { code: "CREW_BRIEF_INVALID_COMMAND" });
+    const accessWindow = "Mondays to Fridays 08:30 to 16:00; Saturdays mornings only";
+    let brief;
+    for (const wording of wordings) {
+      await setWording(wording, "m² @ £5");
+      brief = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, accessWindow }));
+      // Exactly what the crew receives: the exported brief and the read brief's content (desktop P3 on 9bcbfc14: the
+      // read's own recordedAt can hold "250").
+      const exported = JSON.parse(await crewBriefs.exportInternal(jobId, "tiler")).brief;
+      for (const text of [JSON.stringify(exported), JSON.stringify((await latest()).content)]) {
+        const plain = text.replace(uuidPattern, "<id>");
+        assert.ok(!plain.includes(wording) && !/zanzibar/iu.test(plain), "the quote line's wording is left out whole");
+        for (const phrasing of phrasings) assert.ok(!plain.includes(phrasing), `left out: ${phrasing}`);
+        assert.doesNotMatch(plain, /£|€|quid|GBP|EUR|VAT|pounds|hundred|4\.50|250|Tess/iu);
+      }
+    }
+    assert.equal((await latest()).current, true);
+    assert.equal(brief.content.version, "v2-crew-brief.v4");
+    assert.equal(brief.content.accessWindow, accessWindow);
+    for (const task of brief.content.tasks) {
+      assert.deepEqual(Object.keys(task.scope).sort(), ["quantity", "unit"], "the scope carries no description");
+      assert.equal(task.title, ({ "tiling-prepare": "Prepare the surface", "tiling-tile": "Tile and grout" })[task.taskKey],
+        "the template's own task name");
+    }
+    const briefTask = brief.content.tasks.find(task => task.scopeItemId === tilingId);
+    assert.deepEqual(briefTask.scope, { quantity: null, unit: null }, "a unit outside the known units leaves both out");
+    assert.equal(briefTask.owner, null, "an assignee typed on the plan is left out");
+
+    // Desktop P2 on 9bcbfc14: a trade saved on the plan with "&" makes its brief, selected by the stored trade; the
+    // crew sees the fixed trade name, never the typed one.
+    const typedTrade = "Painter & Decorator";
+    const before = await workPlan.read(jobId, planQuery);
+    const decorating = before.tasks.filter(task => task.trade === "decorator");
+    let current = before;
+    for (const task of decorating) {
+      await workPlan.edit(jobId, planEdit(current, task, { trade: typedTrade }));
+      current = await workPlan.read(jobId, planQuery);
+    }
+    try {
+      const typed = await crewBriefs.generate(jobId, command(typedTrade, { expectedVersion: 0, photoIds: [] }));
+      assert.equal(typed.trade, typedTrade, "the brief is kept under the plan's own trade");
+      assert.equal(typed.content.trade, "Trade on the plan");
+      assert.deepEqual(typed.content.tasks.map(task => task.taskKey), decorating.map(task => task.key));
+      const sent = JSON.parse(await crewBriefs.exportInternal(jobId, typedTrade)).brief;
+      assert.deepEqual(sent, typed.content);
+      assert.doesNotMatch(JSON.stringify(sent), /&|Painter/u);
+    } finally {
+      for (const task of decorating) {
+        const now = await workPlan.read(jobId, planQuery);
+        await workPlan.edit(jobId, planEdit(now, now.tasks.find(item => item.key === task.key && item.scopeItemId === task.scopeItemId),
+          { trade: "decorator" }));
+      }
+    }
+    // Desktop P2 on 3d9e9467: export names one trade; without one it is refused rather than sending the first brief.
+    for (const trade of [undefined, "", "  ", "til\0er"]) {
+      await assert.rejects(crewBriefs.exportInternal(jobId, trade), { code: "CREW_BRIEF_INVALID_QUERY" }, `trade ${JSON.stringify(trade)}`);
+    }
+
+    const certificate = await plantPhoto(jobId, tilingId, "image/png", "electrical_certificate");
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: brief.version, photoIds: [certificate] })),
+      { code: "CREW_BRIEF_PHOTO_NOT_FOUND" }, "a certificate stored as a PNG is not a site photo");
+    const completion = await plantPhoto(jobId, tilingId, "image/jpeg", "completion_photo");
+    const photoCommand = command("tiler", { expectedVersion: brief.version, photoIds: [completion] });
+    const withPhoto = await crewBriefs.generate(jobId, photoCommand);
+    assert.deepEqual(withPhoto.content.photos.map(photo => photo.evidenceId), [completion]);
+
+    // Desktop P1 on 3d9e9467: an access window saved before the fixed form (an earlier head accepted "Key deposit
+    // GBP20"). As setWording does, a test administrator skips triggers to stand in for that stored brief. It is kept,
+    // reads stale and is refused on export.
+    const stored = "Key deposit GBP20";
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      const { rowCount } = await admin.query(`UPDATE app.v2_crew_brief SET access_window = $5::text,
+          content = jsonb_set(content, '{accessWindow}', to_jsonb($5::text))
+        WHERE (tenant_id, job_id, trade, expected_version) = ($1, $2, $3, $4)`,
+        [DEMO_TENANT_ID, jobId, "tiler", withPhoto.version - 1, stored]);
+      assert.equal(rowCount, 1);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+    // Desktop P2 on 9bcbfc14: its content fails the current contract, so a read or an exact replay hands back the
+    // revision with no content, marked to be made again. The stored row is kept as it was.
+    const upgraded = await latest();
+    assert.deepEqual([upgraded.version, upgraded.content, upgraded.regenerationRequired, upgraded.current],
+      [withPhoto.version, null, true, false], "the stored brief is kept, shown without content, and reads stale");
+    const replayed = await crewBriefs.generate(jobId, photoCommand);
+    assert.deepEqual([replayed.version, replayed.content, replayed.regenerationRequired], [withPhoto.version, null, true]);
+    assert.doesNotMatch(JSON.stringify([upgraded, replayed]), /GBP20|Key deposit/u);
+    // Desktop P2 on 56f57715: a command saved with that window replays exactly. Its receipt is found before the
+    // window's form is checked, so it hands back the same withheld revision; a new command with it is refused.
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      const { rowCount } = await admin.query(`UPDATE app.v2_crew_brief_command SET access_window = $4::text
+        WHERE (tenant_id, job_id, command_id) = ($1, $2, $3)`, [DEMO_TENANT_ID, jobId, photoCommand.commandId, stored]);
+      assert.equal(rowCount, 1);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+    const legacy = await crewBriefs.generate(jobId, { ...photoCommand, accessWindow: stored });
+    assert.deepEqual([legacy.version, legacy.content, legacy.regenerationRequired], [withPhoto.version, null, true],
+      "an exact legacy replay returns its withheld revision");
+    assert.doesNotMatch(JSON.stringify(legacy), /GBP20|Key deposit/u);
+    await assert.rejects(crewBriefs.generate(jobId, command("tiler", { expectedVersion: withPhoto.version, accessWindow: stored })),
+      { code: "CREW_BRIEF_INVALID_COMMAND" }, "a new command with that window is refused");
+    const { rows: [kept] } = await admin.query(`SELECT content->>'accessWindow' AS window FROM app.v2_crew_brief
+      WHERE (tenant_id, job_id, trade, expected_version) = ($1, $2, $3, $4)`, [DEMO_TENANT_ID, jobId, "tiler", withPhoto.version - 1]);
+    assert.equal(kept.window, stored);
+    await assert.rejects(crewBriefs.exportInternal(jobId, "tiler"), { code: "CREW_BRIEF_OUT_OF_DATE" });
+
+    // Desktop P1s on 04131ae8 and 2ef7efb3: a cash allowance kept as quantity and unit ("500 pounds", "GBP", "£") is
+    // left out whole; a known unit ("500 mm") keeps its quantity.
+    const left = [null, null];
+    // Desktop P2 on 56f57715: a unit spelled as the rate baseline spells it ("metre", "sq m") reads as its canonical
+    // unit, so "6 metre" and "6 m" reach the crew the same way.
+    const sentFor = new Map();
+    for (const [quantity, unit, expected] of [["500", "pounds", left], ["500", "GBP", left], ["500", "£", left], ["500", "mm", ["500", "mm"]],
+      ["6", "metre", ["6", "m"]], ["6", "m", ["6", "m"]], ["6", "sq m", ["6", "m2"]]]) {
+      await setWording("Tiling allowance", unit, quantity);
+      const allowance = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest()).version, photoIds: [] }));
+      const scope = allowance.content.tasks.find(task => task.scopeItemId === tilingId).scope;
+      assert.deepEqual([scope.quantity === null ? null : String(scope.quantity).replace(/\.0+$/u, ""), scope.unit], expected, `${quantity} ${unit}`);
+      const sent = await crewBriefs.exportInternal(jobId, "tiler");
+      assert.doesNotMatch(sent, /Tiling allowance/u);
+      if (expected === left) assert.doesNotMatch(sent, new RegExp(`\\b500\\b|${unit}`, "u"), `the ${unit} allowance amount and its currency are left out`);
+      else assert.match(sent, new RegExp(`\\b${quantity}\\b`, "u"));
+      sentFor.set(unit, JSON.parse(sent).brief.tasks.find(task => task.scopeItemId === tilingId).scope);
+    }
+    assert.deepEqual(sentFor.get("metre"), sentFor.get("m"), "6 metre and 6 m export the same");
+  } finally {
+    await setWording(line.description, line.unit, line.quantity);
+    const now = await workPlan.read(jobId, planQuery);
+    await workPlan.edit(jobId, planEdit(now, now.tasks.find(task => task.scopeItemId === tilingId), { assignee: assigneeBefore }));
+  }
 });
 
 // V2-F8 (Q10, migration 2061): who was on site today. The builder taps each person; no location is stored.
@@ -3413,6 +4126,32 @@ test("FL-1: the core firm lock migration is safe to run twice", async () => {
   const before = await policies();
   await admin.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
+});
+
+test("D4: a trades.v1 brief keeps the plan's stage order and its approved extras' own task keys", async () => {
+  const { jobId: liveJob, sessionId, lines } = await pxLiveJob(["Plumbing", "Plumbing", "Tiling"],
+    ["Move the basin waste", "Fit the new bath", "Tile the bath panel"]);
+  const [, , tiling] = lines.map(line => line.scopeItemId);
+  const { workPlan, variation, crewBriefs } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const vary = (action, fields) => variation.command(liveJob, { version: "variation-command.v1", action, ...fields });
+  const proposalId = randomUUID();
+  const extraItem = randomUUID();
+  const proposed = await vary("propose", { proposalId, scopeItemId: extraItem, existingScopeItemId: null,
+    lineageParentScopeItemId: tiling, description: "Tile the window reveal", captureText: "Customer asks about the reveal",
+    price: { quantity: "1", unit: "item", unitRatePence: 9000, direction: "addition" } });
+  await vary("approve", { variationId: proposalId, revisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId,
+    approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  const plan = await workPlan.read(liveJob, planQuery);
+  assert.equal(plan.templateKey, "trades.v1");
+  const planned = trade => plan.tasks.filter(task => task.trade === trade).map(task => [task.key, task.scopeItemId]);
+  assert.deepEqual(planned("plumber").map(([key]) => key),
+    ["plumbing-first-fix", "plumbing-first-fix", "plumbing-second-fix", "plumbing-second-fix"], "both first fixes come first");
+  assert.ok(planned("tiler").some(([key, scopeItemId]) => key === "tiling-tile" && scopeItemId === extraItem));
+  for (const trade of ["plumber", "tiler"]) {
+    const brief = await crewBriefs.generate(liveJob, { version: "v2-crew-brief-command.v1", commandId: randomUUID(), trade,
+      expectedVersion: 0, accessWindow: "Any weekday", photoIds: [] });
+    assert.deepEqual(brief.content.tasks.map(task => [task.taskKey, task.scopeItemId]), planned(trade), `${trade} brief follows the plan`);
+  }
 });
 
 // Q89 desktop Codex P2 on 2de43dd: a legacy v1 import (no job_import_v3 row) is owned only through 2106's other
@@ -4772,6 +5511,26 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
   }
   assert.ok(firms[0].key !== firms[1].key);
   assert.ok(firms.some(firm => firm.seen.length > 0), "a firm still reads its own firm-owned events");
+});
+
+// #1139 desktop review at 3d7ed6e2 (held for 2106): a crew brief's audit event is its firm's only. Firm A's bound
+// practice session reads every brief event on its own jobs; firm B's reads none of them.
+test("D4: a crew brief's audit event is read by its own firm and by no other", async () => {
+  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
+    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
+    return withTenant(runtime, context, async db => ({
+      jobs: new Set((await db.$client.query("SELECT id::text FROM app.job")).rows.map(row => row.id)),
+      events: (await db.$client.query(`SELECT id::text, subject_ref FROM app.audit_event
+        WHERE event_type = 'v2_crew_brief.generated' ORDER BY sequence`)).rows }));
+  }));
+  const all = (await admin.query(`SELECT id::text, subject_ref FROM app.audit_event
+    WHERE tenant_id = $1 AND event_type = 'v2_crew_brief.generated' ORDER BY sequence`, [DEMO_TENANT_ID])).rows;
+  const [own, other] = firms;
+  const ownEvents = all.filter(event => own.jobs.has(event.subject_ref));
+  assert.ok(ownEvents.length > 0, "the suite generated briefs on firm A's jobs");
+  assert.deepEqual(own.events.map(event => event.id), ownEvents.map(event => event.id), "firm A reads each of its brief events");
+  assert.deepEqual(other.events.filter(event => own.jobs.has(event.subject_ref)), [], "firm B reads none of firm A's");
+  for (const firm of firms) assert.ok(firm.events.every(event => firm.jobs.has(event.subject_ref)), "and no firm reads a brief event on a job it can't see");
 });
 
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
