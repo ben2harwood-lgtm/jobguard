@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-17": {
+      "branches": [
+        "codex/sandbox/rt-fix-17"
+      ],
+      "note": "RT-FIX-17: unpunctuated speech joins, neutral work titles and explicit questions for every unplaced amount; pinned Ben preview case and corpus-wide no-punctuation audit. Practice data only; commit only, no push, alias change or deployment.",
+      "test": "pnpm eval --maxWorkers=2",
+      "allow": [
+        "apps/web/e2e/V2-SQ-D-rooms.spec.ts",
+        "docs/fixtures/ai/golden-run.v1.json",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/capture-plain-words.test.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/RT-05-speech-realism.test.ts",
+        "packages/ai/src/redteam/corpus/RT-01-money-words.v1.json",
+        "packages/ai/src/redteam/corpus/RT-02-qualifiers.v1.json",
+        "packages/ai/src/redteam/corpus/RT-03-corrections.v1.json",
+        "packages/ai/src/redteam/corpus/RT-04-structure.v1.json",
+        "packages/ai/src/redteam/corpus/RT-05-speech-realism.v1.json",
+        "packages/ai/src/redteam/corpus/RT-13-fuzz-metamorphic.v1.json",
+        "packages/ai/src/redteam/no-punctuation-findings.v1.json",
+        "packages/ai/src/redteam/no-punctuation.test.ts",
+        "packages/ai/src/redteam/no-punctuation.ts",
+        "packages/ai/src/redteam/plain-draft-differential.test.ts",
+        "packages/ai/src/redteam/plain-draft-rt17-records.v1.json",
+        "packages/ai/src/redteam/plain-draft-window-edges.test.ts",
+        "packages/ai/src/redteam/test/plain-draft-oracle.ts",
+        "packages/ai/src/redteam/test/plain-draft-rt17-records.ts"
+      ]
+    }
+  }
+}
