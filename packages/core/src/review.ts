@@ -99,7 +99,6 @@ export function assertReviewLineage(review: Pick<ProposalReview, "lines">): void
 /** Confirmation readiness is intentionally narrower than quote-issue readiness: pricing remains M1-4. */
 export function assertReviewConfirmable(review: ProposalReview): void {
   proposalReviewV1.parse(review);
-  assertReviewLineage(review);
   if (review.lines.some((line) => line.disposition === "proposed")) throw new ReviewIncompleteError("Every proposed line needs an explicit disposition");
   if (review.questions.some((question) => question.blocking && question.disposition !== "answered")) throw new ReviewIncompleteError("Blocking questions must be answered");
   if (review.questions.some((question) => !question.blocking && question.disposition === "unresolved")) throw new ReviewIncompleteError("Non-blocking questions require a visible disposition");
@@ -110,4 +109,6 @@ export function assertReviewConfirmable(review: ProposalReview): void {
     // A row that is a room's one price stays at quantity 1, or the fixed price would be multiplied (#1132 P1-5).
     if (line.priceBasis === "room_total" && !/^1(?:\.0{1,6})?$/u.test(line.quantity)) throw new ReviewIncompleteError("A room's one price stays at quantity 1");
   }
+  // RT-FIX-24 repair 8 (P2): the review's lineage, after the per-line rules so their own messages come first.
+  assertReviewLineage(review);
 }
