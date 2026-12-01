@@ -3,11 +3,35 @@
 
 export const HOSTED_SPEECH_ROUTE = "/api/speech/transcribe";
 export type HostedClip = { blob: Blob; seconds: number };
-export type HostedRecording = { stop(): Promise<HostedClip | null>; cancel(): void };
+/** level(): loudness now, 0 to 1, from the microphone stream on this device (nothing is sent); null if it can't be measured. */
+export type HostedRecording = { stop(): Promise<HostedClip | null>; cancel(): void; level(): number | null; stopsAfterSeconds: number };
+/** Loudness (from level()) treated as speech for the meter and the "can't hear you" message. */
+export const SPEECH_LEVEL = 0.15;
+/** If the recorder has produced no audio data this long after starting, it is treated as not working. */
+export const NO_DATA_MS = 3_000;
+
+// iPhone Safari only lets audio processing run if the AudioContext is created or resumed inside the tap itself,
+// before any await. The screen calls primeHostedAudio() first thing on the tap; the meter then reads from it.
+let primed: AudioContext | null = null;
+export function primeHostedAudio(): void {
+  try {
+    const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Context) return;
+    primed ??= new Context();
+    void primed.resume?.()?.catch?.(() => {});
+  } catch { primed = null; }
+}
 export type HostedTranscript = { ok: true; text: string } | { ok: false };
 
 export function hostedSpeechSupported(): boolean {
   return typeof window !== "undefined" && typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+}
+
+/** Why this browser can't record for the speech service, or null if it can. In-app browsers often lack one of these. */
+export function hostedSpeechBlocker(): "no_microphone" | "no_recorder" | null {
+  if (typeof window === "undefined") return null;
+  if (!navigator.mediaDevices?.getUserMedia) return "no_microphone";
+  return typeof MediaRecorder === "undefined" ? "no_recorder" : null;
 }
 
 /** Ask the server whether hosted speech can take a clip now. Any doubt means no, and the on-device path is used. */
@@ -26,25 +50,47 @@ function recorderType(): string | undefined {
   return undefined;
 }
 
-/** Starts recording after the microphone is granted. Throws getUserMedia's DOMException on refusal. */
 /** Seconds short of the server's limit at which recording stops by itself. */
 export const HOSTED_STOP_MARGIN_SECONDS = 3;
 
-export async function startHostedRecording(maxSeconds: number, onLimit: () => void): Promise<HostedRecording> {
+/** Starts recording after the microphone is granted. Throws getUserMedia's DOMException on refusal. */
+
+export async function startHostedRecording(maxSeconds: number, onLimit: () => void, onNoData: () => void = () => {}): Promise<HostedRecording> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
   const mimeType = recorderType();
   let recorder: MediaRecorder;
   try { recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 }); }
   catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
   const chunks: Blob[] = [], started = Date.now();
-  let settled = false;
-  const release = () => { clearTimeout(limit); stream.getTracks().forEach(track => track.stop()); };
-  recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+  let settled = false, gotData = false;
+  // The meter: an analyser on the same stream, read on this device only. Any failure just means no meter.
+  let source: MediaStreamAudioSourceNode | null = null, analyser: AnalyserNode | null = null;
+  try {
+    if (primed) { source = primed.createMediaStreamSource(stream); analyser = primed.createAnalyser(); analyser.fftSize = 1024; source.connect(analyser); }
+  } catch { source = null; analyser = null; }
+  const samples = analyser ? new Float32Array(analyser.fftSize) : null;
+  const release = () => {
+    clearTimeout(limit); clearTimeout(noData);
+    try { source?.disconnect(); } catch { /* already gone */ }
+    stream.getTracks().forEach(track => track.stop());
+  };
+  recorder.ondataavailable = event => { if (event.data.size) { gotData = true; chunks.push(event.data); } };
   // Stop a little before the server's limit: timers run late and the encoder's last chunk can add up to a second,
   // and the server counts the actual frames.
-  const limit = setTimeout(() => { if (!settled) onLimit(); }, Math.max(1, maxSeconds - HOSTED_STOP_MARGIN_SECONDS) * 1000);
+  const stopsAfterSeconds = Math.max(1, maxSeconds - HOSTED_STOP_MARGIN_SECONDS);
+  const limit = setTimeout(() => { if (!settled) onLimit(); }, stopsAfterSeconds * 1000);
+  // Data arrives every second (start(1000)); none after 3 s means the recorder is not working on this device.
+  const noData = setTimeout(() => { if (!settled && !gotData) onNoData(); }, NO_DATA_MS);
   try { recorder.start(1000); } catch (error) { settled = true; release(); throw error; }
   return {
+    stopsAfterSeconds,
+    level() {
+      if (!analyser || !samples || primed?.state !== "running") return null;
+      analyser.getFloatTimeDomainData(samples);
+      let sum = 0;
+      for (const sample of samples) sum += sample * sample;
+      return Math.min(1, Math.sqrt(sum / samples.length) * 10);
+    },
     stop() {
       if (settled) return Promise.resolve(null);
       settled = true;
