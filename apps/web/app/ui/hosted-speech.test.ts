@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HOSTED_STOP_MARGIN_SECONDS, primeHostedAudio, startHostedRecording, transcribeHostedClip } from "./hosted-speech";
+import { HOSTED_STOP_MARGIN_SECONDS, STOP_WAIT_MS, primeHostedAudio, startHostedRecording, transcribeHostedClip } from "./hosted-speech";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -36,14 +36,14 @@ it("reports a recorder that has given no audio after 3 s, but not one that has",
 });
 
 describe("words as you speak: one clip per phrase", () => {
-  let amplitude = 0, recorders: FakeRun[] = [], failNext = false;
+  let amplitude = 0, recorders: FakeRun[] = [], failNext = false, holdStops = false;
   class FakeRun {
     static isTypeSupported = () => true;
     mimeType = "audio/webm"; state = "inactive";
     ondataavailable: ((event: { data: Blob }) => void) | null = null; onstop: (() => void) | null = null; onerror: unknown = null;
     constructor() { if (failNext) throw new Error("no second recorder"); recorders.push(this); }
     start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob([`audio-${recorders.indexOf(this)}`]) }); }
-    stop() { this.state = "inactive"; const done = this.onstop; queueMicrotask(() => done?.()); }
+    stop() { this.state = "inactive"; if (holdStops) return; queueMicrotask(() => this.onstop?.()); }
   }
   class FakeContext {
     state = "running"; resume = async () => {};
@@ -51,7 +51,7 @@ describe("words as you speak: one clip per phrase", () => {
     createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(samples: Float32Array) { samples.fill(amplitude); } }; }
   }
   beforeEach(() => {
-    amplitude = 0; recorders = []; failNext = false;
+    amplitude = 0; recorders = []; failNext = false; holdStops = false;
     vi.useFakeTimers();
     vi.stubGlobal("window", { AudioContext: FakeContext });
     vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) } });
@@ -101,6 +101,47 @@ describe("words as you speak: one clip per phrase", () => {
     await settle();
     expect(clips).toEqual(["audio-0"]);
     expect(await clip!.blob.text()).toBe("audio-1");
+  });
+
+  it("each cut recorder is stopped at once; a late stop event still hands clips over in order", async () => {
+    const clips: string[] = [];
+    const recording = await startHostedRecording(120, () => {}, () => {}, clip => { void clip.blob.text().then(name => clips.push(name)); });
+    holdStops = true;
+    speak(2_000); pause(800); speak(2_000); pause(800); // two cuts, neither stop event has come yet
+    expect(recorders.slice(0, 2).map(r => r.state)).toEqual(["inactive", "inactive"]);
+    recorders[1]!.onstop!(); await settle();
+    expect(clips).toEqual([]); // the second waits for the first
+    recorders[0]!.onstop!(); await settle();
+    expect(clips).toEqual(["audio-0", "audio-1"]);
+    holdStops = false;
+    const last = await (async () => { const done = recording.stop(); await vi.runOnlyPendingTimersAsync(); return done; })();
+    expect(await last!.blob.text()).toBe("audio-2");
+  });
+
+  it("Finish never waits for ever: a stop event that never comes gives the audio already recorded", async () => {
+    const clips: string[] = [];
+    const recording = await startHostedRecording(120, () => {}, () => {}, clip => { void clip.blob.text().then(name => clips.push(name)); });
+    holdStops = true;
+    speak(2_000); pause(800);
+    const done = recording.stop();
+    await vi.advanceTimersByTimeAsync(STOP_WAIT_MS);
+    const last = await done; await settle();
+    expect(clips).toEqual(["audio-0"]);
+    expect(await last!.blob.text()).toBe("audio-1");
+  });
+
+  it("a cut recorder that errors loses only its own clip; later ones still arrive", async () => {
+    const clips: string[] = [];
+    const recording = await startHostedRecording(120, () => {}, () => {}, clip => { void clip.blob.text().then(name => clips.push(name)); });
+    holdStops = true;
+    speak(2_000); pause(800);
+    (recorders[0]!.onerror as () => void)();
+    holdStops = false;
+    speak(2_000); pause(800); await settle();
+    const last = await (async () => { const d = recording.stop(); await vi.runOnlyPendingTimersAsync(); return d; })();
+    await settle();
+    expect(clips).toEqual(["audio-1"]);
+    expect(await last!.blob.text()).toBe("audio-2");
   });
 
   it("Cancel during a cut hands nothing over", async () => {

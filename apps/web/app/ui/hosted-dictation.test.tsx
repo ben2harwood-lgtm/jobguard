@@ -498,7 +498,7 @@ describe("words as you speak", () => {
     expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. (missed a few words) Tiles, £300.");
   });
 
-  it("a quiet phrase is still sent; if one the meter heard nothing in fails, it is left out rather than shown as missed", async () => {
+  it("a quiet phrase is sent like any other, and if it fails twice it is shown as missed, not dropped", async () => {
     const reply = controlled();
     hosted.recording.stop = async () => null;
     const s = solo();
@@ -512,8 +512,7 @@ describe("words as you speak", () => {
     await reply("silence", { ok: false }); await reply("silence", { ok: false });
     await reply("c1", { ok: true, text: "Kitchen." });
     s.button("Finish and show my words")!.props.onClick(); await flush();
-    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Soft words. Kitchen.");
-    expect(text(s.render())).not.toContain("missed");
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Soft words. (missed a few words) Kitchen.");
   });
 
   it("a failed phrase is resent once by itself; if that works, nothing is missed", async () => {

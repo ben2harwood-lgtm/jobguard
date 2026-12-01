@@ -2,7 +2,7 @@
 // Nothing is saved in the browser: the clip lives in memory until the request is sent and is then dropped.
 
 export const HOSTED_SPEECH_ROUTE = "/api/speech/transcribe";
-/** heard: false when the meter worked and never reached speech level during the clip (if it then fails, it is not shown as missed). */
+/** heard: false when the meter worked and never reached speech level during the clip. */
 export type HostedClip = { blob: Blob; seconds: number; heard?: boolean };
 /** level(): loudness now, 0 to 1, from the microphone stream on this device (nothing is sent); null if it can't be measured. */
 export type HostedRecording = { stop(): Promise<HostedClip | null>; cancel(): void; level(): number | null; stopsAfterSeconds: number };
@@ -10,6 +10,8 @@ export type HostedRecording = { stop(): Promise<HostedClip | null>; cancel(): vo
 export const SPEECH_LEVEL = 0.15;
 /** If the recorder has produced no audio data this long after starting, it is treated as not working. */
 export const NO_DATA_MS = 3_000;
+/** How long to wait for a recorder's stop event before using the audio it has already given. */
+export const STOP_WAIT_MS = 3_000;
 
 // iPhone Safari only lets audio processing run if the AudioContext is created or resumed inside the tap itself,
 // before any await. The screen calls primeHostedAudio() first thing on the tap; the meter then reads from it.
@@ -81,6 +83,16 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
     const blob = new Blob(run.chunks.splice(0), { type: (run.recorder.mimeType || mimeType || "audio/webm").split(";")[0] ?? "audio/webm" });
     return blob.size ? { blob, seconds, ...(run.measured && !run.heard ? { heard: false } : {}) } : null;
   };
+  // A run's clip once its recorder has stopped. A recorder that errors gives nothing; one whose stop event never
+  // comes gives what it has after STOP_WAIT_MS, so Finish can never wait for ever.
+  const finish = (run: Run) => new Promise<HostedClip | null>(resolve => {
+    let over = false;
+    const end = (clip: HostedClip | null) => { if (over) return; over = true; clearTimeout(wait); resolve(clip); };
+    const wait = setTimeout(() => end(clipOf(run)), STOP_WAIT_MS);
+    run.recorder.onstop = () => end(clipOf(run));
+    run.recorder.onerror = () => { run.chunks.length = 0; end(null); };
+    try { run.recorder.stop(); } catch { end(clipOf(run)); }
+  });
   let current: Run;
   try { current = begin(); } catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
   // The meter: an analyser on the same stream, read on this device only. Any failure just means no meter.
@@ -110,10 +122,9 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
     // Start the next run before stopping this one, so no words fall in a gap; if it can't start, keep one long clip.
     try { next = begin(); } catch { segmenting = false; return; }
     const done = current; current = next; speechMs = 0; quietMs = 0;
-    pending = pending.then(() => new Promise<void>(finished => {
-      done.recorder.onstop = () => { const clip = clipOf(done); if (clip && !cancelled) onSegment?.(clip); finished(); };
-      try { done.recorder.stop(); } catch { finished(); /* the clip is lost; later ones carry on */ }
-    }));
+    // Stop it now (so two runs never overlap for long); only the hand-over waits, so clips still arrive in order.
+    const finishing = finish(done);
+    pending = pending.then(() => finishing).then(clip => { if (clip && !cancelled) onSegment?.(clip); });
   };
   const ticker = onSegment ? setInterval(() => {
     if (settled || !segmenting) return;
@@ -133,11 +144,7 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
       if (settled) return Promise.resolve(null);
       settled = true;
       const run = current;
-      const last = new Promise<HostedClip | null>(resolve => {
-        run.recorder.onstop = () => { release(); resolve(clipOf(run)); };
-        run.recorder.onerror = () => { release(); run.chunks.length = 0; resolve(null); };
-        try { run.recorder.stop(); } catch { release(); run.chunks.length = 0; resolve(null); }
-      });
+      const last = finish(run).then(clip => { release(); return clip; });
       // Earlier phrases still finishing are handed over first, so the last clip always comes after them.
       return Promise.all([pending, last]).then(([, clip]) => clip);
     },
