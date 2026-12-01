@@ -58,7 +58,9 @@ export const extraWorkStatesV1 = [
 ] as const;
 export type ExtraWorkState = typeof extraWorkStatesV1[number];
 export const extraWorkActionsV1 = ["add_evidence", "price", "decide_entitlement", "obtain_instruction", "withdraw", "submit", "resolve_duplicate",
-  "approve_or_reject", "client_approve_or_reject", "revise", "export", "chase_billing", "chase_payment", "chase_balance"] as const;
+  "approve_or_reject", "client_approve_or_reject", "revise", "export", "chase_billing", "chase_payment", "chase_balance",
+  /** #1158: a submitted price that no longer matches the current order is corrected (correct-held-extra.v1), which supersedes its pending request. */
+  "correct_price"] as const;
 export type ExtraWorkAction = typeof extraWorkActionsV1[number];
 export const extraClosedReasonsV1 = ["withdrawn", "duplicate", "paid", "credited_in_full", "billing_rejected"] as const;
 
@@ -144,10 +146,10 @@ export function classifyExtraWork(raw: unknown): ExtraWorkClassification {
   // Shape checks: a logged extra has no request; every later lifecycle has one; billing appears exactly with export.
   if ((i.lifecycle === "logged") !== (i.request === null)) inconsistent();
   if ((i.lifecycle === "exported") !== (i.billing !== null)) inconsistent();
-  const open = (state: ExtraWorkState, extra: { roles?: readonly string[]; balance?: ExactPence } = {}): ExtraWorkClassification => {
+  const open = (state: ExtraWorkState, extra: { roles?: readonly string[]; balance?: ExactPence; action?: ExtraWorkAction } = {}): ExtraWorkClassification => {
     const base = state === "waiting_for_contractor_approval" ? { roles: extra.roles ?? inconsistent(), action: "approve_or_reject" as const }
       : owners[state as Exclude<ExtraWorkState, "waiting_for_contractor_approval">];
-    return Object.freeze({ open: true, state, precedence: extraWorkStatesV1.indexOf(state), ownerRoles: Object.freeze([...(extra.roles ?? base.roles)]), nextAction: base.action,
+    return Object.freeze({ open: true, state, precedence: extraWorkStatesV1.indexOf(state), ownerRoles: Object.freeze([...(extra.roles ?? base.roles)]), nextAction: extra.action ?? base.action,
       excludedMembershipIds: Object.freeze(state === "duplicate_resolution_required" ? [...i.duplicate.excludedMembershipIds] : []),
       balance: extra.balance ? serializeExactPence(extra.balance) : null });
   };
@@ -158,6 +160,8 @@ export function classifyExtraWork(raw: unknown): ExtraWorkClassification {
     // Unpriced comes before any rule step. A band with `steps: []` gives a contract_rule step that xa_open_request (0158)
     // completes only once a net amount exists, so an unpriced submission legitimately waits on it: the next action is pricing.
     // A price that no longer matches the current order blocks every approval until it is priced again (0787 §4): no decision clears it.
+    // A submitted price is corrected in place (#1158: correct-held-extra.v1 supersedes the pending request); an unsubmitted one is simply priced again.
+    if (i.priced && i.entitlement.needsReprice === true && i.lifecycle === "awaiting_approval") return open("waiting_for_pricing", { action: "correct_price" });
     if (!i.priced || i.entitlement.needsReprice === true) return open("waiting_for_pricing");
     const held = i.request?.nextStep?.kind === "contract_rule";
     const flagged = held || (i.entitlement.flags !== null && (i.entitlement.flags.length > 0 || i.entitlement.reconsider === true));

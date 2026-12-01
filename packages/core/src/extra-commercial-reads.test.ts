@@ -127,6 +127,12 @@ describe("work list precedence", () => {
     // Absent reads as false (the v1 input).
     expect(state(base({ entitlement: { flags: [], validDecision: null, reconsider: false, needsReprice: false } }))).toBe("waiting_for_contractor_approval");
   });
+  it("#1158: a submitted stale price is corrected by the surveyor; an unsubmitted one is priced again", () => {
+    const action = (input: ExtraWorkInput) => { const r = classifyExtraWork(input); return r.open ? [r.state, r.nextAction, [...r.ownerRoles]] : null; };
+    expect(action(base({ entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } }))).toEqual(["waiting_for_pricing", "correct_price", ["surveyor"]]);
+    expect(action(logged({ entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } }))).toEqual(["waiting_for_pricing", "price", ["surveyor"]]);
+    expect(action(base({ priced: false }))).toEqual(["waiting_for_pricing", "price", ["surveyor"]]);
+  });
   it("unknown evidence rules are not missing evidence", () => {
     expect(state(logged({ evidence: null }))).toBe("priced_not_submitted");
   });
