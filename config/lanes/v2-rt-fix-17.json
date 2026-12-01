@@ -8,6 +8,7 @@
       "note": "RT-FIX-17: unpunctuated speech joins, neutral work titles and explicit questions for every unplaced amount; pinned Ben preview case and corpus-wide no-punctuation audit. Practice data only; commit only, no push, alias change or deployment.",
       "test": "pnpm eval --maxWorkers=2",
       "allow": [
+        "apps/web/e2e/V2-SQ-D-rooms.spec.ts",
         "docs/fixtures/ai/golden-run.v1.json",
         "docs/testing/spoken-quote-hardening/FINDINGS.md",
         "packages/ai/src/capture-fixture-parser.ts",
@@ -24,10 +25,10 @@
         "packages/ai/src/redteam/no-punctuation.test.ts",
         "packages/ai/src/redteam/no-punctuation.ts",
         "packages/ai/src/redteam/plain-draft-differential.test.ts",
-        "packages/ai/src/redteam/test/plain-draft-oracle.ts",
-        "packages/ai/src/redteam/test/plain-draft-rt17-records.ts",
         "packages/ai/src/redteam/plain-draft-rt17-records.v1.json",
-        "packages/ai/src/redteam/plain-draft-window-edges.test.ts"
+        "packages/ai/src/redteam/plain-draft-window-edges.test.ts",
+        "packages/ai/src/redteam/test/plain-draft-oracle.ts",
+        "packages/ai/src/redteam/test/plain-draft-rt17-records.ts"
       ]
     }
   }
