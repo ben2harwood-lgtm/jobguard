@@ -702,6 +702,13 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     if (!/^\s*(?:job|total|all\s+in|in\s+total|altogether|for\s+the\s+(?:job|lot|whole\s+job))\s*[.!]?\s*$/iu.test(after)) return [];
     if (/[,;:()\[\]]|\b(?:estimates?|quotes?|quotation|provisional|budget|guide|ballpark|guess|for|at|minus|less|discount|off|tax|labou?r|strike|delete|remove|total|job)\s*$|\b(?:estimates?|quotes?|quotation|provisional|budget|ballpark|guess|minus|less|discount|tax|labou?r|strike|delete)\b/iu.test(before)) return [];
     if (captureWorkClause(titleValue)) return [];
+    // The words before the amount are allow-listed too (#1127 review 7307029718): only a job name, each word
+    // capitalised ("Fictional Final Check") or "check", never a lower-case qualifier ("tentative", "withdrawn") or
+    // work ("fit door"). No word start may begin a work clause either, so "Fit Door £100 total" is still asked.
+    const words = before.trim().split(/\s+/u).filter(Boolean);
+    if (!words.length || !words.every(word => /^(?:\p{Lu}[\p{L}'’-]*|check)$/u.test(word))) return [];
+    if (/\b(?:tentative|superseded|withdrawn|cancell?ed|void|draft|old|previous|revised|pending|maybe|possibly|probably|likely|indicative|target|max(?:imum)?|min(?:imum)?|cap(?:ped)?|limit|wrong|mistake)\b/iu.test(before)) return [];
+    if (words.some((_, at) => captureWorkClause(words.slice(at).join(" ")))) return [];
     // Exact decimal arithmetic: each row's quantity × pence must be whole pence, summed as integers.
     let sum = 0n;
     for (const line of lines) {
@@ -812,9 +819,18 @@ export function unplacedAmountQuestions(text: string, prices: JobRecordProposal[
   const sourceAmounts = mentionedAmounts(text);
   const covered = coveredOccurrences(text, questions, sourceAmounts);
   // No occurrence is silently covered by another occurrence's question.
-  const open = new Map<string, Amount[]>();
+  // One occurrence per source position: exact and fallback recognition of "£100-" are the same occurrence, placed
+  // when either reading is placed, and asked once with its longest wording (#1127 review 7307029718).
+  const byStart = new Map<number, Amount>();
+  const placedStart = new Set<number>();
   for (const amount of sourceAmounts) {
-    if (placed.has(`${amount.index}:${amount.index + amount.text.length}`) || covered.has(amount.index)) continue;
+    if (placed.has(`${amount.index}:${amount.index + amount.text.length}`)) placedStart.add(amount.index);
+    const seen = byStart.get(amount.index);
+    if (!seen || amount.text.length > seen.text.length) byStart.set(amount.index, amount);
+  }
+  const open = new Map<string, Amount[]>();
+  for (const amount of [...byStart.values()].sort((a, b) => a.index - b.index)) {
+    if (placedStart.has(amount.index) || covered.has(amount.index)) continue;
     const key = amount.text.toLowerCase();
     const list = open.get(key);
     if (list) list.push(amount); else open.set(key, [amount]);

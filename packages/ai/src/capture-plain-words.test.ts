@@ -391,6 +391,17 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
       "You said “£100” (source characters 12-15). Which work is this price for? Confirm it before quoting.",
     ]);
   });
+  it.each(["Fictional check fit door £100 total", "Fictional check tentative £100 total", "Fictional check superseded £100 total",
+    "Fictional check withdrawn £100 total", "Fit Door £100 total"])("words before the amount that are not a job name are still asked about (review 7307029718): %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}\nITEM: Paint walls | £100.00`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£100”") && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it("one source occurrence gets one question, even when two readings overlap (review 7307029718)", () => {
+    const questions = parseCaptureFixture("source", "JOB: Fictional check £100- total\nITEM: Paint walls | £100.00").questions.map(q => q.question.value);
+    expect(questions.filter(q => /source characters 22-/u.test(q))).toEqual([
+      "You said “£100-” (source characters 22-26). Which work is this price for? Confirm it before quoting.",
+    ]);
+  });
   it("an amount quoted without any surrounding source words covers nothing", async () => {
     const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
     expect(unplacedAmountQuestions("deposit £100 then door £100", [], ["Is £100 right?"])).toHaveLength(2);
