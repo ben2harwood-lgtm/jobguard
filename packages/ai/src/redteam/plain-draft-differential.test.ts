@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { amounts, readInPart, parseCaptureFixture, plainNextItem, plainRecognition, total } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
-import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, priceChanges, expectHistoricalOutcome } from "./test/plain-draft-oracle.js";
+import { oldCapture, oldReader, oldAmounts, oldReadInPart, outcome, priceChanges, expectHistoricalOutcome, moneyLossIssues } from "./test/plain-draft-oracle.js";
 import { checkRT17Outcome, expectRT17Outcome, finishRT17Oracle } from "./test/plain-draft-rt17-records.js";
 import { afterAll } from "vitest";
 afterAll(() => finishRT17Oracle("differential/"));
@@ -33,6 +33,15 @@ function generatedCases(): string[] {
 
 
 describe("RT-FIX-14 seeded differential against bb3dd576", () => {
+  it("rejects an otherwise identical output whose price questions were emptied (#1127 review 7307348658)", () => {
+    const text = "Fit door £100, actually £200,paint wall £300";
+    const original = outcome(() => oldCapture("s", text));
+    const actual = { output: parseCaptureFixture("s", text) };
+    expect(moneyLossIssues(actual, original, text)).toEqual([]);
+    const emptied = { output: { ...actual.output, questions: [] } };
+    expect(moneyLossIssues(emptied, original, text).length).toBeGreaterThan(0);
+    expect(() => expectHistoricalOutcome("mutation", emptied, original, { strictExceptions: [], openFindings: [] }, [], text)).toThrow(/now silent/u);
+  });
   it("rejects the desktop mutation even through the existing b6-work open record", () => {
     const text = "Kitchen fit units 200 pounds.make that two hundred pounds and tile floor £1,200.50";
     const original = outcome(() => oldCapture("s", text));

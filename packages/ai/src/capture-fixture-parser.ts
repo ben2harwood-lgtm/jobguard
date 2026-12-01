@@ -9,6 +9,8 @@ export class CaptureFixtureError extends Error {
     super(code); this.code = code; this.name = "CaptureFixtureError";
   }
 }
+/** The only words, besides room names, that may come before a header total: names a job, never qualifies or works. */
+const headerNameWord = /^(?:fictional|final|check|test|demo|sample|practice|example|job|refit|refurb|refurbishment|renovation|makeover|project|works)$/iu;
 // Source-facing trimming keeps format characters, including the whitespace BOM, in the cited text.
 export const trimSourceText = (value: string) => value.replace(/^[^\S\uFEFF]+|[^\S\uFEFF]+$/gu, "");
 // Offset calculations use the original prefix length, never indices from a shortened recognition copy.
@@ -702,12 +704,12 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     if (!/^\s*(?:job|total|all\s+in|in\s+total|altogether|for\s+the\s+(?:job|lot|whole\s+job))\s*[.!]?\s*$/iu.test(after)) return [];
     if (/[,;:()\[\]]|\b(?:estimates?|quotes?|quotation|provisional|budget|guide|ballpark|guess|for|at|minus|less|discount|off|tax|labou?r|strike|delete|remove|total|job)\s*$|\b(?:estimates?|quotes?|quotation|provisional|budget|ballpark|guess|minus|less|discount|tax|labou?r|strike|delete)\b/iu.test(before)) return [];
     if (captureWorkClause(titleValue)) return [];
-    // The words before the amount are allow-listed too (#1127 review 7307029718): only a job name, each word
-    // capitalised ("Fictional Final Check") or "check", never a lower-case qualifier ("tentative", "withdrawn") or
-    // work ("fit door"). No word start may begin a work clause either, so "Fit Door £100 total" is still asked.
+    // The words before the amount are a closed vocabulary (#1127 reviews 7307029718, 7307348658): room names and a few
+    // job-name words only. Capitalisation proves nothing ("Fictional Check Downpayment", "Demolish Wall"), so any other
+    // word, qualifier or work keeps the question.
+    const unnamed = before.replace(new RegExp(`(?<![\\p{L}])${roomPart}(?![\\p{L}])`, "giu"), " ");
     const words = before.trim().split(/\s+/u).filter(Boolean);
-    if (!words.length || !words.every(word => /^(?:\p{Lu}[\p{L}'’-]*|check)$/u.test(word))) return [];
-    if (/\b(?:tentative|superseded|withdrawn|cancell?ed|void|draft|old|previous|revised|pending|maybe|possibly|probably|likely|indicative|target|max(?:imum)?|min(?:imum)?|cap(?:ped)?|limit|wrong|mistake)\b/iu.test(before)) return [];
+    if (!words.length || !unnamed.trim().split(/\s+/u).filter(Boolean).every(word => headerNameWord.test(word))) return [];
     if (words.some((_, at) => captureWorkClause(words.slice(at).join(" ")))) return [];
     // Exact decimal arithmetic: each row's quantity × pence must be whole pence, summed as integers.
     let sum = 0n;
@@ -753,13 +755,12 @@ export function mentionedAmounts(text: string): Amount[] {
 
 /** Source positions of amount occurrences that the questions quote. A quoted amount is tied to one occurrence by
  * the longest run of question words around it that also appears in the source; that run must hold at least one
- * letter or digit besides the amount, or the amount alone is not identity and covers nothing. Equal runs (the same
- * words said twice) are consumed in source order, one occurrence per quote. Binary search keeps it near-linear.
+ * letter or digit besides the amount, or the amount alone is not identity and covers nothing. A run found at more
+ * than one occurrence is ambiguous and covers nothing. Binary search keeps it near-linear.
  */
 function coveredOccurrences(text: string, questions: string[], sourceAmounts: Amount[]): Set<number> {
   const at = new Map(sourceAmounts.map(amount => [amount.index, amount]));
   const covered = new Set<number>();
-  const cursor = new Map<string, number>();
   const has = (segment: string) => text.includes(segment);
   // An earlier amount question names its own source span: it covers exactly those occurrences. The grouped form
   // ("You said “X” N times …") covers N occurrences of that exact wording, listed spans first.
@@ -793,15 +794,14 @@ function coveredOccurrences(text: string, questions: string[], sourceAmounts: Am
       if (!has(asked.slice(from, to))) { if (left >= right) to = end; else from = start; }
       const context = asked.slice(from, to), offset = start - from;
       if (!/[\p{L}\p{N}]/u.test(context.slice(0, offset) + context.slice(offset + quoted.text.length))) continue;
-      let position = cursor.get(context) ?? 0;
-      for (;;) {
-        const found = text.indexOf(context, position);
-        if (found < 0) { position = text.length + 1; break; }
-        position = found + 1;
+      // The quote must locate exactly one occurrence: words said twice ("Total £100 deposit" in a header and an ITEM)
+      // are ambiguous, so neither is covered and each keeps its own question (#1127 review 7307348658).
+      const places: number[] = [];
+      for (let found = text.indexOf(context); found >= 0 && places.length < 2; found = text.indexOf(context, found + 1)) {
         const amount = at.get(found + offset);
-        if (amount && amount.text === quoted.text && !covered.has(amount.index)) { covered.add(amount.index); break; }
+        if (amount && amount.text === quoted.text) places.push(amount.index);
       }
-      cursor.set(context, position);
+      if (places.length === 1) covered.add(places[0]!);
     }
   }
   return covered;

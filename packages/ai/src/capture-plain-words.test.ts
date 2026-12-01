@@ -402,6 +402,19 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
       "You said “£100-” (source characters 22-26). Which work is this price for? Confirm it before quoting.",
     ]);
   });
+  it.each(["Fictional Check Downpayment £100 total", "Fictional Check Approximate £100 total", "Fictional Check Retracted £100 total",
+    "Fictional Check Demolish Wall £100 total"])("a capitalised word is not a job name (review 7307348658): %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}\nITEM: Paint walls | £100.00`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£100”") && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it.each(["Kitchen £100 job", "Fictional Final Check £100 job", "Upstairs bathroom renovation £100 total"])("room and job-name words before a matching total need no question: %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}\nITEM: Paint walls | £100.00`).questions.map(q => q.question.value);
+    expect(questions).toEqual(["Confirm disposal and waste allowance"]);
+  });
+  it("questions quoting words said twice cover neither occurrence (review 7307348658)", () => {
+    const questions = parseCaptureFixture("source", "JOB: Total £100 deposit\nITEM: Total £100 deposit | QTY: bad | RATE: unknown").questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("source characters 12-15"))).toBe(true);
+  });
   it("an amount quoted without any surrounding source words covers nothing", async () => {
     const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
     expect(unplacedAmountQuestions("deposit £100 then door £100", [], ["Is £100 right?"])).toHaveLength(2);
