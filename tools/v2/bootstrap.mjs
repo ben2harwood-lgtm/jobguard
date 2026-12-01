@@ -86,7 +86,7 @@ try {
   // V2-D4 crew brief firm lock (2060).
   await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
   // V2-D4B: after the source brief table and practice-firm lock.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2052_v2_crew_brief_translation.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2114_v2_crew_brief_translation.sql", import.meta.url), "utf8"));
   // V2-Q92 the firm's price book (2095), after the firm lock.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2095_v2_price_book.sql", import.meta.url), "utf8"));
   // Q99 V2-CUST-LINK (2103): main's six customer-link routines, with only their database-name predicate widened.
