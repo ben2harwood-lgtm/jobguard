@@ -1,11 +1,31 @@
 BEGIN;
 
 DO $v2$
+DECLARE
+  unclaimed boolean := false;
 BEGIN
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
     SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
   ) THEN
     RETURN;
+  END IF;
+
+  -- The first D4 schema kept the command id on the brief and had no receipts, so a brief it made has no claim here
+  -- and its command id could be reused on another job (desktop P1 on d6945276). The brief's own command id must have
+  -- the receipt: a later unchanged command's receipt for the same revision doesn't claim it (desktop P1 on 1893d481). That schema only ran on throwaway
+  -- local stacks, so stop rather than guess the claims: rebuild the stack. Checked before the role change, because
+  -- row security would hide the rows from the migration role.
+  IF to_regclass('app.v2_crew_brief') IS NOT NULL THEN
+    IF to_regclass('app.v2_crew_brief_command') IS NULL THEN
+      EXECUTE 'SELECT EXISTS (SELECT FROM app.v2_crew_brief)' INTO unclaimed;
+    ELSE
+      EXECUTE 'SELECT EXISTS (SELECT FROM app.v2_crew_brief b WHERE NOT EXISTS (SELECT FROM app.v2_crew_brief_command c
+        WHERE (c.tenant_id, c.job_id, c.command_id) = (b.tenant_id, b.job_id, b.command_id)))'
+        INTO unclaimed;
+    END IF;
+    IF unclaimed THEN
+      RAISE EXCEPTION 'v2_crew_brief: a brief has no command receipt (made before 2107); rebuild the local V2 stack';
+    END IF;
   END IF;
 
   SET LOCAL ROLE jobguard_migration;
@@ -56,9 +76,21 @@ BEGIN
     actor_membership_id uuid NOT NULL,
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, job_id, command_id),
+    -- A command id is claimed once in the tenant, whatever job it names, so a retry against another job conflicts
+    -- instead of making a second brief there (desktop Codex P1 on 0148f108).
+    CONSTRAINT v2_crew_brief_command_once UNIQUE (tenant_id, command_id),
     FOREIGN KEY (tenant_id, job_id, trade, brief_version)
       REFERENCES app.v2_crew_brief (tenant_id, job_id, trade, expected_version)
   );
+
+  -- A rehearsal database made by the earlier D4 migration already has the receipt table, so CREATE TABLE IF NOT
+  -- EXISTS skips the claim above. Add it here (desktop P1 on b6568469). The unique index is built over every row,
+  -- whatever row security hides from this role, so a command id that already names two jobs stops the upgrade.
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'app.v2_crew_brief_command'::regclass
+      AND conname = 'v2_crew_brief_command_once') THEN
+    ALTER TABLE app.v2_crew_brief_command
+      ADD CONSTRAINT v2_crew_brief_command_once UNIQUE (tenant_id, command_id);
+  END IF;
 
   ALTER TABLE app.v2_crew_brief ENABLE ROW LEVEL SECURITY;
   ALTER TABLE app.v2_crew_brief FORCE ROW LEVEL SECURITY;
