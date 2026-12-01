@@ -241,7 +241,8 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   }
   function stopLoading(){stopped.current=true;setAskingMic(false);cancelLocalSpeech(engine.current);setLoading(false);setMessage("")}
   // Drops only the clip waiting after the time limit; the words already in the box, and any edits to them, stay.
-  function discardPending(){setPendingClip(null);setMessage("");const t=take.current;if(t){t.ended=true;t.discarded=true;maybeFinish(t)}}
+  // Earlier phrases may still be turning into words: the screen stays busy until they are in, so none is dropped.
+  function discardPending(){setPendingClip(null);setMessage("");const t=take.current;if(t){t.ended=true;t.discarded=true;setTranscribing(true);maybeFinish(t)}}
   function cancelHosted(){stopTicker();setRetry(null);hosted.current?.cancel();hosted.current=null;request.current?.abort();request.current=null;take.current=null;setLiveWords("");setTranscribing(false);setFinishing(false);setPendingClip(null)}
   function start(value:LocalSpeechAdapter){if(value.configuration.language!=="en-GB"||!value.configuration.processLocally||value.configuration.remoteFallback){setAvailability("unavailable");return}recordingSnapshot.current={text:finalText,rawLength:raw.current.length,hosted:hostedUsed.current};setMessage("");setInterim("");seen.current.clear();setEngineUsed("local");setListening(true);try{session.current=value.start({interim:setInterim,final:(text,id)=>{if(seen.current.has(id))return;seen.current.add(id);raw.current.push(text);setFinalText(old=>`${old}${old?" ":""}${text}`.trim());setInterim("")},error:code=>{session.current?.cancel();session.current=null;setListening(false);setInterim("");failed(listeningFailure(code))},end:()=>{session.current=null;setListening(false);setInterim("")}})}catch{cancelLocalSpeech(value);setListening(false);failed("failed")}}
   function stop(){if(hosted.current){void stopHosted();return}session.current?.stop();setInterim("")}
