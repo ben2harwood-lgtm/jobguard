@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-dep-glob": {
+      "branches": [
+        "codex/sandbox/dep-glob-cross-spawn"
+      ],
+      "note": "Dependency-review fix: glob override 14.0.6 for GHSA-qxr8-q827-836c. cross-spawn waits for the 14-day release quarantine.",
+      "test": "pnpm install --frozen-lockfile",
+      "allow": [
+        "package.json",
+        "pnpm-lock.yaml"
+      ]
+    }
+  }
+}
