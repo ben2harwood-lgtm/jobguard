@@ -262,3 +262,15 @@ describe("RT-FIX-19 round 8", () => {
     expect(amountAccounting(output, text).issues).toEqual([]);
   });
 });
+
+// RT-FIX-19 round 8 (coordinator, 11:44): differential/mix/972. Work said after a named cancellation's own clause stays on
+// a line ("… scratch that … then Fit door 200 pounds"), never lost.
+describe("RT-FIX-19 round 8: work after a cancellation", () => {
+  it.each(names.flatMap(name => [0, 60, 401].map(filler => [name, filler] as const)))("%s keeps 'then Fit door' (filler %i)", (name, filler) => {
+    const pad = "the details include ".repeat(60).slice(0, filler);
+    const text = `tile floor £1,200.50.make that ${pad}a hundred and twenty.paint wall £1,200.50, scratch that ${pad}a hundred and twenty then Fit door 200 pounds`;
+    const output = readers[name](text);
+    expect(output.lines.some(line => /Fit door/u.test(line.description.value))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});

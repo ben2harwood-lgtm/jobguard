@@ -517,7 +517,14 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       // RT-FIX-19 round 7: when the name fits this item AND an earlier one ("… back door £120 cancel the door" after
       // "the front door £100"), it moves out too, so the cancellation is resolved against both and asks which one.
       && named.length && chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))) {
-      separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: chunk.value.slice(cue.index), start: chunk.start + cue.index });
+      // RT-FIX-19 round 8: new work said after the cancellation's own clause ("… scratch that … then Fit door 200 pounds")
+      // is its own item, never swallowed by the correction.
+      const tail = chunk.value.slice(cue.index), joins = /(?:[,;.]\s*|\s+(?:and\s+then|then|next|also|and)\s+)/gu;
+      let cut = -1;
+      let seen = 0;
+      for (const join of tail.matchAll(joins)) { if (++seen > 40) break; const rest = tail.slice(join.index + join[0].length); if (join.index > cue[0].length && isWork(rest) && spokenVerb.test(rest)) { cut = join.index; break; } }
+      separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: cut < 0 ? tail : tail.slice(0, cut), start: chunk.start + cue.index });
+      if (cut >= 0) { const rest = tail.slice(cut).replace(/^(?:[,;.]\s*|\s+(?:and\s+then|then|next|also|and)\s+)/u, ""); separated.push({ ...chunk, value: rest, start: chunk.start + cue.index + tail.length - rest.length }); }
     } else separated.push(chunk);
   }
   for (const chunk of separated) {
