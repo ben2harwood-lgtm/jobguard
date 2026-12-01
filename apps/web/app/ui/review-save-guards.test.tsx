@@ -553,3 +553,16 @@ it("repair 6 P1: one split, its two parts merged back, still saves", async () =>
   p.button(p.render(), "Save review").props.onClick(); await settle();
   expect(sent(fetch)).toEqual(["review"]);
 });
+it("repair 7 P1: accepting then dismissing a twice-split parent never lets its merged £400 parts save or confirm", async () => {
+  const merged = rooms([{ id: "a", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "split" },
+    ...["A", "B", "C", "D"].map(part => ({ id: part, description: `Paint walls — part ${part}`, room: "Kitchen", pence: 10000, parents: ["a"], disposition: "merged" })),
+    { id: "m", description: "Paint walls parts", room: "Kitchen", pence: 40000, parents: ["A", "B", "C", "D"] }]), fetch = server(merged);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(merged);
+  p.button(p.render(), "Accept Paint walls").props.onClick();
+  p.button(p.render(), "Dismiss Paint walls").props.onClick();
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(alerts(p.render())).toMatch(/split more than once/u);
+});
