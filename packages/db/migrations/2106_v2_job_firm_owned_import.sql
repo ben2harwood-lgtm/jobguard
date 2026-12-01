@@ -312,9 +312,38 @@ BEGIN
   $fn$;
   REVOKE ALL ON FUNCTION app.v2_audit_hidden(uuid, text, jsonb) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_audit_hidden(uuid, text, jsonb) TO jobguard_runtime;
+  -- Desktop P1 on 9f03281f: an event can name a row of a job instead of the job (a discrepancy review names its
+  -- finding, a supplier supersession its fact revision). Every such command writes its job row with the event's id in
+  -- audit_event_id, so an event is also hidden when any job table's row recorded with it is on a hidden job. That table
+  -- list is read from the catalog as this migration runs, and each lookup goes by (tenant, audit event).
+  EXECUTE format($def$
+  CREATE OR REPLACE FUNCTION app.v2_audit_rows_hidden(t uuid, e uuid)
+  RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+    SELECT EXISTS (SELECT 1 FROM (%s) j WHERE app.v2_job_hidden(t, j.job_id::text));
+  $fn$;
+  $def$, (SELECT coalesce(string_agg(format('SELECT x.job_id FROM %s x WHERE x.tenant_id = t AND x.audit_event_id = e',
+      c.oid::regclass), E'\n      UNION ALL ' ORDER BY c.oid::regclass::text), 'SELECT NULL::uuid AS job_id WHERE false')
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
+      AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+        AND a.attname IN ('tenant_id', 'job_id', 'audit_event_id') AND a.atttypid = 'uuid'::regtype) = 3));
+  REVOKE ALL ON FUNCTION app.v2_audit_rows_hidden(uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_audit_rows_hidden(uuid, uuid) TO jobguard_runtime;
+  FOR rel IN SELECT c.oid::regclass AS r, c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'app' AND c.relkind = 'r'
+      AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+        AND a.attname IN ('tenant_id', 'job_id', 'audit_event_id') AND a.atttypid = 'uuid'::regtype) = 3 LOOP
+    BEGIN
+      EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %s (tenant_id, audit_event_id)', left('v2_aud_' || rel.name, 63), rel.r);
+    EXCEPTION WHEN insufficient_privilege THEN NULL; -- a table the migration role doesn't own keeps its own indexes
+    END;
+  END LOOP;
   DROP POLICY IF EXISTS v2_practice_job_audit ON app.audit_event;
   CREATE POLICY v2_practice_job_audit ON app.audit_event AS RESTRICTIVE FOR SELECT TO jobguard_runtime
-    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_audit_hidden(tenant_id, subject_ref, payload));
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid
+      OR NOT (app.v2_audit_hidden(tenant_id, subject_ref, payload) OR app.v2_audit_rows_hidden(tenant_id, id)));
 
   -- The audit export verifies the whole chain, so it can't read through the policy above. This checked definer returns
   -- the bound tenant's chain in order, with each hidden event cut to a stub: its sequence and its two hashes, nothing
@@ -337,7 +366,7 @@ BEGIN
         e.previous_hash::text, e.event_hash::text, h.hidden
       FROM app.audit_event e
       CROSS JOIN LATERAL (SELECT e.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
-        AND app.v2_audit_hidden(e.tenant_id, e.subject_ref::text, e.payload) AS hidden) h
+        AND (app.v2_audit_hidden(e.tenant_id, e.subject_ref::text, e.payload) OR app.v2_audit_rows_hidden(e.tenant_id, e.id)) AS hidden) h
       WHERE e.tenant_id = t ORDER BY e.sequence;
   END
   $fn$;

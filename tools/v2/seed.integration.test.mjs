@@ -3175,6 +3175,31 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
     (await db.$client.query("SELECT count(*)::int AS n FROM app.audit_export WHERE id = $1", [legacyExport])).rows[0].n]);
   assert.deepEqual(await exportsSeen(owner), [1, 0], "the owner reads its own saved export; a firmless one is nobody's");
   assert.deepEqual(await exportsSeen(other), [0, 0], "the other firm reads neither");
+  // Desktop P1 on 9f03281f: a discrepancy review names its finding and a supplier supersession its fact revision, not
+  // the job; the job row each writes records the event. Both events are the owner's only, in reads and in the chain.
+  const [reviewEvent, supersedeEvent, reviewRow, supersedeRow] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await withTenant(runtime, owner, db => appendAuditBatch(db, [
+    { id: reviewEvent, version: "audit.v1", actorRef: "member:synthetic-builder", eventType: "discrepancy.dismissed",
+      subjectType: "discrepancy_finding", subjectRef: randomUUID(), payload: { hashes: { payloadHash: "8".repeat(64) }, classifications: { action: "operational" } } },
+    { id: supersedeEvent, version: "audit.v1", actorRef: "member:synthetic-builder", eventType: "supplier_bill.superseded",
+      subjectType: "supplier_fact", subjectRef: randomUUID(), payload: { hashes: { payloadHash: "9".repeat(64) }, classifications: { action: "operational" } } }]));
+  await asAdmin(`INSERT INTO app.discrepancy_review_outcome (id, tenant_id, job_id, finding_id, command_id, revision, outcome, reason,
+      actor_ref, subject_ref, payload_hash, audit_event_id, created_at)
+    SELECT $1, $2, $3, subject_ref::uuid, $4, 1, 'dismissed', 'Fictional reason', 'member:synthetic-builder', subject_ref::uuid, $5, id, now()
+    FROM app.audit_event WHERE tenant_id = $2 AND id = $6`, [reviewRow, DEMO_TENANT_ID, importedJob, randomUUID(), "8".repeat(64), reviewEvent]);
+  await asAdmin(`INSERT INTO app.supplier_bill_supersession (id, tenant_id, job_id, command_id, revision, original_fact_revision_id,
+      replacement_fact_revision_id, confirmed_reduction_pence, actor_ref, subject_ref, payload_hash, audit_event_id, created_at)
+    SELECT $1, $2, $3, $4, 1, subject_ref::uuid, $5, 100, 'member:synthetic-builder', subject_ref::uuid, $6, id, now()
+    FROM app.audit_event WHERE tenant_id = $2 AND id = $7`, [supersedeRow, DEMO_TENANT_ID, importedJob, randomUUID(), randomUUID(), "9".repeat(64), supersedeEvent]);
+  const rowEvents = async scope => withTenant(runtime, scope, async db => [
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.audit_event WHERE id = ANY ($1::uuid[])", [[reviewEvent, supersedeEvent]])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.v2_audit_chain($1) c WHERE c.id = ANY ($2::uuid[])",
+      [DEMO_TENANT_ID, [reviewEvent, supersedeEvent]])).rows[0].n]);
+  assert.deepEqual(await rowEvents(owner), [2, 2], "the owner reads both events, whole in its chain");
+  assert.deepEqual(await rowEvents(other), [0, 0], "the other firm reads neither, and its chain cuts both to stubs");
+  // The planted rows go again, as the finding did, so Q96 copies the job tables it always has.
+  await asAdmin("DELETE FROM app.discrepancy_review_outcome WHERE id = $1", [reviewRow]);
+  await asAdmin("DELETE FROM app.supplier_bill_supersession WHERE id = $1", [supersedeRow]);
   // An imported job no firm imported is visible to no practice firm, its "importer" included.
   assert.equal(await jobRow(owner, orphanJob), 0);
   for (const table of populated) assert.equal(await rowsOf(owner, table, orphanJob), 0, `${table} orphan rows`);

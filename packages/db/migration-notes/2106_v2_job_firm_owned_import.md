@@ -184,3 +184,11 @@ a party no visible job reaches is hidden, failing closed.
 - A saved export's file holds the full events its firm could read. `app.audit_export` gains `v2_firm_key`, filled by
   the insert with the bound firm, and a restrictive runtime policy makes a practice-tenant export its saving firm's
   only. An export with no firm (saved before 2106) is nobody's. The catalog moves the table from practiceEmpty to firm.
+
+## Events that name a row of a job (desktop P1 on 9f03281f)
+
+- A discrepancy review names its finding and a supplier supersession its fact revision, not the job. Each such
+  command writes its job row with the event's id in `audit_event_id`. `app.v2_audit_rows_hidden(tenant, event)` hides
+  an event when a row of any job table recorded with it is on a hidden job. The table list is generated from the
+  catalog when the migration runs, each table gets a `(tenant_id, audit_event_id)` index, and both the audit policy and
+  `v2_audit_chain` use it. Q89 plants both events and checks that the other firm reads neither and gets stubs in its chain.
