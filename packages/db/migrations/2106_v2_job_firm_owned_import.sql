@@ -150,48 +150,70 @@ BEGIN
   -- The finding branch below looks a decision up by id; without this index every decision row read scans job_finding.
   CREATE INDEX IF NOT EXISTS v2_job_finding_decision ON app.job_finding (tenant_id, decision_id);
 
-  -- A decision is about a hidden job when its subject reference starts with that job's id; when its subject is a row
-  -- of that job: a quote document (a send or acceptance names the recipient, customer and price), a purchase order
-  -- revision or recovery message (desktop P1 on bb463056), a recovery follow-up (its ref is "<follow-up>:<period>";
-  -- desktop P1 on 7068b0f7), a recovery case or a customer invoice; or when any job table names the decision in a
-  -- decision_id column on that job (a finding, a due follow-up, a fee review and the rest). That last list is read from
-  -- the catalog as this migration runs, so it holds every such table there is now. Takes the decision's own fields, so
-  -- the decision policy below never reads app.decision.
+  -- One row resolver (pre-review P1 on 652ab1c0, at the coordinator's ask): the jobs an id belongs to, as a job or as
+  -- the id of a row of any job table (every app table with a uuid tenant_id, job_id and id). The table list is read
+  -- from the catalog as this migration runs. Each lookup goes by (tenant, id).
   EXECUTE format($def$
-  CREATE OR REPLACE FUNCTION app.v2_decision_subject_hidden(t uuid, st text, sr text, d uuid)
-  RETURNS boolean
+  CREATE OR REPLACE FUNCTION app.v2_row_jobs(t uuid, r uuid)
+  RETURNS uuid[]
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+  DECLARE
+    jobs uuid[];
+  BEGIN
+    IF r IS NULL THEN RETURN NULL; END IF;
+    IF EXISTS (SELECT 1 FROM app.job x WHERE x.tenant_id = t AND x.id = r) THEN RETURN ARRAY[r]; END IF;
+    SELECT array_agg(DISTINCT q.job) INTO jobs FROM (SELECT NULL::uuid AS job WHERE false%s) q WHERE q.job IS NOT NULL;
+    RETURN jobs;
+  END
+  $fn$;
+  $def$, (SELECT coalesce(string_agg(format(E'\n      UNION ALL SELECT x.job_id FROM %s x WHERE x.tenant_id = t AND x.id = r',
+        c.oid::regclass), '' ORDER BY c.oid::regclass::text), '')
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p') AND c.relname <> 'job'
+        AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+          AND a.attname IN ('tenant_id', 'job_id', 'id') AND a.atttypid = 'uuid'::regtype) = 3));
+  REVOKE ALL ON FUNCTION app.v2_row_jobs(uuid, uuid) FROM PUBLIC;
+  FOR rel IN SELECT c.oid::regclass AS r, c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'app' AND c.relkind = 'r' AND c.relname <> 'job'
+      AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+        AND a.attname IN ('tenant_id', 'job_id', 'id') AND a.atttypid = 'uuid'::regtype) = 3
+      AND NOT EXISTS (SELECT FROM pg_index i WHERE i.indrelid = c.oid
+        AND ((SELECT a.attname FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = i.indkey[0]) = 'id'
+          OR (i.indnatts >= 2 AND (SELECT a.attname FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = i.indkey[0]) = 'tenant_id'
+            AND (SELECT a.attname FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = i.indkey[1]) = 'id'))) LOOP
+    BEGIN
+      EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %s (tenant_id, id)', left('v2_id_' || rel.name, 63), rel.r);
+    EXCEPTION WHEN insufficient_privilege THEN NULL; -- a table the migration role doesn't own keeps its own indexes
+    END;
+  END LOOP;
+
+  -- A decision's jobs: the row its subject reference starts with (a job, a quote document, an order revision, a
+  -- recovery case, message or follow-up "<id>:<period>", a customer link grant, a scope item "<id>:<type>", an extra's
+  -- variation and every other job row), and every job table that names the decision in a decision_id column (a
+  -- finding, a due follow-up, a fee review and the rest; that list is read from the catalog too).
+  EXECUTE format($def$
+  CREATE OR REPLACE FUNCTION app.v2_decision_jobs(t uuid, sr text, d uuid)
+  RETURNS uuid[]
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
   AS $fn$
   DECLARE
     ref uuid := CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' THEN substr(sr, 1, 36)::uuid END;
+    jobs uuid[];
   BEGIN
-    RETURN (app.v2_job_hidden(t, ref::text)
-      OR (st = 'quote_document' AND EXISTS (SELECT 1 FROM app.quote_document_version x
-        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
-      OR (st = 'purchase_order' AND EXISTS (SELECT 1 FROM app.purchase_order_revision x
-        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
-      OR (st = 'recovery_message' AND EXISTS (SELECT 1 FROM app.recovery_message x
-        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
-      OR (st = 'recovery_follow_up' AND EXISTS (SELECT 1 FROM app.recovery_follow_up x
-        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
-      OR (st = 'recovery_case' AND EXISTS (SELECT 1 FROM app.recovery_case x
-        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
-      OR (st = 'customer_invoice' AND EXISTS (SELECT 1 FROM app.customer_invoice x
-        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
-      -- A practice customer link (2103) names its grant (pre-review P1 on cb445907).
-      OR (st = 'customer_portal' AND EXISTS (SELECT 1 FROM app.customer_portal_grant x
-        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
-      %s);
+    SELECT array_agg(DISTINCT q.job) INTO jobs FROM (SELECT unnest(app.v2_row_jobs(t, ref)) AS job%s) q
+    WHERE q.job IS NOT NULL;
+    RETURN jobs;
   END
   $fn$;
   $def$, (SELECT coalesce(string_agg(format(
-      'OR EXISTS (SELECT 1 FROM %s x WHERE x.tenant_id = t AND x.decision_id = d AND app.v2_job_hidden(x.tenant_id, x.job_id::text))',
-      c.oid::regclass), E'\n      ' ORDER BY c.oid::regclass::text), '')
+      E'\n      UNION ALL SELECT x.job_id FROM %s x WHERE x.tenant_id = t AND x.decision_id = d', c.oid::regclass), ''
+      ORDER BY c.oid::regclass::text), '')
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
       AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
         AND a.attname IN ('tenant_id', 'job_id', 'decision_id') AND a.atttypid = 'uuid'::regtype) = 3));
-  -- Each of those lookups goes by (tenant, decision).
+  REVOKE ALL ON FUNCTION app.v2_decision_jobs(uuid, text, uuid) FROM PUBLIC;
   FOR rel IN SELECT c.oid::regclass AS r, c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'app' AND c.relkind = 'r'
       AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
@@ -201,6 +223,20 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN NULL; -- a table the migration role doesn't own keeps its own indexes
     END;
   END LOOP;
+
+  -- Default deny: in the practice tenant a decision that resolves to no job is nobody's, and one is hidden when any of
+  -- its jobs is. Its authorizations, outbox rows and attempts follow it. The policies below apply this only in the
+  -- practice tenant. Takes the decision's own fields, so the decision policy never reads app.decision.
+  CREATE OR REPLACE FUNCTION app.v2_decision_subject_hidden(t uuid, st text, sr text, d uuid)
+  RETURNS boolean
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+  DECLARE
+    jobs uuid[] := app.v2_decision_jobs(t, sr, d);
+  BEGIN
+    RETURN jobs IS NULL OR EXISTS (SELECT 1 FROM unnest(jobs) AS j(id) WHERE app.v2_job_hidden(t, j.id::text));
+  END
+  $fn$;
   REVOKE ALL ON FUNCTION app.v2_decision_subject_hidden(uuid, text, text, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_decision_subject_hidden(uuid, text, text, uuid) TO jobguard_runtime;
 
@@ -312,15 +348,17 @@ BEGIN
   $fn$;
   REVOKE ALL ON FUNCTION app.v2_audit_hidden(uuid, text, jsonb) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_audit_hidden(uuid, text, jsonb) TO jobguard_runtime;
-  -- Desktop P1s on 9f03281f and 868ec337, made structural at the coordinator's ask: in the shared practice tenant an
-  -- audit event is hidden by default. It is shown only when it resolves to jobs and none of them is hidden, when it
-  -- names a decision, authorization or outbox action (whose own rules above decide), or when its subject type is one of
-  -- the job-free types below (firm settings and exports, which name no job). An event resolves to a job through:
-  --   * any id it names that is a job, a quote document, a customer link grant or session;
-  --   * any job table's row recorded with it (audit_event_id), such as a discrepancy review or supplier supersession;
-  --   * failing those, its subject id as the id of a row in any job table, such as a supplier document.
-  -- Both table lists are read from the catalog as this migration runs. The seed's catalog test fails when an event
-  -- type its run writes neither resolves nor is job-free, so a new command can't add an event that bypasses this.
+  -- Desktop P1s on 9f03281f and 868ec337 and pre-review P1s on 652ab1c0, made structural at the coordinator's ask:
+  -- in the shared practice tenant an audit event is hidden unless it resolves to the caller's firm. It resolves
+  --   * to jobs, through any id it names that is a job, a quote document or a customer link grant or session, any job
+  --     table's row recorded with it (audit_event_id: a discrepancy review, a supplier supersession), or failing
+  --     those its subject as a row of any job table (v2_row_jobs: a supplier document); it shows when none is hidden;
+  --   * to the decisions, authorizations and outbox actions it names, which resolve to jobs the same way (above), and
+  --     hide it when any of them is hidden or resolves to nothing;
+  --   * or, for the four firm-owned subjects, to the firm that owns the record: a firm profile's own key, a crew
+  --     contact's or price book rate's firm_key, an audit export's v2_firm_key (or the tenant itself, for a refusal).
+  -- Anything else is hidden from every firm. practice-catalog.json's auditSubjects names each subject type the code
+  -- writes and how it resolves, and the seed's catalog test checks it against the code and this function.
   EXECUTE format($def$
   CREATE OR REPLACE FUNCTION app.v2_audit_event_jobs(t uuid, sr text, p jsonb, e uuid)
   RETURNS uuid[]
@@ -339,9 +377,7 @@ BEGIN
       UNION ALL SELECT x.job_id FROM app.customer_portal_grant x WHERE x.tenant_id = t AND x.id = ANY (ids)
       UNION ALL SELECT x.job_id FROM app.customer_portal_session x WHERE x.tenant_id = t AND x.id = ANY (ids)%s) q
     WHERE q.job IS NOT NULL;
-    IF jobs IS NULL AND subject_uuid IS NOT NULL THEN
-      SELECT array_agg(DISTINCT q.job) INTO jobs FROM (SELECT NULL::uuid AS job WHERE false%s) q WHERE q.job IS NOT NULL;
-    END IF;
+    IF jobs IS NULL THEN jobs := app.v2_row_jobs(t, subject_uuid); END IF;
     RETURN jobs;
   END
   $fn$;
@@ -351,14 +387,22 @@ BEGIN
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
         AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
-          AND a.attname IN ('tenant_id', 'job_id', 'audit_event_id') AND a.atttypid = 'uuid'::regtype) = 3),
-    (SELECT coalesce(string_agg(format(E'\n        UNION ALL SELECT x.job_id FROM %s x WHERE x.tenant_id = t AND x.id = subject_uuid',
-        c.oid::regclass), '' ORDER BY c.oid::regclass::text), '')
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p') AND c.relname <> 'job'
-        AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
-          AND a.attname IN ('tenant_id', 'job_id', 'id') AND a.atttypid = 'uuid'::regtype) = 3));
+          AND a.attname IN ('tenant_id', 'job_id', 'audit_event_id') AND a.atttypid = 'uuid'::regtype) = 3));
   REVOKE ALL ON FUNCTION app.v2_audit_event_jobs(uuid, text, jsonb, uuid) FROM PUBLIC;
+
+  -- The firm that owns a firm-owned event's record, or NULL.
+  CREATE OR REPLACE FUNCTION app.v2_audit_event_firm(t uuid, st text, sr text)
+  RETURNS text
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+    SELECT CASE st
+      WHEN 'firm_profile' THEN (SELECT x.company_key FROM app.firm_profile x WHERE x.tenant_id = t AND x.company_key = sr)
+      WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = t AND x.crew_id::text = sr)
+      WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = t AND x.rate_id::text = sr)
+      WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = t AND x.id::text = sr)
+    END;
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_audit_event_firm(uuid, text, text) FROM PUBLIC;
 
   CREATE OR REPLACE FUNCTION app.v2_audit_event_hidden(t uuid, st text, sr text, p jsonb, e uuid)
   RETURNS boolean
@@ -366,10 +410,9 @@ BEGIN
   AS $fn$
   DECLARE
     jobs uuid[] := app.v2_audit_event_jobs(t, sr, p, e);
-    firm text;
+    firm text := app.current_firm_profile_key();
   BEGIN
     IF jobs IS NOT NULL THEN
-      firm := app.current_firm_profile_key();
       -- v2_job_hidden's rule, with the firm read once.
       IF EXISTS (SELECT 1 FROM app.job x WHERE x.tenant_id = t AND x.id = ANY (jobs)
         AND NOT (CASE WHEN x.practice_session_digest IS NOT NULL
@@ -377,19 +420,19 @@ BEGIN
           WHEN x.provenance = 'imported' AND x.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
             THEN app.v2_firm_owns_imported_job(x.tenant_id, x.id)
           ELSE true END)) THEN RETURN true; END IF;
+      -- The decisions, authorizations and outbox actions it names still decide (default deny, above).
+      RETURN app.v2_audit_hidden(t, sr, p);
     END IF;
-    -- The decision, authorization and outbox rules (v2_audit_hidden's tail) apply whether or not a job resolved.
-    IF app.v2_audit_hidden(t, sr, p) THEN RETURN true; END IF;
-    IF jobs IS NOT NULL THEN RETURN false; END IF;
     IF EXISTS (SELECT 1 FROM regexp_matches(sr || ' ' || coalesce(p::text, ''),
         '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)
       WHERE EXISTS (SELECT 1 FROM app.decision d WHERE d.tenant_id = t AND d.id = lower(m.id[1])::uuid)
         OR EXISTS (SELECT 1 FROM app.action_authorization a WHERE a.tenant_id = t AND a.id = lower(m.id[1])::uuid)
         OR EXISTS (SELECT 1 FROM app.action_outbox o WHERE o.tenant_id = t AND o.id = lower(m.id[1])::uuid)) THEN
-      RETURN false;
+      RETURN app.v2_audit_hidden(t, sr, p);
     END IF;
-    -- Job-free subject types: kept in step with practice-catalog.json's auditJobFree by the seed's catalog test.
-    RETURN st IS NULL OR st <> ALL (ARRAY['audit-export', 'crew_contact', 'firm_profile', 'price_book_rate']);
+    -- An audit export refusal names only the tenant.
+    IF st = 'audit-export' AND sr = t::text THEN RETURN false; END IF;
+    RETURN NOT coalesce(app.v2_audit_event_firm(t, st, sr) = firm, false);
   END
   $fn$;
   REVOKE ALL ON FUNCTION app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid) FROM PUBLIC;

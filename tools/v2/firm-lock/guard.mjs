@@ -169,34 +169,65 @@ export async function firmLockFailures(admin) {
 
 // Q98 V2-FL-CATALOG: every relation runtime can read, beyond the job-bound catalog above.
 export function practiceCatalogClasses() {
-  const { about: _about, auditJobFree: _jobFree, ...classes } = JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8"));
+  const { about: _about, auditSubjects: _subjects, ...classes } = JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8"));
   return classes;
 }
 
-// Audit subject types that name no job (2106's v2_audit_event_hidden lets them through by type).
-export function auditJobFreeTypes() {
-  return Object.keys(JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8")).auditJobFree ?? {}).sort();
+// practice-catalog.json's auditSubjects: every audit subject type the code writes, by how 2106 resolves it.
+export function auditSubjects() {
+  return JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8")).auditSubjects ?? {};
 }
 
-// Practice-tenant audit events that resolve to no job, name no decision, authorization or outbox action, and have no
-// job-free subject: the ones 2106 hides from every firm. Runs 2106's own resolver, copied into this session's temporary
-// schema as the admin (who reads every row), so the check can't drift from the policy.
-export async function unresolvedAuditEvents(admin, tenantId, jobFree, excludeActor) {
+// Every audit subject type the code writes: subjectType literals in the db package and the API (tests left out), and
+// the ones SQL routines write (customer_portal). A new one fails the catalog test until it is classed.
+export function codeAuditSubjects(root) {
+  const found = new Set(["customer_portal"]);
+  const walk = dir => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) { if (entry.name !== "node_modules" && entry.name !== "dist") walk(path); continue; }
+      if (!/\.ts$/u.test(entry.name) || /\.test\.ts$/u.test(entry.name)) continue;
+      for (const match of readFileSync(path, "utf8").matchAll(/subjectType: ?"([a-z_-]+)"/gu)) found.add(match[1]);
+    }
+  };
+  for (const dir of ["packages/db/src", "apps/api/src"]) walk(`${root}/${dir}`);
+  return [...found].sort();
+}
+
+// Practice-tenant audit events 2106 can't resolve to a firm: no job, no decision, authorization or outbox action that
+// resolves to jobs, and no firm-owned record. Runs 2106's own resolvers, copied into this session's temporary schema as
+// the admin (who reads every row), so the check can't drift from the policy. setup runs first in the same rolled-back
+// transaction, for negative controls.
+export async function unresolvedAuditEvents(admin, tenantId, excludeActor, setup = async () => {}) {
   const client = await admin.connect();
+  const probes = ["v2_row_jobs(uuid, uuid)", "v2_decision_jobs(uuid, text, uuid)", "v2_audit_event_jobs(uuid, text, jsonb, uuid)",
+    "v2_audit_event_firm(uuid, text, text)"];
   try {
     await client.query("BEGIN");
-    const { rows: [{ def }] } = await client.query("SELECT pg_get_functiondef('app.v2_audit_event_jobs(uuid, text, jsonb, uuid)'::regprocedure) AS def");
-    await client.query(def.replace(/FUNCTION app\.v2_audit_event_jobs/u, "FUNCTION pg_temp.v2_audit_event_jobs_probe")
-      .replace(/\bSECURITY DEFINER\b/u, ""));
-    const { rows } = await client.query(`SELECT DISTINCT e.subject_type, e.event_type FROM app.audit_event e
-      WHERE e.tenant_id = $1 AND e.actor_ref <> $3 AND e.subject_type <> ALL ($2::text[])
+    for (const signature of probes) {
+      const { rows: [{ def }] } = await client.query("SELECT pg_get_functiondef($1::regprocedure) AS def", [`app.${signature}`]);
+      await client.query(def.replace(/\bapp\.(v2_row_jobs|v2_decision_jobs|v2_audit_event_jobs|v2_audit_event_firm)\b/gu, "pg_temp.$1_probe")
+        .replace(/\bSECURITY DEFINER\b/u, ""));
+    }
+    await setup(client);
+    const { rows } = await client.query(`WITH named AS (
+        SELECT e.id AS event, lower(m.id[1])::uuid AS ref FROM app.audit_event e,
+          regexp_matches(e.subject_ref || ' ' || coalesce(e.payload::text, ''), '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)
+        WHERE e.tenant_id = $1),
+      actions AS (
+        SELECT n.event, d.id AS decision FROM named n JOIN app.decision d ON d.tenant_id = $1 AND d.id = n.ref
+        UNION ALL SELECT n.event, a.decision_id FROM named n JOIN app.action_authorization a ON a.tenant_id = $1 AND a.id = n.ref
+        UNION ALL SELECT n.event, a.decision_id FROM named n JOIN app.action_outbox o ON o.tenant_id = $1 AND o.id = n.ref
+          JOIN app.action_authorization a ON a.tenant_id = o.tenant_id AND a.id = o.authorization_id)
+      SELECT DISTINCT e.subject_type, e.event_type FROM app.audit_event e
+      WHERE e.tenant_id = $1 AND e.actor_ref <> $2
         AND pg_temp.v2_audit_event_jobs_probe(e.tenant_id, e.subject_ref, e.payload, e.id) IS NULL
-        AND NOT EXISTS (SELECT 1 FROM regexp_matches(e.subject_ref || ' ' || coalesce(e.payload::text, ''),
-            '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)
-          WHERE EXISTS (SELECT 1 FROM app.decision d WHERE d.tenant_id = e.tenant_id AND d.id = lower(m.id[1])::uuid)
-            OR EXISTS (SELECT 1 FROM app.action_authorization a WHERE a.tenant_id = e.tenant_id AND a.id = lower(m.id[1])::uuid)
-            OR EXISTS (SELECT 1 FROM app.action_outbox o WHERE o.tenant_id = e.tenant_id AND o.id = lower(m.id[1])::uuid))
-      ORDER BY 1, 2`, [tenantId, jobFree, excludeActor]);
+        AND NOT (EXISTS (SELECT 1 FROM actions x WHERE x.event = e.id)
+          AND NOT EXISTS (SELECT 1 FROM actions x JOIN app.decision d ON d.tenant_id = $1 AND d.id = x.decision
+            WHERE x.event = e.id AND pg_temp.v2_decision_jobs_probe(d.tenant_id, d.subject_ref, d.id) IS NULL))
+        AND pg_temp.v2_audit_event_firm_probe(e.tenant_id, e.subject_type, e.subject_ref) IS NULL
+        AND NOT (e.subject_type = 'audit-export' AND e.subject_ref = e.tenant_id::text)
+      ORDER BY 1, 2`, [tenantId, excludeActor]);
     return rows.map(row => `${row.subject_type} ${row.event_type}`);
   } finally {
     await client.query("ROLLBACK");

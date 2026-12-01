@@ -207,3 +207,18 @@ a party no visible job reaches is hidden, failing closed.
   that resolves to nothing and isn't job-free, so a new command can't add an event that skips the rule. It also checks
   that the job-free list in the policy matches the catalog. Q89 covers a supplier confirmation (the owner reads it, the
   other firm doesn't, and the other firm's chain stubs it).
+
+## Default deny resolves to the caller's firm (pre-review P1s on 652ab1c0)
+
+- One row resolver, `app.v2_row_jobs(tenant, id)`, finds the jobs an id belongs to: as a job, or as the id of a row of
+  any job table (generated from the catalog). `app.v2_decision_jobs` resolves a decision through its subject
+  reference's leading id and every job table's `decision_id`. `v2_decision_subject_hidden` is now default-deny: a
+  practice decision that resolves to no job is nobody's, and its authorizations, outbox rows and attempts follow it.
+- An audit event resolves to jobs (as before, with the subject going through `v2_row_jobs`), or to the decisions,
+  authorizations and outbox actions it names (which must themselves resolve), or for the four firm-owned subjects to
+  the owning firm (`app.v2_audit_event_firm`: a firm profile's key, a crew contact's or rate's `firm_key`, an export's
+  `v2_firm_key`). There is no job-free pass any more; anything unresolved is hidden from every firm.
+- practice-catalog.json's `auditSubjects` classes every subject type the code writes (scanned from the db package and
+  the API). The Q98 test checks that scan, the firm-owned list against the policy, that no contractor-only subject
+  appears in the practice tenant, that every practice event the seed writes resolves (with two negative controls), and
+  that neither practice firm reads the other's firm-owned events.

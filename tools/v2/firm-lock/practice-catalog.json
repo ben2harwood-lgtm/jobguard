@@ -1,15 +1,15 @@
 {
-  "about": "Q98 V2-FL-CATALOG. Every relation jobguard_runtime can read that the firm-lock guard's job-bound catalog does not cover (no job_id, no foreign key into a job table), sorted into one class. firm: a runtime read rule that names the bound firm (checked in the policy text). views: a security_invoker view, so its tables' own rules apply. noJobData: no column can name a job, its customer, site, money or text. practiceEmpty: a contractor or enterprise table that holds no row in the shared practice tenant (checked at the end of the seed run). The seed test fails on a relation in no class or in two, on a class rule that doesn't hold, and on an entry that no longer exists. auditJobFree: audit subject types that name no job; in the practice tenant every other event is hidden unless it resolves to jobs (v2_audit_event_hidden), checked by the same test.",
+  "about": "Q98 V2-FL-CATALOG. Every relation jobguard_runtime can read that the firm-lock guard's job-bound catalog does not cover (no job_id, no foreign key into a job table), sorted into one class. firm: a runtime read rule that names the bound firm (checked in the policy text). views: a security_invoker view, so its tables' own rules apply. noJobData: no column can name a job, its customer, site, money or text. practiceEmpty: a contractor or enterprise table that holds no row in the shared practice tenant (checked at the end of the seed run). The seed test fails on a relation in no class or in two, on a class rule that doesn't hold, and on an entry that no longer exists. auditSubjects: every audit subject type the code writes, by how 2106's v2_audit_event_hidden resolves it in the practice tenant (job: the ref is a job; jobRow: the ref or a row recorded with the event is a row of a job; action: a decision or outbox action, resolved through its decision; firm: a firm-owned record, resolved to its firm; contractor: never written in the practice tenant). Anything that doesn't resolve is hidden from every firm. Checked against the code, the policy and every practice event the seed writes.",
   "firm": {
     "app.action_attempt": "2106: follows its outbox row's authorization (v2_outbox_hidden)",
     "app.action_authorization": "2106: follows its decision (v2_decision_hidden)",
     "app.action_outbox": "2106: follows its authorization (v2_authorization_hidden)",
-    "app.audit_event": "2106 (Q100): hidden by default in the practice tenant; shown when it resolves to jobs the firm can see, names a visible decision, authorization or outbox action, or has a job-free subject (v2_audit_event_hidden)",
+    "app.audit_event": "2106 (Q100): hidden in the practice tenant unless it resolves to the caller's firm, through jobs, a decision, authorization or outbox action that resolves to jobs, or a firm-owned record (v2_audit_event_hidden)",
     "app.audit_export": "2106: a saved export is the bound firm's that saved it (v2_firm_key = current_firm_profile_key); one saved with no firm is nobody's",
     "app.capture_source": "2106: a source claimed by a hidden job's proposal (v2_capture_source_hidden_claim); in the practice tenant an unclaimed source fails closed",
     "app.command_receipt": "2106: a receipt naming a hidden job, quote document or decision (v2_receipt_hidden)",
     "app.customer_revision": "2106 (found by this catalog): the customer's name and contact details, the firm's only when a job it can see binds the customer or the job.parties command that made it names one (v2_party_hidden)",
-    "app.decision": "2106: a decision whose subject is a hidden job or a row of one, or that a hidden job's row names (v2_decision_subject_hidden)",
+    "app.decision": "2106: hidden in the practice tenant unless it resolves to jobs and none is hidden (v2_decision_subject_hidden)",
     "app.decision_resolution": "2106: follows its decision (v2_decision_hidden)",
     "app.final_check_terms_acceptance": "the bound practice session's own acceptance (final_check_request_scope)",
     "app.firm_profile": "the bound firm's own profile (firm_profile_access)",
@@ -77,10 +77,57 @@
     "app.team_membership": "contractor teams",
     "app.work_order_current": "contractor work orders"
   },
-  "auditJobFree": {
-    "audit-export": "an audit export's own event; its file is the saving firm's only (v2_firm_key)",
-    "crew_contact": "a firm crew contact record (keyed by the bound firm)",
-    "firm_profile": "the bound firm's profile",
-    "price_book_rate": "a firm price book rate (keyed by the bound firm)"
+  "auditSubjects": {
+    "job": {
+      "job": "the job itself"
+    },
+    "jobRow": {
+      "customer_portal": "a row of a job table",
+      "discrepancy_finding": "a row of a job table",
+      "evidence": "a row of a job table",
+      "extra": "a row of a job table",
+      "finding": "a row of a job table",
+      "purchase_order": "a row of a job table",
+      "quote": "a row of a job table",
+      "quote_document": "a row of a job table",
+      "recovery_case": "a row of a job table",
+      "recovery_follow_up": "a row of a job table",
+      "recovery_message": "a row of a job table",
+      "scope_item": "a row of a job table",
+      "supplier_document": "a row of a job table",
+      "supplier_fact": "a row of a job table",
+      "supplier_line_match": "a row of a job table",
+      "supplier_match": "a row of a job table",
+      "variation": "a row of a job table"
+    },
+    "action": {
+      "decision": "a decision, through its subject",
+      "outbox_action": "an outbox action, through its authorization's decision"
+    },
+    "firm": {
+      "audit-export": "audit_export.v2_firm_key (a refusal names only the tenant)",
+      "crew_contact": "v2_crew_contact.firm_key",
+      "firm_profile": "the profile's own company_key",
+      "price_book_rate": "v2_price_book_rate.firm_key"
+    },
+    "contractor": {
+      "contractor-administration": "contractor or platform only",
+      "extra-command": "contractor or platform only",
+      "journal": "contractor or platform only",
+      "northside-run": "contractor or platform only",
+      "practice-session": "contractor or platform only",
+      "practice-worker-switch": "contractor or platform only",
+      "practice-worker-switch-command": "contractor or platform only",
+      "sandbox-run": "contractor or platform only",
+      "site-visit": "contractor or platform only",
+      "sor-version": "contractor or platform only",
+      "sso-connection": "contractor or platform only",
+      "synthetic_obligation": "contractor or platform only",
+      "tenant": "contractor or platform only",
+      "tenant-key": "contractor or platform only",
+      "visit-command": "contractor or platform only",
+      "work-order": "contractor or platform only",
+      "work-order-import": "contractor or platform only"
+    }
   }
 }

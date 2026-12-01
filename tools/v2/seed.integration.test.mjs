@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
@@ -23,7 +24,7 @@ import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
 import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
-import { auditJobFreeTypes, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
+import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -4762,16 +4763,48 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
   const practiceRows = async relation => (await admin.query(`SELECT count(*)::int AS n FROM ${relation} WHERE tenant_id = $1`, [DEMO_TENANT_ID])).rows[0].n;
   assert.deepEqual(await practiceCatalogProblems(readable, jobBound, classes, practiceRows), [], "the practice catalog");
   assert.deepEqual(await firmLockFailures(admin), [], "and the job-bound tables it leaves to the firm-lock guard");
-  // Every audit event this run wrote in the practice tenant resolves to jobs, names an action row, or has a job-free
-  // subject; one that doesn't is hidden from every firm by 2106, and its command needs resolving. The job-free list
-  // here is the one in the policy.
-  const jobFree = auditJobFreeTypes();
-  const { rows: [{ src }] } = await admin.query("SELECT prosrc AS src FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure");
-  assert.deepEqual([...src.match(/ARRAY\[([^\]]*)\]/u)[1].matchAll(/'([^']+)'/gu)].map(m => m[1]).sort(), jobFree, "job-free subjects");
-  assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, jobFree, "system:q89-fixture"), [],
-    "practice audit events that resolve to no job");
-  assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, jobFree.filter(type => type !== "price_book_rate"), "system:q89-fixture"),
-    ["price_book_rate v2.price_book.rate_recorded"], "the check can fail");
+  // 2106 hides a practice audit event unless it resolves to the caller's firm. Every subject type the code writes is
+  // classed in the catalog; the firm-owned ones are the ones the policy resolves to a firm; no contractor-only type
+  // appears in the practice tenant; and every event this run wrote there resolves (one that doesn't is hidden from its
+  // own firm too, so its command needs a resolution).
+  const subjects = auditSubjects();
+  const classed = Object.values(subjects).flatMap(Object.keys);
+  assert.deepEqual(codeAuditSubjects(fileURLToPath(new URL("../..", import.meta.url))).filter(type => !classed.includes(type)), [],
+    "audit subject types the code writes that the catalog doesn't class");
+  const { rows: [{ src }] } = await admin.query("SELECT prosrc AS src FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure");
+  assert.deepEqual([...src.matchAll(/WHEN '([^']+)' THEN/gu)].map(m => m[1]).sort(), Object.keys(subjects.firm).sort(), "firm-owned subjects");
+  const { rows: contractor } = await admin.query("SELECT DISTINCT subject_type FROM app.audit_event WHERE tenant_id = $1 AND subject_type = ANY ($2::text[])",
+    [DEMO_TENANT_ID, Object.keys(subjects.contractor)]);
+  assert.deepEqual(contractor, [], "contractor-only subjects in the practice tenant");
+  assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture"), [], "practice audit events that resolve to no firm");
+  // The check can fail: rates with no firm record, and decisions whose subject resolves to nothing.
+  assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("DELETE FROM app.v2_price_book_rate WHERE tenant_id = $1", [DEMO_TENANT_ID]);
+  })).includes("price_book_rate v2.price_book.rate_recorded"), "a rate event with no rate");
+  assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.decision SET subject_type = 'probe', subject_ref = 'probe' WHERE tenant_id = $1", [DEMO_TENANT_ID]);
+  })).includes("outbox_action outbox.succeeded"), "an outbox event whose decision resolves to nothing");
+  // No firm reads another firm's firm-owned events.
+  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
+    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
+    return withTenant(runtime, context, async db => ({ key: (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k,
+      seen: (await db.$client.query("SELECT subject_type, subject_ref FROM app.audit_event WHERE subject_type = ANY ($1::text[])",
+        [Object.keys(subjects.firm)])).rows }));
+  }));
+  for (const firm of firms) {
+    const { rows: foreign } = await admin.query(`SELECT e.subject_type, e.subject_ref FROM app.audit_event e
+      WHERE e.tenant_id = $1 AND e.subject_type = ANY ($2::text[]) AND NOT (e.subject_type = 'audit-export' AND e.subject_ref = e.tenant_id::text)
+        AND coalesce(CASE e.subject_type WHEN 'firm_profile' THEN e.subject_ref
+          WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = e.tenant_id AND x.crew_id::text = e.subject_ref)
+          WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = e.tenant_id AND x.rate_id::text = e.subject_ref)
+          WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = e.tenant_id AND x.id::text = e.subject_ref) END, '') <> $3`,
+    [DEMO_TENANT_ID, Object.keys(subjects.firm), firm.key]);
+    const leaked = firm.seen.filter(row => foreign.some(f => f.subject_type === row.subject_type && f.subject_ref === row.subject_ref));
+    assert.deepEqual(leaked, [], `firm ${firm.key} reads no other firm's firm-owned events`);
+  }
+  assert.ok(firms[0].key !== firms[1].key);
   // The check can fail: a relation it doesn't know, a firm rule taken away, and practice rows in an "empty" table.
   const revisions = readable.find(row => row.relation === "app.customer_revision");
   const probe = [...readable.filter(row => row.relation !== "app.customer_revision"), { ...revisions, restrictive: [] },
