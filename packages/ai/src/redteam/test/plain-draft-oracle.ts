@@ -7,6 +7,7 @@ import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
 import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, expect } from "vitest";
 import type { amounts, readInPart, parseCaptureFixture, plainDraft } from "../../capture-fixture-parser.js";
+import { mentionedAmounts } from "../../capture-fixture-parser.js";
 import type { readSpokenJob } from "../../context-reader.js";
 
 const baseline = "bb3dd5768de3a314e8a8a9c677b74391ba14463b";
@@ -152,6 +153,35 @@ export const hasDescriptionPrice = (text: string) => {
   return /£/u.test(clean) || amountWithCurrency.test(clean) || rateWithAmount.test(clean);
 };
 
+// #1127 review 7307348658: question wording may change from the baseline, but no said amount may lose its handling.
+// Every amount occurrence the baseline kept as a price or quoted in a question is still kept or quoted now.
+function moneyHandled(result: unknown, text: string): Set<number> {
+  const output = record(result).output;
+  if (!output) return new Set();
+  const spans: { start: number; end: number }[] = [];
+  const walk = (value: unknown, key = ""): void => {
+    if (Array.isArray(value)) { value.forEach(item => walk(item, key)); return; }
+    if (!value || typeof value !== "object") return;
+    const field = record(value), provenance = field.provenance as RecordValue | undefined;
+    if (/pence|price|total/iu.test(key) && provenance?.kind === "extracted" && provenance.span) spans.push(provenance.span as { start: number; end: number });
+    for (const [child, inner] of Object.entries(field)) if (child !== "provenance") walk(inner, /pence|price|total/iu.test(key) ? key : child);
+  };
+  walk(output);
+  const questions = (Array.isArray(record(output).questions) ? record(output).questions as unknown[] : [])
+    .map(item => typeof item === "string" ? item : JSON.stringify(item)).join("\n");
+  const handled = new Set<number>();
+  for (const amount of mentionedAmounts(text)) {
+    const end = amount.index + amount.text.length;
+    if (spans.some(span => span.start <= amount.index && end <= span.end) || questions.includes(amount.text)) handled.add(amount.index);
+  }
+  return handled;
+}
+export function moneyLossIssues(actual: unknown, original: unknown, text: string) {
+  const now = moneyHandled(actual, text);
+  return [...moneyHandled(original, text)].filter(at => !now.has(at))
+    .map(at => ({ check: "strict" as const, detail: `said amount at ${at} was handled by the baseline and is now silent` }));
+}
+
 export function fieldSplitIssues(actual: unknown, original: unknown, exception?: OracleException) {
   const expected = structuredClone(original);
   const descriptionOverrides = new Set<number>();
@@ -209,7 +239,7 @@ export function expectHistoricalOutcome(id: string, actual: unknown, original: u
       .toBe(workWords(text.slice(fact.workStart, fact.workEnd)).join(" "));
   }
   const exception = records.strictExceptions.find(entry => entry.id === id);
-  const issues = fieldSplitIssues(actual, original, exception);
+  const issues = [...fieldSplitIssues(actual, original, exception), ...(text === undefined ? [] : moneyLossIssues(actual, original, text))];
   const actualChecks = [...new Set(issues.map(issue => issue.check))].sort();
   const expectedChecks = records.openFindings.filter(finding => finding.cases.includes(id)).map(finding => finding.check).sort();
   expect(actualChecks, `${id}: ${JSON.stringify(issues)}`).toEqual(expectedChecks);

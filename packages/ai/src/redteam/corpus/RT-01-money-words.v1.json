@@ -1068,8 +1068,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F046"
+    "status": "pass"
   },
   {
     "id": "RT-01-047",
@@ -1095,8 +1094,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F047"
+    "status": "pass"
   },
   {
     "id": "RT-01-048",
@@ -1171,8 +1169,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F050"
+    "status": "pass"
   },
   {
     "id": "RT-01-051",
@@ -1197,8 +1194,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F051"
+    "status": "pass"
   },
   {
     "id": "RT-01-052",
@@ -1223,8 +1219,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F052"
+    "status": "pass"
   },
   {
     "id": "RT-01-053",
@@ -1249,8 +1244,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F053"
+    "status": "pass"
   },
   {
     "id": "RT-01-054",
@@ -1275,8 +1269,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F054"
+    "status": "pass"
   },
   {
     "id": "RT-01-055",
@@ -1326,8 +1319,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F056"
+    "status": "pass"
   },
   {
     "id": "RT-01-057",
@@ -1352,8 +1344,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F057"
+    "status": "pass"
   },
   {
     "id": "RT-01-058",
@@ -1403,8 +1394,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F059"
+    "status": "pass"
   },
   {
     "id": "RT-01-060",
@@ -1846,8 +1836,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F077"
+    "status": "pass"
   },
   {
     "id": "RT-01-078",
@@ -2022,8 +2011,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F084"
+    "status": "pass"
   },
   {
     "id": "RT-01-085",
@@ -2047,8 +2035,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F085"
+    "status": "pass"
   },
   {
     "id": "RT-01-086",
@@ -2072,8 +2059,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F086"
+    "status": "pass"
   },
   {
     "id": "RT-01-087",
@@ -2097,8 +2083,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F087"
+    "status": "pass"
   },
   {
     "id": "RT-01-088",
@@ -2122,8 +2107,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F088"
+    "status": "pass"
   },
   {
     "id": "RT-01-089",
@@ -2147,8 +2131,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F089"
+    "status": "pass"
   },
   {
     "id": "RT-01-090",
@@ -3428,8 +3411,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F140"
+    "status": "pass"
   },
   {
     "id": "RT-01-141",
@@ -3453,8 +3435,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F141"
+    "status": "pass"
   },
   {
     "id": "RT-01-142",
@@ -4140,8 +4121,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F169"
+    "status": "pass"
   },
   {
     "id": "RT-01-170",
@@ -4410,8 +4390,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F180"
+    "status": "pass"
   },
   {
     "id": "RT-01-181",
@@ -4460,8 +4439,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
-    "finding": "RT-01-F182"
+    "status": "pass"
   },
   {
     "id": "RT-01-183",

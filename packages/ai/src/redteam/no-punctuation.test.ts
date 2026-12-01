@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { understoodLabels } from "../context-reader.js";
+import type { JobUnderstanding } from "@jobguard/core";
 import { ben, comparisonIssues, missingAmounts, questionsOf, readers, sourceId, transcriptCases, withoutPunctuation } from "./no-punctuation.js";
 
 type Finding = { id: string; finding: string; issues: string[] };
@@ -11,7 +12,9 @@ const observations: { id: string; issues: string[] }[] = [];
 describe("RT-FIX-17 no-punctuation lane", () => {
   it("loads every source and rejects stale or duplicate findings", () => {
     expect(cases).toHaveLength(1607);
-    expect(findings).toHaveLength(703);
+    // RT-FIX-21 item 11 closed NOPUNC-N117..N130 RT-04 room-sentence capture findings (10 rows); item 8 (priced words out of
+    // capture descriptions) closed 15 more and narrowed 18; repair 4 closed 9 more and moved 18 silent description losses to open-work (the row now carries a price question).
+    expect(findings).toHaveLength(667);
     expect(new Set(cases.map(row => row.id)).size).toBe(cases.length);
     expect(new Set(findings.map(row => row.id)).size).toBe(findings.length);
     expect(cases.some(row => row.id.includes("held-out-2.v1.json"))).toBe(true);
@@ -310,5 +313,21 @@ describe("RT-FIX-17 any words before a correction amount", () => {
       ]);
       expect(missingAmounts(output, text), name).toEqual([]);
     }
+  });
+});
+
+describe("#1127 review 7309751104: the Smith house without punctuation keeps every piece of work and every amount", () => {
+  const smith = "Smith house refurb. In the kitchen rip out the old units and fit new ones for 2400, tile the floor about 12 square metres at 60 a metre. Upstairs bathroom strip out, new suite supply and fit 3200, and get the sparky to move two sockets. Paint the hallway and landing, two coats, 650.";
+  it.each(["reader", "checked"] as const)("%s: priced work keeps its price, and each bare amount is asked about on its own work", reader => {
+    const job = readers[reader](withoutPunctuation(smith)) as JobUnderstanding;
+    const line = (words: string) => job.lines.find(row => row.description.value.includes(words));
+    expect(line("fit new ones")?.unitPricePence.value).toBe(240000);
+    expect([line("tile the floor")?.quantity.value, line("tile the floor")?.unitPricePence.value]).toEqual(["12", 6000]);
+    for (const words of ["rip out the old units", "strip out", "new suite", "move two sockets", "paint the hallway and landing"]) expect(line(words), words).toBeDefined();
+    const asked = job.questions.map(question => JSON.stringify(question)).join("\n");
+    // A bare number is never taken as a price without "for", "£" or a sentence break; it is asked about, never lost.
+    expect(asked).toMatch(/Is 3200 the price for “[^”]*new suite supply and fit”/u);
+    expect(asked).toMatch(/Is 650 the price for “paint the hallway and landing two coats”/u);
+    expect(line("paint the hallway and landing")?.unitPricePence.value).toBeNull();
   });
 });

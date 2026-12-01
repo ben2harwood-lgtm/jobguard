@@ -119,7 +119,10 @@ describe("RT-13 seeded generated truth", () => {
   it("keeps money, counts, units, rooms and citations on their own work (1,000 CI; 100,000 opt-in)", () => {
     const count = Number(process.env.RT13_FUZZ_CASES ?? "1000");
     expect([1000, 100000]).toContain(count);
-    const pick = random(seed), started = performance.now();
+    // The budget counts this worker's own CPU time: on a shared CI runner, wall-clock time also counts time spent
+    // waiting for a core while other test files run, which is not work this reader did.
+    const cpuMs = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
+    const pick = random(seed), started = performance.now(), startedCpu = cpuMs();
     const transcripts = new Set<string>();
     for (let index = 0; index < count; index++) {
       const { transcript, truth } = generated(pick);
@@ -134,9 +137,9 @@ describe("RT-13 seeded generated truth", () => {
       }
     }
     expect(transcripts.size).toBe(count);
-    const elapsed = performance.now() - started;
-    process.stdout.write(`RT-13 generated: seed=${seed}, unique=${count}, elapsed=${Math.round(elapsed)}ms\n`);
-    if (count === 1000) expect(elapsed).toBeLessThan(20000);
+    const elapsed = performance.now() - started, cpu = cpuMs() - startedCpu;
+    process.stdout.write(`RT-13 generated: seed=${seed}, unique=${count}, elapsed=${Math.round(elapsed)}ms, cpu=${Math.round(cpu)}ms\n`);
+    if (count === 1000) expect(cpu).toBeLessThan(20000);
   }, 600000);
 
   it.fails("RT-13-F005: qualified counted work keeps its capture quantity and unit", () => {

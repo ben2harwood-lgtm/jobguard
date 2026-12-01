@@ -3492,12 +3492,12 @@
     "id": "RV1-G147",
     "lane": "RT-01",
     "transcript": "Paint the walls for £200 inc VAT",
-    "why": "M2: keep the number as said and ask about its qualifier",
+    "why": "M2: keep the number as said and ask about its qualifier RT-FIX-21 P1-2 (coordinator ruling, 30 Nov): a price said including VAT is gross, so it stays open and the price before VAT is asked for.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Paint the walls",
-          "unitPricePence": 20000
+          "unitPricePence": null
         }
       ],
       "lineCount": 1,
@@ -3512,7 +3512,7 @@
     "id": "RV1-G148",
     "lane": "RT-01",
     "transcript": "Paint the walls. All in £200 inc VAT.",
-    "why": "M2: totals preserve the said number and ask about the qualifier",
+    "why": "M2: totals preserve the said number and ask about the qualifier RT-FIX-21 repair 1 (P1-4, coordinator ruling 30 Nov): a whole-job price said including VAT is gross, so it stays open and the price before VAT is asked for.",
     "expect": {
       "lines": [
         {
@@ -3521,7 +3521,7 @@
         }
       ],
       "lineCount": 1,
-      "wholeJobPricePence": 20000,
+      "wholeJobPricePence": null,
       "questionsInclude": [
         "VAT"
       ]
@@ -3532,12 +3532,12 @@
     "id": "RV1-G149",
     "lane": "RT-01",
     "transcript": "Paint the walls for £200, inc VAT",
-    "why": "M2: keep the number as said and ask about its qualifier",
+    "why": "M2: keep the number as said and ask about its qualifier RT-FIX-21 P1-2 (coordinator ruling, 30 Nov): a price said including VAT is gross, so it stays open and the price before VAT is asked for.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Paint the walls",
-          "unitPricePence": 20000
+          "unitPricePence": null
         }
       ],
       "lineCount": 1,
@@ -3552,7 +3552,7 @@
     "id": "RV1-G150",
     "lane": "RT-01",
     "transcript": "Paint the walls. All in £200, inc VAT.",
-    "why": "M2: totals preserve the said number and ask about the qualifier",
+    "why": "M2: totals preserve the said number and ask about the qualifier RT-FIX-21 repair 1 (P1-4, coordinator ruling 30 Nov): a whole-job price said including VAT is gross, so it stays open and the price before VAT is asked for.",
     "expect": {
       "lines": [
         {
@@ -3561,7 +3561,7 @@
         }
       ],
       "lineCount": 1,
-      "wholeJobPricePence": 20000,
+      "wholeJobPricePence": null,
       "questionsInclude": [
         "VAT"
       ]

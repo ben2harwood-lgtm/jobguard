@@ -1778,8 +1778,7 @@
         50000
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-11-F066"
+    "status": "pass"
   },
   {
     "id": "RT-11-067",
