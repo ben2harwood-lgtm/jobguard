@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { priceBookRateCommandV1 } from "@jobguard/db";
 import { priceFromBook } from "@jobguard/core";
-import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, loadProblemText, percentText, priceText, problems, problemText, reconcile, saveProblemText,
+import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, NAME_CANNOT_MATCH, loadProblemText, percentText, priceText, problems, problemText, reconcile, saveProblemText,
   toBasisPoints, toPence, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
 
 const ids = { commandId: "11111111-1111-4111-8111-111111111111", rateId: "22222222-2222-4222-8222-222222222222" };
@@ -157,15 +157,13 @@ describe("V2-Q92-UI price form", () => {
     expect(explain({ source: "needs_price", unitPricePence: null, reason: "two_rates_fit" })[2]).toContain("two of your prices fit this line equally well");
   });
 
-  it("refuses an item or material name no quote line could match, and allows it for labour", () => {
-    const words = "Use only letters, numbers and spaces in the name, such as “Self levelling compound”, so quote lines can match it.";
-    expect(problems(draft({ kind: "material", name: "Self-levelling compound", unit: "bag" }))).toEqual([words]);
-    expect(problems(draft({ name: "Double socket (white)" }))).toEqual([words]);
+  it("refuses an item or material name no quote line could match, as the matcher decides, and allows it for labour", () => {
+    expect(problems(draft({ kind: "material", name: "Self-levelling compound", unit: "bag" }))).toEqual([NAME_CANNOT_MATCH]);
+    expect(problems(draft({ kind: "material", name: "Tongue and groove", unit: "m2", trade: "Carpentry" }))).toEqual([NAME_CANNOT_MATCH]);
+    expect(problems(draft({ name: "Double socket (white)" }))).toEqual([NAME_CANNOT_MATCH]);
     expect(problems(draft({ kind: "material", name: "Self levelling compound", unit: "bag" }))).toEqual([]);
-    expect(problems(draft({ kind: "labour", name: "Strip-out day", unit: "day" }))).toEqual([]);
-    const [line] = priceFromBook([{ description: "Self-levelling compound", unit: "bag", trade: "Other", unitPricePence: null }],
-      [{ rateId: "77777777-7777-4777-8777-000000000001", revision: 1, name: "Self-levelling compound", trade: "Other", kind: "material", unit: "bag", pencePerUnit: 900, markupBasisPoints: 0 }]);
-    expect(line!.source).toBe("needs_price");
+    expect(problems(draft({ kind: "material", name: "4 × 2 timber", unit: "m", trade: "Carpentry" }))).toEqual([]);
+    expect(problems(draft({ kind: "labour", name: "Strip-out day", unit: "day", trade: "Strip-out" }))).toEqual([]);
   });
 
   it("gives each kind of price its own rule, and each rule's examples do what the matcher does", () => {

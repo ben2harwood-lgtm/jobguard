@@ -115,9 +115,9 @@ for (const width of [360, 1280]) {
       await check(`Priced from your prices: ${name}, £72.00 a unit.`);
 
       // Back in the tab, the session check passes but the list fails: the £72 answer goes, as it may be out of date.
+      // Session checks carry ?purpose=session, so only the list reads match this exact URL.
       const bookUrl = `${origin}/api/v2-backend/price-book`;
-      let reads = 0;
-      await page.route(bookUrl, route => (reads++ === 0 ? route.continue() : route.abort()));
+      await page.route(bookUrl, route => route.abort());
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await expect(content).toContainText("Your prices could not be loaded just now");
       await expect(content.getByTestId("check-result")).toHaveCount(0);
@@ -205,7 +205,8 @@ for (const width of [360, 1280]) {
       // Coming back to the tab hides everything until the session answers, and stays hidden when it never does.
       let release;
       const held = new Promise(resolve => { release = resolve; });
-      const book = `${origin}/api/v2-backend/price-book`;
+      // The session check (focus, the quiet timer and the first bind) as distinct from the list read.
+      const book = `${origin}/api/v2-backend/price-book?purpose=session`;
       await page.route(book, async route => { await held; await route.abort(); });
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await expect(page.getByTestId("prices-checking")).toContainText("Checking you are still signed in");
@@ -233,6 +234,16 @@ for (const width of [360, 1280]) {
       await page.route(book, route => route.abort());
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+      await page.unroute(book);
+      await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
+      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+      // A quiet check that fails, with Sent open and no focus at all, hides the page and closes the panel.
+      await page.goto(`${origin}/prices?panel=sent`);
+      await expect(page.getByRole("heading", { name: "Your messages" })).toBeVisible();
+      await page.route(book, route => route.abort());
+      await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in", { timeout: 15_000 });
+      await expect(page.getByText(kept, { exact: true })).toBeHidden();
       await expect(page.locator("dialog[open]")).toHaveCount(0);
       await page.unroute(book);
       await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();

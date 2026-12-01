@@ -1,4 +1,4 @@
-import { PRICE_BOOK_MAX_MARKUP_BASIS_POINTS, PRICE_BOOK_MAX_PENCE, PRICE_BOOK_TRADES, sellPencePerUnit,
+import { PRICE_BOOK_MAX_MARKUP_BASIS_POINTS, PRICE_BOOK_MAX_PENCE, PRICE_BOOK_TRADES, priceFromBook, sellPencePerUnit,
   type PriceBookKind, type PriceBookTrade, type PricedLine } from "@jobguard/core";
 
 /** One current rate as GET /api/v2-backend/price-book returns it. */
@@ -37,15 +37,23 @@ export function percentText(basisPoints: number): string {
 /** The names the price book reads as a day or an hour (packages/core UNIT_ALIASES); the form offers only the two. */
 const LABOUR_UNITS: Readonly<Record<string, "day" | "hour">> = { day: "day", days: "day", hour: "hour", hours: "hour", hr: "hour", hrs: "hour" };
 
+export const NAME_CANNOT_MATCH = "No quote line could get a price with this name. Use one item’s plain name, such as “Self levelling compound”: no punctuation, and no “and” between two things.";
+function nameCanMatch(draft: Draft): boolean {
+  const unit = draft.unit.trim() || "each";
+  const rate = { rateId: "00000000-0000-4000-8000-000000000000", revision: 1, name: draft.name.trim(), trade: draft.trade,
+    kind: draft.kind, unit, pencePerUnit: 1, markupBasisPoints: 0 };
+  try {
+    return priceFromBook([{ description: rate.name, unit, trade: draft.trade, unitPricePence: null }], [rate])[0]?.source === "price_book";
+  } catch { return true; } // a rate the schema refuses is reported by the checks above and below, not as a name problem
+}
+
 /** The checks price-book-rate.v1 makes, in plain words, before anything is sent. */
 export function problems(draft: Draft): string[] {
   const out: string[] = [];
   if (!draft.name.trim()) out.push("Give the price a name, such as “Double socket”.");
   else if (draft.name.trim().length > 100) out.push("Keep the name to 100 characters.");
-  // packages/core reads punctuation inside an item or material name as a break, so no quote line could ever match it.
-  else if (draft.kind !== "labour" && /[^\p{L}\p{N}\s]/u.test(draft.name)) {
-    out.push("Use only letters, numbers and spaces in the name, such as “Self levelling compound”, so quote lines can match it.");
-  }
+  // Asked of the matcher itself: an item or material whose own name, as a quote line, would not get it can never be used.
+  else if (draft.kind !== "labour" && !nameCanMatch(draft)) out.push(NAME_CANNOT_MATCH);
   const unit = draft.unit.trim().toLowerCase();
   if (!unit) out.push("Say what it is priced by, such as each, m2 or day.");
   else if (unit.length > 40) out.push("Keep “priced by” to 40 characters.");

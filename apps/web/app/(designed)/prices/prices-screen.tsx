@@ -21,10 +21,10 @@ function lostSession(code: string | undefined): Stale | null {
 const SESSION_HEADER = "x-price-book-session";
 
 /** A body that cannot be read, even after a 200, is no answer at all: the caller treats it as unknown, never as empty. */
-async function call<T>(path: string, body?: unknown, session?: string): Promise<T> {
+async function call<T>(path: string, body?: unknown, session?: string, timeoutMs?: number): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, { cache: "no-store", ...(body === undefined ? {} : {
+    response = await fetch(path, { cache: "no-store", ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}), ...(body === undefined ? {} : {
       method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
   } catch { throw new PriceRequestError(undefined); }
   // A 401 means signed out whatever its body says, so it is decided before the body is read.
@@ -214,7 +214,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
         ? <p>Saved by someone else: {conflict.latest.name}, {priceText(conflict.latest)}.</p>
         : <p>Someone else stopped using this price, so your changes cannot be saved to it.</p>}
       <div className="form-actions" style={{ flexWrap: "wrap" }}>
-        {conflict.latest && <Action primary onClick={() => { setDraft({ ...draft, revision: conflict.latest!.revision }); setConflict(null); setFailed(""); }}>Keep my changes</Action>}
+        {conflict.latest && <Action primary onClick={() => { setDraft({ ...draft, rateId: conflict.latest!.rateId, revision: conflict.latest!.revision }); setConflict(null); setFailed(""); }}>Keep my changes</Action>}
         {conflict.latest && <Action onClick={() => { setDraft(draftOf(conflict.latest!)); setConflict(null); setFailed(""); }}>Use the saved price</Action>}
         {!conflict.latest && <Action onClick={() => { close(); setFailed(""); }}>Discard my changes</Action>}
       </div>
@@ -272,6 +272,10 @@ function StaleNotice({ why }: { why: Stale }) {
 
 /** How often an open page re-checks its session without being asked (two windows side by side). */
 const QUIET_CHECK_MS = 5_000;
+/** A session check that has not answered in this time counts as failed. */
+const CHECK_TIMEOUT_MS = 4_000;
+/** The same read as the list, marked so it can be told apart (logs, tests): the route ignores the query. */
+const SESSION_CHECK = `${API}?purpose=session`;
 
 /**
  * Coming back to the tab hides the whole page until the session is confirmed again: a sign-out or account switch
@@ -290,7 +294,7 @@ export function DesignedPrices() {
     const mine = ++asked.current;
     setChecking("pending");
     try {
-      const next = await call<unknown>(API);
+      const next = await call<unknown>(SESSION_CHECK, undefined, undefined, CHECK_TIMEOUT_MS);
       if (mine !== asked.current) return;
       if (!isBook(next)) { setChecking("failed"); return; }
       if (!session) { setSession(next.session); setChecking(null); return; }
@@ -306,9 +310,10 @@ export function DesignedPrices() {
   // account. A quiet check every few seconds clears it anyway; it shows nothing unless the session has gone.
   useEffect(() => {
     if (!session || stale) return;
-    const timer = window.setInterval(() => void call<unknown>(API).then(
-      next => { if (isBook(next) && next.session !== session) setStale("switched"); },
-      error => { const lost = lostSession((error as PriceRequestError).code); if (lost) setStale(lost); }), QUIET_CHECK_MS);
+    // No answer, a bad answer or no answer in time hides the page just as a failed focus check does.
+    const timer = window.setInterval(() => void call<unknown>(SESSION_CHECK, undefined, undefined, CHECK_TIMEOUT_MS).then(
+      next => { if (!isBook(next)) setChecking("failed"); else if (next.session !== session) setStale("switched"); },
+      error => { const lost = lostSession((error as PriceRequestError).code); if (lost) setStale(lost); else setChecking("failed"); }), QUIET_CHECK_MS);
     return () => window.clearInterval(timer);
   }, [session, stale]);
   useEffect(() => {
