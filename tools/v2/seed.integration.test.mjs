@@ -5814,6 +5814,8 @@ test("EXTRAS-GUARD: a withdrawal is refused after the final-account lock, and a 
       'synthetic_final_check_terms.v1', $4, clock_timestamp(), gen_random_uuid(), gen_random_uuid())`,
     [revision.tenant_id, x.jobId, hash, revision.actor]);
     await admin.query("SET LOCAL session_replication_role = origin");
+    // The guard reads as its definer under FORCE RLS, so it needs the tenant every runtime transaction sets.
+    await admin.query("SELECT set_config('app.tenant_id', $1, true)", [revision.tenant_id]);
     await assert.rejects(admin.query(`INSERT INTO app.variation_rejection(id, tenant_id, job_id, variation_id, revision_id,
       actor_membership_id, reason_code, rejected_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'customer_did_not_approve', now())`,
     [revision.tenant_id, x.jobId, extra.id, extra.revisionId, revision.actor]), { message: "VARIATION_LOCKED_BY_FINAL_ACCOUNT" });
