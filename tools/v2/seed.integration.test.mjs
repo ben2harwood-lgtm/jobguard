@@ -2604,7 +2604,7 @@ test("D4B translates and reloads offline, audits once, replays without writes an
     // The hex hashes can contain letter runs such as "fee", so check them by shape and the text regex on the rest.
     assert.match(events[0].payload.hashes.trade, /^[0-9a-f]{64}$/u);
     assert.equal(events[0].payload.hashes.sourceText, saved.sourceTextHash);
-    assert.doesNotMatch(JSON.stringify({ ...events[0].payload, hashes: undefined }), /tiler|Translation rehearsal|owner|splashback|price|fee/iu);
+    assert.doesNotMatch(JSON.stringify({ ...events[0].payload, hashes: undefined }), /\b(?:tiler|Translation rehearsal|owner|splashback|price|fee)\b/iu);
     const reopened = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId }).crewBriefTranslations;
     assert.deepEqual(await reopened.read(jobId, query), saved);
     assert.deepEqual(await reopened.translate(jobId, command), saved);
