@@ -244,3 +244,21 @@ describe("RT-FIX-19: corrected or withdrawn ITEM lines in a structured record", 
     expect(output.lines.map(line => line.unitPricePence.value)).toEqual([30000]);
   });
 });
+
+// RT-FIX-19 round 8 (Ben allowed, 1 Dec 10:07; round 2 of 3): desktop review 7309772300.
+describe("RT-FIX-19 round 8", () => {
+  it.each(names.flatMap(name => ["Fit door £100 then paint wall £300 cancel the door at £150", "Fit door £100. Paint wall £300. Cancel the door at £150."].map(text => [name, text] as const)))(
+    "P1 %s: a named cancel with a new amount clears the door, keeps the wall: %s", (name, text) => {
+      const output = readers[name](text);
+      expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, 30000]);
+      expect(questionsOf(output).some(q => /^A spoken correction/u.test(q))).toBe(true);
+      expect(amountAccounting(output, text).issues).toEqual([]);
+    });
+  it.each(names)("P2 %s: the same correction said twice keeps a position question for each £120", name => {
+    const text = "Fit door £100. Make that £120. Paint wall £200. Make that £120.";
+    const output = readers[name](text);
+    expect(questionsOf(output).some(q => q.includes("source characters 26-29"))).toBe(true);
+    expect(questionsOf(output).some(q => q.includes("source characters 59-62"))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});

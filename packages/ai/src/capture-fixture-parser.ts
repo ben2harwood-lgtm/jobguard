@@ -509,8 +509,9 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       && !/^(?:hundred|thousand|million|pounds?|quid|pence|grand|and|details?|include|includes|including)$/u.test(word)) : [];
     // Only a withdrawal naming other work moves out ("… wall £300 cancel that door"); one naming this work stays with it.
     // RT-FIX-19 round 6: "… cancel the door at £100" repeating the door's own price still names other work.
-    const repeatsNamed = (value: string) => mentionedAmounts(value).every(amount => amount.pence !== null && earlierPence.has(amount.pence));
-    if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length && (!mentionedAmounts(said).length || repeatsNamed(said))
+    // RT-FIX-19 round 8 (desktop review 7309772300 P1): the name alone decides; a new amount said with the cancellation
+    // ("cancel the door at £150") stays open and asked, and never keeps the cancellation on the work it followed.
+    if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length
       // RT-FIX-19 round 5: the whole name decides ("cancel the front door" after "the back door …" names other work,
       // although both say "door"); the earlier work must carry every named word.
       // RT-FIX-19 round 7: when the name fits this item AND an earlier one ("… back door £120 cancel the door" after
@@ -995,8 +996,11 @@ export function ownedAmounts(text: string, questions: readonly string[], said: r
     for (const quoted of [...question.matchAll(/“([^”]{1,400})”/gu), ...(priceWords ? [[priceWords, priceWords]] : [])]) {
       const words = quoted[1]!.replace(/…$/u, "");
       if (!words) continue;
-      for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1))
-        for (let k = firstAtOrAfter(at); k < order.length && said[order[k]!]!.index + said[order[k]!]!.text.length <= at + words.length; k++) owned.add(order[k]!);
+      // RT-FIX-19 round 8 (desktop review 7309772300 P2): quoted words said more than once can't tell which occurrence
+      // they mean, so they own none; each occurrence keeps its own position question.
+      const first = text.indexOf(words);
+      if (first < 0 || text.indexOf(words, first + 1) >= 0) continue;
+      for (let k = firstAtOrAfter(first); k < order.length && said[order[k]!]!.index + said[order[k]!]!.text.length <= first + words.length; k++) owned.add(order[k]!);
     }
     return owned;
   });
