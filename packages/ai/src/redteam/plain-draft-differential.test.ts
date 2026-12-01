@@ -108,9 +108,12 @@ describe("RT-FIX-14 seeded differential against bb3dd576", () => {
     expect(changes.newlyAttributed).toEqual([]);
   });
 
-  it("preserves strict fields and B6 on 3,602 correction/item/amount/separator/filler mixes", () => {
-
-    for (const [index, text] of generatedCases().entries()) {
+  // Four slices of the same 3,602 mixes, so each stays inside the hang guard on slower CI runners.
+  const mixes = generatedCases();
+  it.each([0, 1, 2, 3])("preserves strict fields and B6 on 3,602 correction/item/amount/separator/filler mixes (slice %i of 4)", slice => {
+    const size = Math.ceil(mixes.length / 4);
+    for (const [offset, text] of mixes.slice(slice * size, (slice + 1) * size).entries()) {
+      const index = slice * size + offset;
       for (const [name, old, current] of [["capture", oldCapture, parseCaptureFixture], ["reader", oldReader, readSpokenJob]] as const) {
         const expected = outcome(() => old("s", text));
         const actual = outcome(() => current("s", text));
