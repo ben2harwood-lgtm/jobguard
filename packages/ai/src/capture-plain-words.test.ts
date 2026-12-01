@@ -455,12 +455,24 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
   it("Reader A keeps recovered work in the room it was said in (review 7308415369)", async () => {
     const { readSpokenJob } = await import("./context-reader.js");
     const job = readSpokenJob("source", "Kitchen: fit door £100, make that opening wider £200. Bathroom: paint wall £300");
-    const open = job.lines.find(line => /make that opening wider/u.test(line.description.value))!;
+    const open = job.lines.find(line => /^make that opening wider$/u.test(line.description.value))!;
     const door = job.lines.find(line => /fit door/u.test(line.description.value))!;
+    expect(open).not.toBe(door);
+    expect(door.unitPricePence.value).toBeNull();
     const wall = job.lines.find(line => /paint wall/u.test(line.description.value))!;
     expect(open.unitPricePence.value).toBeNull();
     expect(open.areaKey).toBe(door.areaKey);
     expect(open.areaKey).not.toBe(wall.areaKey);
+  });
+  it.each(["Kitchen: fit door £100. Make that opening wider £200. Paint wall £300", "Kitchen fit door £100, make that opening wider £200, paint wall £300",
+    "Kitchen: fit door £100, make that opening wider £200. Bathroom: paint wall £300"])("after a room label the corrected work stays open in both readers, with one open line for the new work: %s", async text => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)]) {
+      const rows = job.lines.map(line => [line.description.value, line.unitPricePence.value]);
+      expect(rows.find(([description]) => /fit door/u.test(String(description)))![1]).toBeNull();
+      expect(rows.filter(([description]) => /^make that opening wider$/iu.test(String(description)))).toHaveLength(1);
+      expect(rows.find(([description]) => /paint wall/iu.test(String(description)))![1]).toBe(30000);
+    }
   });
   it("an amount quoted without any surrounding source words covers nothing", async () => {
     const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
