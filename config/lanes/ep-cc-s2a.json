@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-s2upkz"
       ],
-      "note": "EP-CC-S2a (Enterprise R1 F, RED approval authority): is the extra really extra? Contract inclusion rule, database flags, decide-extra-entitlement.v1, the guard on every approval writer, held rules-only approval and its continuation, included_in_rate withdrawal, contractor HTTP adapter and the Northside practice decision step. Migration 0787. Made-up data only; Gate G1 closed.",
+      "note": "EP-CC-S2a (Enterprise R1 F, RED approval authority): is the extra really extra? Contract inclusion rule, database flags, decide-extra-entitlement.v1, the guard on every approval writer, held rules-only approval and its continuation, included_in_rate withdrawal, contractor HTTP adapter and the Northside practice decision step. Migration 0787. Made-up data only; Gate G1 closed. Then EP-CC-S2b on the same branch: the request's evidence list, the seven rejection reasons and the rejection note, reject-extra.v2 and the evidence read with their contractor HTTP adapters, the client link v2 decide and the customer session's optional reason and note. Migration 0788.",
       "allow": [
         "BUILD_PLAN.md",
         "apps/api/src/auth/extra-customer.test.ts",
@@ -14,6 +14,10 @@
         "apps/api/src/contractor/extra-pricing.application.ts",
         "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/entitlement/route.test.ts",
         "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/entitlement/route.ts",
+        "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/evidence/route.test.ts",
+        "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/evidence/route.ts",
+        "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/reject/route.test.ts",
+        "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/reject/route.ts",
         "apps/web/app/api/northside/extras/[extraId]/[action]/chain-actions.test.ts",
         "apps/web/app/api/northside/extras/[extraId]/[action]/route.ts",
         "apps/web/app/approvals/extras/extra-approvals.test.tsx",
@@ -33,6 +37,7 @@
         "packages/core/src/watchdog.ts",
         "packages/db/MIGRATIONS.md",
         "packages/db/migrations/0787_extra_entitlement_decision.sql",
+        "packages/db/migrations/0788_extra_evidence_and_rejection_reasons.sql",
         "packages/db/src/extra-approval-chain-repository.ts",
         "packages/db/src/northside-demo.ts",
         "packages/db/test/builder-acceptance-sent-head.integration.test.ts",
@@ -51,6 +56,7 @@
         "packages/db/test/extra-duplicate-candidates.integration.test.ts",
         "packages/db/test/extra-entitlement-decision.integration.test.ts",
         "packages/db/test/extra-evidence-pack-timing.integration.test.ts",
+        "packages/db/test/extra-evidence-rejection.integration.test.ts",
         "packages/db/test/extra-price-rules-v2.integration.test.ts",
         "packages/db/test/extra-price-rules.integration.test.ts",
         "packages/db/test/extra-price-v2-fixtures.ts",
@@ -67,6 +73,7 @@
         "packages/db/test/m4-23-contractor-acceptance.integration.test.ts",
         "packages/db/test/migfix-7-upgrade.integration.test.ts",
         "packages/db/test/migration-proofs/0787_extra_entitlement_decision.proof.json",
+        "packages/db/test/migration-proofs/0788_extra_evidence_and_rejection_reasons.proof.json",
         "packages/db/test/northside-demo.integration.test.ts",
         "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts",
         "packages/db/test/purchase-order-audit.integration.test.ts",

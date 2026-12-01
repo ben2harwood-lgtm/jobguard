@@ -21,6 +21,13 @@ describe("ENT-5 customer session transport boundary",()=>{
  it.each([{origin},{...headers,cookie:"jobguard_session=owner"},{...headers,"x-tenant-id":tenant},{...headers,origin:"https://foreign.invalid"}])("requires current customer session and origin",async h=>{
   const f=fixture();await expect(f.app.run(input,{headers:h})).rejects.toMatchObject({code:"CUSTOMER_REFUSED"});expect(f.query).not.toHaveBeenCalled();
  });
+ it("EP-CC-S2b: passes a rejection's reason and note through, and refuses them on an approval or out of range before querying",async()=>{
+  const f=fixture(),reject={...input,decision:"reject",reasonCode:"quantity_disputed",note:"Two doors, not three."};
+  expect(await f.app.run(reject,{headers})).toEqual({state:"approved"});expect(JSON.parse(f.query.mock.calls[1]![1][4])).toEqual(reject);
+  for(const bad of [{...input,reasonCode:"not_agreed"},{...input,note:"fine"},{...reject,reasonCode:"too_dear"},{...reject,note:""},{...reject,note:"x".repeat(501)},{...reject,note:"\t\n "},{...reject,note:"a\u202Eb"},{...reject,note:"bell\u0007"},{...reject,amountPence:1}]){
+   const g=fixture();await expect(g.app.run(bad,{headers})).rejects.toMatchObject({code:"CUSTOMER_REFUSED"});expect(g.query).not.toHaveBeenCalled();
+  }
+ });
  it("refuses a different job before querying",async()=>{
   const f=fixture();await expect(f.app.run({...input,jobId:requestId},{headers})).rejects.toMatchObject({code:"CUSTOMER_REFUSED"});expect(f.query).not.toHaveBeenCalled();
  });

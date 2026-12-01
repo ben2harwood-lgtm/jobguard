@@ -2,7 +2,7 @@
 
 EP-CC-S2a, Enterprise R1 workstream F1 (commercial controls), from `ENTERPRISE-R1-F-COMMERCIAL-CONTROLS.md` §4.2, revision 3 (Astra: READY WITH CHANGES, applied). It adds one command, `decide-extra-entitlement.v1`, an optional inclusion rule on the contract document, and a guard on every approval path. It does not redefine [extra-price-rules-v2.md](extra-price-rules-v2.md) or the approval chain in [extra-approval-chain-v1.md](extra-approval-chain-v1.md): an approval still binds to the exact request, revision hash, net and step. Made-up data only. Real use waits on Gate G1, and nothing here opens a gate.
 
-CC-S2b (the request's evidence list, wider rejection codes and the rejection note) is a separate leaf.
+CC-S2b (the request's evidence list, wider rejection codes and the rejection note) follows as section 9, migration 0788.
 
 ## 1. The contract's inclusion rule
 
@@ -100,3 +100,28 @@ After `included_in_order` or `included_in_rate`, the extra is withdrawn where it
 ## 8. Storage
 
 Migration `0787_extra_entitlement_decision.sql`: table `app.extra_entitlement_decision` (tenant row-level security, forced, runtime SELECT only, immutable), the writer `app.xa_decide_entitlement` (SECURITY DEFINER, LP-6d prefix, runtime EXECUTE only), and the ungranted routines `app.xa_entitlement_flags`, `app.xa_entitlement_valid_outcome`, `app.xa_entitlement_blocked` and the guard trigger. Forward fix only.
+
+## 9. Evidence and rejection reasons (EP-CC-S2b, migration 0788)
+
+From `ENTERPRISE-R1-F-COMMERCIAL-CONTROLS.md` §4.2 ("Evidence in front of the approver") and §4.3 (reasons on rejections).
+
+### The request's evidence list
+
+When a request opens, the database stores, keyed by the request, the evidence then current for the extra: the origin photo, the resident confirmation and the price's basis evidence (in that order), each with its evidence object's sha256. Evidence with an invalidation is not current and is left out. A header row counts the items, so a request opened before 0788 reads `{"status":"not_recorded"}` and one opened after with nothing current reads `{"status":"recorded","items":[]}`. The request hash does not change. The list is written in the same transaction by a trigger on the request table, so every path that opens a request records one, and nothing can change or delete it afterwards.
+
+`GET /api/contractor/jobs/{job}/site-extras/{extra}/evidence` (contractor session; supervisor, surveyor or commercial manager with `job.read` on the job) returns `extra-request-evidence.v1`: every request of the extra in order, each with its list and, for a rejected request, the rejection's reason code and note (`null` without one). The entitlement-context read takes the list in the read wiring piece (#1152).
+
+### Rejection reasons and the note
+
+A v2 rejection names exactly one of `not_agreed`, `price_too_high`, `quantity_disputed`, `included_in_rate`, `already_on_order`, `insufficient_evidence` or `not_authorised_work`, and may add a note of 1 to 500 characters that is not only spaces. The reason stays on the outcome row as before. The note is its own immutable row, bound by foreign key to the exact rejected outcome (request, command, kind and reason). Nobody can give an amount on a rejection.
+
+- **Contractor:** `POST /api/contractor/jobs/{job}/site-extras/{extra}/reject` with `reject-extra.v2` (`commandId`, `requestId`, `stepIndex`, `revisionHash`, `netPence`, `reasonCode`, optional `note`). The step, grant, self-approval, separation and stale-request rules are exactly those of the v1 rejection, because `app.xa_reject_v2` calls the same checked routine. A request of another extra is `NOT_FOUND`. The receipt content carries the note (`null` without one), so an identical retry replays and the same command id with a different note is refused.
+- **Client link:** `decide-client-approval.v2` takes `reasonCode` and an optional `note` on a rejection and refuses either on an approval.
+- **Customer session:** the existing `decide` action takes optional `reasonCode` and `note` on a rejection only. Without either key the input, the stored command content and the recorded reason (`not_agreed`) are exactly as before.
+
+`reject-extra.v1` and `decide-client-approval.v1` are unchanged. A completed command of either version replays to its stored result.
+
+### Storage
+
+`app.extra_request_evidence_list`, `app.extra_request_evidence` and `app.extra_rejection_note`: append-only and immutable, forced tenant RLS bound by `app.lp11_policy_tenant()`, runtime SELECT only. A customer session's note is written under one INSERT policy scoped by `app.lp11_extra_customer_tenant` to the request and command being run. The trigger function, the note writer and the reason check are ungranted.
+
