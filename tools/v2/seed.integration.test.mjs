@@ -11,6 +11,7 @@ import { M1_QUOTE_POLICY } from "../../packages/core/dist/index.js";
 import { DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewContactRepository } from "../../packages/db/dist/index.js";
+import { AuditExportRepository, handoffAuditExportCheckpoint, verifySignedAuditExport } from "../../packages/db/dist/index.js";
 // V2-F8
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
@@ -4772,6 +4773,34 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
   }
   assert.ok(firms[0].key !== firms[1].key);
   assert.ok(firms.some(firm => firm.seen.length > 0), "a firm still reads its own firm-owned events");
+});
+
+// #1110 desktop review: the export event resolves to its firm only through the audit_export row written after the
+// chain is read, so a practice export once stubbed its own tail and failed. The owner's export now verifies, ends in its
+// own event in full, and the other firm reads neither the export nor its event.
+test("Q98 V2-FL-CATALOG: a practice firm's audit export verifies and stays its own", async () => {
+  const owner = await authenticatePracticeSession(runtime, (await signIn("builder")).sessionId);
+  const other = await authenticatePracticeSession(runtime, (await signIn("second-builder")).sessionId);
+  const checkpoint = (await admin.query(`INSERT INTO audit_control.checkpoint(tenant_id, sequence, event_hash)
+    SELECT tenant_id, sequence, event_hash FROM app.audit_event WHERE tenant_id = $1 ORDER BY sequence DESC LIMIT 1
+    ON CONFLICT DO NOTHING RETURNING tenant_id AS "tenantId", sequence::int, event_hash AS "eventHash", recorded_at AS "recordedAt"`,
+  [DEMO_TENANT_ID])).rows[0] ?? (await admin.query(`SELECT tenant_id AS "tenantId", sequence::int, event_hash AS "eventHash",
+    recorded_at AS "recordedAt" FROM audit_control.checkpoint WHERE tenant_id = $1 ORDER BY sequence DESC LIMIT 1`, [DEMO_TENANT_ID])).rows[0];
+  await handoffAuditExportCheckpoint(admin, checkpoint);
+  const commandId = randomUUID();
+  const created = await new AuditExportRepository(runtime).create(owner.context,
+    { membershipId: owner.membershipId, identityUserId: owner.identityUserId }, { version: "audit-export-request.v1", commandId });
+  const verified = verifySignedAuditExport(created.file);
+  const tail = verified.payload.entries.at(-1);
+  assert.equal(tail.redacted, undefined, "the export's own event is exported in full");
+  assert.equal(tail.id, commandId);
+  assert.equal(tail.eventType, "audit.export.created");
+  assert.equal(tail.eventHash, created.headHash);
+  assert.ok(verified.payload.entries.some(entry => entry.redacted === true), "the other firm's events are stubs");
+  const read = (session, sql, values) => withTenant(runtime, session.context, async db => (await db.$client.query(sql, values)).rows);
+  assert.equal((await read(owner, "SELECT id FROM app.audit_event WHERE id = $1", [commandId])).length, 1, "the owner reads its export event");
+  assert.deepEqual(await read(other, "SELECT id FROM app.audit_event WHERE id = $1", [commandId]), [], "the other firm reads no event");
+  assert.deepEqual(await read(other, "SELECT id FROM app.audit_export WHERE id = $1", [commandId]), [], "nor the export");
 });
 
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {

@@ -148,7 +148,10 @@ export class AuditExportRepository {
       if (!checkpoints.length) throw new AuditExportError("AUDIT_EXPORT_CHECKPOINT_REQUIRED");
       // Head lock is final. Once held, all preceding committed entries and this export's event form one snapshot.
       const [exportEvent] = await appendAuditBatch(db, [{ id: request.commandId, version: "audit.v1", actorRef: `membership:${actor.membershipId}`, eventType: "audit.export.created", subjectType: "audit-export", subjectRef: request.commandId, payload: { references: { environment: "synthetic_demo", checkpointSequence: String(checkpoints.at(-1)!.sequence) }, classifications: { action: "security" } } }]);
-      const entries = await chainOf(db, context.tenantId);
+      // In the practice tenant this event resolves to the firm through the audit_export row written below, so the
+      // chain read here still stubs it. It is the caller's own event, appended in this transaction: export it whole.
+      const entries = (await chainOf(db, context.tenantId)).map(entry =>
+        isAuditEventStub(entry) && entry.sequence === exportEvent!.sequence && entry.eventHash === exportEvent!.eventHash ? exportEvent! : entry);
       for (const checkpoint of checkpoints) verifyAuditChain(entries, checkpoint);
       const file = signAuditExport({ version: "audit-export.v1", environment: "synthetic_demo", notice: AUDIT_EXPORT_NOTICE, sandbox: AUDIT_EXPORT_SANDBOX, tenantId: context.tenantId, exportId: request.commandId, createdAt: exportEvent!.occurredAt.toISOString(), entryCount: entries.length, headHash: exportEvent!.eventHash, checkpoints: checkpoints.map(c => ({ ...c, recordedAt: c.recordedAt.toISOString() })), entries: entries.map(e => isAuditEventStub(e) ? e : { ...e, occurredAt: e.occurredAt.toISOString() }) });
       await db.$client.query(`INSERT INTO app.audit_export(tenant_id,id,actor_membership_id,created_at,entry_count,head_hash,file) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)`, [context.tenantId, request.commandId, actor.membershipId, exportEvent!.occurredAt, entries.length, exportEvent!.eventHash, JSON.stringify(file)]);
