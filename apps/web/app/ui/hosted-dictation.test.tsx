@@ -197,6 +197,23 @@ it("at the time limit the recording stops and is sent only if the person chooses
   expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £600.");
 });
 
+it("while a take stopped at the time limit is still finishing, a new take or Use cannot replace it", async () => {
+  const s = solo();
+  s.render(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  let finish!: (clip: { blob: Blob; seconds: number } | null) => void;
+  hosted.recording.stop = () => new Promise(resolve => { finish = resolve; });
+  hosted.onLimit!(); await flush();
+  expect(text(s.render())).toContain("Finishing the recording…");
+  expect(s.button("Talk through a quote")!.props.disabled).toBe(true);
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  expect(hosted.calls.start).toBe(1);
+  finish({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 117 }); await flush();
+  expect(text(s.render())).toContain("Recording stopped at 2 minutes. Send it to be turned into words, or discard it.");
+  s.button("Turn into words")!.props.onClick(); await flush();
+  expect(hosted.calls.transcribe).toBe(1);
+});
+
 it("Discard after the time limit drops only that clip and keeps edits to the words already there", async () => {
   const s = solo();
   s.render(); await flush();

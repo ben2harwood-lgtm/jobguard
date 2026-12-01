@@ -181,23 +181,53 @@ const kids = (bytes: Uint8Array, box: Box | undefined) => box ? boxes(bytes, box
 const kid = (bytes: Uint8Array, box: Box | undefined, type: string) => kids(bytes, box).find(b => b.type === type);
 const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
-/** The AAC-LC sample rate from the decoder config inside esds, or null for anything else. */
-function aacRate(bytes: Uint8Array, mp4a: Box): number | null {
-  // mp4a: 6 reserved + 2 index + 8 reserved + 2 channels + 2 size + 4 reserved + 4 rate = 28 bytes, then child boxes.
-  const esds = (boxes(bytes, mp4a.data + 28, mp4a.end) ?? []).find(b => b.type === "esds");
-  if (!esds) return null;
-  // Find DecoderSpecificInfo (tag 0x05) and read audioObjectType (5 bits) + samplingFrequencyIndex (4 bits).
-  for (let at = esds.data + 4; at < esds.end - 2; at++) {
-    if (bytes[at] !== 0x05) continue;
-    let length = at + 1;
-    while (length < esds.end && (bytes[length]! & 0x80)) length++;
-    const config = length + 1;
-    if (config + 2 > esds.end) return null;
-    const objectType = bytes[config]! >> 3, index = ((bytes[config]! & 0x07) << 1) | (bytes[config + 1]! >> 7);
-    if (objectType !== 2 || index >= AAC_RATES.length) return null; // AAC-LC only (no SBR doubling)
-    return AAC_RATES[index]!;
+// Rates MediaRecorder actually produces for AAC; anything else (e.g. a 96 kHz claim) is not trusted.
+const ACCEPTED_AAC_RATES = new Set([8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]);
+
+/** One MPEG-4 descriptor (tag, then a 1-4 byte length): its tag and the bounds of its body, or null if malformed. */
+function descriptor(bytes: Uint8Array, at: number, end: number): { tag: number; body: number; end: number } | null {
+  if (at >= end) return null;
+  const tag = bytes[at]!;
+  let length = 0, cursor = at + 1;
+  for (let i = 0; ; i++) {
+    if (i === 4 || cursor >= end) return null;
+    const byte = bytes[cursor++]!;
+    length = length * 128 + (byte & 0x7f);
+    if (!(byte & 0x80)) break;
   }
-  return null;
+  return cursor + length <= end ? { tag, body: cursor, end: cursor + length } : null;
+}
+
+/**
+ * The AAC-LC sample rate from the decoder config inside esds, or null for anything else. The nesting is walked by its
+ * declared structure (ES_Descriptor 0x03 > DecoderConfigDescriptor 0x04 > DecoderSpecificInfo 0x05), never by searching
+ * for a byte, and the rate must agree with the sample entry's own rate.
+ */
+function aacRate(bytes: Uint8Array, mp4a: Box): number | null {
+  // mp4a: 6 reserved + 2 index + 8 reserved + 2 channels + 2 size + 4 reserved + 4 rate (16.16) = 28 bytes, then boxes.
+  if (mp4a.data + 28 > mp4a.end) return null;
+  const entryRate = readUint(bytes, mp4a.data + 24, 2);
+  const esdsList = (boxes(bytes, mp4a.data + 28, mp4a.end) ?? []).filter(b => b.type === "esds");
+  if (esdsList.length !== 1) return null;
+  const esdsBox = esdsList[0]!;
+  if (esdsBox.data + 4 > esdsBox.end || bytes[esdsBox.data] !== 0) return null; // version 0
+  const es = descriptor(bytes, esdsBox.data + 4, esdsBox.end);
+  if (!es || es.tag !== 0x03 || es.body + 3 > es.end) return null;
+  const flags = bytes[es.body + 2]!;
+  let at = es.body + 3;
+  if (flags & 0x80) at += 2; // dependsOn_ES_ID
+  if (flags & 0x40) { if (at >= es.end) return null; at += 1 + bytes[at]!; } // URL
+  if (flags & 0x20) at += 2; // OCR_ES_Id
+  const config = descriptor(bytes, at, es.end);
+  if (!config || config.tag !== 0x04 || config.body + 13 > config.end) return null;
+  if (bytes[config.body] !== 0x40 || (bytes[config.body + 1]! >> 2) !== 0x05) return null; // MPEG-4 audio stream
+  const info = descriptor(bytes, config.body + 13, config.end);
+  if (!info || info.tag !== 0x05 || info.end - info.body < 2) return null;
+  const first = bytes[info.body]!, second = bytes[info.body + 1]!;
+  const objectType = first >> 3, index = ((first & 0x07) << 1) | (second >> 7);
+  if (objectType !== 2 || index >= AAC_RATES.length) return null; // AAC-LC only (no SBR doubling, no explicit rate)
+  const rate = AAC_RATES[index]!;
+  return ACCEPTED_AAC_RATES.has(rate) && rate === entryRate ? rate : null;
 }
 
 export function mp4Facts(bytes: Uint8Array): AudioFacts {

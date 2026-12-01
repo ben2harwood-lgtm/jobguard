@@ -68,3 +68,22 @@ it.each(["aac-2_5s.m4a", "aac-fragmented-2_5s.mp4"])("ignores edited mdhd and mv
   }
   expect(Math.abs(audioFacts("audio/mp4", forged).seconds! - 2.5)).toBeLessThan(0.3);
 });
+
+it.each(["aac-2_5s.m4a", "aac-fragmented-2_5s.mp4"])("reads the AAC rate from the real decoder config in %s, not an earlier 0x05 byte", name => {
+  const forged = fixture(name);
+  const esds = indexOf(forged, ascii("esds"));
+  let body = indexOf(forged, [0x04], esds + 8) + 1; // DecoderConfigDescriptor tag, then its 1-4 byte length
+  while (forged[body]! & 0x80) body++;
+  body++;
+  expect(forged[body]).toBe(0x40);
+  // bufferSizeDB and the first maxBitrate byte now hold "0x05, length 2, AAC-LC at 96 kHz": a byte search finds this first.
+  forged.set([0x05, 0x02, 0x10, 0x00], body + 2);
+  expect(Math.abs(audioFacts("audio/mp4", forged).seconds! - 2.5)).toBeLessThan(0.3);
+});
+
+it("refuses an AAC config whose rate disagrees with the sample entry or is outside recorder rates", () => {
+  const forged = fixture("aac-2_5s.m4a");
+  const mp4a = indexOf(forged, ascii("mp4a"));
+  forged.set([0x5d, 0xc0], mp4a + 4 + 24); // sample entry says 24,000 Hz; the decoder config says 48,000 Hz
+  expect(audioFacts("audio/mp4", forged).seconds).toBeNull();
+});

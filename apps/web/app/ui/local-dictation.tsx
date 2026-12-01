@@ -55,7 +55,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   const recordingSnapshot=useRef({text:"",rawLength:0,hosted:false});
   const active=useRef(true), engine=useRef<LocalSpeechAdapter|null>(null), busy=useRef(false), stopped=useRef(false);
   // Hosted speech (V2-SQ-P) is used only when the server says it can take a clip now; otherwise the on-device path below runs.
-  const[mode,setMode]=useState<"local"|"hosted">("local"),[transcribing,setTranscribing]=useState(false);
+  const[mode,setMode]=useState<"local"|"hosted">("local"),[transcribing,setTranscribing]=useState(false),[finishing,setFinishing]=useState(false);
   const hosted=useRef<HostedRecording|null>(null),hostedLimit=useRef(0),request=useRef<AbortController|null>(null),hostedUsed=useRef(false);
   const[pendingClip,setPendingClip]=useState<HostedClip|null>(null);
   useEffect(()=>{active.current=true;
@@ -88,11 +88,13 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     const recording=hosted.current;if(!recording)return;
     // The cancellation token exists before any await, so Cancel during Stop also prevents the upload.
     const controller=new AbortController();request.current=controller;
-    hosted.current=null;setListening(false);setTranscribing(!atLimit);
+    // Until the clip is ready the screen stays busy (Start and Use disabled, Cancel offered), even at the time limit.
+    hosted.current=null;setListening(false);setTranscribing(true);setFinishing(atLimit);
     const clip=await recording.stop();
     if(!active.current||controller.signal.aborted||request.current!==controller)return;
+    setFinishing(false);
     if(!clip){request.current=null;setTranscribing(false);failed("no_speech");return}
-    if(atLimit){request.current=null;setPendingClip(clip);setMessage(`Recording stopped at ${Math.round(hostedLimit.current/60)} minutes. Send it to be turned into words, or discard it.`);return}
+    if(atLimit){request.current=null;setTranscribing(false);setPendingClip(clip);setMessage(`Recording stopped at ${Math.round(hostedLimit.current/60)} minutes. Send it to be turned into words, or discard it.`);return}
     await send(clip,controller);
   }
   async function sendPending(){
@@ -131,7 +133,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   function stopLoading(){stopped.current=true;cancelLocalSpeech(engine.current);setLoading(false);setMessage("")}
   // Drops only the clip waiting after the time limit; the words already in the box, and any edits to them, stay.
   function discardPending(){setPendingClip(null);setMessage("")}
-  function cancelHosted(){hosted.current?.cancel();hosted.current=null;request.current?.abort();request.current=null;setTranscribing(false);setPendingClip(null)}
+  function cancelHosted(){hosted.current?.cancel();hosted.current=null;request.current?.abort();request.current=null;setTranscribing(false);setFinishing(false);setPendingClip(null)}
   function start(value:LocalSpeechAdapter){if(value.configuration.language!=="en-GB"||!value.configuration.processLocally||value.configuration.remoteFallback){setAvailability("unavailable");return}recordingSnapshot.current={text:finalText,rawLength:raw.current.length,hosted:hostedUsed.current};setMessage("");setInterim("");seen.current.clear();setListening(true);try{session.current=value.start({interim:setInterim,final:(text,id)=>{if(seen.current.has(id))return;seen.current.add(id);raw.current.push(text);setFinalText(old=>`${old}${old?" ":""}${text}`.trim());setInterim("")},error:code=>{session.current?.cancel();session.current=null;setListening(false);setInterim("");failed(listeningFailure(code))},end:()=>{session.current=null;setListening(false);setInterim("")}})}catch{cancelLocalSpeech(value);setListening(false);failed("failed")}}
   function stop(){if(hosted.current){void stopHosted();return}session.current?.stop();setInterim("")}
   function cancel(){
@@ -147,7 +149,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     {loading&&<><p role="status">Getting the microphone ready…</p><button type="button" className={buttonClass} onClick={stopLoading}>Cancel</button></>}
     {/* A pending draft must never prevent stopping an already active microphone. */}
     {pendingClip&&<><button type="button" className={buttonClass} onClick={()=>void sendPending()}>Turn into words</button><button type="button" className={buttonClass} onClick={discardPending}>Discard recording</button></>}
-    {transcribing&&<><p role="status">Turning your words into text…</p><button type="button" className={buttonClass} onClick={cancel}>Cancel dictation</button></>}
+    {transcribing&&<><p role="status">{finishing?"Finishing the recording…":"Turning your words into text…"}</p><button type="button" className={buttonClass} onClick={cancel}>Cancel dictation</button></>}
     {listening&&<><p>{onDevice?"Listening on this device":`Recording. Your words are turned into text when you stop. Recording stops by itself after ${Math.round(hostedLimit.current/60)} minutes.`}</p><p className="helper">Press Stop listening when you've finished. You check the words before they're used.</p><button type="button" className={buttonClass} onClick={stop}>Stop listening</button><button type="button" className={buttonClass} onClick={cancel}>Cancel dictation</button></>}
     {interim&&<p className="dictation-interim" data-testid="interim-transcript"><span>Provisional: </span>{interim}</p>}
     {finalText&&<><label htmlFor="dictation-final">Words to review</label><textarea id="dictation-final" disabled={applyDisabled} value={finalText} onChange={e=>{if(!applyDisabled)setFinalText(e.target.value)}}/><button type="button" className={buttonClass} disabled={applyDisabled} onClick={()=>{if(applyDisabled||transcribing)return;cancelHosted();session.current?.cancel();cancelLocalSpeech(engine.current);setListening(false);if(hostedUsed.current)onUse(finalText,raw.current.join(" "),"hosted");else onUse(finalText,raw.current.join(" "))}}>Use these words</button></>}
