@@ -268,6 +268,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/contractor/jobs/[id]/site-extras/[extraId]/revise": "pre_live_allowed",
   "/api/contractor/jobs/[id]/site-extras/[extraId]/correct": "pre_live_allowed",
   "/api/contractor/jobs/[id]/site-extras/[extraId]/entitlement": "pre_live_allowed",
+  // EP-CC-S2b: thin adapter over RejectExtra (reject-extra.v2), the same class as the command.
+  "/api/contractor/jobs/[id]/site-extras/[extraId]/reject": "pre_live_allowed",
   "command:RecordExtraProceed": "pre_live_allowed",
   "command:RecordSiteSupervisorQuery": "pre_live_allowed",
   "command:RecordOfficeExtra": "pre_live_allowed",

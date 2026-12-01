@@ -66,6 +66,11 @@ export const entitlementFlagsV1 = ["no_rate_code", "manual_price", "excess_over_
 export const entitlementOutcomesV1 = ["additional", "included_in_order", "included_in_rate", "unclear"] as const;
 /** The reason codes of decide-extra-entitlement.v1 (docs/contracts/extra-entitlement-v1.md). */
 export const entitlementReasonsV1 = ["not_on_order", "quantity_exceeds_order", "different_location", "separate_visit", "ancillary_to_ordered_item", "same_as_ordered_item", "needs_client_instruction"] as const;
+/** EP-CC-S2b: the seven rejection reasons of reject-extra.v2, decide-client-approval.v2 and the customer session (docs/contracts/extra-entitlement-v1.md). */
+export const rejectionReasonsV1 = ["not_agreed", "price_too_high", "quantity_disputed", "included_in_rate", "already_on_order", "insufficient_evidence", "not_authorised_work"] as const;
+/** The same rule as app.xa_rejection_note_valid (0788): 1..500 characters, not only whitespace, no control characters other than tab and line breaks, no bidi marks. */
+export const rejectionNoteV1 = z.string().min(1).max(500)
+  .refine(s => !/^[ \t\n\r\f\v]*$/u.test(s) && !/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200E\u200F\u202A-\u202E\u2066-\u2069]/u.test(s));
 const lifecycle = z.enum(["logged", "awaiting_approval", "approved", "rejected", "withdrawn", "duplicate", "exported"]);
 const role = z.string().regex(/^[a-z][a-z_]{0,39}$/u);
 
