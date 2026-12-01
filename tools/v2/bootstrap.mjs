@@ -93,6 +93,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
   // Q89 V2-FL-JOB: app.job's firm lock closes imported jobs to other firms (2106), after every lock that reaches it.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  // V2 seed speed (2115): 2106's walk and firm key, same answers with fewer calls. Straight after 2106.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2115_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
