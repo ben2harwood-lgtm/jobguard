@@ -136,7 +136,7 @@ it.each(["not-allowed", "service-not-allowed", "audio-capture", "no-speech", "ne
   };
   vi.stubGlobal("window", { __JOBGUARD_SPEECH_ADAPTER__: adapter });
   const onUse = vi.fn();
-  const render = () => { hooks.render("dictation"); const tree = LocalDictation({ onUse }); hooks.effects(); return tree; };
+  const render = () => { hooks.render("dictation"); const tree = LocalDictation({ onUse, submitLabel: "Make my draft" }); hooks.effects(); return tree; };
   render(); await settle();
   button(render(), "Talk through a quote").props.onClick();
   callbacks.final("Paint panel 1 for £125.00.", "one");
@@ -161,7 +161,7 @@ it.each(["iOS Safari capability refusal", "Firefox capability refusal"])("RT-10-
     configuration: { language: "en-GB", processLocally: true, remoteFallback: false },
     available: async () => "unavailable", install: vi.fn(), start: vi.fn(),
   } });
-  const render = () => { hooks.render("dictation"); const tree = LocalDictation({ onUse: vi.fn() }); hooks.effects(); return tree; };
+  const render = () => { hooks.render("dictation"); const tree = LocalDictation({ onUse: vi.fn(), submitLabel: "Make my draft" }); hooks.effects(); return tree; };
   render(); await settle();
   expect(text(render())).toContain("Voice doesn't work in this browser. Type the job below. It works the same way.");
   expect(button(render(), "Talk through a quote").props.disabled).toBe(true);
