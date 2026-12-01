@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openFullJobIfFocused } from "./helpers/focused-review";
 import { Pool } from "pg";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
 
@@ -54,6 +55,7 @@ ITEM: Finish trim | £200.00
 ITEM: Clean site | £100.00
 ITEM: Replace shelves`);
     await click("Make my draft"); await click("Check and edit my draft");
+    await openFullJobIfFocused(page);
     await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
     await expect(page.getByTestId("designed-job-work")).toBeVisible();
     jobId = new URL(page.url()).pathname.split("/")[2]!;
