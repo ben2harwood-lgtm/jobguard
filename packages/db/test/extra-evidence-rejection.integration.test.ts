@@ -126,6 +126,13 @@ describe("rejection reasons and notes", () => {
     expect(await code(rejectV2(s, 0, "quantity_disputed", ""))).toBe("INVALID_COMMAND");
     expect(await code(rejectV2(s, 0, "quantity_disputed", "x".repeat(501)))).toBe("INVALID_COMMAND");
     expect(await code(rejectV2(s, 0, "quantity_disputed", "   "))).toBe("INVALID_COMMAND");
+    // Pre-review P2 4: one rule in the API and the database. Whitespace-only (tabs and line breaks too), control characters and bidi marks are refused.
+    for (const bad of ["\t\n \r", "Ten metres\u0007", "Price \u202Eesimorp", "a\u2066b"]) expect(await code(rejectV2(s, 0, "quantity_disputed", bad)), JSON.stringify(bad)).toBe("INVALID_COMMAND");
+    const valid = async (note: string) => (await q("SELECT app.xa_rejection_note_valid($1) v", [note]))[0].v as boolean;
+    for (const bad of ["", "   ", "\t\n \r\f\v", "x".repeat(501), "Ten metres\u0007", "a\u007Fb", "a\u0085b", "Price \u202Eesimorp", "a\u2066b", "a\u200Fb"]) expect(await valid(bad), JSON.stringify(bad)).toBe(false);
+    for (const good of ["Measured 6 m.\nNot 10 m.", "\tIndented", "x".repeat(500), "Prix \u00e0 revoir"]) expect(await valid(good), JSON.stringify(good)).toBe(true);
+    expect(await code(c.admin.query("INSERT INTO app.extra_rejection_note(tenant_id,request_id,command_id,reason_code,note) VALUES($1,$2,$3,'not_agreed',$4)",
+      [w.p.tenantId, s.requestId, randomUUID(), "\t \n"]))).not.toBe("ok");
     // The database refuses the same thing on its own.
     expect(await code(c.admin.query("SELECT app.xa_record_rejection_note($1,$2,$3,'price_not_agreed',NULL)", [w.p.tenantId, s.requestId, randomUUID()]))).not.toBe("ok");
     const id = randomUUID(), first = await rejectV2(s, 0, "quantity_disputed", "Measured 6 m, not 10 m.", id);
@@ -156,6 +163,9 @@ describe("rejection reasons and notes", () => {
     expect(await code(decideAs({ decision: "approve", reasonCode: "not_agreed" }))).toBe("INVALID_COMMAND");
     expect(await code(decideAs({ decision: "approve", note: "fine" }))).toBe("INVALID_COMMAND");
     expect(await code(decideAs({ reasonCode: "too_dear" }))).toBe("INVALID_COMMAND");
+    // Pre-review P2 5: a v2 rejection names its reason (refused before the database).
+    expect(await code(decideAs({}))).toBe("INVALID_COMMAND");
+    expect(await code(decideAs({ note: "No reason given" }))).toBe("INVALID_COMMAND");
     expect(await code(decideAs({ reasonCode: "not_authorised_work", amountPence: 100 }))).toBe("INVALID_COMMAND");
     expect(await decideAs({ reasonCode: "not_authorised_work", note: "We did not ask for this work." })).toMatchObject({ state: "rejected" });
     expect(await q("SELECT o.actor_kind,o.reason_code,n.note FROM app.extra_approval_outcome o JOIN app.extra_rejection_note n ON n.request_id=o.request_id WHERE o.request_id=$1", [s.requestId]))

@@ -7,7 +7,7 @@
       "after": {
         "id": "ap-extra-evidence-rejection",
         "title": "Extra evidence list and rejection reasons",
-        "description": "EP-CC-S2b evidence and rejection reasons: when an extra's approval request opens, an AFTER INSERT trigger on app.extra_approval_request stores an immutable list of the evidence then current for the extra (origin photo, resident confirmation, basis evidence, each with its sha256; invalidated evidence left out) keyed by the request, with a header row counting the items. A v2 rejection names one of seven reasons and may add a 1..500 character note, stored as an immutable row bound by foreign key to the exact rejected outcome (request, command, kind, reason). All three tables are append-only, immutable and under forced tenant RLS; the runtime may only read them. The writes come only from the trigger and from app.xa_reject_v2 and app.xa_client_decide_v2, SECURITY DEFINER wrappers that call the existing LP-6d checked app.xa_approve and app.xa_client_decide, and from identity.extra_customer_approval on the customer session path (one LP-11 scoped INSERT policy). The trigger function, note writer and reason check are ungranted. A forward migration can drop the wrappers while keeping the rows.",
+        "description": "EP-CC-S2b evidence and rejection reasons: when an extra's approval request opens, an AFTER INSERT trigger on app.extra_approval_request stores an immutable list of the evidence then current for the extra (origin photo, resident confirmation, basis evidence, each with its sha256; invalidated evidence left out) keyed by the request, with a header row counting the items. A v2 rejection names one of seven reasons and may add a 1..500 character note (not only whitespace, no control characters or bidirectional marks, one rule in app.xa_rejection_note_valid), stored as an immutable row bound by foreign key to the exact rejected outcome (request, command, kind, reason). All three tables are append-only, immutable and under forced tenant RLS; the runtime may only read them. The writes come only from the trigger and from app.xa_reject_v2 and app.xa_client_decide_v2, SECURITY DEFINER wrappers that call the existing LP-6d checked app.xa_approve and app.xa_client_decide, and from identity.extra_customer_approval on the customer session path (one LP-11 scoped INSERT policy). The trigger function, note writer and reason and note checks are ungranted. A forward migration can drop the wrappers while keeping the rows.",
         "cards": [
           "LP-11",
           "LP-12"
@@ -46,7 +46,7 @@
           "LP-11": "Keep evidence lists, rejection notes and the two wrappers bound to the request's tenant and bound actor, and the customer path to its LP-11 scope.",
           "LP-12": "Keep evidence lists and notes immutable, written only by the request trigger and the checked rejection paths."
         },
-        "downstream": "EP-CC-S2b evidence and rejection reasons: when an extra's approval request opens, an AFTER INSERT trigger on app.extra_approval_request stores an immutable list of the evidence then current for the extra (origin photo, resident confirmation, basis evidence, each with its sha256; invalidated evidence left out) keyed by the request, with a header row counting the items. A v2 rejection names one of seven reasons and may add a 1..500 character note, stored as an immutable row bound by foreign key to the exact rejected outcome (request, command, kind, reason). All three tables are append-only, immutable and under forced tenant RLS; the runtime may only read them. The writes come only from the trigger and from app.xa_reject_v2 and app.xa_client_decide_v2, SECURITY DEFINER wrappers that call the existing LP-6d checked app.xa_approve and app.xa_client_decide, and from identity.extra_customer_approval on the customer session path (one LP-11 scoped INSERT policy). The trigger function, note writer and reason check are ungranted. A forward migration can drop the wrappers while keeping the rows.",
+        "downstream": "EP-CC-S2b evidence and rejection reasons: when an extra's approval request opens, an AFTER INSERT trigger on app.extra_approval_request stores an immutable list of the evidence then current for the extra (origin photo, resident confirmation, basis evidence, each with its sha256; invalidated evidence left out) keyed by the request, with a header row counting the items. A v2 rejection names one of seven reasons and may add a 1..500 character note (not only whitespace, no control characters or bidirectional marks, one rule in app.xa_rejection_note_valid), stored as an immutable row bound by foreign key to the exact rejected outcome (request, command, kind, reason). All three tables are append-only, immutable and under forced tenant RLS; the runtime may only read them. The writes come only from the trigger and from app.xa_reject_v2 and app.xa_client_decide_v2, SECURITY DEFINER wrappers that call the existing LP-6d checked app.xa_approve and app.xa_client_decide, and from identity.extra_customer_approval on the customer session path (one LP-11 scoped INSERT policy). The trigger function, note writer and reason and note checks are ungranted. A forward migration can drop the wrappers while keeping the rows.",
         "path": "ap-extra-evidence-rejection",
         "sources": [
           "packages/db/migrations/0788_extra_evidence_and_rejection_reasons.sql",
@@ -152,11 +152,12 @@
         "runtimeExecute": true,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "aa5950a0c0118c9fbd23ff9b7d4bbcf38f148296b3eef1139fd9d5eba71c94e0",
+        "definitionSha256": "ecc3e1d44f6200d1f5873bd6f68c886e18dc831ca8958964a9ac95cc85c40dfd",
         "staticWrites": [],
         "staticCalls": [
           "app.xa_client_decide",
           "app.xa_record_rejection_note",
+          "app.xa_rejection_note_valid",
           "app.xa_rejection_reason_valid"
         ]
       }
@@ -175,11 +176,12 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "88df83c684588124f3ab15b91e265981c5bc3722a4e91f4816cb3bc9a38c2261",
+        "definitionSha256": "baa5ffff5a9af37bb9c987684598f4bde723b8dd961cb6d56cc10e9eb9f7af12",
         "staticWrites": [
           "app.extra_rejection_note"
         ],
         "staticCalls": [
+          "app.xa_rejection_note_valid",
           "app.xa_rejection_reason_valid"
         ]
       }
@@ -220,13 +222,33 @@
         "runtimeExecute": true,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "c1c7ed916855292275b182c3646ac5901935610612dffeb1aba71d7bc248ea11",
+        "definitionSha256": "a8aea688624356df6118e13527d0a13f416f58dc2b83c1266d7fb3716203cbc2",
         "staticWrites": [],
         "staticCalls": [
           "app.xa_approve",
           "app.xa_record_rejection_note",
+          "app.xa_rejection_note_valid",
           "app.xa_rejection_reason_valid"
         ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_rejection_note_valid(text)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "519856374129870438b07faa529f824dd906c1532919e0f91ae2ba5ead8976ae",
+        "staticWrites": [],
+        "staticCalls": []
       }
     },
     {
@@ -296,7 +318,7 @@
         "otherExecute": [
           "jobguard_identity"
         ],
-        "definitionSha256": "6bf81e51d5f3b5bec2683bb4cd76934c2c5912f2b0524c99040fba258701b459",
+        "definitionSha256": "7285c45ffb324ded5dbfb9bb2d493c6a2a2657887e88bdd6f4e88974afbfdfe6",
         "staticWrites": [
           "app.extra_client_command_session"
         ],
@@ -313,6 +335,7 @@
           "app.lp6d_client_view_authority",
           "app.xa_client_decide",
           "app.xa_record_rejection_note",
+          "app.xa_rejection_note_valid",
           "app.xa_rejection_reason_valid",
           "app.xc_timing",
           "identity.extra_customer_use"
@@ -610,6 +633,21 @@
         "proowner": "jobguard_migration",
         "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
         "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_rejection_note_valid",
+        "args": "p_note text",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": false,
         "proconfig": [
           "search_path=pg_catalog"
         ]
