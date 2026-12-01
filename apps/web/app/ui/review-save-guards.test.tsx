@@ -619,3 +619,45 @@ it("repair 7 P1: accepting then dismissing a twice-split parent never lets its m
   expect(fetch).not.toHaveBeenCalled();
   expect(alerts(p.render())).toMatch(/split more than once/u);
 });
+it("repair 8 P1: split, accept the original again, then one room price is refused, never counting the parent and its parts together", async () => {
+  const result = rooms([{ id: "a", description: "Paint walls", room: "Kitchen", pence: 20000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  p.button(p.render(), "Split Paint walls").props.onClick();
+  for (const part of ["A", "B"]) p.button(p.render(), `Accept Paint walls — part ${part}`).props.onClick();
+  p.button(p.render(), "Accept Paint walls").props.onClick();
+  mode(p, "Kitchen", "one");
+  input(p.render(), "Room price Kitchen").props.onChange({ target: { value: "300" } });
+  p.button(p.render(), "Set one price for Kitchen").props.onClick();
+  expect(dialog(p.render())).toBeUndefined();
+  expect(roomNotice(p.render())).toMatch(/can’t be one price yet/u);
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+});
+it.each(["add", "move"] as const)("#1165 repair 2 P1: after a reload, a row %sed into a £900 one-price room never saves or confirms £1,000", async how => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }, { id: "b", description: "Paint hall", room: "Hallway", pence: 10000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  applyRoomPrice(p, "Kitchen", "900");
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  const saved = reviewBody(fetch).lines;
+  hooks.reset();
+  const reloaded = { ...result, review: { ...result.review!, lines: saved } } as ReviewCaptureResult, again = server(reloaded);
+  vi.stubGlobal("fetch", again);
+  const q = panel(reloaded);
+  if (how === "move") {
+    q.button(q.render(), "Move Paint hall").props.onClick();
+    q.button(all(q.render(), n => n.props.role === "dialog")[0]!, "Kitchen").props.onClick();
+  } else {
+    const kitchen = all(q.render(), n => n.type === "section" && n.props["aria-label"] === "Kitchen")[0]!;
+    expect(kitchen).toBeDefined();
+    q.button(q.render(), "Add omitted line").props.onClick();
+    q.button(q.render(), "Move Omitted item").props.onClick();
+    q.button(all(q.render(), n => n.props.role === "dialog")[0]!, "Kitchen").props.onClick();
+    input(q.render(), "Price Omitted item").props.onChange({ target: { value: "100" } });
+  }
+  q.button(q.render(), "Save review").props.onClick(); await settle();
+  q.button(q.render(), "Confirm scope").props.onClick(); await settle();
+  expect(again).not.toHaveBeenCalled();
+  expect(alerts(q.render())).toMatch(/Kitchen shows one price of £900\.00/u);
+});

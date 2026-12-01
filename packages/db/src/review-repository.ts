@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { assertReviewConfirmable, calculateNetLine, money, parseQuantity, proposalReviewV1, ReviewConflictError, type ProposalReview } from "@jobguard/core";
+import { assertReviewConfirmable, assertReviewLineage, calculateNetLine, money, parseQuantity, proposalReviewV1, ReviewConflictError, type ProposalReview } from "@jobguard/core";
 import type { CommandMutation, ConsequentialCommand } from "./commands.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
@@ -9,6 +9,8 @@ export class ProposalReviewRepository {
 
   async save(context: VerifiedTenantContext, raw: unknown, expectedRevision: number): Promise<ProposalReview> {
     const review=proposalReviewV1.parse(raw);
+    // RT-FIX-24 repair 8 (P2): the same lineage rules as the review screen, on every save.
+    assertReviewLineage(review);
     if(review.revision!==expectedRevision) throw new ReviewConflictError("The submitted review revision is stale");
     return withTenant(this.pool,context,async db=>{
       const current=(await db.$client.query<{revision:number;state:string}>(`SELECT revision,state FROM app.proposal_review WHERE tenant_id=$1 AND (id=$2 OR proposal_id=$3) AND job_id=$4 FOR UPDATE`,[context.tenantId,review.reviewId,review.proposalId,review.jobId])).rows[0];

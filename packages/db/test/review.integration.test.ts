@@ -70,10 +70,22 @@ it("#1132 P1-5 (migration 2108): a single row saved as the room's one price relo
   expect(reloaded.lines[0]).toMatchObject({ unitPricePence: 90000, quantity: "1", priceBasis: "room_total" });
   // Other rows read exactly as before: no basis key at all.
   expect(reloaded.lines.slice(1).every(line => !("priceBasis" in line))).toBe(true);
-  const doubled = await repository.save(context, { ...reloaded, lines: reloaded.lines.map((line, index) => index === 0 ? { ...line, quantity: "2" } : line) }, saved.revision);
-  await expect((async () => new UserCommandDispatcher(runtime).dispatch(context, command(doubled), new ConfirmProposalReview(doubled)))()).rejects.toThrow(/quantity 1/u);
+  // RT-FIX-24 repair 8: the server's lineage check refuses the doubled room price on save as well as on confirmation.
+  const doubled = { ...reloaded, lines: reloaded.lines.map((line, index) => index === 0 ? { ...line, quantity: "2" } : line) };
+  await expect(repository.save(context, doubled, saved.revision)).rejects.toThrow(/quantity stays 1/u);
+  expect(() => new ConfirmProposalReview(doubled)).toThrow(/quantity/u);
   await withTenant(runtime, context, async db => {
     expect((await db.$client.query("SELECT price_basis FROM app.proposal_review_line WHERE tenant_id=$1 AND review_id=$2 ORDER BY ordinal", [TENANT, review.reviewId])).rows[0]).toEqual({ price_basis: "room_total" });
     await expect(db.$client.query("UPDATE app.proposal_review_line SET price_basis='per_unit' WHERE tenant_id=$1 AND review_id=$2", [TENANT, review.reviewId])).rejects.toThrow(/check constraint/u);
   });
+});
+
+it("RT-FIX-24 repair 8: a save whose rows overlap is refused by the server, and so is its confirmation", async () => {
+  const repository = new ProposalReviewRepository(runtime);
+  const { review } = await fixture();
+  const parent = review.lines[0]!;
+  const part = (n: number) => ({ ...parent, id: randomUUID(), scopeItemId: randomUUID(), origin: "human" as const, sourceExcerpt: null, description: `${parent.description} part ${n}`, disposition: "accepted" as const, parentScopeItemIds: [parent.scopeItemId] });
+  const overlapping = { ...review, lines: [{ ...parent, disposition: "accepted" as const }, part(1), part(2), ...review.lines.slice(1)] };
+  await expect(repository.save(context, overlapping, 0)).rejects.toThrow(/overlap/u);
+  expect(() => new ConfirmProposalReview(overlapping)).toThrow(/overlap/u);
 });
