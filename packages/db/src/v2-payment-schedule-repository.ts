@@ -43,7 +43,7 @@ export class PaymentScheduleRepository {
   }
 
   /**
-   * K5 review P1: a stage is frozen the first time a read (or a draft) finds it due, so no screen shows a due amount
+   * K5 review P1: a date stage is frozen the first time a read (or a draft) finds it due, so no screen shows a due amount
    * that is not stored. The freeze runs under the schedule lock and records the approvals committed by then; an
    * approval stamped before the due moment that commits after the freeze is not counted and goes after the stage,
    * as it does for a task stage. Task and acceptance stages are already frozen by their own commands.
@@ -57,7 +57,7 @@ export class PaymentScheduleRepository {
       const { facts } = await this.facts(client, tenantId, jobId, saved);
       const frozen = await this.frozenRows(client, tenantId, jobId, saved.quote_revision_id);
       const now = await this.clock(client);
-      const open = facts.flatMap(fact => fact.kind === "due" && fact.at <= now &&
+      const open = facts.flatMap(fact => fact.kind === "due" && saved.stages[fact.index]?.trigger.kind === "date" && fact.at <= now &&
         !frozen.some(row => row.index === fact.index) ? [fact] : []).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index);
       return open.length ? { head, saved, open } : null;
     };

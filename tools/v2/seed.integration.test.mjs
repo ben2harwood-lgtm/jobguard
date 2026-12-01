@@ -4934,9 +4934,8 @@ for (const commitsFirst of [true, false]) {
       [draftJob, day.due]);
     assert.equal((await k5bFrozen(draftJob, 0)).length, 0, "nothing has read the schedule since it became due");
     const extra = await k5a1Propose(app, draftJob, 1000);
-    const { rows: [revision] } = await admin.query(`SELECT r.tenant_id, r.revision, r.content_hash, r.signed_delta_pence,
-      s.actor_membership_id FROM app.variation_revision r JOIN app.v2_payment_schedule s ON s.job_id = r.job_id WHERE r.id=$1`,
-    [extra.revisionId]);
+    const { rows: [revision] } = await admin.query(`SELECT tenant_id, revision, content_hash, signed_delta_pence,
+      confirmed_by_membership_id AS actor_membership_id FROM app.variation_revision WHERE id=$1`, [extra.revisionId]);
     // An approval transaction that began one second before midnight: the administrator writes it with that stamp,
     // and commits it either before or after the first read that finds the stage due.
     const approvalId = randomUUID();
