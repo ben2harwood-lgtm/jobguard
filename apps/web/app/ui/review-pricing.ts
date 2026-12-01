@@ -156,16 +156,18 @@ export function onePriceDescription(room: string, descriptions: readonly string[
  * The combined row records every row it absorbed as its parents (a merge).
  */
 export function onePriceForRoom<L extends RoomRow & { origin: "proposal" | "human"; category: string; unit: string | null;
-  dismissalReason: string | null; sourceExcerpt: string | null }>(lines: readonly L[], room: string, pence: number, newId: () => string): L[] {
+  dismissalReason: string | null; sourceExcerpt: string | null; priceBasis?: "room_total" | null | undefined }>(lines: readonly L[], room: string, pence: number, newId: () => string): L[] {
   const absorbed = lines.filter(line => line.room === room && countsTowardTotal(line));
   if (!absorbed.length) return [...lines];
   // One row is priced in place (V2-SQ-N pins dismissing that row afterwards); several rows become one combined row.
   if (absorbed.length === 1) return lines.map(line => line.id === absorbed[0]!.id
-    ? { ...line, quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" } : line);
+    // #1132 P1-5 (migration 2108): the row records that it is the room's one price, so the fixed price survives reload.
+    ? { ...line, quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", priceBasis: "room_total" } : line);
   const first = absorbed[0]!;
   const child = { ...first, id: newId(), scopeItemId: newId(), origin: "human" as const, description: onePriceDescription(room, absorbed.map(line => line.description)), room,
     quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", dismissalReason: null,
-    parentScopeItemIds: absorbed.map(line => line.scopeItemId), sourceExcerpt: null } as L;
+    // #1165 review 7309480237 P1: the combined row is the room's one price, whatever the first absorbed row recorded.
+    parentScopeItemIds: absorbed.map(line => line.scopeItemId), sourceExcerpt: null, priceBasis: "room_total" } as L;
   return lines.map(line => absorbed.includes(line) ? { ...line, disposition: "merged" } : line).concat(child);
 }
 
