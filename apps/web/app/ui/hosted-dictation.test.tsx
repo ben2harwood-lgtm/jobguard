@@ -1,5 +1,5 @@
 import * as React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Same minimal hooks harness as walk-it-retry.test.tsx: render the real component as a function.
 const hooks = vi.hoisted(() => {
@@ -36,6 +36,8 @@ const hosted = vi.hoisted(() => ({
   blocker: null as null | "no_microphone" | "no_recorder",
   micWait: null as null | Promise<void>,
   probeWait: null as null | Promise<void>,
+  onSegment: null as null | ((clip: { blob: Blob; seconds: number }) => void),
+  answer: null as null | ((clip: { blob: Blob }) => Promise<{ ok: true; text: string } | { ok: false }>),
 }));
 vi.mock("./hosted-speech", () => ({
   hostedSpeechSupported: () => hosted.supported,
@@ -43,12 +45,12 @@ vi.mock("./hosted-speech", () => ({
   primeHostedAudio: () => { hosted.calls.prime++; },
   SPEECH_LEVEL: 0.15,
   hostedSpeechAvailable: async () => { hosted.calls.probe++; if (hosted.probeWait) await hosted.probeWait; return hosted.available; },
-  startHostedRecording: async (_max: number, onLimit: () => void, onNoData: () => void) => {
-    hosted.calls.start++; hosted.onLimit = onLimit; hosted.onNoData = onNoData;
+  startHostedRecording: async (_max: number, onLimit: () => void, onNoData: () => void, onSegment?: (clip: { blob: Blob; seconds: number }) => void) => {
+    hosted.calls.start++; hosted.onLimit = onLimit; hosted.onNoData = onNoData; hosted.onSegment = onSegment ?? null;
     if (hosted.micWait) await hosted.micWait;
     return { stop: () => hosted.recording.stop(), cancel: () => { hosted.calls.cancel++; }, level: () => hosted.level, stopsAfterSeconds: 117 };
   },
-  transcribeHostedClip: async () => { hosted.calls.transcribe++; return hosted.result; },
+  transcribeHostedClip: async (clip: { blob: Blob }) => { hosted.calls.transcribe++; return hosted.answer ? hosted.answer(clip) : hosted.result; },
 }));
 const local = vi.hoisted(() => ({ created: 0 }));
 vi.mock("./local-speech", () => ({
@@ -86,7 +88,7 @@ beforeEach(() => {
   hosted.supported = true; hosted.available = { available: true, maxSeconds: 120 };
   hosted.recording = { stop: async () => ({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }), cancel: () => {} };
   hosted.result = { ok: true, text: "Kitchen. New worktop, £600." };
-  hosted.calls = { start: 0, transcribe: 0, cancel: 0, probe: 0, prime: 0 }; hosted.onLimit = null; hosted.onNoData = null; hosted.level = null; hosted.blocker = null; hosted.micWait = null; hosted.probeWait = null; local.created = 0;
+  hosted.calls = { start: 0, transcribe: 0, cancel: 0, probe: 0, prime: 0 }; hosted.onLimit = null; hosted.onNoData = null; hosted.level = null; hosted.blocker = null; hosted.micWait = null; hosted.probeWait = null; hosted.onSegment = null; hosted.answer = null; local.created = 0;
 });
 afterEach(() => { hooks.cleanup(); vi.unstubAllGlobals(); });
 
@@ -201,7 +203,7 @@ it("at the time limit the recording stops and is sent only if the person chooses
   expect(text(s.render())).toContain("Recording stops by itself after 2 minutes.");
   hosted.onLimit!(); await flush();
   expect(hosted.calls.transcribe).toBe(0);
-  expect(text(s.render())).toContain("Recording stopped at 2 minutes. Send it to be turned into words, or discard it.");
+  expect(text(s.render())).toContain("Recording stopped at 2 minutes. Send the last part to be turned into words, or discard it.");
   s.button("Discard recording")!.props.onClick(); await flush();
   expect(hosted.calls.transcribe).toBe(0);
   s.button("Talk through a quote")!.props.onClick(); await flush();
@@ -223,7 +225,7 @@ it("while a take stopped at the time limit is still finishing, a new take or Use
   s.button("Talk through a quote")!.props.onClick(); await flush();
   expect(hosted.calls.start).toBe(1);
   finish({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 117 }); await flush();
-  expect(text(s.render())).toContain("Recording stopped at 2 minutes. Send it to be turned into words, or discard it.");
+  expect(text(s.render())).toContain("Recording stopped at 2 minutes. Send the last part to be turned into words, or discard it.");
   s.button("Turn into words")!.props.onClick(); await flush();
   expect(hosted.calls.transcribe).toBe(1);
 });
@@ -413,4 +415,85 @@ it("if the speech service has not answered in 4 s, voice works on this device an
     expect(all(tree, node => node.type === "section")[0]!.props["aria-label"]).toBe("On-device dictation");
     expect(s.button("Finish and show my words")).toBeUndefined();
   } finally { vi.useRealTimers(); }
+});
+
+describe("words as you speak", () => {
+  const clipOf = (name: string) => ({ blob: new Blob([name], { type: "audio/webm" }), seconds: 3 });
+  function controlled() {
+    const waiting = new Map<string, (answer: { ok: true; text: string } | { ok: false }) => void>();
+    hosted.answer = async clip => new Promise(resolve => { void clip.blob.text().then(name => waiting.set(name, resolve)); });
+    return async (name: string, answer: { ok: true; text: string } | { ok: false }) => { await flush(); waiting.get(name)!(answer); await flush(); };
+  }
+
+  it("sends each phrase as it ends and shows the words in order while recording, then puts them in the review box", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => clipOf("c3");
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!(clipOf("c1")); hosted.onSegment!(clipOf("c2")); await flush();
+    expect(hosted.calls.transcribe).toBe(2);
+    await reply("c2", { ok: true, text: "New worktop, £600." }); // the second phrase answers first
+    expect(all(s.render(), node => node.props["data-testid"] === "words-so-far")).toHaveLength(0);
+    await reply("c1", { ok: true, text: "Kitchen." });
+    expect(text(all(s.render(), node => node.props["data-testid"] === "words-so-far")[0])).toContain("Kitchen. New worktop, £600.");
+    expect(s.button("Finish and show my words")).toBeDefined(); // still recording
+    expect(all(s.render(), node => node.type === "textarea")).toHaveLength(0);
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    expect(text(s.render())).toContain("Turning your words into text…");
+    await reply("c3", { ok: true, text: "Tiles, £300." });
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £600. Tiles, £300.");
+    expect(hosted.calls.transcribe).toBe(3);
+  });
+
+  it("a failed phrase shows as missed and does not lose the others", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => clipOf("c3");
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!(clipOf("c1")); hosted.onSegment!(clipOf("c2")); await flush();
+    await reply("c1", { ok: true, text: "Kitchen." });
+    await reply("c2", { ok: false });
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    await reply("c3", { ok: true, text: "Tiles, £300." });
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. (missed a few words) Tiles, £300.");
+  });
+
+  it("Cancel drops the take: nothing further is sent and late answers are ignored", async () => {
+    const reply = controlled();
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!(clipOf("c1")); await flush();
+    s.button("Cancel dictation")!.props.onClick(); await flush();
+    await reply("c1", { ok: true, text: "Kitchen." });
+    expect(hosted.calls.transcribe).toBe(1);
+    expect(all(s.render(), node => node.props["data-testid"] === "words-so-far")).toHaveLength(0);
+    expect(all(s.render(), node => node.type === "textarea")).toHaveLength(0);
+  });
+
+  it("Discard at the time limit sends nothing further but keeps the phrases already turned into words", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => clipOf("last");
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!(clipOf("c1")); await flush();
+    await reply("c1", { ok: true, text: "Kitchen." });
+    hosted.onLimit!(); await flush();
+    expect(s.button("Use these words")).toBeUndefined();
+    s.button("Discard recording")!.props.onClick(); await flush();
+    expect(hosted.calls.transcribe).toBe(1);
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen.");
+  });
+
+  it("Use these words is disabled while a take is recording", async () => {
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    s.button("Finish and show my words")!.props.onClick(); await flush(); // words land in the box
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    expect(s.button("Use these words")!.props.disabled).toBe(true);
+  });
 });

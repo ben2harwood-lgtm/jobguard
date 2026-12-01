@@ -1,5 +1,5 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { HOSTED_STOP_MARGIN_SECONDS, startHostedRecording } from "./hosted-speech";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HOSTED_STOP_MARGIN_SECONDS, primeHostedAudio, startHostedRecording } from "./hosted-speech";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -33,4 +33,64 @@ it("reports a recorder that has given no audio after 3 s, but not one that has",
     expect(recording.level()).toBeNull(); // no audio context in this test, so no meter reading rather than a false zero
     vi.useRealTimers(); vi.unstubAllGlobals();
   }
+});
+
+describe("words as you speak: one clip per phrase", () => {
+  let amplitude = 0, recorders: FakeRun[] = [], failNext = false;
+  class FakeRun {
+    static isTypeSupported = () => true;
+    mimeType = "audio/webm"; state = "inactive";
+    ondataavailable: ((event: { data: Blob }) => void) | null = null; onstop: (() => void) | null = null; onerror: unknown = null;
+    constructor() { if (failNext) throw new Error("no second recorder"); recorders.push(this); }
+    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob([`audio-${recorders.indexOf(this)}`]) }); }
+    stop() { this.state = "inactive"; const done = this.onstop; queueMicrotask(() => done?.()); }
+  }
+  class FakeContext {
+    state = "running"; resume = async () => {};
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(samples: Float32Array) { samples.fill(amplitude); } }; }
+  }
+  beforeEach(() => {
+    amplitude = 0; recorders = []; failNext = false;
+    vi.useFakeTimers();
+    vi.stubGlobal("window", { AudioContext: FakeContext });
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) } });
+    vi.stubGlobal("MediaRecorder", FakeRun);
+    primeHostedAudio();
+  });
+  const speak = (ms: number) => { amplitude = 0.05; vi.advanceTimersByTime(ms); };
+  const pause = (ms: number) => { amplitude = 0.001; vi.advanceTimersByTime(ms); };
+
+  it("cuts at a pause after enough speech, and at 20 s without one, each clip its own recorder run", async () => {
+    const clips: { blob: Blob; seconds: number }[] = [];
+    const recording = await startHostedRecording(120, () => {}, () => {}, clip => clips.push(clip));
+    speak(1_000); pause(800); await Promise.resolve();
+    expect(clips).toHaveLength(0); // under 1.5 s of speech: no cut
+    speak(1_600); pause(500); await Promise.resolve();
+    expect(clips).toHaveLength(0); // the pause is not yet 0.7 s
+    pause(300); await Promise.resolve();
+    expect(clips).toHaveLength(1);
+    expect(recorders).toHaveLength(2); // the next run started before the first stopped
+    expect(await clips[0]!.blob.text()).toBe("audio-0");
+    speak(20_100); await Promise.resolve();
+    expect(clips).toHaveLength(2); // forced cut at 20 s of unbroken speech
+    const last = await (async () => { const done = recording.stop(); await vi.runOnlyPendingTimersAsync(); return done; })();
+    expect(await last!.blob.text()).toBe("audio-2");
+    expect(recorders).toHaveLength(3);
+  });
+
+  it("if a new run cannot start, keeps recording one clip instead of losing words", async () => {
+    const clips: unknown[] = [];
+    await startHostedRecording(120, () => {}, () => {}, clip => clips.push(clip));
+    failNext = true;
+    speak(2_000); pause(800); await Promise.resolve();
+    expect(clips).toHaveLength(0);
+    expect(recorders[0]!.state).toBe("recording");
+  });
+
+  it("without onSegment the take stays one clip (no cuts)", async () => {
+    await startHostedRecording(120, () => {});
+    speak(25_000); pause(1_000);
+    expect(recorders).toHaveLength(1);
+  });
 });
