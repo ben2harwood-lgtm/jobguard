@@ -54,6 +54,7 @@ describe("overlapping counted rows",()=>{
     expect(()=>overlappingCountedRows([{scopeItemId:id(1),parentScopeItemIds:[id(1)],disposition:"accepted"}],()=>true)).toThrow(/from itself/u);
     expect(()=>overlappingCountedRows([{scopeItemId:id(1),parentScopeItemIds:[id(2)],disposition:"accepted"},{scopeItemId:id(2),parentScopeItemIds:[id(1)],disposition:"merged"}],()=>true)).toThrow(/from itself/u);
   });
+  it("leaves a repeated scopeItemId to the repository's identity check",()=>expect(overlappingCountedRows([{scopeItemId:id(1),parentScopeItemIds:[],disposition:"accepted"},{scopeItemId:id(1),parentScopeItemIds:[],disposition:"accepted"}],()=>true)).toEqual([]));
   it("ignores a parent the review doesn't hold and repeated parent ids",()=>expect(overlaps([["A","merged",[]],["M","accepted",["A","A"]]])).toBe(false));
   it("confirmation refuses the pre-review shape",()=>{
     const named=shape([["P","merged",[]],["Q","merged",[]],["R","split",["P","Q"]],["R1","accepted",["R"]],["R2","merged",["R"]],["Z","merged",[]],["T","accepted",["R2","Z","P"]]]);

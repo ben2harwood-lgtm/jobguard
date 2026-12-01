@@ -123,7 +123,8 @@ export function overlappingCountedRows<T extends LineageRow>(lines: readonly T[]
   const other = (set: Two, not: T) => set.find((row) => row !== not);
   const owners = new Map<number, Two>();
   const counted = lines.filter(counts);
-  for (const row of counted) for (const node of claimsOf(row)) { const set = owners.get(node) ?? []; add(set, row); owners.set(node, set); }
+  // Rows that share a scopeItemId are one identity here: a repeated identity is the repository's conflict to report.
+  for (const row of counted) for (const node of claimsOf(row)) { const set = owners.get(node) ?? []; add(set, byScope.get(row.scopeItemId)!); owners.set(node, set); }
   const found: { line: T; owner: T }[] = [], pairs = new Set<string>();
   const report = (line: T, owner: T) => { const key = `${line.scopeItemId}|${owner.scopeItemId}`; if (!pairs.has(key)) { pairs.add(key); found.push({ line, owner }); } };
   // Children are always numbered after their parents, so one backward sweep sees every subtree before its root.
