@@ -17,23 +17,25 @@ const workCases = [
     ["and", "then", "and then", "next", "also", ";", "."].map(join => `Fit door £100${/[;.]/u.test(join) ? "" : " "}${join} make that ${work} £200`)),
 ];
 describe("RT-FIX-19", () => {
-  it.each(workCases)("restores ordinary trade work exactly: %s", text => {
+  // Coordinator ruling (1 Dec 10:40, rt-fix-17 b284af58a merge): work said after "make that" may correct the price before
+  // it, so it is an open, unpriced line with a "more work or a correction?" question. No make-that amount is kept, and
+  // every amount said is still quoted in a question (amount accounting stays clean).
+  it.each(workCases)("asks about make-that work instead of pricing it: %s", text => {
+    const said = (/£(\d+)(?![\d,])\.?\s*$/u.exec(text.replace(/\. Paint the hall £300\.$/u, "")) ?? [])[1];
     for (const [name, read] of Object.entries(readers)) {
-      const old = name === "capture" ? previous.capture("nopunc", text) : previous.reader("nopunc", text);
-      const { timeline: _timeline, ...understanding } = old as ReturnType<typeof previous.reader>;
-      const expected = name === "checked" ? previous.checked(understanding, text) : old;
       const actual = read(text);
-      expect(actual, name).toEqual(expected);
-      expect(actual.lines, name).toHaveLength(2);
-      expect(questionsOf(actual).filter(q => /correction/iu.test(q)), name).toEqual([]);
+      expect(actual.lines.map(line => line.unitPricePence.value), name).not.toContain(Number(said) * 100);
+      expect(questionsOf(actual).some(q => /correction/iu.test(q)), name).toBe(true);
+      expect(amountAccounting(actual, text).issues, name).toEqual([]);
     }
   });
-  it("keeps the room-prefixed units before ordinary make-that work", () => {
+  it("keeps the room-prefixed units' make-that work open and asked", () => {
+    const text = "Kitchen fit units £1,200 and make that cupboard door shut properly £50";
     for (const read of Object.values(readers)) {
-      const output = read("Kitchen fit units £1,200 and make that cupboard door shut properly £50");
-      expect(output.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
-        ["fit units", 120000], ["make that cupboard door shut properly", 5000],
-      ]);
+      const output = read(text);
+      expect(output.lines.map(line => line.unitPricePence.value)).not.toContain(5000);
+      expect(output.lines.some(line => /cupboard door shut properly/u.test(line.description.value))).toBe(true);
+      expect(amountAccounting(output, text).issues).toEqual([]);
     }
   });
   it.each(["Cancel that door.", "Cancel the door at £100."])("cancels only the named target: %s", cancellation => {

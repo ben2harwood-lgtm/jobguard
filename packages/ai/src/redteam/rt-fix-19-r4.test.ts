@@ -63,13 +63,11 @@ describe("RT-FIX-19 round 4", () => {
     expect(accounting.issues).toEqual([]);
     expect(questionsOf(output).some(q => /£100(?![\d,.])/u.test(q) || q.includes("source characters 10-13"))).toBe(true);
   });
-  it.each(names)("9: %s survives a zero-width prefix and keeps both prices on their own source text", name => {
+  it.each(names)("9: %s survives a zero-width prefix: make-that work stays open and every amount is asked (coordinator ruling 1 Dec)", name => {
     const text = "​Kitchen fit units £1,200 and make that cupboard door shut properly £50";
     const output = readers[name](text);
-    const cited = output.lines.map(line => line.unitPricePence.provenance.kind === "extracted"
-      ? text.slice(line.unitPricePence.provenance.span.start, line.unitPricePence.provenance.span.end) : null);
-    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([120000, 5000]);
-    expect(cited).toEqual(["£1,200", "£50"]);
+    expect(output.lines.map(line => line.unitPricePence.value)).not.toContain(5000);
+    expect(amountAccounting(output, text).issues).toEqual([]);
   });
 });
 
@@ -82,7 +80,8 @@ describe("RT-FIX-19 round 5", () => {
   });
   it.each(names)("2: %s reads 'make that labour rate higher at £200' as a correction: both amounts stay open", name => {
     const output = readers[name]("Fit the door £100. Make that labour rate higher at £200.");
-    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    // Coordinator ruling (1 Dec 10:40): the work words may also stay as an open line; nothing is priced.
+    expect(output.lines.map(line => line.unitPricePence.value).every(pence => pence === null)).toBe(true);
     expect(questionsOf(output).some(q => /^A spoken correction/u.test(q))).toBe(true);
   });
   it.each(names.flatMap(name => ["Scrap", "Scratch", "Cancel", "Forget"].map(verb => [name, verb] as const)))("3: %s '%s the door.' clears the door and keeps the wall", (name, verb) => {
@@ -128,8 +127,13 @@ describe("RT-FIX-19 round 6", () => {
     const output = readers[name]("Fit the door £100. Make that slightly higher at £120.");
     expect(priced(output)).toEqual([null]);
   });
-  it.each(names)("2: %s 'Make that door fit properly for £200' is one item; the frame keeps £100", name => {
-    expect(prices("Paint the frame £100. Make that door fit properly for £200.", name).map(([, pence]) => pence)).toEqual([10000, 20000]);
+  // Coordinator ruling (1 Dec 10:40): after a priced line, make-that work may be a correction: both open and asked.
+  it.each(names)("2: %s 'Make that door fit properly for £200' after the frame: both open and asked", name => {
+    const text = "Paint the frame £100. Make that door fit properly for £200.";
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value).every(pence => pence === null)).toBe(true);
+    expect(output.lines.some(line => /door fit properly/u.test(line.description.value))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
   });
   it.each(names)("3: %s a withdrawal repeating the door's price opens only the door", name => {
     const rows = prices("Fit door £100 then paint wall £300 cancel the door at £100", name);
@@ -176,8 +180,13 @@ describe("RT-FIX-19 round 7", () => {
     const output = readers[name](`Fit the door £100. Make that ${word} higher at £120.`);
     expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null]);
   });
-  it.each(names)("2: %s 'Make that wall good paint the hall £300' prices only the hall", name => {
-    expect(prices("Make that wall good paint the hall £300", name)).toEqual([["Make that wall good", null], ["paint the hall", 30000]]);
+  // Coordinator ruling (1 Dec 10:40): run-on words after "make that" stay a correction; £300 is asked, never put on the
+  // make-that work, and nothing is lost.
+  it.each(names)("2: %s 'Make that wall good paint the hall £300' never puts £300 on the wall and asks about it", name => {
+    const text = "Make that wall good paint the hall £300";
+    const output = readers[name](text);
+    expect(output.lines.filter(line => /wall good/u.test(line.description.value) && !/hall/u.test(line.description.value)).map(line => line.unitPricePence.value)).not.toContain(30000);
+    expect(amountAccounting(output, text).issues).toEqual([]);
   });
   it.each(names)("3: %s a run-on 'cancel the door' after two doors asks which, and keeps both prices", name => {
     const text = "Fit the front door £100 then fit the back door £120 cancel the door";
