@@ -34,8 +34,10 @@ export class PaymentScheduleRepository {
       // so an unchanged stamp before and after means no input committed in between; otherwise read again.
       for (let attempt = 0; attempt < 5; attempt++) {
         // K5 review P2: the view is projected at the moment the freeze checked, so nothing it shows as due is unstored.
-        const now = await this.freezeReachedStages(db, context.tenantId, jobId);
+        // The stamp comes first: an approval committed before it started before this moment, and one committed after it
+        // changes the second stamp, so the read goes again.
         const stamp = await this.stamp(client, context.tenantId, jobId);
+        const now = await this.freezeReachedStages(db, context.tenantId, jobId);
         const view = await this.readOnce(client, context, jobId, now);
         if (await this.stamp(client, context.tenantId, jobId) === stamp) return view;
       }
@@ -56,10 +58,14 @@ export class PaymentScheduleRepository {
       const head = await this.head(client, tenantId, jobId);
       const saved = await this.schedule(client, tenantId, jobId, head.revision);
       if (!saved) return null;
-      const { facts } = await this.facts(client, tenantId, jobId, saved);
       const frozen = await this.frozenRows(client, tenantId, jobId, saved.quote_revision_id);
-      const open = facts.flatMap(fact => fact.kind === "due" && saved.stages[fact.index]?.trigger.kind === "date" && fact.at <= now &&
-        !frozen.some(row => row.index === fact.index) ? [fact] : []).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index);
+      const dates: { index: number; at: string }[] = [];
+      for (const [index, stage] of saved.stages.entries()) {
+        if (stage.trigger.kind !== "date" || frozen.some(row => row.index === index)) continue;
+        const at = await this.dateDueAt(client, saved, stage.trigger.date);
+        if (at <= now) dates.push({ index, at });
+      }
+      const open = dates.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index);
       return open.length ? { head, saved, open } : null;
     };
     if (!await reached()) return now;
@@ -357,6 +363,14 @@ export class PaymentScheduleRepository {
     return head;
   }
 
+  /** A date stage is due from London midnight on its date, and never before the schedule started. */
+  private async dateDueAt(client: PoolClient, saved: Saved, date: string) {
+    const row = (await client.query<{at:string}>(`SELECT to_char(
+      ($1::date::timestamp AT TIME ZONE 'Europe/London') AT TIME ZONE 'UTC',
+      'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`, [date])).rows[0]!;
+    return row.at < saved.recorded_order ? saved.recorded_order : row.at;
+  }
+
   private async facts(client: PoolClient, tenantId: string, jobId: string, saved: Saved) {
     // Fixed-width UTC text preserves PostgreSQL microseconds for ordering and the schedule boundary.
     const start = saved.recorded_order;
@@ -366,12 +380,7 @@ export class PaymentScheduleRepository {
     for (const [index, stage] of saved.stages.entries()) {
       let at: string | undefined;
       if (stage.trigger.kind === "acceptance") at = start;
-      if (stage.trigger.kind === "date") {
-        const row = (await client.query<{at:string}>(`SELECT to_char(
-          ($1::date::timestamp AT TIME ZONE 'Europe/London') AT TIME ZONE 'UTC',
-          'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`, [stage.trigger.date])).rows[0]!;
-        at = row.at;
-      }
+      if (stage.trigger.kind === "date") at = await this.dateDueAt(client, saved, stage.trigger.date);
       if (stage.trigger.kind === "task") {
         const row = (await client.query<{at:string}>(`SELECT
           to_char(min(recorded_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
