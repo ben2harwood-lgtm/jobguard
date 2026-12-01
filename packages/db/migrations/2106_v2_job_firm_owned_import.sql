@@ -393,15 +393,16 @@ BEGIN
   -- The firm that owns a firm-owned event's record, or NULL.
   CREATE OR REPLACE FUNCTION app.v2_audit_event_firm(t uuid, st text, sr text)
   RETURNS text
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$
-    SELECT CASE st
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN
+    -- plpgsql, so the body is read at the first call: audit_export.v2_firm_key is added further down.
+    RETURN CASE st
       WHEN 'firm_profile' THEN (SELECT x.company_key FROM app.firm_profile x WHERE x.tenant_id = t AND x.company_key = sr)
       WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = t AND x.crew_id::text = sr)
       WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = t AND x.rate_id::text = sr)
       WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = t AND x.id::text = sr)
     END;
-  $fn$;
+  END $fn$;
   REVOKE ALL ON FUNCTION app.v2_audit_event_firm(uuid, text, text) FROM PUBLIC;
 
   CREATE OR REPLACE FUNCTION app.v2_audit_event_hidden(t uuid, st text, sr text, p jsonb, e uuid)
