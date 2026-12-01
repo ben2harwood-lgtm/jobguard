@@ -2136,9 +2136,10 @@ test("K5 review: a plan edit waits for a task completion holding the plan lock, 
   } };
   const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
   const { context } = await authenticatePracticeSession(runtime, sessionId);
+  // Read the plan first: a plan read can itself wait on the plan lock the held completion keeps.
+  const plan = await read();
   const completing = new PaymentScheduleRepository(held).recordTaskDone(context, draftJob, sessionId, done);
   await reached;
-  const plan = await read();
   const editing = edit(planEdit(plan, { scopeItemId: custom.scopeItemId, key: customTaskKey }, { durationMinutes: 50 }));
   await k5WaitsOnPlanLock();
   release();
