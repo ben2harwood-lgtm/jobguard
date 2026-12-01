@@ -200,7 +200,7 @@ describe("RT-FIX-19 round 7", () => {
 
 // Merge of rt-fix-17 (#1127) 333552f8d: a header amount needs a plain total cue as well as RT-FIX-19's whole-job rule.
 describe("RT-FIX-19 with rt-fix-17's stated-total allow-lists", () => {
-  it.each(names.flatMap(name => ["JOB: Kitchen refit £300", "JOB: Fixed job £300", "JOB: Extension to kitchen £300"].map(title => [name, title] as const)))(
+  it.each(names.flatMap(name => ["JOB: Kitchen refit £300", "JOB: Fixed job £300", "JOB: Extension to kitchen £300", "JOB: Fictional Check Downpayment £300 total", "JOB: Demolish Wall £300 total", "JOB: Kitchen Approximate £300 total"].map(title => [name, title] as const)))(
     "%s asks about a bare header amount: %s", (name, title) => {
       const text = `${title}\nITEM: Fit units | £300`;
       const output = readers[name](text);

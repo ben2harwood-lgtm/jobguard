@@ -224,11 +224,13 @@ describe("RT-FIX-19 repair 1 title total", () => {
     }
   });
   it("does not mistake a title's ordinary to for a price range", () => {
+    // rt-fix-17 2fa4add94 merge: header words outside the closed job-name vocabulary keep the question, so this title
+    // amount is asked about on its own (never as a range "to £30,000") and is not the whole-job price.
     const text = fixedSource("Extension To Kitchen £30,000 total");
     for (const read of Object.values(readers)) {
       const output = read(text);
-      expect(output.wholeJobPrice?.pence).toBe(3000000);
-      expect(questionsOf(output)).toEqual(["Confirm disposal and waste allowance"]);
+      expect("wholeJobPrice" in output ? output.wholeJobPrice ?? null : null).toBeNull();
+      expect(questionsOf(output).filter(q => q.includes("£30,000"))).toEqual([expect.stringMatching(/^You said “£30,000” \(source characters \d+-\d+\)/u)]);
       expect(amountAccounting(output, text).issues).toEqual([]);
     }
   });
@@ -249,7 +251,7 @@ describe("RT-FIX-19 repair 1 title total", () => {
     }
   });
   it("multiplies quantity by unit price before comparing the title", () => {
-    const text = "JOB: Fixed Price £30,000 total\nITEM: Paint walls | QTY: 5 | £6000.00";
+    const text = "JOB: Lounge Refurb £30,000 total\nITEM: Paint walls | QTY: 5 | £6000.00";
     for (const read of Object.values(readers)) {
       const output = read(text);
       expect(output.wholeJobPrice?.pence).toBe(3000000);
