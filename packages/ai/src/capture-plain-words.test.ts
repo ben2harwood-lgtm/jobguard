@@ -350,6 +350,21 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
     const questions = parseCaptureFixture("source", `JOB: Fictional check ${said}${rows}`).questions.map(q => q.question.value);
     expect(questions.some(q => q.includes("“£1,200”") && /Which work is this price for/u.test(q))).toBe(true);
   });
+  it.each(["Fit door £100", "Fictional check £100"])("without a total cue, or naming work, is still asked about even when the rows match: %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}\nITEM: Paint walls | £100.00`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£100”") && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it("asks about each unplaced occurrence of a repeated amount, not just the first", async () => {
+    const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
+    const text = "fit a door £100 and paint the hall £100";
+    const asked = unplacedAmountQuestions(text, [], ["You said “fit a door £100”. Which work is this?"]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("source characters 36-39");
+    expect(unplacedAmountQuestions(text, [], [])).toHaveLength(2);
+    const many = unplacedAmountQuestions("paint £5. ".repeat(7), [], []);
+    expect(many).toHaveLength(1);
+    expect(many[0]).toContain("“£5” 7 times (source characters 7-8, 17-18,");
+  });
   it("matching with a fractional quantity is the stated total: no question", () => {
     const questions = parseCaptureFixture("source", "JOB: Fictional check £1,200 job\nITEM: Paint walls | QTY: 2.5 | £400.00\nITEM: Protect room | £200.00").questions.map(q => q.question.value);
     expect(questions).toEqual(["Confirm disposal and waste allowance"]);

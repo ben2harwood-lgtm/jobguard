@@ -696,6 +696,11 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     if ((before + " " + after).match(/\d/u)) return [];
     if (/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|incl(?:uding|usive|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only|deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding|scratch|scrap|forget|cancel|ignore|disregard|make\s+(?:that|it)|call\s+it|instead|actually|sorry|rather|or|then|no|not|each|per|a\s+day|an?\s+hour|weekly|monthly)\b|[+~–—/]/iu.test(titleValue)) return [];
     if (saidAmountOpen(before, after)) return [];
+    // An explicit total cue is needed ("£30,000 job", "total", "all in"), and the header must not itself name work:
+    // "JOB: Fit door £100" is priced work, not a total, even when the rows add up to £100 (#1127 review 7306563150).
+    if (!/^\s*(?:job|for\s+the\s+(?:job|lot)|all\s+in|in\s+total|total|altogether)\b/iu.test(after)
+      && !/\b(?:total|all\s+in|whole\s+job|altogether|in\s+total|for\s+the\s+lot|for\s+everything)\b/iu.test(titleValue)) return [];
+    if (captureWorkClause(titleValue)) return [];
     let sum = 0;
     for (const line of lines) {
       const quantity = Number(line.quantity.value), price = line.unitPricePence.value;
@@ -740,8 +745,31 @@ export function mentionedAmounts(text: string): Amount[] {
 export function unplacedAmountQuestions(text: string, prices: JobRecordProposal["lines"][number]["unitPricePence"][], questions: string[]): string[] {
   const placed = new Set(prices.flatMap(price => price.value !== null && price.provenance.kind === "extracted"
     ? [`${price.provenance.span.start}:${price.provenance.span.end}`] : []));
-  const asked = questions.join("\n").toLowerCase();
-  return mentionedAmounts(text).filter(amount => !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
-    && !asked.includes(amount.text.toLowerCase()))
-    .map(amount => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${amount.index + 1}-${amount.index + amount.text.length}). Which work is this price for? Confirm it before quoting.`);
+  // Each unplaced occurrence needs its own question. A question that quotes an amount covers one occurrence of that
+  // wording per time it quotes it, so a second "£100" elsewhere is still asked about (#1127 review 7306563150).
+  // Counted once over all question text (linear): each quoted amount is one available cover for that wording.
+  const available = new Map<string, number>();
+  for (const quoted of mentionedAmounts(questions.join("\n"))) {
+    const key = quoted.text.toLowerCase();
+    available.set(key, (available.get(key) ?? 0) + 1);
+  }
+  // No occurrence is silently covered by another occurrence's question.
+  const open = new Map<string, Amount[]>();
+  for (const amount of mentionedAmounts(text)) {
+    if (placed.has(`${amount.index}:${amount.index + amount.text.length}`)) continue;
+    const key = amount.text.toLowerCase(), left = available.get(key) ?? 0;
+    if (left > 0) { available.set(key, left - 1); continue; }
+    const list = open.get(key);
+    if (list) list.push(amount); else open.set(key, [amount]);
+  }
+  const span = (amount: Amount) => `${amount.index + 1}-${amount.index + amount.text.length}`;
+  const one = (amount: Amount) => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${span(amount)}). Which work is this price for? Confirm it before quoting.`;
+  // Up to five occurrences of a wording are asked one by one; more share one question naming them (bounded output).
+  return [...open.values()].flatMap(found => found.length <= 5 ? found.map(amount => ({ at: amount.index, text: one(amount) })) : [{ at: found[0]!.index, text: grouped(found) }])
+    .sort((a, b) => a.at - b.at).map(entry => entry.text);
+  function grouped(found: Amount[]) {
+    const said = `${found[0]!.text.slice(0, 200)}${found[0]!.text.length > 200 ? "…" : ""}`;
+    const listed = found.slice(0, 8).map(span).join(", ") + (found.length > 8 ? ` and ${found.length - 8} more` : "");
+    return `You said “${said}” ${found.length} times (source characters ${listed}). Which work is each price for? Confirm them before quoting.`;
+  }
 }
