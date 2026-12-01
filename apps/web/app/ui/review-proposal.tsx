@@ -114,7 +114,9 @@ const refuseReasons:string[]=[
   ...overlapReasons,
   // RT-FIX-24 repair 5 (split, Accept, split again): a split parent splits once; two sets of parts would count its work twice.
   // Repair 6 (P1): parts merged or split onward still carry the parent's work, so every part not dismissed counts here.
-  ...lines.filter(line=>line.disposition==="split"&&splitParts(line).length>2)
+  // Repair 7 (P1): a split is known by its parts (rows whose one parent is this row), not by the parent's disposition,
+  // which can be changed afterwards (accepted, then dismissed).
+  ...lines.filter(line=>splitParts(line).length>2)
     .map(line=>`‘${line.description}’ was split more than once, so its parts would count twice. Dismiss the extra parts, then save.`),
 ];
 const invalidPrice=priceReasons.length>0;
@@ -176,7 +178,7 @@ const inflated=chosen.filter(x=>fixedOne(x)&&!isOne(x.quantity));if(inflated.len
 // RT-FIX-24 repair 5 (P1-2): rows that already hold the same work (a combined row and parts of work inside it) never merge.
 const overlapping=chosen.filter(x=>chosen.some(other=>other!==x&&conflictBetween(x,other)));if(overlapping.length){setNotice(`${overlapping.map(x=>`‘${x.description}’`).join(", ")} hold the same work, so merging them would count it twice. Untick the part rows.`);return}
 // RT-FIX-24 repair 6 (P1): rows from a parent split more than once never merge; the merge would hide the extra parts.
-const twice=chosen.filter(x=>[...ancestorsOf(x)].some(id=>{const parent=scopeIndex.get(id);return parent?.disposition==="split"&&splitParts(parent).length>2}));if(twice.length){setNotice(`${twice.map(x=>`‘${x.description}’`).join(", ")} comes from a row split more than once, so its work would count twice. Dismiss the extra parts first.`);return}
+const twice=chosen.filter(x=>[...ancestorsOf(x)].some(id=>{const parent=scopeIndex.get(id);return !!parent&&splitParts(parent).length>2}));if(twice.length){setNotice(`${twice.map(x=>`‘${x.description}’`).join(", ")} comes from a row split more than once, so its work would count twice. Dismiss the extra parts first.`);return}
 const inside=chosen.filter(x=>combinedParents.has(x.scopeItemId)||chosen.some(other=>other!==x&&ancestorsOf(other).has(x.scopeItemId)));if(inside.length){setNotice(`${inside.map(x=>`‘${x.description}’`).join(", ")} is already counted inside a combined row, so it can’t be merged again. Untick it.`);return}setNotice("");setSelectedIds([]);endUndoFor(chosen.map(x=>x.id));const child:Line={id:crypto.randomUUID(),scopeItemId:crypto.randomUUID(),origin:"human",description:chosen.map(x=>x.description).join(" + "),room:chosen[0]!.room,category:chosen[0]!.category,quantity:"1",unit:"item",unitPricePence:combinedPrice(chosen).unitPricePence,disposition:"accepted",dismissalReason:null,parentScopeItemIds:chosen.map(x=>x.scopeItemId),sourceExcerpt:null};setReview(r=>({...r,lines:r.lines.map(x=>chosen.includes(x)?({...x,disposition:"merged"} as Line):x).concat(child)}))}
 // Once opened, keep the editor and its job panels connected through Scope navigation.
 const editorOpened=useRef(false);if(pricing)editorOpened.current=true;
