@@ -118,10 +118,25 @@ const correctionAtStart = new RegExp(spokenCorrection.source, "iuy");
 // price word, a number or an article may be work ("make that opening bigger"), so they are kept, unpriced, and asked.
 const correctionNotObject = "price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|it|one|that|this|a|an|the|bit|lot|much|more|less|slightly|little|way|instead|euros?|pounds?|quid|each|plus|vat|extra|ex|inc|including|excluding|without|with|after|before|on|upon|following|having|given|thinking|considering|actually|sorry|um|uh|er|erm|well|so|now|just|really|again|then|in|at|for|to|by|from|if|when|once|since|as|because|once|okay|ok|right|yes|no|maybe|probably|say|call|about|around|roughly|approximately|nearly|almost|over|under|up|down|back|another|other|same";
 const correctionWork = new RegExp(`\\bmake\\s+that\\s+(?!(?:${correctionNotObject}|${numberWord})\\b)(?![\\p{L}’'-]*(?:${numberWord})\\b)[\\p{L}]{2}[\\p{L}’'-]+(?![\\d£$€])(?:\\s+(?!(?:for|at|and|then|or|but|hundred|thousand|pounds?|quid|${numberWord})\\b)[\\p{L}’'-]+){0,5}`, "iu");
+// #1127 review 7309151466: article-led words ("make that a wider opening") are work too when they name something the
+// corrected item did not ("opening" after "Fit door"). "make that a fire door" after "Fit door" renames the same item
+// (GitHub comment 4732547140), so the correction question alone covers it.
+const correctionArticleWork = new RegExp(`\\bmake\\s+that\\s+(?:a|an|the)\\s+(?!(?:${correctionNotObject}|${numberWord})\\b)[\\p{L}]{2}[\\p{L}’'-]+(?![\\d£$€])(?:\\s+(?!(?:for|at|and|then|or|but|hundred|thousand|pounds?|quid|${numberWord})\\b)[\\p{L}’'-]+){0,4}`, "iu");
+const workWords = (value: string) => (value.toLowerCase().match(/[\p{L}’'-]{3,}/gu) ?? []).map(word => word.replace(/(?:es|s)$/u, ""));
+function articleWork(said: string): RegExpExecArray | null {
+  const found = correctionArticleWork.exec(said);
+  if (!found) return null;
+  const named = new Set(workWords(said.slice(0, found.index)));
+  const words = workWords(found[0].replace(/^make\s+that\s+(?:a|an|the)\s+/iu, ""));
+  const priceWord = new RegExp(`^(?:${correctionNotObject}|${numberWord}|hundred|thousand|grand|ton|pony|monkey|score|couple|few|dozen|half|quarter|third)$`, "iu");
+  // The thing named is the last word ("a wider opening" names an opening; "a fire door" and "a pair of doors" a door).
+  // "a couple of hundred": words that run on into a number ("… of") are a price, never work.
+  return !words.length || /\s(?:of|and)$/iu.test(found[0]) || words.some(word => priceWord.test(word)) || named.has(words.at(-1)!) ? null : found;
+}
 /** The ordinary work words said inside spoken corrections, with their source start: kept as open lines, never priced. */
 export function correctionWorkClauses(text: string, corrections: readonly Cell[], seen = new Set<number>()): { text: string; start: number }[] {
   return corrections.flatMap(chunk => (chunk.correction ?? "").split("; ").flatMap(said => {
-    const found = correctionWork.exec(said);
+    const found = correctionWork.exec(said) ?? articleWork(said);
     // Reader A moves a chunk's start past its room label ("Kitchen: fit door …"), while the correction keeps the label.
     const after = found ? text.indexOf(said, chunk.start) : -1;
     const at = after >= 0 || !found ? after : text.lastIndexOf(said, chunk.start);
