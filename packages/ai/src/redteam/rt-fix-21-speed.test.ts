@@ -10,6 +10,8 @@ describe("RT-FIX-21 speed at the input limit", () => {
     ["0: number words with 'and'", fill("Fit door ", "one and ")],
     ["0: a room total followed by number words", fill("Kitchen all in £500 ", "two hundred and ")],
     ["6: a long suffix of spaces, tabs and 'for' (customer clause scan)", fill("Paint walls for \t", " \t for")],
+    ["6 (repair 4): one whitespace run after 'for' (customer clause scan)", fill("Paint walls for Mr Example", " ")],
+    ["6 (repair 4): many 'for' clauses each before a whitespace run", fill("", "for Mr Example" + " ".repeat(400))],
     ["12: repeated total phrases in one clause", fill("", "Kitchen all in £500 and ")],
     ["12: repeated whole-job phrases", fill("", "for the whole job one ")],
   ])("%s", (_name, text) => {

@@ -35,7 +35,10 @@
         "apps/api/src/capture/overlapping-retry.test.ts",
         "packages/ai/src/redteam/amount-accounting.ts",
         "packages/ai/src/redteam/rt-fix-19-r4.test.ts",
-        "packages/db/src/capture-repository.ts"
+        "packages/db/src/capture-repository.ts",
+        "packages/ai/src/redteam/corpus/RT-01-money-words.v1.json",
+        "packages/ai/src/redteam/corpus/RT-05-speech-realism.v1.json",
+        "packages/ai/src/redteam/redos-trim.test.ts"
       ]
     }
   }

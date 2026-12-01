@@ -12,7 +12,7 @@ import { captureJobStatusV1,discardDraftCommandV1,reviewConfirmCommandV1,reviewS
 export const planSafeCategory=(category:string)=>category==="Tiling"||category==="Decorating"?"Other":category;
 /** V2-SQ-D: the room and whole-job prices Reader A kept under the money rule, as typed data with their cited words. */
 export function saidPrices(sourceId:string,text:string,read?:ReturnType<typeof readSpokenJob>|null):{roomPrices:{room:string;pence:number;words:string}[];wholeJobPrice:{pence:number;words:string}|null}{
- try{const job=read??readSpokenJob(sourceId,text);const names=new Map(job.areas.map(area=>[area.key,area.name.value]));
+ /* RT-FIX-21 repair 4 (P3): null is a finished, failed read (no suggestions); only undefined asks for a fresh read. */if(read===null)return{roomPrices:[],wholeJobPrice:null};try{const job=read??readSpokenJob(sourceId,text);const names=new Map(job.areas.map(area=>[area.key,area.name.value]));
   const words=(provenance:{kind:string;span?:{start:number;end:number}})=>provenance.kind==="extracted"&&provenance.span?text.slice(provenance.span.start,provenance.span.end):"";
   return{roomPrices:job.areaPrices.map(price=>({room:names.get(price.areaKey)??"Whole job",pence:price.pence,words:words(price.provenance)})),
    wholeJobPrice:job.wholeJobPrice?{pence:job.wholeJobPrice.pence,words:words(job.wholeJobPrice.provenance)}:null}}
