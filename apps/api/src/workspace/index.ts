@@ -8,6 +8,8 @@ export * from "./crew-contact.application.js";
 export * from "./crew-brief.application.js";
 export * from "./price-book.application.js";
 export * from "./site-attendance.application.js";
+// V2-C6
+export * from "./quote-add-line.application.js";
 // V2-E5A
 export * from "./plan-clashes.application.js";
 export * from "./contracts.js";
