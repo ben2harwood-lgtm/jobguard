@@ -240,8 +240,12 @@ export function askedAgainstApprovedSummary(raw: readonly unknown[]) {
 
 const basisV1 = z.union([
   z.object({ kind: z.literal("server_sor"), recordedAt: instant }).strict(),
+  z.object({ kind: z.literal("surveyor_quoted"), method: z.enum(["dayworks", "quotation", "agreed_lump_sum", "materials_plus"]), recordedAt: instant }).strict(),
   z.object({ kind: z.literal("basis_not_recorded") }).strict(),
 ]);
+/** The bound rate list's "what this rate includes" text for the claimed rate code (CC-I1, 0785); null when the extra has no rate item. */
+const rateIncludesV1 = z.union([z.null(), z.object({ recorded: z.literal(false) }).strict(),
+  z.object({ recorded: z.literal(true), text: z.string().min(1).max(1000) }).strict()]);
 const stepFactV1 = z.object({ stepIndex: z.number().int().min(0), role: z.string(), actorKind: z.enum(["member", "client_approver", "contract_rule"]),
   approvedNetPence: pence.nullable(), recordedAt: instant }).strict();
 export const askedAgainstApprovedV1 = z.object({
@@ -277,7 +281,7 @@ export const extraEntitlementContextV1 = z.object({
   rateItem: rateItemV1.nullable(),
   contract: z.object({ clientContractId: uuid, versionId: uuid, revision: z.number().int().positive(), ruleVersionId: uuid, ruleRevision: z.number().int().positive() }).strict(),
   currentBinding: z.object({ bindingId: uuid, logicalRevision: z.number().int().positive(), sourceKind: z.enum(["server_sor", "ordinary"]), netPence: pence.nullable(), basis: basisV1 }).strict().nullable(),
-  inclusionRule: notRecordedV1, rateIncludes: notRecordedV1, flags: notRecordedV1, decision: notRecordedV1, requestEvidence: notRecordedV1,
+  inclusionRule: notRecordedV1, rateIncludes: rateIncludesV1, flags: notRecordedV1, decision: notRecordedV1, requestEvidence: notRecordedV1,
   originEvidence: z.object({ photoEvidenceId: uuid.nullable(), residentConfirmationEvidenceId: uuid.nullable() }).strict(),
   duplicateCandidates: z.array(duplicateGroupV1),
 }).strict();

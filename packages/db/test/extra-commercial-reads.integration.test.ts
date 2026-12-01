@@ -72,7 +72,7 @@ describe("acceptance families 1-3 on stored rows", () => {
     expect(claim.billing).toMatchObject({ exportLine: null, invoiceLines: [], realConnection: { status: "not_recorded", source: "D5" } });
   });
 
-  it("family 2: an unknown rate stays unpriced, then reads its manual price as basis not recorded", async () => {
+  it("family 2: an unknown rate stays unpriced, then reads its manual price with its quoted basis (v2)", async () => {
     const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
     expect(await itemOf(sur, extraId)).toMatchObject({ state: "waiting_for_pricing", rateCode: null, nextAction: "price" });
     const ctx0 = await all(sur, jobId, extraId).entitlement();
@@ -89,9 +89,9 @@ describe("acceptance families 1-3 on stored rows", () => {
     // basis still reads "basis_not_recorded" here (logged as a LATER item for the R1 read).
     await fixturePrice(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId, extraId, netPence: 12345 });
     const asked = await all(sur, jobId, extraId).asked();
-    expect(asked.revisions.map(r => [r.netPence, r.status, r.basis])).toEqual([[null, "superseded", null], [12345, "pending", { kind: "basis_not_recorded" }]]);
+    expect(asked.revisions.map(r => [r.netPence, r.status, r.basis])).toEqual([[null, "superseded", null], [12345, "pending", { kind: "surveyor_quoted", method: "quotation", recordedAt: expect.any(String) }]]);
     expect(asked).toMatchObject({ firstRequestedNetPence: 12345, pendingNetPence: 12345 });
-    expect((await all(sur, jobId, extraId).entitlement()).currentBinding).toMatchObject({ sourceKind: "ordinary", netPence: 12345, basis: { kind: "basis_not_recorded" } });
+    expect((await all(sur, jobId, extraId).entitlement()).currentBinding).toMatchObject({ sourceKind: "ordinary", netPence: 12345, basis: { kind: "surveyor_quoted", method: "quotation" } });
   });
 
   it("family 1 needs CC-S2 for the hold; today the context shows order lines against the claimed rate-code extra and its recorded basis", async () => {
@@ -103,6 +103,14 @@ describe("acceptance families 1-3 on stored rows", () => {
     expect(ctx.rateItem).toMatchObject({ code: "CLEAR-GUTTER" });
     expect(ctx.contract.clientContractId).toBe(w.demo.contractId);
     expect(ctx.flags).toEqual({ status: "not_recorded", source: "CC-S2" });
+    // CC-R1b: the bound rate list's includes text for the claimed code and version (0785), never another code's.
+    expect(ctx.rateIncludes).toEqual({ recorded: false });
+    const includes = async (code: string, text: string) => c.admin.query(`INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256)
+      VALUES($1,$2,$3,$4,encode(public.digest(convert_to($4,'UTF8'),'sha256'),'hex'))`, [w.p.tenantId, w.demo.sorVersionId, code, text]);
+    await includes("FIT-LOCK", "Fictional: another code's wording");
+    expect((await all(sur, jobId, priced.variationId).entitlement()).rateIncludes).toEqual({ recorded: false });
+    await includes("CLEAR-GUTTER", "Fictional: includes clearing downpipes");
+    expect((await all(sur, jobId, priced.variationId).entitlement()).rateIncludes).toEqual({ recorded: true, text: "Fictional: includes clearing downpipes" });
     expect(await itemOf(sup, priced.variationId)).toMatchObject({ state: "priced_not_submitted", rateCode: "CLEAR-GUTTER", nextAction: "submit" });
     await approvals().submitExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: priced.variationId });
     expect((await all(sur, jobId, priced.variationId).asked()).revisions[0]!.basis).toMatchObject({ kind: "server_sor" });
@@ -112,6 +120,20 @@ describe("acceptance families 1-3 on stored rows", () => {
       { raisedFrom: item.raisedAt, raisedTo: item.raisedAt }, { states: [item.state] }]) expect(await itemOf(sup, priced.variationId, q), JSON.stringify(q)).toBeDefined();
     for (const q of [{ orderReference: "WO-NONE" }, { rateCode: "NO-CODE" }, { clientContractId: randomUUID() }, { teamId: randomUUID() },
       { raisedFrom: new Date(Date.now() + 86_400_000).toISOString() }, { states: ["part_paid"] }]) expect(await itemOf(sup, priced.variationId, q), JSON.stringify(q)).toBeUndefined();
+  });
+
+  it("CC-R1b: a free-text extra priced against a selected rate code reads that code's rate item and includes text (v2 basis)", async () => {
+    const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
+    await c.admin.query(`INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256)
+      VALUES($1,$2,'CLEAR-GUTTER',$3,encode(public.digest(convert_to($3,'UTF8'),'sha256'),'hex')) ON CONFLICT DO NOTHING`, [w.p.tenantId, w.demo.sorVersionId, "Fictional: includes clearing downpipes"]);
+    const text = (await c.admin.query<{ includes_text: string }>(`SELECT includes_text FROM app.sor_item_includes WHERE tenant_id=$1 AND version_id=$2 AND code='CLEAR-GUTTER'`,
+      [w.p.tenantId, w.demo.sorVersionId])).rows[0]!.includes_text;
+    expect((await all(sur, jobId, extraId).entitlement())).toMatchObject({ extra: { rateCode: null }, rateItem: null, rateIncludes: null });
+    await approvals().priceExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member,
+      { version: "price-extra.v2", commandId: randomUUID(), jobId, extraId, basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "2" } });
+    const ctx = await all(sur, jobId, extraId).entitlement();
+    expect(ctx).toMatchObject({ extra: { rateCode: null }, rateItem: { code: "CLEAR-GUTTER" }, rateIncludes: { recorded: true, text },
+      currentBinding: { basis: { kind: "server_sor" } } });
   });
 
   it("client step: the work list owner is the client approver, and pending stays apart from approved", async () => {
@@ -141,7 +163,11 @@ describe("credits, reversals and part payments", () => {
     await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment]));
     const partPaid = await itemOf(fin, b.s.extraId);
     expect(partPaid).toMatchObject({ state: "part_paid", nextAction: "chase_balance" });
-    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal]));
+    // A credit on another line of the same invoice (here the original order line; on a mixed invoice, another job's extra) is not
+    // this extra's history.
+    const otherCredit = b.event("credited", { sourceEventId: "order-credit", originalEventId: "invoice", effectiveAt: "2026-10-06T12:00:00Z", amount: { netPence: 1000, vatPence: 200, grossPence: 1200 },
+      lineAdjustments: [{ externalInvoiceLineId: "order", netPence: 1000, vatPence: 200, grossPence: 1200 }] });
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal, otherCredit]));
     const claim = await all(fin, b.s.jobId, b.s.extraId).claim();
     expect(claim.billing.exportLine).toMatchObject({ approvedNetPence: 24000, requestId: b.s.requestId });
     const line = claim.billing.invoiceLines[0]!;
@@ -152,12 +178,76 @@ describe("credits, reversals and part payments", () => {
     expect(after?.balance).toEqual(line.balance);
     expect(claim.billing.allocations.length).toBeGreaterThan(0);
     expect(claim.history.filter(h => h.kind === "billing_fact").map(h => h.detail.factType)).toEqual(expect.arrayContaining(["invoiced", "paid", "credited", "payment_reversed"]));
+    expect(claim.history.filter(h => h.kind === "billing_fact" && h.detail.factType === "credited")).toHaveLength(1);
+    const otherCreditId = (await c.admin.query<{ id: string }>(`SELECT id FROM app.billing_fact WHERE source_event_id='order-credit' AND job_id=$1`, [b.s.jobId])).rows[0]!.id;
+    expect(claim.history.some(h => h.ref === otherCreditId)).toBe(false);
+    // Round 3: a payment allocated only to the order line, whose observation id happens to equal this line's payment's
+    // reconciliation id, and a competing invoice observation (reusing the line id "extra") with a credit against it, are not
+    // this extra's history either: payments match on reconciliation id only, invoices on the exact matched fact.
+    const orderOnly = b.event("paid", { sourceEventId: "receipt", reconciliationId: "order-receipt", effectiveAt: "2026-10-07T12:00:00Z",
+      amount: { netPence: 1000, vatPence: 200, grossPence: 1200 }, explicit: [{ lineId: "order", gross: { numerator: "1200", denominator: "1" } }] });
+    const competing = { ...invoice, sourceEventId: "invoice-2" };
+    const competingCredit = b.event("credited", { sourceEventId: "credit-2", originalEventId: "invoice-2", effectiveAt: "2026-10-08T12:00:00Z", amount: { netPence: 500, vatPence: 100, grossPence: 600 },
+      lineAdjustments: [{ externalInvoiceLineId: "extra", netPence: 500, vatPence: 100, grossPence: 600 }] });
+    const before = (await all(fin, b.s.jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref).sort();
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal, otherCredit, orderOnly]));
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal, otherCredit, orderOnly, competing, competingCredit])).catch(() => undefined);
+    const stray = (await c.admin.query<{ id: string }>(`SELECT id FROM app.billing_fact WHERE job_id=$1 AND source_event_id IN('invoice-2','credit-2') OR (job_id=$1 AND payload->>'reconciliationId'='order-receipt')`, [b.s.jobId])).rows.map(r => r.id);
+    expect(stray.length).toBe(3);
+    const afterClaim = await all(fin, b.s.jobId, b.s.extraId).claim();
+    expect(afterClaim.history.filter(h => h.kind === "billing_fact").map(h => h.ref).sort()).toEqual(before);
+    expect(afterClaim.history.some(h => stray.includes(h.ref))).toBe(false);
     expect(claim.history.some(h => h.kind === "exported")).toBe(true);
     // Fees: the retained fee reader sees the (empty) stored contributions; no other role sees fees at all.
     expect(claim.fees).toEqual({ contributions: [] });
     for (const s of [sup, cm]) expect((await all(s, b.s.jobId, b.s.extraId).claim()).fees).toEqual({ status: "not_disclosed_to_role" });
     // Finance never gets the entitlement context (it neither prices nor approves).
     expect(await code(all(fin, b.s.jobId, b.s.extraId).entitlement())).toBe("PERMISSION_DENIED");
+  }, 240_000);
+
+  it("round 4: a competing invoice observation for a second extra lends it none of the first extra's amounts, and a held payment observation stays out of history", async () => {
+    const b = await billingWorld(c, 24000), fin = { id: b.session, ctx: b.ctx }, jobId = b.s.jobId;
+    const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
+    const payment = b.event("paid", { sourceEventId: "payment", effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 124000, vatPence: 24800, grossPence: 148800 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment]));
+    const first = (await all(fin, jobId, b.s.extraId).claim()).billing.invoiceLines;
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ billedNet: { numerator: "24000", denominator: "1" } });
+    // A second extra on the same job, approved and exported on its own line.
+    const surveyor = b.w.members.surveyor.member, supervisor = b.w.members.supervisor.member;
+    const extra2 = await raiseOn(c, b.w, jobId);
+    await fixturePrice(c, approvals(), await act(b.w, surveyor), surveyor, { commandId: randomUUID(), jobId, extraId: extra2, netPence: 5000 });
+    const sub = await approvals().submitExtra(await act(b.w, supervisor), supervisor, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: extra2 });
+    await approvals().approveExtraStep(await act(b.w, supervisor), supervisor, approveInput({ jobId, requestId: String(sub.requestId), hash: String(sub.revisionHash), net: 5000 }, 0));
+    const batch2 = await b.exported();
+    const line2 = (await b.repo.read(b.ctx, b.session, jobId)).exports.find(e => e.id === batch2.batchId)!.artifact.lines[0]!;
+    expect(line2.extraId).toBe(extra2);
+    const match2 = { exportLineId: line2.exportLineId, jobId: line2.jobId, extraId: line2.extraId, scopeItemId: line2.scopeItemId, revisionId: line2.revisionId, revisionHash: line2.revisionHash };
+    // A competing observation of the same invoice reuses the line id "extra" for the second extra; a later payment observation
+    // reuses the first payment's reconciliation id with different money. The importer holds both.
+    const competing = b.event("invoiced", { sourceEventId: "invoice-2", amount: { netPence: 105000, vatPence: 21000, grossPence: 126000 }, composition: { declared: { netPence: 105000, vatPence: 21000, grossPence: 126000 },
+      lines: [{ externalInvoiceLineId: "order", kind: "original_order", existedAt: "2026-10-01T00:00:00Z", netPence: 100000, vatPence: 20000, grossPence: 120000, match: null },
+        { externalInvoiceLineId: "extra", kind: "extra", existedAt: "2026-10-01T00:00:00Z", netPence: 5000, vatPence: 1000, grossPence: 6000, match: match2 }] } });
+    const dup = b.event("paid", { sourceEventId: "payment-dup", effectiveAt: "2026-10-04T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 1000, vatPence: 200, grossPence: 1200 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment, competing, dup])).catch(() => undefined);
+    const ids = Object.fromEntries((await c.admin.query<{ id: string; source_event_id: string; match_valid: boolean }>(
+      `SELECT id,source_event_id,match_valid FROM app.billing_fact WHERE job_id=$1`, [jobId])).rows.map(r => [r.source_event_id, r]));
+    expect(ids["invoice-2"]?.match_valid).toBe(true);
+    expect(ids["payment-dup"]).toBeDefined();
+    // The second extra reads no projected amounts; the first keeps its own.
+    const secondClaim = (await all(fin, jobId, extra2).claim()).billing;
+    expect(secondClaim.invoiceLines).toEqual([]);
+    expect(secondClaim.allocations).toEqual([]);
+    const firstAllocations = (await all(fin, jobId, b.s.extraId).claim()).billing.allocations;
+    expect(firstAllocations.filter(a => a.current).map(a => a.sourceRef)).toEqual(["receipt"]);
+    // (A later carry-forward run holds the same amounts under a new run id.)
+    const strip = (lines: typeof first) => lines.map(({ runId: _, ...rest }) => rest);
+    expect(strip((await all(fin, jobId, b.s.extraId).claim()).billing.invoiceLines)).toEqual(strip(first));
+    // The held payment observation is not in the first extra's history; the accepted one still is.
+    const refs = (await all(fin, jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref);
+    expect(refs).toContain(ids["payment"]!.id);
+    expect(refs).not.toContain(ids["payment-dup"]!.id);
+    expect(refs).not.toContain(ids["invoice-2"]!.id);
   }, 240_000);
 });
 
