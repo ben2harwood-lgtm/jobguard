@@ -2896,6 +2896,8 @@ test("C6 the second firm gets 404 and sees none of the added rows; off local V2 
   delete process.env.JOBGUARD_LOCAL_V2;
   try { await assert.rejects(quoteLines.add(draftJob, addLine()), { code: "SYNTHETIC_MODE_REQUIRED" }); }
   finally { if (local !== undefined) process.env.JOBGUARD_LOCAL_V2 = local; }
+});
+
 // Q89 V2-FL-JOB (migration 2106): an imported job is the importing firm's own on app.job and on every table
 // locked through a visible job. Firm A's draft becomes an imported copy of another of A's jobs (main's import
 // shape: provenance 'imported', no session digest, a job_import_v3 row naming the source), written as admin
