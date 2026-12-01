@@ -784,3 +784,51 @@ it.each([false, true])("#1165 desktop review 7311714811 (money P1): Itemised the
   expect(saved.some(l => l.priceBasis === "room_total")).toBe(true);
   expect(countedPence(saved)).toBe(90000);
 });
+
+// Pre-review of 279571ed1 P1-1: P and Q merged into R, R split, T=[R2,Z,P]. Merging R1 and T would put P in one row twice.
+const sharedWork = (last: { id: string; description: string; room: string; pence: number | null; disposition?: string; parents?: string[] }[]) => rooms([
+  { id: "p", description: "Paint walls", room: "Kitchen", pence: 20000, disposition: "merged" }, { id: "q", description: "Paint ceiling", room: "Kitchen", pence: 10000, disposition: "merged" },
+  { id: "r", description: "Paint walls + Paint ceiling", room: "Kitchen", pence: 30000, disposition: "split", parents: ["p", "q"] },
+  { id: "r2", description: "Paint walls + Paint ceiling — part B", room: "Kitchen", pence: 15000, disposition: "merged", parents: ["r"] },
+  { id: "z", description: "Fit shelf", room: "Kitchen", pence: 5000, disposition: "merged" }, ...last]);
+it("pre-review of 279571ed1 P1-1: Merge never makes one row that holds the same work twice", async () => {
+  const drafted = sharedWork([{ id: "r1", description: "Paint walls + Paint ceiling — part A", room: "Kitchen", pence: 15000, parents: ["r"] },
+    { id: "t", description: "Part B + Fit shelf + Paint walls", room: "Kitchen", pence: 40000, parents: ["r2", "z", "p"] }]), fetch = server(drafted);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(drafted);
+  for (const row of ["Paint walls + Paint ceiling — part A", "Part B + Fit shelf + Paint walls"]) input(p.render(), `Select ${row} for merge`).props.onChange({ target: { checked: true } });
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  expect(alerts(p.render())).toMatch(/hold the same work, so merging them would count it twice/u);
+  expect(all(p.render(), n => n.props["aria-label"] === "Select Paint walls + Paint ceiling — part A + Part B + Fit shelf + Paint walls for merge")).toHaveLength(0);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+});
+it("pre-review of 279571ed1 P1-1: a saved row that holds the same work twice is refused, and dismissing it lets Save send", async () => {
+  const drafted = sharedWork([{ id: "r1", description: "Paint walls + Paint ceiling — part A", room: "Kitchen", pence: 15000, disposition: "merged", parents: ["r"] },
+    { id: "t", description: "Part B + Fit shelf + Paint walls", room: "Kitchen", pence: 40000, disposition: "merged", parents: ["r2", "z", "p"] },
+    { id: "m", description: "Everything in the kitchen", room: "Kitchen", pence: 55000, parents: ["r1", "t"] }]), fetch = server(drafted);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(drafted);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(alerts(p.render())).toMatch(/‘Everything in the kitchen’ combines rows that already hold the same work, so it counts that work twice\. Dismiss it/u);
+  p.button(p.render(), "Dismiss Everything in the kitchen").props.onClick();
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(sent(fetch)).toEqual(["review"]);
+});
+it("pre-review of 279571ed1 P1-2: one price on a room with a 300-split chain is checked without a stall (under five seconds of CPU, about 0.7 s here)", () => {
+  const chain: Parameters<typeof rooms>[0] = [{ id: "s0", description: "Paint", room: "Kitchen", pence: 20000, disposition: "split" }];
+  for (let i = 1; i <= 300; i++) {
+    chain.push({ id: `a${i}`, description: `Paint part A${i}`, room: "Kitchen", pence: 100, parents: [`s${i - 1}`] });
+    chain.push({ id: `s${i}`, description: `Paint part B${i}`, room: "Kitchen", pence: 100, disposition: i === 300 ? "accepted" : "split", parents: [`s${i - 1}`] });
+  }
+  const drafted = rooms(chain); vi.stubGlobal("fetch", server(drafted));
+  const p = panel(drafted);
+  const start = process.cpuUsage();
+  mode(p, "Kitchen", "one");
+  input(p.render(), "Room price Kitchen").props.onChange({ target: { value: "900" } });
+  p.button(p.render(), "Set one price for Kitchen").props.onClick();
+  p.render();
+  const used = process.cpuUsage(start); expect((used.user + used.system) / 1000).toBeLessThan(5000);
+});

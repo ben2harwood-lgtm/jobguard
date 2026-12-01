@@ -40,11 +40,16 @@ function addRoom(){const name=roomName(addRoomText);if(!name){setRoomNotice("A r
 // RT-FIX-24 repair 8 (P1): the lineage checks a merge runs, shared with Apply one price (which combines the room's rows).
 function combineProblem(chosen:Line[]):string|null{
 const inflated=chosen.filter(x=>fixedOne(x)&&!isOne(x.quantity));if(inflated.length){return `${inflated.map(x=>`‘${x.description}’`).join(", ")} combines other rows, so its quantity stays 1. Set it back to 1 before merging.`}
-  // RT-FIX-24 repair 5 (P1-2): rows that already hold the same work (a combined row and parts of work inside it) never merge.
-const overlapping=chosen.filter(x=>chosen.some(other=>other!==x&&conflictBetween(x,other)));if(overlapping.length){return `${overlapping.map(x=>`‘${x.description}’`).join(", ")} hold the same work, so merging them would count it twice. Untick the part rows.`}
   // RT-FIX-24 repair 6 (P1): rows from a parent split more than once never merge; the merge would hide the extra parts.
-const twice=chosen.filter(x=>[...ancestorsOf(x)].some(id=>{const parent=scopeIndex.get(id);return !!parent&&splitParts(parent).length>2}));if(twice.length){return `${twice.map(x=>`‘${x.description}’`).join(", ")} comes from a row split more than once, so its work would count twice. Dismiss the extra parts first.`}
-const inside=chosen.filter(x=>combinedParents.has(x.scopeItemId)||chosen.some(other=>other!==x&&ancestorsOf(other).has(x.scopeItemId)));if(inside.length){return `${inside.map(x=>`‘${x.description}’`).join(", ")} is already counted inside a combined row, so it can’t be merged again. Untick it.`}
+const twice=chosen.filter(x=>[...ancestorsOf(x)].some(id=>splitTooOften.has(id)));if(twice.length){return `${twice.map(x=>`‘${x.description}’`).join(", ")} comes from a row split more than once, so its work would count twice. Dismiss the extra parts first.`}
+const above=new Set(chosen.flatMap(other=>[...ancestorsOf(other)]));
+const inside=chosen.filter(x=>combinedParents.has(x.scopeItemId)||above.has(x.scopeItemId));if(inside.length){return `${inside.map(x=>`‘${x.description}’`).join(", ")} is already counted inside a combined row, so it can’t be merged again. Untick it.`}
+// RT-FIX-24 repair 5 (P1-2): rows that already hold the same work (a combined row and parts of work inside it) never merge.
+// Pre-review of 279571ed1 P1-1/P1-2: the rows as they would be after the merge go through the one linear rule Save and
+// the server use, so a merge never makes a row that counts work twice, and a long split chain is checked in one pass.
+const combined:Line={...chosen[0]!,id:"combine-check",scopeItemId:"combine-check",disposition:"accepted",parentScopeItemIds:chosen.map(x=>x.scopeItemId)};
+let shared:boolean;try{shared=overlappingCountedRows([...lines.map(x=>chosen.includes(x)?{...x,disposition:"merged" as const}:x),combined],countsTowardTotal).some(pair=>pair.line===combined||pair.owner===combined)}catch{shared=true}
+if(shared){return `${chosen.map(x=>`‘${x.description}’`).join(", ")} hold the same work, so merging them would count it twice. Untick the part rows.`}
 return null}
 function askOnePrice(room:string){const parsed=priceFromText(ownEntry(roomPriceText,room)??"");if(parsed.error||parsed.pence===null){setRoomNotice(`Type one price for ${room}${parsed.error?`: ${parsed.error}`:"."}`);return}const unchecked=lines.filter(l=>l.room===room&&countsTowardTotal(l)&&roomUnchecked(l));if(unchecked.length){setRoomNotice(`Check the room on ${unchecked.map(l=>`‘${l.description}’`).join(", ")} before quoting ${room} as one price.`);return}const counted=lines.filter(l=>l.room===room&&countsTowardTotal(l));const lineage=counted.length>1?combineProblem(counted):null;if(lineage){setRoomNotice(`${room} can’t be one price yet: ${lineage}`);return}const absorbing=lines.filter(l=>l.room===room&&countsTowardTotal(l));const priced=onePricePricedWording(absorbing);if(priced.length){setRoomNotice(`Take the price out of ${priced.map(l=>l.unit&&statesPrice(l.unit)&&!statesPrice(l.description)?`the unit ‘${l.unit}’ of ‘${l.description}’`:`‘${l.description}’`).join(", ")} before quoting ${room} as one price, so the customer only sees the room’s figure.`);return}if(onePriceBlocked(room,absorbing)){setRoomNotice(`${room} has too much work to name in one price row. Keep it itemised here; on the quote, show ${room} as one room total instead.`);return}setRoomNotice("");setConfirmOne({room,pence:parsed.pence})}
 // #1165 review 7309480237 P2: the stale-dialog check uses the restored mode too (a saved room price after reload).
@@ -78,7 +83,9 @@ const isOne=(quantity:string|null)=>quantity!==null&&/^\s*\d+(?:\.\d+)?\s*$/u.te
 function isOnePriceRow(line:Line){if(line.priceBasis==="room_total")return true;if(!line.parentScopeItemIds.length)return false;const parents=lines.filter(other=>line.parentScopeItemIds.includes(other.scopeItemId));
   return parents.length>0&&parents.every(parent=>parent.disposition==="merged")&&line.description===onePriceDescription(line.room,parents)}
 // The parts of a split parent that still carry its work: every direct part not dismissed, whatever became of it after.
-function splitParts(parent:Line){return lines.filter(child=>child.parentScopeItemIds.length===1&&child.parentScopeItemIds[0]===parent.scopeItemId&&child.disposition!=="dismissed")}
+// Live parts per split parent, counted once per render (pre-review of 279571ed1 P1-2: no per-ancestor rescans).
+const livePartCount=new Map<string,number>();for(const child of lines)if(child.parentScopeItemIds.length===1&&child.disposition!=="dismissed")livePartCount.set(child.parentScopeItemIds[0]!,(livePartCount.get(child.parentScopeItemIds[0]!)??0)+1);
+const splitTooOften=new Set([...livePartCount].filter(([,count])=>count>2).map(([id])=>id));
 // #1165 repair 2 (desktop review 7309141307 P1): a room's saved one price, known from the persisted marker, keeps the
 // room in one-price mode after a reload, for the controls and the checks alike, so a row added or moved in is checked.
 function markedOne(room:string){return lines.some(l=>l.room===room&&countsTowardTotal(l)&&l.priceBasis==="room_total")}
@@ -92,16 +99,6 @@ const priceReasons:string[]=[
 // amount after a reload, so the room check still runs; a one-price row must stay at quantity 1.
 // RT-FIX-24 repair 5 (P2-5): found by lineage (a counted combined row in the room), never by its editable wording.
 const savedOne=(room:string)=>lines.find(line=>line.room===room&&countsTowardTotal(line)&&fixedOne(line))?.unitPricePence??undefined;
-// Work is consumed where a combined row's own edge enters it (a merge edge). A split divides its parent's work between
-// its children, so rows that meet only above a split ancestor they share (a split, then a merge of one part) are valid.
-const reachOf=(start:Line)=>{const consumed=new Set<string>(),all=new Set<string>(),seen=new Set<string>();const stack=[start];
-  while(stack.length){const row=stack.pop()!;if(seen.has(row.scopeItemId))continue;seen.add(row.scopeItemId);const merge=isCombinedRow(row);
-    for(const id of row.parentScopeItemIds){all.add(id);if(merge)consumed.add(id);const parent=scopeIndex.get(id);if(parent)stack.push(parent)}}
-  return{consumed,all}};
-const conflictBetween=(one:Line,two:Line)=>{const a=reachOf(one),b=reachOf(two);if(a.all.has(two.scopeItemId)||b.all.has(one.scopeItemId))return false;
-  const shared=[...a.all].filter(id=>b.all.has(id)),under=new Set<string>();
-  for(const id of shared){const row=scopeIndex.get(id);if(row?.disposition==="split")for(const above of ancestorsOf(row))under.add(above)}
-  return shared.some(id=>(a.consumed.has(id)||b.consumed.has(id))&&!under.has(id))};
 const refuseReasons:string[]=[
   ...lines.filter(line=>countsTowardTotal(line)&&combinedParents.has(line.scopeItemId)).map(line=>`‘${line.description}’ is already inside a combined row, so it can’t count on its own as well. Undo the one price or split the combined row.`),
   ...rooms.flatMap(room=>{
@@ -125,10 +122,13 @@ const refuseReasons:string[]=[
   // a pair where one row is the other's ancestor is the "already counted inside" reason above.
   ...(()=>{let pairs:{line:Line;owner:Line}[];try{pairs=overlappingCountedRows(lines,countsTowardTotal)}catch(error){return[(error as Error).message]}
     const blamed=new Map<Line,Line>();
-    for(const pair of pairs){const[row,inside]=isCombinedRow(pair.line)&&!isCombinedRow(pair.owner)?[pair.owner,pair.line]:[pair.line,pair.owner];
+    // A row whose own parents already share work counts it twice by itself; Dismiss and Add omitted item are the way out.
+    const doubled=new Set(pairs.filter(pair=>pair.line===pair.owner).map(pair=>pair.line));
+    for(const pair of pairs){if(pair.line===pair.owner)continue;const[row,inside]=isCombinedRow(pair.line)&&!isCombinedRow(pair.owner)?[pair.owner,pair.line]:[pair.line,pair.owner];
       if(combinedParents.has(row.scopeItemId)||ancestorsOf(row).has(inside.scopeItemId)||ancestorsOf(inside).has(row.scopeItemId))continue;
       const prior=blamed.get(row);if(!prior||(!isCombinedRow(prior)&&isCombinedRow(inside)))blamed.set(row,inside)}
-    return lines.filter(line=>blamed.has(line)).map(line=>`‘${line.description}’ comes from work already counted inside ‘${blamed.get(line)!.description}’. Undo the one price or split the combined row instead.`)})(),
+    return [...lines.filter(line=>doubled.has(line)).map(line=>`‘${line.description}’ combines rows that already hold the same work, so it counts that work twice. Dismiss it, then add the work again as one new row.`),
+      ...lines.filter(line=>blamed.has(line)&&!doubled.has(line)).map(line=>`‘${line.description}’ comes from work already counted inside ‘${blamed.get(line)!.description}’. Undo the one price or split the combined row instead.`)]})(),
   // RT-FIX-24 repair 4 (P1-8): work a counted combined row consumed can't count again through another row's lineage
   // (accepted again, then split): checked on every save and confirm, existing drafts included.
   // Work is consumed where a combined row's own edge enters it (a merge edge). A split divides its parent's work between
@@ -137,7 +137,7 @@ const refuseReasons:string[]=[
   // Repair 6 (P1): parts merged or split onward still carry the parent's work, so every part not dismissed counts here.
   // Repair 7 (P1): a split is known by its parts (rows whose one parent is this row), not by the parent's disposition,
   // which can be changed afterwards (accepted, then dismissed).
-  ...lines.filter(line=>splitParts(line).length>2)
+  ...lines.filter(line=>splitTooOften.has(line.scopeItemId))
     .map(line=>`‘${line.description}’ was split more than once, so its parts would count twice. Dismiss the extra parts, then save.`),
 ];
 const invalidPrice=priceReasons.length>0;

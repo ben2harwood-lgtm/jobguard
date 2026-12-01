@@ -14,7 +14,8 @@ it("refuses a split with more than two live parts, even after they are merged", 
   const merged = line(6, { unitPricePence: 40000, parentScopeItemIds: parts.map(p => p.scopeItemId) });
   const lines = [line(1, { disposition: "dismissed", dismissalReason: "Not required" }), ...parts, merged];
   expect(reviewLineageProblems({ lines })).toEqual([expect.stringMatching(/split more than once/u)]);
-  expect(() => assertReviewConfirmable(review(lines))).toThrow(/split more than once/u);
+  // #1132: the replaced-row check (overlappingCountedRows) refuses this shape first, with its own message.
+  expect(() => assertReviewConfirmable(review(lines))).toThrow(/split more than once|replaced row cannot be confirmed/u);
 });
 it("refuses a parent counted beside its own parts", () => {
   const lines = [line(1), split(1, 2), split(1, 3)];

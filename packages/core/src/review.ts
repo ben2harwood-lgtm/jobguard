@@ -62,6 +62,8 @@ export function reconciliationSummary(review: ProposalReview) {
 
 type LineageRow = Pick<ProposalReview["lines"][number], "scopeItemId" | "parentScopeItemIds" | "disposition">;
 const MAX_LINEAGE_CLAIMS = 100_000;
+// The walks up the piece tree that check a combined row's own parents (each step is one array read).
+const MAX_LINEAGE_STEPS = 2_000_000;
 
 /**
  * Pairs of counted rows that would charge the same work twice, found in one pass over the lineage.
@@ -85,8 +87,33 @@ export function overlappingCountedRows<T extends LineageRow>(lines: readonly T[]
     if (node === undefined) { node = nodeParent.length; nodeParent.push(parent); nodeSplit.push(split); nodeKey.set(key, node); }
     return node;
   };
-  const claims = new Map<string, number[]>(), state = new Map<string, 1 | 2>();
+  const claims = new Map<string, number[]>(), state = new Map<string, 1 | 2>(), doubled = new Set<string>();
   let total = 0;
+  let walked = 0;
+  const budget = (steps: number) => { walked += steps; if (walked > MAX_LINEAGE_STEPS) throw new ReviewIncompleteError("This review's rows are too tangled to check; split or merge fewer rows"); };
+  // Two pieces overlap when one lies inside the other, or when they part below a piece through two different splits
+  // of it. Pieces from two parts of one split, or from two original rows, are separate.
+  const parentsOverlap = (lists: number[][]): boolean => {
+    const on = new Map<number, number>(), via = new Map<number, Map<string, number>>();
+    const mark = <K,>(map: Map<K, number>, key: K, who: number) => { const was = map.get(key); if (was === undefined) map.set(key, who); else if (was !== who) map.set(key, -1); };
+    for (let who = 0; who < lists.length; who++) for (const node of lists[who]!) {
+      let steps = 0;
+      for (let at = node; at > 0; at = nodeParent[at]!) {
+        steps++;
+        mark(on, at, who);
+        const split = nodeSplit[at];
+        if (split !== null) { const groups = via.get(nodeParent[at]!) ?? new Map<string, number>(); mark(groups, split!, who); via.set(nodeParent[at]!, groups); }
+      }
+      budget(steps);
+    }
+    for (let who = 0; who < lists.length; who++) for (const node of lists[who]!) { const at = on.get(node); if (at !== who) return true; }
+    for (const groups of via.values()) {
+      if (groups.size < 2) continue;
+      const owners = new Set(groups.values());
+      if (owners.has(-1) || owners.size > 1) return true;
+    }
+    return false;
+  };
   const claimsOf = (start: T): number[] => {
     const stack: T[] = [start];
     while (stack.length) {
@@ -107,10 +134,14 @@ export function overlappingCountedRows<T extends LineageRow>(lines: readonly T[]
       else if (parents.length === 1 && row.parentScopeItemIds.length === 1 && parents[0]!.disposition === "split") {
         own = claims.get(parents[0]!.scopeItemId)!.map((node) => child(node, parents[0]!.scopeItemId, row.scopeItemId));
       } else {
+        // Pre-review of 279571ed1 P1-1: a combined row whose own parents already share work (P merged into R, R split,
+        // and P again beside a part of R) counts that work twice by itself, and so does every row made from it.
+        if (parents.some((parent) => doubled.has(parent.scopeItemId)) || parentsOverlap(parents.map((parent) => claims.get(parent.scopeItemId)!))) doubled.add(row.scopeItemId);
         // A combined row that takes a piece whole already holds every share of it, so its shares of that piece drop.
         const set = new Set(parents.flatMap((parent) => claims.get(parent.scopeItemId)!));
         own = [...set].filter((node) => { for (let up = nodeParent[node]!; up > 0; up = nodeParent[up]!) if (set.has(up)) return false; return true; });
       }
+      if (parents.some((parent) => doubled.has(parent.scopeItemId))) doubled.add(row.scopeItemId);
       total += own.length;
       if (total > MAX_LINEAGE_CLAIMS) throw new ReviewIncompleteError("This review's rows are too tangled to check; split or merge fewer rows");
       claims.set(row.scopeItemId, own);
@@ -129,6 +160,8 @@ export function overlappingCountedRows<T extends LineageRow>(lines: readonly T[]
   for (const row of counted) for (const node of claimsOf(row)) { const set = owners.get(node) ?? []; add(set, byScope.get(row.scopeItemId)!); owners.set(node, set); }
   const found: { line: T; owner: T }[] = [], pairs = new Set<string>();
   const report = (line: T, owner: T) => { const key = `${line.scopeItemId}|${owner.scopeItemId}`; if (!pairs.has(key)) { pairs.add(key); found.push({ line, owner }); } };
+  // A row that holds the same work twice by itself is reported against itself.
+  for (const row of counted) if (doubled.has(row.scopeItemId)) report(byScope.get(row.scopeItemId)!, byScope.get(row.scopeItemId)!);
   // Children are always numbered after their parents, so one backward sweep sees every subtree before its root.
   const below: Two[] = nodeParent.map(() => []), groups: Map<string, Two>[] = nodeParent.map(() => new Map());
   for (let node = nodeParent.length - 1; node >= 1; node--) {
