@@ -44,6 +44,7 @@ describe("overlapping counted rows",()=>{
   const overlaps=(rows:[string,D,string[]][])=>overlappingCountedRows(shape(rows),line=>line.disposition==="accepted").length>0;
   it("refuses [P,Q] to R, R split, R1 accepted, R2 merged into T=[R2,Z,P]",()=>expect(overlaps([["P","merged",[]],["Q","merged",[]],["R","split",["P","Q"]],["R1","accepted",["R"]],["R2","merged",["R"]],["Z","merged",[]],["T","accepted",["R2","Z","P"]]])).toBe(true));
   it("refuses [A,B] to M, M split, N=[A,M2] beside M1",()=>expect(overlaps([["A","merged",[]],["B","merged",[]],["M","split",["A","B"]],["M1","accepted",["M"]],["M2","merged",["M"]],["N","accepted",["A","M2"]]])).toBe(true));
+  it("refuses a merged A+B row accepted beside A's accepted split parts (#1148 review 7313784585)",()=>expect(overlaps([["A","split",[]],["B","merged",[]],["A1","accepted",["A"]],["A2","accepted",["A"]],["M","accepted",["A","B"]]])).toBe(true));
   it("refuses parts of two different splits of the same work",()=>expect(overlaps([["R","merged",[]],["Q","merged",[]],["S","merged",[]],["C","split",["R","Q"]],["D","split",["R","S"]],["C1","accepted",["C"]],["D1","accepted",["D"]]])).toBe(true));
   it("allows sibling parts, a merge of one part beside the other, and parts of two splits of different work",()=>{
     expect(overlaps([["A","split",[]],["A1","accepted",["A"]],["A2","accepted",["A"]]])).toBe(false);

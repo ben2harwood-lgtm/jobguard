@@ -78,3 +78,25 @@ it("refuses to confirm two accepted rows that overlap through a retired ancestor
     expect((await db.$client.query(`SELECT status FROM app.job WHERE id=$1`, [review.jobId])).rows[0].status).toBe("draft");
   });
 });
+// #1148 desktop review 7313784585: a direct save where a merged A+B row is accepted while A's split parts are also
+// accepted is refused at confirmation (packages/core overlappingCountedRows), with nothing confirmed.
+it("refuses to confirm a merged A+B row beside A's accepted split parts", async () => {
+  const { review, reserved } = await fixture();
+  const a = review.lines[0]!, human = (description: string, parents: string[], disposition: ProposalReview["lines"][number]["disposition"] = "accepted") =>
+    ({ ...a, id: randomUUID(), scopeItemId: randomUUID(), origin: "human" as const, description, sourceExcerpt: null, disposition, parentScopeItemIds: parents });
+  const b = human("Protect the floor", [], "merged");
+  const part1 = human("Fit edited cabinets — part 1", [a.scopeItemId]), part2 = human("Fit edited cabinets — part 2", [a.scopeItemId]);
+  const merged = human("Fit edited cabinets and protect the floor", [a.scopeItemId, b.scopeItemId]);
+  const saved = await new ProposalReviewRepository(runtime).save(context, { ...review, lines: [{ ...a, disposition: "split" }, b, part1, part2, merged] }, 0);
+  expect(() => new ConfirmProposalReview(saved)).toThrow(/replaced row/u);
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query(`SELECT state FROM app.scope_identity WHERE id=$1`, [reserved])).rows[0].state).not.toBe("confirmed");
+    expect((await db.$client.query(`SELECT status FROM app.job WHERE id=$1`, [review.jobId])).rows[0].status).toBe("draft");
+  });
+  // Valid split siblings still save and confirm: A's two parts beside B, with no merged row.
+  const valid = await new ProposalReviewRepository(runtime).save(context, { ...saved, lines: [{ ...a, disposition: "split" }, { ...b, disposition: "accepted" }, part1, part2] }, saved.revision);
+  await new UserCommandDispatcher(runtime).dispatch(context, command(valid), new ConfirmProposalReview(valid));
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query(`SELECT status FROM app.job WHERE id=$1`, [review.jobId])).rows[0].status).toBe("quoting");
+  });
+});
