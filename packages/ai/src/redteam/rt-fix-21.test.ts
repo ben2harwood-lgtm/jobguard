@@ -285,7 +285,8 @@ describe("RT-FIX-21 packet items 8, 7, 5, 16 and 1", () => {
       expect(capture(text).questions.map(q => q.question.value).join(" ")).toMatch(/Confirm price/u);
     });
   it("16: a title total matching its one item is counted once, in both readers", async () => {
-    const text = "JOB: Kitchen refit £300\nITEM: Fit units | £300";
+    // RT-FIX-19/rt-fix-17 merge: a header needs a total cue to stand for the job ("JOB: Kitchen refit £300" is asked).
+    const text = "JOB: Kitchen Project £300 total\nITEM: Fit units | £300";
     const lines = await saved(text);
     expect(lines.map(line => line.unitPricePence.value)).toEqual([30000]);
     const job = readSpokenJob("s", text);

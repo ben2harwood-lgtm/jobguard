@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -70,7 +70,11 @@ export const spokenNumbers: SpokenNumberReader = {
     const stop = new Set(["that", "the", "this", "a", "an", "one", "bit", "item", "line", "price", "it", "and", "then"]);
     const nouns = (value: string) => (value.toLowerCase().match(/\p{L}+/gu) ?? []).filter(word => !stop.has(word));
     // RT-FIX-19 round 5: the whole name decides ("… back door £120 cancel the front door" names other work).
-    if (named && nouns(named[1]!).length && !nouns(named[1]!).every(word => nouns(ownBefore).includes(word))) ownAfter = "";
+    // RT-FIX-19 round 7: a name that also fits an earlier item ("cancel the door" after the front door and the back
+    // door) is ambiguous: it is asked about, never applied to this amount.
+    const earlierItems = itemClauses(before).slice(0, -1);
+    if (named && nouns(named[1]!).length && (!nouns(named[1]!).every(word => nouns(ownBefore).includes(word))
+      || earlierItems.some(item => nouns(named[1]!).every(word => nouns(item).includes(word))))) ownAfter = "";
     return saidAmountOpen(ownBefore, ownAfter, unit === undefined ? "open" : "line", unit);
   },
 };
@@ -93,7 +97,12 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
   if (structured) {
     const { questions: asked, ...money } = understanding, { questions: own, ...record } = structured;
     if (sameValue(understanding, structured)) return structured;
-    if (sameValue(money, record)) return { ...structured, questions: [...own, ...asked.filter(question => !own.some(item => sameValue(item, question)))] };
+    if (sameValue(money, record)) {
+      const merged = [...own, ...asked.filter(question => !own.some(item => sameValue(item, question)))];
+      // RT-FIX-19 round 7 (P3): the merged questions keep the contract's 200-question limit.
+      if (merged.length > 200) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
+      return { ...structured, questions: merged };
+    }
   }
   // Reader B must also reject retracted numbers, even when its own proposed output kept them.
   // Reuse the draft's correction targets, including back-references across sentences.
@@ -428,6 +437,11 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     price = { value: null, provenance: { kind: "defaulted", note: "Each or for all was not said" } };
     questions.push(`Check “${value.slice(0, 200)}”: is the price for each or for all of them? Confirm before quoting.`);
   }
+  // #1127 review 7307404489: an opening kept only for its source never fixes a price.
+  if (chunk.openPrice && price.value !== null) {
+    price = { value: null, provenance: { kind: "defaulted", note: "Opening work kept for review; price not fixed" } };
+    questions.push(`Confirm price: ${value.slice(0, 450)}`);
+  }
   const { trade, word } = tradeOf(description, room);
   return {
     line: {
@@ -533,8 +547,9 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
   // RT-FIX-19 round 5: a record of only JOB and ITEM lines whose title amount is a deposit or part payment reads as the
   // capture grammar reads it ("JOB: Kitchen refit £300 deposit" is asked about, never a speech line priced £300).
   const recordOnly = text.split(/\r?\n/u).every(line => !line.trim() || /^\s*(?:JOB|ITEM):/u.test(line));
-  const partPayment = /\b(?:deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding)\b/iu;
-  if (!proposal.wholeJobPrice && !(recordOnly && partPayment.test(proposal.title.value) && mentionedAmounts(proposal.title.value).length)) return null;
+  // Merge of rt-fix-17 (#1127): any header amount that is not a plain stated total is asked about the same way
+  // ("JOB: Kitchen refit £300" without a total cue), never read as a spoken line priced £300.
+  if (!proposal.wholeJobPrice && !(recordOnly && mentionedAmounts(proposal.title.value).length)) return null;
   // A room named in the job title ("Kitchen refit") is where the items are, as the speech reader would place them.
   const titled = proposal.title.provenance.kind === "extracted" ? roomMention.exec(proposal.title.value) : null;
   const room = titled && proposal.title.provenance.kind === "extracted" ? { name: roomName(titled[0]), start: proposal.title.provenance.span.start + titled.index, length: titled[0].length } : null;
@@ -624,6 +639,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const head = { value: text.slice(draft.title.start + late, workEnd), start: draft.title.start + late };
     chunks.splice(0, chunks.filter(chunk => chunk.start < workEnd).length, head);
   }
+  const seenWork = new Set<number>();
   for (let index = 0; index < chunks.length; index++) {
     let chunk = chunks[index]!;
     // "Call it 800 pounds a room": a price said on its own is not work. Asked about, never placed.
@@ -672,6 +688,14 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     questions.push(...built.questions.filter(question => !chunk.correction || !/^Confirm price:/u.test(question))
       .map(question => ({ text: question.slice(0, 500), lineIndex })));
     if (chunk.correction) questions.push({ text: correctionQuestion(chunk.correction), lineIndex });
+    // #1127 reviews 7308140484, 7308415369: ordinary work said inside this correction ("make that opening wider") stays
+    // an open line right after it, in the room being described when it was said.
+    for (const work of chunk.correction ? correctionWorkClauses(text, [chunk], seenWork) : []) {
+      if (lines.some(line => line.description.provenance.kind === "extracted" && line.description.provenance.span.start === work.start)) continue;
+      const builtWork = readLine(sourceId, { value: work.text, start: work.start }, areaKey, current?.name ?? null, false);
+      lines.push(openNumbers(builtWork.line));
+      questions.push({ text: correctionWorkQuestion(work.text), lineIndex: lines.length - 1 });
+    }
     if (!chunk.correction && draft.spokenJoins && built.line.unitPricePence.value === null && !built.questions.some(question => /price|rate/iu.test(question)))
       questions.push({ text: `Confirm price: ${built.line.description.value.slice(0, 450)}`, lineIndex });
     if (reference.test(chunk.value)) questions.push({ text: `You said “${chunk.value.trim().slice(0, 200)}”. Check what this repeats; nothing was copied.`, lineIndex });
