@@ -5,16 +5,22 @@ import { isTrustedBrowserOrigin } from "../../contractor/origin";
 import { enforcePracticePair } from "../../../lib/linked-practice-entry";
 import { practiceFailure, syntheticPool } from "../../../lib/synthetic-server";
 import { hostedSpeechEnabled, hostedSpeechStatus, transcribeClip, type AiBinding, type SpeechAnswer } from "../../../lib/hosted-speech-server";
+import { remoteQuota, type SpeechQuota } from "../../../lib/speech-quota";
 
 const headers = { "Cache-Control": "no-store" };
 
-// The Workers AI binding exists only inside the Cloudflare Worker; anywhere else hosted speech reports unavailable.
-async function aiBinding(): Promise<AiBinding | null> {
+type Bindings = { ai: AiBinding | null; quota: SpeechQuota | null };
+// The Workers AI binding and the shared quota exist only inside the Cloudflare Worker; anywhere else hosted speech
+// reports unavailable. Both are required: without the quota nothing is sent.
+async function bindings(): Promise<Bindings> {
   try {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-    const ai = ((await getCloudflareContext({ async: true })).env as { AI?: AiBinding }).AI;
-    return ai && typeof ai.run === "function" ? ai : null;
-  } catch { return null; }
+    const env = (await getCloudflareContext({ async: true })).env as { AI?: AiBinding; SPEECH_QUOTA?: { fetch(input: string, init?: RequestInit): Promise<Response> } };
+    return {
+      ai: env.AI && typeof env.AI.run === "function" ? env.AI : null,
+      quota: env.SPEECH_QUOTA && typeof env.SPEECH_QUOTA.fetch === "function" ? remoteQuota(env.SPEECH_QUOTA) : null,
+    };
+  } catch { return { ai: null, quota: null }; }
 }
 
 /** The persisted practice session (and linked pairing) must be valid; its server digest is the hourly quota key. */
@@ -53,14 +59,16 @@ export async function GET() {
   const enabled = hostedSpeechEnabled(process.env);
   // Offer recording only to a verified session that still has clips left this hour.
   const principal = enabled ? await practicePrincipal() : null;
-  const answer = hostedSpeechStatus(process.env, enabled ? await aiBinding() : null, typeof principal === "string" ? principal : null);
+  const found = enabled ? await bindings() : { ai: null, quota: null };
+  const answer = await hostedSpeechStatus(process.env, found.ai, found.quota, typeof principal === "string" ? principal : null);
   return NextResponse.json(answer.body, { status: answer.status, headers });
 }
 
 export async function POST(request: Request) {
   const env = process.env;
+  const found = hostedSpeechEnabled(env) ? await bindings() : { ai: null, quota: null };
   const answer = await transcribeClip({
-    env, ai: hostedSpeechEnabled(env) ? await aiBinding() : null, checkedOrigin: isTrustedBrowserOrigin(request),
+    env, ai: found.ai, quota: found.quota, checkedOrigin: isTrustedBrowserOrigin(request),
     contentType: request.headers.get("content-type"), declaredSeconds: request.headers.get("x-clip-seconds"),
     contentLength: request.headers.get("content-length"), search: new URL(request.url).search,
     authenticate: practicePrincipal, readBody: maxBytes => readLimited(request, maxBytes), cancelled: () => request.signal.aborted,

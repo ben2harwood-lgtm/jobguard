@@ -48,6 +48,7 @@ export const HOSTED_FALLBACK_MESSAGE = (startLabel:string)=>`The speech service 
 
 export type DictationMethod = "local" | "hosted";
 /** hostedSpeech: only the practice spoken-quote screen opts in, and only when the server enabled it. Every other caller stays on-device. */
+export const HOSTED_UNAVAILABLE_MESSAGE = (startLabel:string)=>`The speech service can't take another recording right now, so voice now works on this device instead. Press ${startLabel} to start, or type below.`;
 export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel="Talk through a quote",designed=false,hostedSpeech=false}:{onUse:(text:string,raw:string,method?:DictationMethod)=>void;submitLabel:string;applyDisabled?:boolean;startLabel?:string;designed?:boolean;hostedSpeech?:boolean}){
   const[adapter,setAdapter]=useState<LocalSpeechAdapter|null>(null),[availability,setAvailability]=useState<LocalAvailability|"checking">("installed"),[listening,setListening]=useState(false),[loading,setLoading]=useState(false),[interim,setInterim]=useState(""),[finalText,setFinalText]=useState(""),[message,setMessage]=useState("");
   const session=useRef<LocalSpeechSession|null>(null), seen=useRef(new Set<string>()),raw=useRef<string[]>([]);
@@ -68,6 +69,12 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   // One press: ask for the microphone, load the on-device model if needed, then listen.
   async function tapHosted(){
     busy.current=true;stopped.current=false;setLoading(true);
+    // Ask again before each take, so a session that has used its clips is not invited to record one more.
+    const status=await hostedSpeechAvailable();
+    if(!active.current)return;
+    if(!status.available){busy.current=false;setLoading(false);setMode("local");setMessage(HOSTED_UNAVAILABLE_MESSAGE(startLabel));return}
+    hostedLimit.current=status.maxSeconds;
+    if(stopped.current){busy.current=false;stopped.current=false;setLoading(false);setMessage("");return}
     let recording:HostedRecording|null=null,failure:DictationFailure|null=null;
     try{recording=await startHostedRecording(hostedLimit.current,()=>void stopHosted(true))}catch(error){failure=speechFailure(error)}
     busy.current=false;
@@ -127,7 +134,10 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   function cancelHosted(){hosted.current?.cancel();hosted.current=null;request.current?.abort();request.current=null;setTranscribing(false);setPendingClip(null)}
   function start(value:LocalSpeechAdapter){if(value.configuration.language!=="en-GB"||!value.configuration.processLocally||value.configuration.remoteFallback){setAvailability("unavailable");return}recordingSnapshot.current={text:finalText,rawLength:raw.current.length,hosted:hostedUsed.current};setMessage("");setInterim("");seen.current.clear();setListening(true);try{session.current=value.start({interim:setInterim,final:(text,id)=>{if(seen.current.has(id))return;seen.current.add(id);raw.current.push(text);setFinalText(old=>`${old}${old?" ":""}${text}`.trim());setInterim("")},error:code=>{session.current?.cancel();session.current=null;setListening(false);setInterim("");failed(listeningFailure(code))},end:()=>{session.current=null;setListening(false);setInterim("")}})}catch{cancelLocalSpeech(value);setListening(false);failed("failed")}}
   function stop(){if(hosted.current){void stopHosted();return}session.current?.stop();setInterim("")}
-  function cancel(){cancelHosted();session.current?.cancel();session.current=null;setListening(false);setInterim("");setFinalText(recordingSnapshot.current.text);raw.current.length=recordingSnapshot.current.rawLength;hostedUsed.current=recordingSnapshot.current.hosted}
+  function cancel(){
+    // A hosted take adds words only when its answer arrives, so cancelling it keeps the words (and edits) already there.
+    if(hosted.current||request.current||pendingClip){cancelHosted();setListening(false);setInterim("");return}
+    cancelHosted();session.current?.cancel();session.current=null;setListening(false);setInterim("");setFinalText(recordingSnapshot.current.text);raw.current.length=recordingSnapshot.current.rawLength;hostedUsed.current=recordingSnapshot.current.hosted}
   const buttonClass=designed?"btn":undefined;
   const onDevice=mode==="local"||!!adapter;
   return <section className={designed?"dictation card card-body form":"dictation"} aria-label={onDevice?"On-device dictation":"Dictation"}>

@@ -209,3 +209,33 @@ it("Discard after the time limit drops only that clip and keeps edits to the wor
   expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £650.");
   expect(hosted.calls.transcribe).toBe(1);
 });
+
+it("cancel while the words are being made keeps the words and edits already there, and adds none", async () => {
+  const s = solo();
+  s.render(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  s.button("Stop listening")!.props.onClick(); await flush();
+  all(s.render(), node => node.type === "textarea")[0]!.props.onChange({ target: { value: "Kitchen. New worktop, £650." } });
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  hosted.recording.stop = async () => { await gate; return { blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }; };
+  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Cancel dictation")!.props.onClick(); await flush();
+  release(); await flush();
+  expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £650.");
+  expect(hosted.calls.transcribe).toBe(1);
+});
+
+it("asks again before each take and switches to on-device voice when no clip is left", async () => {
+  const s = solo();
+  s.render(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  s.button("Stop listening")!.props.onClick(); await flush();
+  hosted.available = { available: false, maxSeconds: 0 };
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  expect(hosted.calls.start).toBe(1);
+  expect(text(s.render())).toContain("The speech service can't take another recording right now");
+  expect(text(s.render())).toContain(LOCAL_NOTICE);
+  expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £600.");
+});

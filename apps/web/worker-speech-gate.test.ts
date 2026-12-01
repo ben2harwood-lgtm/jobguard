@@ -23,3 +23,12 @@ it("passes everything else through unchanged", () => {
   expect(speechUploadRefusal(new Request("https://x.example/api/speech/transcribe"))).toBeNull();
   expect(speechUploadRefusal(post({}, "/api/jobs/capture"))).toBeNull();
 });
+
+it("refuses other methods at the speech path before anything reads the body", () => {
+  for (const method of ["PUT", "PATCH", "DELETE"]) {
+    const request = new Request("https://x.example/api/speech/transcribe", { method, body: "x".repeat(10) });
+    expect((speechUploadRefusal(request) as Response).status).toBe(405);
+    expect(request.bodyUsed).toBe(false);
+  }
+  expect(speechUploadRefusal(new Request("https://x.example/api/speech/transcribe", { method: "HEAD" }))).toBeNull();
+});

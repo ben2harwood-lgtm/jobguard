@@ -7,7 +7,7 @@
   "workers_dev": true,
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "ai": { "binding": "AI" },
-  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "jobguard-demo" }],
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "jobguard-demo" }, { "binding": "SPEECH_QUOTA", "service": "jobguard-speech-quota" }],
   "vars": {
     "JOBGUARD_ENV": "synthetic_demo",
     "JOBGUARD_HOSTING": "cloudflare"

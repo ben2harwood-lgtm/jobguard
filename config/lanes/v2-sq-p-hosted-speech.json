@@ -20,7 +20,14 @@
         "apps/web/app/ui/walk-it-retry.test.tsx",
         "apps/web/worker-entry.mjs",
         "apps/web/worker-speech-gate.mjs",
-        "apps/web/worker-speech-gate.test.ts"
+        "apps/web/worker-speech-gate.test.ts",
+        "apps/web/app/lib/audio-duration.ts",
+        "apps/web/app/lib/audio-duration.test.ts",
+        "apps/web/app/lib/speech-quota.ts",
+        "apps/web/app/lib/speech-quota.test.ts",
+        "apps/web/speech-quota/worker.mjs",
+        "apps/web/speech-quota/wrangler.jsonc",
+        "apps/web/test/fixtures/audio/**"
       ]
     }
   }
