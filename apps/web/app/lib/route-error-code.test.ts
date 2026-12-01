@@ -63,11 +63,9 @@ const routes = [
 describe.each(routes)("route status compatibility: $name", ({ load, validationCode, action, method, mainStatus }) => {
   async function request(error: unknown) {
     state.error = error;
-    // A same-origin browser request from a configured origin: V2-PAIR-1 makes the practice switch-live check it.
-    vi.stubEnv("JOBGUARD_ALLOWED_ORIGINS", "https://app.invalid");
     const handlers = await load() as unknown as Record<string, (request: Request, context: { params: Promise<{ id: string; invoiceId: string; decisionId: string; action: string }> }) => Promise<Response>>;
     const handler = handlers[method]!;
-    return handler(new Request("https://app.invalid/api", { method, ...(method === "POST" ? { body: JSON.stringify({ field: "STALE CONFLICT" }) } : {}), headers: { "Content-Type": "application/json", Origin: "https://app.invalid" } }), { params: Promise.resolve({ id: "job", invoiceId: "invoice", decisionId: "decision", action }) });
+    return handler(new Request("https://app.invalid/api", { method, ...(method === "POST" ? { body: JSON.stringify({ field: "STALE CONFLICT" }) } : {}), headers: { "Content-Type": "application/json" } }), { params: Promise.resolve({ id: "job", invoiceId: "invoice", decisionId: "decision", action }) });
   }
   it.each(["STALE", "CONFLICT"])("returns 400 for a field containing %s", async field => {
     const parsed = z.object({ field: z.enum(["valid"]) }).safeParse({ field }, { reportInput: true });

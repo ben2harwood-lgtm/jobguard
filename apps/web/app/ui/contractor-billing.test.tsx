@@ -137,11 +137,39 @@ describe("Northside practice billing", () => {
     }
   });
 
-  it("needs exactly one valid export line and whole-penny VAT on both payments", () => {
+  it("needs exactly one valid export line", () => {
     for (const exports of [[], [batch, batch], [{ ...batch, lines: [line, line] }], [{ ...batch, lines: [{}] }],
-      [{ ...batch, lines: [{ ...line, approvedNet: { pence: 108005 } }] }]]) {
+      [{ ...batch, lines: [{ ...line, approvedNet: { pence: 0 } }] }]]) {
       expect(practiceBillingEvents({ ...view, exports }, "invoice")).toBeNull();
     }
+  });
+
+  // EP-CC-S1: the database prices one CLEAR-GUTTER at the tendered -35/1000 adjustment to 338p, which is not a multiple of 10p.
+  it("fills a 338p extra with whole-penny VAT per line and two payments that pay the invoice exactly", () => {
+    const priced = { ...view, exports: [{ ...batch, lines: [{ ...line, approvedNet: { pence: 338 } }] }] };
+    const existedAt = "2026-10-01T00:00:00Z";
+    const total = { netPence: 100338, vatPence: 20068, grossPence: 120406 };
+    expect(practiceBillingEvents(priced, "invoice")).toEqual({
+      ...common, sourceEventId: `northside-invoice-${match.exportLineId}`, factType: "invoiced",
+      effectiveAt: "2026-10-02T12:00:00Z", reconciliationId: null, amount: total,
+      composition: { declared: total, lines: [
+        { externalInvoiceLineId: "order", kind: "original_order", existedAt, netPence: 100000, vatPence: 20000, grossPence: 120000, match: null },
+        { externalInvoiceLineId: "extra", kind: "extra", existedAt, netPence: 338, vatPence: 68, grossPence: 406, match },
+      ] },
+    });
+    const part = practiceBillingEvents(priced, "part")!, balance = practiceBillingEvents(priced, "balance")!;
+    expect(part).toMatchObject({ factType: "paid", sourceEventId: `northside-part-${match.exportLineId}`, amount: { netPence: 50169, vatPence: 10034, grossPence: 60203 } });
+    expect(balance).toMatchObject({ factType: "paid", sourceEventId: `northside-balance-${match.exportLineId}`, amount: { netPence: 50169, vatPence: 10034, grossPence: 60203 } });
+    for (const key of ["netPence", "vatPence", "grossPence"] as const) expect(part.amount[key] + balance.amount[key]).toBe(total[key]);
+    // An odd invoice total: the balance takes the extra penny, so the payments still sum to the invoice.
+    const odd = { ...view, exports: [{ ...batch, lines: [{ ...line, approvedNet: { pence: 339 } }] }] };
+    const oddInvoice = practiceBillingEvents(odd, "invoice")!, oddPart = practiceBillingEvents(odd, "part")!, oddBalance = practiceBillingEvents(odd, "balance")!;
+    expect(oddInvoice.amount).toEqual({ netPence: 100339, vatPence: 20068, grossPence: 120407 });
+    expect(oddPart.amount).toEqual({ netPence: 50169, vatPence: 10034, grossPence: 60203 });
+    expect(oddBalance.amount).toEqual({ netPence: 50170, vatPence: 10034, grossPence: 60204 });
+    // All three practice buttons stay on screen for the 338p export.
+    const html = renderToStaticMarkup(createElement(BillingView, { jobId: "job-1", view: priced, practice: true, send: () => undefined }));
+    for (const label of ["invoice", "part payment", "balance payment"]) expect(html).toContain(`Fill practice ${label}`);
   });
 
   it("renders fill buttons only with both practice and send controls", () => {

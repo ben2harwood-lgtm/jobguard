@@ -30,6 +30,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   // rather than exposing the builder watchdog's status/409 diagnostics.
   "/api/customer-portal/variations/read": "pre_live_allowed",
   "/api/customer-portal/variation-approvals": "pre_live_allowed",
+  // QW-1: one photo frozen on the customer's own priced extra; same generic refusals as the read.
+  "/api/customer-portal/variation-photo": "pre_live_allowed",
   "nest:/customer-portal/variations/read": "pre_live_allowed",
   "nest:/customer-portal/variation-approvals": "pre_live_allowed",
   "/api/customer-portal/issue": "pre_live_allowed",
@@ -74,8 +76,6 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/success-fees/collection/demo-settle": "post_live_billing",
   "/api/jobs/[id]/shadow-demo/source-hold": "post_live_billing",
   "/api/jobs/[id]/shadow-demo/customer-link": "post_live_billing",
-  // Q99 round 2: the V2 builder withdraws its customer links (same class as issuing them).
-  "DELETE /api/jobs/[id]/shadow-demo/customer-link": "post_live_billing",
   "/api/jobs/[id]/success-fee-attribution": "post_live_billing",
   "nest:/jobs/:id/success-fee-attribution": "post_live_billing",
   // Coordinator ruling 107: classification never grants command authority.
@@ -158,22 +158,21 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/parties/import-v3/preview": "pre_live_allowed",
   // M4-7-S: the synthetic practice feed is session-owned practice data that no watchdog table records, usable at any job stage.
   "/api/jobs/[id]/direct-debit-practice": "pre_live_allowed",
-  // V2 practice only: quote follow-ups can precede activation. Messages stay in the local catcher.
-  "/api/jobs/[id]/chasing": "pre_live_allowed",
-  // Q06 V2-K9: the RAMS draft is a builder-only practice safety document, usable before the job goes live.
-  "/api/jobs/[id]/rams": "pre_live_allowed",
-  "nest:/jobs/:id/rams": "pre_live_allowed",
   "/api/jobs/[id]/practice-feed": "pre_live_allowed",
   "/api/jobs/[id]/practice-facts": "pre_live_allowed",
   "/api/jobs/[id]/prevention-checks/[action]": "pre_live_allowed",
   // Practice forecasts are operational inputs, available before the job goes live.
   "/api/jobs/[id]/exposure-schedule": "pre_live_allowed",
   "/api/jobs/[id]/proof": "watchdog_live_only",
+  // QW-1: a photo on a logged extra is new site evidence.
+  "/api/jobs/[id]/variations/photos": "watchdog_live_only",
+  // QW-4: the snag list is new site work on a live job; reads stay unclassified like the diary.
+  "/api/jobs/[id]/snags": "watchdog_live_only",
+  "/api/jobs/[id]/snags/[snagId]/events": "watchdog_live_only",
+  "/api/jobs/[id]/snags/[snagId]/photos": "watchdog_live_only",
   "/api/jobs/[id]/purchase-orders/merchant-order": "watchdog_live_only",
   "/api/jobs/[id]/purchase-orders/placement": "watchdog_live_only",
   "/api/jobs/[id]/purchase-orders/revisions": "watchdog_live_only",
-  // V2-K2A: practice calendar link; the repository sends, books or charges nothing.
-  "/api/jobs/[id]/calendar-feeds": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance/disposition": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance": "pre_live_allowed",
   "/api/jobs/[id]/quotes/activation": "pre_live_allowed",
@@ -253,6 +252,7 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "command:SubmitExtra": "pre_live_allowed",
   "command:PriceExtra": "pre_live_allowed",
   "command:ReviseExtra": "pre_live_allowed",
+  "command:DecideExtraEntitlement": "pre_live_allowed",
   "command:ApproveExtraStep": "pre_live_allowed",
   "command:RejectExtra": "pre_live_allowed",
   "command:WithdrawExtra": "pre_live_allowed",
@@ -263,6 +263,12 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "command:MarkDuplicate": "pre_live_allowed",
   "command:LogSiteExtra": "pre_live_allowed",
   "/api/contractor/jobs/[id]/site-extras/[extraId]/proceed": "pre_live_allowed",
+  // EP-CC-S1 pricing contract v2 adapters: thin routes over PriceExtra / ReviseExtra (same class as the commands).
+  "/api/contractor/jobs/[id]/site-extras/[extraId]/price": "pre_live_allowed",
+  "/api/contractor/jobs/[id]/site-extras/[extraId]/revise": "pre_live_allowed",
+  "/api/contractor/jobs/[id]/site-extras/[extraId]/entitlement": "pre_live_allowed",
+  // EP-CC-S2b: thin adapter over RejectExtra (reject-extra.v2), the same class as the command.
+  "/api/contractor/jobs/[id]/site-extras/[extraId]/reject": "pre_live_allowed",
   "command:RecordExtraProceed": "pre_live_allowed",
   "command:RecordSiteSupervisorQuery": "pre_live_allowed",
   "command:RecordOfficeExtra": "pre_live_allowed",

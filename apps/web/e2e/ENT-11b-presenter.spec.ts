@@ -1,12 +1,15 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { recordAdditional } from "./entitlement-step.js";
 
 test.setTimeout(600_000);
+const pounds = (pence: number) => `£${Math.floor(pence / 100).toLocaleString("en-GB")}.${String(pence % 100).padStart(2, "0")}`;
 const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
 
-for (const width of [360, 1280]) test(`ENT-11b Northside presenter path at ${width}px`, async ({ page, browser }, info) => {
-  test.skip(info.project.name !== "desktop", "this test explicitly runs both widths");
+test("ENT-11b Northside presenter path", async ({ page, browser }, info) => {
   const startedAt = Date.now();
-  await page.setViewportSize({ width, height: 800 });
+  const { width, height } = page.viewportSize()!;
   await page.goto("/northside");
   await expect(page.getByText(banner, { exact: true })).toHaveCount(1);
   await page.getByRole("button", { name: "Start Northside practice" }).click();
@@ -42,9 +45,17 @@ for (const width of [360, 1280]) test(`ENT-11b Northside presenter path at ${wid
   await expect(page.getByTestId("approvals-role")).toHaveText("surveyor", { timeout: 60_000 });
   await page.getByLabel("Rate card item").selectOption("CLEAR-VOID");
   await page.getByLabel("Quantity measured").fill("6");
-  await expect(page.getByTestId("price-preview")).toHaveText("£1,080.00");
+  // Pricing contract v2: the screen shows the measure only; the database prices it (excess over the order, tendered adjustment).
+  await expect(page.getByTestId("price-preview")).toHaveText("6 × £180.00 per each");
+  const pricedResponse = page.waitForResponse(r => r.url().endsWith("/price") && r.request().method() === "POST");
   await button("Price this extra").click();
+  const pricedBody = await (await pricedResponse).json() as { netPence: number; result: { netPence: number; basis: { pricingBasis: string; netPence: number } } };
+  const extraNet = pricedBody.netPence;
+  expect(pricedBody.result).toMatchObject({ netPence: extraNet, basis: { pricingBasis: "server_sor", netPence: extraNet } });
+  expect(extraNet).not.toBe(108000); // 6 × £180.00 before the contract's tendered adjustment; the database applied it
+  expect(extraNet).toBe(104220); // 6 × 18000p at -35/1000 = 6 × 17370p (exact)
   await expect(page.getByTestId("extra-state")).toHaveText("Priced - ready to submit");
+  await recordAdditional(page);
 
   await switchTo("supervisor");
   await link(approvals).click();
@@ -59,7 +70,7 @@ for (const width of [360, 1280]) test(`ENT-11b Northside presenter path at ${wid
   const clientLink = page.getByTestId("client-link");
   await expect(clientLink).toBeVisible();
   const href = (await clientLink.getAttribute("href"))!;
-  const clientContext = await browser.newContext({ viewport: { width, height: 800 } });
+  const clientContext = await browser.newContext({ viewport: { width, height } });
   try {
     const customer = await clientContext.newPage();
     await customer.goto(new URL(href, page.url()).href);
@@ -77,19 +88,48 @@ for (const width of [360, 1280]) test(`ENT-11b Northside presenter path at ${wid
   await link(/^Finance:/).and(page.locator('a[href^="/contractor/work-orders"]')).click();
   await expect(link("Billing and reconciliation"), "Finance hub link should open the journey order with billing").toBeVisible({ timeout: 30_000 });
   await link("Billing and reconciliation").click();
-  await expect(page.getByTestId("approved-not-exported")).toContainText("£1,080.00");
+  await expect(page.getByTestId("approved-not-exported")).toContainText(pounds(extraNet));
   await button("Export approved extras").click();
   await expect(page.getByRole("status")).toHaveText("Exported 1 line.");
-  await expect(page.getByText("1 line · net £1,080.00", { exact: false })).toBeVisible();
+  await expect(page.getByText(`1 line · net ${pounds(extraNet)}`, { exact: false })).toBeVisible();
   await button("Approve delivery").click();
-  await expect(link("Download CSV")).toBeVisible();
+  const csvLink = link("Download CSV");
+  await expect(csvLink).toHaveAttribute("download", "");
+  const [csvFile] = await Promise.all([
+    page.waitForEvent("download", { timeout: 15_000 }),
+    csvLink.click(),
+  ]);
+  expect(csvFile.suggestedFilename()).toBe("jobguard-billing-export.csv");
+  const csvBytes = await readFile(await csvFile.path());
+
+  const csvResponse = await page.request.get(csvFile.url());
+  expect(csvResponse.status()).toBe(200);
+  const disposition = csvResponse.headers()["content-disposition"];
+  expect(disposition).toBe('attachment; filename="jobguard-billing-export.csv"');
+  const sha256 = createHash("sha256").update(csvBytes).digest("hex");
+  expect(sha256).toBe(csvResponse.headers()["x-content-sha256"]);
+  expect(csvBytes).toEqual(await csvResponse.body());
+
+  const [header, row, end, ...remaining] = new TextDecoder("utf-8", { fatal: true }).decode(csvBytes).split("\r\n");
+  expect([end, ...remaining]).toEqual([""]);
+  const columns = header!.split(",");
+  const cells = Array.from(row!.matchAll(/"((?:[^"]|"")*)"(?=,|$)/gu), match => match[1]!.replaceAll('""', '"'));
+  expect(cells).toHaveLength(columns.length);
+  const extra = Object.fromEntries(columns.map((column, index) => [column, cells[index]]));
+  expect(extra).toMatchObject({ description, quantity: "1", approved_net_pence: String(extraNet), currency: "GBP", batch_total_net_pence: String(extraNet) });
+  await info.attach("billing-csv-download", {
+    body: JSON.stringify({ filename: csvFile.suggestedFilename(), bytes: csvBytes.length, sha256, disposition, description, netPence: extra.approved_net_pence }),
+    contentType: "application/json",
+  });
 
   const invoice = page.getByTestId("invoice-NS-INVOICE-1");
   const totals = invoice.locator("tbody tr").last().locator("th");
+  // The practice invoice is the £1,000.00 order plus the extra; the part payment is the lower half of its net, the balance the rest.
+  const invoiceNet = 100000 + extraNet, partNet = Math.floor(invoiceNet / 2);
   for (const [fill, state, column, amount] of [
-    ["Fill practice invoice", "Billed", 1, "£2,080.00"],
-    ["Fill practice part payment", "Part-paid", 3, "£1,040.00"],
-    ["Fill practice balance payment", "Paid", 3, "£2,080.00"],
+    ["Fill practice invoice", "Billed", 1, pounds(invoiceNet)],
+    ["Fill practice part payment", "Part-paid", 3, pounds(partNet)],
+    ["Fill practice balance payment", "Paid", 3, pounds(invoiceNet)],
   ] as const) {
     await button(fill).click();
     await button("Import status").click();
@@ -103,19 +143,22 @@ for (const width of [360, 1280]) test(`ENT-11b Northside presenter path at ${wid
   const month = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", timeZone: "Europe/London" }).format(now);
   await page.getByLabel("Statement month").fill(month);
   await button("Derive and prepare statement").click();
-  await expect(page.getByTestId("statement-total")).toHaveText("Statement delta: £108.00");
+  // The practice success fee is 10% of the approved extra net (6 CLEAR-VOID at -35/1000 = £1,042.20, so £104.22), in whole pence here.
+  expect(extraNet % 10).toBe(0);
+  const fee = pounds(extraNet / 10);
+  await expect(page.getByTestId("statement-total")).toHaveText(`Statement delta: ${fee}`);
   await button("Approve exact statement (practice)").click();
   await button("Post approved statement (practice)").click();
-  await expect(page.getByText("accrual: £108.00", { exact: true })).toBeVisible();
+  await expect(page.getByText(`accrual: ${fee}`, { exact: true })).toBeVisible();
   await button("Simulate invoice for approved statement (practice)").click();
-  await expect(page.getByRole("status")).toHaveText("Simulated invoice: £108.00. No payment due.");
+  await expect(page.getByRole("status")).toHaveText(`Simulated invoice: ${fee}. No payment due.`);
 
   await link("Dashboard").click();
   await page.getByLabel("Captured from (UTC)").fill("2026-10-01");
   await page.getByLabel("Until, exclusive (UTC)").fill(new Date(now.getTime() + 86400000).toISOString().slice(0, 10));
   await button("Load dashboard").click();
   for (const stage of ["billed", "paid"]) {
-    await expect(page.locator("summary").filter({ hasText: new RegExp(`^${stage}:`) })).toHaveText(`${stage}: 1 extras · net £1,080.00`);
+    await expect(page.locator("summary").filter({ hasText: new RegExp(`^${stage}:`) })).toHaveText(`${stage}: 1 extras · net ${pounds(extraNet)}`);
   }
   await button("Load fictional Northside baseline sample").click();
   await button("Use two practice teams").click();

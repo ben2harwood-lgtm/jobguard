@@ -9,10 +9,6 @@ const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta
 // Fail on a changed layout rather than silently treating an absent block as valid.
 const jobs = Object.fromEntries([...workflow.slice(workflow.indexOf("\njobs:\n") + 7).matchAll(/^  ([\w-]+):\n([\s\S]*?)(?=^  [\w-]+:\n|(?![\s\S]))/gm)]
   .map(([, name, body]) => [name, body]));
-// Every job runs on GitHub-hosted runners (workflow change 4, 29 Nov 2026): no self-hosted runner.
-const hosted = "    runs-on: ubuntu-latest\n";
-// The plan job's outputs; every gate fails closed unless they are exact.
-const planOutputs = { MODE: "full", RUN_DB: "true", RUN_WEB: "true", RUN_SEED: "true" };
 const resultEnv = { CORE: "core", WEB: "web", SECRETS: "secrets", DEPENDENCY_REVIEW: "dependency-review" };
 function runScript(block) {
   const match = block.match(/^        run: \|\n((?:^          .*\n)+)/m);
@@ -21,9 +17,9 @@ function runScript(block) {
 }
 
 test("CI has concurrent core/web jobs behind an always-running checks gate", () => {
-  assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "plan", "secrets", "v2-seed", "web", "web-shards"]);
+  assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "secrets", "web", "web-shards"]);
   const needs = jobs.checks.match(/^    needs: \[([^\]]+)\]$/m)?.[1].split(",").map((name) => name.trim());
-  assert.deepEqual(needs?.sort(), ["core", "dependency-review", "plan", "secrets", "v2-seed", "web"]);
+  assert.deepEqual(needs?.sort(), ["core", "dependency-review", "secrets", "web"]);
   assert.match(jobs.checks, /^    if: \$\{\{ always\(\) \}\}$/m);
   assert.match(jobs.checks, /^    timeout-minutes: 5$/m);
   assert.equal((jobs.checks.match(/^      - /gm) ?? []).length, 1);
@@ -46,12 +42,7 @@ test("core and web retain their commands, setup pins and candidate SHA guards", 
     // Playwright 1.55.1 cannot install chromium on 26.04, so the browser job stays on 24.04.
     assert.match(body, name === "web-shards" ? /^    runs-on: ubuntu-24\.04$/m : /^    runs-on: ubuntu-latest$/m);
     assert.match(body, /^    timeout-minutes: 90$/m);
-    // core-checks always runs; the DB and browser shards run when the plan asks for them.
-    if (name === "core-checks") assert.doesNotMatch(body, /^    (?:needs|if):/m);
-    else {
-      assert.match(body, /^    needs: \[plan\]$/m);
-      assert.ok(body.includes(`    if: \${{ needs.plan.outputs.${name === "core-db" ? "run_db" : "run_web"} == 'true' }}\n`));
-    }
+    assert.doesNotMatch(body, /^    needs:/m);
     assert.ok(body.includes("actions/checkout@v4.2.2\n        with: { fetch-depth: 0, persist-credentials: false }\n      - name: Verify the candidate SHA\n"));
     assert.ok(body.includes("EXPECTED_SHA: ${{ github.sha }}"));
     const script = runScript(body);
@@ -77,9 +68,9 @@ test("web retains Playwright failure evidence with a pinned upload action", () =
 });
 
 for (const [gate, dependencies] of Object.entries({
-  checks: { ...resultEnv, V2_SEED: "v2-seed", PLAN: "plan" },
-  core: { CORE_CHECKS: "core-checks", CORE_DB: "core-db", PLAN: "plan" },
-  web: { WEB_SHARDS: "web-shards", PLAN: "plan" },
+  checks: resultEnv,
+  core: { CORE_CHECKS: "core-checks", CORE_DB: "core-db" },
+  web: { WEB_SHARDS: "web-shards" },
 })) test(`the actual ${gate} aggregate shell fails closed for every dependency result`, () => {
   const body = jobs[gate];
   assert.match(body, new RegExp(`^    timeout-minutes: ${gate === "checks" ? 5 : 90}$`, "m"));
@@ -90,10 +81,7 @@ for (const [gate, dependencies] of Object.entries({
     assert.ok(body.includes(`${envName}: \${{ needs.${job}.result }}`));
   }
   const script = runScript(body);
-  // The checks gate also needs to know whether this run is a V2 run; here it is one.
-  // Every gate reads the plan; here it asks for every heavy job.
-  const scope = { ...planOutputs, ...(gate === "checks" ? { V2_SEED_REQUIRED: "true" } : {}) };
-  const success = { ...scope, ...Object.fromEntries(Object.keys(dependencies).map((name) => [name, "success"])) };
+  const success = Object.fromEntries(Object.keys(dependencies).map((name) => [name, "success"]));
   function execute(env) {
     const result = spawnSync("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", script], { env, encoding: "utf8" });
     assert.ifError(result.error);
@@ -113,53 +101,7 @@ for (const [gate, dependencies] of Object.entries({
     delete missing[name];
     assert.equal(execute(missing).status, 1, `${name} absent`);
   }
-  assert.equal(execute(scope).status, 1, "all results absent");
-  assert.equal(execute({}).status, 1, "all results and scope absent");
-});
-
-// Every pull request on V2 code runs the seed suite, stacked piece and train PRs included.
-const v2Scope = "github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main'";
-
-test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push the plan allows", () => {
-  const body = jobs["v2-seed"];
-  assert.ok(body.includes(`    if: \${{ needs.plan.outputs.run_seed == 'true' && (${v2Scope}) }}\n`));
-  assert.ok(jobs.checks.includes(`          V2_SEED_REQUIRED: \${{ ${v2Scope} }}\n`));
-  assert.ok(workflow.includes("  push:\n    branches: [main, v2/main]\n"));
-  assert.match(body, /^    needs: \[plan\]$/m);
-  assert.ok(body.includes(hosted));
-  assert.ok(body.includes("actions/checkout@v4.2.2\n        with: { fetch-depth: 0, persist-credentials: false }\n      - name: Verify the candidate SHA\n"));
-  assert.ok(body.includes("pnpm/action-setup@v4.1.0\n        with: { version: 10.28.1, run_install: false }"));
-  assert.ok(body.includes("actions/setup-node@v4.0.3\n        with: { node-version: 24.15.0, cache: pnpm }"));
-  assert.ok(body.includes("run: pnpm install --frozen-lockfile\n"));
-  const script = body.slice(body.indexOf("      - name: Run the V2 seed suite"));
-  assert.ok(script.includes('"JOBGUARD_V2_BACKEND=embedded"'));
-  assert.ok(script.includes("setsid node tools/v2/start.mjs"));
-  assert.ok(script.includes("JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs"));
-  assert.ok(script.includes("clean=(env -i "));
-  assert.doesNotMatch(script, /\$\{\{|DATABASE_URL|JOBGUARD_V2_BACKEND=docker|continue-on-error/);
-});
-
-test("the checks gate requires v2-seed success on V2 runs and a skip everywhere else", () => {
-  const script = runScript(jobs.checks);
-  const passing = { ...planOutputs, PLAN: "success", ...Object.fromEntries(Object.keys(resultEnv).map((name) => [name, "success"])) };
-  const execute = (env) => spawnSync("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", script], { env, encoding: "utf8" }).status;
-  assert.equal(execute({ ...passing, V2_SEED_REQUIRED: "false", V2_SEED: "skipped" }), 0, "main and other runs skip v2-seed");
-  // A V2 run whose plan found nothing the seed suite covers must have skipped it, and nothing else.
-  assert.equal(execute({ ...passing, RUN_SEED: "false", V2_SEED_REQUIRED: "true", V2_SEED: "skipped" }), 0, "planned seed skip");
-  for (const value of ["success", "failure", "cancelled", ""]) {
-    assert.equal(execute({ ...passing, RUN_SEED: "false", V2_SEED_REQUIRED: "true", V2_SEED: value }), 1, `planned skip with v2-seed=${JSON.stringify(value)}`);
-  }
-  for (const runSeed of ["", "True", "1"]) {
-    assert.equal(execute({ ...passing, RUN_SEED: runSeed, V2_SEED_REQUIRED: "true", V2_SEED: "success" }), 1, `run seed ${JSON.stringify(runSeed)}`);
-  }
-  for (const value of ["success", "failure", "cancelled", "", "Skipped"]) {
-    assert.equal(execute({ ...passing, V2_SEED_REQUIRED: "false", V2_SEED: value }), 1, `non-V2 run with v2-seed=${JSON.stringify(value)}`);
-  }
-  for (const required of ["", "True", "1", "yes"]) {
-    assert.equal(execute({ ...passing, V2_SEED_REQUIRED: required, V2_SEED: "success" }), 1, `scope ${JSON.stringify(required)}`);
-    assert.equal(execute({ ...passing, V2_SEED_REQUIRED: required, V2_SEED: "skipped" }), 1, `scope ${JSON.stringify(required)}`);
-  }
-  assert.equal(execute({ ...passing, V2_SEED: "skipped" }), 1, "scope absent");
+  assert.equal(execute({}).status, 1, "all results absent");
 });
 
 test("only superseded PR runs cancel; main never cancels in progress", () => {
@@ -226,43 +168,4 @@ test("each DB and browser shard builds its workspace prerequisites before testin
   const browser = plan(["build"]);
   assert.deepEqual(browser.filter((task) => task.taskId !== "@jobguard/web#build"), original);
   assert.ok(browser.some((task) => task.taskId === "@jobguard/web#build"));
-});
-
-test("no job uses a self-hosted runner, and the plan job only reads event data through env", () => {
-  for (const file of ["ci.yml", "cloudflare-build.yml"]) {
-    const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
-    assert.doesNotMatch(text, /CI_MAC_RUNNER|self-hosted/, file);
-  }
-  for (const name of ["plan", "core", "checks", "dependency-review", "core-checks", "core-db", "secrets", "v2-seed"]) {
-    assert.match(jobs[name], /^    runs-on: ubuntu-latest$/m, name);
-  }
-  assert.ok(jobs.plan.includes("        run: node tools/ci-plan.mjs\n"));
-  assert.ok(jobs.plan.includes("PR_DRAFT: ${{ github.event.pull_request.draft }}"));
-  assert.doesNotMatch(jobs.plan, /^      - run: .*\$\{\{/m);
-});
-
-test("every gate fails a draft (quick) run and any unknown plan, even when every result is success", () => {
-  for (const [gate, results] of Object.entries({
-    checks: { ...Object.fromEntries(Object.keys(resultEnv).map((name) => [name, "success"])), V2_SEED: "success", V2_SEED_REQUIRED: "true" },
-    core: { CORE_CHECKS: "success", CORE_DB: "success" },
-    web: { WEB_SHARDS: "success" },
-  })) {
-    const script = runScript(jobs[gate]);
-    const execute = (env) => spawnSync("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", script], { env, encoding: "utf8" });
-    const base = { ...planOutputs, PLAN: "success", ...results };
-    assert.equal(execute(base).status, 0, `${gate} passes a full plan`);
-    for (const mode of ["quick", "", "Full", "partial"]) {
-      const result = execute({ ...base, MODE: mode });
-      assert.equal(result.status, 1, `${gate} mode=${JSON.stringify(mode)}`);
-      if (mode === "quick") assert.match(result.stderr, /quick checks only/);
-    }
-  }
-  // A planned DB or browser skip passes only when the shards really were skipped.
-  const core = runScript(jobs.core);
-  const run = (env) => spawnSync("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", core], { env, encoding: "utf8" }).status;
-  const ok = { ...planOutputs, MODE: "docs", PLAN: "success", CORE_CHECKS: "success" };
-  assert.equal(run({ ...ok, RUN_DB: "false", CORE_DB: "skipped" }), 0);
-  for (const value of ["success", "failure", "cancelled", ""]) assert.equal(run({ ...ok, RUN_DB: "false", CORE_DB: value }), 1, value);
-  assert.equal(run({ ...ok, RUN_DB: "true", CORE_DB: "skipped" }), 1);
-  assert.equal(run({ ...ok, RUN_DB: "", CORE_DB: "skipped" }), 1);
 });

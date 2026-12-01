@@ -1,6 +1,0 @@
-{
-  "migration": "2076_v2_measurement.sql",
-  "lp0": [],
-  "upgrade": [],
-  "tenancy": []
-}

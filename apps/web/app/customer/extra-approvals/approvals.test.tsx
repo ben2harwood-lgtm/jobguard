@@ -72,6 +72,17 @@ it.each(["STALE_REVISION", "HASH_MISMATCH", "ALREADY_DECIDED", "LINK_REPLAYED"])
   expect(commands.map(command => command.decision)).toEqual(["approve", "reject"]);
 });
 
+it("explains an entitlement hold and still lets the client decline without reloading", async () => {
+  const commands = mockFetch(body => body.decision === "approve" ? { ok: false, status: 409, json: async () => ({ code: "ENTITLEMENT_UNDECIDED" }) } : ok({}));
+  let tree = await click(await mount());
+  expect(renderToStaticMarkup(tree)).toContain("surveyor must first confirm whether this is extra work. You can still decline it now.");
+  expect(buttons(tree).map(button => button.props.disabled)).toEqual([false, false]);
+  tree = await click(tree, 1);
+  expect(commands.map(command => command.decision)).toEqual(["approve", "reject"]);
+  expect(commands[1]!.commandId).not.toBe(commands[0]!.commandId);
+  expect(renderToStaticMarkup(tree)).toContain('role="status">Your decision is recorded.');
+});
+
 it("retains the exact command for a network failure retry", async () => {
   const commands = mockFetch(() => { throw new Error("network failure"); });
   const tree = await click(await mount());

@@ -1,0 +1,491 @@
+import { fixturePrice, fixtureRevise } from "./extra-price-v2-fixtures.js";
+// EP-CC-R1: real PostgreSQL. Made-up data only (Gate G1 closed).
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ExtraApprovalRepository, ExtraCommercialReadRepository, ExtraRepository, SiteExtraRepository, verifiedTenantContextFromMembership, type AuthenticatedMembership } from "../src/index.js";
+import { testActorContext } from "./tenant-context-test-utils.js";
+import { digestOf } from "./contractor-practice-session-fixtures.js";
+import { world as billingWorld } from "./contractor-billing-fixtures.js";
+import { cluster, chainWorld, submitted, approveInput, emailOf, newToken, newJob, raiseOn, command, reviseRules, type Cluster, type ChainWorld } from "./extra-approval-chain-fixtures.js";
+
+let c: Cluster, identity: Pool;
+beforeAll(async () => {
+  vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+  c = await cluster();
+  await c.admin.query("ALTER ROLE jobguard_identity LOGIN PASSWORD 'synthetic'");
+  identity = new Pool({ ...c.config, database: c.admin.options.database, user: "jobguard_identity", max: 2 });
+}, 240_000);
+afterAll(async () => { await identity?.end(); await c?.close(); vi.unstubAllEnvs(); });
+
+const reads = () => new ExtraCommercialReadRepository(c.runtime);
+const approvals = () => new ExtraApprovalRepository(c.runtime);
+async function session(member: AuthenticatedMembership) {
+  const id = randomUUID();
+  await c.admin.query(`INSERT INTO control_plane.contractor_practice_session(session_id,tenant_id,membership_id,identity_user_id,session_digest,created_at,expires_at)
+    SELECT $1,$2,$3,$4,$5,r.t,r.t+interval '7 days' FROM (SELECT clock_timestamp() t) r`, [id, member.tenantId, member.membershipId, member.identityUserId, digestOf(id)]);
+  return { id, ctx: verifiedTenantContextFromMembership(member, { kind: "contractor_practice", credential: id }) };
+}
+type S = Awaited<ReturnType<typeof session>>;
+const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string }) => e.code);
+const act = async (w: ChainWorld, m: AuthenticatedMembership) => testActorContext(c.admin, await w.ctx, m);
+const all = (s: S, jobId: string, extraId: string, options: { clientContractId?: string } = {}) => ({
+  entitlement: () => reads().entitlementContext(s.ctx, s.id, jobId, extraId, options),
+  asked: () => reads().askedAgainstApproved(s.ctx, s.id, jobId, extraId, options),
+  claim: () => reads().claimRecord(s.ctx, s.id, jobId, extraId, options),
+  list: (q: Record<string, unknown> = {}) => reads().workList(s.ctx, s.id, { version: "extra-work-list-query.v1", ...q }),
+});
+const itemOf = async (s: S, extraId: string, q: Record<string, unknown> = {}) => (await all(s, "", "").list(q)).items.find(i => i.extraId === extraId);
+
+describe("acceptance families 1-3 on stored rows", () => {
+  let w: ChainWorld, sup: S, sur: S, cm: S, fin: S;
+  beforeAll(async () => {
+    w = await chainWorld(c);
+    [sup, sur, cm, fin] = await Promise.all([w.members.supervisor, w.members.surveyor, w.members.commercial_manager, w.members.finance].map(a => session(a.member)));
+  }, 240_000);
+
+  it("family 3: £500 rejected as price_too_high, revised to £300 and approved, reads both figures and the rejection reason", async () => {
+    const s = await submitted(c, w, 50000);
+    expect((await itemOf(sup, s.extraId))).toMatchObject({ state: "waiting_for_contractor_approval", ownerRoles: ["supervisor"], nextAction: "approve_or_reject" });
+    await approvals().rejectExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member, { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_too_high" });
+    expect((await itemOf(sur, s.extraId))).toMatchObject({ state: "rejected", ownerRoles: ["surveyor"], nextAction: "revise" });
+    const revised = await fixtureRevise(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, netPence: 30000 });
+    const pending = await all(sur, s.jobId, s.extraId).asked();
+    expect(pending).toMatchObject({ firstRequestedNetPence: 50000, pendingNetPence: 30000, approvedNetPence: null, differencePence: null });
+    await approvals().approveExtraStep(await act(w, w.members.supervisor.member), w.members.supervisor.member,
+      approveInput({ jobId: s.jobId, requestId: revised.requestId as string, hash: revised.revisionHash as string, net: 30000 }, 0));
+    const asked = await all(cm, s.jobId, s.extraId).asked();
+    expect(asked.revisions.map(r => [r.requestRevision, r.netPence, r.status, r.outcome?.reasonCode ?? null])).toEqual([[1, 50000, "rejected", "price_too_high"], [2, 30000, "approved", null]]);
+    expect(asked).toMatchObject({ firstRequestedNetPence: 50000, pendingNetPence: null, approvedNetPence: 30000, differencePence: -20000 });
+    // The revision's own reason and the rejection it answers are CC-S1's rows: explicit, never inferred.
+    for (const r of asked.revisions) expect([r.revisionReason, r.answersRequest]).toEqual([{ status: "not_recorded", source: "CC-S1" }, { status: "not_recorded", source: "CC-S1" }]);
+    expect(asked.revisions[0]!.steps).toEqual([]);
+    expect(asked.revisions[1]!.steps).toMatchObject([{ stepIndex: 0, role: "supervisor", actorKind: "member", approvedNetPence: 30000 }]);
+    expect((await itemOf(fin, s.extraId))).toMatchObject({ state: "approved_not_exported", ownerRoles: ["finance"], nextAction: "export" });
+    const claim = await all(cm, s.jobId, s.extraId).claim();
+    const kinds = claim.history.map(h => h.kind);
+    expect(kinds.indexOf("raised")).toBeLessThan(kinds.indexOf("request_opened"));
+    expect(claim.history.filter(h => h.kind === "outcome").map(h => h.detail)).toEqual([
+      { kind: "rejected", reasonCode: "price_too_high", actorKind: "member" }, { kind: "approved", reasonCode: null, actorKind: "member" }]);
+    expect([...claim.history].sort((a, b) => a.at.localeCompare(b.at))).toEqual(claim.history);
+    expect(claim.fees).toEqual({ status: "not_disclosed_to_role" });
+    expect(claim.billing).toMatchObject({ exportLine: null, invoiceLines: [], realConnection: { status: "not_recorded", source: "D5" } });
+  });
+
+  it("family 2: an unknown rate stays unpriced, then reads its manual price with its quoted basis (v2)", async () => {
+    const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
+    expect(await itemOf(sur, extraId)).toMatchObject({ state: "waiting_for_pricing", rateCode: null, nextAction: "price" });
+    const ctx0 = await all(sur, jobId, extraId).entitlement();
+    expect(ctx0).toMatchObject({ extra: { rateCode: null }, rateItem: null, currentBinding: null, claimed: { status: "not_recorded", source: "CC-S1" },
+      flags: { status: "not_recorded", source: "CC-S2" }, decision: { status: "not_recorded", source: "CC-S2" }, inclusionRule: { status: "not_recorded", source: "CC-S2" },
+      requestEvidence: { status: "not_recorded", source: "CC-S2" }, orderRevisionCurrent: true });
+    expect(ctx0.originOrder.lines.length).toBeGreaterThan(0);
+    // Submitted unpriced: still waiting for pricing, and the asked figure is unknown, never zero.
+    await approvals().submitExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId });
+    expect(await itemOf(sur, extraId)).toMatchObject({ state: "waiting_for_pricing" });
+    expect(await all(sur, jobId, extraId).asked()).toMatchObject({ firstRequestedNetPence: null, latestUnpricedPending: true, approvedNetPence: null, differencePence: null,
+      revisions: [{ requestRevision: 1, netPence: null, priced: false, status: "pending", basis: null }] });
+    // v1 amounts are refused since 0784, so this prices with a v2 quoted basis. The R1 read names only ENT-3c server_sor bases, so a v2 quoted
+    // basis still reads "basis_not_recorded" here (logged as a LATER item for the R1 read).
+    await fixturePrice(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId, extraId, netPence: 12345 });
+    const asked = await all(sur, jobId, extraId).asked();
+    expect(asked.revisions.map(r => [r.netPence, r.status, r.basis])).toEqual([[null, "superseded", null], [12345, "pending", { kind: "surveyor_quoted", method: "quotation", recordedAt: expect.any(String) }]]);
+    expect(asked).toMatchObject({ firstRequestedNetPence: 12345, pendingNetPence: 12345 });
+    expect((await all(sur, jobId, extraId).entitlement()).currentBinding).toMatchObject({ sourceKind: "ordinary", netPence: 12345, basis: { kind: "surveyor_quoted", method: "quotation" } });
+  });
+
+  it("family 1 needs CC-S2 for the hold; today the context shows order lines against the claimed rate-code extra and its recorded basis", async () => {
+    const jobId = await newJob(c, w);
+    const priced = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member,
+      { commandId: randomUUID(), jobId, sorCode: "CLEAR-GUTTER", quantity: "100", note: "Fictional R1 SoR" });
+    const ctx = await all(sur, jobId, priced.variationId).entitlement();
+    expect(ctx.claimed).toMatchObject({ rateCode: "CLEAR-GUTTER", claimedQuantity: "100" });
+    expect(ctx.rateItem).toMatchObject({ code: "CLEAR-GUTTER" });
+    expect(ctx.contract.clientContractId).toBe(w.demo.contractId);
+    expect(ctx.flags).toEqual({ status: "not_recorded", source: "CC-S2" });
+    // CC-R1b: the bound rate list's includes text for the claimed code and version (0785), never another code's.
+    expect(ctx.rateIncludes).toEqual({ recorded: false });
+    const includes = async (code: string, text: string) => c.admin.query(`INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256)
+      VALUES($1,$2,$3,$4,encode(public.digest(convert_to($4,'UTF8'),'sha256'),'hex'))`, [w.p.tenantId, w.demo.sorVersionId, code, text]);
+    await includes("FIT-LOCK", "Fictional: another code's wording");
+    expect((await all(sur, jobId, priced.variationId).entitlement()).rateIncludes).toEqual({ recorded: false });
+    await includes("CLEAR-GUTTER", "Fictional: includes clearing downpipes");
+    expect((await all(sur, jobId, priced.variationId).entitlement()).rateIncludes).toEqual({ recorded: true, text: "Fictional: includes clearing downpipes" });
+    expect(await itemOf(sup, priced.variationId)).toMatchObject({ state: "priced_not_submitted", rateCode: "CLEAR-GUTTER", nextAction: "submit" });
+    await approvals().submitExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: priced.variationId });
+    expect((await all(sur, jobId, priced.variationId).asked()).revisions[0]!.basis).toMatchObject({ kind: "server_sor" });
+    // Filters: order reference, rate code, client contract, team and date range.
+    const item = (await itemOf(sup, priced.variationId))!;
+    for (const q of [{ orderReference: item.orderReference }, { rateCode: "CLEAR-GUTTER" }, { clientContractId: w.demo.contractId }, { teamId: w.demo.teamId },
+      { raisedFrom: item.raisedAt, raisedTo: item.raisedAt }, { states: [item.state] }]) expect(await itemOf(sup, priced.variationId, q), JSON.stringify(q)).toBeDefined();
+    for (const q of [{ orderReference: "WO-NONE" }, { rateCode: "NO-CODE" }, { clientContractId: randomUUID() }, { teamId: randomUUID() },
+      { raisedFrom: new Date(Date.now() + 86_400_000).toISOString() }, { states: ["part_paid"] }]) expect(await itemOf(sup, priced.variationId, q), JSON.stringify(q)).toBeUndefined();
+  });
+
+  it("CC-R1b: a free-text extra priced against a selected rate code reads that code's rate item and includes text (v2 basis)", async () => {
+    const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
+    await c.admin.query(`INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256)
+      VALUES($1,$2,'CLEAR-GUTTER',$3,encode(public.digest(convert_to($3,'UTF8'),'sha256'),'hex')) ON CONFLICT DO NOTHING`, [w.p.tenantId, w.demo.sorVersionId, "Fictional: includes clearing downpipes"]);
+    const text = (await c.admin.query<{ includes_text: string }>(`SELECT includes_text FROM app.sor_item_includes WHERE tenant_id=$1 AND version_id=$2 AND code='CLEAR-GUTTER'`,
+      [w.p.tenantId, w.demo.sorVersionId])).rows[0]!.includes_text;
+    expect((await all(sur, jobId, extraId).entitlement())).toMatchObject({ extra: { rateCode: null }, rateItem: null, rateIncludes: null });
+    await approvals().priceExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member,
+      { version: "price-extra.v2", commandId: randomUUID(), jobId, extraId, basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "2" } });
+    const ctx = await all(sur, jobId, extraId).entitlement();
+    expect(ctx).toMatchObject({ extra: { rateCode: null }, rateItem: { code: "CLEAR-GUTTER" }, rateIncludes: { recorded: true, text },
+      currentBinding: { basis: { kind: "server_sor" } } });
+  });
+
+  it("client step: the work list owner is the client approver, and pending stays apart from approved", async () => {
+    const s = await submitted(c, w, 150000);
+    await approvals().approveExtraStep(await act(w, w.members.supervisor.member), w.members.supervisor.member, approveInput(s, 0));
+    expect(await itemOf(sup, s.extraId)).toMatchObject({ state: "waiting_for_contractor_approval" });
+    await approvals().approveExtraStep(await act(w, w.supervisor2.member), w.supervisor2.member, approveInput(s, 1));
+    expect(await itemOf(cm, s.extraId)).toMatchObject({ state: "waiting_for_client_approval", ownerRoles: ["client_approver"], nextAction: "client_approve_or_reject" });
+    expect(await all(cm, s.jobId, s.extraId).asked()).toMatchObject({ pendingNetPence: 150000, approvedNetPence: null });
+  });
+});
+
+describe("credits, reversals and part payments", () => {
+  it("reads part paid with the exact balance after a part payment, an extra-line credit and a payment reversal", async () => {
+    const b = await billingWorld(c, 24000);
+    const [sup, cm] = await Promise.all([session(b.w.members.supervisor.member), session(b.w.members.commercial_manager.member)]);
+    const fin = { id: b.session, ctx: b.ctx };
+    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ state: "approved_not_exported", nextAction: "export" });
+    const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
+    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ state: "exported_not_billed", nextAction: "chase_billing" });
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice]));
+    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ state: "billed_not_paid", balance: { numerator: "24000", denominator: "1" } });
+    const payment = b.event("paid", { sourceEventId: "payment", effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 41667, vatPence: 8333, grossPence: 50000 } });
+    const credit = b.event("credited", { sourceEventId: "credit", originalEventId: "invoice", effectiveAt: "2026-10-04T12:00:00Z", amount: { netPence: 4000, vatPence: 800, grossPence: 4800 },
+      lineAdjustments: [{ externalInvoiceLineId: "extra", netPence: 4000, vatPence: 800, grossPence: 4800 }] });
+    const reversal = b.event("payment_reversed", { sourceEventId: "reversal", originalEventId: "payment", reconciliationId: "reversal", effectiveAt: "2026-10-05T12:00:00Z", amount: { netPence: 20000, vatPence: 4000, grossPence: 24000 } });
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment]));
+    const partPaid = await itemOf(fin, b.s.extraId);
+    expect(partPaid).toMatchObject({ state: "part_paid", nextAction: "chase_balance" });
+    // A credit on another line of the same invoice (here the original order line; on a mixed invoice, another job's extra) is not
+    // this extra's history.
+    const otherCredit = b.event("credited", { sourceEventId: "order-credit", originalEventId: "invoice", effectiveAt: "2026-10-06T12:00:00Z", amount: { netPence: 1000, vatPence: 200, grossPence: 1200 },
+      lineAdjustments: [{ externalInvoiceLineId: "order", netPence: 1000, vatPence: 200, grossPence: 1200 }] });
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal, otherCredit]));
+    const claim = await all(fin, b.s.jobId, b.s.extraId).claim();
+    expect(claim.billing.exportLine).toMatchObject({ approvedNetPence: 24000, requestId: b.s.requestId });
+    const line = claim.billing.invoiceLines[0]!;
+    expect(line).toMatchObject({ externalInvoiceLineId: "extra", billedNet: { numerator: "24000", denominator: "1" }, creditedNet: { numerator: "4000", denominator: "1" }, rejected: false });
+    const toNumber = (x: { numerator: string; denominator: string }) => Number(x.numerator) / Number(x.denominator);
+    expect(toNumber(line.balance)).toBeCloseTo(24000 - 4000 - toNumber(line.paidNet), 6);
+    const after = await itemOf(fin, b.s.extraId);
+    expect(after?.balance).toEqual(line.balance);
+    expect(claim.billing.allocations.length).toBeGreaterThan(0);
+    expect(claim.history.filter(h => h.kind === "billing_fact").map(h => h.detail.factType)).toEqual(expect.arrayContaining(["invoiced", "paid", "credited", "payment_reversed"]));
+    expect(claim.history.filter(h => h.kind === "billing_fact" && h.detail.factType === "credited")).toHaveLength(1);
+    const otherCreditId = (await c.admin.query<{ id: string }>(`SELECT id FROM app.billing_fact WHERE source_event_id='order-credit' AND job_id=$1`, [b.s.jobId])).rows[0]!.id;
+    expect(claim.history.some(h => h.ref === otherCreditId)).toBe(false);
+    // Round 3: a payment allocated only to the order line, whose observation id happens to equal this line's payment's
+    // reconciliation id, and a competing invoice observation (reusing the line id "extra") with a credit against it, are not
+    // this extra's history either: payments match on reconciliation id only, invoices on the exact matched fact.
+    const orderOnly = b.event("paid", { sourceEventId: "receipt", reconciliationId: "order-receipt", effectiveAt: "2026-10-07T12:00:00Z",
+      amount: { netPence: 1000, vatPence: 200, grossPence: 1200 }, explicit: [{ lineId: "order", gross: { numerator: "1200", denominator: "1" } }] });
+    const competing = { ...invoice, sourceEventId: "invoice-2" };
+    const competingCredit = b.event("credited", { sourceEventId: "credit-2", originalEventId: "invoice-2", effectiveAt: "2026-10-08T12:00:00Z", amount: { netPence: 500, vatPence: 100, grossPence: 600 },
+      lineAdjustments: [{ externalInvoiceLineId: "extra", netPence: 500, vatPence: 100, grossPence: 600 }] });
+    const before = (await all(fin, b.s.jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref).sort();
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal, otherCredit, orderOnly]));
+    await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice, payment, credit, reversal, otherCredit, orderOnly, competing, competingCredit])).catch(() => undefined);
+    const stray = (await c.admin.query<{ id: string }>(`SELECT id FROM app.billing_fact WHERE job_id=$1 AND source_event_id IN('invoice-2','credit-2') OR (job_id=$1 AND payload->>'reconciliationId'='order-receipt')`, [b.s.jobId])).rows.map(r => r.id);
+    expect(stray.length).toBe(3);
+    const afterClaim = await all(fin, b.s.jobId, b.s.extraId).claim();
+    expect(afterClaim.history.filter(h => h.kind === "billing_fact").map(h => h.ref).sort()).toEqual(before);
+    expect(afterClaim.history.some(h => stray.includes(h.ref))).toBe(false);
+    expect(claim.history.some(h => h.kind === "exported")).toBe(true);
+    // Fees: the retained fee reader sees the (empty) stored contributions; no other role sees fees at all.
+    expect(claim.fees).toEqual({ contributions: [] });
+    for (const s of [sup, cm]) expect((await all(s, b.s.jobId, b.s.extraId).claim()).fees).toEqual({ status: "not_disclosed_to_role" });
+    // Finance never gets the entitlement context (it neither prices nor approves).
+    expect(await code(all(fin, b.s.jobId, b.s.extraId).entitlement())).toBe("PERMISSION_DENIED");
+  }, 240_000);
+
+  it("round 4: a competing invoice observation for a second extra lends it none of the first extra's amounts, and a held payment observation stays out of history", async () => {
+    const b = await billingWorld(c, 24000), fin = { id: b.session, ctx: b.ctx }, jobId = b.s.jobId;
+    const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
+    const payment = b.event("paid", { sourceEventId: "payment", effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 124000, vatPence: 24800, grossPence: 148800 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment]));
+    const first = (await all(fin, jobId, b.s.extraId).claim()).billing.invoiceLines;
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ billedNet: { numerator: "24000", denominator: "1" } });
+    // A second extra on the same job, approved and exported on its own line.
+    const surveyor = b.w.members.surveyor.member, supervisor = b.w.members.supervisor.member;
+    const extra2 = await raiseOn(c, b.w, jobId);
+    await fixturePrice(c, approvals(), await act(b.w, surveyor), surveyor, { commandId: randomUUID(), jobId, extraId: extra2, netPence: 5000 });
+    const sub = await approvals().submitExtra(await act(b.w, supervisor), supervisor, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: extra2 });
+    await approvals().approveExtraStep(await act(b.w, supervisor), supervisor, approveInput({ jobId, requestId: String(sub.requestId), hash: String(sub.revisionHash), net: 5000 }, 0));
+    const batch2 = await b.exported();
+    const line2 = (await b.repo.read(b.ctx, b.session, jobId)).exports.find(e => e.id === batch2.batchId)!.artifact.lines[0]!;
+    expect(line2.extraId).toBe(extra2);
+    const match2 = { exportLineId: line2.exportLineId, jobId: line2.jobId, extraId: line2.extraId, scopeItemId: line2.scopeItemId, revisionId: line2.revisionId, revisionHash: line2.revisionHash };
+    // A competing observation of the same invoice reuses the line id "extra" for the second extra; a later payment observation
+    // reuses the first payment's reconciliation id with different money. The importer holds both.
+    const competing = b.event("invoiced", { sourceEventId: "invoice-2", amount: { netPence: 105000, vatPence: 21000, grossPence: 126000 }, composition: { declared: { netPence: 105000, vatPence: 21000, grossPence: 126000 },
+      lines: [{ externalInvoiceLineId: "order", kind: "original_order", existedAt: "2026-10-01T00:00:00Z", netPence: 100000, vatPence: 20000, grossPence: 120000, match: null },
+        { externalInvoiceLineId: "extra", kind: "extra", existedAt: "2026-10-01T00:00:00Z", netPence: 5000, vatPence: 1000, grossPence: 6000, match: match2 }] } });
+    const dup = b.event("paid", { sourceEventId: "payment-dup", effectiveAt: "2026-10-04T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 1000, vatPence: 200, grossPence: 1200 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment, competing, dup])).catch(() => undefined);
+    const ids = Object.fromEntries((await c.admin.query<{ id: string; source_event_id: string; match_valid: boolean }>(
+      `SELECT id,source_event_id,match_valid FROM app.billing_fact WHERE job_id=$1`, [jobId])).rows.map(r => [r.source_event_id, r]));
+    expect(ids["invoice-2"]?.match_valid).toBe(true);
+    expect(ids["payment-dup"]).toBeDefined();
+    // The second extra reads no projected amounts; the first keeps its own.
+    const secondClaim = (await all(fin, jobId, extra2).claim()).billing;
+    expect(secondClaim.invoiceLines).toEqual([]);
+    expect(secondClaim.allocations).toEqual([]);
+    const firstAllocations = (await all(fin, jobId, b.s.extraId).claim()).billing.allocations;
+    expect(firstAllocations.filter(a => a.current).map(a => a.sourceRef)).toEqual(["receipt"]);
+    // (A later carry-forward run holds the same amounts under a new run id.)
+    const strip = (lines: typeof first) => lines.map(({ runId: _, ...rest }) => rest);
+    expect(strip((await all(fin, jobId, b.s.extraId).claim()).billing.invoiceLines)).toEqual(strip(first));
+    // The held payment observation is not in the first extra's history; the accepted one still is.
+    const refs = (await all(fin, jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref);
+    expect(refs).toContain(ids["payment"]!.id);
+    expect(refs).not.toContain(ids["payment-dup"]!.id);
+    expect(refs).not.toContain(ids["invoice-2"]!.id);
+  }, 240_000);
+});
+
+describe("wrong company, contract or team is refused on every read", () => {
+  let w: ChainWorld, other: ChainWorld, s: Awaited<ReturnType<typeof submitted>>;
+  beforeAll(async () => { w = await chainWorld(c); other = await chainWorld(c); s = await submitted(c, w, 40000); }, 240_000);
+
+  it("refuses another company's session, another team's supervisor and another branch's surveyor", async () => {
+    const outsiders = await Promise.all([other.members.supervisor.member, other.members.surveyor.member, w.otherSupervisor.member, w.otherSurveyor.member].map(session));
+    for (const o of outsiders) {
+      const r = all(o, s.jobId, s.extraId);
+      for (const read of [r.entitlement, r.asked, r.claim]) expect(await code(read())).toBe("NOT_FOUND");
+      expect((await r.list()).items.some(i => i.extraId === s.extraId)).toBe(false);
+    }
+    // The wrong-team supervisor still reads its own team's job (the scope is per grant, not a blanket refusal).
+    const own = await session(w.members.supervisor.member);
+    expect(await code(all(own, s.jobId, s.extraId).claim())).toBe("ok");
+  });
+
+  it("refuses a mismatched client contract and an extra that is not on the named job", async () => {
+    const sup = await session(w.members.supervisor.member), r = all(sup, s.jobId, s.extraId, { clientContractId: randomUUID() });
+    for (const read of [r.entitlement, r.asked, r.claim]) expect(await code(read())).toBe("NOT_FOUND");
+    expect((await r.list({ clientContractId: randomUUID() })).items).toEqual([]);
+    expect((await r.list({ clientContractId: w.demo.contractId })).items.some(i => i.extraId === s.extraId)).toBe(true);
+    const right = all(sup, s.jobId, s.extraId, { clientContractId: w.demo.contractId });
+    expect(await code(right.asked())).toBe("ok");
+    const t = await submitted(c, w, 41000), wrong = all(sup, s.jobId, t.extraId);
+    for (const read of [wrong.entitlement, wrong.asked, wrong.claim]) expect(await code(read())).toBe("NOT_FOUND");
+  });
+
+  it("refuses the operative, read-only, owner and the client approver on every read, and a revoked grant", async () => {
+    for (const m of [w.members.operative.member, w.members.read_only.member, w.members.client_approver.member, w.members.owner.member]) {
+      const r = all(await session(m), s.jobId, s.extraId);
+      for (const read of [r.entitlement, r.asked, r.claim, () => r.list()]) expect(await code(read()), m.membershipId).toBe("PERMISSION_DENIED");
+    }
+    const sur = await session(w.members.surveyor.member);
+    expect(await code(all(sur, s.jobId, s.extraId).asked())).toBe("ok");
+    await command(c, w, { kind: "grant.revoke", grantId: w.members.surveyor.grant });
+    const r = all(sur, s.jobId, s.extraId);
+    for (const read of [r.entitlement, r.asked, r.claim]) expect(await code(read())).toBe("NOT_FOUND");
+    expect((await r.list()).items).toEqual([]);
+  });
+
+  it("refuses malformed identifiers and widened queries before reading", async () => {
+    const sup = await session(w.members.supervisor.member);
+    expect(await code(reads().claimRecord(sup.ctx, sup.id, "not-a-uuid", s.extraId))).toBe("INVALID_QUERY");
+    expect(await code(reads().workList(sup.ctx, sup.id, { version: "extra-work-list-query.v1", residentEmail: "x@y.invalid" }))).toBe("INVALID_QUERY");
+    expect(await code(reads().workList(sup.ctx, randomUUID(), { version: "extra-work-list-query.v1" }))).not.toBe("ok");
+  });
+
+  it("never returns resident contact, capture text or a client recipient", async () => {
+    const sup = await session(w.members.supervisor.member), r = all(sup, s.jobId, s.extraId);
+    const text = JSON.stringify([await r.entitlement(), await r.asked(), await r.claim(), await r.list()]);
+    const resident = (await c.admin.query("SELECT capture_text FROM app.variation WHERE id=$1", [s.extraId])).rows[0].capture_text as string;
+    expect(text).not.toContain(resident);
+    expect(text).not.toMatch(/@[^"]*\.invalid/u);
+  });
+});
+
+describe("the client's narrow projection", () => {
+  it("returns order lines, claimed, rate item and the client's own decisions only, under current authority", async () => {
+    const w = await chainWorld(c), s = await submitted(c, w, 150000), repo = approvals();
+    await repo.approveExtraStep(await act(w, w.members.supervisor.member), w.members.supervisor.member, approveInput(s, 0));
+    await repo.approveExtraStep(await act(w, w.supervisor2.member), w.supervisor2.member, approveInput(s, 1));
+    const actor = w.members.client_approver.member.membershipId, recipient = await emailOf(c, w, actor);
+    const signin = randomUUID().replaceAll("-", "").repeat(2), sd = randomUUID().replaceAll("-", "").repeat(2);
+    await repo.issueClientApproval(await act(w, w.members.surveyor.member), w.members.surveyor.member, { version: "issue-client-approval.v1", commandId: randomUUID(), jobId: s.jobId,
+      requestId: s.requestId, approverMembershipId: actor, recipient, linkToken: newToken(), signinDigest: signin, expiresAt: new Date(Date.now() + 3600_000) });
+    await identity.query("SELECT identity.extra_customer_use($1,$2,$3,$4,$5,'redeem')", [w.p.tenantId, s.jobId, actor, signin, sd]);
+    const project = (input: Record<string, unknown>, who = actor, digest = sd) => identity.query("SELECT identity.extra_customer_entitlement($1,$2,$3,$4,$5::jsonb) r",
+      [w.p.tenantId, s.jobId, who, digest, { version: "extra-customer.v1", action: "entitlement", jobId: s.jobId, requestId: s.requestId, ...input }]).then(r => r.rows[0].r);
+    const view = await project({});
+    const text0 = (x: unknown) => JSON.stringify(x);
+    expect(Object.keys(view).sort()).toEqual(["claimed", "decision", "inclusionRule", "orderLines", "ownDecisions", "rateItem", "requestId", "requestRevision", "version"]);
+    expect(view).toMatchObject({ version: "extra-client-entitlement.v1", requestId: s.requestId, ownDecisions: [], inclusionRule: { status: "not_recorded", source: "CC-S2" },
+      // The fixture price records "additional" (EP-CC-S2a): the client sees its outcome and reason code, never the rationale.
+      decision: { status: "recorded", outcome: "additional", reasonCode: "not_on_order" }, claimed: { status: "not_recorded", source: "CC-S1" } });
+    expect(text0(view)).not.toContain("the work is not on the order");
+    expect(view.orderLines.length).toBeGreaterThan(0);
+    const text = JSON.stringify(view);
+    for (const hidden of ["rationale", "basisNote", "fee", "statement", recipient, "supervisor", "membership", "residentConfirmation"]) expect(text).not.toContain(hidden);
+    // The client decides; the projection then lists that decision as its own.
+    await identity.query("SELECT identity.extra_customer_approval($1,$2,$3,$4,$5::jsonb) r", [w.p.tenantId, s.jobId, actor, sd,
+      { version: "extra-customer.v1", action: "decide", jobId: s.jobId, requestId: s.requestId, commandId: randomUUID(), revisionHash: s.hash, netPence: s.net, decision: "approve" }]);
+    expect((await project({})).ownDecisions).toMatchObject([{ requestId: s.requestId, decision: "approve", netPence: 150000, reasonCode: null }]);
+    // Refusals: another approver, another request, a supplied amount, another session digest, and lost authority.
+    const refused = async (p: Promise<unknown>) => expect(await p.then(() => "ok", (e: { code?: string }) => e.code)).toBe("42501");
+    await refused(project({}, w.client2.member.membershipId));
+    await refused(project({ requestId: randomUUID() }));
+    await refused(project({ netPence: 1 }));
+    await refused(project({}, actor, "0".repeat(64)));
+    await refused(identity.query("SELECT identity.extra_customer_entitlement($1,$2,$3,$4,$5::jsonb)", [randomUUID(), s.jobId, actor, sd, { version: "extra-customer.v1", action: "entitlement", jobId: s.jobId, requestId: s.requestId }]));
+    await command(c, w, { kind: "grant.revoke", grantId: w.members.client_approver.grant });
+    await refused(project({}));
+    // The runtime role cannot call the client projection; the identity role cannot call the contractor reads.
+    expect(await code(c.runtime.query("SELECT identity.extra_customer_entitlement($1,$2,$3,$4,'{}'::jsonb)", [w.p.tenantId, s.jobId, actor, sd]))).toBe("42501");
+    expect(await code(identity.query("SELECT app.cr_read_scope($1)", [randomUUID()]))).toBe("42501");
+    expect(await code(identity.query("SELECT app.cr_fee_trail($1,$2,$3)", [randomUUID(), s.jobId, s.extraId]))).toBe("42501");
+  }, 240_000);
+});
+
+// Repair round 1 (P2): the reader derives the effective state as app.xa_latest_kind does, so a duplicate fact reversed by an unlink
+// no longer hides the extra. The reversed event stays in the claim record, flagged.
+describe("approve -> duplicate -> unlink restores the effective state", () => {
+  let w: ChainWorld, sup: S, fin: S;
+  beforeAll(async () => {
+    w = await chainWorld(c);
+    [sup, fin] = await Promise.all([w.members.supervisor, w.members.finance].map(a => session(a.member)));
+  }, 240_000);
+  async function linked(approve: boolean) {
+    const s = await submitted(c, w, 40000), actor = w.members.supervisor.member, ctx = await act(w, actor);
+    if (approve) await approvals().approveExtraStep(ctx, actor, approveInput(s, 0));
+    const canonicalId = await raiseOn(c, w, s.jobId);
+    await fixturePrice(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId, netPence: 40000 });
+    const canonical = await approvals().submitExtra(ctx, actor, { version: "submit-extra.v1", commandId: randomUUID(), jobId: s.jobId, extraId: canonicalId });
+    await approvals().approveExtraStep(ctx, actor, approveInput({ jobId: s.jobId, requestId: String(canonical.requestId), hash: String(canonical.revisionHash), net: 40000 }, 0));
+    const link = await approvals().markDuplicate(ctx, actor, { version: "mark-duplicate.v1", commandId: randomUUID(), jobId: s.jobId, duplicateId: s.extraId, canonicalId });
+    const extras = new ExtraRepository(c.runtime);
+    const unlink = async () => extras.unlinkDuplicate(ctx, { version: "extra-duplicate-unlink.v1", commandId: randomUUID(), jobId: s.jobId, actorMembershipId: actor.membershipId,
+      linkId: String(link.linkId), expectedRevision: (await extras.readDuplicateLinks(ctx, s.jobId)).revision, reasonCode: "not_same_work" });
+    return { s, unlink };
+  }
+
+  it("an approved, unexported extra wrongly marked duplicate returns to finance's work list once unlinked", async () => {
+    const { s, unlink } = await linked(true);
+    // While the link stands the extra is closed as a duplicate.
+    expect(await itemOf(fin, s.extraId)).toBeUndefined();
+    await unlink();
+    // The raw last event is still `duplicate`; the effective state is `approved`.
+    expect((await c.admin.query("SELECT kind FROM app.extra_event WHERE tenant_id=$1 AND variation_id=$2 ORDER BY sequence DESC LIMIT 1", [w.p.tenantId, s.extraId])).rows).toEqual([{ kind: "duplicate" }]);
+    expect((await c.admin.query("SELECT app.xa_latest_kind($1,$2,$3) k", [w.p.tenantId, s.jobId, s.extraId])).rows).toEqual([{ k: "approved" }]);
+    expect(await itemOf(fin, s.extraId)).toMatchObject({ state: "approved_not_exported", ownerRoles: ["finance"], nextAction: "export" });
+    expect(await itemOf(fin, s.extraId, { states: ["approved_not_exported"] })).toBeDefined();
+    const asked = await all(fin, s.jobId, s.extraId).asked();
+    expect(asked).toMatchObject({ approvedNetPence: 40000, pendingNetPence: null });
+    expect(asked.revisions.map(r => r.status)).toEqual(["approved"]);
+    const claim = await all(fin, s.jobId, s.extraId).claim();
+    const events = claim.history.filter(h => h.kind === "event").map(h => [h.detail.kind, h.detail.reversedByUnlink]);
+    expect(events.at(-1)).toEqual(["duplicate", true]);
+    expect(events.filter(([, reversed]) => reversed === true)).toHaveLength(1);
+    expect(claim.history.filter(h => h.kind === "duplicate_link").map(h => h.detail.kind)).toEqual(["link", "unlink"]);
+  });
+
+  it("an extra marked duplicate while awaiting approval reads as awaiting its reopened request once unlinked", async () => {
+    const { s, unlink } = await linked(false);
+    expect(await itemOf(sup, s.extraId)).toBeUndefined();
+    await unlink();
+    expect(await itemOf(sup, s.extraId)).toMatchObject({ state: "waiting_for_contractor_approval", nextAction: "approve_or_reject" });
+    const asked = await all(sup, s.jobId, s.extraId).asked();
+    expect(asked.revisions.map(r => [r.requestRevision, r.status])).toEqual([[1, "duplicate"], [2, "pending"]]);
+    expect(asked).toMatchObject({ pendingNetPence: 40000, approvedNetPence: null });
+  });
+});
+
+// Repair round 2 (P2): every fact a read classifies comes from ONE statement, hence one READ COMMITTED snapshot. A final
+// approval committed by another connection mid-read is seen whole or not at all, never as an old lifecycle beside a new outcome.
+describe("reads come from one consistent snapshot", () => {
+  let w: ChainWorld, sup: S;
+  beforeAll(async () => { w = await chainWorld(c); sup = await session(w.members.supervisor.member); }, 240_000);
+  /** A runtime pool that records the read connection's statements and runs `between` (committing elsewhere) after the scope call. */
+  function interleaved(between: () => Promise<void>, statements: string[]) {
+    let fired = false;
+    return new Proxy(c.runtime, { get(target, key) {
+      if (key === "connect") return async () => {
+        const client = await target.connect();
+        return new Proxy(client, { get(connection, property) {
+          if (property === "query") return async (sql: string, values?: unknown[]) => {
+            statements.push(sql);
+            const result = await connection.query(sql, values);
+            if (!fired && sql.includes("app.cr_read_scope(")) { fired = true; await between(); }
+            return result;
+          };
+          const value = Reflect.get(connection, property);
+          return typeof value === "function" ? value.bind(connection) : value;
+        } });
+      };
+      const value = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+  }
+
+  it("a final approval committed mid-read is classified consistently, and every fact table is read by one statement", async () => {
+    const s = await submitted(c, w, 25000);
+    expect(await itemOf(sup, s.extraId)).toMatchObject({ state: "waiting_for_contractor_approval" });
+    const statements: string[] = [];
+    const pool = interleaved(async () => {
+      await approvals().approveExtraStep(await act(w, w.members.supervisor.member), w.members.supervisor.member, approveInput(s, 0));
+    }, statements);
+    const list = await new ExtraCommercialReadRepository(pool as Pool).workList(sup.ctx, sup.id, { version: "extra-work-list-query.v1" });
+    // The approval committed before the facts statement began, so the one snapshot holds both its outcome and its event.
+    expect(list.items.find(i => i.extraId === s.extraId)).toMatchObject({ state: "approved_not_exported" });
+    // Exactly one statement reads the extra, approval and billing tables; no second SELECT can see a later commit.
+    const factTables = ["app.extra_event", "app.extra_approval_request", "app.extra_approval_outcome", "app.extra_approval_step_fact", "app.billing_export_line", "app.billing_fact", "app.variation "];
+    const readers = statements.filter(q => factTables.some(t => q.includes(t)));
+    expect(readers).toHaveLength(1);
+    expect(readers[0]!.startsWith("WITH ")).toBe(true);
+    for (const t of factTables) expect(readers[0]).toContain(t);
+  });
+
+  it("the entitlement context, asked-against-approved and claim record each read their facts in one statement", async () => {
+    const s = await submitted(c, w, 26000);
+    for (const method of ["entitlementContext", "askedAgainstApproved", "claimRecord"] as const) {
+      const statements: string[] = [];
+      const repo = new ExtraCommercialReadRepository(interleaved(async () => undefined, statements) as Pool);
+      await repo[method](sup.ctx, sup.id, s.jobId, s.extraId);
+      expect(statements.filter(q => q.includes("app.extra_event") || q.includes("app.extra_approval_request")), method).toHaveLength(1);
+    }
+  });
+});
+
+// Desktop review P1: an unbounded band with steps: [] gives a contract_rule step that xa_open_request completes only when
+// priced, so an unpriced submission leaves it pending. That is a valid state and reads as waiting for pricing, never a 409.
+describe("unpriced submission under a contract-rule band", () => {
+  let w: ChainWorld, sup: S, sur: S;
+  beforeAll(async () => {
+    w = await chainWorld(c);
+    await reviseRules(c, w, { version: "approval-rules.v1", proceedLimit: { pence: 25000, currency: "GBP" }, bands: [{ upToPence: null, steps: [] }],
+      clientApproval: { kind: "none" }, evidence: { photosRequired: true, residentConfirmationRequired: false } });
+    [sup, sur] = await Promise.all([w.members.supervisor, w.members.surveyor].map(a => session(a.member)));
+  }, 240_000);
+
+  it("reads the pending contract_rule step as waiting_for_pricing through the real submit path, then approves by rule once priced", async () => {
+    const s = await submitted(c, w, null);
+    // The stored request really is unpriced, with one contract_rule step and no step fact or outcome.
+    const stored = (await c.admin.query(`SELECT r.net_pence,r.requirement->'steps' steps,
+       (SELECT count(*)::int FROM app.extra_approval_step_fact f WHERE (f.tenant_id,f.request_id)=(r.tenant_id,r.id)) facts,
+       (SELECT count(*)::int FROM app.extra_approval_outcome o WHERE (o.tenant_id,o.request_id)=(r.tenant_id,r.id)) outcomes
+      FROM app.extra_approval_request r WHERE r.tenant_id=$1 AND r.id=$2`, [w.p.tenantId, s.requestId])).rows[0];
+    expect(stored).toMatchObject({ net_pence: null, facts: 0, outcomes: 0 });
+    expect(stored.steps).toEqual([{ index: 0, kind: "contract_rule", role: "contract_rule" }]);
+    // The whole list answers, with this extra waiting for the surveyor to price it.
+    const list = await all(sup, "", "").list();
+    expect(list.items.find(i => i.extraId === s.extraId)).toMatchObject({ state: "waiting_for_pricing", ownerRoles: ["surveyor"], nextAction: "price" });
+    expect(await itemOf(sur, s.extraId, { states: ["waiting_for_pricing"] })).toBeDefined();
+    expect(await all(sup, s.jobId, s.extraId).asked()).toMatchObject({ latestUnpricedPending: true, pendingNetPence: null, approvedNetPence: null });
+    // Pricing the submitted extra opens a priced request; the contract rule completes it in the same transaction.
+    await fixturePrice(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, netPence: 12000 });
+    expect(await itemOf(sup, s.extraId)).toMatchObject({ state: "approved_not_exported" });
+    expect(await all(sup, s.jobId, s.extraId).asked()).toMatchObject({ approvedNetPence: 12000, latestUnpricedPending: false });
+  });
+});
