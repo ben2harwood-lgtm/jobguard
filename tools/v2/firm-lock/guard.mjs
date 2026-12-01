@@ -109,8 +109,8 @@ const samePairs = (a, b) => {
 
 // app.job's own lock, exactly as 2001 writes it.
 // 2001's rule as 2106 (Q89) left it: a session job is its digest's firm's; an imported job in the shared practice
-// tenant is the firm's only through the owned-job walk.
-const ROOT_LOCK = `CASE WHEN (practice_session_digest IS NOT NULL) THEN (app.current_firm_profile_key() = ('practice:'::text || (practice_session_digest)::text))
+// tenant is the firm's only through the owned-job walk. 2115 reads the firm key once per statement (same rule).
+const ROOT_LOCK = `CASE WHEN (practice_session_digest IS NOT NULL) THEN ((SELECT app.current_firm_profile_key() AS current_firm_profile_key) = ('practice:'::text || (practice_session_digest)::text))
   WHEN (((provenance)::text = 'imported'::text) AND (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid)) THEN app.v2_firm_owns_imported_job(tenant_id, id)
   ELSE true END`;
 
