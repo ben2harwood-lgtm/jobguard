@@ -3796,7 +3796,7 @@ test("SQ-E: the room layout migration is safe to run twice", async () => {
       WHERE table_schema='app' AND table_name='v2_quote_section' AND grantee='jobguard_runtime') AS grants`)).rows[0];
   const before = await shape();
   assert.deepEqual({ policies: before.policies, triggers: before.triggers, grants: before.grants }, { policies: 2, triggers: 2, grants: "INSERT,SELECT" });
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2105_v2_quote_section.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2113_v2_quote_section.sql", import.meta.url), "utf8"));
   assert.deepEqual(await shape(), before);
 });
 // Q89 desktop Codex P2 on 2de43dd: a legacy v1 import (no job_import_v3 row) is owned only through 2106's other
