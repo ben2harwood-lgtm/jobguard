@@ -7,6 +7,7 @@
 export const QUOTA_SECONDS_PER_HOUR = 900;
 /** A cap on the number of clips too, so very short clips cannot flood the quota itself. */
 export const QUOTA_CLIPS_PER_HOUR = 120;
+const OLD_ROUTE_CLIP_SECONDS = 45;
 /** Our own daily ceiling, below the 10,000 free Workers AI Neurons. */
 export const QUOTA_DAILY_NEURONS = 6_000;
 const HOUR_MS = 3_600_000;
@@ -15,7 +16,7 @@ type HourEntry = { at: number; seconds: number };
 export type QuotaState = { day: string; neurons: number; hours: Record<string, HourEntry[]>; holds: Record<string, { principal: string; at: number; neurons: number }> };
 export type QuotaRequest =
   | { op: "status"; principal: string; need: number; seconds?: number; now: number }
-  | { op: "reserve"; principal: string; neurons: number; seconds: number; now: number; id: string }
+  | { op: "reserve"; principal: string; neurons: number; seconds?: number; now: number; id: string }
   | { op: "extend"; id: string; neurons: number; now: number }
   | { op: "settle"; id: string; neurons: number; now: number }
   | { op: "release"; id: string; now: number };
@@ -61,11 +62,13 @@ export function applyQuota(state: QuotaState, request: QuotaRequest): QuotaAnswe
       return state.neurons + request.need <= QUOTA_DAILY_NEURONS ? { ok: true } : { ok: false, code: "DAILY_ALLOWANCE_USED" };
     }
     case "reserve": {
-      if (!text(request.principal) || !text(request.id) || !finite(request.neurons, 1e6) || !finite(request.seconds, 3_600) || request.seconds < 1 || state.holds[request.id]) return { ok: false, code: "BAD_REQUEST" };
+      // A route from before V2-SQ-Q sends no seconds: each of its clips counts as 45 s, its old 20 clips an hour.
+      const seconds = request.seconds ?? OLD_ROUTE_CLIP_SECONDS;
+      if (!text(request.principal) || !text(request.id) || !finite(request.neurons, 1e6) || !finite(seconds, 3_600) || seconds < 1 || state.holds[request.id]) return { ok: false, code: "BAD_REQUEST" };
       const hour = recent(request.principal);
-      if (full(hour, request.seconds)) return { ok: false, code: "TOO_MANY_CLIPS" };
+      if (full(hour, seconds)) return { ok: false, code: "TOO_MANY_CLIPS" };
       if (state.neurons + request.neurons > QUOTA_DAILY_NEURONS) return { ok: false, code: "DAILY_ALLOWANCE_USED" };
-      state.hours[request.principal] = [...hour, { at: request.now, seconds: request.seconds }];
+      state.hours[request.principal] = [...hour, { at: request.now, seconds }];
       state.holds[request.id] = { principal: request.principal, at: request.now, neurons: request.neurons };
       state.neurons += request.neurons;
       return { ok: true };

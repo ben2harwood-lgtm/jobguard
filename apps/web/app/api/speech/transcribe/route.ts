@@ -65,6 +65,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  // Whatever fails below, the screen gets a JSON answer with a code it can show, never a bare error page.
+  try { return await transcribe(request); }
+  catch { return NextResponse.json({ code: "SPEECH_FAILED", fallback: true }, { status: 500, headers }); }
+}
+
+async function transcribe(request: Request) {
   const env = process.env;
   const found = hostedSpeechEnabled(env) ? await bindings() : { ai: null, quota: null };
   const answer = await transcribeClip({
