@@ -12,6 +12,7 @@
         "packages/ai/src/context-reader.ts",
         "packages/ai/src/redteam/rt-fix-21.test.ts",
         "packages/ai/src/redteam/fuzz.test.ts",
+        "packages/ai/src/context-reader.test.ts",
         "packages/ai/src/redteam/corpus/RT-04-structure.v1.json",
         "packages/ai/src/redteam/no-punctuation-findings.v1.json",
         "packages/ai/src/redteam/no-punctuation.test.ts",
