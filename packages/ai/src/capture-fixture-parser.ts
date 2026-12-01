@@ -136,13 +136,16 @@ export const saidNumber = new RegExp(`[£€$]|\\d|\\b(?:${numberWord}|hundred|t
 // numbers left once counts are set aside can be an unread price ("for 5", "two fifty", "six hundred bounds"). After "for" or
 // "at" a number is always a price ("for two ton", "for fifty pond"). Before money slang ("two ton", "fifty pond",
 // "two monkey") a number is never a count (#1156 pre-review 7308714234).
-const countBeforeNoun = new RegExp(`(?<![\\p{L}\\d])(?<!\\b(?:for|at|costs?|price|is|was|about|around)\\s+)(?:\\d+|${numberWord})(?:[\\s-]+${numberWord})?\\s+(?!(?:${numberWord}|pounds?|quid|pence|p|hundred|thousand|grand|bounds|k|each|for|at|tons?|ponds?|ponies|pony|monkeys?|scores?|nicker|bags|squid|notes|fivers?|tenners?|bob|large|g)\\b)(?=\\p{L})`, "giu");
+const countBeforeNoun = new RegExp(`(?<![\\p{L}\\d])(?<!\\b(?:for|at|costs?|price|is|was|about|around)\\s+)(?:\\d+|${numberWord})(?:[\\s-]+${numberWord})?\\s+(?!(?:${numberWord}|pounds?|quid|pence|p|hundred|thousand|grand|bounds|k|each|for|at|tons?|ponds?|ponies|pony|monkeys?|scores?|nicker|bags|squid|notes|fivers?|tenners?|bob|large|g|cash|labou?r|including|inc|incl|plus|parts|materials?|all|total|ex|excl|excluding|vat|net|gross|odd|ish|only|flat|fixed|supplied|fitted|altogether|the|in|on|to|and|or|with|without|then|so)\\b)(?=\\p{L})`, "giu");
 export const saysPriceNumber = (value: string) => saidNumber.test(value.replace(countBeforeNoun, " "));
 /** RT-FIX-21 repair 4 (SQK-13): "… so no £180 for that" withdraws its own clause, never the work after it. */
 export const ownWithdrawal = /\bno\s+(?:£\s?)?\d[\d,.]*(?:\s*(?:pounds|quid))?\s+for\s+(?:that|it|this|those|them)\b/iu;
 /** A payment already made, a deposit or up-front money: never a work line. */
 // RT-FIX-21 repair 5 (#1132 P1-7): also "put down £100", "£100 down", "gave us / given me / handed over", "towards it".
-export const paymentWords = /\b(?:already\s+paid|paid|deposit|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money)|(?:gave|given|giving|handed|handing)\s+(?:us|me|him|her|them|you)\b|hand(?:ed|ing)?\s+over|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?:£\s?\d[\d,.]*|\b\d[\d,.]*\s*(?:pounds|quid))\s+down\b/iu;
+// #1132 pre-review 7309821189 P1-5, general fail-safe: any money-moving verb (gave, given, handed, transferred, sent us,
+// stumped up, put down …) or payment word beside an amount is a payment, never a work line: it is asked about. P1-4: the
+// "£X down" branch never restarts inside a number, so a long "1,1,1,…" run is scanned once.
+export const paymentWords = new RegExp(String.raw`\b(?:already\s+paid|paid|pays?\s+(?:us|me|you)|deposit|down\s+payment|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|gave|given|handed|handing\s+over|hand\s+over|transferr?(?:ed|ing)|wired|sent\s+(?:us|me|over|through|across)|stump(?:ed|ing)?\s+up|chipped\s+in|fork(?:ed|ing)\s+out|cough(?:ed|ing)\s+up|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?<![\d,.£])(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:pounds|quid))\s+down\b`, "iu");
 /** A said total ("That's £855 for the kitchen", "The whole job comes to £800"): never another line. */
 // RT-FIX-21 repair 5 (#1132 P1-4): a room as the subject ("Kitchen comes to £500") is a said total too.
 export const saidTotal = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total|(?:the\s+)?${roomPart})\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b`, "iu");
@@ -351,7 +354,7 @@ export const grossVat = /(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusiv
 /** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
 export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
 /** "All prices include VAT": every price said is gross. */
-export const allPricesGross = new RegExp([
+const listedPricesGross = new RegExp([
   // RT-FIX-21 repair 5 (#1132 P1-2): "Prices inc VAT", "All prices quoted include VAT", "That all includes VAT".
   String.raw`\b(?:all\s+)?(?:(?:the\s+|my\s+|our\s+)?prices?|figures?|everything|all\s+of\s+that|those|(?:that|it|this)\s+all)\s+(?:(?:quoted|given|said|above|here)\s+)?(?:are\s+|is\s+|all\s+)?(?:(?:inc|incl)\.?|include|includes|including|inclusive\s+of|with)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])`,
   // "All prices are VAT inclusive".
@@ -360,6 +363,21 @@ export const allPricesGross = new RegExp([
   String.raw`\b(?:in\s+total|total|altogether|all\s+in|comes?\s+to|adds?\s+up\s+to)\b[^.!?;]{0,40}?\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\b`,
   String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\s+(?:in\s+total|altogether|all\s+in|overall)\b`,
 ].join("|"), "iu");
+// #1132 pre-review 7309821189 P1-6, general fail-safe: VAT-inclusive words anywhere that do not follow an amount ("All
+// inc VAT.", "Everything I've quoted includes VAT", "VAT is included in all prices", "£300 and £200, both including VAT",
+// "ITEM: Fit door including VAT | £120") make every price gross, so each is asked about and none is kept as net. Words
+// right after an amount ("£120 including VAT") stay with that one price. Every part is bounded: no nested repetition.
+const grossVatWords = /\b(?:inc|incl|including|inclusive\s+of|includes?|included|with)\.?\s{1,3}(?:the\s{1,3})?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|\b(?:vat|v\.a\.t\.?)\s{1,3}(?:(?:is|are)\s{1,3}(?:all\s{1,3})?)?(?:inc|incl|included|inclusive|includes?)\b/giu;
+const amountJustBefore = new RegExp(`(?:[£€$]\\s?\\d[\\d,]{0,15}(?:\\.\\d{1,2})?|\\d[\\d,]{0,15}(?:\\.\\d{1,2})?\\s?(?:k|pounds?|quid)?|\\b(?:${numberWord}|hundred|thousand|grand)(?:\\s(?:pounds?|quid))?)[\\s,]{0,3}(?:(?:for|at)\\s)?$`, "iu");
+export const allPricesGross = {
+  test(text: string): boolean {
+    if (listedPricesGross.test(text)) return true;
+    grossVatWords.lastIndex = 0;
+    for (let found = grossVatWords.exec(text); found; found = grossVatWords.exec(text))
+      if (!amountJustBefore.test(text.slice(Math.max(0, found.index - 32), found.index))) return true;
+    return false;
+  },
+};
 export const grossQuestion = (said: string) => `You said “${said.replace(/^[\s,]*(?:(?:for|at)\s+)?/iu, "").trim().slice(0, 300)}” including VAT. Confirm the price before VAT.`;
 const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
 // Continuous speech has no punctuation, so a new work item also starts at one of these verbs
@@ -832,7 +850,8 @@ export const spokenCount: Record<string, number> = { one: 1, two: 2, three: 3, f
 /** RT-FIX-21 repair 5 (#1132 P1-6): a price with words run on after it, in words or figures ("poundsfit", "£300fit"). */
 export const gluedPrice = /\b(?:pounds|quid|pence)\p{L}|£\s?\d[\d,.]*(?!(?:k|m|p|ish)(?![\p{L}]))\p{L}{2}/iu;
 /** RT-FIX-21 repair 5 (#1132 P1-5): count words other than a number ("sockets x3", "a pair of", "both", "a dozen"). */
-export const groupCount = /(?:^|\s)(?:x\s?\d+|\d+\s?x|(?:a\s+)?pairs?\s+of|both|(?:a\s+)?couple\s+of|(?:a\s+|half\s+a\s+)?dozen|several|(?:a\s+)?few)(?![\p{L}\d])/iu;
+// #1132 pre-review 7309821189 P1-7: the multiplication sign and "times" are counts too ("×3", "3 times").
+export const groupCount = /(?:^|\s)(?:[x×]\s?\d+|\d+\s?[x×]|\d+\s+times|(?:a\s+)?pairs?\s+of|both|(?:a\s+)?couple\s+of|(?:a\s+|half\s+a\s+)?dozen|several|(?:a\s+)?few)(?![\p{L}\d])/iu;
 export function spokenQuantity(description: string): { count: number; said: string; unit: string; unitStart: number } | null {
   const offset = leadingContentOffset(description);
   const visible = description.slice(offset);
@@ -1079,8 +1098,11 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       const said = [description.value, ...attributes.filter(cell => !/^(?:£|RATE:|QTY:|UNIT:)/u.test(cell.value)).map(cell => cell.value.replace(/^[A-Z][A-Z ]{0,30}:\s*/u, ""))];
       const withdrawn = said.some(value => { spokenCorrection.lastIndex = 0; return spokenCorrection.test(value) || itemWithdrawn.test(value); });
       if (withdrawn) questions.push(question(correctionQuestion(keptDescription)));
-      const rateValue = rate && !withdrawn ? exactRate(rate.value) : null;
-      if (rateCells.length && rateValue === null && !withdrawn) questions.push(question(`Confirm rate for ${label}`));
+      // #1156 review 7309804065 P1: an ITEM said including VAT, in any cell or job-wide, is gross: never kept as net.
+      const grossItem = !withdrawn && !!rate && ([description.value, ...attributes.map(cell => cell.value)].some(value => grossVatBefore.test(value) || grossVat.test(value)) || allPricesGross.test(text));
+      if (grossItem) questions.push(question(grossQuestion(rate!.value.replace(/^RATE:\s*/u, ""))));
+      const rateValue = rate && !withdrawn && !grossItem ? exactRate(rate.value) : null;
+      if (rateCells.length && rateValue === null && !withdrawn && !grossItem) questions.push(question(`Confirm rate for ${label}`));
       const quantityCells = attributes.filter(cell => cell.value.startsWith("QTY:"));
       const quantity = explicit(quantityCells, "QTY:");
       const validQuantity = quantity && /^(?:0|[1-9]\d{0,8})(?:\.\d{1,6})?$/u.test(quantity.value)
@@ -1103,7 +1125,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         unitPricePence: {
           value: rateValue,
           provenance: rateValue !== null ? extracted(rate!.start, rate!.value.length)
-            : defaulted(withdrawn ? "Said with a correction or withdrawal; never kept" : rateCells.length ? "Rate needs confirmation; never guessed" : "Rate not stated; never invented"),
+            : defaulted(withdrawn ? "Said with a correction or withdrawal; never kept" : grossItem ? "Said including VAT; confirm the price before VAT" : rateCells.length ? "Rate needs confirmation; never guessed" : "Rate not stated; never invented"),
         },
       };
     });

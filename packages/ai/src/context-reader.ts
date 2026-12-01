@@ -261,7 +261,9 @@ function sameUnit(unit: string, perWord: string): boolean {
   return [a, `${a}s`, `${a}es`].includes(b) || [`${b}s`, `${b}es`].includes(a);
 }
 const vatQuestion = (value: string) => `Confirm VAT: you said “${value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`;
-const notCounted = /^(?:coats?|days?|weeks?|hours?|men|lads|pounds|quid|grand|hundred|thousand|times|layers|percent|metres?|meters?|square|sq|m2|m²|of|the|a|an|and|or|to|in|on|for|at)$/iu;
+// #1132 pre-review 7309821189 P1-3: a number followed by price words ("eighty including parts", "250 cash", "300 labour")
+// may be the price, never a count: it is left for the price question.
+const notCounted = /^(?:coats?|days?|weeks?|hours?|men|lads|pounds|quid|grand|hundred|thousand|times|layers|percent|metres?|meters?|square|sq|m2|m²|of|the|a|an|and|or|to|in|on|for|at|cash|labou?r|including|inc|incl|plus|parts|materials?|all|total|ex|excl|excluding|vat|net|gross|odd|ish|only|flat|fixed|supplied|fitted|altogether|each|apiece|per|quote|quoted|tops|max|maximum|minimum|min)$/iu;
 
 type Field<T> = { value: T; provenance: { kind: "extracted"; span: { sourceId: string; sourceVersion: 1; start: number; end: number } }
   | { kind: "inferred" | "defaulted"; note: string } };
@@ -712,6 +714,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   const areaPrices: JobUnderstanding["areaPrices"] = [];
   let wholeJobPrice: JobUnderstanding["wholeJobPrice"] = null;
   let wholeJobConflict = false;
+  const grossRooms: string[] = [];
   for (const price of priced) {
     if (price.pence === null) {
       // An unresolved whole-job total cannot leave another total looking definite.
@@ -721,7 +724,12 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const provenance = { kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: price.start, end: price.end } };
     const tail = price.tail;
     // RT-FIX-21 repair 1 (P1-4): a room or whole-job price said including VAT is gross: never offered as a net price.
-    if (grossVat.test(tail.slice(0, 40))) { questions.push({ text: `You said “${price.text.slice(0, 300)}”. That price includes VAT; confirm the price before VAT.` }); continue; }
+    // #1156 review 7309804065 P2: the gross figure still competes, so no other total for that room (or job) is offered.
+    if (grossVat.test(tail.slice(0, 40))) {
+      questions.push({ text: `You said “${price.text.slice(0, 300)}”. That price includes VAT; confirm the price before VAT.` });
+      if (price.room) grossRooms.push(keyOf(price.room)); else wholeJobConflict = true;
+      continue;
+    }
     if (vatWords.test(tail)) questions.push({ text: vatQuestion(price.text) });
     else if (includedTail.test(tail)) questions.push({ text: `Confirm price: ${price.text.slice(0, 400)}; confirm what the stated amount includes.` });
     // "the WC all in 1100" after "Downstairs WC": the room already open whose name ends with the said words.
@@ -739,6 +747,12 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     }
   }
   if (wholeJobConflict) wholeJobPrice = null;
+  for (const gross of grossRooms) {
+    const held = areaPrices.filter(price => price.areaKey === gross || price.areaKey.endsWith(`-${gross}`));
+    if (!held.length) continue;
+    questions.push({ text: `You said more than one price for ${areas.find(area => area.key === held[0]!.areaKey)?.name.value ?? gross}, one including VAT. Check which applies.`.slice(0, 500), areaKey: held[0]!.areaKey });
+    areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => !held.includes(price)));
+  }
   // Two different totals for one room ("Bathroom all in 500 pounds. Bathroom all in 600 pounds."): neither is offered.
   // The same figure said twice is kept once.
   for (const key of new Set(areaPrices.map(price => price.areaKey))) {
