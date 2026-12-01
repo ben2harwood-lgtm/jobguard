@@ -12,14 +12,12 @@ export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief 
   const [stale, setStale] = useState(false);
   const inFlight = useRef(false);
   const replay = useRef<CrewBriefTranslationCommand | null>(null);
-  const cache = useRef(new Map<Lang, CrewBriefTranslation>());
 
   async function choose(lang: Lang | "") {
     if (inFlight.current) return;
     setLanguage(lang); setProblem(""); setTranslation(null);
     if (!lang) return;
-    const cached = cache.current.get(lang);
-    if (cached) { setTranslation(cached); return; }
+    // No client cache: every pick asks the server, which refuses a brief another session has since outdated.
     inFlight.current = true; setBusy(true);
     const query = new URLSearchParams({ trade: brief.trade, version: String(brief.version), lang });
     const read = () => fetch(`${path}?${query}`, { cache: "no-store" });
@@ -41,7 +39,7 @@ export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief 
       }
       if (!response.ok) throw new Error("UNAVAILABLE");
       const saved: CrewBriefTranslation = await response.json();
-      cache.current.set(lang, saved); replay.current = null; setTranslation(saved);
+      replay.current = null; setTranslation(saved);
     } catch (error) {
       setProblem(error instanceof Error && error.message === "STALE"
         ? "The brief changed. Reload briefs before translating."

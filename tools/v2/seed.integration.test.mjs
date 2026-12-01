@@ -2951,6 +2951,40 @@ test("D4B: a brief outdated by a plan change or a newer brief is neither shown t
   await assert.rejects(translations.read(jobId, freshQuery), stale, "a newer brief hides the older brief's translation");
 });
 
+// D4B, desktop Codex P2 on f79341c: the freshness check runs under the job lock, so a plan edit queued ahead of a
+// translation is seen by it. An administrator holds the lock, the edit queues first, then the translation.
+test("D4B: a plan edit that lands just before a translation's lock outdates that translation", async () => {
+  const { brief, workPlan, translations, translationCommand: command } = await translationSetup();
+  const crew = crewApp((await signIn("builder")).sessionId);
+  const someone = await crew.record(crewCommand({ displayName: "Race Fictional", phone: "07700900792" }));
+  const plan = await workPlan.read(jobId, planQuery);
+  const waiting = async count => {
+    for (let waited = 0; ; waited += 25) {
+      const { rows: [{ n }] } = await admin.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query LIKE '%quote_draft%FOR UPDATE%'`);
+      if (n >= count) return;
+      assert.ok(waited < 10000, `${count} sessions wait on the job lock`);
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  };
+  const lockPool = new Pool({ connectionString: migrationUrl, max: 1 });
+  const holder = await lockPool.connect();
+  let edit, translate;
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [DEMO_TENANT_ID, jobId]);
+    edit = workPlan.edit(jobId, planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { assigneeRef: someone.crewId }));
+    await waiting(1);
+    translate = translations.translate(jobId, { ...command, lang: "ro" });
+    await waiting(2);
+  } finally { await holder.query("COMMIT"); holder.release(); await lockPool.end(); }
+  await edit;
+  await assert.rejects(translate, { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
+    "the translation sees the edit that took the lock first");
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.v2_crew_brief_translation
+    WHERE (job_id, trade, expected_version, lang) = ($1, $2, $3, 'ro')`, [jobId, brief.trade, brief.version - 1])).rows[0].n, 0);
+});
+
 // Rule 29 for D5B-B's crew-briefs GET. It reads the plan (and opens it on first read), so it runs here, after the
 // plan tests, not in SX's early fixed list; joining sxRoutes puts it in the final signed-out case (c) too.
 test("D5B-B rule 29: the crew-briefs GET has a working positive control, then refuses cases a, b and d", async t => {
