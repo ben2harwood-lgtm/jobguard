@@ -120,7 +120,10 @@ export async function transcribeClip(input: {
   const verified = facts.seconds !== null;
   // Unverified clips are also held to two minutes at 64 kbit/s, which bounds what a very low bitrate could hide.
   if (!verified && bytes.byteLength > UNVERIFIED_MAX_BYTES) return unavailable(413, "CLIP_TOO_LARGE");
-  const seconds = verified ? Math.max(1, Math.ceil(facts.seconds!)) : HOSTED_SPEECH_MAX_SECONDS;
+  // The size gives a floor too: a clip is charged as at least as long as its bytes would last at the highest bitrate
+  // accepted for its type (the per-type cap is two minutes at that bitrate), whatever its frames say.
+  const sizeSeconds = Math.ceil((bytes.byteLength * HOSTED_SPEECH_MAX_SECONDS) / MAX_BYTES_BY_TYPE[type]!);
+  const seconds = verified ? Math.max(1, Math.ceil(facts.seconds!), sizeSeconds) : HOSTED_SPEECH_MAX_SECONDS;
   if (cancelled()) return unavailable(499, "CANCELLED");
 
   const id = (input.holdId ?? (() => crypto.randomUUID()))();

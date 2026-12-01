@@ -22,11 +22,27 @@ const day = (now: number) => new Date(now).toISOString().slice(0, 10);
 const finite = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= max;
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 128;
 
+// A clip still in flight at midnight carries its hold (and its Neurons) into the new day, so its settle still counts;
+// the hourly lists carry over too, so midnight does not hand out a fresh 20 clips. Holds older than this are abandoned.
+const HOLD_MAX_MS = 10 * 60_000;
+function rollDay(state: QuotaState, today: string, now: number) {
+  state.day = today;
+  const holds: QuotaState["holds"] = {};
+  let neurons = 0;
+  for (const [id, hold] of Object.entries(state.holds)) if (now - hold.at < HOLD_MAX_MS) { holds[id] = hold; neurons += hold.neurons; }
+  const hours: QuotaState["hours"] = {};
+  for (const [principal, list] of Object.entries(state.hours)) {
+    const recent = list.filter(at => now - at < HOUR_MS);
+    if (recent.length) hours[principal] = recent;
+  }
+  state.holds = holds; state.neurons = neurons; state.hours = hours;
+}
+
 /** Applies one operation to the state in place. Returns the answer; the caller persists the state. */
 export function applyQuota(state: QuotaState, request: QuotaRequest): QuotaAnswer {
   if (!request || !finite(request.now)) return { ok: false, code: "BAD_REQUEST" };
   const today = day(request.now);
-  if (state.day !== today) { state.day = today; state.neurons = 0; state.hours = {}; state.holds = {}; }
+  if (state.day !== today) rollDay(state, today, request.now);
   const recent = (principal: string) => (state.hours[principal] ?? []).filter(at => request.now - at < HOUR_MS);
   switch (request.op) {
     case "status": {
@@ -55,7 +71,8 @@ export function applyQuota(state: QuotaState, request: QuotaRequest): QuotaAnswe
       // Sets what this clip finally cost. Never refused: usage already happened, so it is recorded even past the ceiling.
       const hold = text(request.id) ? state.holds[request.id] : undefined;
       if (!hold || !finite(request.neurons, 1e6)) return { ok: false, code: hold ? "BAD_REQUEST" : "UNKNOWN_HOLD" };
-      state.neurons = Math.max(0, state.neurons + request.neurons - hold.neurons); hold.neurons = request.neurons;
+      state.neurons = Math.max(0, state.neurons + request.neurons - hold.neurons);
+      delete state.holds[request.id];
       return { ok: true };
     }
     case "release": {

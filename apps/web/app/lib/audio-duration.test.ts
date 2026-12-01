@@ -32,3 +32,39 @@ it("returns no length for bytes it cannot read, without throwing", () => {
   const facts = audioFacts("audio/webm", cut);
   expect(facts.seconds === null || facts.seconds < 6.2).toBe(true);
 });
+
+// Forged metadata: a client can edit timestamps and duration fields freely, so the reading must come from the frames.
+const indexOf = (bytes: Uint8Array, pattern: number[], from = 0) => {
+  for (let i = from; i <= bytes.length - pattern.length; i++) if (pattern.every((b, j) => bytes[i + j] === b)) return i;
+  return -1;
+};
+const ascii = (text: string) => [...text].map(c => c.charCodeAt(0));
+
+it("still reads 140 s from the long clip after its TimecodeScale is edited from 1,000,000 to 1,000", () => {
+  const forged = fixture("opus-140s-low-bitrate.webm");
+  const at = indexOf(forged, [0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40]);
+  expect(at).toBeGreaterThan(0);
+  forged.set([0x83, 0x00, 0x03, 0xe8], at + 3); // TimecodeScale = 1,000 ns: every timestamp now claims 1/1000 of its length
+  const facts = audioFacts("audio/webm", forged);
+  expect(facts.seconds).not.toBeNull();
+  expect(Math.abs(facts.seconds! - 140)).toBeLessThan(0.3);
+});
+
+it("ignores an edited Ogg granule position", () => {
+  const forged = fixture("opus-2_5s.ogg");
+  for (let at = indexOf(forged, ascii("OggS")); at >= 0; at = indexOf(forged, ascii("OggS"), at + 4)) forged.fill(0, at + 6, at + 14);
+  expect(Math.abs(audioFacts("audio/ogg", forged).seconds! - 2.5)).toBeLessThan(0.3);
+});
+
+it.each(["aac-2_5s.m4a", "aac-fragmented-2_5s.mp4"])("ignores edited mdhd and mvhd durations and timescales in %s", name => {
+  const forged = fixture(name);
+  for (const box of ["mdhd", "mvhd"]) {
+    for (let at = indexOf(forged, ascii(box)); at >= 0; at = indexOf(forged, ascii(box), at + 4)) {
+      const v1 = forged[at + 4] === 1;
+      const scale = at + 4 + 4 + (v1 ? 16 : 8);
+      forged.set([0xff, 0xff, 0xff, 0xf0], scale); // a huge timescale makes the stated duration almost nothing
+      forged.fill(0, scale + 4, scale + 4 + (v1 ? 8 : 4)); // and the stated duration zero
+    }
+  }
+  expect(Math.abs(audioFacts("audio/mp4", forged).seconds! - 2.5)).toBeLessThan(0.3);
+});
