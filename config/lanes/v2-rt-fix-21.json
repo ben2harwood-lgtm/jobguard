@@ -38,7 +38,22 @@
         "packages/db/src/capture-repository.ts",
         "packages/ai/src/redteam/corpus/RT-01-money-words.v1.json",
         "packages/ai/src/redteam/corpus/RT-05-speech-realism.v1.json",
-        "packages/ai/src/redteam/redos-trim.test.ts"
+        "packages/ai/src/redteam/redos-trim.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/review/focused-review.tsx",
+        "apps/web/app/ui/review-proposal.test.tsx",
+        "apps/web/e2e/V2-SQ-D-rooms.spec.ts",
+        "packages/ai/src/redteam/RT-05-speech-realism.test.ts",
+        "packages/ai/src/redteam/amount-accounting.test.ts",
+        "packages/ai/src/redteam/corpus/RT-13-fuzz-metamorphic.v1.json",
+        "packages/ai/src/redteam/no-punctuation.ts",
+        "packages/ai/src/redteam/plain-draft-differential.test.ts",
+        "packages/ai/src/redteam/plain-draft-window-edges.test.ts",
+        "packages/ai/src/redteam/rt-fix-19.test.ts",
+        "packages/ai/src/redteam/test/plain-draft-oracle.ts",
+        "packages/ai/src/redteam/test/plain-draft-rt17-records.ts",
+        "packages/ai/src/redteam/test/plain-draft-rt17-records.v1.json",
+        "packages/core/src/job-understanding.ts",
+        "packages/db/test/capture.integration.test.ts"
       ]
     }
   }
