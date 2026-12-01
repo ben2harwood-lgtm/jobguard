@@ -435,6 +435,33 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
     for (const lines of [parseCaptureFixture("source", text).lines, readSpokenJob("source", text).lines])
       expect(lines.map(line => [line.description.value.replace(/ £400$/u, ""), line.unitPricePence.value])).toEqual([["Paint the walls", null], ["Make that opening wider", null]]);
   });
+  it("any work after make that stays an open line in its place, not only listed adjectives (review 7308415369)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = "fit door £100 then make that opening bigger £200 then paint wall £300";
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)]) {
+      const rows = job.lines.map(line => [line.description.value, line.unitPricePence.value]);
+      const open = rows.findIndex(([description]) => /make that opening bigger/u.test(String(description)));
+      expect(open).toBeGreaterThan(-1);
+      expect(rows[open]![1]).toBeNull();
+      expect(rows.findIndex(([description]) => /paint wall/u.test(String(description)))).toBeGreaterThan(open);
+    }
+  });
+  it.each(["make that £200", "make that two hundred", "make that price £200", "make that slightly less"])("a plain price correction adds no open line: %s", async said => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = `fit door £100 then ${said} then paint wall £300`;
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+      expect(job.lines.some(line => /^make that/iu.test(line.description.value))).toBe(false);
+  });
+  it("Reader A keeps recovered work in the room it was said in (review 7308415369)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const job = readSpokenJob("source", "Kitchen: fit door £100, make that opening wider £200. Bathroom: paint wall £300");
+    const open = job.lines.find(line => /make that opening wider/u.test(line.description.value))!;
+    const door = job.lines.find(line => /fit door/u.test(line.description.value))!;
+    const wall = job.lines.find(line => /paint wall/u.test(line.description.value))!;
+    expect(open.unitPricePence.value).toBeNull();
+    expect(open.areaKey).toBe(door.areaKey);
+    expect(open.areaKey).not.toBe(wall.areaKey);
+  });
   it("an amount quoted without any surrounding source words covers nothing", async () => {
     const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
     expect(unplacedAmountQuestions("deposit £100 then door £100", [], ["Is £100 right?"])).toHaveLength(2);

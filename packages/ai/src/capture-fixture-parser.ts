@@ -112,16 +112,17 @@ export const spokenCorrection = new RegExp(
 const correctionAtStart = new RegExp(spokenCorrection.source, "iuy");
 // #1127 review 7308140484: "make that opening wider" may be ordinary work, not a correction. Its words are kept as an
 // open line (no quantity, no price) and asked about, so the work is never lost; no said amount is kept.
-const correctionWorkPredicate = "good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close";
-const correctionNotObject = "price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|it|one|that|this|a|an|the|bit|lot|much|more|less|slightly|little|way";
-const correctionWork = new RegExp(`\\bmake\\s+that\\s+(?!(?:${correctionNotObject}|${numberWord})\\b)(?:[\\p{L}’'-]+\\s+){0,2}?[\\p{L}’'-]+\\s+(?:${correctionWorkPredicate})\\b`, "iu");
+// Not a closed list of work adjectives (#1127 review 7308415369): any words after "make that" that do not start with a
+// price word, a number or an article may be work ("make that opening bigger"), so they are kept, unpriced, and asked.
+const correctionNotObject = "price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|it|one|that|this|a|an|the|bit|lot|much|more|less|slightly|little|way|instead|euros?|pounds?|quid|each|plus|vat|extra|ex|inc|including|excluding|without|with|after|before|on|upon|following|having|given|thinking|considering|actually|sorry|um|uh|er|erm|well|so|now|just|really|again|then|in|at|for|to|by|from|if|when|once|since|as|because|once|okay|ok|right|yes|no|maybe|probably|say|call|about|around|roughly|approximately|nearly|almost|over|under|up|down|back|another|other|same";
+const correctionWork = new RegExp(`\\bmake\\s+that\\s+(?!(?:${correctionNotObject}|${numberWord})\\b)(?![\\p{L}’'-]*(?:${numberWord})\\b)[\\p{L}]{2}[\\p{L}’'-]+(?![\\d£$€])(?:\\s+(?!(?:for|at|and|then|or|but|hundred|thousand|pounds?|quid|${numberWord})\\b)[\\p{L}’'-]+){0,5}`, "iu");
 /** The ordinary work words said inside spoken corrections, with their source start: kept as open lines, never priced. */
-export function correctionWorkClauses(text: string, corrections: readonly Cell[]): { text: string; start: number }[] {
-  const seen = new Set<number>();
+export function correctionWorkClauses(text: string, corrections: readonly Cell[], seen = new Set<number>()): { text: string; start: number }[] {
   return corrections.flatMap(chunk => (chunk.correction ?? "").split("; ").flatMap(said => {
     const found = correctionWork.exec(said);
     const at = found ? text.indexOf(said, chunk.start) : -1;
-    if (!found || at < 0 || seen.has(at + found.index)) return [];
+    // "make that fit a fire door" names the replacement work itself: the correction question already covers it.
+    if (!found || at < 0 || seen.has(at + found.index) || spokenVerb.test(found[0].replace(/^make\s+that\s+/iu, ""))) return [];
     seen.add(at + found.index);
     return [{ text: found[0], start: at + found.index }];
   }));
@@ -654,15 +655,17 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
             ? extracted(rate.start, rate.value.length) : defaulted("Rate not stated exactly; never invented") },
         };
       });
-      for (const work of correctionWorkClauses(text, draft.corrections)) {
+      // Each correction's work words follow the line they were said after, in the order said.
+      const seenWork = new Set<number>();
+      lines = lines.flatMap((line, index) => [line, ...correctionWorkClauses(text, [draft.chunks[index]!], seenWork).map(work => {
         questions.push(question(correctionWorkQuestion(work.text)));
-        lines.push({
+        return {
           description: { value: work.text.slice(0, 500), provenance: extracted(work.start, Math.min(work.text.length, 500)) },
           quantity: { value: null, provenance: defaulted("Said inside a correction; confirm the quantity") },
           unit: { value: null, provenance: defaulted("Said inside a correction; confirm the unit") },
           unitPricePence: { value: null, provenance: defaulted("Said inside a correction; never priced") },
-        });
-      }
+        };
+      })]);
     } else {
       if (total.test(text)) questions.push(...draft.notes.map(question));
       const description = trimSourceText(text);

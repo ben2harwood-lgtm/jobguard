@@ -516,6 +516,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const head = { value: text.slice(draft.title.start + late, workEnd), start: draft.title.start + late };
     chunks.splice(0, chunks.filter(chunk => chunk.start < workEnd).length, head);
   }
+  const seenWork = new Set<number>();
   for (let index = 0; index < chunks.length; index++) {
     let chunk = chunks[index]!;
     // "Call it 800 pounds a room": a price said on its own is not work. Asked about, never placed.
@@ -560,16 +561,17 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const lineIndex = lines.length - 1;
     questions.push(...built.questions.map(question => ({ text: question.slice(0, 500), lineIndex })));
     if (chunk.correction) questions.push({ text: correctionQuestion(chunk.correction), lineIndex });
+    // #1127 reviews 7308140484, 7308415369: ordinary work said inside this correction ("make that opening wider") stays
+    // an open line right after it, in the room being described when it was said.
+    for (const work of chunk.correction ? correctionWorkClauses(text, [chunk], seenWork) : []) {
+      if (lines.some(line => line.description.provenance.kind === "extracted" && line.description.provenance.span.start === work.start)) continue;
+      const builtWork = readLine(sourceId, { value: work.text, start: work.start }, areaKey, current?.name ?? null, false);
+      lines.push(openNumbers(builtWork.line));
+      questions.push({ text: correctionWorkQuestion(work.text), lineIndex: lines.length - 1 });
+    }
     if (draft.spokenJoins && built.line.unitPricePence.value === null && !built.questions.some(question => /price|rate/iu.test(question)))
       questions.push({ text: `Confirm price: ${built.line.description.value.slice(0, 450)}`, lineIndex });
     if (reference.test(chunk.value)) questions.push({ text: `You said “${chunk.value.trim().slice(0, 200)}”. Check what this repeats; nothing was copied.`, lineIndex });
-  }
-  // #1127 review 7308140484: ordinary work said inside a correction ("make that opening wider") stays an open line.
-  for (const work of correctionWorkClauses(text, draft.corrections)) {
-    if (lines.some(line => line.description.provenance.kind === "extracted" && line.description.provenance.span.start === work.start)) continue;
-    const built = readLine(sourceId, { value: work.text, start: work.start }, current?.key ?? wholeJob(), current?.name ?? null, false);
-    lines.push(openNumbers(built.line));
-    questions.push({ text: correctionWorkQuestion(work.text), lineIndex: lines.length - 1 });
   }
   if (!lines.length) {
     const description = trimSourceText(text).slice(0, 500);
