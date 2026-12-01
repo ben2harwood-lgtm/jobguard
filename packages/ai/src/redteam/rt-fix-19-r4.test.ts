@@ -294,3 +294,24 @@ describe("RT-FIX-19 round 8: a cancellation where one name matches nothing (coor
     expect(amountAccounting(output, text).issues).toEqual([]);
   });
 });
+
+// RT-FIX-19 round 9 (Ben allowed, 1 Dec 10:07; round 3 of 3): pre-review 7310502526. New work after a several-name
+// cancellation never splits the names, so no cancelled item keeps its price.
+describe("RT-FIX-19 round 9: work after a several-name cancellation", () => {
+  const forms = ["Fix roof £500. Fit door £100. Paint wall £300. Cancel the door and the roof then fit a fence for £50.",
+    "Fix roof £500. Fit door £100. Paint wall £300. Cancel the door and the roof, then fit a fence for £50.",
+    "Fix roof £500. Fit door £100. Paint wall £300. Cancel the door and the roof, fit a fence £50.",
+    "fix roof five hundred pounds fit door a hundred pounds paint wall three hundred pounds cancel the door and the roof then fit a fence for 50 pounds"];
+  it.each(names.flatMap(name => forms.map(text => [name, text] as const)))("%s: %s", (name, text) => {
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, null, 30000, 5000]);
+    expect(questionsOf(output).some(q => /^A spoken correction/u.test(q) && /roof/u.test(q))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+  it.each(names)("%s: with no roof line, the followed line opens and the fence keeps £50", name => {
+    const text = "Fit door £100. Paint wall £300. Cancel the door and the roof then fit a fence for £50.";
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, null, 5000]);
+    expect(questionsOf(output).some(q => /^A spoken correction/u.test(q) && /roof/u.test(q))).toBe(true);
+  });
+});
