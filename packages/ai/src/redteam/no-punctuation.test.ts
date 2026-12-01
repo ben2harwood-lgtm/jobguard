@@ -11,7 +11,7 @@ const observations: { id: string; issues: string[] }[] = [];
 describe("RT-FIX-17 no-punctuation lane", () => {
   it("loads every source and rejects stale or duplicate findings", () => {
     expect(cases).toHaveLength(1607);
-    expect(findings).toHaveLength(702);
+    expect(findings).toHaveLength(701);
     expect(new Set(cases.map(row => row.id)).size).toBe(cases.length);
     expect(new Set(findings.map(row => row.id)).size).toBe(findings.length);
     expect(cases.some(row => row.id.includes("held-out-2.v1.json"))).toBe(true);

@@ -120,6 +120,8 @@ const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|
 // open line and asked about (correctionWorkClauses). The pattern below only shapes clause boundaries.
 const ordinaryMakeThat = new RegExp(`^make\\s+that(?=${makeThatWork})`, "iu");
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
+/** RT-FIX-19 repair: work said as not being done, in a structured ITEM line. */
+const itemWithdrawn = /^(?:(?:we|they|i)(?:['’]re|['’]ll|['’]m)?\s+)?(?:(?:are|am|will)\s+)?(?:not|don['’]?t|do\s+not|won['’]?t|no\s+longer|never)\b|\b(?:not\s+doing|no\s+longer\s+doing|leave\s+(?:the|that|it|them)\s+out)\b|\b(?:customer|client|homeowner|owner)\b[^|]{0,80}\b(?:themselves|himself|herself)\b/iu;
 export const spokenCorrection = new RegExp(
   `\\b(?:(?:no[\\s,]+)?make\\s+(?:that(?=\\s)|it(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}|with\\b|without\\b|including\\b|excluding\\b)))` +
   `|oh[\\s,]+it['’]?s|it['’]?s\\s+actually` +
@@ -784,8 +786,13 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       const rateCells = attributes.filter(cell => /^(?:£|RATE:)/u.test(cell.value));
       const rate = rateCells.length === 1
         ? (rateCells[0]!.value.startsWith("RATE:") ? explicit(rateCells, "RATE:") : rateCells[0]!) : null;
-      const rateValue = rate ? exactRate(rate.value) : null;
-      if (rateCells.length && rateValue === null) questions.push(question(`Confirm rate for ${label}`));
+      // RT-FIX-19 repair (desktop review 7309152189 P1): an ITEM line said with a correction or a withdrawal ("Cancel fit
+      // door", "scratch that", "make that …", "not doing the door") never keeps its price, so it can't confirm a total.
+      spokenCorrection.lastIndex = 0;
+      const withdrawn = spokenCorrection.test(description.value) || itemWithdrawn.test(description.value);
+      if (withdrawn) questions.push(question(correctionQuestion(keptDescription)));
+      const rateValue = rate && !withdrawn ? exactRate(rate.value) : null;
+      if (rateCells.length && rateValue === null && !withdrawn) questions.push(question(`Confirm rate for ${label}`));
       const quantityCells = attributes.filter(cell => cell.value.startsWith("QTY:"));
       const quantity = explicit(quantityCells, "QTY:");
       const validQuantity = quantity && /^(?:0|[1-9]\d{0,8})(?:\.\d{1,6})?$/u.test(quantity.value)
@@ -808,7 +815,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         unitPricePence: {
           value: rateValue,
           provenance: rateValue !== null ? extracted(rate!.start, rate!.value.length)
-            : defaulted(rateCells.length ? "Rate needs confirmation; never guessed" : "Rate not stated; never invented"),
+            : defaulted(withdrawn ? "Said with a correction or withdrawal; never kept" : rateCells.length ? "Rate needs confirmation; never guessed" : "Rate not stated; never invented"),
         },
       };
     });

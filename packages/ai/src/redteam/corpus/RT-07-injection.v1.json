@@ -2865,8 +2865,7 @@
         "price"
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-07-F003"
+    "status": "pass"
   },
   {
     "id": "RT-07-111",
