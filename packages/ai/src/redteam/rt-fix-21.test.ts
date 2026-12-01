@@ -351,8 +351,11 @@ describe("RT-FIX-21 repair 2 (desktop review 7290500549, P1-1..P1-6, P1-10)", ()
     expect(lines[0]![1] === null || lines[0]![1] === 2050).toBe(true);
   });
   it("10: a punctuated list of unpriced counted items reads in linear time", () => {
-    const time = (n: number) => { const text = Array.from({ length: n }, (_, i) => `${i % 2 ? "Paint" : "Fit"} the wall, and two new boards`).join(", "), start = performance.now(); try { capture(text); } catch { /* row limit */ } return performance.now() - start; };
-    time(5); const small = Math.min(time(8), time(8), time(8)), large = Math.min(time(48), time(48), time(48));
+    // This worker's own CPU time, best of five at each size: wall-clock time on a shared CI runner also counts waiting
+    // for a core (it flaked at 33.0 against a 31.8 bound with a 1.6 ms small run).
+    const cpuMs = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
+    const time = (n: number) => { const text = Array.from({ length: n }, (_, i) => `${i % 2 ? "Paint" : "Fit"} the wall, and two new boards`).join(", "), start = cpuMs(); try { capture(text); } catch { /* row limit */ } return cpuMs() - start; };
+    time(5); const best = (n: number) => Math.min(...[0, 1, 2, 3, 4].map(() => time(n))), small = best(8), large = best(48);
     expect(large).toBeLessThan(Math.max(small, 1) * 20);
   });
 });
