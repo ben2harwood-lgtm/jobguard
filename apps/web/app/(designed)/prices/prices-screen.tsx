@@ -133,7 +133,7 @@ type Conflict = { latest: Rate | null };
  */
 function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBookChanged: () => void; onStale: (why: Stale) => void; refresh: number }) {
   const [book, setBook] = useState<Book | null>(null), [loadFailed, setLoadFailed] = useState("");
-  const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<string | null>(null);
+  const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<{ rateId: string; revision: number } | null>(null);
   const [done, setDone] = useState(""), [failed, setFailed] = useState(""), [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   // Bound before this mounts: the page confirms the session first, so nothing here ever starts unbound.
@@ -143,13 +143,15 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
   const load = useCallback(async (): Promise<Book | null> => {
     const mine = ++loads.current;
     setLoadFailed("");
+    // The checker's answers may be out of date from here on, whether or not this load succeeds.
+    onBookChanged();
     try {
       const next = await call<unknown>(API);
       if (!isBook(next)) throw new PriceRequestError(undefined);
       if (next.session !== bound.current) { onStale("switched"); return null; }
       if (mine !== loads.current) return null;
       bound.current = next.session;
-      setBook(next); onBookChanged();
+      setBook(next);
       return next;
     } catch (error) {
       const code = (error as PriceRequestError).code, lost = lostSession(code);
@@ -191,7 +193,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
         // Keep the builder's edits; show what was saved instead and let them choose.
         lastAttempt.current = null;
         const reloaded = await load();
-        if (reloaded) setConflict({ latest: reloaded.rates.find(rate => rate.rateId === next.rateId) ?? null });
+        if (reloaded) setConflict({ latest: reloaded.rates.find(rate => rate.rateId === (next.rateId ?? next.newRateId)) ?? null });
       } else if (code === "PRICE_BOOK_VERSION_CONFLICT" || code === "PRICE_BOOK_COMMAND_CONFLICT") {
         lastAttempt.current = null; close(); await load();
       } else if (unconfirmed(code)) {
@@ -237,13 +239,17 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
           <div><h3 style={{ margin: 0 }}>{rate.name}</h3><p style={{ margin: "4px 0" }}><strong>{priceText(rate)}</strong></p><Tag tone={rate.kind === "labour" ? "blue" : rate.kind === "material" ? "amber" : ""}>{kindLabel[rate.kind]}</Tag></div>
           {canEdit && <div className="form-actions" style={{ flexWrap: "wrap" }}>
             <Action label={`Change ${rate.name}`} disabled={busy} onClick={() => { setDone(""); setFailed(""); setDraft(draftOf(rate)); }}>Change</Action>
-            <Action label={`Stop using ${rate.name}`} disabled={busy} onClick={() => { setFailed(""); setRetiring(rate.rateId); }}>Stop using</Action>
+            <Action label={`Stop using ${rate.name}`} disabled={busy} onClick={() => { setFailed(""); setRetiring({ rateId: rate.rateId, revision: rate.revision }); }}>Stop using</Action>
           </div>}
         </div>
-        {canEdit && retiring === rate.rateId && <div role="dialog" aria-label={`Stop using ${rate.name}`} className="form" style={{ marginTop: 8 }}>
+        {canEdit && retiring?.rateId === rate.rateId && <div role="dialog" aria-label={`Stop using ${rate.name}`} className="form" style={{ marginTop: 8 }}>
           <Note tone="warning">The checker will no longer use this price. Quotes already sent do not change.</Note>
+          {/* Changed elsewhere since this opened: the builder confirms again against what it is now. */}
+          {retiring.revision !== rate.revision && <div role="alert" data-testid="retire-changed"><Note tone="warning">Someone changed this price since you opened this. It is now {priceText(rate)}. Check it, then confirm again.</Note></div>}
           <div className="form-actions" style={{ flexWrap: "wrap" }}>
-            <Action primary disabled={busy} onClick={() => void send(draftOf(rate), true, `Stopped using “${rate.name}”.`)}>Stop using it</Action>
+            {retiring.revision !== rate.revision
+              ? <Action primary disabled={busy} onClick={() => setRetiring({ rateId: rate.rateId, revision: rate.revision })}>I have checked it</Action>
+              : <Action primary disabled={busy} onClick={() => void send({ ...draftOf(rate), revision: retiring.revision }, true, `Stopped using “${rate.name}”.`)}>Stop using it</Action>}
             <Action onClick={() => setRetiring(null)}>Keep it</Action>
           </div>
         </div>}
@@ -263,6 +269,9 @@ function StaleNotice({ why }: { why: Stale }) {
         <p><Action primary onClick={() => window.location.reload()}>Reload your prices</Action></p></>}</Note></div>
   </main>;
 }
+
+/** How often an open page re-checks its session without being asked (two windows side by side). */
+const QUIET_CHECK_MS = 5_000;
 
 /**
  * Coming back to the tab hides the whole page until the session is confirmed again: a sign-out or account switch
@@ -293,6 +302,15 @@ export function DesignedPrices() {
       if (lost) setStale(lost); else setChecking("failed");
     }
   }, [session]);
+  // A window beside another can stay in view without ever gaining focus while the other signs out or switches
+  // account. A quiet check every few seconds clears it anyway; it shows nothing unless the session has gone.
+  useEffect(() => {
+    if (!session || stale) return;
+    const timer = window.setInterval(() => void call<unknown>(API).then(
+      next => { if (isBook(next) && next.session !== session) setStale("switched"); },
+      error => { const lost = lostSession((error as PriceRequestError).code); if (lost) setStale(lost); }), QUIET_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [session, stale]);
   useEffect(() => {
     const listen = () => void revalidate();
     window.addEventListener("focus", listen); document.addEventListener("visibilitychange", listen);

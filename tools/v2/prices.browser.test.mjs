@@ -114,6 +114,36 @@ for (const width of [360, 1280]) {
       await editing.getByRole("button", { name: "Cancel", exact: true }).click();
       await check(`Priced from your prices: ${name}, £72.00 a unit.`);
 
+      // Back in the tab, the session check passes but the list fails: the £72 answer goes, as it may be out of date.
+      const bookUrl = `${origin}/api/v2-backend/price-book`;
+      let reads = 0;
+      await page.route(bookUrl, route => (reads++ === 0 ? route.continue() : route.abort()));
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(content).toContainText("Your prices could not be loaded just now");
+      await expect(content.getByTestId("check-result")).toHaveCount(0);
+      await page.unroute(bookUrl);
+      await content.getByRole("button", { name: "Try again", exact: true }).click();
+      await expect(content.getByTestId("rate-row").filter({ hasText: name })).toContainText("£72.00 each");
+
+      // A "Stop using" confirmation opened before someone else changed the price asks again, showing the new price.
+      await content.getByTestId("rate-row").filter({ hasText: name }).getByRole("button", { name: `Stop using ${name}`, exact: true }).click();
+      const third = await context.newPage();
+      try {
+        await third.goto(`${origin}/prices`);
+        const thirdContent = third.getByRole("main").getByTestId("prices-content");
+        await thirdContent.getByTestId("rate-row").filter({ hasText: name }).getByRole("button", { name: `Change ${name}`, exact: true }).click();
+        await thirdContent.getByTestId("rate-form").getByLabel("Price (£)", { exact: true }).fill("73");
+        await thirdContent.getByRole("button", { name: "Keep the change", exact: true }).click();
+        await expect(thirdContent.getByTestId("rate-row").filter({ hasText: name })).toContainText("£73.00 each");
+      } finally { await third.close(); }
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const confirmStop = content.getByRole("dialog", { name: `Stop using ${name}` });
+      await expect(confirmStop.getByTestId("retire-changed")).toContainText("It is now £73.00 each");
+      await expect(confirmStop.getByRole("button", { name: "Stop using it", exact: true })).toHaveCount(0);
+      await confirmStop.getByRole("button", { name: "I have checked it", exact: true }).click();
+      await expect(confirmStop.getByTestId("retire-changed")).toHaveCount(0);
+      await confirmStop.getByRole("button", { name: "Keep it", exact: true }).click();
+
       for (const button of await content.getByRole("button").all()) {
         const bounds = await button.boundingBox();
         assert.ok(bounds && bounds.height >= 44 && bounds.width >= 44, `Tap target too small: ${await button.innerText()}`);
@@ -191,9 +221,9 @@ for (const width of [360, 1280]) {
       await page.goto(`${origin}/prices?panel=sent`);
       await expect(page.getByRole("heading", { name: "Your messages" })).toBeVisible();
       await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+      // Signed out in a window beside this one: this window never gains focus, and still clears itself.
       await context.clearCookies();
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expect(page.getByTestId("prices-stale")).toContainText("You are signed out");
+      await expect(page.getByTestId("prices-stale")).toContainText("You are signed out", { timeout: 15_000 });
       await expect(page.getByText(kept)).toHaveCount(0);
       await expect(page.getByText("Your messages")).toHaveCount(0);
       await context.addCookies(storageState.cookies);

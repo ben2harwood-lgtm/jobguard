@@ -42,6 +42,10 @@ export function problems(draft: Draft): string[] {
   const out: string[] = [];
   if (!draft.name.trim()) out.push("Give the price a name, such as “Double socket”.");
   else if (draft.name.trim().length > 100) out.push("Keep the name to 100 characters.");
+  // packages/core reads punctuation inside an item or material name as a break, so no quote line could ever match it.
+  else if (draft.kind !== "labour" && /[^\p{L}\p{N}\s]/u.test(draft.name)) {
+    out.push("Use only letters, numbers and spaces in the name, such as “Self levelling compound”, so quote lines can match it.");
+  }
   const unit = draft.unit.trim().toLowerCase();
   if (!unit) out.push("Say what it is priced by, such as each, m2 or day.");
   else if (unit.length > 40) out.push("Keep “priced by” to 40 characters.");
@@ -92,7 +96,9 @@ export function attemptFor(last: Attempt | null, draft: Draft, retired: boolean,
 export function reconcile(draft: Draft, rates: readonly Rate[]): Draft {
   if (draft.rateId || !draft.newRateId) return draft;
   const kept = rates.find(rate => rate.rateId === draft.newRateId);
-  return kept ? { ...draft, rateId: kept.rateId, revision: kept.revision } : draft;
+  // Bound to revision 1, the one this add made, never to whatever the list now holds: if someone else has changed the
+  // rate since, the next save is refused as a version conflict and the builder compares the two instead.
+  return kept ? { ...draft, rateId: kept.rateId, revision: 1 } : draft;
 }
 
 export function pounds(pence: number): string {

@@ -68,7 +68,7 @@ describe("V2-Q92-UI price form", () => {
   it("opens a stored rate the form can save again without changing what it charges", () => {
     const material = row({});
     expect(draftOf(material).markup).toBe("12.5");
-    const renamed = { ...draftOf(material), name: "Tile adhesive (grey)" };
+    const renamed = { ...draftOf(material), name: "Grey tile adhesive" };
     expect(problems(renamed)).toEqual([]);
     expect(priceBookRateCommandV1.parse(commandFor(renamed, ids))).toMatchObject({ pencePerUnit: 1800, markupBasisPoints: 1250, unit: "bag", expectedRevision: 3 });
     const labour = row({ kind: "labour", name: "Labourer", trade: "Strip-out", unit: "hrs", pencePerUnit: 2500, markupBasisPoints: 0 });
@@ -128,6 +128,8 @@ describe("V2-Q92-UI price form", () => {
     expect([...heads]).toEqual([[adding.newRateId, 2]]);
     // Nothing kept: the form stays an add. A saved rate's form is never touched.
     expect(reconcile(corrected, [])).toBe(corrected);
+    // Changed by someone else since the add: still bound to revision 1, so the next save is a conflict to compare.
+    expect(reconcile(corrected, [{ ...listed, revision: 2, pencePerUnit: 7200 }])).toMatchObject({ rateId: adding.newRateId, revision: 1 });
     const changing = draftOf(listed);
     expect(reconcile(changing, [listed])).toBe(changing);
   });
@@ -153,6 +155,17 @@ describe("V2-Q92-UI price form", () => {
     expect(explain(joined!)[2]).toBe("Needs a price: this line names more than one item. Split it into one line per item.");
     expect(explain(none!)[2]).toBe("Needs a price: none of your prices fits this line. Nothing is guessed.");
     expect(explain({ source: "needs_price", unitPricePence: null, reason: "two_rates_fit" })[2]).toContain("two of your prices fit this line equally well");
+  });
+
+  it("refuses an item or material name no quote line could match, and allows it for labour", () => {
+    const words = "Use only letters, numbers and spaces in the name, such as “Self levelling compound”, so quote lines can match it.";
+    expect(problems(draft({ kind: "material", name: "Self-levelling compound", unit: "bag" }))).toEqual([words]);
+    expect(problems(draft({ name: "Double socket (white)" }))).toEqual([words]);
+    expect(problems(draft({ kind: "material", name: "Self levelling compound", unit: "bag" }))).toEqual([]);
+    expect(problems(draft({ kind: "labour", name: "Strip-out day", unit: "day" }))).toEqual([]);
+    const [line] = priceFromBook([{ description: "Self-levelling compound", unit: "bag", trade: "Other", unitPricePence: null }],
+      [{ rateId: "77777777-7777-4777-8777-000000000001", revision: 1, name: "Self-levelling compound", trade: "Other", kind: "material", unit: "bag", pencePerUnit: 900, markupBasisPoints: 0 }]);
+    expect(line!.source).toBe("needs_price");
   });
 
   it("gives each kind of price its own rule, and each rule's examples do what the matcher does", () => {
