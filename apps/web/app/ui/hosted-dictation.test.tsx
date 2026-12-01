@@ -27,7 +27,7 @@ const hooks = vi.hoisted(() => {
 vi.mock("react", async original => ({ ...await original<typeof React>(), ...hooks }));
 const hosted = vi.hoisted(() => ({
   supported: true, available: { available: true, maxSeconds: 120 },
-  recording: { stop: async () => ({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }) as { blob: Blob; seconds: number; heard?: boolean } | null, cancel: () => {} },
+  recording: { stop: async () => ({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }) as { blob: Blob; seconds: number; heard?: boolean } | { lost: true } | null, cancel: () => {} },
   result: { ok: true, text: "Kitchen. New worktop, £600." } as { ok: true; text: string } | { ok: false },
   calls: { start: 0, transcribe: 0, cancel: 0, probe: 0, prime: 0 },
   onLimit: null as null | (() => void),
@@ -36,7 +36,7 @@ const hosted = vi.hoisted(() => ({
   blocker: null as null | "no_microphone" | "no_recorder",
   micWait: null as null | Promise<void>,
   probeWait: null as null | Promise<void>,
-  onSegment: null as null | ((clip: { blob: Blob; seconds: number; heard?: boolean }) => void),
+  onSegment: null as null | ((clip: { blob: Blob; seconds: number; heard?: boolean } | { lost: true }) => void),
   answer: null as null | ((clip: { blob: Blob }) => Promise<{ ok: true; text: string } | { ok: false }>),
 }));
 vi.mock("./hosted-speech", () => ({
@@ -45,11 +45,12 @@ vi.mock("./hosted-speech", () => ({
   primeHostedAudio: () => { hosted.calls.prime++; },
   SPEECH_LEVEL: 0.15,
   hostedSpeechAvailable: async () => { hosted.calls.probe++; if (hosted.probeWait) await hosted.probeWait; return hosted.available; },
-  startHostedRecording: async (_max: number, onLimit: () => void, onNoData: () => void, onSegment?: (clip: { blob: Blob; seconds: number; heard?: boolean }) => void) => {
+  startHostedRecording: async (_max: number, onLimit: () => void, onNoData: () => void, onSegment?: (clip: { blob: Blob; seconds: number; heard?: boolean } | { lost: true }) => void) => {
     hosted.calls.start++; hosted.onLimit = onLimit; hosted.onNoData = onNoData; hosted.onSegment = onSegment ?? null;
     if (hosted.micWait) await hosted.micWait;
     return { stop: () => hosted.recording.stop(), cancel: () => { hosted.calls.cancel++; }, level: () => hosted.level, stopsAfterSeconds: 117 };
   },
+  isLost: (part: object) => "lost" in part,
   transcribeHostedClip: async (clip: { blob: Blob }) => { hosted.calls.transcribe++; return hosted.answer ? hosted.answer(clip) : hosted.result; },
 }));
 const local = vi.hoisted(() => ({ created: 0 }));
@@ -513,6 +514,21 @@ describe("words as you speak", () => {
     await reply("c1", { ok: true, text: "Kitchen." });
     s.button("Finish and show my words")!.props.onClick(); await flush();
     expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Soft words. (missed a few words) Kitchen.");
+  });
+
+  it("a phrase whose recorder failed shows as missed in its place, between phrases and at the end", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => ({ lost: true });
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!(clipOf("c1")); hosted.onSegment!({ lost: true }); hosted.onSegment!(clipOf("c3")); await flush();
+    expect(hosted.calls.transcribe).toBe(2); // nothing is sent for the lost phrase
+    await reply("c1", { ok: true, text: "Kitchen." });
+    await reply("c3", { ok: true, text: "Tiles, £300." });
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. (missed a few words) Tiles, £300. (missed a few words)");
+    expect(text(s.render())).toContain("Part of the recording failed on this device.");
   });
 
   it("a failed phrase is resent once by itself; if that works, nothing is missed", async () => {
