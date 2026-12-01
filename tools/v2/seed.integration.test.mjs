@@ -3247,6 +3247,69 @@ test("D4: a closed job briefs no crew, and its brief counts again once the job i
   assert.equal(JSON.parse(await crewBriefs.exportInternal(jobId, "tiler")).brief.trade, "tiler");
 });
 
+// Desktop Codex P1 on 0148f108: a command id is claimed once in the tenant. Retrying it against another job conflicts,
+// and the database refuses a second receipt for it on any job, so two jobs racing with one id can't both brief.
+test("a crew brief command retried against another job conflicts and briefs nothing there", async () => {
+  const { crewBriefs, command } = await briefSetup();
+  const { draftJob } = await draftForPlan(["Tiling"], ["Tile the porch"]);
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const first = command("tiler", { expectedVersion: (await latest())?.version ?? 0 });
+  // Desktop P3 on b6568469: an uppercase job id still files the event under the job's own id.
+  await crewBriefs.generate(jobId.toUpperCase(), first);
+  const { rows: events } = await admin.query(`SELECT subject_ref FROM app.audit_event
+    WHERE event_type = 'v2_crew_brief.generated' AND payload->'references'->>'commandId' = $1`, [first.commandId]);
+  assert.deepEqual(events.map(event => event.subject_ref), [jobId.toLowerCase()]);
+  await assert.rejects(crewBriefs.generate(draftJob, first), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
+  const { rows: [other] } = await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.v2_crew_brief WHERE job_id = $1) AS briefs,
+    (SELECT count(*)::int FROM app.v2_crew_brief_command WHERE job_id = $1) AS receipts`, [draftJob]);
+  assert.deepEqual(other, { briefs: 0, receipts: 0 });
+  // The same claim holds in the database for a writer that skips the lookup (the concurrent case).
+  const { rows: [receipt] } = await admin.query("SELECT * FROM app.v2_crew_brief_command WHERE command_id = $1", [first.commandId]);
+  await assert.rejects(admin.query(`INSERT INTO app.v2_crew_brief_command (tenant_id, job_id, command_id, trade,
+    expected_version, access_window, photo_ids, brief_version, actor_membership_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [receipt.tenant_id, draftJob, first.commandId, receipt.trade,
+    receipt.expected_version, receipt.access_window, receipt.photo_ids, receipt.brief_version, receipt.actor_membership_id]),
+    error => error.code === "23505" && error.constraint === "v2_crew_brief_command_once");
+  // Desktop P1 on b6568469: a database made before the claim existed gets it when 2107 runs again.
+  const claim = async () => (await admin.query(`SELECT count(*)::int AS n FROM pg_constraint
+    WHERE conrelid = 'app.v2_crew_brief_command'::regclass AND conname = 'v2_crew_brief_command_once'`)).rows[0].n;
+  await admin.query("ALTER TABLE app.v2_crew_brief_command DROP CONSTRAINT v2_crew_brief_command_once");
+  assert.equal(await claim(), 0);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
+  assert.equal(await claim(), 1);
+  await assert.rejects(crewBriefs.generate(draftJob, first), { code: "CREW_BRIEF_COMMAND_CONFLICT" });
+  // Desktop P1s on d6945276 and 1893d481: a brief whose own command has no receipt (the first D4 schema wrote none)
+  // stops the upgrade, even when a later unchanged command left a receipt for the same revision.
+  const current = await latest();
+  const later = command("tiler", { expectedVersion: current.version });
+  await crewBriefs.generate(jobId, later);
+  const { rows: [made] } = await admin.query(`SELECT command_id FROM app.v2_crew_brief
+    WHERE (job_id, trade, expected_version) = ($1, 'tiler', $2)`, [jobId, current.version - 1]);
+  assert.notEqual(made.command_id, later.commandId);
+  const { rows: [laterReceipt] } = await admin.query(`SELECT brief_version FROM app.v2_crew_brief_command
+    WHERE (job_id, command_id) = ($1, $2)`, [jobId, later.commandId]);
+  // A read brief's version is its stored expected_version plus one.
+  assert.equal(laterReceipt.brief_version, current.version - 1, "the later command's receipt points at the same revision");
+  const { rows: kept } = await admin.query("SELECT * FROM app.v2_crew_brief_command WHERE (job_id, command_id) = ($1, $2)",
+    [jobId, made.command_id]);
+  assert.equal(kept.length, 1);
+  await admin.query("DELETE FROM app.v2_crew_brief_command WHERE (job_id, command_id) = ($1, $2)", [jobId, made.command_id]);
+  try {
+    await assert.rejects(admin.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8")),
+      /a brief has no command receipt/u);
+    await admin.query("ROLLBACK");
+  } finally {
+    for (const row of kept) {
+      const columns = Object.keys(row);
+      await admin.query(`INSERT INTO app.v2_crew_brief_command (${columns.join(", ")})
+        VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")})`, columns.map(column => row[column]));
+    }
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_brief_command WHERE (job_id, command_id) = ($1, $2)",
+    [jobId, made.command_id])).rows[0].n, 1);
+});
+
 test("D4: a revoked or wrong-subject photo can't be picked, and a brief holding one reads as out of date", async () => {
   const { crewBriefs, tilingId, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
@@ -5756,6 +5819,26 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
   }
   assert.ok(firms[0].key !== firms[1].key);
   assert.ok(firms.some(firm => firm.seen.length > 0), "a firm still reads its own firm-owned events");
+});
+
+// #1139 desktop review at 3d7ed6e2 (held for 2106): a crew brief's audit event is its firm's only. Firm A's bound
+// practice session reads every brief event on its own jobs; firm B's reads none of them.
+test("D4: a crew brief's audit event is read by its own firm and by no other", async () => {
+  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
+    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
+    return withTenant(runtime, context, async db => ({
+      jobs: new Set((await db.$client.query("SELECT id::text FROM app.job")).rows.map(row => row.id)),
+      events: (await db.$client.query(`SELECT id::text, subject_ref FROM app.audit_event
+        WHERE event_type = 'v2_crew_brief.generated' ORDER BY sequence`)).rows }));
+  }));
+  const all = (await admin.query(`SELECT id::text, subject_ref FROM app.audit_event
+    WHERE tenant_id = $1 AND event_type = 'v2_crew_brief.generated' ORDER BY sequence`, [DEMO_TENANT_ID])).rows;
+  const [own, other] = firms;
+  const ownEvents = all.filter(event => own.jobs.has(event.subject_ref));
+  assert.ok(ownEvents.length > 0, "the suite generated briefs on firm A's jobs");
+  assert.deepEqual(own.events.map(event => event.id), ownEvents.map(event => event.id), "firm A reads each of its brief events");
+  assert.deepEqual(other.events.filter(event => own.jobs.has(event.subject_ref)), [], "firm B reads none of firm A's");
+  for (const firm of firms) assert.ok(firm.events.every(event => firm.jobs.has(event.subject_ref)), "and no firm reads a brief event on a job it can't see");
 });
 
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {

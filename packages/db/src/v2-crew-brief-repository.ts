@@ -186,13 +186,14 @@ export class CrewBriefRepository {
       // Serialise with plan edits and quote saves on the same job.
       await this.requireJob($client, context.tenantId, jobId, true);
 
-      const { rows: [prior] } = await $client.query<Receipt>(`
-        SELECT trade, expected_version AS "expectedVersion", access_window AS "accessWindow",
+      // The command id is the tenant's, not the job's: a retry of the same command against another job conflicts.
+      const { rows: [prior] } = await $client.query<Receipt & { jobId: string }>(`
+        SELECT job_id::text AS "jobId", trade, expected_version AS "expectedVersion", access_window AS "accessWindow",
           photo_ids::text[] AS "photoIds", actor_membership_id AS "actorMembershipId", brief_version AS "briefVersion"
-        FROM app.v2_crew_brief_command WHERE (tenant_id, job_id, command_id) = ($1, $2, $3)
-      `, [context.tenantId, jobId, command.commandId]);
+        FROM app.v2_crew_brief_command WHERE (tenant_id, command_id) = ($1, $2)
+      `, [context.tenantId, command.commandId]);
       if (prior) {
-        if (prior.actorMembershipId !== actor.id || prior.trade !== command.trade ||
+        if (prior.jobId !== jobId.toLowerCase() || prior.actorMembershipId !== actor.id || prior.trade !== command.trade ||
           prior.expectedVersion !== command.expectedVersion || prior.accessWindow !== command.accessWindow ||
           JSON.stringify(prior.photoIds) !== JSON.stringify(command.photoIds)) {
           throw new CrewBriefError("CREW_BRIEF_COMMAND_CONFLICT");
@@ -227,12 +228,16 @@ export class CrewBriefRepository {
         `, [...key, command.photoIds]);
       }
       const briefVersion = unchanged ? latest!.expectedVersion : command.expectedVersion;
+      // A concurrent use of the same command id on another job waits here and then conflicts, rolling this back.
       await $client.query(`
         INSERT INTO app.v2_crew_brief_command (tenant_id, job_id, command_id, trade, expected_version, access_window,
           photo_ids, brief_version, actor_membership_id)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       `, [context.tenantId, jobId, command.commandId, command.trade, command.expectedVersion, command.accessWindow,
-        command.photoIds, briefVersion, actor.id]);
+        command.photoIds, briefVersion, actor.id]).catch((error: { code?: string; constraint?: string }) => {
+        if (error.code === "23505" && error.constraint === "v2_crew_brief_command_once") throw new CrewBriefError("CREW_BRIEF_COMMAND_CONFLICT");
+        throw error;
+      });
       // A replay returned above, so each recorded command appends exactly one event in this transaction.
       await this.audit(database, actor.id, jobId, command, content, briefVersion, unchanged ? "unchanged" : "created");
       return publicBrief((await this.revision($client, context.tenantId, jobId, command.trade, briefVersion))!);
@@ -244,7 +249,7 @@ export class CrewBriefRepository {
     const sha = (value: unknown) => createHash("sha256").update(typeof value === "string" ? value : canonical(value)).digest("hex");
     // Identifiers and counts only; the free-text trade, access window and brief content are hashed.
     return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
-      eventType: "v2_crew_brief.generated", subjectType: "job", subjectRef: jobId,
+      eventType: "v2_crew_brief.generated", subjectType: "job", subjectRef: jobId.toLowerCase(),
       payload: {
         references: { commandId: command.commandId, quoteRevisionId: content.quoteRevisionId,
           expectedVersion: String(command.expectedVersion), briefVersion: String(briefVersion + 1), outcome,
