@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { parseCaptureFixture, plainDraft } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
+
+import { checkRT17Outcome, finishRT17Oracle } from "./test/plain-draft-rt17-records.js";
+afterAll(() => finishRT17Oracle("window/"));
+function historical(kind: string, actual: unknown) {
+  const id = `window/${kind}/${expect.getState().currentTestName}`;
+  return { toEqual: (original: unknown) => checkRT17Outcome(id, { output: actual }, { output: original }) };
+}
 
 const details = (length: number) => 'materials labour protection disposal and access '.repeat(20).slice(0, length - 1).trimEnd().padEnd(length, ' ');
 const cases = [
@@ -441,11 +448,11 @@ const expectedDrafts = [
 
 describe("RT-FIX-14 exact whole-text recognition (bb3dd576 baseline)", () => {
   it.each(cases.map(([label, text], index) => ({ label, text, index })))("$label", ({ text, index }) => {
-    expect(plainDraft(text)).toEqual(expectedDrafts[index]!(text));
+    historical("draft", plainDraft(text)).toEqual(expectedDrafts[index]!(text));
   });
   it("replacement amount crosses former window keeps the complete capture output", () => {
     const text = cases[0]![1];
-    expect(parseCaptureFixture("s", text)).toEqual({
+    historical("capture", parseCaptureFixture("s", text)).toEqual({
       title: {
         value: text.slice(0, 200),
         provenance: {
@@ -579,7 +586,7 @@ describe("RT-FIX-14 exact whole-text recognition (bb3dd576 baseline)", () => {
   });
   it("total cue beyond former window keeps the complete capture output", () => {
     const text = cases[1]![1];
-    expect(parseCaptureFixture("s", text)).toEqual({
+    historical("capture", parseCaptureFixture("s", text)).toEqual({
       title: {
         value: "Fit door £200",
         provenance: {
@@ -669,7 +676,7 @@ describe("RT-FIX-14 exact whole-text recognition (bb3dd576 baseline)", () => {
   });
   it("context room prefix with long spacing keeps the complete context-reader output", () => {
     const text = cases[15]![1];
-    expect(readSpokenJob("s", text)).toEqual({
+    historical("reader", readSpokenJob("s", text)).toEqual({
       version: "job-understanding.v1",
       title: {
         value: "Work described in your words",
@@ -820,7 +827,7 @@ describe("RT-FIX-14 exact whole-text recognition (bb3dd576 baseline)", () => {
   });
   it("context room fillers beyond window keeps the complete context-reader output", () => {
     const text = cases[16]![1];
-    expect(readSpokenJob("s", text)).toEqual({
+    historical("reader", readSpokenJob("s", text)).toEqual({
       version: "job-understanding.v1",
       title: {
         value: "Work described in your words",
@@ -1025,7 +1032,7 @@ describe("RT-FIX-14 correction amount far past the cue (bb3dd576 baseline)", () 
     const text = 'Fit door £200, actually ' + 'the door includes '.repeat(repetitions) + '£250, paint wall £300';
     expect(text).toHaveLength(length);
     expect(text.indexOf('£250') - text.indexOf('actually')).toBeGreaterThan(minimumDistance);
-    expect(parseCaptureFixture("s", text)).toEqual({
+    historical("capture", parseCaptureFixture("s", text)).toEqual({
       title: {
         value: text.slice(0, 200),
         provenance: {
@@ -1165,7 +1172,7 @@ describe("RT-FIX-14 correction amount far past the cue (bb3dd576 baseline)", () 
         }
       ]
     });
-    expect(readSpokenJob("s", text)).toEqual({
+    historical("reader", readSpokenJob("s", text)).toEqual({
       version: "job-understanding.v1",
       title: {
         value: "Work described in your words",

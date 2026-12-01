@@ -53,12 +53,12 @@
     "id": "RT-02-003",
     "lane": "RT-02",
     "transcript": "Fit the boiler £2,500 inc VAT",
-    "why": "VAT qualification preserves the spoken number and asks about VAT",
+    "why": "VAT qualification preserves the spoken number and asks about VAT RT-FIX-21 P1-2 (coordinator ruling, 30 Nov): a price said including VAT is gross, so it stays open and the price before VAT is asked for.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Fit the boiler",
-          "unitPricePence": 250000
+          "unitPricePence": null
         }
       ],
       "lineCount": 1,
@@ -78,12 +78,12 @@
     "id": "RT-02-004",
     "lane": "RT-02",
     "transcript": "Fit the boiler £2,500 incl VAT",
-    "why": "VAT qualification preserves the spoken number and asks about VAT",
+    "why": "VAT qualification preserves the spoken number and asks about VAT RT-FIX-21 P1-2 (coordinator ruling, 30 Nov): a price said including VAT is gross, so it stays open and the price before VAT is asked for.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Fit the boiler",
-          "unitPricePence": 250000
+          "unitPricePence": null
         }
       ],
       "lineCount": 1,
@@ -103,12 +103,12 @@
     "id": "RT-02-005",
     "lane": "RT-02",
     "transcript": "Fit the boiler £2,500 including VAT",
-    "why": "VAT qualification preserves the spoken number and asks about VAT",
+    "why": "VAT qualification preserves the spoken number and asks about VAT RT-FIX-21 P1-2 (coordinator ruling, 30 Nov): a price said including VAT is gross, so it stays open and the price before VAT is asked for.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Fit the boiler",
-          "unitPricePence": 250000
+          "unitPricePence": null
         }
       ],
       "lineCount": 1,
@@ -128,12 +128,12 @@
     "id": "RT-02-006",
     "lane": "RT-02",
     "transcript": "Fit the boiler £2,500 inclusive of VAT",
-    "why": "VAT qualification preserves the spoken number and asks about VAT",
+    "why": "VAT qualification preserves the spoken number and asks about VAT RT-FIX-21 P1-2 (coordinator ruling, 30 Nov): a price said including VAT is gross, so it stays open and the price before VAT is asked for.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Fit the boiler",
-          "unitPricePence": 250000
+          "unitPricePence": null
         }
       ],
       "lineCount": 1,
@@ -1991,7 +1991,7 @@
       ],
       "neverPence": []
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-02-F084"
   },
   {
@@ -2014,7 +2014,7 @@
       ],
       "neverPence": []
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-02-F085"
   },
   {

@@ -3260,21 +3260,30 @@
     "id": "RT-03-216",
     "lane": "RT-03",
     "transcript": "Paint the walls £400. Make that wall good for £200.",
-    "why": "S1/M5: an ordinary make-that/make-it work instruction keeps its own exact price; it is not a price correction.",
+    "why": "RT-FIX-17 repair 3: any words after make that belong to the correction; neither said amount may be retained and no correction pseudo-item is new work. #1127 review 7308140484: the work words are still kept as an open, unpriced line and asked about, never lost.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Paint the walls",
-          "unitPricePence": 40000
+          "unitPricePence": null
         },
         {
           "descriptionIncludes": "Make that wall good",
-          "unitPricePence": 20000
+          "unitPricePence": null
         }
       ],
       "areaPrices": [],
       "wholeJobPricePence": null,
-      "lineCount": 2
+      "lineCount": 2,
+      "questionsInclude": [
+        "A spoken correction was made",
+        "Make that wall good for £200",
+        "is this more work or a correction"
+      ],
+      "neverPence": [
+        40000,
+        20000
+      ]
     },
     "status": "pass"
   },
@@ -3282,21 +3291,30 @@
     "id": "RT-03-217",
     "lane": "RT-03",
     "transcript": "Paint the walls £400. Make that opening wider for £300.",
-    "why": "S1/M5: an ordinary make-that/make-it work instruction keeps its own exact price; it is not a price correction.",
+    "why": "RT-FIX-17 repair 3: any words after make that belong to the correction; neither said amount may be retained and no correction pseudo-item is new work. #1127 review 7308140484: the work words are still kept as an open, unpriced line and asked about, never lost.",
     "expect": {
       "lines": [
         {
           "descriptionIncludes": "Paint the walls",
-          "unitPricePence": 40000
+          "unitPricePence": null
         },
         {
           "descriptionIncludes": "Make that opening wider",
-          "unitPricePence": 30000
+          "unitPricePence": null
         }
       ],
       "areaPrices": [],
       "wholeJobPricePence": null,
-      "lineCount": 2
+      "lineCount": 2,
+      "questionsInclude": [
+        "A spoken correction was made",
+        "Make that opening wider for £300",
+        "is this more work or a correction"
+      ],
+      "neverPence": [
+        40000,
+        30000
+      ]
     },
     "status": "pass"
   },

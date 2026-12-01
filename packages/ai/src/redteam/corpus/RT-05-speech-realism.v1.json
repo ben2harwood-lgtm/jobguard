@@ -3307,7 +3307,7 @@
       "wholeJobPricePence": null,
       "lineCount": 1
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RV2-03"
   },
   {
@@ -3538,7 +3538,7 @@
       "wholeJobPricePence": null,
       "lineCount": 1
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RV2-03"
   },
   {
@@ -3984,7 +3984,7 @@
       "wholeJobPricePence": null,
       "lineCount": 1
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RV2-03"
   },
   {
@@ -4114,7 +4114,7 @@
       "wholeJobPricePence": null,
       "lineCount": 1
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RV2-03"
   },
   {
@@ -5405,8 +5405,7 @@
         20000
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-05-F003"
+    "status": "pass"
   },
   {
     "id": "RT-05-227",
