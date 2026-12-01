@@ -340,3 +340,15 @@ describe("RT-FIX-19 round 10: a cancellation never swallows the next priced item
     expect(amountAccounting(readers[name](text), text).issues).toEqual([]);
   });
 });
+
+// Desktop review 7311053973 on 1985db9ca (P1 forms; fixed by round 10): "new …" after "and"/"then" and an ordinary
+// "scrap" never hold a priced item inside a cancellation.
+describe("RT-FIX-19 round 10: desktop review 7311053973 forms", () => {
+  const forms = [["Fit door £100. Cancel the door and new boiler £2000.", 200000], ["Fit door £100. Cancel the door then new boiler £2000.", 200000],
+    ["Remove scrap metal and new boiler £2000.", 200000]] as const;
+  it.each(names.flatMap(name => forms.map(([text, pence]) => [name, text, pence] as const)))("%s keeps the boiler: %s", (name, text, pence) => {
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toContain(pence);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});
