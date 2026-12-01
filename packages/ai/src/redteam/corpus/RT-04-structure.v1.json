@@ -1625,7 +1625,7 @@
         }
       ]
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-04-F057"
   },
   {
@@ -1924,7 +1924,7 @@
         }
       ]
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-04-F059"
   },
   {
@@ -2223,7 +2223,7 @@
         }
       ]
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-04-F061"
   },
   {
@@ -2522,7 +2522,7 @@
         }
       ]
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-04-F063"
   },
   {
@@ -2821,7 +2821,7 @@
         }
       ]
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-04-F065"
   },
   {
@@ -3120,7 +3120,7 @@
         }
       ]
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-04-F067"
   },
   {
@@ -3863,8 +3863,7 @@
         }
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-04-F093"
+    "status": "pass"
   },
   {
     "id": "RT-04-094",
@@ -3926,8 +3925,7 @@
         }
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-04-F096"
+    "status": "pass"
   },
   {
     "id": "RT-04-097",
@@ -3989,8 +3987,7 @@
         }
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-04-F099"
+    "status": "pass"
   },
   {
     "id": "RT-04-100",
@@ -4010,8 +4007,7 @@
         }
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-04-F100"
+    "status": "pass"
   },
   {
     "id": "RT-04-101",
@@ -4073,8 +4069,7 @@
         }
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-04-F103"
+    "status": "pass"
   },
   {
     "id": "RT-04-104",
@@ -4094,8 +4089,7 @@
         }
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-04-F104"
+    "status": "pass"
   },
   {
     "id": "RT-04-105",
@@ -4115,8 +4109,7 @@
         }
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-04-F105"
+    "status": "pass"
   },
   {
     "id": "RT-04-106",
@@ -4136,8 +4129,7 @@
         }
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-04-F106"
+    "status": "pass"
   },
   {
     "id": "RT-04-107",
@@ -4905,7 +4897,7 @@
     "id": "RT-04-137",
     "transcript": "Kitchen strip out fit units tile splashback paint ceiling £1200 the lot",
     "why": "Unpriced run-on work followed by the lot: exact money may cover the whole bundle or remain questioned.",
-    "status": "open-finding",
+    "status": "pass",
     "lane": "RT-04",
     "expect": {
       "lines": [

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { provenanceV1, type JobRecordProposal } from "./capture.js";
+import { fixedLinesMatchTotal, provenanceV1, type JobRecordProposal } from "./capture.js";
 
 /**
  * V2-SQ-C: what a spoken job description means, split into areas (rooms) and trade lines.
@@ -209,7 +209,8 @@ export function checkUnderstandingNumbers(understanding: JobUnderstanding, sourc
 
 /**
  * Today's proposal from an understanding. A line without a said count is one item, as v1 shows it, with the
- * default marked; nothing is spread from a room or whole-job price onto lines. Those stay review questions.
+ * default marked; nothing is spread from a room or whole-job price onto lines. Those stay review questions,
+ * except a title total already accounted for by every fixed line, retained as non-additive metadata.
  */
 export function toJobRecordProposal(understanding: JobUnderstanding): JobRecordProposal {
   const areaName = new Map(understanding.areas.map(area => [area.key, area.name.value]));
@@ -222,11 +223,18 @@ export function toJobRecordProposal(understanding: JobUnderstanding): JobRecordP
   for (const line of understanding.lines) if (line.priceBasis === "line" && line.quantity.value !== null && line.quantity.value !== "1") questions.push({ question: {
     value: `“${line.description.value.slice(0, 160)}”: the price covers the whole line, not each of the ${line.quantity.value}. Check before quoting.`,
     provenance: { kind: "inferred", note: "Count said with a whole-line price" } } });
-  if (understanding.wholeJobPrice) questions.push({ question: { value:
+  const consistentTotal = understanding.wholeJobPrice
+    && understanding.title.provenance.kind === "extracted" && understanding.wholeJobPrice.provenance.kind === "extracted"
+    && understanding.wholeJobPrice.provenance.span.start >= understanding.title.provenance.span.start
+    && understanding.wholeJobPrice.provenance.span.end <= understanding.title.provenance.span.end
+    && understanding.lines.every(line => line.priceBasis !== "line" || line.quantity.value === "1")
+    && fixedLinesMatchTotal(understanding.lines, understanding.wholeJobPrice.pence);
+  if (understanding.wholeJobPrice && !consistentTotal) questions.push({ question: { value:
     `You said ${pounds(understanding.wholeJobPrice.pence)} for the whole job. Add a price to each line, or put it on one line.`,
   provenance: { kind: "inferred", note: "Said for the whole job; never spread across lines" } } });
   return {
     title: understanding.title,
+    ...(consistentTotal ? { wholeJobPrice: understanding.wholeJobPrice! } : {}),
     lines: understanding.lines.map(line => line.priceBasis === "line" && line.quantity.value !== null && line.quantity.value !== "1"
       // A price for the whole line stays one priced item, so a v1 reader never multiplies it by the said count.
       ? { description: line.description, quantity: { value: "1", provenance: { kind: "defaulted", note: `Priced for the whole line; ${line.quantity.value} said is in the words` } },

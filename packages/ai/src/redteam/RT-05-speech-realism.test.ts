@@ -54,7 +54,7 @@ describe("RT-05 disfluent money qualifiers", () => {
 
 describe("RT-05 independent symptoms of open P1 findings", () => {
   for (const path of paths) {
-    it.fails(`RT-05-F005 ${path}: a leading er does not discard a hundred pounds`, async () => {
+    (path === "reader" || path === "checked reader" ? it : it.fails)(`RT-05-F005 ${path}: a leading er does not discard a hundred pounds`, async () => {
       expect((await outcome(path, words(48))).prices).toEqual([10000]);
     });
   }
@@ -78,11 +78,11 @@ describe("RT-05 independent symptoms of open P1 findings", () => {
     const output = reader(words(number));
     expect(output.areas.find(area => area.key === output.lines[0]!.areaKey)?.name.value).toBe(room);
   });
-  it.fails("RT-05-F009: filler between items never turns the first work into a title", () => {
+  it("RT-05-F009: filler between items never turns the first work into a title", () => {
     const output = reader(words(170));
     expect(output.lines.some(line => /fit the door/iu.test(line.description.value))).toBe(true);
   });
-  it.fails("RT-05-F010: fronted sink remains in the work rather than only the title", () => {
+  it("RT-05-F010: fronted sink remains in the work rather than only the title", () => {
     expect(reader(words(47)).lines[0]!.description.value).toContain("sink");
   });
   it.fails("RT-05-F011: forty each is an exact rate for four doors", () => {

@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { browserLocalDictationAcquisitionV1, deepgramTranscriptSourceV1, jobRecordProposalV1, type JobRecordProposal } from "@jobguard/core";
-import { PracticeAccessError } from "./practice-session.js";
 import { SpeechAudioError } from "./speech-audio.js";
+import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 
 export class CaptureConflictError extends Error { readonly code = "CAPTURE_ID_REUSED"; }
@@ -10,6 +10,34 @@ export type PersistCapture = { practiceSessionDigest?: string; captureId: string
 
 export class CaptureRepository {
   constructor(private readonly pool: Pool) {}
+  /** RT-FIX-19: an exact retry (same practice session, text, source kind, acquisition metadata and pinned versions)
+   * finds the stored capture, so the caller replays it before drafting again; a later parser revision may draft a
+   * different proposal from the same words. Anything else returns null, and persist decides as strictly as before. */
+  async findExactRetry(context: VerifiedTenantContext, input: Omit<PersistCapture, "proposal">) {
+    const hash = createHash("sha256").update(Buffer.from(input.text, "utf8")).digest("hex");
+    return withTenant(this.pool, context, async (db) => {
+      if (input.practiceSessionDigest) {
+        const auth = (await db.$client.query("SELECT * FROM app.authenticate_practice_session($1)", [input.practiceSessionDigest])).rows[0];
+        if (!auth || auth.tenant_id !== context.tenantId) throw new PracticeAccessError("UNAUTHENTICATED");
+      }
+      await db.$client.query("SELECT pg_advisory_xact_lock(hashtext($1::uuid::text),hashtext('capture:' || $2::uuid::text))", [context.tenantId, input.captureId]);
+      // The same acquisition comparison as persist: the retired raw field is never stored, so it never decides a replay.
+      const acquisition = input.acquisition == null ? null : browserLocalDictationAcquisitionV1.parse(input.acquisition);
+      const existing = (await db.$client.query(`SELECT p.*,s.content_text,s.kind AS source_kind,
+        (s.acquisition_metadata - 'rawFinalText') IS NOT DISTINCT FROM $3::jsonb AS acquisition_matches
+        FROM app.job_record_proposal p JOIN app.capture_source s ON (s.tenant_id,s.id)=(p.tenant_id,p.source_id)
+        WHERE p.tenant_id=$1 AND p.capture_id=$2`, [context.tenantId, input.captureId, acquisition])).rows[0];
+      if (!existing) return null;
+      if (input.practiceSessionDigest) {
+        const owner = (await db.$client.query("SELECT 1 FROM app.job WHERE tenant_id=$1 AND id=$2 AND practice_session_digest=$3", [context.tenantId, existing.job_id, input.practiceSessionDigest])).rows[0];
+        if (!owner) return null;
+      }
+      const exact = existing.source_sha256 === hash && existing.content_text === input.text && existing.source_kind === (input.sourceKind ?? "text")
+        && existing.acquisition_matches && existing.prompt_version === input.promptVersion && existing.schema_version === input.schemaVersion
+        && existing.model === input.model;
+      return exact ? existing : null;
+    });
+  }
   async persist(context: VerifiedTenantContext, input: PersistCapture) {
     const proposal = jobRecordProposalV1.parse(input.proposal);
     const acquisition = input.acquisition == null ? null : browserLocalDictationAcquisitionV1.parse(input.acquisition);

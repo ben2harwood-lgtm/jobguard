@@ -23,7 +23,8 @@ describe("RT-FIX-1 description trimming", () => {
     expect(job.lines[0]!.description.value).toBe(text.slice(0, 500));
   });
 
-  test.fails("F-009 other regexes slow on 5,000 spaces (open, lane RT-06)", () => {
+  // RT-FIX-21 repair 4: F-009 is closed (linear trims and whitespace runs entered once), so this is a passing pin now.
+  test("F-009 other regexes stay fast on 5,000 spaces (closed by RT-FIX-21 repair 4)", () => {
     const text = `Paint walls${" ".repeat(5_000)}x`;
     const start = performance.now();
     readSpokenJob("redos", text);

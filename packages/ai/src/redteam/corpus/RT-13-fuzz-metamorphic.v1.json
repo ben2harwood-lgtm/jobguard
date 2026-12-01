@@ -431,8 +431,7 @@
       "wholeJobPricePence": null,
       "questionsInclude": []
     },
-    "status": "open-finding",
-    "finding": "RT-13-F004"
+    "status": "pass"
   },
   {
     "id": "RT-13-018",
@@ -631,7 +630,7 @@
       "wholeJobPricePence": null,
       "questionsInclude": []
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-13-F003"
   },
   {
