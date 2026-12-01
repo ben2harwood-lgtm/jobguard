@@ -30,12 +30,13 @@ export class PaymentScheduleRepository {
     this.fence();
     return withTenant(this.pool, context, async db => {
       const client = db.$client;
-      await this.freezeReachedStages(db, context.tenantId, jobId);
       // Desktop Codex P2 on the K5 train: READ COMMITTED gives each query its own snapshot. Every input is insert-only,
       // so an unchanged stamp before and after means no input committed in between; otherwise read again.
       for (let attempt = 0; attempt < 5; attempt++) {
+        // K5 review P2: the view is projected at the moment the freeze checked, so nothing it shows as due is unstored.
+        const now = await this.freezeReachedStages(db, context.tenantId, jobId);
         const stamp = await this.stamp(client, context.tenantId, jobId);
-        const view = await this.readOnce(client, context, jobId);
+        const view = await this.readOnce(client, context, jobId, now);
         if (await this.stamp(client, context.tenantId, jobId) === stamp) return view;
       }
       throw new PaymentScheduleError("SCHEDULE_STALE");
@@ -48,26 +49,27 @@ export class PaymentScheduleRepository {
    * approval stamped before the due moment that commits after the freeze is not counted and goes after the stage,
    * as it does for a task stage. Task and acceptance stages are already frozen by their own commands.
    */
-  private async freezeReachedStages(db: TenantTransaction, tenantId: string, jobId: string) {
+  private async freezeReachedStages(db: TenantTransaction, tenantId: string, jobId: string): Promise<string> {
     const client = db.$client;
+    const now = await this.clock(client);
     const reached = async () => {
       const head = await this.head(client, tenantId, jobId);
       const saved = await this.schedule(client, tenantId, jobId, head.revision);
       if (!saved) return null;
       const { facts } = await this.facts(client, tenantId, jobId, saved);
       const frozen = await this.frozenRows(client, tenantId, jobId, saved.quote_revision_id);
-      const now = await this.clock(client);
       const open = facts.flatMap(fact => fact.kind === "due" && saved.stages[fact.index]?.trigger.kind === "date" && fact.at <= now &&
         !frozen.some(row => row.index === fact.index) ? [fact] : []).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index);
       return open.length ? { head, saved, open } : null;
     };
-    if (!await reached()) return;
+    if (!await reached()) return now;
     await this.lock(client, tenantId, jobId);
     const found = await reached();
-    if (!found) return;
+    if (!found) return now;
     for (const fact of found.open) {
       await this.freeze(db, Number(found.head.net), found.saved, [fact.index], fact.at, randomUUID(), "system:billing_schedule");
     }
+    return now;
   }
 
   /** One statement, so one snapshot: how many rows each schedule input has for this job. */
@@ -83,7 +85,7 @@ export class PaymentScheduleRepository {
     return row!.stamp;
   }
 
-  private async readOnce(client: PoolClient, context: VerifiedTenantContext, jobId: string) {
+  private async readOnce(client: PoolClient, context: VerifiedTenantContext, jobId: string, now: string) {
     const head = await this.head(client, context.tenantId, jobId);
     const saved = await this.schedule(client, context.tenantId, jobId, head.revision);
     const tasks = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
@@ -92,7 +94,7 @@ export class PaymentScheduleRepository {
     if (!saved) return { ...base, schedule: null };
     const { facts } = await this.facts(client, context.tenantId, jobId, saved);
     const frozen = await this.frozenRows(client, context.tenantId, jobId, saved.quote_revision_id);
-    const projected = projectPaymentSchedule(Number(head.net), saved.stages, facts, await this.clock(client), frozen);
+    const projected = projectPaymentSchedule(Number(head.net), saved.stages, facts, now, frozen);
     // A trigger task that left the effective plan stays visible; its amount stays in the total.
     const drafts = await this.drafts(client, context.tenantId, jobId, saved.quote_revision_id);
     const stages = projected.stages.map((stage, index) => ({ ...stage, triggerRemoved: stage.status === "planned" &&

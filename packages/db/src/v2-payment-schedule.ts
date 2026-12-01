@@ -133,12 +133,16 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
   const priorVariations = new Map<string, number>();
   let extras = 0;
   let unallocated = 0;
-  // Share a change across the planned stages; an omission cannot reduce a stage already due.
+  // Share a change across the planned stages; an omission cannot reduce a stage already due. A balance that could not
+  // be shared before (an omission larger than what was planned) is carried into the next change, so a later addition
+  // first offsets it and the planned stages show only the net still to bill.
   const share = (delta: number) => {
     const planned = amounts.map((_, index) => index).filter(index => !due[index]);
     const weight = planned.reduce((sum, index) => sum + amounts[index]!, 0);
-    const target = money(weight + delta).pence;
-    if (!planned.length || target < 0) { unallocated = money(unallocated + delta).pence; return; }
+    const change = money(unallocated + delta).pence;
+    const target = money(weight + change).pence;
+    if (!planned.length || target < 0) { unallocated = change; return; }
+    unallocated = 0;
     let prefix = 0n;
     let assigned = 0;
     planned.forEach((index, position) => {

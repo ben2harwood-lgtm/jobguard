@@ -94,6 +94,33 @@ describe("K5A-2 frozen due stages", () => {
   const frozen = (index: number, minute: number, counted: string[], amountPence?: number) =>
     ({ index, at: t(minute), countedApprovalIds: counted, amountPence });
 
+  it("an omission larger than what is planned is offset by later additions and revisions", () => {
+    const halves = quarters.slice(0, 2).map(stage => ({ ...stage, split: { kind: "percentage" as const, value: "50" } }));
+    const rows = [frozen(0, 1, [], 5000)];
+    const revised = (approvalId: string, pence: number, at: string) =>
+      ({ kind: "extra" as const, variationId: "omit", approvalId, pence, at });
+    const shown = (facts: ReturnType<typeof approval>[]) => projectPaymentSchedule(10000, halves, facts, t(30), rows);
+    // £50 planned, then an £80 omission: the planned stage can't go below nothing, so -£80 waits unscheduled.
+    const omitted = shown([revised("o1", -8000, t(2))]);
+    expect([omitted.stages[1]!.amount, omitted.unscheduledExtras]).toEqual(["50.00", "-80.00"]);
+    expect(sum(omitted)).toBe(2000);
+    // A later £100 addition first offsets the -£80: the planned stage shows the net £70, nothing unscheduled.
+    const added = shown([revised("o1", -8000, t(2)), approval("add", 10000, t(3))]);
+    expect([added.stages[1]!.amount, added.unscheduledExtras]).toEqual(["70.00", "0.00"]);
+    expect(sum(added)).toBe(12000);
+    // The omission revised down to £20: the planned stage shows £30.
+    const smaller = shown([revised("o1", -8000, t(2)), revised("o2", -2000, t(3))]);
+    expect([smaller.stages[1]!.amount, smaller.unscheduledExtras]).toEqual(["30.00", "0.00"]);
+    expect(sum(smaller)).toBe(8000);
+    // An addition too small to cover it leaves the remainder unscheduled and the planned stage unchanged.
+    const partial = shown([revised("o1", -8000, t(2)), approval("add", 1000, t(3))]);
+    expect([partial.stages[1]!.amount, partial.unscheduledExtras]).toEqual(["50.00", "-70.00"]);
+    expect(sum(partial)).toBe(3000);
+    // An addition first, then the omission: the same net either way.
+    const reversed = shown([approval("add", 10000, t(2)), revised("o1", -8000, t(3))]);
+    expect([reversed.stages[1]!.amount, reversed.unscheduledExtras]).toEqual(["70.00", "0.00"]);
+  });
+
   it("an approval in row k's set but not row k-1's lands between due facts k-1 and k (three frozen rows)", () => {
     // "a" started before stage 1 froze but committed after it; stage 2's freeze counted it.
     const facts = [approval("a", 700, t(4)), approval("b", 300, t(5))];
