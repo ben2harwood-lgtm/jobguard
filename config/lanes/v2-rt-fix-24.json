@@ -15,7 +15,8 @@
         "docs/testing/spoken-quote-hardening/FINDINGS.md",
         "apps/web/app/ui/review-pricing.ts",
         "packages/db/src/review-repository.ts",
-        "packages/db/src/review-lineage-kind.test.ts"
+        "packages/db/src/review-lineage-kind.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/review/focused-review.test.tsx"
       ]
     }
   }

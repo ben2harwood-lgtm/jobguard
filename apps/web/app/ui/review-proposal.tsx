@@ -64,6 +64,8 @@ function isCombinedRow(line:Line){if(line.priceBasis==="room_total")return true;
 const isOne=(quantity:string|null)=>quantity!==null&&/^\s*\d+(?:\.\d+)?\s*$/u.test(quantity)&&Number(quantity)===1;
 function isOnePriceRow(line:Line){if(line.priceBasis==="room_total")return true;if(!line.parentScopeItemIds.length)return false;const parents=lines.filter(other=>line.parentScopeItemIds.includes(other.scopeItemId));
   return parents.length>0&&parents.every(parent=>parent.disposition==="merged")&&line.description===onePriceDescription(line.room,parents.map(parent=>parent.description))}
+// The parts of a split parent that still carry its work: every direct part not dismissed, whatever became of it after.
+function splitParts(parent:Line){return lines.filter(child=>child.parentScopeItemIds.length===1&&child.parentScopeItemIds[0]===parent.scopeItemId&&child.disposition!=="dismissed")}
 const priceReasons:string[]=[
   ...lines.filter(line=>!retired(line)&&priceProblem(priceText[line.id]??"")).map(line=>`Fix the price for ‘${line.description}’, then save.`),
   ...rooms.filter(room=>lines.some(line=>line.room===room&&countsTowardTotal(line))&&(roomMode[room]??"itemised")==="one"&&!undoOne[room]&&priceProblem(roomPriceText[room]??"")).map(room=>`Fix the room price for ${room}, then save.`),
@@ -108,7 +110,8 @@ const refuseReasons:string[]=[
   // its children, so rows that meet only above a split ancestor they share (a split, then a merge of one part) are valid.
   ...overlapReasons,
   // RT-FIX-24 repair 5 (split, Accept, split again): a split parent splits once; two sets of parts would count its work twice.
-  ...lines.filter(line=>line.disposition==="split"&&lines.filter(child=>child.parentScopeItemIds.length===1&&child.parentScopeItemIds[0]===line.scopeItemId&&countsTowardTotal(child)).length>2)
+  // Repair 6 (P1): parts merged or split onward still carry the parent's work, so every part not dismissed counts here.
+  ...lines.filter(line=>line.disposition==="split"&&splitParts(line).length>2)
     .map(line=>`‘${line.description}’ was split more than once, so its parts would count twice. Dismiss the extra parts, then save.`),
 ];
 const invalidPrice=priceReasons.length>0;
@@ -169,6 +172,8 @@ const unreadable=chosen.filter(x=>priceProblem(priceText[x.id]??""));if(unreadab
 const inflated=chosen.filter(x=>isCombinedRow(x)&&!isOne(x.quantity));if(inflated.length){setNotice(`${inflated.map(x=>`‘${x.description}’`).join(", ")} combines other rows, so its quantity stays 1. Set it back to 1 before merging.`);return}
 // RT-FIX-24 repair 5 (P1-2): rows that already hold the same work (a combined row and parts of work inside it) never merge.
 const overlapping=chosen.filter(x=>chosen.some(other=>other!==x&&conflictBetween(x,other)));if(overlapping.length){setNotice(`${overlapping.map(x=>`‘${x.description}’`).join(", ")} hold the same work, so merging them would count it twice. Untick the part rows.`);return}
+// RT-FIX-24 repair 6 (P1): rows from a parent split more than once never merge; the merge would hide the extra parts.
+const twice=chosen.filter(x=>[...ancestorsOf(x)].some(id=>{const parent=scopeIndex.get(id);return parent?.disposition==="split"&&splitParts(parent).length>2}));if(twice.length){setNotice(`${twice.map(x=>`‘${x.description}’`).join(", ")} comes from a row split more than once, so its work would count twice. Dismiss the extra parts first.`);return}
 const inside=chosen.filter(x=>combinedParents.has(x.scopeItemId)||chosen.some(other=>other!==x&&ancestorsOf(other).has(x.scopeItemId)));if(inside.length){setNotice(`${inside.map(x=>`‘${x.description}’`).join(", ")} is already counted inside a combined row, so it can’t be merged again. Untick it.`);return}setNotice("");setSelectedIds([]);endUndoFor(chosen.map(x=>x.id));const child:Line={id:crypto.randomUUID(),scopeItemId:crypto.randomUUID(),origin:"human",description:chosen.map(x=>x.description).join(" + "),room:chosen[0]!.room,category:chosen[0]!.category,quantity:"1",unit:"item",unitPricePence:combinedPrice(chosen).unitPricePence,disposition:"accepted",dismissalReason:null,parentScopeItemIds:chosen.map(x=>x.scopeItemId),sourceExcerpt:null};setReview(r=>({...r,lines:r.lines.map(x=>chosen.includes(x)?({...x,disposition:"merged"} as Line):x).concat(child)}))}
 // Once opened, keep the editor and its job panels connected through Scope navigation.
 const editorOpened=useRef(false);if(pricing)editorOpened.current=true;

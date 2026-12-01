@@ -447,6 +447,18 @@ describe("V2-SQ-N focused review screen", () => {
       expect(press("Save review").preventDefault).not.toHaveBeenCalled();
     });
 
+    it("forgets an applied room price on Clear room price, as on Undo (RT-FIX-24 repair 6 P2)", async () => {
+      await ready();
+      roomPrices.push(field("Room price Kitchen", "900"));
+      pressIn("Apply one price", kitchenDialog("£900.00"));
+      expect(press("Save review").preventDefault).not.toHaveBeenCalled();
+      // Clear itemises the room, so £900 is no longer applied: typed again without Apply, Save is stopped.
+      pressIn("Clear room price for Kitchen");
+      const save = press("Save review");
+      expect(save.preventDefault).toHaveBeenCalled();
+      expect(alert()).toBe("A room price above is not applied yet. Press Apply one price, or clear it, then save.");
+    });
+
     it("never matches a spelling the editor refuses: 12,50 is not £1,250 (desktop P1 on 99b31afc)", () => {
       const at = (value: string, applied: string) => pendingRoomChange({ querySelectorAll: (selector: string) =>
         selector.includes("Room price") ? [field("Room price Kitchen", value)] : [] } as unknown as ParentNode, new Map([["Kitchen", applied]]));
