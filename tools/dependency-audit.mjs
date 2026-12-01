@@ -23,6 +23,33 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   pathPrefix: "apps__mobile>expo>",
   reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
   expires: "2026-12-12",
+}), Object.freeze({
+  advisory: "GHSA-6jpm-p5cq-9q44",
+  module: "terser",
+  severity: "moderate",
+  // The fix (5.51.3, published 20 Nov 2026) is still inside the 14-day minimumReleaseAge until 4 Dec.
+  patched: ">=5.51.3",
+  pathPrefix: undefined,
+  reason: "fix 5.51.3 is inside the 14-day release-age rule until 4 Dec; build tooling only (sourcemap leak); bump due 4 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-06",
+}), Object.freeze({
+  advisory: "GHSA-w73w-hhm4-q25p",
+  module: "node-forge",
+  severity: "low",
+  // The fix (1.4.4, published 23 Nov 2026) is still inside the 14-day minimumReleaseAge until 7 Dec.
+  patched: ">=1.4.4",
+  pathPrefix: "apps__mobile>expo>",
+  reason: "fix 1.4.4 is inside the 14-day release-age rule until 7 Dec; Expo mobile dev tooling only; bump due 7 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-10",
+}), Object.freeze({
+  advisory: "GHSA-25mm-r35j-6hgm",
+  module: "tar",
+  severity: "high",
+  // The fix (8.0.0, published 28 Nov 2026) is a major bump still inside the 14-day minimumReleaseAge until 12 Dec.
+  patched: ">=8.0.0",
+  pathPrefix: "apps__mobile>expo>",
+  reason: "fix 8.0.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only; bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-14",
 })]);
 
 function applicableExceptions(report, counts, now) {
