@@ -663,3 +663,20 @@ describe("RT-FIX-21 fail-safe round 3: pre-review examples", () => {
     for (const line of job.lines) expect(line.quantity.value).not.toBe("3");
   });
 });
+
+describe("#1156 desktop review 7317100003: \"VAT is included\" after a price is a gross price", () => {
+  const totalSaved = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-vat-included")).lines
+    .reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0);
+  it.each(["Paint the wall £300 VAT is included", "Paint the wall £300 VAT's included", "Paint the wall £300, VAT is all included.", "In the kitchen paint the wall £300 VAT is included."])(
+    "the net rate stays open in both readers, the builder is asked, and the saved proposal prices nothing: %s", async text => {
+      expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(capture(text).questions.length).toBeGreaterThan(0);
+      expect(await totalSaved(text)).toBe(0);
+    });
+  it("\"VAT is not included\" keeps the said figure and still asks about VAT", () => {
+    const read = capture("Paint the wall £300 VAT is not included");
+    expect(read.lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+    expect(read.questions.map(q => q.question.value).join(" ")).toMatch(/Confirm VAT/u);
+  });
+});

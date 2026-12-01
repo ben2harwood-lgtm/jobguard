@@ -354,7 +354,8 @@ export function saidAmountOpen(before: string, after: string, rates: "open" | "l
 const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
 // RT-FIX-21 P1-2: VAT-inclusive words after a price (a gross figure).
 // RT-FIX-21 repair 5 (#1132 P1-8): the leading run starts only where whitespace starts, so a long run is scanned once.
-export const grossVat = /(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|(?<![\s,])[\s,]*\bvat\s+(?:inc(?:l|luded|lusive)?)\b/iu;
+// #1156 desktop review 7317100003: "£300 VAT is included" / "VAT's included" is a gross price too.
+export const grossVat = /(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|(?<![\s,])[\s,]*\bvat(?:\s+(?:is|are)(?:\s+all)?|['’]s)?\s+(?:inc(?:l|luded|lusive)?)\b/iu;
 /** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
 export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
 /** "All prices include VAT": every price said is gross. */
