@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rawfinaltext-cleanup": {
+      "branches": [
+        "codex/sandbox/rawfinaltext-cleanup"
+      ],
+      "note": "Practice-data clean-up of the old rawFinalText key (Ben approved, 30 Nov 2026). Practice databases only; the real run is a separate deploy step for Ben.",
+      "test": "pnpm --filter @jobguard/db exec vitest run test/raw-final-text-cleanup.integration.test.ts",
+      "allow": [
+        "packages/db/src/raw-final-text-cleanup.ts",
+        "packages/db/src/index.ts",
+        "packages/db/test/raw-final-text-cleanup.integration.test.ts",
+        "tools/ops/raw-final-text-cleanup.mjs",
+        "docs/operations/raw-final-text-cleanup.md"
+      ]
+    }
+  }
+}
