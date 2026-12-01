@@ -760,3 +760,25 @@ it("#1165 CI (V2-SQ-N): a room priced as one over two rows, switched to Itemised
   expect(sent(fetch)).toEqual(["review"]);
   expect((reviewBody(fetch).lines as { priceBasis?: string }[]).some(line => line.priceBasis === "room_total")).toBe(false);
 });
+it.each([false, true])("#1165 desktop review 7311714811 (money P1): Itemised then One price again never saves without the marker (after reload: %s)", async reloaded => {
+  const result = rooms([{ id: "a", description: "Rewire kitchen", room: "Kitchen", pence: 90000 }]);
+  if (reloaded) (result.review!.lines[0] as { priceBasis?: string }).priceBasis = "room_total";
+  const fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  if (!reloaded) { applyRoomPrice(p, "Kitchen", "900"); p.button(p.render(), "Save review").props.onClick(); await settle(); }
+  const before = fetch.mock.calls.length;
+  if (!reloaded) expect((reviewBody(fetch).lines as { priceBasis?: string }[]).some(l => l.priceBasis === "room_total")).toBe(true);
+  mode(p, "Kitchen", "itemised");
+  mode(p, "Kitchen", "one");
+  for (const action of ["Save review", "Confirm scope"]) { p.button(p.render(), action).props.onClick(); await settle(); expect(alerts(p.render())).toContain("The room price for Kitchen is not set"); }
+  expect(fetch.mock.calls.length).toBe(before);
+  // Setting the price again is what saves, with the marker back on.
+  input(p.render(), "Room price Kitchen").props.onChange({ target: { value: "900" } });
+  p.button(p.render(), "Set one price for Kitchen").props.onClick();
+  p.button(dialog(p.render())!, "Apply one price").props.onClick();
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  const saved = reviewBody(fetch, before).lines as { priceBasis?: string; disposition: string; quantity: string | null; unitPricePence: number | null }[];
+  expect(saved.some(l => l.priceBasis === "room_total")).toBe(true);
+  expect(countedPence(saved)).toBe(90000);
+});
