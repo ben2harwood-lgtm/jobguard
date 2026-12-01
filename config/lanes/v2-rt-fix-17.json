@@ -24,8 +24,8 @@
         "packages/ai/src/redteam/no-punctuation.test.ts",
         "packages/ai/src/redteam/no-punctuation.ts",
         "packages/ai/src/redteam/plain-draft-differential.test.ts",
-        "packages/ai/src/redteam/plain-draft-oracle.ts",
-        "packages/ai/src/redteam/plain-draft-rt17-records.ts",
+        "packages/ai/src/redteam/test/plain-draft-oracle.ts",
+        "packages/ai/src/redteam/test/plain-draft-rt17-records.ts",
         "packages/ai/src/redteam/plain-draft-rt17-records.v1.json",
         "packages/ai/src/redteam/plain-draft-window-edges.test.ts"
       ]

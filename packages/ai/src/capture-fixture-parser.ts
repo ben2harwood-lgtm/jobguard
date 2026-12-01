@@ -120,7 +120,7 @@ const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b|\bignore\s+(?:that|this|
 // Articles still permit noun-led replacements ("make that a fire door £200");
 // all other correction filler keeps the existing unbounded amount-waiting grammar.
 // A price word as the object is always a correction subject ("make that price for the same work £200").
-const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|price|prices|figure|amount|cost|rate|total|charge|quote|sum|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
+const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|price|prices|figure|amount|cost|rate|total|charge|quote|sum|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand|price|prices|figure|amount|cost|rate|total|charge|quote|sum|slightly|bit|little|tad|lot|much|way|even|far|more|less|somewhat|rather|quite|very|it|one)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
 const ordinaryMakeThat = new RegExp(`^make\\s+that(?=${makeThatWork})`, "iu");
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
 export const spokenCorrection = new RegExp(
@@ -364,6 +364,11 @@ export function plainItemBoundary(text: string, i: number, start: number,
       const roomNext = new RegExp(`^${roomPart}(?![\\p{L}])\\s+`, "iu").exec(nextAt(i + 1));
       if (roomNext && spokenVerb.test(nextAt(i + 1).slice(roomNext[0].length))) return 1;
     }
+    // RT-FIX-19 round 6: "Make that door fit properly for £200" keeps its object and predicate in one clause.
+    // Bounded: only a clause that began with "make that" within the last 80 characters is checked.
+    if (/\s/u.test(char) && i - start <= 80 && /^[\s,;.]*make\s+that\b/iu.test(text.slice(start, start + 16))
+      && /^make\s+that(?:\s+[\p{L}’'-]+){1,3}$/iu.test(visibleWorkText(text.slice(start, i)).trim())
+      && ordinaryMakeThat.test(visibleWorkText(text.slice(start, i + 1 + 40)).replace(/^[\s,;.]+/u, ""))) return 0;
     // Continuous speech: "strip out the old kitchen fit six base units" starts a new item at "fit".
     // RT-FIX-21 item 17: "New suite supply and fit for £3,600": a closing "supply and fit" before the price describes the work before it.
     if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && (spokenVerb.test(nextAt(i + 1)) || ordinaryMakeThat.test(nextAt(i + 1)))
@@ -539,7 +544,10 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   // A named withdrawal after a complete priced item in the same run ("paint wall £300 cancel that door") is its own
   // correction chunk, so it resolves against the item it names, never the work it was spoken after.
   const separated: Cell[] = [];
+  // Pence said in earlier chunks, kept as the loop advances (one read per chunk, never a rescan).
+  const earlierPence = new Set<number>();
   for (const [index, chunk] of chunks.entries()) {
+    if (index > 0) for (const amount of mentionedAmounts(chunks[index - 1]!.value)) if (amount.pence !== null) earlierPence.add(amount.pence);
     const cue = spokenCorrection.exec(chunk.value), head = cue ? chunk.value.slice(0, cue.index) : "";
     const said = cue ? chunk.value.slice(cue.index + cue[0].length) : "";
     // The name is the withdrawal's own first clause, up to any punctuation, digit or number word.
@@ -552,9 +560,13 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: chunk.value.slice(cue!.index), start: chunk.start + cue!.index });
       continue;
     }
-    if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length && !amounts(said).length && !mentionedAmounts(said).length
-      && named.length && !named.some(word => subjectWords(description(head)).includes(word))
-      && chunks.slice(0, index).some(earlier => subjectWords(description(earlier.value)).some(word => named.includes(word)))) {
+    // RT-FIX-19 round 6: "… cancel the door at £100" repeating the door's own price still names other work.
+    const repeatsNamed = (value: string) => mentionedAmounts(value).every(amount => amount.pence !== null && earlierPence.has(amount.pence));
+    if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length && (!mentionedAmounts(said).length || repeatsNamed(said))
+      // RT-FIX-19 round 5: the whole name decides ("cancel the front door" after "the back door …" names other work,
+      // although both say "door"); the earlier work must carry every named word.
+      && named.length && !named.every(word => subjectWords(description(head)).includes(word))
+      && chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))) {
       separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: chunk.value.slice(cue.index), start: chunk.start + cue.index });
     } else separated.push(chunk);
   }
@@ -574,7 +586,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       };
       // A newly recognised room clause can add a possible correction target,
       // never free a price that the existing correction boundary kept open.
-      const withdrawalSubject = description(chunk.value).split(new RegExp(`[,;.!?]|£?\\d|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!;
+      // RT-FIX-19 round 5: the target is the words after the withdrawal verb ("scrap the door" names the door, never "scrap").
+      const withdrawalSubject = description(withdrawal.test(cue[0]) ? chunk.value.slice(cue.index + cue[0].length) : chunk.value).split(new RegExp(`[,;.!?]|£?\\d|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!;
       const withdrawalNames = subjectWords(withdrawalSubject).filter(word => !(word in numberWords)
         && !/^(?:hundred|thousand|pounds?|quid|pence|and)$/u.test(word));
       const namedWithdrawalTargets = withdrawal.test(cue[0])
@@ -937,7 +950,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   // around them) and its wording excludes nothing ("plus materials", "labour only").
   const structuredOnly = text.split(/\r?\n/u).every(line => !line.trim() || /^\s*(?:JOB|ITEM):/u.test(line));
   const wholeJobPrice = titles.length === 1 && stated?.pence !== null && stated !== undefined && structuredOnly
-    && !/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only)\b|[+~–—]|\d\s*-\s*£?\d/iu.test(titleValue!)
+    // RT-FIX-19 round 5: a deposit, stage or part payment is never the whole-job price.
+    && !/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only|deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding)\b|[+~–—]|\d\s*-\s*£?\d/iu.test(titleValue!)
     && !/^\s*to\b/iu.test(titleValue!.slice(stated.index + stated.text.length))
     && !saidAmountOpen(titleValue!.slice(0, stated.index), titleValue!.slice(stated.index + stated.text.length))
     && fixedLinesMatchTotal(lines, stated.pence)
@@ -983,11 +997,49 @@ export function mentionsAmount(question: string, amount: string): boolean {
   const escaped = amount.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   return new RegExp(`(?<![\\p{N}])${escaped}(?![\\p{N}]|[.,]\\p{N})`, "iu").test(question);
 }
+/** RT-FIX-19 round 5: which said amounts each question owns. A question owns an amount it cites by position
+ * ("source characters 44-47"), or one inside words it quotes. When the same figure is said twice ("Make that £120.
+ * Paint wall £120."), quoting one occurrence never answers for the other. Linear in the text per question. */
+export function ownedAmounts(text: string, questions: readonly string[], said: readonly { index: number; text: string }[]): Set<number>[] {
+  // Said amounts are not always in source order; search them by position, report their own indexes.
+  const order = said.map((_, index) => index).sort((a, b) => said[a]!.index - said[b]!.index);
+  const starts = order.map(index => said[index]!.index);
+  const firstAtOrAfter = (at: number) => { let lo = 0, hi = starts.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (starts[mid]! < at) lo = mid + 1; else hi = mid; } return lo; };
+  return questions.map(question => {
+    const owned = new Set<number>();
+    for (const cited of question.matchAll(/source characters (\d+)-(\d+)/gu)) {
+      const at = firstAtOrAfter(Number(cited[1]) - 1), amount = order[at] === undefined ? undefined : said[order[at]!];
+      if (amount && amount.index === Number(cited[1]) - 1 && amount.index + amount.text.length === Number(cited[2])) owned.add(order[at]!);
+    }
+    // RT-FIX-19 round 6: a "Confirm price: <words>" question owns the occurrences inside its own words too.
+    const priceWords = /^Confirm price: (.{1,450}?)(?:; confirm what the stated amount includes\.)?$/u.exec(question)?.[1];
+    for (const quoted of [...question.matchAll(/“([^”]{1,400})”/gu), ...(priceWords ? [[priceWords, priceWords]] : [])]) {
+      const words = quoted[1]!.replace(/…$/u, "");
+      if (!words) continue;
+      for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1))
+        for (let k = firstAtOrAfter(at); k < order.length && said[order[k]!]!.index + said[order[k]!]!.text.length <= at + words.length; k++) owned.add(order[k]!);
+    }
+    return owned;
+  });
+}
+/** A correction question whose quoted words are one stretch of the source (a joined, repeated correction is not). */
+export function quotesItsCorrection(question: string, text: string): boolean {
+  const quoted = (/^A spoken correction was made: “([^”]{1,400})”/u.exec(question)?.[1]
+    ?? /^Confirm price: (.{1,450}?)(?:; confirm what the stated amount includes\.)?$/u.exec(question)?.[1])?.replace(/…$/u, "");
+  return !!quoted && text.includes(quoted);
+}
 export function unplacedAmountQuestions(text: string, prices: JobRecordProposal["lines"][number]["unitPricePence"][], questions: string[]): string[] {
   const placed = new Set(prices.flatMap(price => price.value !== null && price.provenance.kind === "extracted"
     ? [`${price.provenance.span.start}:${price.provenance.span.end}`] : []));
-  const asked = questions.join("\n");
-  return mentionedAmounts(text).filter(amount => !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
-    && !mentionsAmount(asked, amount.text))
+  // RT-FIX-19 round 5: a correction question quotes its own words, so it owns only the amounts inside them; another
+  // occurrence of the same figure ("Make that £120. Paint wall £120.") still needs its own question.
+  const said = mentionedAmounts(text), corrections = questions.filter(question => quotesItsCorrection(question, text));
+  const asked = questions.filter(question => !quotesItsCorrection(question, text)).join("\n");
+  const owned = corrections.length ? new Set(ownedAmounts(text, corrections, said).flatMap(set => [...set])) : new Set<number>();
+  const repeated = new Map<string, number>();
+  for (const amount of said) repeated.set(amount.text, (repeated.get(amount.text) ?? 0) + 1);
+  const correctionText = corrections.join("\n");
+  return said.filter((amount, index) => !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
+    && !mentionsAmount(asked, amount.text) && !owned.has(index) && !(repeated.get(amount.text)! === 1 && mentionsAmount(correctionText, amount.text)))
     .map(amount => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${amount.index + 1}-${amount.index + amount.text.length}). Which work is this price for? Confirm it before quoting.`);
 }
