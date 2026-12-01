@@ -571,3 +571,38 @@ it("repair 6 P1: one split, its two parts merged back, still saves", async () =>
   p.button(p.render(), "Save review").props.onClick(); await settle();
   expect(sent(fetch)).toEqual(["review"]);
 });
+it("#1165 review P2: a room-priced part split again is a split, so its sibling part is not reported as already counted", async () => {
+  const result = rooms([{ id: "x", description: "Paint walls", room: "Kitchen", pence: 20000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  p.button(p.render(), "Split Paint walls").props.onClick();
+  for (const part of ["A", "B"]) p.button(p.render(), `Accept Paint walls — part ${part}`).props.onClick();
+  p.button(p.render(), "Move Paint walls — part A").props.onClick();
+  input(p.render(), "New room name").props.onChange({ target: { value: "Lounge" } });
+  p.button(p.render(), "Move to new room").props.onClick();
+  applyRoomPrice(p, "Lounge", "300");
+  p.button(p.render(), "Split Paint walls — part A").props.onClick();
+  for (const part of ["A", "B"]) p.button(p.render(), `Accept Paint walls — part A — part ${part}`).props.onClick();
+  input(p.render(), "Price Paint walls — part B").props.onChange({ target: { value: "100" } });
+  for (const part of ["A", "B"]) input(p.render(), `Price Paint walls — part A — part ${part}`).props.onChange({ target: { value: "150" } });
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(alerts(p.render())).not.toMatch(/already (?:inside|counted)/u);
+  expect(sent(fetch)).toEqual(["review"]);
+});
+it("#1165 review P2: after reload a single-row room price can be cleared, and the row is then an ordinary item", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  applyRoomPrice(p, "Kitchen", "900");
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  const saved = reviewBody(fetch).lines;
+  hooks.reset();
+  const reloaded = { ...result, review: { ...result.review!, lines: saved } } as ReviewCaptureResult, again = server(reloaded);
+  vi.stubGlobal("fetch", again);
+  const q = panel(reloaded);
+  q.button(q.render(), "Clear room price for Kitchen").props.onClick();
+  input(q.render(), "Quantity Fit units").props.onChange({ target: { value: "2" } });
+  q.button(q.render(), "Save review").props.onClick(); await settle();
+  expect(sent(again)).toEqual(["review"]);
+  expect(reviewBody(again).lines[0]).not.toHaveProperty("priceBasis");
+});
