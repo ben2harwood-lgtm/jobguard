@@ -2,7 +2,7 @@
 import { jobPageFetch as fetch } from "./job-page-fetch";
 import {useEffect,useMemo,useRef,useState,type ReactNode}from"react";
 import {captureWorkspaceResponseV1,type CaptureWorkspaceResponse}from"@jobguard/api/capture-contracts";
-import {proposalReviewV1,assertReviewConfirmable,JOB_TRADES,statesPrice} from "@jobguard/core";
+import {proposalReviewV1,assertReviewConfirmable,JOB_TRADES,overlappingCountedRows,statesPrice} from "@jobguard/core";
 import{QuoteEditor}from"./quote-editor";
 import{absorbedText,combinedPrice,countsTowardTotal,splitChildQuantity,lineTotalPence,mergeableRows,onePriceBlocked,onePriceDescription,onePricePricedWording,ownEntry,moveToRoom,onePriceForRoom,originNote,pounds,priceFromText,renameRoom,roomName,roomsOf,roomTotal,roomTotalLabel,runningTotal,totalLabel,WHOLE_JOB,wholeJobLabel,wholeJobWords}from"./review-pricing";
 import { V2QuotePrompts } from "./v2-quote-prompts-panel";
@@ -83,22 +83,15 @@ const refuseReasons:string[]=[
   ...lines.filter(line=>countsTowardTotal(line)&&isCombinedRow(line)&&line.quantity!=="1").map(line=>isOnePriceRow(line)
     ?`‘${line.description}’ is the one price for ${line.room}, so its quantity stays 1. Set the quantity back to 1, or split the row to itemise it.`
     :`‘${line.description}’ combines other rows, so its quantity stays 1. Set the quantity back to 1, or split the row to itemise it.`),
-  // RT-FIX-24 repair 4 (P1-8): work a counted combined row consumed can't count again through another row's lineage
-  // (accepted again, then split): checked on every save and confirm, existing drafts included.
-  // Work is consumed where a combined row's own edge enters it (a merge edge). A split divides its parent's work between
-  // its children, so rows that meet only above a split ancestor they share (a split, then a merge of one part) are valid.
-  ...(()=>{const byScope=new Map(lines.map(row=>[row.scopeItemId,row]));
-    const reach=(start:Line)=>{const consumed=new Set<string>(),all=new Set<string>(),seen=new Set<string>();const stack=[start];
-      while(stack.length){const row=stack.pop()!;if(seen.has(row.scopeItemId))continue;seen.add(row.scopeItemId);const merge=isCombinedRow(row);
-        for(const id of row.parentScopeItemIds){all.add(id);if(merge)consumed.add(id);const parent=byScope.get(id);if(parent)stack.push(parent)}}
-      return{consumed,all}};
-    const counted=lines.filter(countsTowardTotal),reached=new Map(counted.map(row=>[row,reach(row)]));
-    const conflict=(one:Line,two:Line)=>{const a=reached.get(one)!,b=reached.get(two)!;if(a.all.has(two.scopeItemId)||b.all.has(one.scopeItemId))return false;
-      const shared=[...a.all].filter(id=>b.all.has(id)),under=new Set<string>();
-      for(const id of shared){const row=byScope.get(id);if(row?.disposition==="split")for(const above of ancestorsOf(row))under.add(above)}
-      return shared.some(id=>(a.consumed.has(id)||b.consumed.has(id))&&!under.has(id))};
-    return counted.filter(line=>!combinedParents.has(line.scopeItemId)).flatMap(line=>{const owner=counted.find(other=>other!==line&&isCombinedRow(other)&&conflict(line,other))??counted.find(other=>other!==line&&conflict(line,other));
-      return owner?[`‘${line.description}’ comes from work already counted inside ‘${owner.description}’. Undo the one price or split the combined row instead.`]:[]})})(),
+  // RT-FIX-24 repair 4 (P1-8), redone for pre-review 7309821189: work a counted row holds can't count again through
+  // another row's lineage. The same one-pass rule the server confirms with (packages/core overlappingCountedRows);
+  // a pair where one row is the other's ancestor is the "already counted inside" reason above.
+  ...(()=>{let pairs:{line:Line;owner:Line}[];try{pairs=overlappingCountedRows(lines,countsTowardTotal)}catch(error){return[(error as Error).message]}
+    const blamed=new Map<Line,Line>();
+    for(const pair of pairs){const[row,inside]=isCombinedRow(pair.line)&&!isCombinedRow(pair.owner)?[pair.owner,pair.line]:[pair.line,pair.owner];
+      if(combinedParents.has(row.scopeItemId)||ancestorsOf(row).has(inside.scopeItemId)||ancestorsOf(inside).has(row.scopeItemId))continue;
+      const prior=blamed.get(row);if(!prior||(!isCombinedRow(prior)&&isCombinedRow(inside)))blamed.set(row,inside)}
+    return lines.filter(line=>blamed.has(line)).map(line=>`‘${line.description}’ comes from work already counted inside ‘${blamed.get(line)!.description}’. Undo the one price or split the combined row instead.`)})(),
 ];
 const invalidPrice=priceReasons.length>0;
 async function save(){

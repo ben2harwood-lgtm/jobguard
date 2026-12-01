@@ -58,57 +58,130 @@ export function reconciliationSummary(review: ProposalReview) {
   };
 }
 
+type LineageRow = Pick<ProposalReview["lines"][number], "scopeItemId" | "parentScopeItemIds" | "disposition">;
+const MAX_LINEAGE_CLAIMS = 100_000;
+
 /**
- * A row that a merge, split or one room price replaced must not be confirmed beside the row that replaced it:
- * the same work would be charged twice. Every ancestor of an accepted row (through parentScopeItemIds) must be
- * retired (merged, split or dismissed), never accepted or still proposed.
+ * Pairs of counted rows that would charge the same work twice, found in one pass over the lineage.
+ *
+ * Each counted row claims pieces of the original rows' work. A row with no parents is its own piece. A combined row
+ * (two or more parents, or one merged parent) takes its parents' work whole. A part of a split takes a share of its
+ * parent's work, and two shares are separate only when they come from the same split row. So two rows overlap when
+ * one claims a piece the other also claims, either whole or as a share, or when both hold shares of one piece from two
+ * different splits of it (each split took that piece whole). The claims are kept in a tree of pieces so the check is
+ * one walk of that tree. `counts` says which rows count: the server counts accepted rows, the review screen also
+ * counts proposed ones. A row that comes from itself, or a lineage too large to check, is refused.
+ */
+export function overlappingCountedRows<T extends LineageRow>(lines: readonly T[], counts: (line: T) => boolean): { line: T; owner: T }[] {
+  const byScope = new Map<string, T>();
+  for (const line of lines) if (!byScope.has(line.scopeItemId)) byScope.set(line.scopeItemId, line);
+  // A tree of pieces: node 0 is the root; a node's key is its parent node plus either an original row or (split, part).
+  const nodeParent: number[] = [-1], nodeSplit: (string | null)[] = [null], nodeKey = new Map<string, number>();
+  const child = (parent: number, split: string | null, id: string) => {
+    const key = `${parent}|${split ?? ""}|${id}`;
+    let node = nodeKey.get(key);
+    if (node === undefined) { node = nodeParent.length; nodeParent.push(parent); nodeSplit.push(split); nodeKey.set(key, node); }
+    return node;
+  };
+  const claims = new Map<string, number[]>(), state = new Map<string, 1 | 2>();
+  let total = 0;
+  const claimsOf = (start: T): number[] => {
+    const stack: T[] = [start];
+    while (stack.length) {
+      const row = stack[stack.length - 1]!;
+      if (state.get(row.scopeItemId) === 2) { stack.pop(); continue; }
+      const parents = [...new Set(row.parentScopeItemIds)].map((id) => byScope.get(id)).filter((parent): parent is T => parent !== undefined);
+      if (state.get(row.scopeItemId) !== 1) {
+        state.set(row.scopeItemId, 1);
+        for (const parent of parents) {
+          const seen = state.get(parent.scopeItemId);
+          if (seen === 1) throw new ReviewIncompleteError("A row cannot come from itself");
+          if (seen === undefined) stack.push(parent);
+        }
+        continue;
+      }
+      let own: number[];
+      if (!parents.length) own = [child(0, null, row.scopeItemId)];
+      else if (parents.length === 1 && row.parentScopeItemIds.length === 1 && parents[0]!.disposition === "split") {
+        own = claims.get(parents[0]!.scopeItemId)!.map((node) => child(node, parents[0]!.scopeItemId, row.scopeItemId));
+      } else {
+        // A combined row that takes a piece whole already holds every share of it, so its shares of that piece drop.
+        const set = new Set(parents.flatMap((parent) => claims.get(parent.scopeItemId)!));
+        own = [...set].filter((node) => { for (let up = nodeParent[node]!; up > 0; up = nodeParent[up]!) if (set.has(up)) return false; return true; });
+      }
+      total += own.length;
+      if (total > MAX_LINEAGE_CLAIMS) throw new ReviewIncompleteError("This review's rows are too tangled to check; split or merge fewer rows");
+      claims.set(row.scopeItemId, own);
+      state.set(row.scopeItemId, 2);
+      stack.pop();
+    }
+    return claims.get(start.scopeItemId)!;
+  };
+  // Up to two different rows are enough to tell whether a set holds a row other than a given one.
+  type Two = T[];
+  const add = (into: Two, row: T) => { if (into.length < 2 && !into.includes(row)) into.push(row); };
+  const other = (set: Two, not: T) => set.find((row) => row !== not);
+  const owners = new Map<number, Two>();
+  const counted = lines.filter(counts);
+  for (const row of counted) for (const node of claimsOf(row)) { const set = owners.get(node) ?? []; add(set, row); owners.set(node, set); }
+  const found: { line: T; owner: T }[] = [], pairs = new Set<string>();
+  const report = (line: T, owner: T) => { const key = `${line.scopeItemId}|${owner.scopeItemId}`; if (!pairs.has(key)) { pairs.add(key); found.push({ line, owner }); } };
+  // Children are always numbered after their parents, so one backward sweep sees every subtree before its root.
+  const below: Two[] = nodeParent.map(() => []), groups: Map<string, Two>[] = nodeParent.map(() => new Map());
+  for (let node = nodeParent.length - 1; node >= 1; node--) {
+    const own = owners.get(node) ?? [];
+    if (own.length === 2) report(own[1]!, own[0]!);
+    const under: Two = [];
+    for (const set of groups[node]!.values()) for (const row of set) add(under, row);
+    for (const holder of own) { const row = other(under, holder); if (row) report(row, holder); }
+    const splits = [...groups[node]!.values()];
+    for (let i = 0; i < splits.length; i++) for (let j = i + 1; j < splits.length; j++) {
+      for (const row of splits[i]!) { const two = other(splits[j]!, row); if (two) { report(row, two); break; } }
+    }
+    const all: Two = [];
+    for (const row of own) add(all, row);
+    for (const row of under) add(all, row);
+    below[node] = all;
+    const parent = nodeParent[node]!, group = nodeSplit[node] ?? `whole:${node}`;
+    if (parent > 0) { const set = groups[parent]!.get(group) ?? []; for (const row of all) add(set, row); groups[parent]!.set(group, set); }
+  }
+  return found;
+}
+
+/**
+ * A row that a merge, split or one room price replaced must not be confirmed beside the row that replaced it, and
+ * two accepted rows must never hold the same work (pre-review 7309821189: one linear pass over the lineage).
  */
 export function assertNoReplacedRowCounted(review: ProposalReview): void {
   const byScope = new Map(review.lines.map((line) => [line.scopeItemId, line] as const));
-  for (const line of review.lines) {
-    if (line.disposition !== "accepted") continue;
-    const seen = new Set<string>(), queue = [...line.parentScopeItemIds];
-    while (queue.length) {
-      const id = queue.pop()!;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const parent = byScope.get(id);
-      if (!parent) continue;
-      if (parent.disposition === "accepted" || parent.disposition === "proposed") {
-        throw new ReviewIncompleteError("A replaced row cannot be confirmed beside the row that replaced it");
-      }
-      queue.push(...parent.parentScopeItemIds);
-    }
-  }
-  /* Seventh desktop review P1: two accepted rows can also overlap through a retired ancestor they share (a merge that
-   * took row A, beside a split part of A). The same rule as the review screen: work is consumed where a combined row's
-   * own edge enters it; a split divides its parent's work, so rows that meet only above a split they share are valid. */
-  const combined = (line: ProposalReview["lines"][number]) => line.parentScopeItemIds.length >= 2
-    || (line.parentScopeItemIds.length === 1 && byScope.get(line.parentScopeItemIds[0]!)?.disposition === "merged");
-  const ancestors = (line: ProposalReview["lines"][number]) => {
-    const seen = new Set<string>(), queue = [...line.parentScopeItemIds];
-    while (queue.length) { const id = queue.pop()!; if (seen.has(id)) continue; seen.add(id); queue.push(...(byScope.get(id)?.parentScopeItemIds ?? [])); }
-    return seen;
-  };
-  const reach = (start: ProposalReview["lines"][number]) => {
-    const consumed = new Set<string>(), all = new Set<string>(), seen = new Set<string>(), stack = [start];
+  // Every ancestor of an accepted row must be retired (merged, split or dismissed): memoised, so each row is read once.
+  const live = new Map<string, boolean>();
+  const liveAbove = (start: ProposalReview["lines"][number]): boolean => {
+    const stack = [start], entered = new Set<string>();
     while (stack.length) {
-      const row = stack.pop()!;
-      if (seen.has(row.scopeItemId)) continue;
-      seen.add(row.scopeItemId);
-      const merge = combined(row);
-      for (const id of row.parentScopeItemIds) { all.add(id); if (merge) consumed.add(id); const parent = byScope.get(id); if (parent) stack.push(parent); }
+      const row = stack[stack.length - 1]!;
+      if (live.has(row.scopeItemId)) { stack.pop(); continue; }
+      const parents = row.parentScopeItemIds.map((id) => byScope.get(id)).filter((parent) => parent !== undefined);
+      if (!entered.has(row.scopeItemId)) {
+        entered.add(row.scopeItemId);
+        for (const parent of parents) {
+          if (!live.has(parent.scopeItemId)) {
+            if (entered.has(parent.scopeItemId)) throw new ReviewIncompleteError("A row cannot come from itself");
+            stack.push(parent);
+          }
+        }
+        continue;
+      }
+      live.set(row.scopeItemId, parents.some((parent) => parent.disposition === "accepted" || parent.disposition === "proposed" || live.get(parent.scopeItemId) === true));
+      stack.pop();
     }
-    return { consumed, all };
+    return live.get(start.scopeItemId)!;
   };
-  const accepted = review.lines.filter((line) => line.disposition === "accepted"), reached = new Map(accepted.map((line) => [line, reach(line)] as const));
-  for (let i = 0; i < accepted.length; i++) for (let j = i + 1; j < accepted.length; j++) {
-    const a = reached.get(accepted[i]!)!, b = reached.get(accepted[j]!)!;
-    const shared = [...a.all].filter((id) => b.all.has(id)), under = new Set<string>();
-    for (const id of shared) { const row = byScope.get(id); if (row?.disposition === "split") for (const above of ancestors(row)) under.add(above); }
-    if (shared.some((id) => (a.consumed.has(id) || b.consumed.has(id)) && !under.has(id))) {
-      throw new ReviewIncompleteError("A replaced row cannot be confirmed beside the row that replaced it");
-    }
+  for (const line of review.lines) {
+    if (line.disposition === "accepted" && liveAbove(line)) throw new ReviewIncompleteError("A replaced row cannot be confirmed beside the row that replaced it");
+  }
+  if (overlappingCountedRows(review.lines, (line) => line.disposition === "accepted").length) {
+    throw new ReviewIncompleteError("A replaced row cannot be confirmed beside the row that replaced it");
   }
 }
 

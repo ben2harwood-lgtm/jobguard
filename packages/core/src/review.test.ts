@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertReviewConfirmable, reconciliationSummary, ReviewIncompleteError, type ProposalReview } from "./review.js";
+import { assertReviewConfirmable, overlappingCountedRows, reconciliationSummary, ReviewIncompleteError, type ProposalReview } from "./review.js";
 const id=(n:number)=>`${String(n).padStart(8,"0")}-0000-4000-8000-000000000000`;
 const base:ProposalReview={version:"proposal_review_v1",reviewId:id(1),proposalId:id(2),jobId:id(3),revision:0,lines:[{id:id(4),scopeItemId:id(5),origin:"proposal",description:"Fit units",room:"Kitchen",category:"Joinery",quantity:"1",unit:"item",unitPricePence:null,disposition:"accepted",dismissalReason:null,parentScopeItemIds:[],sourceExcerpt:"Fit base cabinets"},{id:id(6),scopeItemId:id(7),origin:"proposal",description:"Old line",room:"Kitchen",category:"Other",quantity:null,unit:null,unitPricePence:null,disposition:"dismissed",dismissalReason:"Duplicate",parentScopeItemIds:[],sourceExcerpt:"old line"},{id:id(8),scopeItemId:id(9),origin:"human",description:"Protect floor",room:"Kitchen",category:"Preparation",quantity:"1",unit:"item",unitPricePence:null,disposition:"accepted",dismissalReason:null,parentScopeItemIds:[],sourceExcerpt:null}],questions:[{id:id(10),question:"Confirm disposal",blocking:false,disposition:"carry_to_quote",answer:null}]};
 describe("proposal review",()=>{it("reports distinct reconciliation categories without a completeness claim",()=>expect(reconciliationSummary(base)).toEqual({proposed:2,accepted:2,dismissed:1,splitOrMerged:0,humanAdded:1}));it("requires an explicit disposition for every question",()=>expect(()=>assertReviewConfirmable({...base,questions:[{...base.questions[0]!,disposition:"unresolved"}]})).toThrow(ReviewIncompleteError));it("allows unknown rates for M1-4 but requires scope quantity and unit",()=>{expect(()=>assertReviewConfirmable(base)).not.toThrow();expect(()=>assertReviewConfirmable({...base,lines:[{...base.lines[0]!,quantity:null}]})).toThrow(/quantity/u);});});
@@ -35,4 +35,29 @@ describe("replaced rows are never counted twice",()=>{
 });
 describe("#1132 review: a confirmed row past the quote limit",()=>{
   it("is refused with the row named, never left for the database to overflow",()=>{expect(()=>assertReviewConfirmable({...base,lines:[{...base.lines[0]!,quantity:"2",unitPricePence:1_000_000_000_000},...base.lines.slice(1)]})).toThrow(/Fit units: the price times the quantity is beyond the quote limit/u);expect(()=>assertReviewConfirmable({...base,lines:[{...base.lines[0]!,quantity:"2",unitPricePence:500_000_000_000},...base.lines.slice(1)]})).not.toThrow();});
+});
+
+// Pre-review 7309821189 P1-1/P1-2: one pass over the lineage, with the shapes the earlier rule let through.
+describe("overlapping counted rows",()=>{
+  type D=ProposalReview["lines"][number]["disposition"];
+  const shape=(rows:[string,D,string[]][])=>{const n=new Map(rows.map(([name],k)=>[name,id(100+k)]));return rows.map(([name,disposition,parents])=>({scopeItemId:n.get(name)!,parentScopeItemIds:parents.map(p=>n.get(p)!),disposition}))};
+  const overlaps=(rows:[string,D,string[]][])=>overlappingCountedRows(shape(rows),line=>line.disposition==="accepted").length>0;
+  it("refuses [P,Q] to R, R split, R1 accepted, R2 merged into T=[R2,Z,P]",()=>expect(overlaps([["P","merged",[]],["Q","merged",[]],["R","split",["P","Q"]],["R1","accepted",["R"]],["R2","merged",["R"]],["Z","merged",[]],["T","accepted",["R2","Z","P"]]])).toBe(true));
+  it("refuses [A,B] to M, M split, N=[A,M2] beside M1",()=>expect(overlaps([["A","merged",[]],["B","merged",[]],["M","split",["A","B"]],["M1","accepted",["M"]],["M2","merged",["M"]],["N","accepted",["A","M2"]]])).toBe(true));
+  it("refuses parts of two different splits of the same work",()=>expect(overlaps([["R","merged",[]],["Q","merged",[]],["S","merged",[]],["C","split",["R","Q"]],["D","split",["R","S"]],["C1","accepted",["C"]],["D1","accepted",["D"]]])).toBe(true));
+  it("allows sibling parts, a merge of one part beside the other, and parts of two splits of different work",()=>{
+    expect(overlaps([["A","split",[]],["A1","accepted",["A"]],["A2","accepted",["A"]]])).toBe(false);
+    expect(overlaps([["A","split",[]],["B","merged",[]],["A1","merged",["A"]],["A2","accepted",["A"]],["M","accepted",["A1","B"]]])).toBe(false);
+    expect(overlaps([["A","split",[]],["B","split",[]],["A1","accepted",["A"]],["B1","accepted",["B"]],["A2","merged",["A"]],["B2","merged",["B"]],["M","accepted",["A2","B2"]]])).toBe(false);
+  });
+  it("refuses a row that comes from itself, directly or through a cycle",()=>{
+    expect(()=>overlappingCountedRows([{scopeItemId:id(1),parentScopeItemIds:[id(1)],disposition:"accepted"}],()=>true)).toThrow(/from itself/u);
+    expect(()=>overlappingCountedRows([{scopeItemId:id(1),parentScopeItemIds:[id(2)],disposition:"accepted"},{scopeItemId:id(2),parentScopeItemIds:[id(1)],disposition:"merged"}],()=>true)).toThrow(/from itself/u);
+  });
+  it("ignores a parent the review doesn't hold and repeated parent ids",()=>expect(overlaps([["A","merged",[]],["M","accepted",["A","A"]]])).toBe(false));
+  it("confirmation refuses the pre-review shape",()=>{
+    const named=shape([["P","merged",[]],["Q","merged",[]],["R","split",["P","Q"]],["R1","accepted",["R"]],["R2","merged",["R"]],["Z","merged",[]],["T","accepted",["R2","Z","P"]]]);
+    const lines=named.map((row,k)=>({...base.lines[0]!,id:id(200+k),...row}));
+    expect(()=>assertReviewConfirmable({...base,lines:[...base.lines,...lines]})).toThrow(/replaced row/u);
+  });
 });
