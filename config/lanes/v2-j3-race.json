@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-j3-race": {
+      "branches": [
+        "claude/project-thread-trp08u-j3race"
+      ],
+      "note": "v2/main e2e fix: DEMO-J3-integrity requested the final check right after locking, but the lock already queues attempt 1 and the scheduled worker can freeze it first, so the request was refused as FINAL_CHECK_SOURCE_CHANGED or FINAL_CHECK_PENDING. The spec now accepts exactly those two refusals once the check has left unlocked. Spec only; no source, table or migration change.",
+      "allow": [
+        "apps/web/e2e/DEMO-J3-integrity.spec.ts"
+      ]
+    }
+  }
+}

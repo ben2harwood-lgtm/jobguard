@@ -9,30 +9,48 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   advisory: "GHSA-fc5q-39xc-vjpf",
   module: "picomatch",
   severity: "high",
+  // pnpm's registry report uses this exact sentinel for an unfixable advisory.
+  patched: "<0.0.0",
+  pathPrefix: undefined,
   reason: "no patched release; dev/build tooling only; Ben 17 Nov 2026",
   expires: "2026-12-17",
+}), Object.freeze({
+  advisory: "GHSA-ghv9-86vm-4v8m",
+  module: "cross-spawn",
+  severity: "critical",
+  // The fix (7.1.0, published 28 Nov 2026) is still inside the 14-day minimumReleaseAge, so it cannot be installed yet.
+  patched: ">=7.1.0",
+  pathPrefix: "apps__mobile>expo>@expo/cli>",
+  reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile CLI dev tooling only; bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-12",
 })]);
 
-function applicableException(report, counts, now) {
-  const exception = AUDIT_EXCEPTIONS[0];
-  if (!Number.isFinite(now.getTime()) || now.toISOString().slice(0, 10) > exception.expires) return;
+function applicableExceptions(report, counts, now) {
+  if (!Number.isFinite(now.getTime())) return;
+  const today = now.toISOString().slice(0, 10);
   const advisories = report.advisories;
   if (!advisories || typeof advisories !== "object" || Array.isArray(advisories)) return;
   const entries = Object.values(advisories);
   if (!entries.length) return;
-  if (!entries.every((entry) => entry?.github_advisory_id === exception.advisory &&
-    entry.module_name === exception.module && entry.severity === exception.severity &&
-    // pnpm's registry report uses this exact sentinel for an unfixable advisory.
-    entry.patched_versions === "<0.0.0" &&
-    Array.isArray(entry.findings) && entry.findings.length > 0 &&
-    entry.findings.every((finding) => Array.isArray(finding?.paths) && finding.paths.length > 0 &&
-      finding.paths.every((path) => typeof path === "string" &&
-        path.split(">").every(Boolean) && path.split(">").at(-1) === exception.module)))) return;
-  // pnpm counts findings (installed versions), not advisories or dependency paths.
+  const used = new Set();
+  const expected = Object.fromEntries(severities.map((s) => [s, 0]));
+  for (const entry of entries) {
+    const exception = AUDIT_EXCEPTIONS.find((candidate) => entry?.github_advisory_id === candidate.advisory &&
+      entry.module_name === candidate.module && entry.severity === candidate.severity &&
+      entry.patched_versions === candidate.patched &&
+      Array.isArray(entry.findings) && entry.findings.length > 0 &&
+      entry.findings.every((finding) => Array.isArray(finding?.paths) && finding.paths.length > 0 &&
+        finding.paths.every((path) => typeof path === "string" &&
+          path.split(">").every(Boolean) && path.split(">").at(-1) === candidate.module &&
+          (!candidate.pathPrefix || path.startsWith(candidate.pathPrefix)))));
+    if (!exception || today > exception.expires) return;
+    used.add(exception);
+    // pnpm counts findings (installed versions), not advisories or dependency paths.
+    expected[entry.severity] += entry.findings.length;
+  }
   // Reconcile every reported finding; missing details must never hide another vulnerability.
-  const findingCount = entries.reduce((sum, entry) => sum + entry.findings.length, 0);
-  if (severities.some((s) => counts[s] !== (s === exception.severity ? findingCount : 0))) return;
-  return exception;
+  if (severities.some((s) => counts[s] !== expected[s])) return;
+  return [...used];
 }
 
 export function assessAudit(result, { now = new Date() } = {}) {
@@ -46,8 +64,8 @@ export function assessAudit(result, { now = new Date() } = {}) {
   }
   const total = severities.reduce((sum, severity) => sum + counts[severity], 0);
   if (total && (result.status === 0 || result.status === 1)) {
-    const exception = applicableException(report, counts, now);
-    if (exception) return { code: 0, message: `Dependency scan completed with one named exception applied: ${exception.advisory} (${exception.module}, ${exception.severity}); ${exception.reason}; expires ${exception.expires} (inclusive, UTC).`, report };
+    const exceptions = applicableExceptions(report, counts, now);
+    if (exceptions) return { code: 0, message: `Dependency scan completed with ${exceptions.length === 1 ? "one named exception" : `${exceptions.length} named exceptions`} applied: ${exceptions.map((e) => `${e.advisory} (${e.module}, ${e.severity}); ${e.reason}; expires ${e.expires} (inclusive, UTC)`).join("; ")}.`, report };
   }
   if (total) return { code: 1, message: `Dependency scan found ${total} advisory findings (${severities.map((s) => `${s}: ${counts[s]}`).join(", ")}). No exceptions were applied.`, report };
   if (result.status !== 0) return { code: 2, message: `Dependency scan exited ${result.status}; zero reported findings are not accepted as a successful scan.`, report };

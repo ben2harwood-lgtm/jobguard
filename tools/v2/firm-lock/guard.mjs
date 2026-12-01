@@ -108,7 +108,11 @@ const samePairs = (a, b) => {
 };
 
 // app.job's own lock, exactly as 2001 writes it.
-const ROOT_LOCK = "((practice_session_digest IS NULL) OR (app.current_firm_profile_key() = ('practice:'::text || (practice_session_digest)::text)))";
+// 2001's rule as 2106 (Q89) left it: a session job is its digest's firm's; an imported job in the shared practice
+// tenant is the firm's only through the owned-job walk.
+const ROOT_LOCK = `CASE WHEN (practice_session_digest IS NOT NULL) THEN (app.current_firm_profile_key() = ('practice:'::text || (practice_session_digest)::text))
+  WHEN (((provenance)::text = 'imported'::text) AND (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid)) THEN app.v2_firm_owns_imported_job(tenant_id, id)
+  ELSE true END`;
 
 // The foreign keys into job-bound parents that no mandatory join matches exactly (empty when all are).
 // Each must read a firm-locked parent: a row naming two jobs (job_link) needs both to be visible.
@@ -140,8 +144,8 @@ export function lockProblems(row, lockedParents = new Set(), jobBound = lockedPa
     && samePairs(joins[0].pairs, [["tenant_id", "tenant_id"], ["job_id", "id"]]))) {
     problems.push("v2_practice_firm does not join app.job on (tenant_id, job_id)");
   }
-  // app.job is the root: 2001's rule compares the job's own practice digest with the session's firm.
-  if (row.kind === "root" && squash(using) !== squash(ROOT_LOCK)) problems.push("app.job's v2_practice_firm is not 2001's firm rule");
+  // app.job is the root: 2001's rule compares the job's own practice digest with the session's firm (2106 adds imports).
+  if (row.kind === "root" && squash(using) !== squash(ROOT_LOCK)) problems.push("app.job's v2_practice_firm is not 2001's firm rule as 2106 left it");
   // An indirect lock must reach the job through a firm-locked parent it has a foreign key to, on that key's every column.
   if (row.kind === "indirect" && joins) {
     const unmatched = unmatchedParentKeys(row, joins, jobBound, lockedParents);
@@ -161,4 +165,122 @@ export async function firmLockFailures(admin) {
     .filter(row => row.runtime_access && !pending.has(row.relation))
     .map(row => ({ relation: row.relation, kind: row.kind, problems: lockProblems(row, lockedParents, jobBound) }))
     .filter(row => row.problems.length > 0);
+}
+
+// Q98 V2-FL-CATALOG: every relation runtime can read, beyond the job-bound catalog above.
+export function practiceCatalogClasses() {
+  const { about: _about, auditSubjects: _subjects, ...classes } = JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8"));
+  return classes;
+}
+
+// practice-catalog.json's auditSubjects: every audit subject type the code writes, by how 2106 resolves it.
+export function auditSubjects() {
+  return JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8")).auditSubjects ?? {};
+}
+
+// Every audit subject type the code writes: subjectType literals in the db package and the API (tests left out), and
+// the ones SQL routines write (customer_portal). A new one fails the catalog test until it is classed.
+export function codeAuditSubjects(root) {
+  const found = new Set(["customer_portal"]);
+  const walk = dir => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) { if (entry.name !== "node_modules" && entry.name !== "dist") walk(path); continue; }
+      if (!/\.ts$/u.test(entry.name) || /\.test\.ts$/u.test(entry.name)) continue;
+      for (const match of readFileSync(path, "utf8").matchAll(/subjectType: ?"([a-z_-]+)"/gu)) found.add(match[1]);
+    }
+  };
+  for (const dir of ["packages/db/src", "apps/api/src"]) walk(`${root}/${dir}`);
+  return [...found].sort();
+}
+
+// Practice-tenant audit events 2106 can't resolve to a firm: no job, no decision, authorization or outbox action that
+// resolves to jobs, and no firm-owned record. Runs 2106's own resolvers, copied into this session's temporary schema as
+// the admin (who reads every row), so the check can't drift from the policy. setup runs first in the same rolled-back
+// transaction, for negative controls.
+export async function unresolvedAuditEvents(admin, tenantId, excludeActor, setup = async () => {}) {
+  const client = await admin.connect();
+  const probes = ["v2_row_jobs(uuid, uuid)", "v2_decision_jobs(uuid, text, uuid)", "v2_audit_event_jobs(uuid, text, jsonb, uuid)",
+    "v2_audit_event_firm(uuid, text, text)"];
+  try {
+    await client.query("BEGIN");
+    for (const signature of probes) {
+      const { rows: [{ def }] } = await client.query("SELECT pg_get_functiondef($1::regprocedure) AS def", [`app.${signature}`]);
+      await client.query(def.replace(/\bapp\.(v2_row_jobs|v2_decision_jobs|v2_audit_event_jobs|v2_audit_event_firm)\b/gu, "pg_temp.$1_probe")
+        .replace(/\bSECURITY DEFINER\b/u, ""));
+    }
+    await setup(client);
+    const { rows } = await client.query(`WITH named AS (
+        SELECT e.id AS event, lower(m.id[1])::uuid AS ref FROM app.audit_event e,
+          regexp_matches(e.subject_ref || ' ' || coalesce(e.payload::text, ''), '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)
+        WHERE e.tenant_id = $1),
+      actions AS (
+        SELECT n.event, d.id AS decision FROM named n JOIN app.decision d ON d.tenant_id = $1 AND d.id = n.ref
+        UNION ALL SELECT n.event, a.decision_id FROM named n JOIN app.action_authorization a ON a.tenant_id = $1 AND a.id = n.ref
+        UNION ALL SELECT n.event, a.decision_id FROM named n JOIN app.action_outbox o ON o.tenant_id = $1 AND o.id = n.ref
+          JOIN app.action_authorization a ON a.tenant_id = o.tenant_id AND a.id = o.authorization_id)
+      SELECT DISTINCT e.subject_type, e.event_type FROM app.audit_event e
+      WHERE e.tenant_id = $1 AND e.actor_ref <> $2
+        AND pg_temp.v2_audit_event_jobs_probe(e.tenant_id, e.subject_ref, e.payload, e.id) IS NULL
+        AND NOT (EXISTS (SELECT 1 FROM actions x WHERE x.event = e.id)
+          AND NOT EXISTS (SELECT 1 FROM actions x JOIN app.decision d ON d.tenant_id = $1 AND d.id = x.decision
+            WHERE x.event = e.id AND pg_temp.v2_decision_jobs_probe(d.tenant_id, d.subject_ref, d.id) IS NULL))
+        AND pg_temp.v2_audit_event_firm_probe(e.tenant_id, e.subject_type, e.subject_ref) IS NULL
+        AND NOT (e.subject_type = 'audit-export' AND e.subject_ref = e.tenant_id::text)
+      ORDER BY 1, 2`, [tenantId, excludeActor]);
+    return rows.map(row => `${row.subject_type} ${row.event_type}`);
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+}
+
+export async function runtimeReadable(admin) {
+  const { rows } = await admin.query(`
+    SELECT c.oid::regclass::text AS relation, c.relkind::text AS kind,
+      coalesce('security_invoker=true' = ANY (c.reloptions), false) AS invoker,
+      coalesce((SELECT array_agg(pg_get_expr(p.polqual, p.polrelid)) FROM pg_policy p WHERE p.polrelid = c.oid
+        AND NOT p.polpermissive AND p.polcmd IN ('r', '*') AND 'jobguard_runtime'::regrole::oid = ANY (p.polroles)), '{}') AS restrictive,
+      coalesce((SELECT array_agg(pg_get_expr(p.polqual, p.polrelid)) FROM pg_policy p WHERE p.polrelid = c.oid
+        AND p.polpermissive AND p.polcmd IN ('r', '*') AND ('jobguard_runtime'::regrole::oid = ANY (p.polroles) OR p.polroles = '{0}')), '{}') AS permissive
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND (has_table_privilege('jobguard_runtime', c.oid, 'SELECT') OR has_any_column_privilege('jobguard_runtime', c.oid, 'SELECT'))
+    ORDER BY 1`);
+  return rows;
+}
+
+// A runtime read rule names the bound firm when its text calls one of these.
+const firmRule = /current_firm_profile_key|firm_profile_access|practice_material_digest|final_check_request_scope|app\.v2_\w+_hidden/u;
+
+/** The reasons the catalog doesn't hold (empty when it does). practiceRows(relation) counts a relation's practice rows. */
+export async function practiceCatalogProblems(rows, jobBound, classes, practiceRows) {
+  const problems = [];
+  const named = new Map();
+  for (const [kind, entries] of Object.entries(classes)) {
+    for (const relation of Object.keys(entries)) {
+      if (named.has(relation)) problems.push(`${relation}: in both ${named.get(relation)} and ${kind}`);
+      named.set(relation, kind);
+    }
+  }
+  const seen = new Set();
+  for (const row of rows) {
+    seen.add(row.relation);
+    const kind = named.get(row.relation);
+    if (jobBound.has(row.relation)) {
+      if (kind) problems.push(`${row.relation}: job-bound, so the firm-lock guard checks it; drop it from ${kind}`);
+      continue;
+    }
+    if (!kind) problems.push(`${row.relation}: unclassified`);
+    else if (kind === "views" && !(row.kind === "v" && row.invoker)) problems.push(`${row.relation}: not a security_invoker view`);
+    else if (kind === "firm" && !(row.restrictive.some(rule => firmRule.test(rule))
+      || (row.permissive.length > 0 && row.permissive.every(rule => firmRule.test(rule))))) {
+      problems.push(`${row.relation}: no runtime read rule names the bound firm`);
+    } else if (kind === "practiceEmpty") {
+      const n = await practiceRows(row.relation);
+      if (n !== 0) problems.push(`${row.relation}: ${n} practice rows`);
+    }
+  }
+  for (const [relation, kind] of named) if (!seen.has(relation)) problems.push(`${relation}: in ${kind} but runtime can't read it`);
+  return problems;
 }

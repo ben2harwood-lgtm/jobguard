@@ -1,3 +1,5 @@
+// V2-K2A
+import { CalendarFeedApplication } from "./calendar-feed.application.js";
 import { CommercialIntegrityV3Application } from "../commercial-integrity-v3.application.js";
 import { PaymentFeeApplication } from "../payment-fee.application.js";
 import { OidcApplication } from "../auth/sso/oidc.application.js";
@@ -34,10 +36,15 @@ import { SandboxService } from "../sandbox/sandbox.service.js";
 import { CaptureApplication } from "../capture/capture.application.js";
 import { QuoteApplication } from "../quote/quote.application.js";
 import { WorkPlanApplication } from "./work-plan.application.js";
+import { MeasurementApplication } from "./measurement.application.js";
+import { MaterialsApplication } from "./materials.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
+import { PriceBookApplication } from "./price-book.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-C6
 import { QuoteAddLineApplication } from "./quote-add-line.application.js";
+// V2-E5A
+import { PlanClashApplication } from "./plan-clashes.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
 import { RecoveryApplication } from "./recovery.application.js";
 import { DecisionsApplication } from "../decisions/decisions.application.js";
@@ -113,11 +120,20 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const attribution = new RecoveryAttributionApplication(dependencies.pool,dependencies.sessionId);
   // V2-C3C crew records.
   const crewContacts = new CrewContactApplication(dependencies.pool, dependencies.sessionId);
+  // V2-Q92 price book.
+  const priceBook = new PriceBookApplication(dependencies.pool, dependencies.sessionId);
+  // V2-E5A same-firm double-booking check.
+  const planClashes = new PlanClashApplication(dependencies.pool, dependencies.sessionId);
   // V2-F8 who was on site today.
   const siteAttendance = new SiteAttendanceApplication(dependencies.pool, dependencies.sessionId);
   // V2-C6 add a line to a quote before it is sent.
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
-  return Object.freeze({ workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, siteAttendance, quoteLines, commercialIntegrityV3: Object.freeze({
+  return Object.freeze({ planClashes,
+    // V2-K2A: builder calendar link; no outbound actions.
+    calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
+    measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
+    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,
+    materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
     view: (jobId:string,query:unknown) => commercialIntegrityV3.view(dependencies.sessionId,jobId,query),
     review: (jobId:string,body:unknown) => commercialIntegrityV3.review(dependencies.sessionId,jobId,body),
