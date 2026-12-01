@@ -80,6 +80,36 @@ export function assertNoReplacedRowCounted(review: ProposalReview): void {
       queue.push(...parent.parentScopeItemIds);
     }
   }
+  /* Seventh desktop review P1: two accepted rows can also overlap through a retired ancestor they share (a merge that
+   * took row A, beside a split part of A). The same rule as the review screen: work is consumed where a combined row's
+   * own edge enters it; a split divides its parent's work, so rows that meet only above a split they share are valid. */
+  const combined = (line: ProposalReview["lines"][number]) => line.parentScopeItemIds.length >= 2
+    || (line.parentScopeItemIds.length === 1 && byScope.get(line.parentScopeItemIds[0]!)?.disposition === "merged");
+  const ancestors = (line: ProposalReview["lines"][number]) => {
+    const seen = new Set<string>(), queue = [...line.parentScopeItemIds];
+    while (queue.length) { const id = queue.pop()!; if (seen.has(id)) continue; seen.add(id); queue.push(...(byScope.get(id)?.parentScopeItemIds ?? [])); }
+    return seen;
+  };
+  const reach = (start: ProposalReview["lines"][number]) => {
+    const consumed = new Set<string>(), all = new Set<string>(), seen = new Set<string>(), stack = [start];
+    while (stack.length) {
+      const row = stack.pop()!;
+      if (seen.has(row.scopeItemId)) continue;
+      seen.add(row.scopeItemId);
+      const merge = combined(row);
+      for (const id of row.parentScopeItemIds) { all.add(id); if (merge) consumed.add(id); const parent = byScope.get(id); if (parent) stack.push(parent); }
+    }
+    return { consumed, all };
+  };
+  const accepted = review.lines.filter((line) => line.disposition === "accepted"), reached = new Map(accepted.map((line) => [line, reach(line)] as const));
+  for (let i = 0; i < accepted.length; i++) for (let j = i + 1; j < accepted.length; j++) {
+    const a = reached.get(accepted[i]!)!, b = reached.get(accepted[j]!)!;
+    const shared = [...a.all].filter((id) => b.all.has(id)), under = new Set<string>();
+    for (const id of shared) { const row = byScope.get(id); if (row?.disposition === "split") for (const above of ancestors(row)) under.add(above); }
+    if (shared.some((id) => (a.consumed.has(id) || b.consumed.has(id)) && !under.has(id))) {
+      throw new ReviewIncompleteError("A replaced row cannot be confirmed beside the row that replaced it");
+    }
+  }
 }
 
 /** Confirmation readiness is intentionally narrower than quote-issue readiness: pricing remains M1-4. */

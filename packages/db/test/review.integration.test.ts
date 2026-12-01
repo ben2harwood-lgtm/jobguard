@@ -59,3 +59,22 @@ it("LATER-SAFETY-92 refuses another practice job's review id without waiting on 
   expect(await repository.read(context, a.jobId)).toEqual(a);
   expect(await repository.read(context, b.jobId)).toBeNull();
 });
+// Seventh desktop review P1: a saved review that a direct request built, where a merge took row A and a split part
+// of A is also accepted, is refused at confirmation, with nothing confirmed.
+it("refuses to confirm two accepted rows that overlap through a retired ancestor they share", async () => {
+  const { review, reserved } = await fixture();
+  const a = review.lines[0]!, human = (description: string, parents: string[], disposition: ProposalReview["lines"][number]["disposition"] = "accepted") =>
+    ({ ...a, id: randomUUID(), scopeItemId: randomUUID(), origin: "human" as const, description, sourceExcerpt: null, disposition, parentScopeItemIds: parents });
+  const other = human("Protect the floor", [], "merged"), part = human("Fit edited cabinets — part 1", [a.scopeItemId]);
+  const merged = human("Fit edited cabinets and protect the floor", [a.scopeItemId, other.scopeItemId]);
+  const repo = new ProposalReviewRepository(runtime);
+  const saved = await repo.save(context, { ...review, lines: [{ ...a, disposition: "split" }, other, part, merged] }, 0);
+  expect(() => new ConfirmProposalReview(saved)).toThrow(/replaced row/u);
+  // The sibling parts of the same split confirm.
+  const valid = await repo.save(context, { ...saved, lines: [{ ...a, disposition: "split" }, { ...other, disposition: "accepted" }, part, { ...merged, description: "Fit edited cabinets — part 2", parentScopeItemIds: [a.scopeItemId] }] }, saved.revision);
+  expect(() => new ConfirmProposalReview(valid)).not.toThrow();
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query(`SELECT state FROM app.scope_identity WHERE id=$1`, [reserved])).rows[0].state).not.toBe("confirmed");
+    expect((await db.$client.query(`SELECT status FROM app.job WHERE id=$1`, [review.jobId])).rows[0].status).toBe("draft");
+  });
+});

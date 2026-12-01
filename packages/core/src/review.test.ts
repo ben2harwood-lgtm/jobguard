@@ -16,6 +16,21 @@ describe("replaced rows are never counted twice",()=>{
     expect(()=>assertReviewConfirmable(review([tile,taps,{...room,disposition:"split"},part]))).not.toThrow();
     expect(()=>assertReviewConfirmable(review([{...tile,disposition:"accepted"},taps,{...room,disposition:"split"},part]))).toThrow(/replaced row/u);
   });
+  // Seventh desktop review P1: two accepted rows that overlap through a retired ancestor they share.
+  it("refuses a merge that took row A beside an accepted split part of A, and allows valid splits",()=>{
+    const a={...tile,disposition:"split" as const};
+    const partA1={...tile,id:id(30),scopeItemId:id(31),description:"Tile the floor — part 1",disposition:"accepted" as const,parentScopeItemIds:[id(21)]};
+    const partA2={...tile,id:id(32),scopeItemId:id(33),description:"Tile the floor — part 2",disposition:"accepted" as const,parentScopeItemIds:[id(21)]};
+    // A merge of A and the taps, beside a split part of A: A's work counts twice.
+    expect(()=>assertReviewConfirmable(review([a,taps,room,partA1]))).toThrow(/replaced row/u);
+    // Sibling parts of one split are valid.
+    expect(()=>assertReviewConfirmable(review([a,{...taps,disposition:"accepted"},partA1,partA2]))).not.toThrow();
+    // A split, then a merge of one part with the taps, beside the other part: valid.
+    const mergedPart={...room,id:id(34),scopeItemId:id(35),parentScopeItemIds:[id(31),id(23)]};
+    expect(()=>assertReviewConfirmable(review([a,taps,{...partA1,disposition:"merged"},partA2,mergedPart]))).not.toThrow();
+    // The same, with the merge also reaching back to A itself through a second edge: A's work counts twice.
+    expect(()=>assertReviewConfirmable(review([a,taps,{...partA1,disposition:"merged"},partA2,{...mergedPart,parentScopeItemIds:[id(31),id(23),id(21)]}]))).toThrow(/replaced row/u);
+  });
   it("allows a dismissed parent",()=>expect(()=>assertReviewConfirmable(review([{...tile,disposition:"dismissed",dismissalReason:"Not required"},taps,room]))).not.toThrow());
 });
 describe("#1132 review: a confirmed row past the quote limit",()=>{
