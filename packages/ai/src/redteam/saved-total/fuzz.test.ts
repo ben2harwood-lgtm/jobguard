@@ -8,8 +8,16 @@ import type { SavedTotalCase } from "./cases.js";
 import { judge, MONEY_FAULTS, saved } from "./oracle.js";
 import { grouped, random, words } from "./words.js";
 
-const RUNS = Number(process.env.SQ1000_FUZZ_RUNS ?? 2000);
-const SEED = Number(process.env.SQ1000_FUZZ_SEED ?? 20261130);
+/** A count or seed must be a plain whole number: "2,000" or "2k" would otherwise run zero cases and pass. */
+function whole(name: string, fallback: number, min: number): number {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  const value = /^\d+$/u.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  if (!Number.isSafeInteger(value) || value < min) throw new Error(`${name} must be a whole number of at least ${min}, got "${raw}"`);
+  return value;
+}
+const RUNS = whole("SQ1000_FUZZ_RUNS", 2000, 1);
+const SEED = whole("SQ1000_FUZZ_SEED", 20261130, 0);
 const baselineUrl = new URL("./fuzz-baseline.v1.json", import.meta.url);
 const works = ["fit a new worktop", "take out the old units", "tile the floor", "fit a new basin", "paint the walls", "replace the skirting boards",
   "lay a new carpet", "plaster the ceiling", "lay a new patio", "board out the loft", "fit a new front door", "rewire the garage", "fit a new shower"];
@@ -24,7 +32,7 @@ export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
     const forms = [`£${pounds}`, `£${grouped(pounds)}`, `${words(pounds)} pounds`, `${words(pounds, { hyphen: true })} pounds`, `${grouped(pounds)} pounds`];
     return rng.pick(forms);
   };
-  const jobsCount = rng.int(1, 4), parts: string[] = [], lines: number[] = [];
+  const jobsCount = rng.int(1, 4), parts: string[] = [], lines: number[] = [], said: string[] = [];
   let lastRoom = "";
   for (let j = 0; j < jobsCount; j++) {
     let sentence = "";
@@ -35,10 +43,13 @@ export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
       const c = rng.chance(0.5) ? words(count) : String(count);
       sentence += rng.pick([`fit ${c} ${many} at ${money(rate)} each`, `fit ${c} ${many} at ${money(rate)} per ${one}`, `fit ${c} ${many}, ${money(rate)} each`]);
       lines.push(count * rate * 100);
+      said.push(many);
     } else {
       const pounds = rng.chance(0.7) ? rng.int(1, 60) * rng.pick([5, 10, 25, 50]) : rng.int(1, 25000);
-      sentence += rng.pick([`${rng.pick(works)} for ${money(pounds)}`, `${rng.pick(works)}, ${money(pounds)}`, `${rng.pick(works)}, that's ${money(pounds)}`]);
+      const work = rng.pick(works);
+      sentence += rng.pick([`${work} for ${money(pounds)}`, `${work}, ${money(pounds)}`, `${work}, that's ${money(pounds)}`]);
       lines.push(pounds * 100);
+      said.push(work.split(" ").at(-1)!);
     }
     parts.push(sentence);
   }
@@ -47,7 +58,7 @@ export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
   text += rng.pick([".", ".", " yeah.", ", cheers."]);
   if (rng.chance(0.3)) text = text.toLowerCase();
   if (rng.chance(0.2)) text = text.replace(/[.,:]/gu, "").replace(/\s+/gu, " ").trim();
-  return { id: `fuzz-${seed}-${index}`, group: "fuzz", text, lines };
+  return { id: `fuzz-${seed}-${index}`, group: "fuzz", text, lines, works: said };
 }
 
 // Distractors: words a builder says between jobs that must never add money (times, payments, negated work,
@@ -68,24 +79,27 @@ export function hostileCase(index: number, seed = SEED): SavedTotalCase {
 
 describe("SQ-1000 seeded property test", () => {
   for (const [kind, make] of [["fuzz", fuzzCase], ["hostile", hostileCase]] as const) it(`${RUNS} ${kind} quotes never save a wrong total outside the known cases`, async () => {
-    type Known = { seed: number; runs: number; cases: Record<string, string> };
+    // A pinned case is pinned to its exact reasons, so a different money error on the same quote needs fresh triage.
+    type Known = { seed: number; runs: number; cases: Record<string, { finding: string; reasons: string[] }> };
     const all = (() => { try { return JSON.parse(readFileSync(baselineUrl, "utf8")) as Record<string, Known>; } catch { return {}; } })();
     const known = all[kind]?.seed === SEED && all[kind]?.runs === RUNS ? all[kind]!.cases : null;
-    const faults = new Map<string, string>(), verdicts = new Map<string, number>();
+    const faults = new Map<string, { why: string; reasons: string[] }>(), verdicts = new Map<string, number>();
     for (let i = 0; i < RUNS; i++) {
       const item = make(i), judged = judge(item, await saved(item.text));
       verdicts.set(judged.verdict, (verdicts.get(judged.verdict) ?? 0) + 1);
-      if (MONEY_FAULTS.includes(judged.verdict)) faults.set(item.id, `${item.text} | expected ${JSON.stringify(item.lines)} | ${judged.reasons.join("; ")}`);
+      if (MONEY_FAULTS.includes(judged.verdict)) faults.set(item.id, { why: `${item.text} | expected ${JSON.stringify(item.lines)} | ${judged.reasons.join("; ")}`, reasons: [judged.verdict, ...judged.reasons] });
     }
-    const fresh = [...faults].filter(([id]) => !known?.[id]), fixed = Object.keys(known ?? {}).filter(id => !faults.has(id));
+    const same = (a: string[] | undefined, b: string[]) => JSON.stringify(a) === JSON.stringify(b);
+    const fresh = [...faults].filter(([id, fault]) => !same(known?.[id]?.reasons, fault.reasons)), fixed = Object.keys(known ?? {}).filter(id => !faults.has(id));
     process.stdout.write(`SQ-1000 ${kind} (${RUNS} runs, seed ${SEED}): ${JSON.stringify(Object.fromEntries(verdicts))}${fixed.length ? `; now safe: ${fixed.length}` : ""}\n`);
     if (process.env.SQ1000_UPDATE === "1") {
-      all[kind] = { seed: SEED, runs: RUNS, cases: Object.fromEntries([...faults.keys()].map(id => [id, known?.[id] ?? "UNTRIAGED"])) };
+      all[kind] = { seed: SEED, runs: RUNS, cases: Object.fromEntries([...faults].map(([id, fault]) =>
+        [id, { finding: same(known?.[id]?.reasons, fault.reasons) ? known![id]!.finding : "UNTRIAGED", reasons: fault.reasons }])) };
       writeFileSync(baselineUrl, `${JSON.stringify(all, null, 1)}\n`);
       return;
     }
-    expect(fresh.map(([id, why]) => `${id} | ${why}`), known ? "new money faults" : "no baseline for this seed and run count: every money fault fails").toEqual([]);
-    expect(Object.entries(known ?? {}).filter(([, finding]) => !/^(?:SQK|FZ)-\d{2}$/u.test(finding)).map(([id]) => id), "untriaged fuzz baseline entries").toEqual([]);
+    expect(fresh.map(([id, fault]) => `${id} | ${fault.why}`), known ? "new money faults" : "no baseline for this seed and run count: every money fault fails").toEqual([]);
+    expect(Object.entries(known ?? {}).filter(([, entry]) => !/^(?:SQK|FZ)-\d{2}$/u.test(entry.finding)).map(([id]) => id), "untriaged fuzz baseline entries").toEqual([]);
     // 2,000 full reads take a few seconds alone but up to 15 s beside the whole @jobguard/ai suite in CI.
   }, 120_000);
 });

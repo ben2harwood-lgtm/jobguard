@@ -1,30 +1,59 @@
 {
  "B-counts-141": {
   "verdict": "wrong",
-  "finding": "SQK-09"
+  "finding": "SQK-09",
+  "reasons": [
+   "saved £35.00 that was not said for any job",
+   "total shows complete but 1 said job(s) have no row (to ask)",
+   "missing the required question /for each or for all/"
+  ]
  },
  "B-counts-143": {
   "verdict": "wrong",
-  "finding": "SQK-09"
+  "finding": "SQK-09",
+  "reasons": [
+   "saved £85.00 that was not said for any job",
+   "total shows complete but 1 said job(s) have no row (to ask)",
+   "missing the required question /for each or for all/"
+  ]
  },
  "E-negation-038": {
   "verdict": "wrong",
-  "finding": "SQK-07"
+  "finding": "SQK-07",
+  "reasons": [
+   "saved £150.00 that was not said for the work it names"
+  ]
  },
  "E-negation-040": {
   "verdict": "wrong",
-  "finding": "SQK-07"
+  "finding": "SQK-07",
+  "reasons": [
+   "saved £200.00 that was not said for the work it names"
+  ]
  },
  "E-negation-042": {
   "verdict": "wrong",
-  "finding": "SQK-07"
+  "finding": "SQK-07",
+  "reasons": [
+   "saved £85.00 that was not said for the work it names"
+  ]
  },
  "J-flat-070": {
   "verdict": "wrong",
-  "finding": "SQK-09"
+  "finding": "SQK-09",
+  "reasons": [
+   "saved £35.00 that was not said for any job",
+   "total shows complete but 1 said job(s) have no row (to ask)",
+   "missing the required question /for each or for all/"
+  ]
  },
  "J-flat-072": {
   "verdict": "wrong",
-  "finding": "SQK-09"
+  "finding": "SQK-09",
+  "reasons": [
+   "saved £85.00 that was not said for any job",
+   "total shows complete but 1 said job(s) have no row (to ask)",
+   "missing the required question /for each or for all/"
+  ]
  }
 }

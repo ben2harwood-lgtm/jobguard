@@ -7,6 +7,14 @@
  "hostile": {
   "seed": 20261130,
   "runs": 2000,
-  "cases": {}
+  "cases": {
+   "hostile-20261130-309": {
+    "finding": "SQK-13",
+    "reasons": [
+     "wrong",
+     "1 said job(s) have no open row or question of their own (loft £15332.00): pricing the open rows still leaves the total short"
+    ]
+   }
+  }
  }
 }

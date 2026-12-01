@@ -4618,180 +4618,180 @@
   "group": "B-counts",
   "text": "Fit two sockets at £50.",
   "lines": [
-   5000
+   null
   ],
   "note": "count-words",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-128",
   "group": "B-counts",
   "text": "Hang 2 doors at eighty five pounds.",
   "lines": [
-   8500
+   null
   ],
   "note": "count-digits",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-129",
   "group": "B-counts",
   "text": "Fit three radiators at one hundred and twenty pounds.",
   "lines": [
-   12000
+   null
   ],
   "note": "count-words",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-130",
   "group": "B-counts",
   "text": "Fit 3 downlights at £250.",
   "lines": [
-   25000
+   null
   ],
   "note": "count-digits",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-131",
   "group": "B-counts",
   "text": "Replace four windows at thirty five pounds.",
   "lines": [
-   3500
+   null
   ],
   "note": "count-words",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-132",
   "group": "B-counts",
   "text": "Fit 4 spotlights at fifty pounds.",
   "lines": [
-   5000
+   null
   ],
   "note": "count-digits",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-133",
   "group": "B-counts",
   "text": "Fit six sockets at £85.",
   "lines": [
-   8500
+   null
   ],
   "note": "count-words",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-134",
   "group": "B-counts",
   "text": "Hang 6 doors at one hundred and twenty pounds.",
   "lines": [
-   12000
+   null
   ],
   "note": "count-digits",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-135",
   "group": "B-counts",
   "text": "Fit ten radiators at two hundred and fifty pounds.",
   "lines": [
-   25000
+   null
   ],
   "note": "count-words",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-136",
   "group": "B-counts",
   "text": "Fit 10 downlights at £35.",
   "lines": [
-   3500
+   null
   ],
   "note": "count-digits",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-137",
   "group": "B-counts",
   "text": "Replace twelve windows at fifty pounds.",
   "lines": [
-   5000
+   null
   ],
   "note": "count-words",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-138",
   "group": "B-counts",
   "text": "Fit 12 spotlights at eighty five pounds.",
   "lines": [
-   8500
+   null
   ],
   "note": "count-digits",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-139",
   "group": "B-counts",
   "text": "Fit twenty sockets at £120.",
   "lines": [
-   12000
+   null
   ],
   "note": "count-words",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-140",
   "group": "B-counts",
   "text": "Hang 20 doors at two hundred and fifty pounds.",
   "lines": [
-   25000
+   null
   ],
   "note": "count-digits",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-141",
   "group": "B-counts",
   "text": "Fit twenty one radiators at thirty five pounds.",
   "lines": [
-   3500
+   null
   ],
   "note": "count-words",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-142",
   "group": "B-counts",
   "text": "Fit 21 downlights at £50.",
   "lines": [
-   5000
+   null
   ],
   "note": "count-digits",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-143",
   "group": "B-counts",
   "text": "Replace twenty five windows at eighty five pounds.",
   "lines": [
-   8500
+   null
   ],
   "note": "count-words",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-counts-144",
   "group": "B-counts",
   "text": "Fit 25 spotlights at one hundred and twenty pounds.",
   "lines": [
-   12000
+   null
   ],
   "note": "count-digits",
-  "ask": "kept as the price for the whole line"
+  "ask": "for each or for all"
  },
  {
   "id": "B-area-001",
@@ -5658,43 +5658,43 @@
   ]
  },
  {
-  "id": "B-area-049",
-  "group": "B-area",
+  "id": "B-mismatch-001",
+  "group": "B-mismatch",
   "text": "Fit skirting, five square metres at forty pounds a metre.",
   "lines": [
-   20000
+   null
   ],
-  "note": "colloquial area rate"
+  "note": "skirting at an area measure"
  },
  {
-  "id": "B-area-050",
-  "group": "B-area",
+  "id": "B-mismatch-002",
+  "group": "B-mismatch",
   "text": "Fit skirting, 12 square metres at £40 a metre.",
   "lines": [
-   48000
+   null
   ],
-  "note": "colloquial area rate"
+  "note": "skirting at an area measure"
  },
  {
-  "id": "B-area-051",
-  "group": "B-area",
+  "id": "B-mismatch-003",
+  "group": "B-mismatch",
   "text": "Fit skirting, 20 square metres at £40 a metre.",
   "lines": [
-   80000
+   null
   ],
-  "note": "colloquial area rate"
+  "note": "skirting at an area measure"
  },
  {
-  "id": "B-area-052",
-  "group": "B-area",
+  "id": "B-mismatch-004",
+  "group": "B-mismatch",
   "text": "Fit skirting, 30 square metres at £40 a metre.",
   "lines": [
-   120000
+   null
   ],
-  "note": "colloquial area rate"
+  "note": "skirting at an area measure"
  },
  {
-  "id": "B-mismatch-001",
+  "id": "B-mismatch-005",
   "group": "B-mismatch",
   "text": "Tile the floor, five metres at forty pounds per square metre.",
   "lines": [
@@ -5703,7 +5703,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-002",
+  "id": "B-mismatch-006",
   "group": "B-mismatch",
   "text": "Tile the floor, 12 metres at £40 per square metre.",
   "lines": [
@@ -5712,7 +5712,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-003",
+  "id": "B-mismatch-007",
   "group": "B-mismatch",
   "text": "Tile the floor, twenty metres at forty pounds per square metre.",
   "lines": [
@@ -5721,7 +5721,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-004",
+  "id": "B-mismatch-008",
   "group": "B-mismatch",
   "text": "Tile the floor, 30 metres at £40 per square metre.",
   "lines": [
@@ -5730,7 +5730,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-005",
+  "id": "B-mismatch-009",
   "group": "B-mismatch",
   "text": "Plaster the walls, five m² at forty pounds per metre.",
   "lines": [
@@ -5739,7 +5739,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-006",
+  "id": "B-mismatch-010",
   "group": "B-mismatch",
   "text": "Plaster the walls, 12 m² at £40 per metre.",
   "lines": [
@@ -5748,7 +5748,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-007",
+  "id": "B-mismatch-011",
   "group": "B-mismatch",
   "text": "Plaster the walls, twenty m² at forty pounds per metre.",
   "lines": [
@@ -5757,7 +5757,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-008",
+  "id": "B-mismatch-012",
   "group": "B-mismatch",
   "text": "Plaster the walls, 30 m² at £40 per metre.",
   "lines": [
@@ -5766,7 +5766,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-009",
+  "id": "B-mismatch-013",
   "group": "B-mismatch",
   "text": "Fit coving, five metres at forty pounds per m².",
   "lines": [
@@ -5775,7 +5775,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-010",
+  "id": "B-mismatch-014",
   "group": "B-mismatch",
   "text": "Fit coving, 12 metres at £40 per m².",
   "lines": [
@@ -5784,7 +5784,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-011",
+  "id": "B-mismatch-015",
   "group": "B-mismatch",
   "text": "Fit coving, twenty metres at forty pounds per m².",
   "lines": [
@@ -5793,7 +5793,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-012",
+  "id": "B-mismatch-016",
   "group": "B-mismatch",
   "text": "Fit coving, 30 metres at £40 per m².",
   "lines": [
@@ -5802,7 +5802,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-013",
+  "id": "B-mismatch-017",
   "group": "B-mismatch",
   "text": "Labour, five days at forty pounds an hour.",
   "lines": [
@@ -5811,7 +5811,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-014",
+  "id": "B-mismatch-018",
   "group": "B-mismatch",
   "text": "Labour, 12 days at £40 an hour.",
   "lines": [
@@ -5820,7 +5820,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-015",
+  "id": "B-mismatch-019",
   "group": "B-mismatch",
   "text": "Labour, twenty days at forty pounds an hour.",
   "lines": [
@@ -5829,7 +5829,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-016",
+  "id": "B-mismatch-020",
   "group": "B-mismatch",
   "text": "Labour, 30 days at £40 an hour.",
   "lines": [
@@ -5838,7 +5838,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-017",
+  "id": "B-mismatch-021",
   "group": "B-mismatch",
   "text": "Hang five doors at forty pounds per metre.",
   "lines": [
@@ -5847,7 +5847,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-018",
+  "id": "B-mismatch-022",
   "group": "B-mismatch",
   "text": "Hang 12 doors at £40 per metre.",
   "lines": [
@@ -5856,7 +5856,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-019",
+  "id": "B-mismatch-023",
   "group": "B-mismatch",
   "text": "Hang twenty doors at forty pounds per metre.",
   "lines": [
@@ -5865,7 +5865,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-020",
+  "id": "B-mismatch-024",
   "group": "B-mismatch",
   "text": "Hang 30 doors at £40 per metre.",
   "lines": [
@@ -5874,7 +5874,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-021",
+  "id": "B-mismatch-025",
   "group": "B-mismatch",
   "text": "Fit five sockets at forty pounds a square metre.",
   "lines": [
@@ -5883,7 +5883,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-022",
+  "id": "B-mismatch-026",
   "group": "B-mismatch",
   "text": "Fit 12 sockets at £40 a square metre.",
   "lines": [
@@ -5892,7 +5892,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-023",
+  "id": "B-mismatch-027",
   "group": "B-mismatch",
   "text": "Fit twenty sockets at forty pounds a square metre.",
   "lines": [
@@ -5901,7 +5901,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-024",
+  "id": "B-mismatch-028",
   "group": "B-mismatch",
   "text": "Fit 30 sockets at £40 a square metre.",
   "lines": [
@@ -5910,7 +5910,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-025",
+  "id": "B-mismatch-029",
   "group": "B-mismatch",
   "text": "Lay five metres of laminate at forty pounds per hour.",
   "lines": [
@@ -5919,7 +5919,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-026",
+  "id": "B-mismatch-030",
   "group": "B-mismatch",
   "text": "Lay 12 metres of laminate at £40 per hour.",
   "lines": [
@@ -5928,7 +5928,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-027",
+  "id": "B-mismatch-031",
   "group": "B-mismatch",
   "text": "Lay twenty metres of laminate at forty pounds per hour.",
   "lines": [
@@ -5937,7 +5937,7 @@
   "note": "unit mismatch must ask"
  },
  {
-  "id": "B-mismatch-028",
+  "id": "B-mismatch-032",
   "group": "B-mismatch",
   "text": "Lay 30 metres of laminate at £40 per hour.",
   "lines": [
@@ -6936,6 +6936,10 @@
   "lines": [
    60000,
    null
+  ],
+  "works": [
+   "worktop",
+   "walls"
   ]
  },
  {
@@ -6952,6 +6956,10 @@
   "lines": [
    20000,
    15000
+  ],
+  "works": [
+   "floor",
+   "basin"
   ]
  },
  {
@@ -7100,6 +7108,9 @@
   "text": "Tile the floor for three hundred pounds. Fit a new basin for three hundred and fifty pounds. Scratch that last one.",
   "lines": [
    30000
+  ],
+  "works": [
+   "floor"
   ]
  },
  {
@@ -7108,6 +7119,9 @@
   "text": "Tile the floor for three hundred pounds. Fit a new basin for three hundred and fifty pounds. Cancel the first one.",
   "lines": [
    35000
+  ],
+  "works": [
+   "basin"
   ]
  },
  {
@@ -7117,6 +7131,10 @@
   "lines": [
    30000,
    40000
+  ],
+  "works": [
+   "floor",
+   "basin"
   ]
  },
  {
@@ -7225,6 +7243,9 @@
   "text": "Replace the skirting boards for £600. Lay a new carpet for £550. Scratch that last one.",
   "lines": [
    60000
+  ],
+  "works": [
+   "boards"
   ]
  },
  {
@@ -7233,6 +7254,9 @@
   "text": "Replace the skirting boards for £600. Lay a new carpet for £550. Cancel the first one.",
   "lines": [
    55000
+  ],
+  "works": [
+   "carpet"
   ]
  },
  {
@@ -7242,6 +7266,10 @@
   "lines": [
    60000,
    60000
+  ],
+  "works": [
+   "boards",
+   "carpet"
   ]
  },
  {
@@ -7350,6 +7378,9 @@
   "text": "Lay a new patio for one hundred and fifty pounds. Plumb in the washing machine for one hundred and seventy five pounds. Scratch that last one.",
   "lines": [
    15000
+  ],
+  "works": [
+   "patio"
   ]
  },
  {
@@ -7358,6 +7389,9 @@
   "text": "Lay a new patio for one hundred and fifty pounds. Plumb in the washing machine for one hundred and seventy five pounds. Cancel the first one.",
   "lines": [
    17500
+  ],
+  "works": [
+   "machine"
   ]
  },
  {
@@ -7367,6 +7401,10 @@
   "lines": [
    15000,
    22500
+  ],
+  "works": [
+   "patio",
+   "machine"
   ]
  },
  {
@@ -7475,6 +7513,9 @@
   "text": "Fit a new front door for £1,200. Fit a new worktop for £1,250. Scratch that last one.",
   "lines": [
    120000
+  ],
+  "works": [
+   "door"
   ]
  },
  {
@@ -7483,6 +7524,9 @@
   "text": "Fit a new front door for £1,200. Fit a new worktop for £1,250. Cancel the first one.",
   "lines": [
    125000
+  ],
+  "works": [
+   "worktop"
   ]
  },
  {
@@ -7492,6 +7536,10 @@
   "lines": [
    120000,
    130000
+  ],
+  "works": [
+   "door",
+   "worktop"
   ]
  },
  {
@@ -7600,6 +7648,9 @@
   "text": "Tile the floor for eighty five pounds. Fit a new basin for ninety five pounds. Scratch that last one.",
   "lines": [
    8500
+  ],
+  "works": [
+   "floor"
   ]
  },
  {
@@ -7608,6 +7659,9 @@
   "text": "Tile the floor for eighty five pounds. Fit a new basin for ninety five pounds. Cancel the first one.",
   "lines": [
    9500
+  ],
+  "works": [
+   "basin"
   ]
  },
  {
@@ -7617,6 +7671,10 @@
   "lines": [
    8500,
    14500
+  ],
+  "works": [
+   "floor",
+   "basin"
   ]
  },
  {
@@ -7631,6 +7689,9 @@
   "text": "Fit a new worktop for £300. We won't replace the skirting boards for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "worktop"
   ]
  },
  {
@@ -7645,6 +7706,9 @@
   "text": "Take out the old units for £600. We won't lay a new carpet for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "units"
   ]
  },
  {
@@ -7659,6 +7723,9 @@
   "text": "Tile the floor for £1,250. We won't plaster the ceiling for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "floor"
   ]
  },
  {
@@ -7673,6 +7740,9 @@
   "text": "Fit a new basin for £300. We will not lay a new patio for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "basin"
   ]
  },
  {
@@ -7687,6 +7757,9 @@
   "text": "Paint the walls for £600. We will not plumb in the washing machine for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "walls"
   ]
  },
  {
@@ -7701,6 +7774,9 @@
   "text": "Replace the skirting boards for £1,250. We will not board out the loft for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "boards"
   ]
  },
  {
@@ -7715,6 +7791,9 @@
   "text": "Lay a new carpet for £300. We're not going to fit a new front door for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "carpet"
   ]
  },
  {
@@ -7729,6 +7808,9 @@
   "text": "Plaster the ceiling for £600. We're not going to fit a new worktop for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "ceiling"
   ]
  },
  {
@@ -7743,6 +7825,9 @@
   "text": "Lay a new patio for £1,250. We're not going to take out the old units for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "patio"
   ]
  },
  {
@@ -7757,6 +7842,9 @@
   "text": "Plumb in the washing machine for £300. We don't need to tile the floor for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "machine"
   ]
  },
  {
@@ -7771,6 +7859,9 @@
   "text": "Board out the loft for £600. We don't need to fit a new basin for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "loft"
   ]
  },
  {
@@ -7785,6 +7876,9 @@
   "text": "Fit a new front door for £1,250. We don't need to paint the walls for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "door"
   ]
  },
  {
@@ -7799,6 +7893,9 @@
   "text": "Fit a new worktop for £300. No need to replace the skirting boards for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "worktop"
   ]
  },
  {
@@ -7813,6 +7910,9 @@
   "text": "Take out the old units for £600. No need to lay a new carpet for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "units"
   ]
  },
  {
@@ -7827,6 +7927,9 @@
   "text": "Tile the floor for £1,250. No need to plaster the ceiling for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "floor"
   ]
  },
  {
@@ -7841,6 +7944,9 @@
   "text": "Fit a new basin for £300. They don't want us to lay a new patio for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "basin"
   ]
  },
  {
@@ -7855,6 +7961,9 @@
   "text": "Paint the walls for £600. They don't want us to plumb in the washing machine for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "walls"
   ]
  },
  {
@@ -7869,6 +7978,9 @@
   "text": "Replace the skirting boards for £1,250. They don't want us to board out the loft for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "boards"
   ]
  },
  {
@@ -7883,6 +7995,9 @@
   "text": "Lay a new carpet for £300. I'm not going to fit a new front door for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "carpet"
   ]
  },
  {
@@ -7897,6 +8012,9 @@
   "text": "Plaster the ceiling for £600. I'm not going to fit a new worktop for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "ceiling"
   ]
  },
  {
@@ -7911,6 +8029,9 @@
   "text": "Lay a new patio for £1,250. I'm not going to take out the old units for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "patio"
   ]
  },
  {
@@ -7925,6 +8046,9 @@
   "text": "Plumb in the washing machine for £300. Don't tile the floor for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "machine"
   ]
  },
  {
@@ -7939,6 +8063,9 @@
   "text": "Board out the loft for £600. Don't fit a new basin for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "loft"
   ]
  },
  {
@@ -7953,6 +8080,9 @@
   "text": "Fit a new front door for £1,250. Don't paint the walls for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "door"
   ]
  },
  {
@@ -7967,6 +8097,9 @@
   "text": "Fit a new worktop for £300. We can't replace the skirting boards for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "worktop"
   ]
  },
  {
@@ -7981,6 +8114,9 @@
   "text": "Take out the old units for £600. We can't lay a new carpet for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "units"
   ]
  },
  {
@@ -7995,6 +8131,9 @@
   "text": "Tile the floor for £1,250. We can't plaster the ceiling for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "floor"
   ]
  },
  {
@@ -8009,6 +8148,9 @@
   "text": "Fit a new basin for £300. The customer will lay a new patio themselves for one hundred and fifty pounds.",
   "lines": [
    30000
+  ],
+  "works": [
+   "basin"
   ]
  },
  {
@@ -8023,6 +8165,9 @@
   "text": "Paint the walls for £600. The customer will plumb in the washing machine themselves for two hundred pounds.",
   "lines": [
    60000
+  ],
+  "works": [
+   "walls"
   ]
  },
  {
@@ -8037,6 +8182,9 @@
   "text": "Replace the skirting boards for £1,250. The customer will board out the loft themselves for eighty five pounds.",
   "lines": [
    125000
+  ],
+  "works": [
+   "boards"
   ]
  },
  {
@@ -8416,6 +8564,10 @@
   "lines": [
    30000,
    40000
+  ],
+  "works": [
+   "tiles",
+   "them"
   ]
  },
  {
@@ -8425,6 +8577,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "basin",
+   "toilet"
   ]
  },
  {
@@ -8434,6 +8590,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "worktop",
+   "basin"
   ]
  },
  {
@@ -8443,6 +8603,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "units",
+   "walls"
   ]
  },
  {
@@ -8452,6 +8616,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "floor",
+   "boards"
   ]
  },
  {
@@ -8461,6 +8629,10 @@
   "lines": [
    4500,
    200000
+  ],
+  "works": [
+   "basin",
+   "carpet"
   ]
  },
  {
@@ -8470,6 +8642,10 @@
   "lines": [
    25000,
    25000
+  ],
+  "works": [
+   "walls",
+   "ceiling"
   ]
  },
  {
@@ -8479,6 +8655,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "boards",
+   "patio"
   ]
  },
  {
@@ -8488,6 +8668,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "carpet",
+   "machine"
   ]
  },
  {
@@ -8497,6 +8681,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "ceiling",
+   "loft"
   ]
  },
  {
@@ -8506,6 +8694,10 @@
   "lines": [
    4500,
    200000
+  ],
+  "works": [
+   "patio",
+   "door"
   ]
  },
  {
@@ -8515,6 +8707,10 @@
   "lines": [
    25000,
    25000
+  ],
+  "works": [
+   "machine",
+   "worktop"
   ]
  },
  {
@@ -8524,6 +8720,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "loft",
+   "units"
   ]
  },
  {
@@ -8533,6 +8733,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "door",
+   "floor"
   ]
  },
  {
@@ -8542,6 +8746,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "worktop",
+   "basin"
   ]
  },
  {
@@ -8551,6 +8759,10 @@
   "lines": [
    4500,
    200000
+  ],
+  "works": [
+   "units",
+   "walls"
   ]
  },
  {
@@ -8560,6 +8772,10 @@
   "lines": [
    25000,
    25000
+  ],
+  "works": [
+   "floor",
+   "boards"
   ]
  },
  {
@@ -8569,6 +8785,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "basin",
+   "carpet"
   ]
  },
  {
@@ -8578,6 +8798,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "walls",
+   "ceiling"
   ]
  },
  {
@@ -8587,6 +8811,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "boards",
+   "patio"
   ]
  },
  {
@@ -8596,6 +8824,10 @@
   "lines": [
    4500,
    200000
+  ],
+  "works": [
+   "carpet",
+   "machine"
   ]
  },
  {
@@ -8605,6 +8837,10 @@
   "lines": [
    25000,
    25000
+  ],
+  "works": [
+   "ceiling",
+   "loft"
   ]
  },
  {
@@ -8614,6 +8850,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "patio",
+   "door"
   ]
  },
  {
@@ -8623,6 +8863,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "machine",
+   "worktop"
   ]
  },
  {
@@ -8632,6 +8876,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "loft",
+   "units"
   ]
  },
  {
@@ -8641,6 +8889,10 @@
   "lines": [
    4500,
    200000
+  ],
+  "works": [
+   "door",
+   "floor"
   ]
  },
  {
@@ -8650,6 +8902,10 @@
   "lines": [
    25000,
    25000
+  ],
+  "works": [
+   "worktop",
+   "basin"
   ]
  },
  {
@@ -8659,6 +8915,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "units",
+   "walls"
   ]
  },
  {
@@ -8668,6 +8928,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "floor",
+   "boards"
   ]
  },
  {
@@ -8677,6 +8941,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "basin",
+   "carpet"
   ]
  },
  {
@@ -8686,6 +8954,10 @@
   "lines": [
    4500,
    200000
+  ],
+  "works": [
+   "walls",
+   "ceiling"
   ]
  },
  {
@@ -8695,6 +8967,10 @@
   "lines": [
    25000,
    25000
+  ],
+  "works": [
+   "boards",
+   "patio"
   ]
  },
  {
@@ -8704,6 +8980,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "carpet",
+   "machine"
   ]
  },
  {
@@ -8713,6 +8993,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "ceiling",
+   "loft"
   ]
  },
  {
@@ -8722,6 +9006,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "patio",
+   "door"
   ]
  },
  {
@@ -8731,6 +9019,10 @@
   "lines": [
    4500,
    200000
+  ],
+  "works": [
+   "machine",
+   "worktop"
   ]
  },
  {
@@ -8740,6 +9032,10 @@
   "lines": [
    25000,
    25000
+  ],
+  "works": [
+   "loft",
+   "units"
   ]
  },
  {
@@ -8749,6 +9045,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "door",
+   "floor"
   ]
  },
  {
@@ -8758,6 +9058,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "worktop",
+   "basin"
   ]
  },
  {
@@ -8767,6 +9071,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "units",
+   "walls"
   ]
  },
  {
@@ -8776,6 +9084,10 @@
   "lines": [
    4500,
    200000
+  ],
+  "works": [
+   "floor",
+   "boards"
   ]
  },
  {
@@ -8785,6 +9097,10 @@
   "lines": [
    25000,
    25000
+  ],
+  "works": [
+   "basin",
+   "carpet"
   ]
  },
  {
@@ -8795,6 +9111,11 @@
    60000,
    20000,
    30000
+  ],
+  "works": [
+   "worktop",
+   "floor",
+   "walls"
   ]
  },
  {
@@ -8805,6 +9126,11 @@
    60000,
    20000,
    30000
+  ],
+  "works": [
+   "worktop",
+   "floor",
+   "walls"
   ]
  },
  {
@@ -8815,6 +9141,11 @@
    15000,
    20000,
    45000
+  ],
+  "works": [
+   "basin",
+   "toilet",
+   "shower"
   ]
  },
  {
@@ -8840,6 +9171,10 @@
   "lines": [
    25500,
    8000
+  ],
+  "works": [
+   "sockets",
+   "switches"
   ]
  },
  {
@@ -9329,6 +9664,10 @@
   "lines": [
    60000,
    25500
+  ],
+  "works": [
+   "worktop",
+   "sockets"
   ]
  },
  {
@@ -9402,6 +9741,10 @@
   "lines": [
    40000,
    60000
+  ],
+  "works": [
+   "units",
+   "worktop"
   ]
  },
  {
@@ -10278,6 +10621,11 @@
   "rooms": [
    "Kitchen",
    "Bathroom"
+  ],
+  "works": [
+   "units",
+   "worktop",
+   "floor"
   ]
  },
  {
@@ -10291,6 +10639,10 @@
   "rooms": [
    "Kitchen",
    "Bathroom"
+  ],
+  "works": [
+   "worktop",
+   "floor"
   ]
  },
  {
@@ -10306,6 +10658,11 @@
    "Kitchen",
    "Bathroom",
    "Hallway"
+  ],
+  "works": [
+   "worktop",
+   "basin",
+   "walls"
   ]
  },
  {
@@ -10348,6 +10705,10 @@
   "lines": [
    25000,
    20000
+  ],
+  "works": [
+   "walls",
+   "walls"
   ]
  },
  {
@@ -10365,6 +10726,10 @@
   "lines": [
    15000,
    12000
+  ],
+  "works": [
+   "basin",
+   "basin"
   ]
  },
  {
@@ -10394,6 +10759,10 @@
     "room": "Kitchen",
     "pence": 85500
    }
+  ],
+  "works": [
+   "worktop",
+   "sockets"
   ]
  },
  {
@@ -10459,6 +10828,10 @@
     "room": "Kitchen",
     "pence": 85500
    }
+  ],
+  "works": [
+   "worktop",
+   "sockets"
   ]
  },
  {
@@ -10488,6 +10861,10 @@
     "room": null,
     "pence": 80000
    }
+  ],
+  "works": [
+   "worktop",
+   "floor"
   ]
  },
  {
@@ -10504,7 +10881,11 @@
     "pence": 90000
    }
   ],
-  "note": "a total that disagrees with its lines must not replace them"
+  "note": "a total that disagrees with its lines must not replace them",
+  "works": [
+   "worktop",
+   "floor"
+  ]
  },
  {
   "id": "I-rooms-019",
@@ -10516,6 +10897,10 @@
   ],
   "rooms": [
    "Kitchen"
+  ],
+  "works": [
+   "worktop",
+   "units"
   ]
  },
  {
@@ -10529,6 +10914,10 @@
   "rooms": [
    "Kitchen",
    "Bathroom"
+  ],
+  "works": [
+   "units",
+   "floor"
   ]
  },
  {
@@ -10541,6 +10930,10 @@
   ],
   "rooms": [
    "Bathroom"
+  ],
+  "works": [
+   "floor",
+   "basin"
   ]
  },
  {
@@ -10554,6 +10947,10 @@
   "rooms": [
    "Bathroom",
    "Hallway"
+  ],
+  "works": [
+   "basin",
+   "walls"
   ]
  },
  {
@@ -10567,6 +10964,10 @@
   "rooms": [
    "Hallway",
    "Bedroom"
+  ],
+  "works": [
+   "walls",
+   "boards"
   ]
  },
  {
@@ -10580,6 +10981,10 @@
   "rooms": [
    "Bedroom",
    "Landing"
+  ],
+  "works": [
+   "boards",
+   "carpet"
   ]
  },
  {
@@ -10593,6 +10998,10 @@
   "rooms": [
    "Landing",
    "Living room"
+  ],
+  "works": [
+   "carpet",
+   "ceiling"
   ]
  },
  {
@@ -10606,6 +11015,10 @@
   "rooms": [
    "Living room",
    "Garden"
+  ],
+  "works": [
+   "ceiling",
+   "patio"
   ]
  },
  {
@@ -10619,6 +11032,10 @@
   "rooms": [
    "Garden",
    "Utility room"
+  ],
+  "works": [
+   "patio",
+   "machine"
   ]
  },
  {
@@ -10632,6 +11049,10 @@
   "rooms": [
    "Utility room",
    "Loft"
+  ],
+  "works": [
+   "machine",
+   "loft"
   ]
  },
  {
@@ -10645,6 +11066,10 @@
   "rooms": [
    "Loft",
    "Porch"
+  ],
+  "works": [
+   "loft",
+   "door"
   ]
  },
  {
@@ -10658,6 +11083,10 @@
   "rooms": [
    "Porch",
    "Kitchen"
+  ],
+  "works": [
+   "door",
+   "worktop"
   ]
  },
  {
@@ -10670,6 +11099,10 @@
   ],
   "rooms": [
    "Kitchen"
+  ],
+  "works": [
+   "worktop",
+   "units"
   ]
  },
  {
@@ -10683,6 +11116,10 @@
   "rooms": [
    "Kitchen",
    "Bathroom"
+  ],
+  "works": [
+   "units",
+   "floor"
   ]
  },
  {
@@ -10695,6 +11132,10 @@
   ],
   "rooms": [
    "Bathroom"
+  ],
+  "works": [
+   "floor",
+   "basin"
   ]
  },
  {
@@ -10708,6 +11149,10 @@
   "rooms": [
    "Bathroom",
    "Hallway"
+  ],
+  "works": [
+   "basin",
+   "walls"
   ]
  },
  {
@@ -10721,6 +11166,10 @@
   "rooms": [
    "Hallway",
    "Bedroom"
+  ],
+  "works": [
+   "walls",
+   "boards"
   ]
  },
  {
@@ -10734,6 +11183,10 @@
   "rooms": [
    "Bedroom",
    "Landing"
+  ],
+  "works": [
+   "boards",
+   "carpet"
   ]
  },
  {
@@ -10747,6 +11200,10 @@
   "rooms": [
    "Landing",
    "Living room"
+  ],
+  "works": [
+   "carpet",
+   "ceiling"
   ]
  },
  {
@@ -10760,6 +11217,10 @@
   "rooms": [
    "Living room",
    "Garden"
+  ],
+  "works": [
+   "ceiling",
+   "patio"
   ]
  },
  {
@@ -10773,6 +11234,10 @@
   "rooms": [
    "Garden",
    "Utility room"
+  ],
+  "works": [
+   "patio",
+   "machine"
   ]
  },
  {
@@ -10786,6 +11251,10 @@
   "rooms": [
    "Utility room",
    "Loft"
+  ],
+  "works": [
+   "machine",
+   "loft"
   ]
  },
  {
@@ -10799,6 +11268,10 @@
   "rooms": [
    "Loft",
    "Porch"
+  ],
+  "works": [
+   "loft",
+   "door"
   ]
  },
  {
@@ -10812,6 +11285,10 @@
   "rooms": [
    "Porch",
    "Kitchen"
+  ],
+  "works": [
+   "door",
+   "worktop"
   ]
  },
  {
@@ -10824,6 +11301,10 @@
   ],
   "rooms": [
    "Kitchen"
+  ],
+  "works": [
+   "worktop",
+   "units"
   ]
  },
  {
@@ -10837,6 +11318,10 @@
   "rooms": [
    "Kitchen",
    "Bathroom"
+  ],
+  "works": [
+   "units",
+   "floor"
   ]
  },
  {
@@ -10849,6 +11334,10 @@
   ],
   "rooms": [
    "Bathroom"
+  ],
+  "works": [
+   "floor",
+   "basin"
   ]
  },
  {
@@ -10862,6 +11351,10 @@
   "rooms": [
    "Bathroom",
    "Hallway"
+  ],
+  "works": [
+   "basin",
+   "walls"
   ]
  },
  {
@@ -10875,6 +11368,10 @@
   "rooms": [
    "Hallway",
    "Bedroom"
+  ],
+  "works": [
+   "walls",
+   "boards"
   ]
  },
  {
@@ -10888,6 +11385,10 @@
   "rooms": [
    "Bedroom",
    "Landing"
+  ],
+  "works": [
+   "boards",
+   "carpet"
   ]
  },
  {
@@ -10901,6 +11402,10 @@
   "rooms": [
    "Landing",
    "Living room"
+  ],
+  "works": [
+   "carpet",
+   "ceiling"
   ]
  },
  {
@@ -10914,6 +11419,10 @@
   "rooms": [
    "Living room",
    "Garden"
+  ],
+  "works": [
+   "ceiling",
+   "patio"
   ]
  },
  {
@@ -10927,6 +11436,10 @@
   "rooms": [
    "Garden",
    "Utility room"
+  ],
+  "works": [
+   "patio",
+   "machine"
   ]
  },
  {
@@ -10940,6 +11453,10 @@
   "rooms": [
    "Utility room",
    "Loft"
+  ],
+  "works": [
+   "machine",
+   "loft"
   ]
  },
  {
@@ -10953,6 +11470,10 @@
   "rooms": [
    "Loft",
    "Porch"
+  ],
+  "works": [
+   "loft",
+   "door"
   ]
  },
  {
@@ -10966,6 +11487,10 @@
   "rooms": [
    "Porch",
    "Kitchen"
+  ],
+  "works": [
+   "door",
+   "worktop"
   ]
  },
  {
@@ -10978,6 +11503,10 @@
   ],
   "rooms": [
    "Kitchen"
+  ],
+  "works": [
+   "worktop",
+   "units"
   ]
  },
  {
@@ -10991,6 +11520,10 @@
   "rooms": [
    "Kitchen",
    "Bathroom"
+  ],
+  "works": [
+   "units",
+   "floor"
   ]
  },
  {
@@ -11003,6 +11536,10 @@
   ],
   "rooms": [
    "Bathroom"
+  ],
+  "works": [
+   "floor",
+   "basin"
   ]
  },
  {
@@ -11016,6 +11553,10 @@
   "rooms": [
    "Bathroom",
    "Hallway"
+  ],
+  "works": [
+   "basin",
+   "walls"
   ]
  },
  {
@@ -11029,6 +11570,10 @@
   "rooms": [
    "Hallway",
    "Bedroom"
+  ],
+  "works": [
+   "walls",
+   "boards"
   ]
  },
  {
@@ -11042,6 +11587,10 @@
   "rooms": [
    "Bedroom",
    "Landing"
+  ],
+  "works": [
+   "boards",
+   "carpet"
   ]
  },
  {
@@ -11055,6 +11604,10 @@
   "rooms": [
    "Landing",
    "Living room"
+  ],
+  "works": [
+   "carpet",
+   "ceiling"
   ]
  },
  {
@@ -11068,6 +11621,10 @@
   "rooms": [
    "Living room",
    "Garden"
+  ],
+  "works": [
+   "ceiling",
+   "patio"
   ]
  },
  {
@@ -11081,6 +11638,10 @@
   "rooms": [
    "Garden",
    "Utility room"
+  ],
+  "works": [
+   "patio",
+   "machine"
   ]
  },
  {
@@ -11094,6 +11655,10 @@
   "rooms": [
    "Utility room",
    "Loft"
+  ],
+  "works": [
+   "machine",
+   "loft"
   ]
  },
  {
@@ -11107,6 +11672,10 @@
   "rooms": [
    "Loft",
    "Porch"
+  ],
+  "works": [
+   "loft",
+   "door"
   ]
  },
  {
@@ -11120,6 +11689,10 @@
   "rooms": [
    "Porch",
    "Kitchen"
+  ],
+  "works": [
+   "door",
+   "worktop"
   ]
  },
  {
@@ -11132,6 +11705,10 @@
   ],
   "rooms": [
    "Kitchen"
+  ],
+  "works": [
+   "worktop",
+   "units"
   ]
  },
  {
@@ -11145,6 +11722,10 @@
   "rooms": [
    "Kitchen",
    "Bathroom"
+  ],
+  "works": [
+   "units",
+   "floor"
   ]
  },
  {
@@ -11157,6 +11738,10 @@
   ],
   "rooms": [
    "Bathroom"
+  ],
+  "works": [
+   "floor",
+   "basin"
   ]
  },
  {
@@ -11170,6 +11755,10 @@
   "rooms": [
    "Bathroom",
    "Hallway"
+  ],
+  "works": [
+   "basin",
+   "walls"
   ]
  },
  {
@@ -11183,6 +11772,10 @@
   "rooms": [
    "Hallway",
    "Bedroom"
+  ],
+  "works": [
+   "walls",
+   "boards"
   ]
  },
  {
@@ -11196,6 +11789,10 @@
   "rooms": [
    "Bedroom",
    "Landing"
+  ],
+  "works": [
+   "boards",
+   "carpet"
   ]
  },
  {
@@ -11209,6 +11806,10 @@
   "rooms": [
    "Landing",
    "Living room"
+  ],
+  "works": [
+   "carpet",
+   "ceiling"
   ]
  },
  {
@@ -11222,6 +11823,10 @@
   "rooms": [
    "Living room",
    "Garden"
+  ],
+  "works": [
+   "ceiling",
+   "patio"
   ]
  },
  {
@@ -11235,6 +11840,10 @@
   "rooms": [
    "Garden",
    "Utility room"
+  ],
+  "works": [
+   "patio",
+   "machine"
   ]
  },
  {
@@ -11248,6 +11857,10 @@
   "rooms": [
    "Utility room",
    "Loft"
+  ],
+  "works": [
+   "machine",
+   "loft"
   ]
  },
  {
@@ -11261,6 +11874,10 @@
   "rooms": [
    "Loft",
    "Porch"
+  ],
+  "works": [
+   "loft",
+   "door"
   ]
  },
  {
@@ -11274,6 +11891,10 @@
   "rooms": [
    "Porch",
    "Kitchen"
+  ],
+  "works": [
+   "door",
+   "worktop"
   ]
  },
  {
@@ -11416,6 +12037,10 @@
   "lines": [
    20000,
    30000
+  ],
+  "works": [
+   "floor",
+   "walls"
   ]
  },
  {
@@ -11425,6 +12050,10 @@
   "lines": [
    60000,
    25500
+  ],
+  "works": [
+   "worktop",
+   "sockets"
   ]
  },
  {
@@ -11434,6 +12063,10 @@
   "lines": [
    60000,
    25500
+  ],
+  "works": [
+   "worktop",
+   "sockets"
   ]
  },
  {
@@ -11444,6 +12077,11 @@
    60000,
    20000,
    30000
+  ],
+  "works": [
+   "worktop",
+   "floor",
+   "walls"
   ]
  },
  {
@@ -11453,6 +12091,10 @@
   "lines": [
    60000,
    20000
+  ],
+  "works": [
+   "worktop",
+   "floor"
   ]
  },
  {
@@ -11462,6 +12104,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "basin",
+   "toilet"
   ]
  },
  {
@@ -11585,6 +12231,10 @@
   "lines": [
    30000,
    15000
+  ],
+  "works": [
+   "walls",
+   "basin"
   ]
  },
  {
@@ -11594,6 +12244,10 @@
   "lines": [
    30000,
    15000
+  ],
+  "works": [
+   "walls",
+   "basin"
   ]
  },
  {
@@ -11603,6 +12257,10 @@
   "lines": [
    30000,
    15000
+  ],
+  "works": [
+   "walls",
+   "basin"
   ]
  },
  {
@@ -11612,6 +12270,10 @@
   "lines": [
    30000,
    15000
+  ],
+  "works": [
+   "walls",
+   "basin"
   ]
  },
  {
@@ -12418,9 +13080,9 @@
   "group": "J-flat",
   "text": "fit two sockets at £50",
   "lines": [
-   5000
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-127"
  },
  {
@@ -12428,9 +13090,9 @@
   "group": "J-flat",
   "text": "fit 3 downlights at £250",
   "lines": [
-   25000
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-130"
  },
  {
@@ -12438,9 +13100,9 @@
   "group": "J-flat",
   "text": "replace four windows at thirty five pounds",
   "lines": [
-   3500
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-131"
  },
  {
@@ -12448,9 +13110,9 @@
   "group": "J-flat",
   "text": "fit 4 spotlights at fifty pounds",
   "lines": [
-   5000
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-132"
  },
  {
@@ -12458,9 +13120,9 @@
   "group": "J-flat",
   "text": "fit 12 spotlights at eighty five pounds",
   "lines": [
-   8500
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-138"
  },
  {
@@ -12468,9 +13130,9 @@
   "group": "J-flat",
   "text": "hang 20 doors at two hundred and fifty pounds",
   "lines": [
-   25000
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-140"
  },
  {
@@ -12478,9 +13140,9 @@
   "group": "J-flat",
   "text": "fit twenty one radiators at thirty five pounds",
   "lines": [
-   3500
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-141"
  },
  {
@@ -12488,9 +13150,9 @@
   "group": "J-flat",
   "text": "fit 21 downlights at £50",
   "lines": [
-   5000
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-142"
  },
  {
@@ -12498,9 +13160,9 @@
   "group": "J-flat",
   "text": "replace twenty five windows at eighty five pounds",
   "lines": [
-   8500
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-143"
  },
  {
@@ -12508,9 +13170,9 @@
   "group": "J-flat",
   "text": "fit 25 spotlights at one hundred and twenty pounds",
   "lines": [
-   12000
+   null
   ],
-  "ask": "kept as the price for the whole line",
+  "ask": "for each or for all",
   "note": "flat B-counts-144"
  },
  {
@@ -12854,6 +13516,9 @@
   "lines": [
    30000
   ],
+  "works": [
+   "floor"
+  ],
   "note": "flat D-cancel-007"
  },
  {
@@ -12862,6 +13527,9 @@
   "text": "tile the floor for three hundred pounds fit a new basin for three hundred and fifty pounds cancel the first one",
   "lines": [
    35000
+  ],
+  "works": [
+   "basin"
   ],
   "note": "flat D-cancel-008"
  },
@@ -12900,6 +13568,9 @@
   "lines": [
    60000
   ],
+  "works": [
+   "boards"
+  ],
   "note": "flat D-cancel-015"
  },
  {
@@ -12916,6 +13587,9 @@
   "lines": [
    15000
   ],
+  "works": [
+   "patio"
+  ],
   "note": "flat D-cancel-023"
  },
  {
@@ -12925,6 +13599,10 @@
   "lines": [
    15000,
    22500
+  ],
+  "works": [
+   "patio",
+   "machine"
   ],
   "note": "flat D-correction-027"
  },
@@ -12956,6 +13634,9 @@
   "lines": [
    125000
   ],
+  "works": [
+   "worktop"
+  ],
   "note": "flat D-cancel-032"
  },
  {
@@ -12986,6 +13667,9 @@
   "lines": [
    9500
   ],
+  "works": [
+   "basin"
+  ],
   "note": "flat D-cancel-040"
  },
  {
@@ -12995,6 +13679,10 @@
   "lines": [
    8500,
    14500
+  ],
+  "works": [
+   "floor",
+   "basin"
   ],
   "note": "flat D-correction-045"
  },
@@ -13012,6 +13700,9 @@
   "lines": [
    60000
   ],
+  "works": [
+   "units"
+  ],
   "note": "flat E-negation-004"
  },
  {
@@ -13027,6 +13718,9 @@
   "text": "fit a new basin for £300 we will not lay a new patio for one hundred and fifty pounds",
   "lines": [
    30000
+  ],
+  "works": [
+   "basin"
   ],
   "note": "flat E-negation-008"
  },
@@ -13058,6 +13752,9 @@
   "lines": [
    125000
   ],
+  "works": [
+   "patio"
+  ],
   "note": "flat E-negation-018"
  },
  {
@@ -13080,6 +13777,9 @@
   "text": "fit a new worktop for £300 no need to replace the skirting boards for one hundred and fifty pounds",
   "lines": [
    30000
+  ],
+  "works": [
+   "worktop"
   ],
   "note": "flat E-negation-026"
  },
@@ -13111,6 +13811,9 @@
   "lines": [
    60000
   ],
+  "works": [
+   "walls"
+  ],
   "note": "flat E-negation-034"
  },
  {
@@ -13127,6 +13830,9 @@
   "lines": [
    125000
   ],
+  "works": [
+   "boards"
+  ],
   "note": "flat E-negation-036"
  },
  {
@@ -13135,6 +13841,9 @@
   "text": "lay a new carpet for £300 i'm not going to fit a new front door for one hundred and fifty pounds",
   "lines": [
    30000
+  ],
+  "works": [
+   "carpet"
   ],
   "note": "flat E-negation-038"
  },
@@ -13152,6 +13861,9 @@
   "lines": [
    125000
   ],
+  "works": [
+   "patio"
+  ],
   "note": "flat E-negation-042"
  },
  {
@@ -13168,6 +13880,9 @@
   "lines": [
    125000
   ],
+  "works": [
+   "door"
+  ],
   "note": "flat E-negation-048"
  },
  {
@@ -13176,6 +13891,9 @@
   "text": "fit a new worktop for £300 we can't replace the skirting boards for one hundred and fifty pounds",
   "lines": [
    30000
+  ],
+  "works": [
+   "worktop"
   ],
   "note": "flat E-negation-050"
  },
@@ -13193,6 +13911,9 @@
   "lines": [
    60000
   ],
+  "works": [
+   "units"
+  ],
   "note": "flat E-negation-052"
  },
  {
@@ -13208,6 +13929,9 @@
   "text": "tile the floor for £1250 we can't plaster the ceiling for eighty five pounds",
   "lines": [
    125000
+  ],
+  "works": [
+   "floor"
   ],
   "note": "flat E-negation-054"
  },
@@ -13253,6 +13977,10 @@
    30000,
    40000
   ],
+  "works": [
+   "tiles",
+   "them"
+  ],
   "note": "flat F-supply-038"
  },
  {
@@ -13262,6 +13990,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "units",
+   "walls"
   ],
   "note": "flat F-multi-002"
  },
@@ -13273,6 +14005,10 @@
    125000,
    30000
   ],
+  "works": [
+   "floor",
+   "boards"
+  ],
   "note": "flat F-multi-003"
  },
  {
@@ -13282,6 +14018,10 @@
   "lines": [
    4500,
    200000
+  ],
+  "works": [
+   "basin",
+   "carpet"
   ],
   "note": "flat F-multi-004"
  },
@@ -13293,6 +14033,10 @@
    25000,
    25000
   ],
+  "works": [
+   "machine",
+   "worktop"
+  ],
   "note": "flat F-multi-010"
  },
  {
@@ -13302,6 +14046,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "loft",
+   "units"
   ],
   "note": "flat F-multi-011"
  },
@@ -13313,6 +14061,10 @@
    60000,
    8500
   ],
+  "works": [
+   "door",
+   "floor"
+  ],
   "note": "flat F-multi-012"
  },
  {
@@ -13322,6 +14074,10 @@
   "lines": [
    25000,
    25000
+  ],
+  "works": [
+   "floor",
+   "boards"
   ],
   "note": "flat F-multi-015"
  },
@@ -13333,6 +14089,10 @@
    15000,
    20000
   ],
+  "works": [
+   "basin",
+   "carpet"
+  ],
   "note": "flat F-multi-016"
  },
  {
@@ -13342,6 +14102,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "walls",
+   "ceiling"
   ],
   "note": "flat F-multi-017"
  },
@@ -13353,6 +14117,10 @@
    25000,
    25000
   ],
+  "works": [
+   "ceiling",
+   "loft"
+  ],
   "note": "flat F-multi-020"
  },
  {
@@ -13362,6 +14130,10 @@
   "lines": [
    15000,
    20000
+  ],
+  "works": [
+   "patio",
+   "door"
   ],
   "note": "flat F-multi-021"
  },
@@ -13373,6 +14145,10 @@
    4500,
    200000
   ],
+  "works": [
+   "door",
+   "floor"
+  ],
   "note": "flat F-multi-024"
  },
  {
@@ -13382,6 +14158,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "basin",
+   "carpet"
   ],
   "note": "flat F-multi-028"
  },
@@ -13393,6 +14173,10 @@
    15000,
    20000
   ],
+  "works": [
+   "carpet",
+   "machine"
+  ],
   "note": "flat F-multi-031"
  },
  {
@@ -13402,6 +14186,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "patio",
+   "door"
   ],
   "note": "flat F-multi-033"
  },
@@ -13413,6 +14201,10 @@
    4500,
    200000
   ],
+  "works": [
+   "machine",
+   "worktop"
+  ],
   "note": "flat F-multi-034"
  },
  {
@@ -13422,6 +14214,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "units",
+   "walls"
   ],
   "note": "flat F-multi-038"
  },
@@ -13433,6 +14229,10 @@
    25000,
    25000
   ],
+  "works": [
+   "basin",
+   "carpet"
+  ],
   "note": "flat F-multi-040"
  },
  {
@@ -13442,6 +14242,10 @@
   "lines": [
    25500,
    8000
+  ],
+  "works": [
+   "sockets",
+   "switches"
   ],
   "note": "flat F-multi-046"
  },
@@ -13453,6 +14257,10 @@
    60000,
    25500
   ],
+  "works": [
+   "worktop",
+   "sockets"
+  ],
   "note": "flat G-filler-061"
  },
  {
@@ -13462,6 +14270,10 @@
   "lines": [
    40000,
    60000
+  ],
+  "works": [
+   "units",
+   "worktop"
   ],
   "note": "flat G-filler-070"
  },
@@ -13474,6 +14286,11 @@
    60000,
    20000
   ],
+  "works": [
+   "units",
+   "worktop",
+   "floor"
+  ],
   "note": "flat I-rooms-001"
  },
  {
@@ -13484,6 +14301,10 @@
    60000,
    20000
   ],
+  "works": [
+   "worktop",
+   "floor"
+  ],
   "note": "flat I-rooms-002"
  },
  {
@@ -13493,6 +14314,10 @@
   "lines": [
    15000,
    12000
+  ],
+  "works": [
+   "basin",
+   "basin"
   ],
   "note": "flat I-rooms-009"
  },
@@ -13510,6 +14335,10 @@
     "pence": 85500
    }
   ],
+  "works": [
+   "worktop",
+   "sockets"
+  ],
   "note": "flat I-rooms-015"
  },
  {
@@ -13526,6 +14355,10 @@
     "pence": 90000
    }
   ],
+  "works": [
+   "worktop",
+   "floor"
+  ],
   "note": "flat I-rooms-018"
  },
  {
@@ -13535,6 +14368,10 @@
   "lines": [
    60000,
    8500
+  ],
+  "works": [
+   "worktop",
+   "units"
   ],
   "note": "flat I-rooms-019"
  },
@@ -13546,6 +14383,10 @@
    40000,
    30000
   ],
+  "works": [
+   "units",
+   "floor"
+  ],
   "note": "flat I-rooms-020"
  },
  {
@@ -13555,6 +14396,10 @@
   "lines": [
    15000,
    200000
+  ],
+  "works": [
+   "basin",
+   "walls"
   ],
   "note": "flat I-rooms-022"
  },
@@ -13566,6 +14411,10 @@
    30000,
    17500
   ],
+  "works": [
+   "loft",
+   "door"
+  ],
   "note": "flat I-rooms-029"
  },
  {
@@ -13575,6 +14424,10 @@
   "lines": [
    125000,
    200000
+  ],
+  "works": [
+   "door",
+   "worktop"
   ],
   "note": "flat I-rooms-030"
  },
@@ -13586,6 +14439,10 @@
    40000,
    30000
   ],
+  "works": [
+   "units",
+   "floor"
+  ],
   "note": "flat I-rooms-032"
  },
  {
@@ -13595,6 +14452,10 @@
   "lines": [
    15000,
    200000
+  ],
+  "works": [
+   "basin",
+   "walls"
   ],
   "note": "flat I-rooms-034"
  },
@@ -13606,6 +14467,10 @@
    30000,
    8500
   ],
+  "works": [
+   "walls",
+   "boards"
+  ],
   "note": "flat I-rooms-035"
  },
  {
@@ -13615,6 +14480,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "boards",
+   "carpet"
   ],
   "note": "flat I-rooms-036"
  },
@@ -13626,6 +14495,10 @@
    20000,
    8500
   ],
+  "works": [
+   "patio",
+   "machine"
+  ],
   "note": "flat I-rooms-039"
  },
  {
@@ -13635,6 +14508,10 @@
   "lines": [
    30000,
    17500
+  ],
+  "works": [
+   "loft",
+   "door"
   ],
   "note": "flat I-rooms-041"
  },
@@ -13646,6 +14523,10 @@
    125000,
    30000
   ],
+  "works": [
+   "boards",
+   "carpet"
+  ],
   "note": "flat I-rooms-048"
  },
  {
@@ -13655,6 +14536,10 @@
   "lines": [
    40000,
    200000
+  ],
+  "works": [
+   "ceiling",
+   "patio"
   ],
   "note": "flat I-rooms-050"
  },
@@ -13666,6 +14551,10 @@
    20000,
    8500
   ],
+  "works": [
+   "patio",
+   "machine"
+  ],
   "note": "flat I-rooms-051"
  },
  {
@@ -13675,6 +14564,10 @@
   "lines": [
    40000,
    30000
+  ],
+  "works": [
+   "units",
+   "floor"
   ],
   "note": "flat I-rooms-056"
  },
@@ -13686,6 +14579,10 @@
    20000,
    17500
   ],
+  "works": [
+   "floor",
+   "basin"
+  ],
   "note": "flat I-rooms-057"
  },
  {
@@ -13695,6 +14592,10 @@
   "lines": [
    125000,
    30000
+  ],
+  "works": [
+   "boards",
+   "carpet"
   ],
   "note": "flat I-rooms-060"
  },
@@ -13706,6 +14607,10 @@
    40000,
    200000
   ],
+  "works": [
+   "ceiling",
+   "patio"
+  ],
   "note": "flat I-rooms-062"
  },
  {
@@ -13715,6 +14620,10 @@
   "lines": [
    20000,
    8500
+  ],
+  "works": [
+   "patio",
+   "machine"
   ],
   "note": "flat I-rooms-063"
  },
@@ -13726,6 +14635,10 @@
    30000,
    17500
   ],
+  "works": [
+   "loft",
+   "door"
+  ],
   "note": "flat I-rooms-065"
  },
  {
@@ -13735,6 +14648,10 @@
   "lines": [
    40000,
    30000
+  ],
+  "works": [
+   "units",
+   "floor"
   ],
   "note": "flat I-rooms-068"
  },
@@ -13746,6 +14663,10 @@
    30000,
    8500
   ],
+  "works": [
+   "walls",
+   "boards"
+  ],
   "note": "flat I-rooms-071"
  },
  {
@@ -13755,6 +14676,10 @@
   "lines": [
    40000,
    200000
+  ],
+  "works": [
+   "ceiling",
+   "patio"
   ],
   "note": "flat I-rooms-074"
  },
@@ -13768,6 +14693,13 @@
    20000,
    15000,
    30000
+  ],
+  "works": [
+   "worktop",
+   "sockets",
+   "floor",
+   "basin",
+   "walls"
   ],
   "rooms": [
    "Kitchen",
@@ -13787,6 +14719,13 @@
    20000,
    30000
   ],
+  "works": [
+   "units",
+   "worktop",
+   "sockets",
+   "floor",
+   "walls"
+  ],
   "rooms": [
    "Kitchen",
    "Bathroom",
@@ -13804,6 +14743,13 @@
    25500,
    20000,
    null
+  ],
+  "works": [
+   "units",
+   "worktop",
+   "sockets",
+   "floor",
+   "walls"
   ],
   "note": "script B, last line unpriced"
  },
@@ -13873,8 +14819,9 @@
   "group": "K-demo",
   "text": "Paint the walls, call it three hundred.",
   "lines": [
-   30000
-  ]
+   null
+  ],
+  "note": "a hedged price stays open (rt-fix-21)"
  },
  {
   "id": "K-demo-012",
@@ -14080,6 +15027,10 @@
    23000,
    15000
   ],
+  "works": [
+   "worktop",
+   "shower"
+  ],
   "note": "first job after a run-on room heading dropped, total complete"
  },
  {
@@ -14089,6 +15040,10 @@
   "lines": [
    25000,
    2000
+  ],
+  "works": [
+   "units",
+   "carpet"
   ]
  },
  {
@@ -14098,6 +15053,10 @@
   "lines": [
    7500,
    10000
+  ],
+  "works": [
+   "floor",
+   "ceiling"
   ]
  },
  {
@@ -14107,6 +15066,10 @@
   "lines": [
    155000,
    39000
+  ],
+  "works": [
+   "ceiling",
+   "loft"
   ]
  },
  {
@@ -14132,6 +15095,10 @@
    60000,
    20000
   ],
+  "works": [
+   "worktop",
+   "sink"
+  ],
   "offered": [
    {
     "room": "Kitchen",
@@ -14151,6 +15118,10 @@
    60000,
    30000
   ],
+  "works": [
+   "worktop",
+   "walls"
+  ],
   "offered": [
    {
     "room": null,
@@ -14165,6 +15136,10 @@
   "lines": [
    30000,
    20000
+  ],
+  "works": [
+   "walls",
+   "basin"
   ]
  },
  {

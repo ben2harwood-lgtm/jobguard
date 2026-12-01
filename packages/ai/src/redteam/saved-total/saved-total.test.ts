@@ -13,7 +13,11 @@ const fixtureUrl = new URL("./cases.v1.json", import.meta.url);
 const baselineUrl = new URL("./baseline.v1.json", import.meta.url);
 const reportUrl = process.env.SQ1000_REPORT ? new URL(`file://${process.env.SQ1000_REPORT}`) : null;
 export const UNTRIAGED = "UNTRIAGED";
-type Baseline = Record<string, { verdict: Verdict; finding: string }>;
+/** A known fault is pinned to its verdict AND its reasons (the wrong amounts and the work), so a different money
+ * error on the same transcript is a new fault that needs fresh triage. */
+type Baseline = Record<string, { verdict: Verdict; finding: string; reasons: string[] }>;
+const sameFault = (entry: Baseline[string] | undefined, judged: Judgement) => entry?.verdict === judged.verdict
+  && JSON.stringify(entry.reasons) === JSON.stringify(judged.reasons);
 const readJson = <T>(url: URL, fallback: T): T => { try { return JSON.parse(readFileSync(url, "utf8")) as T; } catch { return fallback; } };
 const baseline = readJson<Baseline>(baselineUrl, {});
 const results = new Map<string, Judgement & { item: SavedTotalCase; out: Saved }>();
@@ -37,7 +41,7 @@ describe("SQ-1000 saved-total corpus", () => {
     results.set(item.id, { ...judged, item, out });
     if (update) return;
     if (MONEY_FAULTS.includes(judged.verdict)) {
-      expect(baseline[item.id]?.verdict, `${item.id} NEW money fault: ${judged.reasons.join("; ")} | saved ${JSON.stringify(out.lines)} offered ${JSON.stringify(out.offered)}`).toBe(judged.verdict);
+      expect(sameFault(baseline[item.id], judged), `${item.id} NEW money fault (${judged.verdict}): ${judged.reasons.join("; ")} | saved ${JSON.stringify(out.lines)} offered ${JSON.stringify(out.offered)} | pinned ${JSON.stringify(baseline[item.id] ?? null)}`).toBe(true);
     }
   });
 
@@ -46,7 +50,7 @@ describe("SQ-1000 saved-total corpus", () => {
     if (update && all.length === savedTotalCases.length) {
       const next: Baseline = {};
       for (const r of all) if (MONEY_FAULTS.includes(r.verdict))
-        next[r.item.id] = { verdict: r.verdict, finding: baseline[r.item.id]?.verdict === r.verdict ? baseline[r.item.id]!.finding : UNTRIAGED };
+        next[r.item.id] = { verdict: r.verdict, finding: sameFault(baseline[r.item.id], r) ? baseline[r.item.id]!.finding : UNTRIAGED, reasons: r.reasons };
       writeFileSync(baselineUrl, `${JSON.stringify(next, null, 1)}\n`);
     }
     const groups = [...new Set(all.map(r => r.item.group))];
@@ -84,9 +88,39 @@ describe("SQ-1000 oracle guards", () => {
     const judged = judge(item([60000], { offered: [{ room: "Kitchen", pence: 60000 }] }), out([row(60000), row(60000, "The kitchen total is")]));
     expect(judged.verdict).toBe("wrong");
   });
-  it("a policy price without its question is wrong", () => {
-    const policy = item([5000], { ask: "kept as the price for the whole line" });
-    expect(judge(policy, out([row(5000)])).verdict).toBe("wrong");
-    expect(judge(policy, out([row(5000)], { questions: ["Check “Fit two sockets”: £50 is kept as the price for the whole line, not for each."] })).verdict).toBe("exact");
+  it("a case that needs a question needs it even when the price is left open", () => {
+    const policy = item([null], { ask: "for each or for all" });
+    expect(judge(policy, out([row(null, "Fit two sockets")])).verdict).toBe("wrong");
+    expect(judge(policy, out([row(null, "Fit two sockets")], { questions: ["Is £50 for each or for all of “Fit two sockets”?"] })).verdict).toBe("exact");
+  });
+  const kitchenBathroom = (extra: Partial<SavedTotalCase> = {}) => item([60000, 20000], { works: ["worktop", "floor"], ...extra });
+  it("an offer never stands in for a missing saved row (£600 kitchen offer, only the £200 tiling saved)", () => {
+    const judged = judge(kitchenBathroom({ offered: [{ room: "Kitchen", pence: 60000 }] }), out([row(20000, "Tile the floor")], { offered: [{ room: "Kitchen", pence: 60000 }] }));
+    expect(judged.verdict).toBe("wrong");
+  });
+  it("a said total is not the work: one £800 'whole job' row or swapped prices are wrong; a row naming both jobs is right", () => {
+    expect(judge(kitchenBathroom(), out([row(80000, "The whole job comes to")])).verdict).toBe("wrong");
+    expect(judge(kitchenBathroom(), out([row(20000, "Fit a new worktop"), row(60000, "Tile the floor")])).verdict).toBe("wrong");
+    expect(judge(kitchenBathroom(), out([row(80000, "Fit a new worktop and tile the floor")])).verdict).toBe("exact");
+  });
+  it("a question about something else never covers a dropped job", () => {
+    const judged = judge(kitchenBathroom(), out([row(null, "Fit a new worktop")], { questions: ["You said “The whole job comes to £900”: check the total."] }));
+    expect(judged.verdict).toBe("wrong");
+    expect(judge(kitchenBathroom(), out([row(null, "Fit a new worktop"), row(null, "Tile the floor")])).verdict).toBe("asks");
+  });
+  it("a kept price with no quantity is a saved price, not an open one (£360 including VAT)", () => {
+    const kept = { description: "Paint the walls", quantity: null, unitPricePence: 36000, total: null };
+    expect(judge(item([null]), out([kept])).verdict).toBe("wrong");
+    expect(judge(item([null]), out([row(null, "Paint the walls")])).verdict).toBe("exact");
+  });
+  it("an each-price with the quantity open is open only while the reader asks how many", () => {
+    const each = { description: "Fit twenty one radiators", quantity: null, unitPricePence: 25000, total: null };
+    expect(judge(item([525000]), out([each])).verdict).toBe("wrong");
+    expect(judge(item([525000]), out([each], { questions: ["Confirm how many: “Fit twenty one radiators” is priced at £250 each."] })).verdict).toBe("asks");
+  });
+  it("a refusal fails unless the case expects that refusal", () => {
+    const refused = out([], { refused: "AiGatewayError: invalid_citation" });
+    expect(judge(item([30000]), refused).verdict).toBe("refused-unexpectedly");
+    expect(judge(item([30000], { refuse: "invalid_citation" }), refused).verdict).toBe("refused");
   });
 });

@@ -6,22 +6,25 @@ Saved total = the rows `extractCaptureFixture` returns (capture parser behind th
 
 | Run | Cases | Exact | Asks | Money wrong | Crash |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Corpus | 1,553 | 794 (51.1%) | 752 (48.4%) | 7 (0.5%) | 0 |
-| Plain fuzz (seed 20261130) | 2,000 | 875 | 1,125 | 0 | 0 |
-| Hostile fuzz (distractor sentences) | 2,000 | 283 | 1,717 | 0 | 0 |
+| Corpus | 1,553 | 823 (53.0%) | 723 (46.6%) | 7 (0.5%) | 0 |
+| Plain fuzz (seed 20261130) | 2,000 | 893 | 1,107 | 0 | 0 |
+| Hostile fuzz (distractor sentences) | 2,000 | 286 | 1,713 | 1 | 0 |
+
+Oracle as of the desktop review at c0f89a7b: a saved row matches a job only when its description names that job's work (`works`), so a said total or swapped prices never pass; offers never stand in for a missing row; each missing job needs its own open row or question; a price kept with no quantity counts as saved unless the reader asks how many; a required question is required even when the price is open; any capture refusal fails unless the case expects it; known faults are pinned to their exact reasons.
 
 Still open:
 
 | Finding | Sev | Cases | What goes wrong |
 | --- | --- | ---: | --- |
 | SQK-07 | P0 | 3 | "Lay a new carpet for £300. I'm not going to fit a new front door for one hundred and fifty pounds." saves £300 + £150. "I'm not going to" is the one negation form left. |
-| SQK-09 | P1 | 4 | A compound count with no "each", "Fit twenty one radiators at thirty five pounds", saves £35 for the whole line WITHOUT the "kept as the price for the whole line" question that "Fit two sockets at £50" gets. Same for "twenty five windows". |
+| SQK-09 | P1 | 4 | A compound count with no "each", "Fit twenty one radiators at thirty five pounds", saves £35 as a priced line with no question, while "Fit 3 sockets at £85" is open and asks "for each or for all" (rt-fix-21 SQK-09). Same for "twenty five windows". |
+| SQK-13 | P2 | 1 hostile | A distractor read as a correction swallows the jobs after it: "The skip is the customer's, so no £180 for that. In the hallway fit a new basin 975 pounds then loft fit a new basin two hundred and forty pounds then in the bedroom er board out the loft that's £15332" keeps two open rows; the £240 basin and the £15,332 loft have no rows, only one shared "is the work in or out?" question. |
 
 Reader A (`readSpokenJob` rows, quantity x price by its price basis), same families, report only (Reader A rows are not saved):
 - "Replace the skirting boards, with VAT it comes to £360." prices £360 (capture now leaves it open).
 - "Paint the walls for £360. All prices include VAT." prices £360.
 - "I'm not going to fit a new front door for £150." prices £150, alone or after another job.
-- "N things at £X" with no "each" keeps £X as the line price (same policy as capture, without capture's question).
+- "N things at £X" with no "each" keeps £X as the line price, where capture now leaves it open and asks.
 
 Fixed at f239448e: SQK-12 capture crash on unpunctuated room-led "each" lines (all 6 fuzz cases now ask).
 
@@ -43,3 +46,4 @@ Fixed by repair 3 (were open at d40a272c): SQK-01 grouped amount before "all in"
 - 30 Nov, d40a272c: 124 of 1,553 money wrong; plain fuzz 14, hostile fuzz 434.
 - 30 Nov, 663c3fa0: 7 of 1,553; plain fuzz 0 money wrong but 6 crashes; hostile fuzz 0. Oracle tightened after the desktop Codex review at 33d37820 (crash verdict, dropped jobs, scoped offers, existing reader policies).
 - 30 Nov, f239448e: 7 of 1,553; plain fuzz 0 wrong, 0 crashes; hostile fuzz 0.
+- 1 Dec, f239448e with the oracle tightened after the desktop review at c0f89a7b: 7 of 1,553 (same cases, pinned to their reasons); plain fuzz 0; hostile fuzz 1 (SQK-13). Expectations now follow RT-FIX-21: counts without "each", skirting at an area measure and "call it three hundred" must stay open.
