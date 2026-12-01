@@ -682,6 +682,13 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     const at = amounts(value)[0]?.index ?? value.length;
     return value.slice(0, at).toLowerCase().replace(/^yeah[,\s]+/u, "").replace(/\s+(?:for|at)\s*$/u, "").trim();
   };
+  // RT-FIX-19 round 8 (pre-review on e00b52020): a cancellation can name several items ("cancel the door and the wall"):
+  // its targets are the names split on "and", ",", "plus" and "as well as".
+  const nameGroups = (afterCue: string) => afterCue.split(new RegExp(`[;.!?]|£?\\d|\\b(?:${numberWord}|hundred|thousand|then|next|also)\\b`, "iu"), 1)[0]!
+    .split(/\s*,\s*|\s+(?:and|plus|as\s+well\s+as)\s+/iu)
+    .map(part => subjectWords(part).filter(word => !(word in numberWords) && !/^(?:hundred|thousand|million|pounds?|quid|pence|grand|and|details?|include|includes|including)$/u.test(word)))
+    .filter(group => group.length);
+  const carries = (item: Cell, group: readonly string[]) => { const names = subjectWords(description(item.value.slice(0, spokenCorrection.exec(item.value)?.index))); return group.every(word => names.includes(word)); };
   // A named withdrawal after a complete priced item in the same run ("paint wall £300 cancel that door") is its own
   // correction chunk, so it resolves against the item it names, never the work it was spoken after.
   const separated: Cell[] = [];
@@ -709,7 +716,11 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       // although both say "door"); the earlier work must carry every named word.
       // RT-FIX-19 round 7: when the name fits this item AND an earlier one ("… back door £120 cancel the door" after
       // "the front door £100"), it moves out too, so the cancellation is resolved against both and asks which one.
-      && named.length && chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))) {
+      && named.length && (chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))
+        // Several named targets: each fits this item or an earlier one, and at least one is earlier work.
+        || (() => { const groups = nameGroups(said); return groups.length > 1
+          && groups.every(group => [...chunks.slice(0, index), { ...chunk, value: head }].some(item => carries(item, group)))
+          && groups.some(group => chunks.slice(0, index).some(item => carries(item, group))); })())) {
       // RT-FIX-19 round 8: new work said after the cancellation's own clause ("… scratch that … then Fit door 200 pounds")
       // is its own item, never swallowed by the correction.
       const tail = chunk.value.slice(cue.index), joins = /(?:[,;.]\s*|\s+(?:and\s+then|then|next|also|and)\s+)/gu;
@@ -747,6 +758,13 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
         const names = subjectWords(description(item.value.slice(0, spokenCorrection.exec(item.value)?.index)));
         return withdrawalNames.every(word => names.includes(word));
       });
+      // Several named targets, each fitting exactly one line: every one of them is cancelled (left open and asked).
+      const groups = withdrawal.test(cue[0]) ? nameGroups(chunk.value.slice(cue.index + cue[0].length)) : [];
+      const groupTargets = groups.length > 1 ? groups.map(group => candidates.filter(item => carries(item, group))) : [];
+      if (groupTargets.length && groupTargets.every(found => found.length === 1)) {
+        for (const target of new Set(groupTargets.map(found => found[0]!))) target.correction = [target.correction, chunk.value].filter(Boolean).join("; ");
+        continue;
+      }
       if (namedWithdrawalTargets.length && completeWithdrawalTargets.length !== 1) {
         // Partial or tied names cannot cancel work or fall back to the last item.
         const prompt = `Confirm cancellation: “${chunk.value.slice(0, 120)}”. Which line did you mean`;
