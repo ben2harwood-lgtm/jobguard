@@ -16,7 +16,8 @@ export type Verdict = "exact" | "asks" | "refused" | "refused-unexpectedly" | "l
 export const MONEY_FAULTS: readonly Verdict[] = ["wrong", "offered-wrong", "crash", "refused-unexpectedly"];
 
 export type Saved = {
-  lines: { description: string; quantity: string | null; unitPricePence: number | null; total: number | null }[];
+  /** `at` is where the row's work starts in the transcript (its description's source span). */
+  lines: { description: string; quantity: string | null; unitPricePence: number | null; total: number | null; at?: number | null | undefined }[];
   questions: string[];
   offered: Offer[];
   rooms: string[];
@@ -41,7 +42,8 @@ export async function saved(text: string): Promise<Saved> {
   try {
     const proposal = await extractCaptureFixture(SOURCE_ID, text, "sq-1000");
     lines = proposal.lines.map(line => ({ description: line.description.value, quantity: line.quantity.value,
-      unitPricePence: line.unitPricePence.value, total: lineTotal(line.quantity.value, line.unitPricePence.value) }));
+      unitPricePence: line.unitPricePence.value, total: lineTotal(line.quantity.value, line.unitPricePence.value),
+      at: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : null }));
     questions = proposal.questions.map(question => question.question.value);
   } catch (error) { if (refusal(error)) refused = String(error); else crash = `capture: ${String(error)}`; }
   let offered: Offer[] = [], rooms: string[] = [];
@@ -68,7 +70,8 @@ const sameRoom = (a: string | null, b: string | null) => a === null || b === nul
 const moneyMentions = (words: string) => Math.max(1,
   (words.match(/£\s?\d|\b(?:pounds?|quid)\b/giu) ?? []).length,
   (words.match(/\b(?:for|at|that's|is)\s+(?:£|\d|a\s+(?:hundred|thousand)\b|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b)/giu) ?? []).length);
-const names = (text: string, work: string | null | undefined) => work != null && text.toLowerCase().includes(work.toLowerCase());
+/** A null work word stands for a job the builder named only by its room or not at all ("For the whole job, £4,000"). */
+const names = (text: string, work: string | null | undefined) => work === null || (work !== undefined && text.toLowerCase().includes(work.toLowerCase()));
 
 type Line = Saved["lines"][number];
 /** A row whose quantity is open but whose each-price is kept, with a question asking how many of it. */
@@ -80,13 +83,13 @@ const rowMoney = (line: Line, questions: string[]) => line.total ?? (askedHowMan
 
 /** Match each saved priced row to a distinct said job (or a run of neighbouring jobs it combined). With `works`, a row
  * matches a job only when its description names that job's work, so a said total or a swapped price never passes. */
-function match(priced: { value: number; description: string }[], expected: Expected[], works: readonly (string | null)[] | undefined) {
-  const used = new Set<number>(), unmatchedLines: number[] = [];
+function match(priced: { value: number; description: string; at?: number | null | undefined }[], expected: Expected[], works: readonly (string | null)[] | undefined) {
+  const used = new Set<number>(), unmatchedLines: number[] = [], where = new Map<number, number | null | undefined>();
   const free = (i: number) => !used.has(i) && expected[i] !== null;
   const about = (description: string, i: number) => !works || names(description, works[i]);
-  for (const { value, description } of priced) {
+  for (const { value, description, at } of priced) {
     const hit = expected.findIndex((item, i) => free(i) && accepts(item, value) && about(description, i));
-    if (hit >= 0) { used.add(hit); continue; }
+    if (hit >= 0) { used.add(hit); where.set(hit, at); continue; }
     // One saved row for two or three neighbouring jobs is a correct total ("a basin and a toilet for £350"), when the row names every job it combined.
     let combined: number[] | null = null;
     for (let start = 0; start < expected.length && !combined; start++) for (const size of [2, 3]) {
@@ -96,7 +99,12 @@ function match(priced: { value: number; description: string }[], expected: Expec
     if (combined) { combined.forEach(i => used.add(i)); continue; }
     unmatchedLines.push(value);
   }
-  return { unmatchedLines, used };
+  // Jobs that share a work word ("Bedroom one, paint the walls £250. Bedroom two, paint the walls £200.") are told
+  // apart by where their rows start: rows for the same work must keep the order the jobs were said in.
+  const outOfOrder: number[] = [];
+  if (works) for (const [i, at] of where) for (const [j, other] of where)
+    if (i < j && works[i] !== null && works[i] === works[j] && typeof at === "number" && typeof other === "number" && at > other) outOfOrder.push(i, j);
+  return { unmatchedLines, used, outOfOrder: [...new Set(outOfOrder)] };
 }
 
 export type Judgement = { verdict: Verdict; reasons: string[]; warned: boolean; roomMiss: string[] };
@@ -108,10 +116,15 @@ export function judge(item: SavedTotalCase, out: Saved): Judgement {
   if (out.refused) return item.refuse && new RegExp(item.refuse, "u").test(out.refused) ? result("refused", [`capture refused: ${out.refused}`])
     : result("refused-unexpectedly", [`capture refused a quote it should read: ${out.refused}`]);
   const reasons: string[] = [];
-  const priced = out.lines.filter(line => rowMoney(line, out.questions) !== null).map(line => ({ value: rowMoney(line, out.questions)!, description: line.description }));
+  const priced = out.lines.filter(line => rowMoney(line, out.questions) !== null).map(line => ({ value: rowMoney(line, out.questions)!, description: line.description, at: line.at }));
   const unpriced = out.lines.filter(line => rowMoney(line, out.questions) === null);
-  const { unmatchedLines, used } = match(priced, item.lines, item.works);
+  const { unmatchedLines, used, outOfOrder } = match(priced, item.lines, item.works);
   for (const value of unmatchedLines) reasons.push(`saved ${pounds(value)} that was not said for ${item.works ? "the work it names" : "any job"}`);
+  if (outOfOrder.length) reasons.push(`saved prices swapped between jobs said the same way (lines ${outOfOrder.map(i => i + 1).join(", ")})`);
+  // An each-price kept while the quantity is asked must be a rate that was said: £25 kept for "£250 each" is wrong
+  // the moment the builder types the count.
+  for (const line of unpriced) if (line.unitPricePence !== null && !(item.rates ?? []).includes(line.unitPricePence))
+    reasons.push(`kept ${pounds(line.unitPricePence)} each on "${line.description}", which was not said as a rate`);
   // Offers are checked on their own, by amount AND scope; an offer never stands in for a saved row.
   const allowed = [...(item.offered ?? [])];
   const badOffer = out.offered.filter(offer => {
@@ -133,16 +146,21 @@ export function judge(item: SavedTotalCase, out: Saved): Judgement {
     at.room--;
     return false;
   });
+  const owedMoney = owed.filter(({ line }) => line !== null);
   const said = (list: typeof owed) => list.map(({ line, i }) => `${item.works?.[i] ? `${item.works[i]} ` : ""}${line === null ? "to ask" : pounds(first(line)!)}`).join(", ");
-  if (unanswered.length > 0 && out.lines.length > 0)
-    reasons.push(unpriced.length === 0 ? `total shows complete but ${unanswered.length} said job(s) have no row (${said(unanswered)})`
-      : `${unanswered.length} said job(s) have no open row or question of their own (${said(unanswered)}): pricing the open rows still leaves the total short`);
+  // With every saved row priced the review shows the total as complete: a question cannot add the missing row.
+  if (out.lines.length > 0 && unpriced.length === 0 && owedMoney.length > 0)
+    reasons.push(`total shows complete but ${owedMoney.length} said job(s) have no row (${said(owedMoney)})`);
+  else if (unanswered.length > 0 && out.lines.length > 0)
+    reasons.push(`${unanswered.length} said job(s) have no open row or question of their own (${said(unanswered)}): pricing the open rows still leaves the total short`);
   // A case that needs a clarification needs it whether or not a price was kept.
   if (item.ask && !out.questions.some(question => new RegExp(item.ask!, "iu").test(question)))
     reasons.push(`missing the required question /${item.ask}/`);
   const warned = reasons.length > 0 && out.questions.some(question => /kept as the price for the whole line|confirm|check/iu.test(question));
-  if (reasons.length) return result("wrong", reasons, warned);
-  if (badOffer.length) return result("offered-wrong", badOffer.map(offer => `offers ${pounds(offer.pence)} for ${offer.room ?? "the whole job"}, which was not said as that total`));
+  // Bad offers are always in the reasons, so a pinned row fault never hides a new wrong offer on the same quote.
+  const offerReasons = badOffer.map(offer => `offers ${pounds(offer.pence)} for ${offer.room ?? "the whole job"}, which was not said as that total`);
+  if (reasons.length) return result("wrong", [...reasons, ...offerReasons], warned);
+  if (offerReasons.length) return result("offered-wrong", offerReasons);
   if (out.lines.length === 0 && item.lines.length > 0) return result("lost", ["no rows at all for said work"]);
   if (owed.every(({ line }) => line === null) && unpriced.length === owed.length && unpriced.every(line => line.unitPricePence === null)) return result("exact", []);
   return result("asks", [`${unpriced.length} row(s) left open to ask`]);

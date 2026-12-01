@@ -16,8 +16,9 @@ function whole(name: string, fallback: number, min: number): number {
   if (!Number.isSafeInteger(value) || value < min) throw new Error(`${name} must be a whole number of at least ${min}, got "${raw}"`);
   return value;
 }
-const RUNS = whole("SQ1000_FUZZ_RUNS", 2000, 1);
-const SEED = whole("SQ1000_FUZZ_SEED", 20261130, 0);
+const DEFAULT_RUNS = 2000, DEFAULT_SEED = 20261130;
+const RUNS = whole("SQ1000_FUZZ_RUNS", DEFAULT_RUNS, 1);
+const SEED = whole("SQ1000_FUZZ_SEED", DEFAULT_SEED, 0);
 const baselineUrl = new URL("./fuzz-baseline.v1.json", import.meta.url);
 const works = ["fit a new worktop", "take out the old units", "tile the floor", "fit a new basin", "paint the walls", "replace the skirting boards",
   "lay a new carpet", "plaster the ceiling", "lay a new patio", "board out the loft", "fit a new front door", "rewire the garage", "fit a new shower"];
@@ -32,7 +33,7 @@ export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
     const forms = [`£${pounds}`, `£${grouped(pounds)}`, `${words(pounds)} pounds`, `${words(pounds, { hyphen: true })} pounds`, `${grouped(pounds)} pounds`];
     return rng.pick(forms);
   };
-  const jobsCount = rng.int(1, 4), parts: string[] = [], lines: number[] = [], said: string[] = [];
+  const jobsCount = rng.int(1, 4), parts: string[] = [], lines: number[] = [], said: string[] = [], rates: number[] = [];
   let lastRoom = "";
   for (let j = 0; j < jobsCount; j++) {
     let sentence = "";
@@ -44,6 +45,7 @@ export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
       sentence += rng.pick([`fit ${c} ${many} at ${money(rate)} each`, `fit ${c} ${many} at ${money(rate)} per ${one}`, `fit ${c} ${many}, ${money(rate)} each`]);
       lines.push(count * rate * 100);
       said.push(many);
+      rates.push(rate * 100);
     } else {
       const pounds = rng.chance(0.7) ? rng.int(1, 60) * rng.pick([5, 10, 25, 50]) : rng.int(1, 25000);
       const work = rng.pick(works);
@@ -58,7 +60,7 @@ export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
   text += rng.pick([".", ".", " yeah.", ", cheers."]);
   if (rng.chance(0.3)) text = text.toLowerCase();
   if (rng.chance(0.2)) text = text.replace(/[.,:]/gu, "").replace(/\s+/gu, " ").trim();
-  return { id: `fuzz-${seed}-${index}`, group: "fuzz", text, lines, works: said };
+  return { id: `fuzz-${seed}-${index}`, group: "fuzz", text, lines, works: said, rates };
 }
 
 // Distractors: words a builder says between jobs that must never add money (times, payments, negated work,
@@ -93,6 +95,8 @@ describe("SQ-1000 seeded property test", () => {
     const fresh = [...faults].filter(([id, fault]) => !same(known?.[id]?.reasons, fault.reasons)), fixed = Object.keys(known ?? {}).filter(id => !faults.has(id));
     process.stdout.write(`SQ-1000 ${kind} (${RUNS} runs, seed ${SEED}): ${JSON.stringify(Object.fromEntries(verdicts))}${fixed.length ? `; now safe: ${fixed.length}` : ""}\n`);
     if (process.env.SQ1000_UPDATE === "1") {
+      // Only the default seed and run count have a committed baseline: a custom run never overwrites it.
+      if (SEED !== DEFAULT_SEED || RUNS !== DEFAULT_RUNS) throw new Error(`SQ1000_UPDATE writes the ${DEFAULT_RUNS}-run baseline for seed ${DEFAULT_SEED} only; unset SQ1000_FUZZ_RUNS/SQ1000_FUZZ_SEED`);
       all[kind] = { seed: SEED, runs: RUNS, cases: Object.fromEntries([...faults].map(([id, fault]) =>
         [id, { finding: same(known?.[id]?.reasons, fault.reasons) ? known![id]!.finding : "UNTRIAGED", reasons: fault.reasons }])) };
       writeFileSync(baselineUrl, `${JSON.stringify(all, null, 1)}\n`);

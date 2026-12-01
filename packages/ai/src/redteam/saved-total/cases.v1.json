@@ -40,18 +40,20 @@
   "group": "A-numbers",
   "text": "Paint the walls for 5 please.",
   "lines": [
-   500
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-006",
   "group": "A-numbers",
   "text": "I'll replace the skirting boards for five.",
   "lines": [
-   500
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-007",
@@ -94,21 +96,23 @@
   "group": "A-numbers",
   "text": "Board out the loft for 12 please.",
   "lines": [
-   1200
+   null
   ],
   "note": "bare-digits",
   "rooms": [
    "Loft"
-  ]
+  ],
+  "ask": "price"
  },
  {
   "id": "A-numbers-012",
   "group": "A-numbers",
   "text": "I'll fit a new front door for twelve.",
   "lines": [
-   1200
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-013",
@@ -151,18 +155,20 @@
   "group": "A-numbers",
   "text": "Paint the walls for 15 please.",
   "lines": [
-   1500
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-018",
   "group": "A-numbers",
   "text": "I'll replace the skirting boards for fifteen.",
   "lines": [
-   1500
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-019",
@@ -205,21 +211,23 @@
   "group": "A-numbers",
   "text": "Board out the loft for 20 please.",
   "lines": [
-   2000
+   null
   ],
   "note": "bare-digits",
   "rooms": [
    "Loft"
-  ]
+  ],
+  "ask": "price"
  },
  {
   "id": "A-numbers-024",
   "group": "A-numbers",
   "text": "I'll fit a new front door for twenty.",
   "lines": [
-   2000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-025",
@@ -271,18 +279,20 @@
   "group": "A-numbers",
   "text": "I'll replace the skirting boards for 25.",
   "lines": [
-   2500
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-031",
   "group": "A-numbers",
   "text": "Lay a new carpet for twenty five.",
   "lines": [
-   2500
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-032",
@@ -337,18 +347,20 @@
   "group": "A-numbers",
   "text": "Fit a new worktop for 45.",
   "lines": [
-   4500
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-038",
   "group": "A-numbers",
   "text": "Take out the old units, forty five.",
   "lines": [
-   4500
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-039",
@@ -391,18 +403,20 @@
   "group": "A-numbers",
   "text": "Lay a new carpet for 60.",
   "lines": [
-   6000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-044",
   "group": "A-numbers",
   "text": "Plaster the ceiling, sixty.",
   "lines": [
-   6000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-045",
@@ -457,18 +471,20 @@
   "group": "A-numbers",
   "text": "Take out the old units, 85.",
   "lines": [
-   8500
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-051",
   "group": "A-numbers",
   "text": "Tile the floor, that's eighty five.",
   "lines": [
-   8500
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-052",
@@ -520,18 +536,20 @@
   "group": "A-numbers",
   "text": "Lay a new patio, that's 99.",
   "lines": [
-   9900
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-058",
   "group": "A-numbers",
   "text": "We're going to plumb in the washing machine for ninety nine.",
   "lines": [
-   9900
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-059",
@@ -586,18 +604,20 @@
   "group": "A-numbers",
   "text": "We're going to fit a new basin for 100.",
   "lines": [
-   10000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-065",
   "group": "A-numbers",
   "text": "Paint the walls for one hundred please.",
   "lines": [
-   10000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-066",
@@ -661,18 +681,20 @@
   "group": "A-numbers",
   "text": "I'll fit a new front door for 101.",
   "lines": [
-   10100
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-073",
   "group": "A-numbers",
   "text": "Fit a new worktop for one hundred and one.",
   "lines": [
-   10100
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-074",
@@ -733,39 +755,43 @@
   "group": "A-numbers",
   "text": "Plaster the ceiling, one ten.",
   "lines": [
-   11000
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-081",
   "group": "A-numbers",
   "text": "Lay a new patio, that's one ten quid.",
   "lines": [
-   11000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-082",
   "group": "A-numbers",
   "text": "We're going to plumb in the washing machine for 110.",
   "lines": [
-   11000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-083",
   "group": "A-numbers",
   "text": "Board out the loft for one hundred and ten please.",
   "lines": [
-   11000
+   null
   ],
   "note": "bare-words",
   "rooms": [
    "Loft"
-  ]
+  ],
+  "ask": "price"
  },
  {
   "id": "A-numbers-084",
@@ -826,36 +852,40 @@
   "group": "A-numbers",
   "text": "I'll replace the skirting boards for one fifteen.",
   "lines": [
-   11500
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-091",
   "group": "A-numbers",
   "text": "Lay a new carpet for one fifteen quid.",
   "lines": [
-   11500
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-092",
   "group": "A-numbers",
   "text": "Plaster the ceiling, 115.",
   "lines": [
-   11500
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-093",
   "group": "A-numbers",
   "text": "Lay a new patio, that's one hundred and fifteen.",
   "lines": [
-   11500
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-094",
@@ -919,36 +949,40 @@
   "group": "A-numbers",
   "text": "We're going to fit a new basin for one twenty.",
   "lines": [
-   12000
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-101",
   "group": "A-numbers",
   "text": "Paint the walls for one twenty quid please.",
   "lines": [
-   12000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-102",
   "group": "A-numbers",
   "text": "I'll replace the skirting boards for 120.",
   "lines": [
-   12000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-103",
   "group": "A-numbers",
   "text": "Lay a new carpet for one hundred and twenty.",
   "lines": [
-   12000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-104",
@@ -1012,36 +1046,40 @@
   "group": "A-numbers",
   "text": "Take out the old units, one fifty.",
   "lines": [
-   15000
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-111",
   "group": "A-numbers",
   "text": "Tile the floor, that's one fifty quid.",
   "lines": [
-   15000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-112",
   "group": "A-numbers",
   "text": "We're going to fit a new basin for 150.",
   "lines": [
-   15000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-113",
   "group": "A-numbers",
   "text": "Paint the walls for one hundred and fifty please.",
   "lines": [
-   15000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-114",
@@ -1114,36 +1152,40 @@
   "group": "A-numbers",
   "text": "Fit a new worktop for one seventy five.",
   "lines": [
-   17500
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-122",
   "group": "A-numbers",
   "text": "Take out the old units, one seventy five quid.",
   "lines": [
-   17500
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-123",
   "group": "A-numbers",
   "text": "Tile the floor, that's 175.",
   "lines": [
-   17500
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-124",
   "group": "A-numbers",
   "text": "We're going to fit a new basin for one hundred and seventy five.",
   "lines": [
-   17500
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-125",
@@ -1186,18 +1228,20 @@
   "group": "A-numbers",
   "text": "Lay a new patio, that's 200.",
   "lines": [
-   20000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-130",
   "group": "A-numbers",
   "text": "We're going to plumb in the washing machine for two hundred.",
   "lines": [
-   20000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-131",
@@ -1252,36 +1296,40 @@
   "group": "A-numbers",
   "text": "We're going to fit a new basin for two fifty.",
   "lines": [
-   25000
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-137",
   "group": "A-numbers",
   "text": "Paint the walls for two fifty quid please.",
   "lines": [
-   25000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-138",
   "group": "A-numbers",
   "text": "I'll replace the skirting boards for 250.",
   "lines": [
-   25000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-139",
   "group": "A-numbers",
   "text": "Lay a new carpet for two hundred and fifty.",
   "lines": [
-   25000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-140",
@@ -1327,18 +1375,20 @@
   "group": "A-numbers",
   "text": "I'll fit a new front door for 300.",
   "lines": [
-   30000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-145",
   "group": "A-numbers",
   "text": "Fit a new worktop for three hundred.",
   "lines": [
-   30000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-146",
@@ -1399,39 +1449,43 @@
   "group": "A-numbers",
   "text": "Plaster the ceiling, three forty five.",
   "lines": [
-   34500
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-153",
   "group": "A-numbers",
   "text": "Lay a new patio, that's three forty five quid.",
   "lines": [
-   34500
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-154",
   "group": "A-numbers",
   "text": "We're going to plumb in the washing machine for 345.",
   "lines": [
-   34500
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-155",
   "group": "A-numbers",
   "text": "Board out the loft for three hundred and forty five please.",
   "lines": [
-   34500
+   null
   ],
   "note": "bare-words",
   "rooms": [
    "Loft"
-  ]
+  ],
+  "ask": "price"
  },
  {
   "id": "A-numbers-156",
@@ -1474,18 +1528,20 @@
   "group": "A-numbers",
   "text": "We're going to fit a new basin for 400.",
   "lines": [
-   40000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-161",
   "group": "A-numbers",
   "text": "Paint the walls for four hundred please.",
   "lines": [
-   40000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-162",
@@ -1537,39 +1593,43 @@
   "group": "A-numbers",
   "text": "Board out the loft for four fifty please.",
   "lines": [
-   45000
+   null
   ],
   "note": "colloquial-bare",
   "rooms": [
    "Loft"
-  ]
+  ],
+  "ask": "price"
  },
  {
   "id": "A-numbers-168",
   "group": "A-numbers",
   "text": "I'll fit a new front door for four fifty quid.",
   "lines": [
-   45000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-169",
   "group": "A-numbers",
   "text": "Fit a new worktop for 450.",
   "lines": [
-   45000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-170",
   "group": "A-numbers",
   "text": "Take out the old units, four hundred and fifty.",
   "lines": [
-   45000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-171",
@@ -1612,18 +1672,20 @@
   "group": "A-numbers",
   "text": "Lay a new carpet for 600.",
   "lines": [
-   60000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-176",
   "group": "A-numbers",
   "text": "Plaster the ceiling, six hundred.",
   "lines": [
-   60000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-177",
@@ -1678,36 +1740,40 @@
   "group": "A-numbers",
   "text": "Take out the old units, seven fifty.",
   "lines": [
-   75000
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-183",
   "group": "A-numbers",
   "text": "Tile the floor, that's seven fifty quid.",
   "lines": [
-   75000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-184",
   "group": "A-numbers",
   "text": "We're going to fit a new basin for 750.",
   "lines": [
-   75000
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-185",
   "group": "A-numbers",
   "text": "Paint the walls for seven hundred and fifty please.",
   "lines": [
-   75000
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-186",
@@ -1771,36 +1837,40 @@
   "group": "A-numbers",
   "text": "I'll fit a new front door for nine ninety nine.",
   "lines": [
-   99900
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-193",
   "group": "A-numbers",
   "text": "Fit a new worktop for nine ninety nine quid.",
   "lines": [
-   99900
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-194",
   "group": "A-numbers",
   "text": "Take out the old units, 999.",
   "lines": [
-   99900
+   null
   ],
-  "note": "bare-digits"
+  "note": "bare-digits",
+  "ask": "price"
  },
  {
   "id": "A-numbers-195",
   "group": "A-numbers",
   "text": "Tile the floor, that's nine hundred and ninety nine.",
   "lines": [
-   99900
+   null
   ],
-  "note": "bare-words"
+  "note": "bare-words",
+  "ask": "price"
  },
  {
   "id": "A-numbers-196",
@@ -2038,18 +2108,20 @@
   "group": "A-numbers",
   "text": "Paint the walls for ten fifty please.",
   "lines": [
-   105000
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-222",
   "group": "A-numbers",
   "text": "I'll replace the skirting boards for ten fifty quid.",
   "lines": [
-   105000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-223",
@@ -2215,18 +2287,20 @@
   "group": "A-numbers",
   "text": "I'll fit a new front door for twelve fifty.",
   "lines": [
-   125000
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-241",
   "group": "A-numbers",
   "text": "Fit a new worktop for twelve fifty quid.",
   "lines": [
-   125000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-242",
@@ -2407,18 +2481,20 @@
   "group": "A-numbers",
   "text": "Lay a new patio, that's seventeen fifty.",
   "lines": [
-   175000
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-262",
   "group": "A-numbers",
   "text": "We're going to plumb in the washing machine for seventeen fifty quid.",
   "lines": [
-   175000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-263",
@@ -2575,18 +2651,20 @@
   "group": "A-numbers",
   "text": "Tile the floor, that's twenty twenty five.",
   "lines": [
-   202500
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-280",
   "group": "A-numbers",
   "text": "We're going to fit a new basin for twenty twenty five quid.",
   "lines": [
-   202500
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-281",
@@ -2824,18 +2902,20 @@
   "group": "A-numbers",
   "text": "I'll replace the skirting boards for forty nine ninety nine.",
   "lines": [
-   499900
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-307",
   "group": "A-numbers",
   "text": "Lay a new carpet for forty nine ninety nine quid.",
   "lines": [
-   499900
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-308",
@@ -2917,18 +2997,20 @@
   "group": "A-numbers",
   "text": "We're going to fit a new basin for seventy two fifty.",
   "lines": [
-   725000
+   null
   ],
-  "note": "colloquial-bare"
+  "note": "colloquial-bare",
+  "ask": "price"
  },
  {
   "id": "A-numbers-317",
   "group": "A-numbers",
   "text": "Paint the walls for seventy two fifty quid please.",
   "lines": [
-   725000
+   null
   ],
-  "note": "colloquial-quid"
+  "note": "colloquial-quid",
+  "ask": "price"
  },
  {
   "id": "A-numbers-318",
@@ -3270,7 +3352,10 @@
   "lines": [
    7000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-002",
@@ -3279,7 +3364,10 @@
   "lines": [
    10000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-003",
@@ -3288,7 +3376,10 @@
   "lines": [
    25500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-004",
@@ -3297,7 +3388,10 @@
   "lines": [
    36000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-005",
@@ -3306,7 +3400,10 @@
   "lines": [
    100000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-006",
@@ -3315,7 +3412,10 @@
   "lines": [
    14000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-007",
@@ -3324,7 +3424,10 @@
   "lines": [
    30000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-008",
@@ -3333,7 +3436,10 @@
   "lines": [
    51000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-009",
@@ -3342,7 +3448,10 @@
   "lines": [
    120000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-010",
@@ -3351,7 +3460,10 @@
   "lines": [
    250000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-011",
@@ -3360,7 +3472,10 @@
   "lines": [
    42000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-012",
@@ -3369,7 +3484,10 @@
   "lines": [
    60000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-013",
@@ -3378,7 +3496,10 @@
   "lines": [
    170000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-014",
@@ -3387,7 +3508,10 @@
   "lines": [
    240000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-015",
@@ -3396,7 +3520,10 @@
   "lines": [
    525000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-016",
@@ -3405,7 +3532,10 @@
   "lines": [
    73500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-017",
@@ -3414,7 +3544,10 @@
   "lines": [
    125000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-018",
@@ -3423,7 +3556,10 @@
   "lines": [
    212500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-019",
@@ -3432,7 +3568,10 @@
   "lines": [
    24000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-020",
@@ -3441,7 +3580,10 @@
   "lines": [
    50000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-021",
@@ -3450,7 +3592,10 @@
   "lines": [
    10500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-022",
@@ -3459,7 +3604,10 @@
   "lines": [
    15000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-023",
@@ -3468,7 +3616,10 @@
   "lines": [
    34000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-024",
@@ -3477,7 +3628,10 @@
   "lines": [
    48000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-025",
@@ -3486,7 +3640,10 @@
   "lines": [
    150000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-026",
@@ -3495,7 +3652,10 @@
   "lines": [
    21000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-027",
@@ -3504,7 +3664,10 @@
   "lines": [
    50000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-028",
@@ -3513,7 +3676,10 @@
   "lines": [
    85000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-029",
@@ -3522,7 +3688,10 @@
   "lines": [
    144000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-030",
@@ -3531,7 +3700,10 @@
   "lines": [
    300000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-031",
@@ -3540,7 +3712,10 @@
   "lines": [
    70000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-032",
@@ -3549,7 +3724,10 @@
   "lines": [
    100000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-033",
@@ -3558,7 +3736,10 @@
   "lines": [
    178500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-034",
@@ -3567,7 +3748,10 @@
   "lines": [
    252000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-035",
@@ -3576,7 +3760,10 @@
   "lines": [
    625000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-036",
@@ -3585,7 +3772,10 @@
   "lines": [
    87500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-037",
@@ -3594,7 +3784,10 @@
   "lines": [
    10000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-038",
@@ -3603,7 +3796,10 @@
   "lines": [
    17000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-039",
@@ -3612,7 +3808,10 @@
   "lines": [
    36000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-040",
@@ -3621,7 +3820,10 @@
   "lines": [
    75000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-041",
@@ -3630,7 +3832,10 @@
   "lines": [
    14000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-042",
@@ -3639,7 +3844,10 @@
   "lines": [
    20000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-043",
@@ -3648,7 +3856,10 @@
   "lines": [
    51000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-044",
@@ -3657,7 +3868,10 @@
   "lines": [
    72000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-045",
@@ -3666,7 +3880,10 @@
   "lines": [
    250000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-046",
@@ -3675,7 +3892,10 @@
   "lines": [
    35000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-047",
@@ -3684,7 +3904,10 @@
   "lines": [
    60000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-048",
@@ -3693,7 +3916,10 @@
   "lines": [
    102000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-049",
@@ -3702,7 +3928,10 @@
   "lines": [
    240000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-050",
@@ -3711,7 +3940,10 @@
   "lines": [
    500000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-051",
@@ -3720,7 +3952,10 @@
   "lines": [
    73500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-052",
@@ -3729,7 +3964,10 @@
   "lines": [
    105000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-053",
@@ -3738,7 +3976,10 @@
   "lines": [
    212500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-054",
@@ -3747,7 +3988,10 @@
   "lines": [
    300000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-055",
@@ -3756,7 +4000,10 @@
   "lines": [
    50000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-056",
@@ -3765,7 +4012,10 @@
   "lines": [
    7000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-057",
@@ -3774,7 +4024,10 @@
   "lines": [
    15000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-058",
@@ -3783,7 +4036,10 @@
   "lines": [
    25500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-059",
@@ -3792,7 +4048,10 @@
   "lines": [
    48000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-060",
@@ -3801,7 +4060,10 @@
   "lines": [
    100000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-061",
@@ -3810,7 +4072,10 @@
   "lines": [
    21000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-062",
@@ -3819,7 +4084,10 @@
   "lines": [
    30000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-063",
@@ -3828,7 +4096,10 @@
   "lines": [
    85000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-064",
@@ -3837,7 +4108,10 @@
   "lines": [
    120000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-065",
@@ -3846,7 +4120,10 @@
   "lines": [
    300000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-066",
@@ -3855,7 +4132,10 @@
   "lines": [
    42000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-067",
@@ -3864,7 +4144,10 @@
   "lines": [
    100000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-068",
@@ -3873,7 +4156,10 @@
   "lines": [
    170000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-069",
@@ -3882,7 +4168,10 @@
   "lines": [
    252000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-070",
@@ -3891,7 +4180,10 @@
   "lines": [
    525000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-071",
@@ -3900,7 +4192,10 @@
   "lines": [
    87500
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-072",
@@ -3909,7 +4204,10 @@
   "lines": [
    125000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-073",
@@ -3918,7 +4216,10 @@
   "lines": [
    17000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-074",
@@ -3927,7 +4228,10 @@
   "lines": [
    24000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-075",
@@ -3936,7 +4240,10 @@
   "lines": [
    75000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-076",
@@ -3945,7 +4252,10 @@
   "lines": [
    10500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-077",
@@ -3954,7 +4264,10 @@
   "lines": [
    20000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-078",
@@ -3963,7 +4276,10 @@
   "lines": [
    34000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-079",
@@ -3972,7 +4288,10 @@
   "lines": [
    72000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-080",
@@ -3981,7 +4300,10 @@
   "lines": [
    150000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-081",
@@ -3990,7 +4312,10 @@
   "lines": [
    35000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-082",
@@ -3999,7 +4324,10 @@
   "lines": [
    50000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-083",
@@ -4008,7 +4336,10 @@
   "lines": [
    102000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-084",
@@ -4017,7 +4348,10 @@
   "lines": [
    144000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-085",
@@ -4026,7 +4360,10 @@
   "lines": [
    500000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-086",
@@ -4035,7 +4372,10 @@
   "lines": [
    70000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   3500
+  ]
  },
  {
   "id": "B-counts-087",
@@ -4044,7 +4384,10 @@
   "lines": [
    105000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "B-counts-088",
@@ -4053,7 +4396,10 @@
   "lines": [
    178500
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   8500
+  ]
  },
  {
   "id": "B-counts-089",
@@ -4062,7 +4408,10 @@
   "lines": [
    300000
   ],
-  "note": "count-words"
+  "note": "count-words",
+  "rates": [
+   12000
+  ]
  },
  {
   "id": "B-counts-090",
@@ -4071,7 +4420,10 @@
   "lines": [
    625000
   ],
-  "note": "count-digits"
+  "note": "count-digits",
+  "rates": [
+   25000
+  ]
  },
  {
   "id": "B-counts-091",
@@ -4086,6 +4438,9 @@
     "room": null,
     "pence": 3500
    }
+  ],
+  "works": [
+   "sockets"
   ]
  },
  {
@@ -4101,6 +4456,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "doors"
   ]
  },
  {
@@ -4116,6 +4474,9 @@
     "room": null,
     "pence": 8500
    }
+  ],
+  "works": [
+   "radiators"
   ]
  },
  {
@@ -4131,6 +4492,9 @@
     "room": null,
     "pence": 12000
    }
+  ],
+  "works": [
+   "downlights"
   ]
  },
  {
@@ -4146,6 +4510,9 @@
     "room": null,
     "pence": 25000
    }
+  ],
+  "works": [
+   "windows"
   ]
  },
  {
@@ -4161,6 +4528,9 @@
     "room": null,
     "pence": 3500
    }
+  ],
+  "works": [
+   "spotlights"
   ]
  },
  {
@@ -4176,6 +4546,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "sockets"
   ]
  },
  {
@@ -4191,6 +4564,9 @@
     "room": null,
     "pence": 8500
    }
+  ],
+  "works": [
+   "doors"
   ]
  },
  {
@@ -4206,6 +4582,9 @@
     "room": null,
     "pence": 12000
    }
+  ],
+  "works": [
+   "radiators"
   ]
  },
  {
@@ -4221,6 +4600,9 @@
     "room": null,
     "pence": 25000
    }
+  ],
+  "works": [
+   "downlights"
   ]
  },
  {
@@ -4236,6 +4618,9 @@
     "room": null,
     "pence": 3500
    }
+  ],
+  "works": [
+   "windows"
   ]
  },
  {
@@ -4251,6 +4636,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "spotlights"
   ]
  },
  {
@@ -4266,6 +4654,9 @@
     "room": null,
     "pence": 8500
    }
+  ],
+  "works": [
+   "sockets"
   ]
  },
  {
@@ -4281,6 +4672,9 @@
     "room": null,
     "pence": 12000
    }
+  ],
+  "works": [
+   "doors"
   ]
  },
  {
@@ -4296,6 +4690,9 @@
     "room": null,
     "pence": 25000
    }
+  ],
+  "works": [
+   "radiators"
   ]
  },
  {
@@ -4311,6 +4708,9 @@
     "room": null,
     "pence": 3500
    }
+  ],
+  "works": [
+   "downlights"
   ]
  },
  {
@@ -4326,6 +4726,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "windows"
   ]
  },
  {
@@ -4341,6 +4744,9 @@
     "room": null,
     "pence": 8500
    }
+  ],
+  "works": [
+   "spotlights"
   ]
  },
  {
@@ -4356,6 +4762,9 @@
     "room": null,
     "pence": 12000
    }
+  ],
+  "works": [
+   "sockets"
   ]
  },
  {
@@ -4371,6 +4780,9 @@
     "room": null,
     "pence": 25000
    }
+  ],
+  "works": [
+   "doors"
   ]
  },
  {
@@ -4386,6 +4798,9 @@
     "room": null,
     "pence": 3500
    }
+  ],
+  "works": [
+   "radiators"
   ]
  },
  {
@@ -4401,6 +4816,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "downlights"
   ]
  },
  {
@@ -4416,6 +4834,9 @@
     "room": null,
     "pence": 8500
    }
+  ],
+  "works": [
+   "windows"
   ]
  },
  {
@@ -4431,6 +4852,9 @@
     "room": null,
     "pence": 12000
    }
+  ],
+  "works": [
+   "spotlights"
   ]
  },
  {
@@ -4446,6 +4870,9 @@
     "room": null,
     "pence": 25000
    }
+  ],
+  "works": [
+   "sockets"
   ]
  },
  {
@@ -4461,6 +4888,9 @@
     "room": null,
     "pence": 3500
    }
+  ],
+  "works": [
+   "doors"
   ]
  },
  {
@@ -4476,6 +4906,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "radiators"
   ]
  },
  {
@@ -4491,6 +4924,9 @@
     "room": null,
     "pence": 8500
    }
+  ],
+  "works": [
+   "downlights"
   ]
  },
  {
@@ -4506,6 +4942,9 @@
     "room": null,
     "pence": 12000
    }
+  ],
+  "works": [
+   "windows"
   ]
  },
  {
@@ -4521,6 +4960,9 @@
     "room": null,
     "pence": 25000
    }
+  ],
+  "works": [
+   "spotlights"
   ]
  },
  {
@@ -4536,6 +4978,9 @@
     "room": null,
     "pence": 3500
    }
+  ],
+  "works": [
+   "sockets"
   ]
  },
  {
@@ -4551,6 +4996,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "doors"
   ]
  },
  {
@@ -4566,6 +5014,9 @@
     "room": null,
     "pence": 8500
    }
+  ],
+  "works": [
+   "radiators"
   ]
  },
  {
@@ -4581,6 +5032,9 @@
     "room": null,
     "pence": 12000
    }
+  ],
+  "works": [
+   "downlights"
   ]
  },
  {
@@ -4596,6 +5050,9 @@
     "room": null,
     "pence": 25000
    }
+  ],
+  "works": [
+   "windows"
   ]
  },
  {
@@ -4611,6 +5068,9 @@
     "room": null,
     "pence": 3500
    }
+  ],
+  "works": [
+   "spotlights"
   ]
  },
  {
@@ -6360,6 +6820,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6369,6 +6830,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6378,6 +6840,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6387,6 +6850,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6396,6 +6860,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6405,6 +6870,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6414,6 +6880,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6423,6 +6890,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6432,6 +6900,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6441,6 +6910,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6450,6 +6920,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6459,6 +6930,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6468,6 +6940,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6477,6 +6950,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6486,6 +6960,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6495,6 +6970,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6504,6 +6980,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6513,6 +6990,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6522,6 +7000,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6531,6 +7010,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6540,6 +7020,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6549,6 +7030,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6558,6 +7040,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6567,6 +7050,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6576,6 +7060,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6585,6 +7070,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6594,6 +7080,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6603,6 +7090,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6612,6 +7100,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6621,6 +7110,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6630,6 +7120,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6639,6 +7130,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6648,6 +7140,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6657,6 +7150,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6666,6 +7160,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6675,6 +7170,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6684,6 +7180,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6693,6 +7190,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6702,6 +7200,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6711,6 +7210,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6720,6 +7220,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6729,6 +7230,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6738,6 +7240,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6747,6 +7250,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6756,6 +7260,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6765,6 +7270,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6774,6 +7280,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6783,6 +7290,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "price includes VAT: must ask for the price before VAT"
  },
  {
@@ -6792,6 +7300,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6801,6 +7310,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6810,6 +7320,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6819,6 +7330,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6828,6 +7340,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6837,6 +7350,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6846,6 +7360,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6855,6 +7370,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6864,6 +7380,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6873,6 +7390,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6882,6 +7400,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6891,6 +7410,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6900,6 +7420,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6909,6 +7430,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6918,6 +7440,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6927,6 +7450,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "VAT said around the amount"
  },
  {
@@ -6940,7 +7464,8 @@
   "works": [
    "worktop",
    "walls"
-  ]
+  ],
+  "ask": "VAT"
  },
  {
   "id": "C-vat-mixed-002",
@@ -6968,6 +7493,9 @@
   "text": "Fit three sockets at £85 each plus VAT.",
   "lines": [
    25500
+  ],
+  "rates": [
+   8500
   ]
  },
  {
@@ -6976,7 +7504,8 @@
   "text": "Fit three sockets at £102 each including VAT.",
   "lines": [
    null
-  ]
+  ],
+  "ask": "VAT"
  },
  {
   "id": "C-vat-mixed-006",
@@ -6992,7 +7521,8 @@
   "text": "Paint the walls for £360. All prices include VAT.",
   "lines": [
    null
-  ]
+  ],
+  "ask": "VAT"
  },
  {
   "id": "C-vat-mixed-008",
@@ -9162,6 +9692,9 @@
   "text": "Fit a basin and a toilet for £150 each.",
   "lines": [
    30000
+  ],
+  "rates": [
+   15000
   ]
  },
  {
@@ -10737,13 +11270,18 @@
   "group": "I-rooms",
   "text": "The kitchen. Fit a new worktop. Fit three new sockets. The kitchen all in £855.",
   "lines": [
-   85500
+   null,
+   null
   ],
   "offered": [
    {
     "room": "Kitchen",
     "pence": 85500
    }
+  ],
+  "works": [
+   "worktop",
+   "sockets"
   ]
  },
  {
@@ -10781,6 +11319,9 @@
     "room": null,
     "pence": 200000
    }
+  ],
+  "works": [
+   null
   ]
  },
  {
@@ -10799,6 +11340,9 @@
     "room": null,
     "pence": 250000
    }
+  ],
+  "works": [
+   null
   ]
  },
  {
@@ -10806,13 +11350,18 @@
   "group": "I-rooms",
   "text": "Bathroom. Tile the floor. Fit a new basin. Bathroom total two thousand pounds.",
   "lines": [
-   200000
+   null,
+   null
   ],
   "offered": [
    {
     "room": "Bathroom",
     "pence": 200000
    }
+  ],
+  "works": [
+   "floor",
+   "basin"
   ]
  },
  {
@@ -10832,6 +11381,9 @@
   "works": [
    "worktop",
    "sockets"
+  ],
+  "rates": [
+   8500
   ]
  },
  {
@@ -10846,6 +11398,9 @@
     "room": null,
     "pence": 400000
    }
+  ],
+  "works": [
+   null
   ]
  },
  {
@@ -11904,7 +12459,10 @@
   "lines": [
    10000
   ],
-  "note": "to = two"
+  "note": "to = two",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "J-heard-002",
@@ -11913,7 +12471,10 @@
   "lines": [
    10000
   ],
-  "note": "too = two"
+  "note": "too = two",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "J-heard-003",
@@ -11922,7 +12483,10 @@
   "lines": [
    20000
   ],
-  "note": "for = four"
+  "note": "for = four",
+  "rates": [
+   5000
+  ]
  },
  {
   "id": "J-heard-004",
@@ -11931,7 +12495,10 @@
   "lines": [
    16000
   ],
-  "note": "ate = eight"
+  "note": "ate = eight",
+  "rates": [
+   2000
+  ]
  },
  {
   "id": "J-heard-005",
@@ -12282,7 +12849,8 @@
   "text": "paint the walls for three hundred and sixty pounds including vat",
   "lines": [
    null
-  ]
+  ],
+  "ask": "VAT"
  },
  {
   "id": "J-heard-042",
@@ -12404,6 +12972,9 @@
     "room": null,
     "pence": 125000
    }
+  ],
+  "works": [
+   null
   ]
  },
  {
@@ -12412,6 +12983,9 @@
   "text": "replace four windows at two hundred and fifty pounds each",
   "lines": [
    100000
+  ],
+  "rates": [
+   25000
   ],
   "note": "flat B-counts-005"
  },
@@ -12422,6 +12996,9 @@
   "lines": [
    14000
   ],
+  "rates": [
+   3500
+  ],
   "note": "flat B-counts-006"
  },
  {
@@ -12430,6 +13007,9 @@
   "text": "fit six sockets at £50 each",
   "lines": [
    30000
+  ],
+  "rates": [
+   5000
   ],
   "note": "flat B-counts-007"
  },
@@ -12440,6 +13020,9 @@
   "lines": [
    51000
   ],
+  "rates": [
+   8500
+  ],
   "note": "flat B-counts-008"
  },
  {
@@ -12448,6 +13031,9 @@
   "text": "fit 12 spotlights at fifty pounds each",
   "lines": [
    60000
+  ],
+  "rates": [
+   5000
   ],
   "note": "flat B-counts-012"
  },
@@ -12458,6 +13044,9 @@
   "lines": [
    73500
   ],
+  "rates": [
+   3500
+  ],
   "note": "flat B-counts-016"
  },
  {
@@ -12466,6 +13055,9 @@
   "text": "replace twenty five windows at fifty pounds each",
   "lines": [
    125000
+  ],
+  "rates": [
+   5000
   ],
   "note": "flat B-counts-017"
  },
@@ -12476,6 +13068,9 @@
   "lines": [
    212500
   ],
+  "rates": [
+   8500
+  ],
   "note": "flat B-counts-018"
  },
  {
@@ -12484,6 +13079,9 @@
   "text": "fit three radiators at thirty five pounds per radiator",
   "lines": [
    10500
+  ],
+  "rates": [
+   3500
   ],
   "note": "flat B-counts-021"
  },
@@ -12494,6 +13092,9 @@
   "lines": [
    15000
   ],
+  "rates": [
+   5000
+  ],
   "note": "flat B-counts-022"
  },
  {
@@ -12502,6 +13103,9 @@
   "text": "fit 4 spotlights at one hundred and twenty pounds per spotlight",
   "lines": [
    48000
+  ],
+  "rates": [
+   12000
   ],
   "note": "flat B-counts-024"
  },
@@ -12512,6 +13116,9 @@
   "lines": [
    150000
   ],
+  "rates": [
+   25000
+  ],
   "note": "flat B-counts-025"
  },
  {
@@ -12520,6 +13127,9 @@
   "text": "hang 6 doors at thirty five pounds per door",
   "lines": [
    21000
+  ],
+  "rates": [
+   3500
   ],
   "note": "flat B-counts-026"
  },
@@ -12530,6 +13140,9 @@
   "lines": [
    50000
   ],
+  "rates": [
+   5000
+  ],
   "note": "flat B-counts-027"
  },
  {
@@ -12538,6 +13151,9 @@
   "text": "fit twenty sockets at £35 per socket",
   "lines": [
    70000
+  ],
+  "rates": [
+   3500
   ],
   "note": "flat B-counts-031"
  },
@@ -12548,6 +13164,9 @@
   "lines": [
    178500
   ],
+  "rates": [
+   8500
+  ],
   "note": "flat B-counts-033"
  },
  {
@@ -12556,6 +13175,9 @@
   "text": "fit 25 spotlights at thirty five pounds per spotlight",
   "lines": [
    87500
+  ],
+  "rates": [
+   3500
   ],
   "note": "flat B-counts-036"
  },
@@ -12566,6 +13188,9 @@
   "lines": [
    10000
   ],
+  "rates": [
+   5000
+  ],
   "note": "flat B-counts-037"
  },
  {
@@ -12574,6 +13199,9 @@
   "text": "fit three radiators at one hundred and twenty pounds a radiator",
   "lines": [
    36000
+  ],
+  "rates": [
+   12000
   ],
   "note": "flat B-counts-039"
  },
@@ -12584,6 +13212,9 @@
   "lines": [
    75000
   ],
+  "rates": [
+   25000
+  ],
   "note": "flat B-counts-040"
  },
  {
@@ -12592,6 +13223,9 @@
   "text": "replace four windows at thirty five pounds a window",
   "lines": [
    14000
+  ],
+  "rates": [
+   3500
   ],
   "note": "flat B-counts-041"
  },
@@ -12602,6 +13236,9 @@
   "lines": [
    20000
   ],
+  "rates": [
+   5000
+  ],
   "note": "flat B-counts-042"
  },
  {
@@ -12610,6 +13247,9 @@
   "text": "replace twelve windows at fifty pounds a window",
   "lines": [
    60000
+  ],
+  "rates": [
+   5000
   ],
   "note": "flat B-counts-047"
  },
@@ -12620,6 +13260,9 @@
   "lines": [
    500000
   ],
+  "rates": [
+   25000
+  ],
   "note": "flat B-counts-050"
  },
  {
@@ -12628,6 +13271,9 @@
   "text": "fit twenty one radiators at thirty five pounds a radiator",
   "lines": [
    73500
+  ],
+  "rates": [
+   3500
   ],
   "note": "flat B-counts-051"
  },
@@ -12638,6 +13284,9 @@
   "lines": [
    50000
   ],
+  "rates": [
+   25000
+  ],
   "note": "flat B-counts-055"
  },
  {
@@ -12646,6 +13295,9 @@
   "text": "fit three radiators fifty pounds each",
   "lines": [
    15000
+  ],
+  "rates": [
+   5000
   ],
   "note": "flat B-counts-057"
  },
@@ -12656,6 +13308,9 @@
   "lines": [
    21000
   ],
+  "rates": [
+   3500
+  ],
   "note": "flat B-counts-061"
  },
  {
@@ -12664,6 +13319,9 @@
   "text": "fit ten radiators eighty five pounds each",
   "lines": [
    85000
+  ],
+  "rates": [
+   8500
   ],
   "note": "flat B-counts-063"
  },
@@ -12674,6 +13332,9 @@
   "lines": [
    120000
   ],
+  "rates": [
+   12000
+  ],
   "note": "flat B-counts-064"
  },
  {
@@ -12682,6 +13343,9 @@
   "text": "replace twelve windows two hundred and fifty pounds each",
   "lines": [
    300000
+  ],
+  "rates": [
+   25000
   ],
   "note": "flat B-counts-065"
  },
@@ -12692,6 +13356,9 @@
   "lines": [
    252000
   ],
+  "rates": [
+   12000
+  ],
   "note": "flat B-counts-069"
  },
  {
@@ -12700,6 +13367,9 @@
   "text": "fit 21 downlights £250 each",
   "lines": [
    525000
+  ],
+  "rates": [
+   25000
   ],
   "note": "flat B-counts-070"
  },
@@ -12710,6 +13380,9 @@
   "lines": [
    87500
   ],
+  "rates": [
+   3500
+  ],
   "note": "flat B-counts-071"
  },
  {
@@ -12718,6 +13391,9 @@
   "text": "fit two sockets for £85 each",
   "lines": [
    17000
+  ],
+  "rates": [
+   8500
   ],
   "note": "flat B-counts-073"
  },
@@ -12728,6 +13404,9 @@
   "lines": [
    24000
   ],
+  "rates": [
+   12000
+  ],
   "note": "flat B-counts-074"
  },
  {
@@ -12736,6 +13415,9 @@
   "text": "fit three radiators for two hundred and fifty pounds each",
   "lines": [
    75000
+  ],
+  "rates": [
+   25000
   ],
   "note": "flat B-counts-075"
  },
@@ -12746,6 +13428,9 @@
   "lines": [
    20000
   ],
+  "rates": [
+   5000
+  ],
   "note": "flat B-counts-077"
  },
  {
@@ -12754,6 +13439,9 @@
   "text": "fit six sockets for £120 each",
   "lines": [
    72000
+  ],
+  "rates": [
+   12000
   ],
   "note": "flat B-counts-079"
  },
@@ -12764,6 +13452,9 @@
   "lines": [
    150000
   ],
+  "rates": [
+   25000
+  ],
   "note": "flat B-counts-080"
  },
  {
@@ -12772,6 +13463,9 @@
   "text": "fit 12 spotlights for one hundred and twenty pounds each",
   "lines": [
    144000
+  ],
+  "rates": [
+   12000
   ],
   "note": "flat B-counts-084"
  },
@@ -12782,6 +13476,9 @@
   "lines": [
    70000
   ],
+  "rates": [
+   3500
+  ],
   "note": "flat B-counts-086"
  },
  {
@@ -12790,6 +13487,9 @@
   "text": "fit twenty one radiators for fifty pounds each",
   "lines": [
    105000
+  ],
+  "rates": [
+   5000
   ],
   "note": "flat B-counts-087"
  },
@@ -12800,6 +13500,9 @@
   "lines": [
    178500
   ],
+  "rates": [
+   8500
+  ],
   "note": "flat B-counts-088"
  },
  {
@@ -12809,6 +13512,9 @@
   "lines": [
    300000
   ],
+  "rates": [
+   12000
+  ],
   "note": "flat B-counts-089"
  },
  {
@@ -12817,6 +13523,9 @@
   "text": "fit 25 spotlights for two hundred and fifty pounds each",
   "lines": [
    625000
+  ],
+  "rates": [
+   25000
   ],
   "note": "flat B-counts-090"
  },
@@ -12833,6 +13542,9 @@
     "pence": 3500
    }
   ],
+  "works": [
+   "sockets"
+  ],
   "note": "flat B-counts-091"
  },
  {
@@ -12847,6 +13559,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "doors"
   ],
   "note": "flat B-counts-092"
  },
@@ -12863,6 +13578,9 @@
     "pence": 8500
    }
   ],
+  "works": [
+   "radiators"
+  ],
   "note": "flat B-counts-093"
  },
  {
@@ -12877,6 +13595,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "sockets"
   ],
   "note": "flat B-counts-097"
  },
@@ -12893,6 +13614,9 @@
     "pence": 3500
    }
   ],
+  "works": [
+   "windows"
+  ],
   "note": "flat B-counts-101"
  },
  {
@@ -12907,6 +13631,9 @@
     "room": null,
     "pence": 5000
    }
+  ],
+  "works": [
+   "spotlights"
   ],
   "note": "flat B-counts-102"
  },
@@ -12923,6 +13650,9 @@
     "pence": 12000
    }
   ],
+  "works": [
+   "doors"
+  ],
   "note": "flat B-counts-104"
  },
  {
@@ -12937,6 +13667,9 @@
     "room": null,
     "pence": 3500
    }
+  ],
+  "works": [
+   "downlights"
   ],
   "note": "flat B-counts-106"
  },
@@ -12953,6 +13686,9 @@
     "pence": 5000
    }
   ],
+  "works": [
+   "windows"
+  ],
   "note": "flat B-counts-107"
  },
  {
@@ -12967,6 +13703,9 @@
     "room": null,
     "pence": 8500
    }
+  ],
+  "works": [
+   "spotlights"
   ],
   "note": "flat B-counts-108"
  },
@@ -12983,6 +13722,9 @@
     "pence": 8500
    }
   ],
+  "works": [
+   "windows"
+  ],
   "note": "flat B-counts-113"
  },
  {
@@ -12997,6 +13739,9 @@
     "room": null,
     "pence": 12000
    }
+  ],
+  "works": [
+   "spotlights"
   ],
   "note": "flat B-counts-114"
  },
@@ -13013,6 +13758,9 @@
     "pence": 3500
    }
   ],
+  "works": [
+   "doors"
+  ],
   "note": "flat B-counts-116"
  },
  {
@@ -13027,6 +13775,9 @@
     "room": null,
     "pence": 8500
    }
+  ],
+  "works": [
+   "downlights"
   ],
   "note": "flat B-counts-118"
  },
@@ -13043,6 +13794,9 @@
     "pence": 12000
    }
   ],
+  "works": [
+   "windows"
+  ],
   "note": "flat B-counts-119"
  },
  {
@@ -13058,6 +13812,9 @@
     "pence": 25000
    }
   ],
+  "works": [
+   "spotlights"
+  ],
   "note": "flat B-counts-120"
  },
  {
@@ -13072,6 +13829,9 @@
     "room": null,
     "pence": 25000
    }
+  ],
+  "works": [
+   "windows"
   ],
   "note": "flat B-counts-125"
  },
@@ -13182,6 +13942,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-001"
  },
  {
@@ -13191,6 +13952,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-003"
  },
  {
@@ -13200,6 +13962,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-005"
  },
  {
@@ -13209,6 +13972,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-008"
  },
  {
@@ -13218,6 +13982,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-009"
  },
  {
@@ -13227,6 +13992,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-010"
  },
  {
@@ -13236,6 +14002,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-015"
  },
  {
@@ -13245,6 +14012,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-016"
  },
  {
@@ -13254,6 +14022,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-021"
  },
  {
@@ -13263,6 +14032,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-022"
  },
  {
@@ -13272,6 +14042,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-023"
  },
  {
@@ -13281,6 +14052,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-024"
  },
  {
@@ -13290,6 +14062,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-025"
  },
  {
@@ -13299,6 +14072,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-026"
  },
  {
@@ -13308,6 +14082,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-027"
  },
  {
@@ -13317,6 +14092,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-028"
  },
  {
@@ -13326,6 +14102,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-029"
  },
  {
@@ -13335,6 +14112,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-036"
  },
  {
@@ -13344,6 +14122,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-037"
  },
  {
@@ -13353,6 +14132,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-039"
  },
  {
@@ -13362,6 +14142,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-040"
  },
  {
@@ -13371,6 +14152,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-041"
  },
  {
@@ -13380,6 +14162,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-042"
  },
  {
@@ -13389,6 +14172,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-043"
  },
  {
@@ -13398,6 +14182,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-046"
  },
  {
@@ -13407,6 +14192,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-048"
  },
  {
@@ -13416,6 +14202,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-050"
  },
  {
@@ -13425,6 +14212,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-051"
  },
  {
@@ -13434,6 +14222,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-052"
  },
  {
@@ -13443,6 +14232,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-053"
  },
  {
@@ -13452,6 +14242,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-055"
  },
  {
@@ -13461,6 +14252,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-056"
  },
  {
@@ -13470,6 +14262,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-058"
  },
  {
@@ -13479,6 +14272,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "flat C-vat-gross-063"
  },
  {
@@ -14324,6 +15118,26 @@
  {
   "id": "J-flat-187",
   "group": "J-flat",
+  "text": "kitchen fit worktop £600 fit sockets £255 kitchen all in £855",
+  "lines": [
+   60000,
+   25500
+  ],
+  "offered": [
+   {
+    "room": "Kitchen",
+    "pence": 85500
+   }
+  ],
+  "works": [
+   "worktop",
+   "sockets"
+  ],
+  "note": "flat I-rooms-011"
+ },
+ {
+  "id": "J-flat-188",
+  "group": "J-flat",
   "text": "kitchen fit a new worktop for £600 fit three sockets at £85 each that's £855 for the kitchen",
   "lines": [
    60000,
@@ -14339,10 +15153,33 @@
    "worktop",
    "sockets"
   ],
+  "rates": [
+   8500
+  ],
   "note": "flat I-rooms-015"
  },
  {
-  "id": "J-flat-188",
+  "id": "J-flat-189",
+  "group": "J-flat",
+  "text": "kitchen fit a new worktop for £600 bathroom tile the floor for £200 the whole job comes to £800",
+  "lines": [
+   60000,
+   20000
+  ],
+  "offered": [
+   {
+    "room": null,
+    "pence": 80000
+   }
+  ],
+  "works": [
+   "worktop",
+   "floor"
+  ],
+  "note": "flat I-rooms-017"
+ },
+ {
+  "id": "J-flat-190",
   "group": "J-flat",
   "text": "kitchen fit a new worktop for £600 bathroom tile the floor for £200 the whole job comes to £900",
   "lines": [
@@ -14362,21 +15199,7 @@
   "note": "flat I-rooms-018"
  },
  {
-  "id": "J-flat-189",
-  "group": "J-flat",
-  "text": "kitchen fit a new worktop for six hundred pounds take out the old units for eighty five pounds",
-  "lines": [
-   60000,
-   8500
-  ],
-  "works": [
-   "worktop",
-   "units"
-  ],
-  "note": "flat I-rooms-019"
- },
- {
-  "id": "J-flat-190",
+  "id": "J-flat-191",
   "group": "J-flat",
   "text": "kitchen take out the old units for £400 bathroom tile the floor for £300",
   "lines": [
@@ -14390,35 +15213,35 @@
   "note": "flat I-rooms-020"
  },
  {
-  "id": "J-flat-191",
-  "group": "J-flat",
-  "text": "bathroom fit a new basin for £150 hallway paint the walls for £2000",
-  "lines": [
-   15000,
-   200000
-  ],
-  "works": [
-   "basin",
-   "walls"
-  ],
-  "note": "flat I-rooms-022"
- },
- {
   "id": "J-flat-192",
   "group": "J-flat",
-  "text": "loft board out the loft for three hundred pounds porch fit a new front door for one hundred and seventy five pounds",
+  "text": "garden lay a new patio for two hundred pounds utility room plumb in the washing machine for eighty five pounds",
   "lines": [
-   30000,
-   17500
+   20000,
+   8500
   ],
   "works": [
-   "loft",
-   "door"
+   "patio",
+   "machine"
   ],
-  "note": "flat I-rooms-029"
+  "note": "flat I-rooms-027"
  },
  {
   "id": "J-flat-193",
+  "group": "J-flat",
+  "text": "utility room plumb in the washing machine for £150 loft board out the loft for £300",
+  "lines": [
+   15000,
+   30000
+  ],
+  "works": [
+   "machine",
+   "loft"
+  ],
+  "note": "flat I-rooms-028"
+ },
+ {
+  "id": "J-flat-194",
   "group": "J-flat",
   "text": "porch fit a new front door for £1250 kitchen fit a new worktop for £2000",
   "lines": [
@@ -14432,7 +15255,7 @@
   "note": "flat I-rooms-030"
  },
  {
-  "id": "J-flat-194",
+  "id": "J-flat-195",
   "group": "J-flat",
   "text": "in the kitchen take out the old units for £400 in the bathroom tile the floor for £300",
   "lines": [
@@ -14446,7 +15269,21 @@
   "note": "flat I-rooms-032"
  },
  {
-  "id": "J-flat-195",
+  "id": "J-flat-196",
+  "group": "J-flat",
+  "text": "in the bathroom tile the floor for two hundred pounds fit a new basin for one hundred and seventy five pounds",
+  "lines": [
+   20000,
+   17500
+  ],
+  "works": [
+   "floor",
+   "basin"
+  ],
+  "note": "flat I-rooms-033"
+ },
+ {
+  "id": "J-flat-197",
   "group": "J-flat",
   "text": "in the bathroom fit a new basin for £150 in the hallway paint the walls for £2000",
   "lines": [
@@ -14460,35 +15297,21 @@
   "note": "flat I-rooms-034"
  },
  {
-  "id": "J-flat-196",
-  "group": "J-flat",
-  "text": "in the hallway paint the walls for three hundred pounds in the bedroom replace the skirting boards for eighty five pounds",
-  "lines": [
-   30000,
-   8500
-  ],
-  "works": [
-   "walls",
-   "boards"
-  ],
-  "note": "flat I-rooms-035"
- },
- {
-  "id": "J-flat-197",
-  "group": "J-flat",
-  "text": "in the bedroom replace the skirting boards for £1250 in the landing lay a new carpet for £300",
-  "lines": [
-   125000,
-   30000
-  ],
-  "works": [
-   "boards",
-   "carpet"
-  ],
-  "note": "flat I-rooms-036"
- },
- {
   "id": "J-flat-198",
+  "group": "J-flat",
+  "text": "in the landing lay a new carpet for six hundred pounds in the living room plaster the ceiling for one hundred and seventy five pounds",
+  "lines": [
+   60000,
+   17500
+  ],
+  "works": [
+   "carpet",
+   "ceiling"
+  ],
+  "note": "flat I-rooms-037"
+ },
+ {
+  "id": "J-flat-199",
   "group": "J-flat",
   "text": "in the garden lay a new patio for two hundred pounds in the utility room plumb in the washing machine for eighty five pounds",
   "lines": [
@@ -14502,7 +15325,7 @@
   "note": "flat I-rooms-039"
  },
  {
-  "id": "J-flat-199",
+  "id": "J-flat-200",
   "group": "J-flat",
   "text": "in the loft board out the loft for three hundred pounds in the porch fit a new front door for one hundred and seventy five pounds",
   "lines": [
@@ -14516,7 +15339,21 @@
   "note": "flat I-rooms-041"
  },
  {
-  "id": "J-flat-200",
+  "id": "J-flat-201",
+  "group": "J-flat",
+  "text": "bathroom fit a new basin for £150 hallway paint the walls for £2000",
+  "lines": [
+   15000,
+   200000
+  ],
+  "works": [
+   "basin",
+   "walls"
+  ],
+  "note": "flat I-rooms-046"
+ },
+ {
+  "id": "J-flat-202",
   "group": "J-flat",
   "text": "bedroom replace the skirting boards for £1250 landing lay a new carpet for £300",
   "lines": [
@@ -14530,63 +15367,49 @@
   "note": "flat I-rooms-048"
  },
  {
-  "id": "J-flat-201",
-  "group": "J-flat",
-  "text": "living room plaster the ceiling for £400 garden lay a new patio for £2000",
-  "lines": [
-   40000,
-   200000
-  ],
-  "works": [
-   "ceiling",
-   "patio"
-  ],
-  "note": "flat I-rooms-050"
- },
- {
-  "id": "J-flat-202",
-  "group": "J-flat",
-  "text": "garden lay a new patio for two hundred pounds utility room plumb in the washing machine for eighty five pounds",
-  "lines": [
-   20000,
-   8500
-  ],
-  "works": [
-   "patio",
-   "machine"
-  ],
-  "note": "flat I-rooms-051"
- },
- {
   "id": "J-flat-203",
   "group": "J-flat",
-  "text": "now the kitchen take out the old units for £400 now the bathroom tile the floor for £300",
+  "text": "landing lay a new carpet for six hundred pounds living room plaster the ceiling for one hundred and seventy five pounds",
   "lines": [
-   40000,
-   30000
+   60000,
+   17500
   ],
   "works": [
-   "units",
-   "floor"
+   "carpet",
+   "ceiling"
   ],
-  "note": "flat I-rooms-056"
+  "note": "flat I-rooms-049"
  },
  {
   "id": "J-flat-204",
   "group": "J-flat",
-  "text": "now the bathroom tile the floor for two hundred pounds fit a new basin for one hundred and seventy five pounds",
+  "text": "now the kitchen fit a new worktop for six hundred pounds take out the old units for eighty five pounds",
   "lines": [
-   20000,
-   17500
+   60000,
+   8500
   ],
   "works": [
-   "floor",
-   "basin"
+   "worktop",
+   "units"
   ],
-  "note": "flat I-rooms-057"
+  "note": "flat I-rooms-055"
  },
  {
   "id": "J-flat-205",
+  "group": "J-flat",
+  "text": "now the bathroom fit a new basin for £150 now the hallway paint the walls for £2000",
+  "lines": [
+   15000,
+   200000
+  ],
+  "works": [
+   "basin",
+   "walls"
+  ],
+  "note": "flat I-rooms-058"
+ },
+ {
+  "id": "J-flat-206",
   "group": "J-flat",
   "text": "now the bedroom replace the skirting boards for £1250 now the landing lay a new carpet for £300",
   "lines": [
@@ -14600,21 +15423,21 @@
   "note": "flat I-rooms-060"
  },
  {
-  "id": "J-flat-206",
+  "id": "J-flat-207",
   "group": "J-flat",
-  "text": "now the living room plaster the ceiling for £400 now the garden lay a new patio for £2000",
+  "text": "now the landing lay a new carpet for six hundred pounds now the living room plaster the ceiling for one hundred and seventy five pounds",
   "lines": [
-   40000,
-   200000
+   60000,
+   17500
   ],
   "works": [
-   "ceiling",
-   "patio"
+   "carpet",
+   "ceiling"
   ],
-  "note": "flat I-rooms-062"
+  "note": "flat I-rooms-061"
  },
  {
-  "id": "J-flat-207",
+  "id": "J-flat-208",
   "group": "J-flat",
   "text": "now the garden lay a new patio for two hundred pounds now the utility room plumb in the washing machine for eighty five pounds",
   "lines": [
@@ -14628,9 +15451,51 @@
   "note": "flat I-rooms-063"
  },
  {
-  "id": "J-flat-208",
+  "id": "J-flat-209",
   "group": "J-flat",
-  "text": "now the loft board out the loft for three hundred pounds now the porch fit a new front door for one hundred and seventy five pounds",
+  "text": "now the porch fit a new front door for £1250 now the kitchen fit a new worktop for £2000",
+  "lines": [
+   125000,
+   200000
+  ],
+  "works": [
+   "door",
+   "worktop"
+  ],
+  "note": "flat I-rooms-066"
+ },
+ {
+  "id": "J-flat-210",
+  "group": "J-flat",
+  "text": "moving on to the bathroom tile the floor for two hundred pounds fit a new basin for one hundred and seventy five pounds",
+  "lines": [
+   20000,
+   17500
+  ],
+  "works": [
+   "floor",
+   "basin"
+  ],
+  "note": "flat I-rooms-069"
+ },
+ {
+  "id": "J-flat-211",
+  "group": "J-flat",
+  "text": "moving on to the bedroom replace the skirting boards for £1250 moving on to the landing lay a new carpet for £300",
+  "lines": [
+   125000,
+   30000
+  ],
+  "works": [
+   "boards",
+   "carpet"
+  ],
+  "note": "flat I-rooms-072"
+ },
+ {
+  "id": "J-flat-212",
+  "group": "J-flat",
+  "text": "moving on to the loft board out the loft for three hundred pounds moving on to the porch fit a new front door for one hundred and seventy five pounds",
   "lines": [
    30000,
    17500
@@ -14639,49 +15504,21 @@
    "loft",
    "door"
   ],
-  "note": "flat I-rooms-065"
+  "note": "flat I-rooms-077"
  },
  {
-  "id": "J-flat-209",
+  "id": "J-flat-213",
   "group": "J-flat",
-  "text": "moving on to the kitchen take out the old units for £400 moving on to the bathroom tile the floor for £300",
-  "lines": [
-   40000,
-   30000
-  ],
-  "works": [
-   "units",
-   "floor"
-  ],
-  "note": "flat I-rooms-068"
- },
- {
-  "id": "J-flat-210",
-  "group": "J-flat",
-  "text": "moving on to the hallway paint the walls for three hundred pounds moving on to the bedroom replace the skirting boards for eighty five pounds",
+  "text": "paint the walls for three hundred poundsfit a new basin for a hundred and fifty pounds",
   "lines": [
    30000,
-   8500
+   15000
   ],
   "works": [
    "walls",
-   "boards"
+   "basin"
   ],
-  "note": "flat I-rooms-071"
- },
- {
-  "id": "J-flat-211",
-  "group": "J-flat",
-  "text": "moving on to the living room plaster the ceiling for £400 moving on to the garden lay a new patio for £2000",
-  "lines": [
-   40000,
-   200000
-  ],
-  "works": [
-   "ceiling",
-   "patio"
-  ],
-  "note": "flat I-rooms-074"
+  "note": "flat J-heard-037"
  },
  {
   "id": "K-demo-001",
@@ -14778,6 +15615,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "never-say: inc VAT"
  },
  {
@@ -14787,6 +15625,7 @@
   "lines": [
    null
   ],
+  "ask": "VAT",
   "note": "never-say: including VAT"
  },
  {
@@ -14896,6 +15735,9 @@
   "lines": [
    150000
   ],
+  "works": [
+   "walls"
+  ],
   "offered": [
    {
     "room": null,
@@ -14911,6 +15753,9 @@
   "lines": [
    150000
   ],
+  "works": [
+   "worktop"
+  ],
   "offered": [
    {
     "room": null,
@@ -14924,6 +15769,9 @@
   "text": "Paint the walls for £2,500 all in.",
   "lines": [
    250000
+  ],
+  "works": [
+   "walls"
   ],
   "offered": [
    {
@@ -14940,6 +15788,9 @@
   "lines": [
    250000
   ],
+  "works": [
+   "worktop"
+  ],
   "offered": [
    {
     "room": null,
@@ -14953,6 +15804,9 @@
   "text": "Paint the walls for £1,250 all in.",
   "lines": [
    125000
+  ],
+  "works": [
+   "walls"
   ],
   "offered": [
    {
@@ -14969,6 +15823,9 @@
   "lines": [
    125000
   ],
+  "works": [
+   "worktop"
+  ],
   "offered": [
    {
     "room": null,
@@ -14982,6 +15839,9 @@
   "text": "Paint the walls for £12,000 all in.",
   "lines": [
    1200000
+  ],
+  "works": [
+   "walls"
   ],
   "offered": [
    {
@@ -14998,6 +15858,9 @@
   "lines": [
    1200000
   ],
+  "works": [
+   "worktop"
+  ],
   "offered": [
    {
     "room": null,
@@ -15011,6 +15874,9 @@
   "text": "Fit a new worktop for six hundred pounds all in.",
   "lines": [
    60000
+  ],
+  "works": [
+   "worktop"
   ],
   "offered": [
    {
@@ -15078,6 +15944,9 @@
   "text": "Kitchen. Fit a new worktop for £600. The kitchen total is £600.",
   "lines": [
    60000
+  ],
+  "works": [
+   "worktop"
   ],
   "offered": [
    {

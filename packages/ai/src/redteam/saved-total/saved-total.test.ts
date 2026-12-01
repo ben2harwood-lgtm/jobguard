@@ -55,12 +55,14 @@ describe("SQ-1000 saved-total corpus", () => {
     }
     const groups = [...new Set(all.map(r => r.item.group))];
     const count = (rows: typeof all, v: Verdict) => rows.filter(r => r.verdict === v).length;
-    const table = ["SQ-1000 saved-total corpus", "Group | Cases | Exact | Asks | Refused | Lost | Wrong | Offered-wrong | Crash", "--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---:",
+    const table = ["SQ-1000 saved-total corpus", "Group | Cases | Exact | Asks | Refused | Refused-unexpectedly | Lost | Wrong | Offered-wrong | Crash", "--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---:",
       ...[...groups, "ALL"].map(group => { const rows = group === "ALL" ? all : all.filter(r => r.item.group === group);
-        return `${group} | ${rows.length} | ${count(rows, "exact")} | ${count(rows, "asks")} | ${count(rows, "refused")} | ${count(rows, "lost")} | ${count(rows, "wrong")} | ${count(rows, "offered-wrong")} | ${count(rows, "crash")}`; })];
+        return `${group} | ${rows.length} | ${count(rows, "exact")} | ${count(rows, "asks")} | ${count(rows, "refused")} | ${count(rows, "refused-unexpectedly")} | ${count(rows, "lost")} | ${count(rows, "wrong")} | ${count(rows, "offered-wrong")} | ${count(rows, "crash")}`; })];
     const fixed = all.filter(r => baseline[r.item.id] && !MONEY_FAULTS.includes(r.verdict)).map(r => r.item.id);
     if (fixed.length) table.push(`Now safe (${update ? "removed from" : "remove from"} baseline.v1.json): ${fixed.join(", ")}`);
     process.stdout.write(`${table.join("\n")}\n`);
+    const verdicts: Verdict[] = ["exact", "asks", "refused", "refused-unexpectedly", "lost", "wrong", "offered-wrong", "crash"];
+    if (verdicts.reduce((sum, v) => sum + count(all, v), 0) !== all.length) throw new Error("SQ-1000 summary: verdict columns do not add up to the cases");
     if (reportUrl) writeFileSync(reportUrl, JSON.stringify(all.map(r => ({ id: r.item.id, group: r.item.group, text: r.item.text, expected: r.item.lines, offeredOk: r.item.offered ?? [],
       verdict: r.verdict, warned: r.warned, reasons: r.reasons, roomMiss: r.roomMiss, saved: r.out.lines, offered: r.out.offered, questions: r.out.questions })), null, 1));
   });
@@ -116,7 +118,39 @@ describe("SQ-1000 oracle guards", () => {
   it("an each-price with the quantity open is open only while the reader asks how many", () => {
     const each = { description: "Fit twenty one radiators", quantity: null, unitPricePence: 25000, total: null };
     expect(judge(item([525000]), out([each])).verdict).toBe("wrong");
-    expect(judge(item([525000]), out([each], { questions: ["Confirm how many: “Fit twenty one radiators” is priced at £250 each."] })).verdict).toBe("asks");
+    expect(judge(item([525000], { rates: [25000] }), out([each], { questions: ["Confirm how many: “Fit twenty one radiators” is priced at £250 each."] })).verdict).toBe("asks");
+  });
+  it("a dropped job named only in a question still leaves an all-priced total short", () => {
+    const judged = judge(kitchenBathroom(), out([row(60000, "Fit a new worktop")], { questions: ["You said “Tile the floor for £200”. Which work is this price for?"] }));
+    expect(judged.verdict).toBe("wrong");
+  });
+  it("a kept each-price must be a said rate even while the count is asked (£25 kept for £250 each)", () => {
+    const each = (pence: number) => ({ description: "Fit twenty one radiators", quantity: null, unitPricePence: pence, total: null });
+    const ask = { questions: ["Confirm how many: “Fit twenty one radiators” is priced at £250 each."] };
+    expect(judge(item([525000], { rates: [25000] }), out([each(2500)], ask)).verdict).toBe("wrong");
+    expect(judge(item([525000], { rates: [25000] }), out([each(25000)], ask)).verdict).toBe("asks");
+  });
+  it("a room total over unpriced items never sits on one item (I-rooms-010)", () => {
+    const roomTotal = item([null, null], { works: ["worktop", "sockets"], offered: [{ room: "Kitchen", pence: 85500 }] });
+    expect(judge(roomTotal, out([row(85500, "Fit a new worktop")], { offered: [{ room: "Kitchen", pence: 85500 }] })).verdict).toBe("wrong");
+    expect(judge(roomTotal, out([row(null, "Fit a new worktop"), row(null, "Fit three new sockets")], { offered: [{ room: "Kitchen", pence: 85500 }] })).verdict).toBe("exact");
+  });
+  it("a said total row never stands for the work (L-found-014), and repeated work keeps its said order (I-rooms-007)", () => {
+    expect(judge(item([60000], { works: ["worktop"] }), out([row(60000, "The kitchen total is")])).verdict).toBe("wrong");
+    const bedrooms = item([25000, 20000], { works: ["walls", "walls"] });
+    const at = (total: number, start: number) => ({ ...row(total, "paint the walls"), at: start });
+    expect(judge(bedrooms, out([at(20000, 13), at(25000, 63)])).verdict).toBe("wrong");
+    expect(judge(bedrooms, out([at(25000, 13), at(20000, 63)])).verdict).toBe("exact");
+  });
+  it("a bad offer is in the reasons even when a row is already wrong, so a pinned row fault never hides it", () => {
+    const judged = judge(item([30000], { works: ["carpet"] }), out([row(30000, "Lay a new carpet"), row(15000, "fit a new front door")], { offered: [{ room: null, pence: 15000 }] }));
+    expect(judged.verdict).toBe("wrong");
+    expect(judged.reasons.some(reason => /^offers £150\.00/u.test(reason))).toBe(true);
+  });
+  it("a VAT-inclusive price left open still needs its VAT question", () => {
+    const vat = item([null], { ask: "VAT" });
+    expect(judge(vat, out([row(null, "Paint the walls")])).verdict).toBe("wrong");
+    expect(judge(vat, out([row(null, "Paint the walls")], { questions: ["You said “£360” including VAT. Confirm the price before VAT."] })).verdict).toBe("exact");
   });
   it("a refusal fails unless the case expects that refusal", () => {
     const refused = out([], { refused: "AiGatewayError: invalid_citation" });
