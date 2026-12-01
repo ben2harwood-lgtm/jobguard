@@ -474,6 +474,19 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
       expect(rows.find(([description]) => /paint wall/iu.test(String(description)))![1]).toBe(30000);
     }
   });
+  it("article-led work naming something new stays an open line in both readers (review 7309151466)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = "Fit door £100 then make that a wider opening £200 then paint wall £300";
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+      expect(job.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
+        ["Fit door £100 then make that a wider opening £200", null], ["make that a wider opening", null], ["paint wall", 30000]]);
+  });
+  it.each(["Fit door £100 then make that the front door £200", "Fit doors £100 then make that a pair of doors £200", "Fit door £100 then make that a total of £200"])(
+    "an article-led rename of the same item, or a price word, adds no line: %s", async text => {
+      const { readSpokenJob } = await import("./context-reader.js");
+      for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+        expect(job.lines.filter(line => /^make that/iu.test(line.description.value))).toEqual([]);
+    });
   it("an amount quoted without any surrounding source words covers nothing", async () => {
     const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
     expect(unplacedAmountQuestions("deposit £100 then door £100", [], ["Is £100 right?"])).toHaveLength(2);
