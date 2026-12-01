@@ -315,3 +315,28 @@ describe("RT-FIX-19 round 9: work after a several-name cancellation", () => {
     expect(questionsOf(output).some(q => /^A spoken correction/u.test(q) && /roof/u.test(q))).toBe(true);
   });
 });
+
+// RT-FIX-19 round 10 (coordinator, under Ben's full autonomy, 1 Dec 12:17): pre-review 7310926890. The cancel-list guard
+// never swallows a later priced item, never holds across "then", and only counts a withdrawal verb that leads its clause.
+describe("RT-FIX-19 round 10: a cancellation never swallows the next priced item", () => {
+  const kept = [
+    ["Fit door £100. Paint wall £300. Cancel the door, new boiler £2000.", 200000],
+    ["Fit door £100. Paint wall £300. Scratch that, new boiler £2000.", 200000],
+    ["Fit door £100. Paint wall £300. Cancel the door then new boiler £2000.", 200000],
+    ["Fit door £100. Paint wall £300. Cancel the door, in the kitchen fit units £2000.", 200000],
+    ["Clear the scrap from the yard, new gate £200.", 20000],
+    ["Strip out and scrap the old units, new worktops £800.", 80000],
+  ] as const;
+  it.each(names.flatMap(name => kept.map(([text, pence]) => [name, text, pence] as const)))("%s keeps the new priced item: %s", (name, text, pence) => {
+    expect(readers[name](text).lines.map(line => line.unitPricePence.value)).toContain(pence);
+  });
+  // Every pre-review form: no amount is ever lost silently. Each one is kept on a line or quoted in a question.
+  const forms = [...kept.map(([text]) => text),
+    "Fit door £100. Paint wall £300. Cancel the door, plastering the hall £300.", "Fit door £100. Paint wall £300. Cancel the door, decorating the lounge £600.",
+    "Fit door £100. Paint wall £300. Forget the door, rewiring the kitchen £1500.", "Fit door £100. Paint wall £300. Cancel the door, and tiled the bathroom £400.",
+    "Fit door £100. Paint wall £300. Cancel the door, and, um, new boiler £2000.", "Fit door £100. Paint wall £300. Cancel the door then tiled the bathroom £400.",
+    "Fit the door £100, dont forget the handle, and a new lock for £40.", "Take out the window £200, scrap the old frame, a new sill for £60."];
+  it.each(names.flatMap(name => forms.map(text => [name, text] as const)))("%s accounts for every amount: %s", (name, text) => {
+    expect(amountAccounting(readers[name](text), text).issues).toEqual([]);
+  });
+});

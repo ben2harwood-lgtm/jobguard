@@ -388,9 +388,10 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
         break;
       }
       if (counted && count !== null && priceOrDescribingWord.test(words[0]!)) {
-        if (count > 1 && price.value !== null) questions.push(`Check how many for “${label()}”: “${match[0].trim()}” may be a count or part of the price.`);
-        if (count > 1) break;
-        continue;
+        // Pre-review 7310926890: "two each side" or "2 plus" asks nothing new (P2-5), and a count of one stops too, so a
+        // later number for another noun is never taken ("one fitted wardrobe, three doors on each").
+        if (count > 1 && price.value !== null && !/^(?:each|apiece|per|plus)$/iu.test(words[0]!)) questions.push(`Check how many for “${label()}”: “${match[0].trim()}” may be a count or part of the price.`);
+        break;
       }
       if (!counted || notCounted.test(words[0]!) || count === null || count < 1 || /^(?:one)$/iu.test(match[1]!) && /^(?:of|more)$/iu.test(words[0]!)) continue;
       // A count sits directly before what it counts, in the same item. Unsure which thing it belongs to: open and ask.

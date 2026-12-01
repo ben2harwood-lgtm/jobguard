@@ -147,7 +147,8 @@ export const ownWithdrawal = /\bno\s+(?:£\s?)?\d[\d,.]*(?:\s*(?:pounds|quid))?\
 // "£X down" branch never restarts inside a number, so a long "1,1,1,…" run is scanned once.
 // Pre-review 7310501904 P1-1/P1-2/P2-5: a bare money verb is a payment only beside a person or an amount ("giving us £100",
 // "handing me", "gave £100"); "given the access", "wired and tested" and "left handed door" stay work.
-export const paymentWords = new RegExp(String.raw`\b(?:already\s+paid|paid|pays?\s+(?:us|me|you)|deposit|down\s+payment|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?:gave|given|giving|handed|handing|transferr?(?:ed|ing)|wired|wiring|sent|sending)\s+(?:(?:us|me|him|her|them|you|over|through|across)\b|(?=£|\d|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b))|hand(?:ed|ing)?\s+over\b|stump(?:ed|ing)?\s+up|chipped\s+in|fork(?:ed|ing)\s+out|cough(?:ed|ing)\s+up|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?<![\d,.£])(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:pounds|quid))\s+down\b`, "iu");
+// Pre-review 7310926890 P1-4: only us/me/over or a money amount ("giving them two coats", "wiring 4 downlights" stay work).
+export const paymentWords = new RegExp(String.raw`\b(?:already\s+paid|paid|pays?\s+(?:us|me|you)|deposit|down\s+payment|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?:gave|given|giving|handed|handing|transferr?(?:ed|ing)|wired|wiring|sent|sending)\s+(?:(?:us|me|over)\b|(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b))|hand(?:ed|ing)?\s+over\b|stump(?:ed|ing)?\s+up|chipped\s+in|fork(?:ed|ing)\s+out|cough(?:ed|ing)\s+up|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?<![\d,.£])(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:pounds|quid))\s+down\b`, "iu");
 /** A said total ("That's £855 for the kitchen", "The whole job comes to £800"): never another line. */
 // RT-FIX-21 repair 5 (#1132 P1-4): a room as the subject ("Kitchen comes to £500") is a said total too.
 export const saidTotal = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total|(?:the\s+)?${roomPart})\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b`, "iu");
@@ -446,6 +447,26 @@ export function plainRecognition(text: string) {
 const spokenRoomJoin = new RegExp(`^(\\s+(?:and\\s+)?)in\\s+(?:the\\s+)?${roomPart}(?![\\p{L}])\\s+`, "iu");
 const namedCorrection = /^actually\s+(?:the\s+)?[\p{L}]+(?:\s+[\p{L}]+){0,5}\s+should\s+be\b/iu;
 
+/**
+ * RT-FIX-19 round 10 (pre-review 7310926890): a cancellation's list of names stays in one clause ("Cancel the door and
+ * the roof then fit a fence"), only when the withdrawal verb leads its clause (after a sentence mark, a price or a filler,
+ * never "don't forget" or "strip out and scrap"), the join is not "then", and the next words are a bare named target
+ * with no amount. Bounded: 80 characters back, 120 ahead.
+ */
+function cancelListContinues(text: string, i: number, start: number, separator: string, next: string): boolean {
+  // The cheap, bounded checks first: most boundaries have no withdrawal verb in the last 80 characters.
+  if (/^[\s,]*(?:and\s+)?(?:then|next)\b/iu.test(separator.trim())) return false;
+  const from = Math.max(start, i - 80), window = text.slice(from, i);
+  const cancel = [...window.matchAll(/\b(?:cancel|scratch|scrap|forget(?:\s+about)?)\s+(?:the|that|this|those|them|it|my|our)\b/giu)].at(-1);
+  if (!cancel || amounts(window.slice(cancel.index)).length
+    || !/(?:^|[,;.!?]|\d|\b(?:pounds|quid|oh|um|er|erm|so|just|actually|please|right|okay|ok|now))\s*$/iu.test(text.slice(Math.max(0, from - 40), from + cancel.index))) return false;
+  // Only a bare named target ("the roof"): some callers see the clause with its amount already taken out.
+  const name = text.slice(i + separator.length, i + separator.length + 120).split(/[,;.!?]|\s+(?:then|and|next|also)\s+/iu, 1)[0]!;
+  const ahead = next.slice(0, 120);
+  return /^\s*(?:the|that|this|those|these|my|our|them|it)\s+\p{L}/iu.test(name) && !amounts(name).length
+    && !/^(?:then|next|also)\b/iu.test(ahead) && !spokenVerb.test(ahead) && !/^in\s+(?:the\s+)?\p{L}/iu.test(ahead);
+}
+
 /** The draft's next-item boundary length, or zero. Shared with numeric checks and total clauses. */
 export function plainItemBoundary(text: string, i: number, start: number,
   isNext: (value: string, from: number) => boolean = value => workClause(value, true),
@@ -461,9 +482,8 @@ export function plainItemBoundary(text: string, i: number, start: number,
     const join = pricedJoin.exec(text.slice(i, i + 40));
     if (join && (recognition ? recognition.pricedBetween(start, i) : amounts(text.slice(start, i)).length > 0)) {
       const next = nextAt(i + join[0].length);
-      // RT-FIX-19 round 9 merge: never inside a cancellation's list of names ("… cancel the door and the roof then …").
-      const listWindow = text.slice(Math.max(start, i - 80), i), lastCancel = [...listWindow.matchAll(/\b(?:cancel|scratch|scrap|forget)\b/giu)].at(-1);
-      const inCancelList = !!lastCancel && !amounts(listWindow.slice(lastCancel.index)).length && !spokenVerb.test(next);
+      // RT-FIX-19 round 9 merge (round 10 rules): never inside a cancellation's list of names ("… cancel the door and the roof then …").
+      const inCancelList = cancelListContinues(text, i, start, join[0], next);
       if (!inCancelList && !startsWithCorrection(next) && !notAnItem.test(next) && !/^(?:then|next)\b/iu.test(next) && (isNext(next, i + join[0].length) || ellipticalItem.test(next))) return join[0].length;
     }
   }
@@ -514,10 +534,11 @@ export function plainItemBoundary(text: string, i: number, start: number,
   }
   const next = nextAt(i + separator.length);
   // RT-FIX-19 round 9 (pre-review 7310502526): never cut inside a cancellation's list of names ("Cancel the door and the
-  // roof then fit a fence"): an unpriced clause that starts with a withdrawal keeps "and" / "," with its names.
-  const listWindow = text.slice(Math.max(start, i - 80), i), lastCancel = [...listWindow.matchAll(/\b(?:cancel|scratch|scrap|forget)\b/giu)].at(-1);
-  if (lastCancel && !amounts(listWindow.slice(lastCancel.index)).length && !/^(?:then|next|also)\b/iu.test(next)
-    && !(separator.trim() === "," ? false : /^(?:and\s+)?(?:then|next)\b/iu.test(next)) && !spokenVerb.test(next)) return 0;
+  // roof then fit a fence"): a clause that starts with a withdrawal keeps "and" / "," with a bare name after it.
+  // Round 10 (pre-review 7310926890): only when the clause itself starts with the withdrawal verb ("Clear the scrap …",
+  // "don't forget the handle" never count), never across "then", and only while the next name, up to its own boundary,
+  // is a bare named target with no amount: "Cancel the door, new boiler £2000" keeps the boiler as its own priced item.
+  if (cancelListContinues(text, i, start, separator, next)) return 0;
   // A condition qualifies this clause's price; an explicit next work item still starts a new clause.
   if (startsWithCorrection(next)) return 0;
   // Keep the disposal phrase attached to the removal it describes.

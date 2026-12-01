@@ -642,3 +642,24 @@ describe("RT-FIX-21 fail-safe round 2: pre-review examples stay asked", () => {
     expect(readSpokenJob("s", "Fit six sockets").lines[0]!.quantity.value).toBe("6");
   });
 });
+
+// Pre-review 7310926890 on dcea3035: trade wording after giving/wiring/sending stays work; the count rules ask less noise.
+describe("RT-FIX-21 fail-safe round 3: pre-review examples", () => {
+  const all = { capture: (t: string) => parseCaptureFixture("s", t), reader: (t: string) => readSpokenJob("s", t) };
+  const priced = (job: { lines: { unitPricePence: { value: number | null } }[] }) => job.lines.map(line => line.unitPricePence.value).filter(value => value !== null);
+  it.each([["Paint the hall, giving them two coats £300.", 30000], ["Fit lights, wiring 4 downlights £200.", 20000], ["Fit sockets, wiring them into the board £120.", 12000],
+    ["Clear the rubble, sending them to the tip £80.", 8000], ["Refit the bathroom, giving her a walk-in shower £3000.", 300000], ["Fit sockets, wiring 3 new sockets £150.", 15000]] as const)(
+    "P1-4: work wording after a money verb keeps its price: %j", (text, pence) => {
+      expect(priced(readSpokenJob("s", text))).toContain(pence);
+      expect(paymentWords.test(text)).toBe(false);
+    });
+  it.each(["Customer is giving us £100", "She is handing me £100", "They sent over £100", "Customer has transferred £100", "He gave 100 pounds", "customer's given a hundred quid"])(
+    "money moved by the customer still reads as a payment: %j", text => { expect(paymentWords.test(text)).toBe(true); });
+  it("P2-5: a count before each asks nothing new", () => {
+    expect(readSpokenJob("s", "Fit two each side, £80 each.").questions.filter(q => /may be a count or part of the price/u.test(JSON.stringify(q)))).toEqual([]);
+  });
+  it("pre-existing: a count of one before a describing word never lets a later number become the count", () => {
+    const job = readSpokenJob("s", "Fit one fitted wardrobe, three doors on each, at £400 each.");
+    for (const line of job.lines) expect(line.quantity.value).not.toBe("3");
+  });
+});
