@@ -4133,6 +4133,10 @@ test("sixth desktop review P1-6: a sent copy passed over by a newer version is n
   const again = await preview();
   assert.ok(![first.view.documentId, other.view.documentId].includes(again.view.documentId), "a fresh preview, not the passed-over sent copy");
   assert.ok(again.view.documentVersion > other.view.documentVersion);
+  // The fresh preview is then the one reopened, so repeat previews don't mint new versions.
+  const repeat = await preview();
+  assert.equal(repeat.view.documentId, again.view.documentId);
+  assert.equal(repeat.view.documentVersion, again.view.documentVersion);
 });
 test("Q99 refusals: other firm, other session, bad digest, oversized or non-.invalid content, revoked or expired, other job", async () => {
   const w = await q99Quote();
