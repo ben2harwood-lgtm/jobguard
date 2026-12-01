@@ -11,7 +11,8 @@
 --   * it refuses a withdrawal once the final account is locked (VARIATION_LOCKED_BY_FINAL_ACCOUNT; 0694 already
 --     refuses a price or an approval);
 --   * it refuses a new price on a rejected extra that a customer choice withdrew (VARIATION_WITHDRAWN_BY_CHOICE).
---     Main's "Change price" on any other rejected extra is unchanged.
+--     Main's "Change price" on any other rejected extra is unchanged. E9's table forces row security, so 2116 gives this
+--     definer a read-only policy on it for the bound firm's rows (and E9's own migration does the same when it runs later).
 -- Final Check catches (origin 'jobguard_catch') are left alone, as 0694 leaves them. Nothing else in main changes.
 BEGIN;
 
@@ -69,6 +70,15 @@ BEGIN
   CREATE TRIGGER v2_extras_guard BEFORE INSERT ON app.variation_approval FOR EACH ROW EXECUTE FUNCTION app.v2_guard_extras();
   DROP TRIGGER IF EXISTS v2_extras_guard ON app.variation_rejection;
   CREATE TRIGGER v2_extras_guard BEFORE INSERT ON app.variation_rejection FOR EACH ROW EXECUTE FUNCTION app.v2_guard_extras();
+
+  -- E9's table forces row security and gives runtime alone a policy, so this definer (its owner) would read no rows and
+  -- never see a withdrawal. It may read, never write, its own firm's rows: the same bound tenant as runtime's policy.
+  -- E9's migration adds the same policy when it runs after 2116.
+  IF to_regclass('app.v2_choice_allowance') IS NOT NULL THEN
+    EXECUTE 'DROP POLICY IF EXISTS v2_extras_guard_read ON app.v2_choice_allowance';
+    EXECUTE 'CREATE POLICY v2_extras_guard_read ON app.v2_choice_allowance FOR SELECT TO jobguard_migration
+      USING (tenant_id = (SELECT app.lp11_policy_tenant()))';
+  END IF;
 END
 $v2$;
 COMMIT;

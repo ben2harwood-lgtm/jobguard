@@ -5771,9 +5771,20 @@ test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew,
   await x.reject(old);
   // Stand-in for E9's row: the £36 extra was withdrawn by a customer choice that drafted a £20 replacement.
   const { rows: [job] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [x.jobId]);
+  // It mirrors E9's 2092: owned by jobguard_migration, FORCE row security, a policy for runtime only.
   await admin.query(`CREATE TABLE app.v2_choice_allowance (tenant_id uuid NOT NULL, job_id uuid NOT NULL, withdraw_variation_id uuid)`);
   try {
-    await admin.query("GRANT SELECT ON app.v2_choice_allowance TO jobguard_migration");
+    await admin.query(`ALTER TABLE app.v2_choice_allowance OWNER TO jobguard_migration;
+      ALTER TABLE app.v2_choice_allowance ENABLE ROW LEVEL SECURITY; ALTER TABLE app.v2_choice_allowance FORCE ROW LEVEL SECURITY;
+      CREATE POLICY v2_choice_allowance_runtime ON app.v2_choice_allowance TO jobguard_runtime
+        USING (tenant_id = (SELECT app.lp11_policy_tenant()));
+      GRANT SELECT, INSERT ON app.v2_choice_allowance TO jobguard_runtime`);
+    // Re-running 2116 now that the table exists adds its read policy; without it the guard, as owner, would read no rows.
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
+    assert.deepEqual((await admin.query(`SELECT polname, polcmd, polroles::regrole[]::text AS roles FROM pg_policy
+      WHERE polrelid = 'app.v2_choice_allowance'::regclass ORDER BY polname`)).rows, [
+      { polname: "v2_choice_allowance_runtime", polcmd: "*", roles: "{jobguard_runtime}" },
+      { polname: "v2_extras_guard_read", polcmd: "r", roles: "{jobguard_migration}" }]);
     await admin.query("INSERT INTO app.v2_choice_allowance VALUES ($1, $2, $3)", [job.tenant_id, x.jobId, old.id]);
     const replacement = await x.propose("fictional plain tile upgrade", 2000);
     const before = await x.rows();

@@ -31,6 +31,13 @@ transaction it:
   (`app.v2_choice_allowance.withdraw_variation_id`, looked up by name so 2116
   applies before or after E9 lands): `VARIATION_WITHDRAWN_BY_CHOICE`, 409.
 
+E9's `app.v2_choice_allowance` forces row security and gives a policy to
+`jobguard_runtime` only, so the definer (the table's owner) would read no rows
+and miss every withdrawal. When the table exists, 2116 adds
+`v2_extras_guard_read`: `FOR SELECT TO jobguard_migration`, rows of the bound
+request's own tenant (`app.lp11_policy_tenant()`, as runtime's policy). E9's
+migration adds the same policy when it runs after 2116.
+
 Re-pricing any other rejected extra is unchanged, as main allows. Approving a
 rejected revision was already refused by main. Main's tables, policies and other
 triggers are unchanged. `variation-repository.ts` only maps the two new codes and
@@ -42,7 +49,8 @@ it is a no-op, which the empty proof records.
 Proofs are the EXTRAS-GUARD block in `tools/v2/seed.integration.test.mjs`: after
 the real Close command (job still `live`) price, approve and withdraw are all
 refused and write nothing; a choice-withdrawn extra can't be re-priced or
-approved and only its replacement is charged, while a plainly declined extra is
+approved and only its replacement is charged (the stand-in table mirrors E9's
+row security, so the read policy is proven), while a plainly declined extra is
 still re-priced and charged; a withdrawal after a final-account lock is refused;
 a job held `FOR UPDATE` gives a retryable conflict and no charge; running 2116
 twice changes nothing.
