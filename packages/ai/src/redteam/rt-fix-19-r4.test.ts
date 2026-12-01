@@ -274,3 +274,14 @@ describe("RT-FIX-19 round 8: work after a cancellation", () => {
     expect(amountAccounting(output, text).issues).toEqual([]);
   });
 });
+
+// RT-FIX-19 round 8 (pre-review on e00b52020 P1): a cancellation naming two earlier items cancels both.
+describe("RT-FIX-19 round 8: a cancellation naming several items", () => {
+  it.each(names.flatMap(name => ["cancel the door and the wall", "scratch the wall and the door"].map(said => [name, said] as const)))("%s: '%s' opens both lines and asks", (name, said) => {
+    const text = `Fit door £100 then paint wall £300 ${said}`;
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
+    expect(questionsOf(output).filter(q => /^A spoken correction/u.test(q)).length).toBeGreaterThanOrEqual(1);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});
