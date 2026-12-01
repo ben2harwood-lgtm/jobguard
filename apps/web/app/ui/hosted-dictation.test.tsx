@@ -29,13 +29,25 @@ const hosted = vi.hoisted(() => ({
   supported: true, available: { available: true, maxSeconds: 120 },
   recording: { stop: async () => ({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }) as { blob: Blob; seconds: number } | null, cancel: () => {} },
   result: { ok: true, text: "Kitchen. New worktop, £600." } as { ok: true; text: string } | { ok: false },
-  calls: { start: 0, transcribe: 0, cancel: 0, probe: 0 },
+  calls: { start: 0, transcribe: 0, cancel: 0, probe: 0, prime: 0 },
   onLimit: null as null | (() => void),
+  onNoData: null as null | (() => void),
+  level: null as number | null,
+  blocker: null as null | "no_microphone" | "no_recorder",
+  micWait: null as null | Promise<void>,
+  probeWait: null as null | Promise<void>,
 }));
 vi.mock("./hosted-speech", () => ({
   hostedSpeechSupported: () => hosted.supported,
-  hostedSpeechAvailable: async () => { hosted.calls.probe++; return hosted.available; },
-  startHostedRecording: async (_max: number, onLimit: () => void) => { hosted.calls.start++; hosted.onLimit = onLimit; return { stop: () => hosted.recording.stop(), cancel: () => { hosted.calls.cancel++; } }; },
+  hostedSpeechBlocker: () => hosted.blocker,
+  primeHostedAudio: () => { hosted.calls.prime++; },
+  SPEECH_LEVEL: 0.15,
+  hostedSpeechAvailable: async () => { hosted.calls.probe++; if (hosted.probeWait) await hosted.probeWait; return hosted.available; },
+  startHostedRecording: async (_max: number, onLimit: () => void, onNoData: () => void) => {
+    hosted.calls.start++; hosted.onLimit = onLimit; hosted.onNoData = onNoData;
+    if (hosted.micWait) await hosted.micWait;
+    return { stop: () => hosted.recording.stop(), cancel: () => { hosted.calls.cancel++; }, level: () => hosted.level, stopsAfterSeconds: 117 };
+  },
   transcribeHostedClip: async () => { hosted.calls.transcribe++; return hosted.result; },
 }));
 const local = vi.hoisted(() => ({ created: 0 }));
@@ -74,7 +86,7 @@ beforeEach(() => {
   hosted.supported = true; hosted.available = { available: true, maxSeconds: 120 };
   hosted.recording = { stop: async () => ({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }), cancel: () => {} };
   hosted.result = { ok: true, text: "Kitchen. New worktop, £600." };
-  hosted.calls = { start: 0, transcribe: 0, cancel: 0, probe: 0 }; hosted.onLimit = null; local.created = 0;
+  hosted.calls = { start: 0, transcribe: 0, cancel: 0, probe: 0, prime: 0 }; hosted.onLimit = null; hosted.onNoData = null; hosted.level = null; hosted.blocker = null; hosted.micWait = null; hosted.probeWait = null; local.created = 0;
 });
 afterEach(() => { hooks.cleanup(); vi.unstubAllGlobals(); });
 
@@ -85,10 +97,12 @@ it("records, sends on Stop, and puts the returned words in the review box withou
   expect(text(s.render())).not.toContain(LOCAL_NOTICE);
   s.button("Talk through a quote")!.props.onClick(); await flush();
   expect(hosted.calls.start).toBe(1);
-  expect(text(s.render())).toContain("Recording. Your words are turned into text when you stop.");
+  expect(text(s.render())).toContain("Recording 0:00");
+  expect(text(s.render())).toContain("Your words appear when you press Finish and show my words.");
+  expect(hosted.calls.prime).toBe(1);
   let resolveStop!: (value: { blob: Blob; seconds: number }) => void;
   hosted.recording.stop = () => new Promise(resolve => { resolveStop = resolve; });
-  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
   expect(text(s.render())).toContain("Turning your words into text…");
   resolveStop({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }); await flush();
   const box = all(s.render(), node => node.type === "textarea")[0]!;
@@ -106,7 +120,7 @@ it("a second clip adds to the words already there", async () => {
   for (const words of ["Kitchen, new worktop.", "Bathroom, retile."]) {
     hosted.result = { ok: true, text: words };
     s.button("Talk through a quote")!.props.onClick(); await flush();
-    s.button("Stop listening")!.props.onClick(); await flush();
+    s.button("Finish and show my words")!.props.onClick(); await flush();
   }
   expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen, new worktop. Bathroom, retile.");
 });
@@ -116,7 +130,7 @@ it("falls back to on-device voice when the speech service fails, and says so", a
   const s = solo();
   s.render(); await flush();
   s.button("Talk through a quote")!.props.onClick(); await flush();
-  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
   const view = text(s.render());
   expect(view).toContain(HOSTED_FALLBACK_MESSAGE("Talk through a quote"));
   expect(view).toContain(LOCAL_NOTICE);
@@ -152,7 +166,7 @@ it("an empty answer asks the person to try again instead of filling the box", as
   const s = solo();
   s.render(); await flush();
   s.button("Talk through a quote")!.props.onClick(); await flush();
-  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
   expect(text(s.render())).toContain("We didn't hear anything.");
   expect(text(s.render())).toContain(HOSTED_NOTICE);
 });
@@ -173,7 +187,7 @@ it("cancel while Stop is still finishing sends nothing and adds no words", async
   s.button("Talk through a quote")!.props.onClick(); await flush();
   let resolveStop!: (value: { blob: Blob; seconds: number }) => void;
   hosted.recording.stop = () => new Promise(resolve => { resolveStop = resolve; });
-  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
   s.button("Cancel dictation")!.props.onClick(); await flush();
   resolveStop({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }); await flush();
   expect(hosted.calls.transcribe).toBe(0);
@@ -218,7 +232,7 @@ it("Discard after the time limit drops only that clip and keeps edits to the wor
   const s = solo();
   s.render(); await flush();
   s.button("Talk through a quote")!.props.onClick(); await flush();
-  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
   s.button("Talk through a quote")!.props.onClick(); await flush();
   hosted.onLimit!(); await flush();
   all(s.render(), node => node.type === "textarea")[0]!.props.onChange({ target: { value: "Kitchen. New worktop, £650." } });
@@ -231,13 +245,13 @@ it("cancel while the words are being made keeps the words and edits already ther
   const s = solo();
   s.render(); await flush();
   s.button("Talk through a quote")!.props.onClick(); await flush();
-  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
   all(s.render(), node => node.type === "textarea")[0]!.props.onChange({ target: { value: "Kitchen. New worktop, £650." } });
   s.button("Talk through a quote")!.props.onClick(); await flush();
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   hosted.recording.stop = async () => { await gate; return { blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }; };
-  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
   s.button("Cancel dictation")!.props.onClick(); await flush();
   release(); await flush();
   expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £650.");
@@ -248,11 +262,155 @@ it("asks again before each take and switches to on-device voice when no clip is 
   const s = solo();
   s.render(); await flush();
   s.button("Talk through a quote")!.props.onClick(); await flush();
-  s.button("Stop listening")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
   hosted.available = { available: false, maxSeconds: 0 };
   s.button("Talk through a quote")!.props.onClick(); await flush();
   expect(hosted.calls.start).toBe(1);
   expect(text(s.render())).toContain("The speech service can't take another recording right now");
   expect(text(s.render())).toContain(LOCAL_NOTICE);
   expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £600.");
+});
+
+const meter = (tree: React.ReactNode) => all(tree, node => node.props["data-testid"] === "voice-meter")[0];
+
+it("shows a moving level meter, a timer and the finish button in place of the start button while recording", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  try {
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    expect(s.button("Talk through a quote")).toBeUndefined();
+    expect(s.button("Finish and show my words")).toBeDefined();
+    hosted.level = 0.6; vi.advanceTimersByTime(7_000);
+    let tree = s.render();
+    expect(meter(tree)!.props["aria-label"]).toBe("Hearing you");
+    expect(meter(tree)!.props.style.height).toBeGreaterThanOrEqual(44);
+    expect(text(tree)).toContain("Recording 0:07");
+    expect(text(tree)).not.toContain("left");
+    expect(text(tree)).not.toContain("I can't hear you");
+    hosted.level = 0.01; vi.advanceTimersByTime(4_000);
+    tree = s.render();
+    expect(meter(tree)!.props["aria-label"]).toBe("Not hearing anything");
+    expect(text(tree)).not.toContain("I can't hear you"); // under 5 s of quiet
+    vi.advanceTimersByTime(1_200);
+    expect(text(s.render())).toContain("I can't hear you. Check the microphone is not muted, or type the job below.");
+    hosted.level = 0.5; vi.advanceTimersByTime(400);
+    expect(text(s.render())).not.toContain("I can't hear you");
+    vi.advanceTimersByTime(100_000); // 1:52 of 1:57
+    expect(text(s.render())).toContain("0:04 left");
+    expect(hosted.calls.transcribe).toBe(0); // the meter never sends anything
+  } finally { vi.useRealTimers(); }
+});
+
+it("says it can't hear anything after 5 s of silence from the start, and keeps recording", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  try {
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.level = 0; vi.advanceTimersByTime(5_200);
+    expect(text(s.render())).toContain("I can't hear you.");
+    expect(s.button("Finish and show my words")).toBeDefined();
+    expect(hosted.calls.cancel).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
+
+it("without a meter reading it never claims it can't hear you", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  try {
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.level = null; vi.advanceTimersByTime(10_000);
+    const tree = s.render();
+    expect(text(tree)).not.toContain("I can't hear you");
+    expect(meter(tree)!.props["aria-label"]).toBe("Recording");
+  } finally { vi.useRealTimers(); }
+});
+
+it("a recorder that gives no data drops the take, sends nothing and switches to on-device voice", async () => {
+  const s = solo();
+  s.render(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  hosted.onNoData!(); await flush();
+  const tree = s.render();
+  expect(hosted.calls.cancel).toBe(1);
+  expect(hosted.calls.transcribe).toBe(0);
+  expect(text(tree)).toContain("The recording isn't picking anything up on this device, so voice now works on this device instead.");
+  expect(s.button("Finish and show my words")).toBeUndefined();
+  expect(all(tree, node => node.type === "section")[0]!.props["aria-label"]).toBe("On-device dictation");
+});
+
+it("explains the microphone question if the browser has not answered within 4 s, and Cancel stops waiting", async () => {
+  let grant!: () => void;
+  hosted.micWait = new Promise(resolve => { grant = resolve; });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const s = solo();
+    s.render(); await vi.advanceTimersByTimeAsync(0);
+    s.button("Talk through a quote")!.props.onClick(); await vi.advanceTimersByTimeAsync(0);
+    expect(text(s.render())).toContain("Getting the microphone ready…");
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(text(s.render())).toContain("Your browser is asking to use the microphone. Press Allow. If you see no question, open this page in Safari or Chrome.");
+    s.button("Cancel")!.props.onClick();
+    grant(); await vi.advanceTimersByTimeAsync(0);
+    expect(hosted.calls.cancel).toBe(1);
+    expect(s.button("Finish and show my words")).toBeUndefined();
+    expect(text(s.render())).not.toContain("Press Allow");
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([
+  ["no_microphone", "This browser can't use the microphone. Open this page in Safari or Chrome, or type the job below."],
+  ["no_recorder", "This browser can't record for the speech service, so voice works on this device instead."],
+] as const)("says plainly when the browser can't record (%s)", async (blocker, message) => {
+  hosted.supported = false; hosted.blocker = blocker;
+  const s = solo();
+  s.render(); await flush();
+  expect(text(s.render())).toContain(message);
+  expect(hosted.calls.probe).toBe(0);
+});
+
+it("the start button says Getting ready and is disabled until the page is live", () => {
+  const s = solo();
+  const first = s.render(); // server render: effects have not run yet in a real browser
+  const before = all(first, node => node.type === "button")[0]!;
+  expect(text(before.props.children)).toBe("Getting ready…");
+  expect(before.props.disabled).toBe(true);
+});
+
+it("a press before the speech service answers waits for it, then records with the hosted path", async () => {
+  let answer!: () => void;
+  hosted.probeWait = new Promise(resolve => { answer = resolve; });
+  const s = solo();
+  s.render(); await flush();
+  const waiting = s.button("Getting ready…")!;
+  expect(waiting.props.disabled).toBe(true);
+  waiting.props.onClick(); await flush();
+  expect(local.created).toBe(0);
+  expect(hosted.calls.start).toBe(0);
+  answer(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  expect(hosted.calls.start).toBe(1);
+  expect(local.created).toBe(0);
+  expect(s.button("Finish and show my words")).toBeDefined();
+});
+
+it("if the speech service has not answered in 4 s, voice works on this device and a late answer does not relabel it", async () => {
+  let answer!: () => void;
+  hosted.probeWait = new Promise(resolve => { answer = resolve; });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const s = solo();
+    s.render(); await vi.advanceTimersByTimeAsync(0);
+    expect(s.button("Getting ready…")).toBeDefined();
+    await vi.advanceTimersByTimeAsync(4_000);
+    s.button("Talk through a quote")!.props.onClick(); await vi.advanceTimersByTimeAsync(0);
+    expect(local.created).toBe(1); // the on-device engine (null in this test, so it reports unavailable)
+    answer(); await vi.advanceTimersByTimeAsync(0);
+    const tree = s.render();
+    expect(hosted.calls.start).toBe(0);
+    expect(all(tree, node => node.type === "section")[0]!.props["aria-label"]).toBe("On-device dictation");
+    expect(s.button("Finish and show my words")).toBeUndefined();
+  } finally { vi.useRealTimers(); }
 });
