@@ -746,3 +746,17 @@ it("#1165 pre-review 7310943897: room price, save, reload, split, accept both pa
   expect(alerts(q.render())).not.toMatch(/without keeping it|clear the room price/iu);
   expect(sent(again)).toContain("confirm");
 });
+it("#1165 CI (V2-SQ-N): a room priced as one over two rows, switched to Itemised with a row moved in, saves as itemised rows", async () => {
+  const result = rooms([{ id: "a", description: "Paint hall", room: "Hallway", pence: 40000 }, { id: "b", description: "Sand hall floor", room: "Hallway", pence: 50000 },
+    { id: "c", description: "Tile the floor", room: "Kitchen", pence: 20000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  applyRoomPrice(p, "Hallway", "950");
+  const hallway = all(p.render(), n => n.type === "section" && n.props["aria-label"] === "Hallway")[0]!;
+  all(hallway, n => n.type === "input" && n.props.type === "radio" && n.props.name === "mode-Hallway")[0]!.props.onChange();
+  p.button(p.render(), "Move Tile the floor").props.onClick();
+  p.button(all(p.render(), n => n.props.role === "dialog")[0]!, "Hallway").props.onClick();
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  expect(sent(fetch)).toEqual(["review"]);
+  expect((reviewBody(fetch).lines as { priceBasis?: string }[]).some(line => line.priceBasis === "room_total")).toBe(false);
+});
