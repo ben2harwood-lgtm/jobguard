@@ -211,7 +211,7 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
     ["app.company_final_check_reveal(j uuid)", "0732_final_check_typed_recovery.sql"],
     ["app.cb_derive(p_session uuid, p_job uuid, p_command uuid, p_source text, p_invoice text, p_hash text, p_projection jsonb)", "0748_billing_policy_hold_projection.sql"],
     ["app.cb_delivery(p_session uuid, p_job uuid, p_command uuid, p_payload jsonb)", "0727_billing_export_delivery_once.sql"],
-    ["app.cb_csv_cell(v text)", "0727_billing_export_delivery_once.sql"],
+    ["app.cb_csv_cell(v text)", "2104_cb_csv_cell_space_formula.sql"],
     ["identity.extra_customer_approval(t uuid, j uuid, c uuid, digest text, input jsonb)", "0725_lp6c_client_extra_decision.sql"],
     ["app.current_actor()", "0724_lp6c_customer_portal_delegation.sql"],
     ["app.current_tenant()", "0724_lp6c_customer_portal_delegation.sql"],
