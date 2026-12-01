@@ -85,3 +85,14 @@ describe("#1132 pre-review 7308188284", () => {
     expect(() => readers[name]("fit the door £" + "9".repeat(40_000))).not.toThrow();
   }, 60_000);
 });
+
+describe("money slang after a number is a said price, never a count (#1156 pre-review 7308714234)", () => {
+  it.each(both(["Fit door two ton. Paint wall £300.", "Fit door fifty pond. Paint wall £300.", "Fit door two monkey. Paint wall £300."]))("%s asks about the door: %s", (name, text) => {
+    const output = readers[name](text);
+    expect(output.lines[0]!.unitPricePence.value).toBeNull();
+    expect(questionsOf(output).some(q => /^Confirm price: Fit door/u.test(q))).toBe(true);
+  });
+  it.each(names)("%s: 'Fit two sockets' still has no price question", name => {
+    expect(questionsOf(readers[name]("Fit two sockets.")).filter(q => /^Confirm price/u.test(q))).toEqual([]);
+  });
+});

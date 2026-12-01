@@ -130,8 +130,9 @@ export const negatedWork = /^(?:(?:right|ok(?:ay)?|so|well|and|then|but|oh)\b[,\
 export const saidNumber = new RegExp(`[£€$]|\\d|\\b(?:${numberWord}|hundred|thousand|grand|quid|pounds?|bounds)\\b`, "iu");
 // RT-FIX-21 repair 5 (pre-review P2): a count before its noun ("two sockets", "3 doors") is not a price said; only the
 // numbers left once counts are set aside can be an unread price ("for 5", "two fifty", "six hundred bounds"). After "for" or
-// "at" a number is always a price ("for two ton", "for fifty pond").
-const countBeforeNoun = new RegExp(`(?<![\\p{L}\\d])(?<!\\b(?:for|at|costs?|price|is|was|about|around)\\s+)(?:\\d+|${numberWord})(?:[\\s-]+${numberWord})?\\s+(?!(?:${numberWord}|pounds?|quid|pence|p|hundred|thousand|grand|bounds|k|each|for|at)\\b)(?=\\p{L})`, "giu");
+// "at" a number is always a price ("for two ton", "for fifty pond"). Before money slang ("two ton", "fifty pond",
+// "two monkey") a number is never a count (#1156 pre-review 7308714234).
+const countBeforeNoun = new RegExp(`(?<![\\p{L}\\d])(?<!\\b(?:for|at|costs?|price|is|was|about|around)\\s+)(?:\\d+|${numberWord})(?:[\\s-]+${numberWord})?\\s+(?!(?:${numberWord}|pounds?|quid|pence|p|hundred|thousand|grand|bounds|k|each|for|at|tons?|ponds?|ponies|pony|monkeys?|scores?|nicker|bags|squid|notes|fivers?|tenners?|bob|large|g)\\b)(?=\\p{L})`, "giu");
 export const saysPriceNumber = (value: string) => saidNumber.test(value.replace(countBeforeNoun, " "));
 /** RT-FIX-21 repair 4 (SQK-13): "… so no £180 for that" withdraws its own clause, never the work after it. */
 export const ownWithdrawal = /\bno\s+(?:£\s?)?\d[\d,.]*(?:\s*(?:pounds|quid))?\s+for\s+(?:that|it|this|those|them)\b/iu;
