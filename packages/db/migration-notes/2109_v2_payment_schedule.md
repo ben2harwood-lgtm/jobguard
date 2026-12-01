@@ -40,3 +40,9 @@ the same as the other V2 tables, so v2/main's FL guard holds. Rerunning drops
 and re-creates the policies.
 
 Renumbered to 2109 on 1 Dec, when K5 landed alone above v2/main's 2106 (V2 migration register).
+
+`prior_approval_ids` (K5 review P1, 1 Dec): when a schedule is set, the approvals visible at that moment are recorded by
+id, and only those count as extras approved before the schedule. An approval whose transaction began before the schedule
+but committed after it used to count as "before" because of its timestamp, and so fell out of every stage. It now counts
+as an extra from the schedule start, after any stage frozen at the start. On a rerun, rows saved before the column take
+the old rule (stamped before the schedule).

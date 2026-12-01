@@ -14,7 +14,9 @@ type DraftRow = { stageIndex: number; draftNo: number; commandId: string; amount
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 type Saved = { tenant_id: string; command_id: string; quote_revision_id: string; job_id: string; stages: PaymentStage[];
-  actor_membership_id: string; recorded_at: Date; recorded_order: string; expected_version: number };
+  actor_membership_id: string; recorded_at: Date; recorded_order: string; expected_version: number;
+  /** K5 review P1 on d5e4ddb9: the approvals visible as the schedule was set are its "before" extras, by id. */
+  prior_approval_ids: string[] };
 
 export class PaymentScheduleRepository {
   private readonly plans: WorkPlanRepository;
@@ -152,8 +154,9 @@ export class PaymentScheduleRepository {
         }
       }
       const { rows: [saved] } = await client.query<Saved>(`INSERT INTO app.v2_payment_schedule
-        (tenant_id,job_id,quote_revision_id,command_id,expected_version,stages,actor_membership_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *,
+        (tenant_id,job_id,quote_revision_id,command_id,expected_version,stages,actor_membership_id,prior_approval_ids)
+        VALUES($1,$2,$3,$4,$5,$6,$7,(SELECT coalesce(array_agg(a.id), '{}') FROM app.variation_approval a
+          WHERE (a.tenant_id,a.job_id)=($1,$2))) RETURNING *,
         to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded_order`, [context.tenantId, jobId, head.revision,
         command.commandId, command.expectedVersion, JSON.stringify(command.stages), actor.id]);
       await this.freeze(db, Number(head.net), saved!, command.stages.flatMap((stage, index) =>
@@ -404,9 +407,11 @@ export class PaymentScheduleRepository {
     // One read: the frozen amount and its counted ids come from this same row set (plan-check condition 1).
     for (const approval of approvals) {
       approvalIds.push(approval.id);
-      const at = approval.at;
+      // Before the schedule means visible when it was set (its recorded ids), not stamped earlier: an approval whose
+      // transaction began before the schedule but committed after it is an extra from the schedule start on.
+      const at = approval.at < start ? start : approval.at;
       approvalTimes.push({ id: approval.id, at });
-      if (at < start) {
+      if (saved.prior_approval_ids.includes(approval.id)) {
         initial.set(approval.variation_id, Number(approval.pence));
         facts.push({ kind: "prior_extra", at, variationId: approval.variation_id, pence: Number(approval.pence) });
       }
@@ -467,7 +472,7 @@ export class PaymentScheduleRepository {
     // this due fact (an approval at the same instant comes after the stage), plus the extras from before the schedule.
     // For a stage frozen as it becomes due that is every visible approval. For a date stage frozen later by a draft it
     // leaves out the extras approved since, and an approval an earlier-frozen stage did not count stays after it.
-    const approvalIds = [...approvalTimes.filter(approval => approval.at < saved.recorded_order).map(approval => approval.id),
+    const approvalIds = [...approvalTimes.filter(approval => saved.prior_approval_ids.includes(approval.id)).map(approval => approval.id),
       ...approvalsBeforeDue(facts, existing, now, indexes[0]!)];
     const pending = indexes.map(index => ({ index, at, countedApprovalIds: approvalIds }));
     const { amounts } = replayPaymentSchedule(total, saved.stages, facts, now, [...existing, ...pending]);

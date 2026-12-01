@@ -1927,8 +1927,10 @@ test("K5A preserves database microseconds for both extra/task orders and both sc
     assert.equal(after.schedule.unscheduledExtras, extraFirst ? "0.00" : "7.00");
   }
   for (const approvalBeforeSchedule of [true, false]) {
+    // A schedule set a microsecond after the approval committed records it as seen; one set a microsecond before doesn't.
     await admin.query(`UPDATE app.v2_payment_schedule SET recorded_at =
-      (SELECT created_at + ($1::int * interval '1 microsecond') FROM app.variation_approval WHERE id=$2)
+      (SELECT created_at + ($1::int * interval '1 microsecond') FROM app.variation_approval WHERE id=$2),
+      prior_approval_ids = CASE WHEN $1::int > 0 THEN ARRAY[$2::uuid] ELSE '{}' END
       WHERE command_id=$3`, [approvalBeforeSchedule ? 1 : -1, approvalId, set.commandId]);
     const after = await app.paymentSchedule.read(draftJob);
     assert.equal(after.schedule.extrasBeforeSchedule, approvalBeforeSchedule ? "7.00" : "0.00");
@@ -2234,6 +2236,54 @@ for (const laterStage of [true, false]) {
     assert.deepEqual((await app.paymentSchedule.read(draftJob)).schedule, after.schedule, "a later read does not re-split");
   });
 }
+
+// K5 review P1 on d5e4ddb9: an approval that began before the schedule was set but committed after it.
+test("K5 review: an approval begun before the schedule but committed after it is an extra on the stages, not a 'before' extra", async () => {
+  const { app, draftJob, sessionId } = await k5AcceptedJob();
+  await app.quote.activate(draftJob, switchLive());
+  const view = await app.paymentSchedule.read(draftJob);
+  const extra = await k5a1Propose(app, draftJob, 1000);
+  const held = heldCommitPool();
+  const gate = held.hold();
+  const approvalId = randomUUID();
+  // A: the approval transaction starts first and waits at COMMIT.
+  const approval = createWorkspaceApplication({ pool: held.pool, sessionId }).variation.command(draftJob, {
+    version: "variation-command.v1", action: "approve", variationId: extra.variationId, revisionId: extra.revisionId, approvalId,
+    attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  await gate.atCommit;
+  // B: setting the schedule records the approvals it can see and freezes the deposit while A is open, then its audit
+  // append waits on the tenant chain row A holds, so A commits first and B straight after.
+  let saved;
+  const savedWritten = new Promise(resolve => { saved = resolve; });
+  const watched = { query: (...args) => runtime.query(...args), async connect() {
+    const client = await runtime.connect(), query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      const result = await query(sql, ...rest);
+      if (typeof sql === "string" && sql.includes("INSERT INTO app.v2_payment_stage_due")) saved();
+      return result;
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  const set = k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
+  const setting = createWorkspaceApplication({ pool: watched, sessionId }).paymentSchedule.set(draftJob, set);
+  await Promise.race([savedWritten, setting]);
+  gate.release();
+  await Promise.all([approval, setting]);
+  const { rows: [order] } = await admin.query(`SELECT a.created_at < s.recorded_at AS started_first,
+      a.id = ANY (s.prior_approval_ids) AS recorded_before
+    FROM app.variation_approval a, app.v2_payment_schedule s WHERE a.id=$1 AND s.command_id=$2`, [approvalId, set.commandId]);
+  assert.deepEqual(order, { started_first: true, recorded_before: false }, "A began first but was not visible to B");
+  const shown = await app.paymentSchedule.read(draftJob);
+  assert.equal(shown.schedule.extrasBeforeSchedule, "0.00", "not a 'before' extra");
+  assert.equal(shown.schedule.extrasSinceSchedule, "10.00", "counted once, as an extra since the schedule");
+  assert.equal(shown.schedule.unscheduledExtras, "0.00");
+  // The deposit froze at 30% of the accepted net without A; the £10 goes on the two planned stages.
+  assert.equal(k5Pence(shown.schedule.stages[0].amount), k5Pence(view.acceptedTotal) * 30n / 100n);
+  assert.equal(k5Pence(shown.schedule.stages[1].amount) + k5Pence(shown.schedule.stages[2].amount),
+    k5Pence(view.acceptedTotal) - k5Pence(view.acceptedTotal) * 30n / 100n + 1000n);
+  await assertScheduleAddsUp(shown);
+});
 
 test("K5A-2 frozen rows: second firm can't read or write, runtime can't update or delete, 2110 reruns on saved rows", async () => {
   const { app, draftJob, view } = await k5CustomTaskJob();

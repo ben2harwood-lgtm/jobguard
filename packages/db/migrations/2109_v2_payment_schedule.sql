@@ -14,6 +14,15 @@ BEGIN
     PRIMARY KEY (tenant_id, job_id, quote_revision_id), UNIQUE (tenant_id, command_id),
     FOREIGN KEY (tenant_id, job_id, quote_revision_id) REFERENCES app.quote_revision(tenant_id, job_id, id)
   );
+  -- K5 review P1 on d5e4ddb9: the approvals visible when the schedule was set are its "before" extras, recorded by id.
+  -- An approval whose transaction began before the schedule but committed after it is an extra, not a "before" one.
+  -- Rows saved before this column keep the old rule (stamped before the schedule).
+  ALTER TABLE app.v2_payment_schedule ADD COLUMN IF NOT EXISTS prior_approval_ids uuid[];
+  UPDATE app.v2_payment_schedule s SET prior_approval_ids = coalesce((SELECT array_agg(a.id) FROM app.variation_approval a
+    WHERE (a.tenant_id, a.job_id) = (s.tenant_id, s.job_id) AND a.created_at < s.recorded_at), '{}')
+  WHERE s.prior_approval_ids IS NULL;
+  ALTER TABLE app.v2_payment_schedule ALTER COLUMN prior_approval_ids SET DEFAULT '{}';
+  ALTER TABLE app.v2_payment_schedule ALTER COLUMN prior_approval_ids SET NOT NULL;
   CREATE TABLE IF NOT EXISTS app.v2_payment_schedule_task_done (
     tenant_id uuid NOT NULL, job_id uuid NOT NULL, quote_revision_id uuid NOT NULL,
     command_id uuid NOT NULL, expected_version integer NOT NULL CHECK (expected_version > 0),
