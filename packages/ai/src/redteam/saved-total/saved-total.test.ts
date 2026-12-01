@@ -135,6 +135,8 @@ describe("SQ-1000 oracle guards", () => {
     expect(judge(roomTotal, out([row(85500, "Fit a new worktop")], { offered: [{ room: "Kitchen", pence: 85500 }] })).verdict).toBe("wrong");
     expect(judge(roomTotal, out([row(null, "Fit a new worktop"), row(null, "Fit three new sockets")], { offered: [{ room: "Kitchen", pence: 85500 }],
       questions: ["You said “The kitchen all in £855”. Add a price to each line, or put it on one line."] })).verdict).toBe("exact");
+    expect(judge(roomTotal, out([row(null, "Fit a new worktop"), row(null, "Fit three new sockets")], { offered: [{ room: "Kitchen", pence: 85500 }],
+      questions: ["You said “The kitchen all in £855”. That is a total, so it is not added as a line; check it against the rows."] })).verdict).toBe("exact");
   });
   it("a said total row never stands for the work (L-found-014), and repeated work keeps its said order (I-rooms-007)", () => {
     expect(judge(item([60000], { works: ["worktop"] }), out([row(60000, "The kitchen total is")])).verdict).toBe("wrong");

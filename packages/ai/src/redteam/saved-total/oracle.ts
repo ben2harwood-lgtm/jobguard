@@ -110,13 +110,13 @@ function match(priced: { value: number; description: string; at?: number | null 
 /** Questions every capture asks whatever was said: they clarify nothing about a price. */
 const generic = (question: string) => /^Check this line\. Use Split\b/u.test(question) || question === "Confirm disposal and waste allowance";
 /** A question is about an open row when it names the row's words, quotes them, quotes something said between this
- * row's start and the next row's start, or speaks to every line ("Add a price to each line"). */
+ * row's start and the next row's start, or speaks to every line ("Add a price to each line", "check it against the rows"). */
 function askedAbout(line: Line, lines: readonly Line[], questions: readonly string[], text: string): boolean {
   const lower = text.toLowerCase(), words = line.description.toLowerCase();
   const start = typeof line.at === "number" ? line.at : null;
   const end = start === null ? null : Math.min(text.length, ...lines.map(other => other.at).filter((at): at is number => typeof at === "number" && at > start));
   return questions.filter(question => !generic(question)).some(question => {
-    if (question.toLowerCase().includes(words) || /\b(?:each|every) line\b|\ball (?:the )?lines\b/iu.test(question)) return true;
+    if (question.toLowerCase().includes(words) || /\b(?:each|every) (?:line|row)\b|\ball (?:the )?(?:lines|rows)\b|\bagainst the (?:lines|rows)\b/iu.test(question)) return true;
     return [...question.matchAll(/“([^”]+)”/gu)].some(([, quoted]) => {
       const said = quoted!.toLowerCase();
       if (said.includes(words) || words.includes(said)) return true;

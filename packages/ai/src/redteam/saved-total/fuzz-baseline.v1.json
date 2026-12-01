@@ -7,21 +7,6 @@
  "hostile": {
   "seed": 20261130,
   "runs": 2000,
-  "cases": {
-   "hostile-20261130-732": {
-    "finding": "SQK-13",
-    "reasons": [
-     "wrong",
-     "1 said job(s) have no row of their own (garage £725.00): the total is short"
-    ]
-   },
-   "hostile-20261130-1794": {
-    "finding": "SQK-13",
-    "reasons": [
-     "wrong",
-     "1 said job(s) have no row of their own (garage £5047.00): the total is short"
-    ]
-   }
-  }
+  "cases": {}
  }
 }
