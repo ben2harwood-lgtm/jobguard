@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -113,6 +113,7 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
     output.questions.push(...unplacedAmountQuestions(sourceText, placedPrices,
       output.questions.map(question => question.text)).map(text => ({ text })));
+    output.questions.push(...withdrawnWorkQuestions(sourceText, output.lines, output.questions.map(question => question.text)).map(text => ({ text })));
     if (output.questions.length > 200) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
     return output;
   };
@@ -388,9 +389,9 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
         break;
       }
       if (counted && count !== null && priceOrDescribingWord.test(words[0]!)) {
-        // Pre-review 7310926890: "two each side" or "2 plus" asks nothing new (P2-5), and a count of one stops too, so a
+        // Pre-review 7310926890: "two each side, £80 each" asks nothing new (P2-5; 7311344930 P1-5: only when the price is said each), and a count of one stops too, so a
         // later number for another noun is never taken ("one fitted wardrobe, three doors on each").
-        if (count > 1 && price.value !== null && !/^(?:each|apiece|per|plus)$/iu.test(words[0]!)) questions.push(`Check how many for “${label()}”: “${match[0].trim()}” may be a count or part of the price.`);
+        if (count > 1 && price.value !== null && !(/^(?:each|plus)$/iu.test(words[0]!) && priceBasis === "each")) questions.push(`Check how many for “${label()}”: “${match[0].trim()}” may be a count or part of the price.`);
         break;
       }
       if (!counted || notCounted.test(words[0]!) || count === null || count < 1 || /^(?:one)$/iu.test(match[1]!) && /^(?:of|more)$/iu.test(words[0]!)) continue;

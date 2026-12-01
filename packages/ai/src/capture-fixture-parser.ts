@@ -147,8 +147,9 @@ export const ownWithdrawal = /\bno\s+(?:£\s?)?\d[\d,.]*(?:\s*(?:pounds|quid))?\
 // "£X down" branch never restarts inside a number, so a long "1,1,1,…" run is scanned once.
 // Pre-review 7310501904 P1-1/P1-2/P2-5: a bare money verb is a payment only beside a person or an amount ("giving us £100",
 // "handing me", "gave £100"); "given the access", "wired and tested" and "left handed door" stay work.
-// Pre-review 7310926890 P1-4: only us/me/over or a money amount ("giving them two coats", "wiring 4 downlights" stay work).
-export const paymentWords = new RegExp(String.raw`\b(?:already\s+paid|paid|pays?\s+(?:us|me|you)|deposit|down\s+payment|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?:gave|given|giving|handed|handing|transferr?(?:ed|ing)|wired|wiring|sent|sending)\s+(?:(?:us|me|over)\b|(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b))|hand(?:ed|ing)?\s+over\b|stump(?:ed|ing)?\s+up|chipped\s+in|fork(?:ed|ing)\s+out|cough(?:ed|ing)\s+up|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?<![\d,.£])(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:pounds|quid))\s+down\b`, "iu");
+// Pre-review 7310926890 P1-4: only us/me/over or a money amount ("giving them two coats", "wiring 4 downlights" stay work);
+// 7311344930 P1-2: him/her/them/you/through/across count when an amount follows straight after ("gave you £500").
+export const paymentWords = new RegExp(String.raw`\b(?:already\s+paid|paid|pays?\s+(?:us|me|you)|deposit|down\s+payment|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?:gave|given|giving|handed|handing|transferr?(?:ed|ing)|wired|wiring|sent|sending)\s+(?:(?:us|me|over)\b|(?:him|her|them|you|through|across)\s+(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b))|hand(?:ed|ing)?\s+over\b|stump(?:ed|ing)?\s+up|chipped\s+in|fork(?:ed|ing)\s+out|cough(?:ed|ing)\s+up|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?<![\d,.£])(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:pounds|quid))\s+down\b`, "iu");
 /** A said total ("That's £855 for the kitchen", "The whole job comes to £800"): never another line. */
 // RT-FIX-21 repair 5 (#1132 P1-4): a room as the subject ("Kitchen comes to £500") is a said total too.
 export const saidTotal = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total|(?:the\s+)?${roomPart})\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b`, "iu");
@@ -1246,6 +1247,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence),
     ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
+  questions.push(...withdrawnWorkQuestions(text, lines, questions.map(item => item.question.value)).map(question));
   // RT-FIX-21 repair 4 (SQK-14): every row left without a price gets a price question of its own.
   for (const line of lines) {
     if (line.unitPricePence.value !== null) continue;
@@ -1389,6 +1391,36 @@ export function quotesItsCorrection(question: string, text: string): boolean {
     ?? /^Confirm price: (.{1,450}?)(?:; confirm what the stated amount includes\.)?$/u.exec(question)?.[1])?.replace(/…$/u, "");
   return !!quoted && text.includes(quoted);
 }
+/**
+ * Accounting safety net (coordinator, 1 Dec 12:35; pre-reviews 7311344930 P1-3/P1-4): any priced line whose name is said
+ * again after a withdrawal verb ("Also cancel the door and roof, fit a fence £500") gets a question unless one already
+ * names it, whatever the clause boundaries made of the cancellation. Bounded: 200 withdrawals, 120 characters each.
+ */
+export function withdrawnWorkQuestions(text: string, lines: readonly { description: { value: string; provenance: { kind: string; span?: { start: number } } }; unitPricePence: { value: number | null } }[],
+  questions: readonly string[]): string[] {
+  const nameWords = (value: string) => (value.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(word => !withdrawnFiller.has(word) && !spokenVerb.test(word));
+  const asked: string[] = [];
+  let seen = 0;
+  for (const verb of text.matchAll(/\b(?:cancel|scratch|scrap|forget(?:\s+about)?)\b/giu)) {
+    if (++seen > 200) break;
+    if (/\b(?:don['’]?t|dont|do\s+not|never|not)\s+$/iu.test(text.slice(Math.max(0, verb.index - 12), verb.index))) continue;
+    const clause = text.slice(verb.index + verb[0].length, verb.index + verb[0].length + 120).split(/[.;!?]|£|\d|\b(?:then|next)\b/iu, 1)[0]!;
+    const named = new Set(nameWords(clause));
+    if (!named.size) continue;
+    for (const line of lines) {
+      const start = line.description.provenance.span?.start;
+      if (line.unitPricePence.value === null || start === undefined || start >= verb.index) continue;
+      const description = line.description.value.trim();
+      if (!nameWords(description).some(word => named.has(word))) continue;
+      const short = description.slice(0, 80);
+      if ([...questions, ...asked].some(question => question.includes(short))) continue;
+      asked.push(`Check “${short}”: you said “${(verb[0] + clause).trim().slice(0, 120)}”. Is this work cancelled? Confirm it before quoting.`);
+    }
+  }
+  return asked;
+}
+const withdrawnFiller = new Set("the and that this those these them its our my all also with from into then next please just about now new old some".split(" "));
+
 export function unplacedAmountQuestions(text: string, prices: JobRecordProposal["lines"][number]["unitPricePence"][], questions: string[]): string[] {
   const placed = new Set(prices.flatMap(price => price.value !== null && price.provenance.kind === "extracted"
     ? [`${price.provenance.span.start}:${price.provenance.span.end}`] : []));
@@ -1399,7 +1431,18 @@ export function unplacedAmountQuestions(text: string, prices: JobRecordProposal[
   const covered = coveredOccurrences(text, questions, sourceAmounts);
   // RT-FIX-19 round 5/7: a correction question owns the amounts its quote locates by position.
   const corrections = questions.filter(question => quotesItsCorrection(question, text));
-  if (corrections.length) for (const set of ownedAmounts(text, corrections, sourceAmounts)) for (const index of set) covered.add(sourceAmounts[index]!.index);
+  // Accounting safety net (coordinator, 1 Dec 12:35; pre-review 7311344930 P1-1): an amount said after a withdrawal verb
+  // inside a correction's quote ("Cancel the door, the new boiler £2000") is never covered by that correction alone. It
+  // gets its own "which work is this price for?" question, so it can't vanish into the cancellation.
+  const afterWithdrawal = (question: string) => {
+    const quoted = /^A spoken correction was made: “([^”]{1,400})”/u.exec(question)?.[1]?.replace(/…$/u, "");
+    const at = quoted ? text.indexOf(quoted) : -1, verb = quoted ? withdrawal.exec(quoted) : null;
+    return at >= 0 && verb ? at + verb.index : Infinity;
+  };
+  if (corrections.length) ownedAmounts(text, corrections, sourceAmounts).forEach((set, which) => {
+    const from = afterWithdrawal(corrections[which]!);
+    for (const index of set) if (sourceAmounts[index]!.index < from) covered.add(sourceAmounts[index]!.index);
+  });
   // No occurrence is silently covered by another occurrence's question.
   // One occurrence per source position: exact and fallback recognition of "£100-" are the same occurrence, placed
   // when either reading is placed, and asked once with its longest wording (#1127 review 7307029718).
