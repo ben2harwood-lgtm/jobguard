@@ -5130,16 +5130,18 @@
     "id": "golden/walk-22/reader",
     "finding": "NOPUNC-N295",
     "issues": [
-      "line-count",
-      "open-work"
+      "description",
+      "fields",
+      "line-count"
     ]
   },
   {
     "id": "golden/walk-22/checked",
     "finding": "NOPUNC-N295",
     "issues": [
-      "line-count",
-      "open-work"
+      "description",
+      "fields",
+      "line-count"
     ]
   },
   {

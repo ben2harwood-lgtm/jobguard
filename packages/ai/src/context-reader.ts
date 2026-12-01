@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -417,13 +417,14 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     price = { value: null, provenance: { kind: "defaulted", note: "A payment or deposit is not a work price" } };
     questions.push(`You said “${value.slice(0, 400)}”. Is this money already paid, a deposit or up-front? It is not counted as a work price; confirm before quoting.`);
   }
-  if (price.value !== null && /\b(?:pounds|quid|pence)\p{L}/iu.test(value)) {
+  if (price.value !== null && gluedPrice.test(value)) {
     price = { value: null, provenance: { kind: "defaulted", note: "Words run together after the price" } };
     questions.push(`Check “${value.slice(0, 400)}”: words run together after a price, so the price is not read. Confirm each price before quoting.`);
   }
-  if (price.value !== null && priceBasis === "line" && /\bat\s*$/iu.test(value.slice(0, descriptionEnd))
+  // RT-FIX-21 repair 5 (#1132 P1-5): "@" is "at"; "x3", "a pair of", "both", "a couple of", "a dozen" are counts too.
+  if (price.value !== null && priceBasis === "line" && /(?:\bat|@)\s*$/iu.test(value.slice(0, descriptionEnd))
     && (() => { const said = new RegExp(`(?:^|\\s)((?:\\d{1,4}|${numberWord})(?:[\\s-]+${numberWord})?)\\s+\\p{L}`, "iu").exec(value.slice(0, descriptionEnd));
-      return !!said && !/^(?:1|one)$/iu.test(said[1]!); })()) {
+      return !!said && !/^(?:1|one)$/iu.test(said[1]!) || groupCount.test(value.slice(0, descriptionEnd)); })()) {
     price = { value: null, provenance: { kind: "defaulted", note: "Each or for all was not said" } };
     questions.push(`Check “${value.slice(0, 200)}”: is the price for each or for all of them? Confirm before quoting.`);
   }
@@ -471,6 +472,9 @@ function totals(text: string): TotalPrice[] {
     }
     previousEnd = clauseEnd;
     const clause = text.slice(clauseStart, clauseEnd);
+    // RT-FIX-21 repair 5 (#1132 P1-3): money paid or handed over ("They have paid £300 in total", "Customer gave us £500
+    // altogether") is never the whole-job price; its amount is asked about.
+    if (paymentWords.test(clause)) continue;
     const phraseAt = phrase.index - clauseStart, phraseEnd = phraseAt + phrase[0].length;
     // A measure or a count ("12 square metres", "6 doors") is never a total price.
     // "Bedroom 2 £500": the room's ordinal is never one of the clause's prices (V2-SQ-L). Same length, same indexes.
@@ -738,7 +742,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const words = line.description.value.trim().slice(0, 60);
     // Only a row whose own words say a number or currency (a price that was said but not read: "two fifty", "for 5",
     // "six hundred bounds", "£ 300"); a row said with no price keeps the existing behaviour (its pins).
-    if (!saidNumber.test(line.description.value)) continue;
+    if (!saysPriceNumber(line.description.value)) continue;
     // A row whose amount is already asked about (by its words or its source position) needs no second question.
     // A recognised amount is asked about by the amount check after this, so only unread numbers are asked here.
     if (mentionedAmounts(line.description.value).length) continue;

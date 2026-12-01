@@ -128,12 +128,19 @@ const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|thousand|mill
 export const negatedWork = /^(?:(?:right|ok(?:ay)?|so|well|and|then|but|oh)\b[,\s]+)*(?:(?:we|they|i|you)(?:['’]re|['’]ll|['’]m)?\s+(?:are\s+|am\s+)?(?:not|don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|wont|will\s+not|aren['’]?t|needn['’]?t|shan['’]?t)\b|(?:don['’]?t|do\s+not|never\s+mind|not|no\s+need\s+to)\b|they\s+don['’]?t\s+want\s+us\s+to\b|leave\s+(?:the|that|those|it|them)\b|(?:the\s+)?(?:customer|client|homeowner|owner|they|she|he)\b[^.!?;]{0,80}\b(?:themselves|himself|herself)\b)/iu;
 /** RT-FIX-21 repair 4 (SQK-14): a number or currency said in a row's own words. */
 export const saidNumber = new RegExp(`[£€$]|\\d|\\b(?:${numberWord}|hundred|thousand|grand|quid|pounds?|bounds)\\b`, "iu");
+// RT-FIX-21 repair 5 (pre-review P2): a count before its noun ("two sockets", "3 doors") is not a price said; only the
+// numbers left once counts are set aside can be an unread price ("for 5", "two fifty", "six hundred bounds"). After "for" or
+// "at" a number is always a price ("for two ton", "for fifty pond").
+const countBeforeNoun = new RegExp(`(?<![\\p{L}\\d])(?<!\\b(?:for|at|costs?|price|is|was|about|around)\\s+)(?:\\d+|${numberWord})(?:[\\s-]+${numberWord})?\\s+(?!(?:${numberWord}|pounds?|quid|pence|p|hundred|thousand|grand|bounds|k|each|for|at)\\b)(?=\\p{L})`, "giu");
+export const saysPriceNumber = (value: string) => saidNumber.test(value.replace(countBeforeNoun, " "));
 /** RT-FIX-21 repair 4 (SQK-13): "… so no £180 for that" withdraws its own clause, never the work after it. */
 export const ownWithdrawal = /\bno\s+(?:£\s?)?\d[\d,.]*(?:\s*(?:pounds|quid))?\s+for\s+(?:that|it|this|those|them)\b/iu;
 /** A payment already made, a deposit or up-front money: never a work line. */
-export const paymentWords = /\b(?:already\s+paid|paid|deposit|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?)\b/iu;
+// RT-FIX-21 repair 5 (#1132 P1-7): also "put down £100", "£100 down", "gave us / given me / handed over", "towards it".
+export const paymentWords = /\b(?:already\s+paid|paid|deposit|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money)|(?:gave|given|giving|handed|handing)\s+(?:us|me|him|her|them|you)\b|hand(?:ed|ing)?\s+over|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?:£\s?\d[\d,.]*|\b\d[\d,.]*\s*(?:pounds|quid))\s+down\b/iu;
 /** A said total ("That's £855 for the kitchen", "The whole job comes to £800"): never another line. */
-export const saidTotal = /^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total)\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b/iu;
+// RT-FIX-21 repair 5 (#1132 P1-4): a room as the subject ("Kitchen comes to £500") is a said total too.
+export const saidTotal = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total|(?:the\s+)?${roomPart})\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b`, "iu");
 const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b|\bignore\s+(?:that|this|the\s+last(?:\s+one)?)\b|\bdisregard\s+(?:that|this)\b/iu;
 // An object followed by a work predicate is an instruction ("make that wall good").
 // Articles still permit noun-led replacements ("make that a fire door £200");
@@ -287,18 +294,31 @@ export function saidAmountOpen(before: string, after: string, rates: "open" | "l
 // "plus VAT", "inc VAT", "ex VAT": VAT words never change the stated number, and VAT is asked about, not worked out.
 const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
 // RT-FIX-21 P1-2: VAT-inclusive words after a price (a gross figure).
-export const grossVat = /[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|[\s,]*\bvat\s+(?:inc(?:l|luded|lusive)?)\b/iu;
+// RT-FIX-21 repair 5 (#1132 P1-8): the leading run starts only where whitespace starts, so a long run is scanned once.
+export const grossVat = /(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|(?<![\s,])[\s,]*\bvat\s+(?:inc(?:l|luded|lusive)?)\b/iu;
 /** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
 export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
 /** "All prices include VAT": every price said is gross. */
-export const allPricesGross = /\b(?:all\s+)?(?:(?:the\s+)?prices?|figures?|everything|all\s+of\s+that|those)\s+(?:are\s+|is\s+)?(?:include|includes|including|inclusive\s+of|with)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
+export const allPricesGross = new RegExp([
+  // RT-FIX-21 repair 5 (#1132 P1-2): "Prices inc VAT", "All prices quoted include VAT", "That all includes VAT".
+  String.raw`\b(?:all\s+)?(?:(?:the\s+|my\s+|our\s+)?prices?|figures?|everything|all\s+of\s+that|those|(?:that|it|this)\s+all)\s+(?:(?:quoted|given|said|above|here)\s+)?(?:are\s+|is\s+|all\s+)?(?:(?:inc|incl)\.?|include|includes|including|inclusive\s+of|with)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])`,
+  // "All prices are VAT inclusive".
+  String.raw`\b(?:(?:the\s+|all\s+)?prices?|figures?|everything)\s+(?:(?:quoted|given)\s+)?(?:are\s+|is\s+)?(?:vat|v\.\s?a\.\s?t\.?)\s*-?\s*inclusive\b`,
+  // A total said including VAT: the line prices that make it up include VAT too.
+  String.raw`\b(?:in\s+total|total|altogether|all\s+in|comes?\s+to|adds?\s+up\s+to)\b[^.!?;]{0,40}?\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\b`,
+  String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\s+(?:in\s+total|altogether|all\s+in|overall)\b`,
+].join("|"), "iu");
 export const grossQuestion = (said: string) => `You said “${said.replace(/^[\s,]*(?:(?:for|at)\s+)?/iu, "").trim().slice(0, 300)}” including VAT. Confirm the price before VAT.`;
 const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
 // Continuous speech has no punctuation, so a new work item also starts at one of these verbs
 // unless the word before it ties it to the clause (for example "the", "to" or "and").
 export const spokenVerb = /^(?:strip|rip|remove|fit|install|hang|paint|plaster|skim|tile|lay|build|replace|repair|fix|wire|plumb|prepare|sand|prime|clear|supply|render|decorate|re-?hang|re-?fit)\b/iu;
+// RT-FIX-21 repair 5 (#1160 P2): spoken -ing and phrasal work verbs start the next item only after a priced clause
+// ("tiling the floor two hundred pounds tiling the walls …"); "we're fitting a new worktop" stays one clause.
+const pricedNextVerb = /^(?:(?:tiling|painting|plastering|fitting|laying|replacing|stripping|skimming|sanding|rendering|decorating)\s+(?:the|a|an|new|old)|(?:board|boarding|take|taking|rip|ripping)\s+(?:out|up|down|off)\s+(?:the|a|an|all|old))\b/iu;
 const tiedBefore = /(?:^|\s)(?:the|a|an|to|and|or|of|for|with|then|will|can|please|also|we|i|you|need|needs|want|wants|and\s+then|be|is|are|it|them|old|new|existing|fresh|wet|loose|damaged|broken|all|any|some|more)$/iu;
-const wholeJobTail = new RegExp(`(?:£?\\d[\\d,.]*\\s*(?:pounds|quid)?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
+// RT-FIX-21 repair 5 (#1132 P1-8): one whitespace run between the figure and its tail, so a long run is scanned once.
+const wholeJobTail = new RegExp(`(?:£?\\d[\\d,.]*(?:\\s*(?:pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
 
 /** Normalize once, retaining raw offsets. Full suffixes keep arbitrarily spaced/format-obscured
  * words and correction cues exact; a fixed window can cut any of those predicates in half.
@@ -362,6 +382,16 @@ export function plainItemBoundary(text: string, i: number, start: number,
   const char = text[i] ?? "";
   // A named correction may target earlier work, leaving this clause's price intact.
   if (/\s/u.test(char) && (i === 0 || !/\s/u.test(text[i - 1]!)) && namedCorrection.test(nextAt(i + 1))) return 1;
+  // RT-FIX-21 repair 5 (#1160 P2): after a clause that already holds a price, "and also", "also", "as well as", "plus",
+  // "and, um," or a plain comma / "and" before more work or a short priced item ("a toilet for £200", "two switches at
+  // £40 each") starts the next item, so each job gets its own row. "plus VAT" / "plus materials" never do.
+  if ((char === "," || /\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ")) && i > start) {
+    const join = pricedJoin.exec(text.slice(i, i + 40));
+    if (join && (recognition ? recognition.pricedBetween(start, i) : amounts(text.slice(start, i)).length > 0)) {
+      const next = nextAt(i + join[0].length);
+      if (!startsWithCorrection(next) && !notAnItem.test(next) && !/^(?:then|next)\b/iu.test(next) && (isNext(next, i + join[0].length) || ellipticalItem.test(next))) return join[0].length;
+    }
+  }
   // Room joins belong to the following work, never the previous description. Only
   // whitespace starts these joins, keeping recognition linear on long captures.
   if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && recognition?.unpunctuated) {
@@ -386,6 +416,8 @@ export function plainItemBoundary(text: string, i: number, start: number,
       const roomNext = new RegExp(`^${roomPart}(?![\\p{L}])\\s+`, "iu").exec(nextAt(i + 1));
       if (roomNext && spokenVerb.test(nextAt(i + 1).slice(roomNext[0].length))) return 1;
     }
+    if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && pricedNextVerb.test(nextAt(i + 1))
+      && (recognition ? recognition.pricedBetween(start, i) : amounts(text.slice(start, i)).length > 0)) return 1;
     // RT-FIX-19 round 6: "Make that door fit properly for £200" keeps its object and predicate in one clause.
     // Bounded: only a clause that began with "make that" within the last 80 characters is checked.
     if (/\s/u.test(char) && i - start <= 80 && /^[\s,;.]*make\s+that\b/iu.test(text.slice(start, start + 16))
@@ -427,6 +459,10 @@ export function plainItemBoundary(text: string, i: number, start: number,
   }
   return 0;
 }
+const pricedJoinWord = String.raw`(?:and\s+also|also|as\s+well\s+as|plus|and(?:[\s,]+(?:um|er|erm|uh))?,?)`;
+const pricedJoin = new RegExp(String.raw`^(?:,\s*(?:${pricedJoinWord}\s+)?|\s+${pricedJoinWord}\s+)`, "iu");
+const notAnItem = /^(?:the\s+)?(?:vat|materials?|parts|labou?r|extras?|delivery|disposal|fees?|costs?|expenses|tax|a\s+half|half|fifty\s+pence|\d+\s*p\b)\b/iu;
+const ellipticalItem = new RegExp(`^(?:a|an|\\d+|${numberWord}(?:[\\s-]+${numberWord})?)\\s+(?!(?:day|days|week|weeks|hour|hours|month|months|metre|metres|meter|meters|square|linear|piece|pair|visit|room)\\b)(?:new\\s+|old\\s+)?[\\p{L}'’-]+(?:\\s+[\\p{L}'’-]+){0,2}\\s+(?:for|at)\\s+(?:£|\\d|(?:a|${numberWord})\\s+(?:hundred|thousand|grand)\\b|${numberWord}(?:[\\s-]+${numberWord})*\\s+(?:pounds|quid)\\b)`, "iu");
 const pastWork = /^(?:removed|fitted|tiled|painted|plastered|skimmed|laid|built|replaced|repaired|rewired|installed|hung|stripped|ripped|sanded|primed|decorated|rendered|boarded|sealed|supplied)\s+(?:the|a|an|new|old|six|two|three|four|\p{L}+)\b/iu;
 
 /** The draft's next-item predicate, shared with numeric checks. */
@@ -465,7 +501,10 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     // RT-FIX-21 repair 1 (P1-3): "We're not fitting the basin for £150" is a withdrawal before any price is read.
     // RT-FIX-21 repair 3 (SQK-07, FZ-2, SQK-02/FZ-3, SQK-03): work said as not being done, a payment or deposit, and a
     // said total are never work lines; their amounts are asked about.
-    if (amounts(value).length && (negatedWork.test(value) || ownWithdrawal.test(value))) {
+    // RT-FIX-21 repair 5 (#1132 P1-1): the same check after a leading room ("In the kitchen, we won't …", "Kitchen: we
+    // won't …", "In the bathroom, the customer is fitting the basin themselves …").
+    const roomOff = value.replace(new RegExp(`^(?:(?:in|on)\\s+(?:the\\s+)?)?${roomPart}(?![\\p{L}])\\s*[:,]?\\s+`, "iu"), "");
+    if (amounts(value).length && (negatedWork.test(value) || ownWithdrawal.test(value) || roomOff !== value && (negatedWork.test(roomOff) || ownWithdrawal.test(roomOff)))) {
       chunks.push({ value, start: at, correction: value });
       return;
     }
@@ -733,6 +772,10 @@ function plainPrice(chunk: Cell): (Cell & { pence: number; at: number }) | null 
 export const spokenCount: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, twenty: 20 };
 /** "fit six base units": the stated count and what it counts. Only right after the item's verb. */
+/** RT-FIX-21 repair 5 (#1132 P1-6): a price with words run on after it, in words or figures ("poundsfit", "£300fit"). */
+export const gluedPrice = /\b(?:pounds|quid|pence)\p{L}|£\s?\d[\d,.]*(?!(?:k|m|p|ish)(?![\p{L}]))\p{L}{2}/iu;
+/** RT-FIX-21 repair 5 (#1132 P1-5): count words other than a number ("sockets x3", "a pair of", "both", "a dozen"). */
+export const groupCount = /(?:^|\s)(?:x\s?\d+|\d+\s?x|(?:a\s+)?pairs?\s+of|both|(?:a\s+)?couple\s+of|(?:a\s+|half\s+a\s+)?dozen|several|(?:a\s+)?few)(?![\p{L}\d])/iu;
 export function spokenQuantity(description: string): { count: number; said: string; unit: string; unitStart: number } | null {
   const offset = leadingContentOffset(description);
   const visible = description.slice(offset);
@@ -834,7 +877,9 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       && (amounts(draft.chunks[0]!.value).length > 0 || !!draft.chunks[0]!.correction);
     // Notes with no recognised work remain one open source-backed line. Keeping
     // an uncertain first clause must not turn ordinary prose into invented scope.
-    const recognisedWork = draft.chunks.some(chunk => captureWorkClause(chunk.value));
+    // RT-FIX-21 repair 5 (#1160 P2): "Kitchen: take out the old units for £400." is work after its room label.
+    const roomLabel = new RegExp(`^\\s*${roomPart}\\s*:\\s*`, "iu");
+    const recognisedWork = draft.chunks.some(chunk => captureWorkClause(chunk.value) || roomLabel.test(chunk.value) && captureWorkClause(chunk.value.replace(roomLabel, "")));
     const correctedTotal = draft.spokenJoins && draft.corrections.some(chunk => total.test(chunk.value));
     if ((said >= 2 && draft.chunks.length > 0 && (recognisedWork || draft.spokenJoins)) || single
       || correctedTotal && recognisedWork) {
@@ -875,7 +920,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // "customer already paid £100") is never that work's price; words run together after a price ("three hundred
         // poundsfit …") hide where the price belongs. Both leave the price open and ask.
         const paidHere = paymentWords.test(chunk.value);
-        const glued = /\b(?:pounds|quid|pence)\p{L}/iu.test(chunk.value);
+        const glued = gluedPrice.test(chunk.value);
         if (paidHere) questions.push(question(`You said “${chunk.value.slice(0, 400)}”. Is this money already paid, a deposit or up-front? It is not counted as a work price; confirm before quoting.`));
         if (glued) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: words run together after a price, so the price is not read. Confirm each price before quoting.`));
         const rate = !paidHere && !glued && !chunk.openPrice && !morePriced && !unitMismatch && found && (each || (!per && !/\b(?:each|apiece|per)\b/iu.test(chunk.value))) ? found : null;
@@ -913,8 +958,9 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // RT-FIX-21 repair 3 (SQK-09): "Fit 3 sockets at £85" without "each" may be per socket or for all: open, asked.
         // RT-FIX-21 repair 4: any count said before "at £X" (noun-led, compound, in words or digits) other than one is asked.
         const countWords = new RegExp(`(?:^|\\s)(?:\\d{1,4}|${numberWord})(?:[\\s-]+${numberWord})?\\s+\\p{L}`, "iu").exec(kept);
-        const saidCount = !!countWords && !/^(?:\s)?(?:1|one)\s/iu.test(countWords[0]);
-        const atRate = !!rate && !each && (!!counted && counted.count > 1 || saidCount) && /\bat\s*$/iu.test(chunk.value.slice(0, rate.at));
+        // RT-FIX-21 repair 5 (#1132 P1-5): "x3", "3x", "a pair of", "both", "a couple of", "a dozen" are counts too, and "@" is "at".
+        const saidCount = !!countWords && !/^(?:\s)?(?:1|one)\s/iu.test(countWords[0]) || groupCount.test(kept);
+        const atRate = !!rate && !each && (!!counted && counted.count > 1 || saidCount) && /(?:\bat|@)\s*$/iu.test(chunk.value.slice(0, rate.at));
         if (atRate) questions.push(question(`Check “${kept.slice(0, 200)}”: is ${rate!.value} for each or for all of them? Confirm before quoting.`));
         else if (counted && rate && !each && counted.count > 1) {
           questions.push(question(`Check “${kept.slice(0, 200)}”: ${rate.value} is kept as the price for the whole line, not for each.`));
@@ -1009,7 +1055,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     const words = line.description.value.trim().slice(0, 60);
     // Only a row whose own words say a number or currency (a price that was said but not read: "two fifty", "for 5",
     // "six hundred bounds", "£ 300"); a row said with no price keeps the existing behaviour (its pins).
-    if (!saidNumber.test(line.description.value)) continue;
+    if (!saysPriceNumber(line.description.value)) continue;
     // A row whose amount is already asked about (by its words or its source position) needs no second question.
     if (mentionedAmounts(line.description.value).some(amount => questions.some(item => mentionsAmount(item.question.value, amount.text)))) continue;
     if (words && !questions.some(item => item.question.value.includes(words))) questions.push(question(`Confirm price: ${line.description.value.slice(0, 450)}`));
@@ -1048,8 +1094,15 @@ export function mentionedAmounts(text: string): Amount[] {
  */
 /** The same amount, never a longer one that starts with it: "£100" is not asked about by a question that says "£1000". */
 export function mentionsAmount(question: string, amount: string): boolean {
-  const escaped = amount.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  return new RegExp(`(?<![\\p{N}])${escaped}(?![\\p{N}]|[.,]\\p{N})`, "iu").test(question);
+  // RT-FIX-21 repair 5 (#1132 P2-10): a plain case-insensitive search with the same digit boundaries, never a RegExp
+  // built from the amount (40,000 digits made one too large to compile).
+  const haystack = question.toLowerCase(), needle = amount.toLowerCase();
+  if (!needle) return false;
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
+    const after = haystack.slice(at + needle.length, at + needle.length + 2);
+    if (!/\p{N}/u.test(haystack[at - 1] ?? "") && !/^(?:\p{N}|[.,]\p{N})/u.test(after)) return true;
+  }
+  return false;
 }
 /** RT-FIX-19 round 5: which said amounts each question owns. A question owns an amount it cites by position
  * ("source characters 44-47"), or one inside words it quotes. When the same figure is said twice ("Make that £120.
@@ -1094,10 +1147,15 @@ export function unplacedAmountQuestions(text: string, prices: JobRecordProposal[
   for (const amount of said) repeated.set(amount.text, (repeated.get(amount.text) ?? 0) + 1);
   const correctionText = corrections.join("\n");
   // RT-FIX-21 repair 4: "£12/m" and the "£12" inside it are one said price, asked about once (the longer reading).
-  const inside = (amount: { index: number; text: string }) => said.some(other => other !== amount && other.index <= amount.index
-    && amount.index + amount.text.length <= other.index + other.text.length && other.text.length > amount.text.length
-    && !placed.has(`${other.index}:${other.index + other.text.length}`));
-  return said.filter((amount, index) => !inside(amount) && !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
+  // RT-FIX-21 repair 5 (#1132 P2-9): one sorted sweep, not a scan of every amount per amount.
+  const insideSet = new Set<number>();
+  let maxEnd = -1, maxStart = -1;
+  for (const i of said.map((_, at) => at).sort((a, b) => said[a]!.index - said[b]!.index || said[b]!.text.length - said[a]!.text.length)) {
+    const amount = said[i]!, end = amount.index + amount.text.length;
+    if (maxEnd >= end && !(maxStart === amount.index && maxEnd === end)) insideSet.add(i);
+    if (!placed.has(`${amount.index}:${end}`) && end > maxEnd) { maxEnd = end; maxStart = amount.index; }
+  }
+  return said.filter((amount, index) => !insideSet.has(index) && !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
     && !mentionsAmount(asked, amount.text) && !owned.has(index) && !(repeated.get(amount.text)! === 1 && mentionsAmount(correctionText, amount.text)))
     .map(amount => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${amount.index + 1}-${amount.index + amount.text.length}). Which work is this price for? Confirm it before quoting.`);
 }
