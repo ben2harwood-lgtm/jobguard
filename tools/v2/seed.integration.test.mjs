@@ -4443,10 +4443,20 @@ test("second desktop review P2-8: an exclusion with 500-character words and a 20
   lines[3].exclusionReason = "Customer is keeping the shelves ".repeat(8).slice(0, 200).trim().padEnd(200, "k");
   await save(0, sqeLayout()(ids));
   const { view, document } = await preview();
-  assert.deepEqual(document.exclusions, [`${lines[3].description}: ${lines[3].exclusionReason}`]);
-  assert.equal(document.exclusions[0].length, 702);
+  // Desktop review 7322681004 D-1 (with C6's splitter): the 702 characters come as entries that each fit a PDF row.
+  assert.equal(document.exclusions.join(" "), `${lines[3].description}: ${lines[3].exclusionReason}`);
+  assert.ok(document.exclusions.length > 1 && document.exclusions.every(entry => entry.length <= 84));
   const { pdf } = await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId);
   assert.match(new TextDecoder().decode(pdf), /\(EXCLUSIONS\) Tj/u);
+});
+test("desktop review 7322681004 D-1: an exclusion with a 300-character unbroken word is cut into PDF rows, none past the width", async () => {
+  const { lines, ids, save, preview } = await sqeQuote();
+  lines[3].description = "SKU".padEnd(300, "X");
+  lines[3].exclusionReason = "Customer supplies it";
+  await save(0, sqeLayout()(ids));
+  const { document } = await preview();
+  assert.ok(document.exclusions.every(entry => entry.length <= 84));
+  assert.equal(document.exclusions.join("").replace(/\s+/gu, ""), `${lines[3].description}:${lines[3].exclusionReason}`.replace(/\s+/gu, ""));
 });
 test("third desktop review P2-7: an unissued preview made before V2 exclusions is not reused for the same revision", async () => {
   const { app, jobId, ids, save, preview } = await sqeQuote();
