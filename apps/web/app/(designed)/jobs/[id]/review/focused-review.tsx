@@ -311,10 +311,13 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         }
         return;
       }
-      if (label?.startsWith("Undo one price")) {
-        // Undo puts the rows back, so the room's price is no longer applied (desktop P1 on 99b31afc).
-        nav.applied.delete(label.slice("Undo one price for ".length));
-        nav.covered.delete(label.slice("Undo one price for ".length));
+      if (label?.startsWith("Undo one price") || label?.startsWith("Clear room price for ")) {
+        // Undo puts the rows back, so the room's price is no longer applied (desktop P1 on 99b31afc). Clear room price
+        // itemises the room the same way, so its records go too (RT-FIX-24 repair 6, P2).
+        const room = label.startsWith("Undo") ? label.slice("Undo one price for ".length) : label.slice("Clear room price for ".length);
+        nav.applied.delete(room);
+        nav.covered.delete(room);
+        nav.recover.delete(room);
         later();
         return;
       }
@@ -382,7 +385,12 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       const target = event.target as HTMLSelectElement | null;
       const label = target?.getAttribute?.("aria-label") ?? "";
       const from = /^Merge (.+) into$/u.exec(label)?.[1];
-      if (from && target?.value) renameRoom(nav, from, target.value);
+      // RT-FIX-24 repair 5 (P2-6): move the records only once the editor has merged the rooms (a refused merge leaves both).
+      const to = target?.value;
+      if (from && to) setTimeout(() => {
+        const left = [...root.querySelectorAll("section.room-group")].some(section => section.getAttribute("aria-label") === from);
+        if (!left) renameRoom(nav, from, to);
+      }, 0);
     };
     root.addEventListener("change", mergeRoom, true);
     root.addEventListener("input", rowPrice, true);

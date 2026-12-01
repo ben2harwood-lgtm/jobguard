@@ -5,10 +5,13 @@
       "branches": [
         "claude/project-thread-h334d4"
       ],
-      "note": "CI-only: give two slow packages/core tests (small-builder-demo-scenarios r1 B parser, receipt-allocation working-size bound) a 20 s timeout instead of vitest's 5 s default; they time out on busy runners. Test-only, T1.",
+      "note": "Dependency-review fix for v2/main: glob override 14.0.6 (GHSA-qxr8-q827-836c) and a time-boxed cross-spawn audit exception to 12 Dec (GHSA-ghv9-86vm-4v8m; fix 7.1.0 is inside the 14-day release-age rule). Reuses this lane file because the earlier CI-timeout work on this branch already merged. Follow-up due 12 Dec 2026 (after 18:48 UTC): bump cross-spawn to 7.1.x and delete the exception in tools/dependency-audit.mjs.",
+      "test": "node --test tools/dependency-audit.test.mjs && pnpm install --frozen-lockfile",
       "allow": [
-        "packages/core/src/receipt-allocation.test.ts",
-        "packages/core/src/small-builder-demo-scenarios.test.ts"
+        "package.json",
+        "pnpm-lock.yaml",
+        "tools/dependency-audit.mjs",
+        "tools/dependency-audit.test.mjs"
       ]
     }
   }

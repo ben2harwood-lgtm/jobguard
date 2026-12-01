@@ -58,12 +58,17 @@ const findingsResult = (entries = [picomatch()]) => {
 };
 const assessFindings = (entries, now = approvedDate()) => assessAudit(findingsResult(entries), { now });
 
-test("allowlist contains exactly the approved, dated picomatch exception", () => {
+test("allowlist contains exactly the approved, dated exceptions", () => {
   assert.deepEqual(AUDIT_EXCEPTIONS, [{
-    advisory: "GHSA-fc5q-39xc-vjpf", module: "picomatch", severity: "high",
+    advisory: "GHSA-fc5q-39xc-vjpf", module: "picomatch", severity: "high", patched: "<0.0.0", pathPrefix: undefined,
     reason: "no patched release; dev/build tooling only; Ben 17 Nov 2026", expires: "2026-12-17",
+  }, {
+    advisory: "GHSA-ghv9-86vm-4v8m", module: "cross-spawn", severity: "critical", patched: ">=7.1.0",
+    pathPrefix: "apps__mobile>expo>@expo/cli>",
+    reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile CLI dev tooling only; bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
+    expires: "2026-12-12",
   }]);
-  assert.ok(Object.isFrozen(AUDIT_EXCEPTIONS) && Object.isFrozen(AUDIT_EXCEPTIONS[0]));
+  assert.ok(Object.isFrozen(AUDIT_EXCEPTIONS) && AUDIT_EXCEPTIONS.every((e) => Object.isFrozen(e)));
 });
 test("exception applies to every picomatch path and names the exception plainly", () => {
   const result = assessFindings();
@@ -158,4 +163,31 @@ test("CLI success and step summary both disclose the exception", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const crossSpawn = () => ({
+  github_advisory_id: "GHSA-ghv9-86vm-4v8m", module_name: "cross-spawn", severity: "critical", patched_versions: ">=7.1.0",
+  findings: [{ version: "7.0.6", paths: ["apps__mobile>expo>@expo/cli>@expo/spawn-async>cross-spawn"] }],
+});
+const crossSpawnDate = () => new Date("2026-12-01T07:00:00Z");
+test("cross-spawn exception applies on its own and names itself plainly", () => {
+  const result = assessFindings([crossSpawn()], crossSpawnDate());
+  assert.equal(result.code, 0);
+  assert.match(result.message, /one named exception applied: GHSA-ghv9-86vm-4v8m \(cross-spawn, critical\)/u);
+  assert.match(result.message, /expires 2026-12-12/u);
+});
+test("both exceptions together are named and counted per severity", () => {
+  const result = assessFindings([picomatch(), crossSpawn()], crossSpawnDate());
+  assert.equal(result.code, 0);
+  assert.match(result.message, /2 named exceptions applied/u);
+});
+test("cross-spawn exception expires, is limited to the Expo CLI path and never hides other findings", () => {
+  assert.equal(assessFindings([crossSpawn()], new Date("2026-12-12T23:59:59Z")).code, 0);
+  assert.equal(assessFindings([crossSpawn()], new Date("2026-12-13T00:00:00Z")).code, 1);
+  assert.equal(assessFindings([picomatch(), crossSpawn()], new Date("2026-12-13T00:00:00Z")).code, 1);
+  const elsewhere = crossSpawn(); elsewhere.findings[0].paths.push("apps__api>something>cross-spawn");
+  assert.equal(assessFindings([elsewhere], crossSpawnDate()).code, 1);
+  assert.equal(assessFindings([{ ...crossSpawn(), patched_versions: "<0.0.0" }], crossSpawnDate()).code, 1);
+  assert.equal(assessFindings([{ ...crossSpawn(), severity: "high" }], crossSpawnDate()).code, 1);
+  assert.equal(assessFindings([crossSpawn(), { ...crossSpawn(), github_advisory_id: "GHSA-other-advisory" }], crossSpawnDate()).code, 1);
 });
