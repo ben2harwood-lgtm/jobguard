@@ -343,6 +343,17 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
     const questions = parseCaptureFixture("source", `JOB: Fictional check ${said} job${rows}`).questions.map(q => q.question.value);
     expect(questions.some(q => q.includes(`“${asked}”`) && /Which work is this price for/u.test(q))).toBe(true);
   });
+  it.each([
+    "deposit £1,200", "£1,200 plus materials", "about £1,200", "£1,200 plus VAT", "£1,200 including VAT", "£1,200 excluding VAT",
+    "£1,200 scratch that", "£1,200 then make that 1,500", "£1,200 or 1500", "£1,200 a day", "£1,200 each",
+  ])("qualified, corrected or alternative is still asked about: %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: Fictional check ${said}${rows}`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£1,200”") && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it("matching with a fractional quantity is the stated total: no question", () => {
+    const questions = parseCaptureFixture("source", "JOB: Fictional check £1,200 job\nITEM: Paint walls | QTY: 2.5 | £400.00\nITEM: Protect room | £200.00").questions.map(q => q.question.value);
+    expect(questions).toEqual(["Confirm disposal and waste allowance"]);
+  });
   it("with an unpriced row is still asked about", () => {
     const questions = parseCaptureFixture("source", "JOB: Fictional check £1,200 job\nITEM: Protect room | £600.00\nITEM: Paint walls").questions.map(q => q.question.value);
     expect(questions.some(q => q.includes("“£1,200”"))).toBe(true);

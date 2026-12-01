@@ -685,17 +685,26 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     });
   }
   // A structured JOB: header that names exactly one amount equal to the sum of every priced ITEM row is the
-  // stated job total, not unplaced work money. Any other header amount is still asked about.
+  // stated job total, not unplaced work money. Any other header amount is still asked about: a second number, a
+  // qualifier (deposit, plus materials, about, VAT …), a correction or alternative, or rows that do not add up.
   const statedTotal = (): JobRecordProposal["lines"][number]["unitPricePence"][] => {
-    if (!items.length || titles.length !== 1 || !title) return [];
-    const sum = lines.reduce<number | null>((total, line) => {
-      const quantity = Number(line.quantity.value);
-      return total === null || line.unitPricePence.value === null || !Number.isInteger(quantity) || quantity < 1
-        ? null : total + line.unitPricePence.value * quantity;
-    }, 0);
-    const said = amounts(title.raw);
-    if (!sum || said.length !== 1 || said[0]!.pence !== sum) return [];
-    return [{ value: sum, provenance: extracted(title.start + said[0]!.index, said[0]!.text.length) }];
+    if (!items.length || titles.length !== 1 || !title || !titleValue) return [];
+    const said = amounts(titleValue);
+    if (said.length !== 1 || mentionedAmounts(titleValue).length !== 1 || said[0]!.pence === null) return [];
+    const amount = said[0]!;
+    const before = titleValue.slice(0, amount.index), after = titleValue.slice(amount.index + amount.text.length);
+    if ((before + " " + after).match(/\d/u)) return [];
+    if (/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|incl(?:uding|usive|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only|deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding|scratch|scrap|forget|cancel|ignore|disregard|make\s+(?:that|it)|call\s+it|instead|actually|sorry|rather|or|then|no|not|each|per|a\s+day|an?\s+hour|weekly|monthly)\b|[+~–—/]/iu.test(titleValue)) return [];
+    if (saidAmountOpen(before, after)) return [];
+    let sum = 0;
+    for (const line of lines) {
+      const quantity = Number(line.quantity.value), price = line.unitPricePence.value;
+      const pence = price === null ? NaN : price * quantity;
+      if (!Number.isFinite(pence) || quantity <= 0 || !Number.isInteger(pence)) return [];
+      sum += pence;
+    }
+    if (sum !== amount.pence) return [];
+    return [{ value: sum, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4) + amount.index, amount.text.length) }];
   };
   questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence), ...statedTotal()],
     questions.map(item => item.question.value)).map(question));
