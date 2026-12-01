@@ -155,3 +155,18 @@ it can see binds it (as customer or payer), or when the job.parties command
 that created or revised it names such a job. Create, revise and bind are
 separate commands, so an unbound party is normal (pre-review P1 on 582c31f6);
 a party no visible job reaches is hidden, failing closed.
+
+## Recovery follow-ups and unclaimed capture sources (desktop P1s on 7068b0f7)
+
+- A decision about a recovery follow-up names `<follow-up>:<period>`. `v2_decision_subject_hidden` now reads the
+  leading uuid of any subject reference, resolves `recovery_follow_up`, `recovery_case` and `customer_invoice`
+  subjects to their job, and also hides a decision that any job table names in a `decision_id` column on a hidden job
+  (for example `recovery_follow_up_due`). That table list is generated from the catalog when the migration runs, and
+  each such table gets a `(tenant_id, decision_id)` index. Authorizations, outbox rows and attempts follow the decision.
+- Receipts and audit events now share one checker (`v2_receipt_hidden` calls `v2_audit_hidden`), which also hides
+  rows naming a recovery message or follow-up of a hidden job.
+- In the practice tenant a capture source no proposal claims is nobody's: the capture command writes the source and
+  its proposal in one transaction, so an unclaimed committed source is a legacy or seeded row and fails closed. Other
+  tenants keep the mid-capture rule.
+- Q89 covers a due follow-up's reminder approval (decision, due decision, authorization, outbox row, receipt: owner
+  reads all five, the other firm none) and an unclaimed source (neither firm reads it).

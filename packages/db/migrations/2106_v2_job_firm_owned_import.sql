@@ -9,6 +9,8 @@
 BEGIN;
 
 DO $v2$
+DECLARE
+  rel record;
 BEGIN
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
     SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
@@ -148,25 +150,54 @@ BEGIN
   -- The finding branch below looks a decision up by id; without this index every decision row read scans job_finding.
   CREATE INDEX IF NOT EXISTS v2_job_finding_decision ON app.job_finding (tenant_id, decision_id);
 
-  -- A decision is about a hidden job when its subject is that job, a quote document of it (a quote send or acceptance
-  -- names the recipient, customer and price), a purchase order revision or recovery message on it (desktop P1 on
-  -- bb463056: a merchant order's approval named the supplier and amount), or it is a finding's decision on that job.
-  -- Takes the decision's own fields, so the decision policy below never reads app.decision.
+  -- A decision is about a hidden job when its subject reference starts with that job's id; when its subject is a row
+  -- of that job: a quote document (a send or acceptance names the recipient, customer and price), a purchase order
+  -- revision or recovery message (desktop P1 on bb463056), a recovery follow-up (its ref is "<follow-up>:<period>";
+  -- desktop P1 on 7068b0f7), a recovery case or a customer invoice; or when any job table names the decision in a
+  -- decision_id column on that job (a finding, a due follow-up, a fee review and the rest). That last list is read from
+  -- the catalog as this migration runs, so it holds every such table there is now. Takes the decision's own fields, so
+  -- the decision policy below never reads app.decision.
+  EXECUTE format($def$
   CREATE OR REPLACE FUNCTION app.v2_decision_subject_hidden(t uuid, st text, sr text, d uuid)
   RETURNS boolean
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$ BEGIN RETURN ((st = 'job' AND app.v2_job_hidden(t, sr))
-    OR (st = 'quote_document' AND EXISTS (SELECT 1 FROM app.quote_document_version q
-      WHERE q.tenant_id = t AND q.id = CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        THEN sr::uuid END AND app.v2_job_hidden(q.tenant_id, q.job_id::text)))
-    OR (st = 'purchase_order' AND EXISTS (SELECT 1 FROM app.purchase_order_revision p
-      WHERE p.tenant_id = t AND p.id = CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        THEN sr::uuid END AND app.v2_job_hidden(p.tenant_id, p.job_id::text)))
-    OR (st = 'recovery_message' AND EXISTS (SELECT 1 FROM app.recovery_message m
-      WHERE m.tenant_id = t AND m.id = CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        THEN sr::uuid END AND app.v2_job_hidden(m.tenant_id, m.job_id::text)))
-    OR EXISTS (SELECT 1 FROM app.job_finding f WHERE f.tenant_id = t AND f.decision_id = d
-      AND app.v2_job_hidden(f.tenant_id, f.job_id::text))); END $fn$;
+  AS $fn$
+  DECLARE
+    ref uuid := CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' THEN substr(sr, 1, 36)::uuid END;
+  BEGIN
+    RETURN (app.v2_job_hidden(t, ref::text)
+      OR (st = 'quote_document' AND EXISTS (SELECT 1 FROM app.quote_document_version x
+        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
+      OR (st = 'purchase_order' AND EXISTS (SELECT 1 FROM app.purchase_order_revision x
+        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
+      OR (st = 'recovery_message' AND EXISTS (SELECT 1 FROM app.recovery_message x
+        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
+      OR (st = 'recovery_follow_up' AND EXISTS (SELECT 1 FROM app.recovery_follow_up x
+        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
+      OR (st = 'recovery_case' AND EXISTS (SELECT 1 FROM app.recovery_case x
+        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
+      OR (st = 'customer_invoice' AND EXISTS (SELECT 1 FROM app.customer_invoice x
+        WHERE x.tenant_id = t AND x.id = ref AND app.v2_job_hidden(x.tenant_id, x.job_id::text)))
+      %s);
+  END
+  $fn$;
+  $def$, (SELECT coalesce(string_agg(format(
+      'OR EXISTS (SELECT 1 FROM %s x WHERE x.tenant_id = t AND x.decision_id = d AND app.v2_job_hidden(x.tenant_id, x.job_id::text))',
+      c.oid::regclass), E'\n      ' ORDER BY c.oid::regclass::text), '')
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
+      AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+        AND a.attname IN ('tenant_id', 'job_id', 'decision_id') AND a.atttypid = 'uuid'::regtype) = 3));
+  -- Each of those lookups goes by (tenant, decision).
+  FOR rel IN SELECT c.oid::regclass AS r, c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'app' AND c.relkind = 'r'
+      AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+        AND a.attname IN ('tenant_id', 'job_id', 'decision_id') AND a.atttypid = 'uuid'::regtype) = 3 LOOP
+    BEGIN
+      EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %s (tenant_id, decision_id)', left('v2_dec_' || rel.name, 63), rel.r);
+    EXCEPTION WHEN insufficient_privilege THEN NULL; -- a table the migration role doesn't own keeps its own indexes
+    END;
+  END LOOP;
   REVOKE ALL ON FUNCTION app.v2_decision_subject_hidden(uuid, text, text, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_decision_subject_hidden(uuid, text, text, uuid) TO jobguard_runtime;
 
@@ -186,37 +217,9 @@ BEGIN
   CREATE OR REPLACE FUNCTION app.v2_receipt_hidden(t uuid, k text, r jsonb)
   RETURNS boolean
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-  AS $fn$
-  DECLARE
-    named uuid[];
-    firm text;
-    ids uuid[];
-  BEGIN
-    -- The ids first, as an array: a subquery here let the planner check every decision's subject before matching ids.
-    SELECT array_agg(DISTINCT lower(m.id[1])::uuid) INTO ids FROM regexp_matches(k || ' ' || coalesce(r::text, ''),
-      '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id);
-    IF ids IS NULL THEN RETURN false; END IF;
-    IF EXISTS (SELECT 1 FROM (SELECT d.tenant_id, d.subject_type, d.subject_ref, d.id FROM app.decision d
-        WHERE d.tenant_id = t AND d.id = ANY (ids) OFFSET 0) d
-      WHERE app.v2_decision_subject_hidden(d.tenant_id, d.subject_type, d.subject_ref, d.id)) THEN
-      RETURN true;
-    END IF;
-    -- The jobs this receipt names, directly or through a quote document. Most ids in a result are not jobs, so the job
-    -- rows are found first and the firm is read once, rather than v2_job_hidden per id (a seed run made 20 per receipt).
-    SELECT array_agg(DISTINCT x.id) INTO named FROM app.job x
-      WHERE x.tenant_id = t AND x.id IN (
-        SELECT unnest(ids) UNION SELECT q.job_id FROM app.quote_document_version q WHERE q.tenant_id = t AND q.id = ANY (ids));
-    IF named IS NULL THEN RETURN false; END IF;
-    firm := app.current_firm_profile_key();
-    -- v2_job_hidden's rule, with the firm read once.
-    RETURN EXISTS (SELECT 1 FROM app.job x WHERE x.tenant_id = t AND x.id = ANY (named)
-      AND NOT (CASE WHEN x.practice_session_digest IS NOT NULL
-          THEN coalesce(firm = 'practice:' || x.practice_session_digest, false)
-        WHEN x.provenance = 'imported' AND x.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
-          THEN app.v2_firm_owns_imported_job(x.tenant_id, x.id)
-        ELSE true END));
-  END
-  $fn$;
+  -- One rule for receipts and audit events (app.v2_audit_hidden, below): every id in the key and the result is checked
+  -- against hidden jobs and their quote documents, decisions, authorizations, outbox actions and recovery rows.
+  AS $fn$ BEGIN RETURN app.v2_audit_hidden(t, k, r); END $fn$;
   REVOKE ALL ON FUNCTION app.v2_receipt_hidden(uuid, text, jsonb) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_receipt_hidden(uuid, text, jsonb) TO jobguard_runtime;
   DROP POLICY IF EXISTS v2_practice_job_receipt ON app.command_receipt;
@@ -293,7 +296,12 @@ BEGIN
       OR EXISTS (SELECT 1 FROM app.action_authorization a WHERE a.tenant_id = t AND a.id = ANY (ids)
         AND app.v2_decision_hidden(a.tenant_id, a.decision_id))
       OR EXISTS (SELECT 1 FROM app.action_outbox o WHERE o.tenant_id = t AND o.id = ANY (ids)
-        AND app.v2_authorization_hidden(o.tenant_id, o.authorization_id));
+        AND app.v2_authorization_hidden(o.tenant_id, o.authorization_id))
+      -- A recovery reminder's approval receipt is keyed by its message (desktop P1 on 7068b0f7).
+      OR EXISTS (SELECT 1 FROM app.recovery_message m WHERE m.tenant_id = t AND m.id = ANY (ids)
+        AND app.v2_job_hidden(m.tenant_id, m.job_id::text))
+      OR EXISTS (SELECT 1 FROM app.recovery_follow_up f WHERE f.tenant_id = t AND f.id = ANY (ids)
+        AND app.v2_job_hidden(f.tenant_id, f.job_id::text));
   END
   $fn$;
   REVOKE ALL ON FUNCTION app.v2_audit_hidden(uuid, text, jsonb) FROM PUBLIC;
@@ -389,9 +397,13 @@ BEGIN
     AND app.v2_job_hidden(p.tenant_id, p.job_id::text))); END $fn$;
   REVOKE ALL ON FUNCTION app.v2_capture_source_hidden_claim(uuid, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_capture_source_hidden_claim(uuid, uuid) TO jobguard_runtime;
+  -- Desktop P1 on 7068b0f7: in the shared practice tenant a source no proposal claims is nobody's, so it fails closed.
+  -- The capture command writes the source and its proposal in one transaction, so a committed source is claimed; an
+  -- unclaimed one is a legacy or seeded row (2001 hid the fixed practice source by id). Other tenants keep the
+  -- mid-capture rule.
   DROP POLICY IF EXISTS v2_practice_firm ON app.capture_source;
   CREATE POLICY v2_practice_firm ON app.capture_source AS RESTRICTIVE FOR SELECT TO jobguard_runtime
-    USING (NOT app.v2_capture_source_claimed(tenant_id, id)
+    USING ((tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid AND NOT app.v2_capture_source_claimed(tenant_id, id))
       OR (EXISTS (SELECT FROM app.job_record_proposal p WHERE (p.tenant_id, p.source_id) = (capture_source.tenant_id, capture_source.id))
         AND NOT app.v2_capture_source_hidden_claim(tenant_id, id)));
 END

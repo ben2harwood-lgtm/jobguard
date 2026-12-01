@@ -3103,6 +3103,54 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
     (await db.$client.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE customer_id = $1", [strayCustomer])).rows[0].n]);
   assert.deepEqual(await unbound(owner), [2, 1, 0], "the owner reads its unbound customer's two revisions and its unbound site; nobody reads the stray");
   assert.deepEqual(await unbound(other), [0, 0, 0], "the other firm reads none of them");
+  // Desktop P1 on 7068b0f7: a due recovery follow-up's reminder approval. Its decision names "<follow-up>:<period>",
+  // its authorization the recipient and amount, its outbox row the message, and its receipt is keyed by the message.
+  // A second decision is reached only through recovery_follow_up_due, a job table that names it.
+  const [followUp, dueDecision, approval, approvalResolution, approvalAuthorization, approvalOutbox, approvalCommand] =
+    Array.from({ length: 7 }, () => randomUUID());
+  await asAdmin(`INSERT INTO app.recovery_follow_up (id, tenant_id, job_id, case_id, run_id, source_message_id, source_message_sequence,
+      case_revision, case_event_sequence, created_tick, due_tick, due_after_ticks, fixture_version, command_id, request_hash,
+      actor_membership_id, environment) VALUES ($1, $2, $3, $4, $5, $6, 1, 1, 1, 0, 1, 1, 'recovery-follow-up-fixture.v1', $7, $8, $9, 'synthetic_demo')`,
+  [followUp, DEMO_TENANT_ID, importedJob, randomUUID(), randomUUID(), randomUUID(), randomUUID(), "5".repeat(64), actorId]);
+  await asAdmin(`WITH d AS (INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type) VALUES
+        ($1, $3, 'recovery_follow_up', $4::text, 'recovery.follow_up.approve_reminder'),
+        ($2, $3, 'recovery_follow_up', $5::text, 'recovery.follow_up.approve_reminder') RETURNING id)
+    INSERT INTO app.recovery_follow_up_due (tenant_id, job_id, case_id, follow_up_id, period, decision_id, due_tick, clock_tick, environment)
+    VALUES ($3, $6::uuid, $7, $8, 1, $2, 1, 1, 'synthetic_demo')`,
+  [approval, dueDecision, DEMO_TENANT_ID, `${followUp}:1`, `${randomUUID()}:1`, importedJob, randomUUID(), randomUUID()]);
+  await asAdmin(`WITH r AS (INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+        VALUES ($1, $3, $4, 'approved', $5) RETURNING id),
+      a AS (INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, recipient,
+        content_hash, aggregate_revision, amount_pence, currency, policy_version, expires_at)
+        VALUES ($2, $3, $4, $1, $5, 'recovery.follow_up.approve_reminder', 'payer@jobguard-v2.invalid', $6, 1, 4200, 'GBP',
+          'synthetic_demo.v1', now() + interval '1 minute') RETURNING id)
+    INSERT INTO app.action_outbox (id, tenant_id, authorization_id, adapter, provider_effect_key, action_type, recipient, content_hash,
+      immutable_content, aggregate_revision, amount_pence, currency, policy_version, authorization_expires_at, status)
+    VALUES ($7, $3, $2, 'fake_email', $8, 'recovery.follow_up.approve_reminder', 'payer@jobguard-v2.invalid', $6,
+      'Fictional reminder for the owner firm', 1, 4200, 'GBP', 'synthetic_demo.v1', now() + interval '1 minute', 'succeeded')`,
+  [approvalResolution, approvalAuthorization, DEMO_TENANT_ID, approval, actorId, "4".repeat(64), approvalOutbox, `reminder:${approvalOutbox}`]);
+  await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status, result,
+    actor_membership_id, completed_at) VALUES ($1, $2, 'recovery.follow_up.approve_reminder', $3, $4, 'succeeded', $5, $6, now())`,
+  [approvalCommand, DEMO_TENANT_ID, `recovery-follow-up-approve:${randomUUID()}`, "3".repeat(64),
+    { outboxActionId: approvalOutbox, authorizationId: approvalAuthorization }, actorId]);
+  const reminderRows = async scope => withTenant(runtime, scope, async db => {
+    const count = async (sql, id) => (await db.$client.query(sql, [id])).rows[0].n;
+    return [await count("SELECT count(*)::int AS n FROM app.decision WHERE id = $1", approval),
+      await count("SELECT count(*)::int AS n FROM app.decision WHERE id = $1", dueDecision),
+      await count("SELECT count(*)::int AS n FROM app.action_authorization WHERE id = $1", approvalAuthorization),
+      await count("SELECT count(*)::int AS n FROM app.action_outbox WHERE id = $1", approvalOutbox),
+      await count("SELECT count(*)::int AS n FROM app.command_receipt WHERE command_id = $1", approvalCommand)];
+  });
+  assert.deepEqual(await reminderRows(owner), [1, 1, 1, 1, 1], "the owner reads its reminder approval, its due decision, authorization, outbox row and receipt");
+  assert.deepEqual(await reminderRows(other), [0, 0, 0, 0, 0], "the other firm reads none of them");
+  // Desktop P1 on 7068b0f7: a capture source no proposal claims is nobody's in the practice tenant.
+  const unclaimedSource = randomUUID();
+  const sourceText = "Fictional capture text no proposal claims";
+  await asAdmin(`INSERT INTO app.capture_source (id, tenant_id, kind, content_bytes, content_text, sha256, audio_byte_length)
+    VALUES ($1, $2, 'text', $3, $4, $5, 0)`, [unclaimedSource, DEMO_TENANT_ID, Buffer.from(sourceText),
+    sourceText, createHash("sha256").update(sourceText).digest("hex")]);
+  assert.deepEqual([await sourcesSeen(owner, [unclaimedSource]), await sourcesSeen(other, [unclaimedSource])], [0, 0],
+    "an unclaimed source is hidden from both firms");
   // An imported job no firm imported is visible to no practice firm, its "importer" included.
   assert.equal(await jobRow(owner, orphanJob), 0);
   for (const table of populated) assert.equal(await rowsOf(owner, table, orphanJob), 0, `${table} orphan rows`);
