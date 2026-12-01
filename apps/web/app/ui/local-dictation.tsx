@@ -153,15 +153,16 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   // One hosted take: its clips (one per phrase) are sent as they end and their words shown in order as they come back.
   function newTake():Take{setRetry(null);const t:Take={controller:new AbortController(),next:0,appended:0,outstanding:0,results:new Map(),words:[],ended:false,discarded:false,clips:new Map(),codes:new Map(),retried:false};take.current=t;request.current=t.controller;setLiveWords("");return t}
   function sendPart(t:Take,clip:HostedClip){
-    // A phrase the meter heard no speech in is not sent: it would only cost and come back empty.
-    if(clip.heard===false)return;
     const n=t.next++;t.outstanding++;t.clips.set(n,clip);
     // A phrase that fails is sent once more by itself before it counts as missed.
     const once=()=>transcribeHostedClip(clip,t.controller.signal);
     void once().then(first=>first.ok||t.controller.signal.aborted?first:once()).then(result=>{
       if(!active.current||take.current!==t||t.controller.signal.aborted)return;
-      if(result.ok)t.clips.delete(n);else t.codes.set(n,result.code??"BAD_ANSWER");
-      t.results.set(n,result.ok?result.text:null);t.outstanding--;
+      // The meter is feedback, not proof: a quiet phrase is still sent. If one the meter heard nothing in fails, it is
+      // left out rather than shown as missed words.
+      const quietFailure=!result.ok&&clip.heard===false;
+      if(result.ok||quietFailure)t.clips.delete(n);else t.codes.set(n,result.code??"BAD_ANSWER");
+      t.results.set(n,result.ok?result.text:quietFailure?"":null);t.outstanding--;
       while(t.results.has(t.appended)){t.words.push(t.results.get(t.appended)!);t.results.delete(t.appended);t.appended++}
       setLiveWords(spoken(t.words));maybeFinish(t);
     });

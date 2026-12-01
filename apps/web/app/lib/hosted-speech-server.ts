@@ -14,8 +14,6 @@ export const HOSTED_SPEECH_MAX_BYTES = 2 * 1024 * 1024;
 // Opus clips are recorded at 32 kbit/s, so two minutes is about 480 KB; only Safari's AAC (mp4) needs the larger cap.
 const MAX_BYTES_BY_TYPE: Record<string, number> = { "audio/webm": 640 * 1024, "audio/ogg": 640 * 1024, "audio/mp4": HOSTED_SPEECH_MAX_BYTES };
 export const HOSTED_SPEECH_MAX_SECONDS = 120;
-/** The bitrate an MP4 whose frames cannot be counted is charged at (the screen records at 32 kbit/s). */
-const UNREAD_MP4_BITS_PER_SECOND = 32_000;
 export const HOSTED_SPEECH_CLIPS_PER_HOUR = QUOTA_CLIPS_PER_HOUR;
 export const HOSTED_SPEECH_SECONDS_PER_HOUR = QUOTA_SECONDS_PER_HOUR;
 /** The status says yes only while a session has at least this much audio left this hour. */
@@ -120,15 +118,12 @@ export async function transcribeClip(input: {
   const facts = audioFacts(type, bytes);
   if (facts.video) return unavailable(415, "UNSUPPORTED_AUDIO");
   if (facts.seconds !== null && facts.seconds > HOSTED_SPEECH_MAX_SECONDS) return unavailable(413, "CLIP_TOO_LONG");
-  // A WebM or Ogg clip whose frames cannot be counted is refused: size alone cannot bound how long it plays.
-  // Safari's MP4 is the exception: if its frames cannot be counted it still goes, to the cheaper model only, charged as
-  // long as its bytes last at 32 kbit/s (the rate the screen asks for), which is at least as long as a real recording.
-  const unread = facts.seconds === null;
-  if (unread && type !== "audio/mp4") return unavailable(415, "UNREADABLE_AUDIO");
+  // A clip whose frames cannot be counted is refused: size alone cannot bound how long a low-bitrate clip plays.
+  if (facts.seconds === null) return unavailable(415, "UNREADABLE_AUDIO");
   // The size gives a floor too: a clip is charged as at least as long as its bytes would last at the highest bitrate
   // accepted for its type (the per-type cap is two minutes at that bitrate), whatever its frames say.
   const sizeSeconds = Math.ceil((bytes.byteLength * HOSTED_SPEECH_MAX_SECONDS) / MAX_BYTES_BY_TYPE[type]!);
-  const seconds = unread ? Math.max(1, Math.ceil((bytes.byteLength * 8) / UNREAD_MP4_BITS_PER_SECOND)) : Math.max(1, Math.ceil(facts.seconds!), sizeSeconds);
+  const seconds = Math.max(1, Math.ceil(facts.seconds), sizeSeconds);
   if (cancelled()) return unavailable(499, "CANCELLED");
 
   const id = (input.holdId ?? (() => crypto.randomUUID()))();
@@ -141,7 +136,7 @@ export async function transcribeClip(input: {
 
   // Nova-3 first (better on accents and trade words) when the allowance covers it; otherwise, or if Nova-3 refuses or
   // answers in another shape, Whisper turbo.
-  let reservation = unread ? { ok: false, code: "DAILY_ALLOWANCE_USED" as const } : await reserve(cost(NOVA3_MODEL, seconds));
+  let reservation = await reserve(cost(NOVA3_MODEL, seconds));
   const novaAllowed = reservation.ok;
   // A quota answer that is not a limit (an older or broken quota Worker) is named as such, never as a used allowance.
   const refusal = (code: string | undefined) => code === "TOO_MANY_CLIPS" ? unavailable(429, "TOO_MANY_CLIPS")
