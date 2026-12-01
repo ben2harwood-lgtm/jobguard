@@ -5753,3 +5753,141 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
   assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
 });
+
+// V2-EXTRAS-GUARD (2116): main's Extras commands on a live job. Close leaves app.job.status 'live', so these prove the
+// guard reads the work-state event, not the status; and a re-price can't revive an extra a customer choice withdrew.
+const egAttestation = "Builder-recorded practice acceptance — not an authenticated customer signature";
+async function egExtras() {
+  const { jobId, sessionId } = await pxLiveJob();
+  const { variation, workState } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const vary = (action, fields) => variation.command(jobId, { version: "variation-command.v1", action, ...fields });
+  const price = pence => ({ quantity: "1", unit: "item", unitRatePence: pence, direction: "addition" });
+  const current = async extra => (await variation.get(jobId)).variations.find(item => item.id === extra.id);
+  return {
+    jobId, workState, current,
+    propose: async (description, pence) => {
+      const id = randomUUID();
+      const view = await vary("propose", { proposalId: id, scopeItemId: randomUUID(), existingScopeItemId: null,
+        lineageParentScopeItemId: null, description, captureText: `Fictional customer asks for ${description}`, price: price(pence) });
+      return { id, revisionId: view.variations.find(item => item.id === id).currentRevisionId };
+    },
+    approve: extra => vary("approve", { variationId: extra.id, revisionId: extra.revisionId, approvalId: randomUUID(), attestation: egAttestation }),
+    reject: extra => vary("reject", { variationId: extra.id, revisionId: extra.revisionId, rejectionId: randomUUID() }),
+    revise: async (extra, pence) => {
+      const revisionId = randomUUID();
+      await vary("revise", { variationId: extra.id, revisionId, expectedRevisionId: extra.revisionId, description: "Fictional re-price", price: price(pence) });
+      return { id: extra.id, revisionId };
+    },
+    charges: async () => (await admin.query(`SELECT count(*)::int AS n, coalesce(sum(signed_delta_pence), 0)::int AS pence
+      FROM app.variation_approval WHERE job_id = $1`, [jobId])).rows[0],
+    rows: async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.variation_revision WHERE job_id = $1) AS revisions,
+      (SELECT count(*)::int FROM app.variation_approval WHERE job_id = $1) AS approvals,
+      (SELECT count(*)::int FROM app.variation_rejection WHERE job_id = $1) AS rejections,
+      (SELECT count(*)::int FROM app.audit_event WHERE subject_type = 'variation' AND subject_ref IN
+        (SELECT id::text FROM app.variation WHERE job_id = $1)) AS events`, [jobId])).rows[0],
+  };
+}
+
+test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or withdraw, though the job is still live", async () => {
+  const x = await egExtras();
+  const repriced = await x.propose("fictional skirting", 12500), approved = await x.propose("fictional trim", 4000);
+  const withdrawn = await x.propose("fictional beading", 2000);
+  const state = await x.workState.get(x.jobId);
+  const closed = await x.workState.command(x.jobId, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [x.jobId])).rows[0].status, "live");
+  const before = await x.rows();
+  await assert.rejects(x.revise(repriced, 15000), { code: "JOB_WORK_CLOSED" });
+  await assert.rejects(x.approve(approved), { code: "JOB_WORK_CLOSED" });
+  await assert.rejects(x.reject(withdrawn), { code: "JOB_WORK_CLOSED" });
+  assert.deepEqual(await x.rows(), before, "no revision, approval, rejection or audit event is written");
+  assert.deepEqual(await x.charges(), { n: 0, pence: 0 });
+  for (const extra of [repriced, approved, withdrawn]) assert.equal((await x.current(extra)).state, "priced");
+});
+
+test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew, so it is never charged beside its replacement", async t => {
+  if ((await admin.query("SELECT to_regclass('app.v2_choice_allowance') IS NOT NULL AS present")).rows[0].present) {
+    t.skip("E9's own seed tests prove this through real choices once app.v2_choice_allowance exists");
+    return;
+  }
+  const x = await egExtras();
+  const old = await x.propose("fictional metro tile upgrade", 3600);
+  await x.reject(old);
+  // Stand-in for E9's row: the £36 extra was withdrawn by a customer choice that drafted a £20 replacement.
+  const { rows: [job] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [x.jobId]);
+  await admin.query(`CREATE TABLE app.v2_choice_allowance (tenant_id uuid NOT NULL, job_id uuid NOT NULL, withdraw_variation_id uuid)`);
+  try {
+    await admin.query("GRANT SELECT ON app.v2_choice_allowance TO jobguard_migration");
+    await admin.query("INSERT INTO app.v2_choice_allowance VALUES ($1, $2, $3)", [job.tenant_id, x.jobId, old.id]);
+    const replacement = await x.propose("fictional plain tile upgrade", 2000);
+    const before = await x.rows();
+    // Main's "Change price" then approve on the withdrawn extra was the double charge: both are refused.
+    await assert.rejects(x.revise(old, 3600), { code: "VARIATION_WITHDRAWN_BY_CHOICE" });
+    await assert.rejects(x.approve(old), { message: "EXACT_CURRENT_PRICED_REVISION_REQUIRED" });
+    assert.deepEqual(await x.rows(), before);
+    assert.equal((await x.current(old)).state, "rejected");
+    await x.approve(replacement);
+    assert.deepEqual(await x.charges(), { n: 1, pence: 2000 }, "one charge for one choice");
+    // An extra the customer simply turned down is still re-priced as main allows.
+    const declined = await x.propose("fictional coving", 5000);
+    await x.reject(declined);
+    const revived = await x.revise(declined, 4500);
+    assert.equal((await x.current(declined)).state, "priced");
+    await x.approve(revived);
+    assert.deepEqual(await x.charges(), { n: 2, pence: 6500 });
+  } finally {
+    await admin.query("DROP TABLE app.v2_choice_allowance");
+  }
+});
+
+test("EXTRAS-GUARD: a withdrawal is refused after the final-account lock, and a busy job is a retryable conflict", async () => {
+  const x = await egExtras();
+  const extra = await x.propose("fictional threshold strip", 1500);
+  const { rows: [revision] } = await admin.query(`SELECT tenant_id, confirmed_by_membership_id AS actor FROM app.variation_revision
+    WHERE id = $1`, [extra.revisionId]);
+  await admin.query("BEGIN");
+  try {
+    // Only a stand-in lock row (its own checks off), then the guard runs as usual on main's own withdrawal insert.
+    await admin.query("SET LOCAL session_replication_role = replica");
+    const hash = "a".repeat(64);
+    await admin.query(`INSERT INTO app.final_account_lock(tenant_id, job_id, id, final_account_revision_id, baseline_quote_version_id,
+      capture_register_hash, line_set_hash, scope_disposition_hash, snapshot_digest, snapshot, declaration, declaration_version,
+      onboarding_terms_version, locking_membership_id, locked_at, command_id, audit_event_id)
+      VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), $3, $3, $3, $3, '{}',
+      'I''ve reviewed the work and extras on this job and this is my complete final account.', 'final_account_declaration.v1',
+      'synthetic_final_check_terms.v1', $4, clock_timestamp(), gen_random_uuid(), gen_random_uuid())`,
+    [revision.tenant_id, x.jobId, hash, revision.actor]);
+    await admin.query("SET LOCAL session_replication_role = origin");
+    await assert.rejects(admin.query(`INSERT INTO app.variation_rejection(id, tenant_id, job_id, variation_id, revision_id,
+      actor_membership_id, reason_code, rejected_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'customer_did_not_approve', now())`,
+    [revision.tenant_id, x.jobId, extra.id, extra.revisionId, revision.actor]), { message: "VARIATION_LOCKED_BY_FINAL_ACCOUNT" });
+  } finally {
+    await admin.query("ROLLBACK");
+  }
+  // While Close or the final-account lock holds the job, Extras doesn't wait behind it: the command is a conflict to retry.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [x.jobId]);
+    await assert.rejects(x.approve(extra), { code: "VARIATION_REVISION_CONFLICT" });
+    await assert.rejects(x.reject(extra), { code: "VARIATION_REVISION_CONFLICT" });
+  } finally {
+    await admin.query("ROLLBACK");
+  }
+  assert.deepEqual(await x.charges(), { n: 0, pence: 0 });
+  await x.approve(extra);
+  assert.deepEqual(await x.charges(), { n: 1, pence: 1500 });
+});
+
+test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async () => {
+  const triggers = async () => (await admin.query(`SELECT tgrelid::regclass::text AS relation, tgname FROM pg_trigger
+    WHERE tgname = 'v2_extras_guard' ORDER BY 1`)).rows;
+  const first = await triggers();
+  assert.deepEqual(first.map(row => row.relation), ["app.variation_approval", "app.variation_rejection", "app.variation_revision"]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await triggers(), first);
+  const { rows: [fn] } = await admin.query(`SELECT prosecdef, proconfig, has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime
+    FROM pg_proc p WHERE p.oid = 'app.v2_guard_extras()'::regprocedure`);
+  assert.deepEqual(fn, { prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false });
+});
