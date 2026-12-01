@@ -285,3 +285,12 @@ describe("RT-FIX-19 round 8: a cancellation naming several items", () => {
     expect(amountAccounting(output, text).issues).toEqual([]);
   });
 });
+describe("RT-FIX-19 round 8: a cancellation where one name matches nothing (coordinator fail-safe)", () => {
+  it.each(names)("%s: '…cancel the door and the roof' opens the door and the wall, and asks about the roof", name => {
+    const text = "Fit door £100 then paint wall £300 cancel the door and the roof";
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
+    expect(questionsOf(output).some(q => /^A spoken correction/u.test(q) && /roof/u.test(q))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+});

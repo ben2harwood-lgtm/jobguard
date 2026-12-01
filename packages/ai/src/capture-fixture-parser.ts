@@ -718,8 +718,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       // "the front door £100"), it moves out too, so the cancellation is resolved against both and asks which one.
       && named.length && (chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))
         // Several named targets: each fits this item or an earlier one, and at least one is earlier work.
+        // Several named targets, any of them earlier work (coordinator fail-safe: when in doubt, ask, never keep).
         || (() => { const groups = nameGroups(said); return groups.length > 1
-          && groups.every(group => [...chunks.slice(0, index), { ...chunk, value: head }].some(item => carries(item, group)))
           && groups.some(group => chunks.slice(0, index).some(item => carries(item, group))); })())) {
       // RT-FIX-19 round 8: new work said after the cancellation's own clause ("… scratch that … then Fit door 200 pounds")
       // is its own item, never swallowed by the correction.
@@ -761,8 +761,11 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       // Several named targets, each fitting exactly one line: every one of them is cancelled (left open and asked).
       const groups = withdrawal.test(cue[0]) ? nameGroups(chunk.value.slice(cue.index + cue[0].length)) : [];
       const groupTargets = groups.length > 1 ? groups.map(group => candidates.filter(item => carries(item, group))) : [];
-      if (groupTargets.length && groupTargets.every(found => found.length === 1)) {
-        for (const target of new Set(groupTargets.map(found => found[0]!))) target.correction = [target.correction, chunk.value].filter(Boolean).join("; ");
+      // Any target found: every matched line, and (when a name matches nothing) the line the cancellation followed, is left
+      // open with the correction question, which quotes the unmatched name too. Nothing named is kept priced.
+      if (groupTargets.some(found => found.length)) {
+        const followed = groupTargets.some(found => !found.length) ? corrected.filter(originalCandidate).slice(-1) : [];
+        for (const target of new Set([...groupTargets.flat(), ...followed])) target.correction = [target.correction, chunk.value].filter(Boolean).join("; ");
         continue;
       }
       if (namedWithdrawalTargets.length && completeWithdrawalTargets.length !== 1) {
