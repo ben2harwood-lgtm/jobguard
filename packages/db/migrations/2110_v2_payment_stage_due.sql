@@ -10,7 +10,7 @@ BEGIN
   -- K5A-2 fix 1: custom-scope-item tasks live only in the effective plan, and an approved extra's task has a scope
   -- item that is on no quote line. So a task confirmation binds only its own job's schedule (tenant, job, revision);
   -- the set and task-done commands check the task against the effective plan in their transaction, under the lock.
-  -- Drops 2070's template-task key and the quote-line key an earlier draft of 2071 added.
+  -- Drops 2109's template-task key and the quote-line key an earlier draft of 2110 added.
   FOR old_fk IN SELECT conname FROM pg_constraint
     WHERE conrelid = 'app.v2_payment_schedule_task_done'::regclass AND contype = 'f'
       AND confrelid IN ('app.v2_work_plan_task'::regclass, 'app.quote_line'::regclass)

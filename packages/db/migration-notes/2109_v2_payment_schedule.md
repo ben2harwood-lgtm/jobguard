@@ -1,4 +1,4 @@
-# 2070 V2-K5A payment schedule
+# 2109 V2-K5A payment schedule
 
 Working planning data only; this table has no invoice, approval, payment or send
 consumer. M4-18 and a separately approved K5B remain responsible for invoicing.
@@ -24,7 +24,7 @@ rounding; the last takes the remainder. Extras outside the remaining stages are
 shown separately, including omissions too large to reduce only planned stages.
 Hidden JobGuard catches are excluded at the source query by origin.
 
-The shared migration runner discovers 2070, but changes nothing outside the
+The shared migration runner discovers 2109, but changes nothing outside the
 checked V2 database and firm-policy fence. Bootstrap applies it after 2001–2004.
 No backfill. Shared catalogue proofs are empty because those databases have no
 V2 table; the appended full V2 seed tests exercise the actual grants and RLS.
@@ -38,3 +38,5 @@ Firm lock (Q83, edited in place before merge): `app.v2_payment_schedule` and
 `v2_practice_firm` policy (FOR ALL, TO jobguard_runtime, joined to `app.job`),
 the same as the other V2 tables, so v2/main's FL guard holds. Rerunning drops
 and re-creates the policies.
+
+Renumbered to 2109 on 1 Dec, when K5 landed alone above v2/main's 2106 (V2 migration register).

@@ -74,6 +74,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/success-fees/collection/demo-settle": "post_live_billing",
   "/api/jobs/[id]/shadow-demo/source-hold": "post_live_billing",
   "/api/jobs/[id]/shadow-demo/customer-link": "post_live_billing",
+  // Q99 round 2: the V2 builder withdraws its customer links (same class as issuing them).
+  "DELETE /api/jobs/[id]/shadow-demo/customer-link": "post_live_billing",
   "/api/jobs/[id]/success-fee-attribution": "post_live_billing",
   "nest:/jobs/:id/success-fee-attribution": "post_live_billing",
   // Coordinator ruling 107: classification never grants command authority.
@@ -172,6 +174,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/purchase-orders/revisions": "watchdog_live_only",
   // V2-K5A: practice schedule on an accepted quote; no invoice, send or job-status change.
   "/api/jobs/[id]/payment-schedule": "pre_live_allowed",
+  // V2-K2A: practice calendar link; the repository sends, books or charges nothing.
+  "/api/jobs/[id]/calendar-feeds": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance/disposition": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance": "pre_live_allowed",
   "/api/jobs/[id]/quotes/activation": "pre_live_allowed",

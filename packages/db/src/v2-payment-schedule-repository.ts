@@ -194,7 +194,7 @@ export class PaymentScheduleRepository {
 
   /**
    * K5B-1: draft the stage's invoice from its frozen row. A due stage with no frozen row (a date stage, or a stage
-   * from before 2071) is frozen here, in this transaction, at the moment it became due. A stage not due is refused.
+   * from before 2110) is frozen here, in this transaction, at the moment it became due. A stage not due is refused.
    */
   async draftStage(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
     this.fence();
