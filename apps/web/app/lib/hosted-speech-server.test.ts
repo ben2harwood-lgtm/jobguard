@@ -138,18 +138,16 @@ describe("hosted speech route rules", () => {
     expect(await call({ ai: null })).toEqual({ status: 503, body: { code: "SPEECH_UNAVAILABLE", fallback: true } });
   });
 
-  it("an MP4 whose frames cannot be counted still goes, to Whisper only, charged as its bytes at 32 kbit/s", async () => {
-    // An MP4 sample entry with an unknown sound-entry version: the frames are not counted.
+  it("refuses an MP4 whose frames cannot be counted, before any model call or charge", async () => {
+    // An MP4 sample entry with an unknown sound-entry version: the frames are not counted, so the length is unbounded.
     const bytes = fixture("aac-fragmented-2_5s.mp4");
     const mp4a = bytes.findIndex((_, i) => [0x6d, 0x70, 0x34, 0x61].every((c, j) => bytes[i + j] === c));
     bytes[mp4a + 4 + 9] = 7;
     const state = emptyQuota(), model = ai(async (name: string) => ok(name));
     const answer = await call({ ai: model, state, contentType: "audio/mp4", readBody: body(bytes), contentLength: String(bytes.byteLength) });
-    expect(answer).toEqual({ status: 200, body: { text: "words", engine: "whisper-large-v3-turbo" } });
-    expect(model.run).toHaveBeenCalledTimes(1);
-    const seconds = Math.ceil(bytes.byteLength * 8 / 32_000);
-    expect(state.neurons).toBe(Math.ceil(46.63 * seconds / 60));
-    expect(state.hours["principal-1"]).toEqual([{ at: NOON, seconds }]);
+    expect(answer).toEqual({ status: 415, body: { code: "UNREADABLE_AUDIO", fallback: true } });
+    expect(model.run).not.toHaveBeenCalled();
+    expect(state.neurons).toBe(0);
   });
 
   it("names a quota Worker that cannot answer, instead of calling it a used allowance", async () => {

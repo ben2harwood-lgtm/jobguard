@@ -2,7 +2,7 @@
 // Nothing is saved in the browser: the clip lives in memory until the request is sent and is then dropped.
 
 export const HOSTED_SPEECH_ROUTE = "/api/speech/transcribe";
-/** heard: false when the meter worked and never reached speech level during the clip (it is then not sent). */
+/** heard: false when the meter worked and never reached speech level during the clip (if it then fails, it is not shown as missed). */
 export type HostedClip = { blob: Blob; seconds: number; heard?: boolean };
 /** level(): loudness now, 0 to 1, from the microphone stream on this device (nothing is sent); null if it can't be measured. */
 export type HostedRecording = { stop(): Promise<HostedClip | null>; cancel(): void; level(): number | null; stopsAfterSeconds: number };
@@ -102,14 +102,18 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
   const limit = setTimeout(() => { if (!settled) onLimit(); }, stopsAfterSeconds * 1000);
   // Data arrives every second (start(1000)); none after 3 s means the recorder is not working on this device.
   const noData = setTimeout(() => { if (!settled && !gotData) onNoData(); }, NO_DATA_MS);
-  let speechMs = 0, quietMs = 0, segmenting = !!onSegment;
+  let speechMs = 0, quietMs = 0, segmenting = !!onSegment, cancelled = false;
+  // Phrases already cut but whose recorder has not finished yet: stop() waits for them, in order, so none is lost.
+  let pending: Promise<void> = Promise.resolve();
   const cut = () => {
     let next: Run;
     // Start the next run before stopping this one, so no words fall in a gap; if it can't start, keep one long clip.
     try { next = begin(); } catch { segmenting = false; return; }
     const done = current; current = next; speechMs = 0; quietMs = 0;
-    done.recorder.onstop = () => { const clip = clipOf(done); if (clip && !settled) onSegment?.(clip); };
-    try { done.recorder.stop(); } catch { /* the clip is lost; later ones carry on */ }
+    pending = pending.then(() => new Promise<void>(finished => {
+      done.recorder.onstop = () => { const clip = clipOf(done); if (clip && !cancelled) onSegment?.(clip); finished(); };
+      try { done.recorder.stop(); } catch { finished(); /* the clip is lost; later ones carry on */ }
+    }));
   };
   const ticker = onSegment ? setInterval(() => {
     if (settled || !segmenting) return;
@@ -129,15 +133,17 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
       if (settled) return Promise.resolve(null);
       settled = true;
       const run = current;
-      return new Promise(resolve => {
+      const last = new Promise<HostedClip | null>(resolve => {
         run.recorder.onstop = () => { release(); resolve(clipOf(run)); };
         run.recorder.onerror = () => { release(); run.chunks.length = 0; resolve(null); };
         try { run.recorder.stop(); } catch { release(); run.chunks.length = 0; resolve(null); }
       });
+      // Earlier phrases still finishing are handed over first, so the last clip always comes after them.
+      return Promise.all([pending, last]).then(([, clip]) => clip);
     },
     cancel() {
       if (settled) return;
-      settled = true;
+      settled = true; cancelled = true;
       const run = current;
       run.recorder.ondataavailable = null; run.recorder.onstop = null;
       try { if (run.recorder.state !== "inactive") run.recorder.stop(); } catch { /* already stopped */ }
