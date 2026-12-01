@@ -5513,6 +5513,26 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
   assert.ok(firms.some(firm => firm.seen.length > 0), "a firm still reads its own firm-owned events");
 });
 
+// #1139 desktop review at 3d7ed6e2 (held for 2106): a crew brief's audit event is its firm's only. Firm A's bound
+// practice session reads every brief event on its own jobs; firm B's reads none of them.
+test("D4: a crew brief's audit event is read by its own firm and by no other", async () => {
+  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
+    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
+    return withTenant(runtime, context, async db => ({
+      jobs: new Set((await db.$client.query("SELECT id::text FROM app.job")).rows.map(row => row.id)),
+      events: (await db.$client.query(`SELECT id::text, subject_ref FROM app.audit_event
+        WHERE event_type = 'v2_crew_brief.generated' ORDER BY sequence`)).rows }));
+  }));
+  const all = (await admin.query(`SELECT id::text, subject_ref FROM app.audit_event
+    WHERE tenant_id = $1 AND event_type = 'v2_crew_brief.generated' ORDER BY sequence`, [DEMO_TENANT_ID])).rows;
+  const [own, other] = firms;
+  const ownEvents = all.filter(event => own.jobs.has(event.subject_ref));
+  assert.ok(ownEvents.length > 0, "the suite generated briefs on firm A's jobs");
+  assert.deepEqual(own.events.map(event => event.id), ownEvents.map(event => event.id), "firm A reads each of its brief events");
+  assert.deepEqual(other.events.filter(event => own.jobs.has(event.subject_ref)), [], "firm B reads none of firm A's");
+  for (const firm of firms) assert.ok(firm.events.every(event => firm.jobs.has(event.subject_ref)), "and no firm reads a brief event on a job it can't see");
+});
+
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
