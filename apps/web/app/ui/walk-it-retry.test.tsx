@@ -76,6 +76,10 @@ function captureServer() {
   vi.stubGlobal("fetch", fetcher);
   return { saved, requests, fetcher, replaceSession };
 }
+function loseNextResponse(server: ReturnType<typeof captureServer>) {
+  const persist = server.fetcher.getMockImplementation()!;
+  server.fetcher.mockImplementationOnce(async (...args) => { await persist(...args); throw new Error("Connection lost after save"); });
+}
 function panel(tenantId = "tenant") {
   const captured = vi.fn();
   const render = () => { hooks.render(); return WalkIt({ tenantId, initialText: firstSource, close: vi.fn(), onCaptured: captured }); };
@@ -88,11 +92,19 @@ function panel(tenantId = "tenant") {
 beforeEach(() => {
   hooks.reset(); vi.stubGlobal("React", React);
   const stored = new Map<string, string>();
-  vi.stubGlobal("sessionStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) });
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key), clear: () => stored.clear() });
 });
 afterEach(() => { hooks.cleanup(); vi.unstubAllGlobals(); });
 
-it("makes a new draft from edited source, preserves earlier drafts, and reuses each exact submitted snapshot", async () => {
+it("names the capture submit button in its dictation privacy notice", () => {
+  const p = panel();
+  const node = all(p.render(), element => element.type === LocalDictation)[0]!;
+  expect(node.props.submitLabel).toBe(text(p.button(p.render()).props.children));
+  hooks.render("dictation");
+  expect(text(LocalDictation(node.props as React.ComponentProps<typeof LocalDictation>))).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.");
+});
+
+it("makes a new draft for edited source and reuses each saved draft when returning to its exact source", async () => {
   const server = captureServer(), p = panel();
   await p.submit();
   expect(text(p.render())).toContain("Your draft is ready");
@@ -105,11 +117,48 @@ it("makes a new draft from edited source, preserves earlier drafts, and reuses e
   expect(server.requests[1]!.captureId).not.toBe(server.requests[0]!.captureId);
   await p.submit();
   expect(server.requests[2]).toEqual(server.requests[1]);
+  expect(p.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
   p.edit(firstSource);
   await p.submit();
   expect(server.requests[3]).toEqual(server.requests[0]);
+  expect(p.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-1" }));
+  expect(new Set(server.requests.map(request => request.captureId)).size).toBe(2);
   expect(server.saved.size).toBe(2);
   expect(server.saved.get(server.requests[0]!.captureId)!.result.source).toMatchObject({ text: firstSource });
+});
+
+it.each(["remount", "reload"])("confirmed saves reuse the same capture and job on the open screen, but a %s starts fresh", async lifecycle => {
+  const server = captureServer(), p = panel();
+  await p.submit();
+  await p.submit();
+  expect(server.requests).toHaveLength(2);
+  expect(server.requests[1]).toEqual(server.requests[0]);
+  expect(p.captured).toHaveBeenNthCalledWith(1, expect.objectContaining({ jobId: "job-1" }));
+  expect(p.captured).toHaveBeenNthCalledWith(2, expect.objectContaining({ jobId: "job-1" }));
+  expect(server.saved.size).toBe(1);
+  hooks.reset(); // A new panel and a reload both start with an empty in-memory ref.
+  if (lifecycle === "reload") sessionStorage.clear();
+  const fresh = panel(); await fresh.submit();
+  expect(server.requests).toHaveLength(3);
+  expect(server.requests[2]!.captureId).not.toBe(server.requests[0]!.captureId);
+  expect(server.requests[2]!.source).toEqual(server.requests[0]!.source);
+  expect(fresh.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
+  expect(server.saved.size).toBe(2);
+});
+
+it.each(["non-JSON", "5xx"])("keeps the retry identity after a %s response", async failure => {
+  const server = captureServer(), p = panel();
+  const persist = server.fetcher.getMockImplementation()!;
+  server.fetcher.mockImplementationOnce(async (...args) => {
+    await persist(...args);
+    return failure === "non-JSON" ? new Response("interrupted") : Response.json({ code: "UNAVAILABLE" }, { status: 503 });
+  });
+  await p.submit();
+  expect(p.captured).not.toHaveBeenCalled();
+  await p.submit();
+  expect(server.requests).toHaveLength(2);
+  expect(server.requests[1]).toEqual(server.requests[0]);
+  expect(server.saved.size).toBe(1);
 });
 
 it("reuses the full request after a lost response without making another saved draft", async () => {
@@ -141,6 +190,7 @@ it("RV4-01: reload after a lost capture response retries the original identity a
 
 it("a new example practice session captures the same words with a new identity in the same tab", async () => {
   const server = captureServer(), p = panel();
+  loseNextResponse(server);
   await p.submit();
   hooks.render("session-start");
   const retry = vi.fn();
@@ -148,19 +198,22 @@ it("a new example practice session captures the same words with a new identity i
   all(screen, node => node.type === "button" && text(node.props.children) === "Look around an example firm")[0]!.props.onClick();
   await vi.waitFor(() => expect(retry).toHaveBeenCalledOnce());
   // Even a still-mounted capture form must not retain the earlier session's ID.
+  loseNextResponse(server);
   await p.submit();
   expect(server.requests).toHaveLength(2);
   expect(server.requests[1]!.captureId).not.toBe(server.requests[0]!.captureId);
   expect(server.requests[1]!.source).toEqual(server.requests[0]!.source);
-  expect(p.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
+  expect(p.captured).not.toHaveBeenCalled();
   hooks.reset();
   const reloaded = panel(); await reloaded.submit();
   expect(server.requests[2]).toEqual(server.requests[1]);
+  expect(reloaded.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
   expect(server.saved.size).toBe(2);
 });
 
 it("NOT_FOUND on a stored capture drops that identity and retries once with a fresh reload-safe ID", async () => {
   const server = captureServer();
+  loseNextResponse(server);
   await panel().submit();
   // Credential replacement outside this screen: the old persisted ID is now unavailable.
   server.replaceSession(); hooks.reset();
@@ -170,12 +223,13 @@ it("NOT_FOUND on a stored capture drops that identity and retries once with a fr
   expect(server.requests[2]!.captureId).not.toBe(server.requests[0]!.captureId);
   expect(reloaded.captured).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: "job-2" }));
   hooks.reset(); await panel().submit();
-  expect(server.requests[3]).toEqual(server.requests[2]);
-  expect(server.saved.size).toBe(2);
+  expect(server.requests[3]!.captureId).not.toBe(server.requests[2]!.captureId);
+  expect(server.saved.size).toBe(3);
 });
 
 it("does not loop when NOT_FOUND also rejects the one fresh retry", async () => {
   const server = captureServer();
+  loseNextResponse(server);
   await panel().submit(); hooks.reset();
   const requests: CaptureBody[] = [];
   server.fetcher.mockImplementation(async (_url, init) => {
@@ -202,6 +256,7 @@ it("does not retry NOT_FOUND for a newly minted capture ID", async () => {
 
 it("a refused example session start preserves the current session's retry identity", async () => {
   const server = captureServer(), p = panel();
+  loseNextResponse(server);
   await p.submit();
   server.fetcher.mockResolvedValueOnce(Response.json({ code: "UNAVAILABLE" }, { status: 503 }));
   hooks.render("session-start");
@@ -218,6 +273,7 @@ it("a refused example session start preserves the current session's retry identi
 
 it("keeps persisted capture identities separate for another business and edited source after reload", async () => {
   const server = captureServer();
+  loseNextResponse(server);
   await panel().submit();
   hooks.reset();
   const edited = panel(); edited.edit(editedSource); await edited.submit();
@@ -261,15 +317,21 @@ it("suppresses same-tick double clicks while the first draft request is pending"
 
 it("includes dictation provenance in capture identity even when the edited text is unchanged", async () => {
   const server = captureServer(), p = panel();
+  loseNextResponse(server);
   await p.submit();
   all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse(firstSource, firstSource);
+  loseNextResponse(server);
   await p.submit();
   all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse(firstSource, "Original local transcript");
   await p.submit();
+  expect(server.requests).toHaveLength(3);
+  expect(p.captured).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ jobId: "job-3" }));
   expect(server.saved.size).toBe(3);
   expect(new Set(server.requests.map(request => request.captureId)).size).toBe(3);
-  expect(server.requests[1]!.source.acquisition).toMatchObject({ rawFinalText: firstSource, humanEdited: false });
-  expect(server.requests[2]!.source.acquisition).toMatchObject({ rawFinalText: "Original local transcript", humanEdited: true });
+  expect(server.requests[1]!.source.acquisition).toMatchObject({ humanEdited: false });
+  expect(server.requests[2]!.source.acquisition).toMatchObject({ humanEdited: true });
+  for (const request of server.requests.slice(1)) expect(request.source.acquisition).not.toHaveProperty("rawFinalText");
+  expect(JSON.stringify(server.requests)).not.toContain("Original local transcript");
 });
 
 it.each(["Stop listening", "Cancel dictation"])("keeps %s usable during a pending capture without applying different source", async control => {
@@ -370,7 +432,7 @@ it("keeps source and gives a recovery step for a typed conflict instead of invit
 // V2-SQ1: "Talk through a quote" asks for the microphone, loads the model and listens in one press.
 function soloDictation(adapter: LocalSpeechAdapter | null, props: Partial<React.ComponentProps<typeof LocalDictation>> = {}) {
   if (adapter) vi.stubGlobal("window", { __JOBGUARD_SPEECH_ADAPTER__: adapter });
-  const render = () => { hooks.render("solo"); return LocalDictation({ onUse: () => {}, ...props }); };
+  const render = () => { hooks.render("solo"); return LocalDictation({ onUse: () => {}, submitLabel: "Make my draft", ...props }); };
   const button = (label = props.startLabel ?? "Talk through a quote") => all(render(), node => node.type === "button" && text(node.props.children) === label)[0];
   return { render, button };
 }
@@ -422,6 +484,7 @@ it("gives each microphone failure its own message, and says how to allow a refus
 it.each(["downloadable", "installed"] as const)("one press starts listening when the voice model is %s", async availability => {
   const adapter = fakeAdapter(availability), solo = soloDictation(adapter);
   solo.render(); await flush();
+  expect(text(solo.render())).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.");
   expect(solo.button()!.props.disabled).toBe(false);
   solo.button()!.props.onClick(); await flush();
   expect(adapter.install).toHaveBeenCalledTimes(availability === "downloadable" ? 1 : 0);

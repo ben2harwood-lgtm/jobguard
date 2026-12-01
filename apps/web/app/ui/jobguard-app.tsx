@@ -97,7 +97,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     [message,setMessage]=useState(""),
     [busy,setBusy]=useState(false);
   // A capture ID belongs to one session's exact source bytes and provenance.
-  // Retain earlier attempts too: returning to their input must retry the same save.
+  // Keep confirmed IDs for this open screen; persist only unknown outcomes across reloads.
   const captureIds=useRef(new Map<string,string>()), submitting=useRef(false);
   if(reviewing&&result)return <ReviewProposal result={result} back={()=>setReviewing(false)}/>;
 
@@ -112,7 +112,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
       requested_tenant_id:tenantId,
       source:dictation?{
         kind:"browser_local_transcript",text:textValue,
-        acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,rawFinalText:dictation.raw,humanEdited:textValue!==dictation.raw}
+        acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,humanEdited:textValue!==dictation.raw}
       }:{kind:"text",text:textValue},
       fixtureId:"deterministic-local-v1"
     };
@@ -144,6 +144,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
         if(!response.ok)throw new Error(((await response.json())as{code?:string}).code);
       }
       const captured=await response.json() as CaptureResult;
+      sessionStorage.removeItem(key);
       setResult(captured);onCaptured?.(captured);
       setMessage("Your draft is ready. Check it below — nothing has been sent.");
     } catch(error) {
@@ -155,7 +156,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     }
   }
   const draft=<>
-      {!result?<p>{captureIds.current.size?"Make a draft from these work details. Any previously saved drafts stay in Jobs.":"Nothing has happened yet. Check the example, change it if you want, then tap Make my draft."}</p>:<>
+      {!result?<p>Make a draft from these work details. Any previously saved drafts stay in Jobs.</p>:<>
         {designed?<Note>Draft only · check it first · nothing sent</Note>:<p className="pilot-badge">Draft only · check it first · nothing sent</p>}
         <p>Proposal lines: <strong data-testid="proposal-line-count">{result.proposal.lines.length}</strong></p>
         <p>Check every line. You can change, remove or add work on the next screen.</p>
@@ -171,7 +172,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     <button type="button" className={designed?"btn ghost back":"back"} onClick={close}>← Back to jobs</button>
     <p className={designed?"kicker":"eyebrow"}>New job · safe demo</p><h1>Walk the job</h1>
     <p className="screen-intro">Say or type the job the way you'd tell the customer. JobGuard splits it into lines for you to check.</p>
-    <LocalDictation designed={designed} applyDisabled={busy} onUse={(text,raw)=>{if(submitting.current)return;setTextValue(text);setDictation({raw});sourceChanged();}}/>
+    <LocalDictation submitLabel="Make my draft" designed={designed} applyDisabled={busy} onUse={(text,raw)=>{if(submitting.current)return;setTextValue(text);setDictation({raw});sourceChanged();}}/>
     <div className="walk-grid"><div className={designed?"walk-input card card-body form":"walk-input"}>
       <label htmlFor="walk-source"><strong>Work details</strong><span>{mode==="own"?"Describe your own job. The example is a hint only.":"Example — replace this with your own words"}</span></label>
       <textarea id="walk-source" aria-describedby="walk-help" placeholder={mode==="own"?referenceWalk:undefined} value={textValue} disabled={busy} onChange={e=>{if(submitting.current)return;setTextValue(e.target.value);sourceChanged();}} rows={15}/>
