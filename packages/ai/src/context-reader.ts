@@ -361,6 +361,11 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     if (priceBasis === "each" && quantity.value === null) questions.push(`Confirm how many: “${label()}” is priced each.`);
   }
   if (vatSaid) questions.push(vatQuestion(value));
+  // #1127 review 7307404489: an opening kept only for its source never fixes a price.
+  if (chunk.openPrice && price.value !== null) {
+    price = { value: null, provenance: { kind: "defaulted", note: "Opening work kept for review; price not fixed" } };
+    questions.push(`Confirm price: ${value.slice(0, 450)}`);
+  }
   const { trade, word } = tradeOf(description, room);
   return {
     line: {

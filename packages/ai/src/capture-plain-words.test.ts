@@ -415,6 +415,15 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
     const questions = parseCaptureFixture("source", "JOB: Total £100 deposit\nITEM: Total £100 deposit | QTY: bad | RATE: unknown").questions.map(q => q.question.value);
     expect(questions.some(q => q.includes("source characters 12-15"))).toBe(true);
   });
+  it("a room-prefixed opening before a verb outside spokenVerb stays an open line, never dropped (review 7307404489)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = "kitchen fit door £100 then clean site £200 then paint wall £300";
+    const job = parseCaptureFixture("source", text);
+    expect(job.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
+      ["kitchen fit door £100", null], ["clean site", 20000], ["paint wall", 30000]]);
+    expect(job.questions.map(q => q.question.value)).toContain("Confirm price: kitchen fit door £100");
+    expect(readSpokenJob("source", text).lines.some(line => /fit door/u.test(line.description.value))).toBe(true);
+  });
   it("an amount quoted without any surrounding source words covers nothing", async () => {
     const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
     expect(unplacedAmountQuestions("deposit £100 then door £100", [], ["Is £100 right?"])).toHaveLength(2);
