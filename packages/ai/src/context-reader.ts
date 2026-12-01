@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, correctionWorkClauses, correctionWorkQuestion, amountPoints, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, visibleWorkText, workClause, type Cell } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -563,6 +563,13 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     if (draft.spokenJoins && built.line.unitPricePence.value === null && !built.questions.some(question => /price|rate/iu.test(question)))
       questions.push({ text: `Confirm price: ${built.line.description.value.slice(0, 450)}`, lineIndex });
     if (reference.test(chunk.value)) questions.push({ text: `You said “${chunk.value.trim().slice(0, 200)}”. Check what this repeats; nothing was copied.`, lineIndex });
+  }
+  // #1127 review 7308140484: ordinary work said inside a correction ("make that opening wider") stays an open line.
+  for (const work of correctionWorkClauses(text, draft.corrections)) {
+    if (lines.some(line => line.description.provenance.kind === "extracted" && line.description.provenance.span.start === work.start)) continue;
+    const built = readLine(sourceId, { value: work.text, start: work.start }, current?.key ?? wholeJob(), current?.name ?? null, false);
+    lines.push(openNumbers(built.line));
+    questions.push({ text: correctionWorkQuestion(work.text), lineIndex: lines.length - 1 });
   }
   if (!lines.length) {
     const description = trimSourceText(text).slice(0, 500);

@@ -424,6 +424,17 @@ describe("RT-FIX-17: a structured JOB: header amount", () => {
     expect(job.questions.map(q => q.question.value)).toContain("Confirm price: kitchen fit door £100");
     expect(readSpokenJob("source", text).lines.some(line => /fit door/u.test(line.description.value))).toBe(true);
   });
+  it("an unclear room opening priced each never crashes capture; its amount is quoted (review 7308140484)", () => {
+    const job = parseCaptureFixture("source", "kitchen fit door £100 each then clean site £200 then paint wall £300");
+    expect(job.lines[0]!.unitPricePence.value).toBeNull();
+    expect(job.questions.map(q => q.question.value)).toContain("Confirm how many: “kitchen fit door £100 each” is priced at £100 each.");
+  });
+  it("ordinary work said after make that stays an open, unpriced line in both readers (review 7308140484)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = "Paint the walls £400. Make that opening wider for £300";
+    for (const lines of [parseCaptureFixture("source", text).lines, readSpokenJob("source", text).lines])
+      expect(lines.map(line => [line.description.value.replace(/ £400$/u, ""), line.unitPricePence.value])).toEqual([["Paint the walls", null], ["Make that opening wider", null]]);
+  });
   it("an amount quoted without any surrounding source words covers nothing", async () => {
     const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
     expect(unplacedAmountQuestions("deposit £100 then door £100", [], ["Is £100 right?"])).toHaveLength(2);

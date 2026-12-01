@@ -110,6 +110,23 @@ export const spokenCorrection = new RegExp(
   `|(?:do\\s+not|don't)\\s+(?:use|bother)|we\\s+are\\s+not\\s+doing|leave\\b[^.;!?\\r\\n]{0,60}?\\bout|cannot\\s+give\\s+a\\s+figure` +
   `|or\\s+rather|call\\s+it(?:\\s+[^;!?\\r\\n]{1,100}?\\binstead|(?=\\s)))\\b`, "iu");
 const correctionAtStart = new RegExp(spokenCorrection.source, "iuy");
+// #1127 review 7308140484: "make that opening wider" may be ordinary work, not a correction. Its words are kept as an
+// open line (no quantity, no price) and asked about, so the work is never lost; no said amount is kept.
+const correctionWorkPredicate = "good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close";
+const correctionNotObject = "price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|it|one|that|this|a|an|the|bit|lot|much|more|less|slightly|little|way";
+const correctionWork = new RegExp(`\\bmake\\s+that\\s+(?!(?:${correctionNotObject}|${numberWord})\\b)(?:[\\p{L}’'-]+\\s+){0,2}?[\\p{L}’'-]+\\s+(?:${correctionWorkPredicate})\\b`, "iu");
+/** The ordinary work words said inside spoken corrections, with their source start: kept as open lines, never priced. */
+export function correctionWorkClauses(text: string, corrections: readonly Cell[]): { text: string; start: number }[] {
+  const seen = new Set<number>();
+  return corrections.flatMap(chunk => (chunk.correction ?? "").split("; ").flatMap(said => {
+    const found = correctionWork.exec(said);
+    const at = found ? text.indexOf(said, chunk.start) : -1;
+    if (!found || at < 0 || seen.has(at + found.index)) return [];
+    seen.add(at + found.index);
+    return [{ text: found[0], start: at + found.index }];
+  }));
+}
+export const correctionWorkQuestion = (text: string) => `Check “${text.slice(0, 300)}”: is this more work or a correction? It is kept as an open line with no price; confirm before quoting.`;
 export function startsWithCorrection(value: string): boolean {
   correctionAtStart.lastIndex = 0;
   return correctionAtStart.test(value);
@@ -620,7 +637,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
         // A spoken count is kept when no price is stated, or when the price is for one. A price for several is a line price.
         const counted = chunk.inferred || chunk.correction ? null : spokenQuantity(kept);
-        if (each && !counted) questions.push(question(`Confirm how many: “${kept.slice(0, 200)}” is priced at ${rate!.value} each.`));
+        // #1127 review 7308140484: an opening kept with its price open has no rate; the said amount is quoted instead.
+        if (each && !counted) questions.push(question(`Confirm how many: “${kept.slice(0, 200)}” is priced at ${(rate ?? found)?.value ?? "a price"} each.`));
         if (counted && rate && !each && counted.count > 1) {
           questions.push(question(`Check “${kept.slice(0, 200)}”: ${rate.value} is kept as the price for the whole line, not for each.`));
         }
@@ -636,6 +654,15 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
             ? extracted(rate.start, rate.value.length) : defaulted("Rate not stated exactly; never invented") },
         };
       });
+      for (const work of correctionWorkClauses(text, draft.corrections)) {
+        questions.push(question(correctionWorkQuestion(work.text)));
+        lines.push({
+          description: { value: work.text.slice(0, 500), provenance: extracted(work.start, Math.min(work.text.length, 500)) },
+          quantity: { value: null, provenance: defaulted("Said inside a correction; confirm the quantity") },
+          unit: { value: null, provenance: defaulted("Said inside a correction; confirm the unit") },
+          unitPricePence: { value: null, provenance: defaulted("Said inside a correction; never priced") },
+        });
+      }
     } else {
       if (total.test(text)) questions.push(...draft.notes.map(question));
       const description = trimSourceText(text);
