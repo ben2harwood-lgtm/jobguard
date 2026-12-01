@@ -9708,6 +9708,10 @@
   "works": [
    "sockets",
    "switches"
+  ],
+  "rates": [
+   8500,
+   4000
   ]
  },
  {
@@ -11383,6 +11387,7 @@
    "sockets"
   ],
   "rates": [
+   null,
    8500
   ]
  },
@@ -15041,6 +15046,10 @@
    "sockets",
    "switches"
   ],
+  "rates": [
+   8500,
+   4000
+  ],
   "note": "flat F-multi-046"
  },
  {
@@ -15154,6 +15163,7 @@
    "sockets"
   ],
   "rates": [
+   null,
    8500
   ],
   "note": "flat I-rooms-015"

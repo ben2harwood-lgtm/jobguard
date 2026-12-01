@@ -80,7 +80,7 @@ describe("SQ-1000 oracle guards", () => {
     expect(judged.verdict).toBe("wrong");
   });
   it("one open row that still holds two said amounts covers both", () => {
-    expect(judge(item([15000, 20000]), out([row(null, "Fit a basin for £150 and a toilet for £200")])).verdict).toBe("asks");
+    expect(judge(item([15000, 20000]), out([row(null, "Fit a basin for £150 and a toilet for £200")], { questions: ["Which price is for “Fit a basin for £150 and a toilet for £200”?"] })).verdict).toBe("asks");
   });
   it("an offer is checked by scope: £800 offered for the kitchen alone is wrong", () => {
     const judged = judge(item([60000, 20000], { offered: [{ room: null, pence: 80000 }] }), out([row(60000), row(20000)], { offered: [{ room: "Kitchen", pence: 80000 }] }));
@@ -108,12 +108,12 @@ describe("SQ-1000 oracle guards", () => {
   it("a question about something else never covers a dropped job", () => {
     const judged = judge(kitchenBathroom(), out([row(null, "Fit a new worktop")], { questions: ["You said “The whole job comes to £900”: check the total."] }));
     expect(judged.verdict).toBe("wrong");
-    expect(judge(kitchenBathroom(), out([row(null, "Fit a new worktop"), row(null, "Tile the floor")])).verdict).toBe("asks");
+    expect(judge(kitchenBathroom(), out([row(null, "Fit a new worktop"), row(null, "Tile the floor")], { questions: ["Confirm price: “Fit a new worktop”.", "Confirm price: “Tile the floor”."] })).verdict).toBe("asks");
   });
   it("a kept price with no quantity is a saved price, not an open one (£360 including VAT)", () => {
     const kept = { description: "Paint the walls", quantity: null, unitPricePence: 36000, total: null };
     expect(judge(item([null]), out([kept])).verdict).toBe("wrong");
-    expect(judge(item([null]), out([row(null, "Paint the walls")])).verdict).toBe("exact");
+    expect(judge(item([null]), out([row(null, "Paint the walls")], { questions: ["You said “Paint the walls for £360” including VAT. Confirm the price before VAT."] })).verdict).toBe("exact");
   });
   it("an each-price with the quantity open is open only while the reader asks how many", () => {
     const each = { description: "Fit twenty one radiators", quantity: null, unitPricePence: 25000, total: null };
@@ -133,7 +133,8 @@ describe("SQ-1000 oracle guards", () => {
   it("a room total over unpriced items never sits on one item (I-rooms-010)", () => {
     const roomTotal = item([null, null], { works: ["worktop", "sockets"], offered: [{ room: "Kitchen", pence: 85500 }] });
     expect(judge(roomTotal, out([row(85500, "Fit a new worktop")], { offered: [{ room: "Kitchen", pence: 85500 }] })).verdict).toBe("wrong");
-    expect(judge(roomTotal, out([row(null, "Fit a new worktop"), row(null, "Fit three new sockets")], { offered: [{ room: "Kitchen", pence: 85500 }] })).verdict).toBe("exact");
+    expect(judge(roomTotal, out([row(null, "Fit a new worktop"), row(null, "Fit three new sockets")], { offered: [{ room: "Kitchen", pence: 85500 }],
+      questions: ["You said “The kitchen all in £855”. Add a price to each line, or put it on one line."] })).verdict).toBe("exact");
   });
   it("a said total row never stands for the work (L-found-014), and repeated work keeps its said order (I-rooms-007)", () => {
     expect(judge(item([60000], { works: ["worktop"] }), out([row(60000, "The kitchen total is")])).verdict).toBe("wrong");
@@ -150,7 +151,30 @@ describe("SQ-1000 oracle guards", () => {
   it("a VAT-inclusive price left open still needs its VAT question", () => {
     const vat = item([null], { ask: "VAT" });
     expect(judge(vat, out([row(null, "Paint the walls")])).verdict).toBe("wrong");
-    expect(judge(vat, out([row(null, "Paint the walls")], { questions: ["You said “£360” including VAT. Confirm the price before VAT."] })).verdict).toBe("exact");
+    expect(judge(vat, out([row(null, "Paint the walls")], { questions: ["You said “Paint the walls for £360” including VAT. Confirm the price before VAT."] })).verdict).toBe("exact");
+    // The question may quote only the amount: it is about the row whose stretch of the transcript holds that amount.
+    const said = item([null], { ask: "VAT", text: "Paint the walls for £360 inc VAT." });
+    expect(judge(said, out([{ ...row(null, "Paint the walls"), at: 0 }], { questions: ["You said “£360” including VAT. Confirm the price before VAT."] })).verdict).toBe("exact");
+  });
+  it("no rows at all for said work fails (an empty quote is never safe)", () => {
+    expect(MONEY_FAULTS).toContain("lost");
+    expect(judge(item([30000]), out([])).verdict).toBe("lost");
+  });
+  it("a question never stands in for a dropped row, even beside another open row", () => {
+    const judged = judge(kitchenBathroom(), out([row(null, "Fit a new worktop for £600")], { questions: ["You said “Fit a new worktop for £600”. Confirm the price.", "You said “Tile the floor for £200”. Which work is this price for?"] }));
+    expect(judged.verdict).toBe("wrong");
+  });
+  it("a kept each-price must be the rate said for that work (£50 on sockets when doors were £50 each)", () => {
+    const two = item([25500, 10000], { works: ["sockets", "doors"], rates: [8500, 5000] });
+    const each = (description: string, pence: number) => ({ description, quantity: null, unitPricePence: pence, total: null });
+    const ask = (description: string) => `Confirm how many: “${description}” is priced each.`;
+    expect(judge(two, out([each("Fit three sockets", 5000), each("Hang two doors", 8500)], { questions: [ask("Fit three sockets"), ask("Hang two doors")] })).verdict).toBe("wrong");
+    expect(judge(two, out([each("Fit three sockets", 8500), each("Hang two doors", 5000)], { questions: [ask("Fit three sockets"), ask("Hang two doors")] })).verdict).toBe("asks");
+  });
+  it("an open price needs a question about it: an open £600 row or a to-ask row with no question is wrong", () => {
+    expect(judge(item([60000]), out([row(null, "Fit a new worktop")], { questions: ["Confirm disposal and waste allowance"] })).verdict).toBe("wrong");
+    expect(judge(item([null]), out([row(null, "Paint the walls")])).verdict).toBe("wrong");
+    expect(judge(item([60000]), out([row(null, "Fit a new worktop")], { questions: ["Confirm price: “Fit a new worktop for six hundred”."] })).verdict).toBe("asks");
   });
   it("a refusal fails unless the case expects that refusal", () => {
     const refused = out([], { refused: "AiGatewayError: invalid_citation" });

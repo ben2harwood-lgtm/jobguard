@@ -21,8 +21,9 @@ export type SavedTotalCase = {
   /** One word of each line's work, in line order (required with two or more lines): a saved row matches a line only
    * when its description names that work, so a said total, a swapped price or an unrelated question never passes. */
   works?: (string | null)[];
-  /** Each-prices (pence) said in the transcript: a kept each-price with the quantity left to ask must be one of them. */
-  rates?: number[];
+  /** The each-price (pence) said for each line, in line order (null for a line with none): a kept each-price with the
+   * quantity left to ask must be the rate said for the work its row names. */
+  rates?: (number | null)[];
   /** When set, a capture refusal matching this pattern is the expected outcome; any other refusal fails. */
   refuse?: string;
   /** Rooms the reader should name, checked softly (wording, not money). */
@@ -37,6 +38,7 @@ function add(group: string, text: string, lines: Expected[], extra: Partial<Pick
   if (seen.has(text)) return;
   // Two or more jobs, or a said room or whole-job total, need each line bound to its work.
   if ((lines.length >= 2 || (extra.offered?.length ?? 0) > 0) && extra.works?.length !== lines.length) throw new Error(`cases: ${text} needs one work word per line`);
+  if (extra.rates && extra.rates.length !== lines.length) throw new Error(`cases: ${text} needs one rate (or null) per line`);
   for (const work of extra.works ?? []) if (work !== null && !text.toLowerCase().includes(work.toLowerCase())) throw new Error(`cases: "${work}" is not said in ${text}`);
   seen.add(text);
   // Expect a room only when the words name it.
@@ -327,7 +329,7 @@ const countables = [
   add("F-multi", "Fit a basin for £150, a toilet for £200 and a shower for £450.", [p(150), p(200), p(450)], { works: ["basin", "toilet", "shower"] });
   add("F-multi", "Fit a basin and a toilet for £350.", [p(350)]);
   add("F-multi", "Fit a basin and a toilet for £150 each.", [p(300)], { rates: [p(150)] });
-  add("F-multi", "Fit three sockets at £85 each and two switches at £40 each.", [p(255), p(80)], { works: ["sockets", "switches"] });
+  add("F-multi", "Fit three sockets at £85 each and two switches at £40 each.", [p(255), p(80)], { works: ["sockets", "switches"], rates: [p(85), p(40)] });
 }
 
 // G. Filler and chatty speech around ordinary priced jobs.
@@ -429,7 +431,7 @@ const countables = [
     { text: "Kitchen, one price for everything, £2,000.", lines: [p(2000)], offered: [room("Kitchen", 2000), whole(2000)], works: [null] },
     { text: "Bathroom, everything for two thousand five hundred pounds.", lines: [p(2500)], offered: [room("Bathroom", 2500), whole(2500)], works: [null] },
     { text: "Bathroom. Tile the floor. Fit a new basin. Bathroom total two thousand pounds.", lines: [null, null], offered: [room("Bathroom", 2000)], works: ["floor", "basin"] },
-    { text: "Kitchen. Fit a new worktop for £600. Fit three sockets at £85 each. That's £855 for the kitchen.", lines: [p(600), p(255)], rates: [p(85)], works: ["worktop", "sockets"], offered: [room("Kitchen", 855)] },
+    { text: "Kitchen. Fit a new worktop for £600. Fit three sockets at £85 each. That's £855 for the kitchen.", lines: [p(600), p(255)], rates: [null, p(85)], works: ["worktop", "sockets"], offered: [room("Kitchen", 855)] },
     { text: "For the whole job, £4,000.", lines: [p(4000)], offered: [whole(4000)], works: [null] },
     { text: "Kitchen. Fit a new worktop for £600. Bathroom. Tile the floor for £200. The whole job comes to £800.", lines: [p(600), p(200)], works: ["worktop", "floor"], offered: [whole(800)] },
     { text: "Kitchen. Fit a new worktop for £600. Bathroom. Tile the floor for £200. The whole job comes to £900.", lines: [p(600), p(200)], works: ["worktop", "floor"], offered: [whole(900)], note: "a total that disagrees with its lines must not replace them" },

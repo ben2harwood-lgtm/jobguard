@@ -33,7 +33,7 @@ export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
     const forms = [`£${pounds}`, `£${grouped(pounds)}`, `${words(pounds)} pounds`, `${words(pounds, { hyphen: true })} pounds`, `${grouped(pounds)} pounds`];
     return rng.pick(forms);
   };
-  const jobsCount = rng.int(1, 4), parts: string[] = [], lines: number[] = [], said: string[] = [], rates: number[] = [];
+  const jobsCount = rng.int(1, 4), parts: string[] = [], lines: number[] = [], said: string[] = [], rates: (number | null)[] = [];
   let lastRoom = "";
   for (let j = 0; j < jobsCount; j++) {
     let sentence = "";
@@ -48,10 +48,13 @@ export function fuzzCase(index: number, seed = SEED): SavedTotalCase {
       rates.push(rate * 100);
     } else {
       const pounds = rng.chance(0.7) ? rng.int(1, 60) * rng.pick([5, 10, 25, 50]) : rng.int(1, 25000);
-      const work = rng.pick(works);
+      // Each job is different work: the same work said twice with two prices is a spoken correction for the reader to ask
+      // about, not two jobs to price (see the corpus "repeat: one line, or ask" case).
+      const work = rng.pick(works.filter(candidate => !said.includes(candidate.split(" ").at(-1)!)));
       sentence += rng.pick([`${work} for ${money(pounds)}`, `${work}, ${money(pounds)}`, `${work}, that's ${money(pounds)}`]);
       lines.push(pounds * 100);
       said.push(work.split(" ").at(-1)!);
+      rates.push(null);
     }
     parts.push(sentence);
   }
