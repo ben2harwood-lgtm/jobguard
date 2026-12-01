@@ -332,10 +332,104 @@ Expected failures and open corpus findings are attack evidence, not product acce
 | NOPUNC-N303 | RT-FIX-17 | 8c4f05a6c | golden/walk-30 | Lower-case sentence-punctuation-stripped source; see the named JSON | Same lines and prices, or open with a question; never fewer priced lines | capture: fewer-priced-lines | P1 | open, enforced expected failure | — |
 | NOPUNC-N304 | RT-FIX-17 | 8c4f05a6c | golden/walk-31 | Lower-case sentence-punctuation-stripped source; see the named JSON | Same lines and prices, or open with a question; never fewer priced lines | capture: fewer-priced-lines; reader: description; checked: description | P1 | open, enforced expected failure | — |
 | NOPUNC-N305 | RT-FIX-17 | 8c4f05a6c | golden/walk-32 | Lower-case sentence-punctuation-stripped source; see the named JSON | Same lines and prices, or open with a question; never fewer priced lines | capture: fewer-priced-lines; reader: description; checked: description | P1 | open, enforced expected failure | — |
+| RT-ATK3-F001 | RT-FIX-23 | c1bb86fc4 (issued base) | wave 3 / PR #1133 | £600 practice job | Approval persists against the same job | /classic Add extra work shows Approved +£274 but saves nothing; known fault of the old flow. RT-FIX-23 redirects Work's normal/error links, the review back callback (c3a1737df; WorkspaceShell click-through test), recovery's fresh-capture link and More's Jobs link to /jobs; the business-value link is handled in the RT-FIX-23B follow-up | P1 | known, not fixed; /classic route kept for specs; containment covers the named links only | RT-FIX-23 navigation containment; RT-FIX-23B business-value follow-up |
+| RT-ATK3-F002 | RT-FIX-23 | c1bb86fc4 (issued base) | wave 3 / PR #1133 | £600 practice job | Final bill reflects the saved practice job | /classic final bill shows the fixture's £1,000 + £250 = £1,250 for a £600 practice job; known fault of the old flow. Work's review back callback now goes to /jobs (c3a1737df; WorkspaceShell click-through test); the business-value link is handled in the RT-FIX-23B follow-up | P0 | known, not fixed; /classic route kept for specs; navigation containment is not a repair of the old billing flow | RT-FIX-23 navigation containment; RT-FIX-23B business-value follow-up |
+| RT-FIX-23-LATER-1 | RT-FIX-23 | c3a1737df (repair 1, part 2 start) | desktop review / PR #1138 / comment 7263529685 | Two memberships; Empty Workshop previously selected | Returning from recovery to Jobs keeps the recovery job's verified workspace so the previous job can be reopened | Recovery launch selects the session's first workspace, but /jobs restores jobguard-designed-workspace from localStorage after membership validation. The recovery guide's /jobs link does not carry verified workspace identity; the stale selection can leave the recovery job unavailable (TENANT_FORBIDDEN). No existing /jobs URL workspace-selection mechanism exists | P2 | LATER; needs a verified job-to-workspace handoff and shared validated selection handling, beyond this small navigation repair | — |
 | CPU-F001 | RT-FIX-14 | bb3dd576 | RT-FIX-14 long captures | 50,000 commas; repeated `fit door, `, `. ` and `make that, ` to 50,000 characters | Each parse under 500 ms; unchanged corpus outputs | Repeated whole-remainder lookahead and growing correction-amount rescans exhausted CPU; precomputed recognition and amount spans keep recognition exact over the whole text within the CPU budget | P1 | fixed in RT-FIX-14 | RT-FIX-14 (commit only) |
 | RT-00-F001 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-002 | Fit the door for a hundred and fifty pound | One line priced 15000 pence | Capture and Reader A leave the price null; singular pound is not read as exact money | P1 | open | — |
 | RT-00-F002 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-003 | Paint the kitchen £400, no, make that £450 | One open line with a question (or 45000 with a question); never 40000 | Capture keeps 40000 and adds a second “make that” line priced 45000, with no correction question; Reader A safely opens one line | P0 | fixed (local tests; golden gate held) | RT-FIX-2 / #1071 (commit only) |
 | RT-00-F003 | RT-00 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-00-005 | Run 15mm pipe to the rad £120 | One line priced 12000; diameter never becomes a count | Capture leaves the price null; Reader A correctly keeps 12000 with quantity null | P1 | open | — |
+| RV4-01 | RV-4 | 79e7ce836 | reload-lost-response | Fictional room. Protect room £200.00. | Reload and retry recover the original capture/job | Capture ID was mount-local, so reload created a second job | P1 | fixed | RT-FIX-7 (commit only) |
+| RV4-02 | RV-4 | 79e7ce836 | edit-during-confirm | Paint walls → Paint walls AND ceiling while confirm is pending | Prevent editing or require confirmation of the new edit | Confirmation hid an unsaved edit | P1 | fixed | RT-FIX-7 (commit only) |
+| RV4-03 | RV-4 | 79e7ce836 | invalid-price | Replace 200.00 with 250.001 | Keep the typed price and block Save/Confirm until corrected | Invalid price was submitted as null and confirmation succeeded | P1 | fixed | RT-FIX-7 (commit only) |
+| RV4-04 | RV-4 | 79e7ce836 | cancel-second-dictation | Finish Paint walls; start again with provisional and fit shelves; cancel | Keep the earlier completed words for review | Cancel cleared the transcript and Use these words | P1 | fixed | RT-FIX-7 (commit only) |
+| RT-FIX-7-R1 | Codex review | f48dfc88 | new-session-same-source | Fictional room. Protect room £200.00. | A new anonymous practice session captures the same words successfully | Shared demo tenant caused reuse of the previous session's capture ID and permanent NOT_FOUND | P1 | fixed | #1088 repair round 1 (commit only) |
+| RT-FIX-7-R2 | Codex review | 554bea9e | cancel-second-dictation-final | Finish Paint walls; start again with FINAL and fit shelves; cancel | Restore the earlier completed transcript and raw provenance | Cancel retained the second recording's final words in review and submission | P2 | fixed | #1088 repair round 2 (commit only) |
+
+| RT-FIX-7-R2-SAVE | Repair 2 (Ben authorised 29 Nov 18:29; final) | 6e03e732 | confirmed-save-same-words | Same work details twice | Each confirmed save clears its retry ID; unknown outcomes retain it | Fixed storage/ref cleanup and hint; regression, RV4-01, session-generation and bounded NOT_FOUND tests pass | P1 | fixed; web unit tests 262 files / 3,796 passed (`pnpm --filter @jobguard/web test --maxWorkers=2`, excluding `**/*.integration.test.ts` and `**/database.test.ts`); web typecheck, lint, build passed; e2e not run | #1088; commit only; exact-head independent review/CI pending |
+
+| RT-FIX-7-R3-SAVE | Repair 3 (Ben authorised extra final round, 29 Nov) | 020bb0d4a | confirmed-save-open-screen | Same work details twice, then a new panel or reload | Same mounted screen reuses the capture ID/job; a new panel or reload after success gets a fresh ID | Corrects R2-SAVE: success removes only sessionStorage retry entry and keeps the mounted ref; edited-source retries and unknown-outcome provenance separation covered; persistence-before-send, reload recovery, session generation and bounded NOT_FOUND recovery preserved | P1 | fixed; focused suite 31 passed; web unit tests 262 files / 3,799 passed (`pnpm --filter @jobguard/web test --maxWorkers=2 --exclude '**/*.integration.test.ts' --exclude '**/database.test.ts'`); `pnpm --filter @jobguard/web typecheck` and `lint` passed; `pnpm --filter @jobguard/web build` passed on retry after initial native exit 139; e2e reserved for Ben; no migrations or contract changes | #1088; commit only; exact-head independent review/CI and browser regressions pending |
+
+## RT-FIX-7 verification — 28 November 2026
+
+Base: `codex/sandbox/rt-fix-4`, `79e7ce836`. Scope: the three screen components,
+their existing handler tests, this findings register and `config/lanes/v2-rt-fix-7.json`.
+
+- Before fixes: `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/walk-it-retry.test.tsx app/ui/review-proposal.test.tsx -t RV4` — **5 failed** (all four findings; RV4-03 tests both Save and Confirm). The reload test observed different IDs; pending-confirm controls had no disabling ancestor; invalid price sent null in one/two network calls; cancellation removed the completed words.
+- After fixes: `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/walk-it-retry.test.tsx app/ui/review-proposal.test.tsx` — **55 passed**. Includes reloading after a lost response, business/source separation, storage failure before any capture request, lock through confirmation, invalid-price correction before submission and completed transcript/raw provenance surviving cancel. These are component-handler tests with mocked network and speech ports, not live browser/provider or database verification.
+- `pnpm --filter @jobguard/web test --maxWorkers=2` — **262 files / 3,784 tests passed; 5 database-backed suites failed during setup, 42 tests skipped**. Embedded PostgreSQL `initdb --version` independently fails because `libicudata.68.dylib` is missing. No database/dependency repair attempted.
+- Final unit-only run: `pnpm --filter @jobguard/web test --maxWorkers=2 --exclude '**/*.integration.test.ts' --exclude '**/database.test.ts'` — **262 files / 3,787 tests passed**, including the final room-price and capture-storage cases. The five database suites above remain a failed environment gate; these exclusions do not turn them into passes.
+- `pnpm --filter @jobguard/web typecheck` — passed.
+- `pnpm --filter @jobguard/web lint` — passed (the web lint script runs TypeScript).
+- `pnpm --filter @jobguard/web build` — passed; optimized build, TypeScript and static-page generation completed.
+- `git diff --check` — passed.
+
+Capture retry storage uses a SHA-256 digest of the full tenant-qualified request plus its UUID,
+written to sessionStorage before sending. It stores no source words and fails closed if retry
+identity cannot be stored. Recovery covers reloads in the same browser tab while its session
+storage remains available. Existing server idempotency remains authoritative.
+Review inputs and actions are disabled by a fieldset throughout save/confirm; the back action
+is also disabled. Invalid line and visible room prices remain visible and block both handlers and buttons; invalid line text never replaces a saved rate with null.
+Dictation changes only remove the cancel handler's completed-text/raw-text reset.
+No migrations, provider, parser, model or contract changes.
+
+Initial review — **LATER / SIMPLICITY**: `apps/web/app/ui/review-proposal.tsx`,
+`renderRow` repeats `priceFromText` for the same displayed value. Parse once per row when
+that renderer is next maintained; it would keep validation and error copy together and reduce
+duplicate work. This is non-blocking and outside this repair.
+
+Release hold: price handling is RED under AGENTS §5.13; an independent review bound to the
+final commit and required CI remain necessary before merge. This build is not that review.
+
+## RT-FIX-7 repair round 1 — Codex review of #1088 at f48dfc88
+
+Practice-session creation in the legacy and designed entry screens now shares the existing
+designed client's POST helper. A successful POST rotates a random, non-secret generation in
+sessionStorage. Both persisted and mounted-form retry identities include that generation,
+tenant and request digest. No credential or source words are stored. Ordinary reloads keep
+the same generation and capture ID. Older unscoped storage entries are no longer read.
+
+An explicit NOT_FOUND for a reused ID removes it from storage and the form's map, persists a
+fresh ID before sending, and retries once. A new ID's NOT_FOUND, other refusals and unknown
+outcomes never automatically rotate the ID. No server/API, parser, reader, core or contract
+changes; no migrations. The lane allow-list adds only the existing designed session client.
+
+- Before the repair, the three new session/retry regressions failed; RV4-01 passed.
+- Targeted command: `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/walk-it-retry.test.tsx app/ui/review-proposal.test.tsx 'app/(designed)/real-designed-screens.test.tsx' app/ui/jobguard-linked-entry.test.tsx` — **142 passed** before adding the two final boundary cases.
+- `pnpm --filter @jobguard/web typecheck` — passed.
+- `pnpm --filter @jobguard/web lint` — passed (TypeScript, per the existing web script).
+- Final unit run: `pnpm --filter @jobguard/web test --maxWorkers=2 --exclude '**/*.integration.test.ts' --exclude '**/database.test.ts'` — **262 files / 3,792 tests passed**, including all five new regression/boundary cases and RV4-01. Database suites were not run in this UI-only repair; the prior embedded-PostgreSQL environment failure above is not claimed resolved.
+- `pnpm --filter @jobguard/web build` — passed; optimized compilation, TypeScript and all 79 static pages completed.
+- `git diff --check` — passed. Direct lane-policy validation of the five changed tracked paths — passed; the pre-existing untracked `.pnpm-store/` was excluded and is not staged.
+
+The regression server models ownership by practice session even though both sessions share
+one tenant. It verifies new-session capture in the same mounted form, reload reuse within the
+new session, recovery from a stored inaccessible ID, the single-retry bound, no automatic
+retry for a fresh ID, and retained identity after a refused session start. This is deterministic
+component-handler verification with mocked network responses, not independent review or
+live database/browser acceptance. Required exact-head independent review and CI remain
+merge gates. No push, browser server, default Playwright configuration or port 3000 used.
+
+## RT-FIX-7 repair round 2 (last) — Codex review of #1088 at 554bea9e
+
+Each recording snapshots the visible review text and raw-segment count before listening.
+Cancel restores that text and truncates the raw segments to the snapshot boundary, preserving
+earlier completed recordings. Recogniser start, stop and result handling are unchanged.
+The RV4-04 handler regression now covers both an interim and a FINAL segment arriving in
+the cancelled second recording and verifies both arguments submitted by Use these words.
+
+- Before the repair: `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/walk-it-retry.test.tsx -t RV4-04` — exit 1: FINAL regression failed with `Paint walls and fit shelves`; interim regression passed.
+- After the repair: `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/walk-it-retry.test.tsx app/ui/review-proposal.test.tsx` — exit 0: **61 passed**, including all earlier RV4 cases.
+- `pnpm --filter @jobguard/web test --maxWorkers=2 --exclude '**/*.integration.test.ts' --exclude '**/database.test.ts'` — exit 0: **262 files / 3,793 tests passed**. Database suites were excluded from this unit-only run; the previously recorded environment failure is not claimed resolved.
+- `pnpm --filter @jobguard/web typecheck` — exit 0.
+- `pnpm --filter @jobguard/web lint` — exit 0 (the existing web script runs TypeScript).
+- `git diff --check` and direct validation of all three changed tracked paths against the existing lane allow-list — exit 0. No lane change needed.
+
+This is deterministic component-handler verification with a mocked speech adapter, not live
+microphone/browser verification or independent review. No migrations, providers, parser, model
+or contract changes. No build, database suites, Playwright configuration, browser server or
+port 3000 used in this round. Existing exact-head review and CI gates remain. Commit only;
+no push. The pre-existing untracked `.pnpm-store/` is excluded from the commit.
 | RT-01-F002 | RT-01 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-01-002 | Fit the door for one pound | One line priced 100 pence; never 1, 1000 pence | Capture: 1 line(s), pence [null]; Reader A: 1 line(s), pence [null] | P1 | open | — |
 | RT-01-F003 | RT-01 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-01-003 | Fit the door for a pound | One line priced 100 pence; never 1, 1000 pence | Capture: 1 line(s), pence [null]; Reader A: 1 line(s), pence [null] | P1 | open | — |
 | RT-01-F032 | RT-01 | b25b5ee931ff7bb62bbaa34a47099fddadf514ed | RT-01-032 | Fit the door for one-hundred-and-fifty pounds | One line priced 15000 pence; never 150, 150000 pence | Capture: 1 line(s), pence [null]; Reader A: 1 line(s), pence [null] | P1 | open | — |
@@ -1177,10 +1271,6 @@ Recorded from RV-2.md, RV-4.md and RV-5.md at their reported head `b25b5ee9`, pr
 | RV2-07 | RV-2 | b25b5ee9 | review only | `Bathroom. Tile the shower walls for £400. Fit a basin for £100.` | Shower tiling is assigned to Plumbing:  Shower-wall row classified as Tiling. | It reaches review as **Plumbing**, retaining £400. The Plumbing match on “shower” wins before the Tiling rule sees “Tile”. | P1 | open (reported; not reverified in RT-FIX-5) | — |
 | RV2-08 | RV-2 | b25b5ee9 | review only | `Fit a light oak door for £200. Fit a basin for £100.` | “Light” as a colour assigns a door to Electrics:  Door classified as Carpentry. | Door reaches review as **Electrics**, retaining £200. The unqualified `lights?` keyword matches the adjective “light” before Carpentry matches “door”. | P1 | open (reported; not reverified in RT-FIX-5) | — |
 | RV2-09 | RV-2 | b25b5ee9 | review only | `Bathroom. Tile the floor for £300. Paint the ceiling for £100.` | F-010: recognised trades are deliberately hidden, or superseded by saved labels:  Pre-filled Tiling and Decorating. | Both rendered trade selectors select **Other**. `planSafeCategory` deliberately masks these trades to prevent unrelated work-plan templates attaching.<br>   This is **not universal absence of pre-filled trades**: `Kitchen. Fit a door for £200. Fit two sockets for £100.` renders Carpentry and Electrics correctly. However, with an existing saved review whose rows contain `room="Practice job", category="Work"`, that same input renders Other for both. Saved reviews take precedence, and `legacy()` converts those old labels to Whole job/Other. | P2 | open (reported; not reverified in RT-FIX-5) | — |
-| RV4-01 | RV-4 | b25b5ee9 | review only | Submit `Fictional room. Protect room £200.00.`; lose the response after persistence; reload, paste identical text and retry. | Reload loses capture retry identity:  Recover the original job using the same capture ID. | Two different capture IDs. Executing the real parser and repository against an in-memory SQL port produced two `app.job` insertions with different job IDs. | P1 | open (reported; not reverified in RT-FIX-5) | — |
-| RV4-02 | RV-4 | b25b5ee9 | review only | Confirm accepted line `Paint walls`; let `/review` succeed; hold `/confirm` pending. Change the still-enabled description to `Paint walls AND ceiling`, then deliver confirmation success. | Editing during confirmation loses the edit:  Prevent editing during confirmation, or retain the edit and require confirmation again. | The screen reports “Scope confirmed” and hides the edit. The submitted and saved description remains `Paint walls`. | P1 | open (reported; not reverified in RT-FIX-5) | — |
-| RV4-03 | RV-4 | b25b5ee9 | review only | On accepted `Paint walls`, replace price `200.00` with `250.001`; click **Confirm scope**. | Invalid price becomes an unknown price and confirmation succeeds:  Block submission until the displayed price error is corrected; retain the entered value. | Despite displaying the decimal-place error, `/review` receives `unitPricePence: null`, followed by `/confirm`. Confirmation succeeds, losing the original £200 price and the entered replacement. | P1 | open (reported; not reverified in RT-FIX-5) | — |
-| RV4-04 | RV-4 | b25b5ee9 | review only | Finalize `Paint walls` and end listening. Start listening again, receive provisional `and fit shelves`, then click **Cancel dictation**. | Cancelling another dictation deletes the earlier completed transcript:  Cancel the new recording while preserving completed words already available for review. | `Paint walls` is cleared too. The transcript textarea and **Use these words** disappear. | P1 | open (reported; not reverified in RT-FIX-5) | — |
 | RV5-01 | RV-5 | b25b5ee9 | review only | `JOB: Kitchen`<br>`Remove cabinets for £400.`<br>`ITEM: Fit doors \| £300.00`<br>`Tile splashback for £200.` | One `ITEM:` line silently drops surrounding work:  Preserve all three work items, or flag the mixed grammar for resolution. | `extractCaptureFixture` returns only `Fit doors`, priced at `30000` pence. The rendered review contains only that description input. Both surrounding items and their £600 disappear from the proposed scope; the only question concerns disposal. The original text remains available in source details. | P1 | open (reported; not reverified in RT-FIX-5) | — |
 | RV5-02 | RV-5 | b25b5ee9 | review only | `JOB: Kitchen`<br>`ITEM: Paint walls \| Fit new shelf \| £200.00` | Unrecognised pipe cells silently remove work from a description:  Preserve `Fit new shelf` in the proposed work, or ask the user to resolve the unsupported cell. | Extraction and the rendered review show only `Paint walls`, priced at `20000` pence. `Fit new shelf` is omitted without a question or warning. The original source remains available. | P1 | open (reported; not reverified in RT-FIX-5) | — |
 | RV5-03 | RV-5 | b25b5ee9 | review only | `"Paint " + "one ".repeat(12497) + "wall"` | Valid-length input blocks parsing for over one second:  Process or reject this 49,998-character input within one second. | Three consecutive warmed `extractCaptureFixture` calls took **1,300 ms, 1,302 ms and 1,312 ms**. Each returned successfully after synchronous parsing blocked execution. The gateway’s 1,000 ms timeout starts after parsing and therefore does not bound this work. | P1 | open (reported; not reverified in RT-FIX-5) | — |
@@ -3064,3 +3154,205 @@ Golden remains 32/32: scope recall 41/41, citations 119/119, ambiguity checks 63
 Final logs: `/private/tmp/rt17-r3-full-eval-final.log`, `/private/tmp/rt17-r3-final-counts.log`, `/private/tmp/rt17-r3-golden-cli.json`, `/private/tmp/rt17-r3-build-final.log`, `/private/tmp/rt17-r3-typecheck-final.log`, `/private/tmp/rt17-r3-lint-final.log`, `/private/tmp/rt17-r3-root-lint.log`. The deterministic read-only comparison with both the historical baseline and repair-2 head is `/private/tmp/rt17-r3-head-changes.json`; the citation-aware money audit is `/private/tmp/rt17-r3-final-audit.json`.
 
 No migration, dependency, prompt/model/provider, web/API workflow or production-policy changes. Database, browser/native and full-workspace suites are inapplicable to this parser-only repair and are not claimed. CI, an independent exact-head review, live-model evidence and release acceptance remain separate. No push, merge or deployment.
+## RT-FIX-23 — Jobs navigation receipt
+
+Practice data only; branch `codex/sandbox/rt-fix-23`, issued base `c1bb86fc4`
+(`claude/project-thread-trp08u-sqpv`). Work's normal and error panels, its review
+back callback (repair round 1, `c3a1737df`), recovery's fresh-capture link, and
+More's practice views list (label `Jobs`) now return to `/jobs`. No contracts,
+migrations, fees or permissions change. F001/F002 remain known faults of
+`/classic`; containment covers these named controls only. Recovery workspace
+continuity remains LATER as RT-FIX-23-LATER-1 below the findings header.
+
+Before editing, searched `apps/web/e2e`, `apps/web/app` and `apps/web/test` test/spec
+files for all four exact link labels and inspected nearby navigation assertions.
+No targeted link had an old-href/destination assertion. Matches at
+`apps/web/e2e/ENT-1.spec.ts:48` and `ENT-10b.spec.ts:64` concern admin links;
+`SV-3.spec.ts:91` and `SV-5.spec.ts:296` click unrelated Jobs buttons.
+All those controls and tests remain unchanged.
+
+FOLLOW-UP RT-FIX-23B handles `apps/web/app/ui/business-value-v3.tsx:84`, which
+retains `/classic` on this branch because
+`apps/web/e2e/CH-9-business.spec.ts:28` asserts it. The initial packet left
+workspace-shell's line 114 review callback unchanged; repair round 1 below
+corrects that omission. Other classic links/routes remain unchanged. No review
+implementation files were edited. PR #1126 does not edit workspace-shell.tsx;
+the repair changes only the callback destination in that file.
+
+Verification gap: this exact base contains no `(designed)/jobs/[id]/review` page
+or focused-review component. New capture points to `/jobs/[id]/work`. Unit coverage
+therefore renders the existing `ReviewProposal`, plus the new-job page, Work's
+normal and both error variants, recovery, and More's Jobs entry. The missing
+focused-review route has not been created or claimed as tested.
+
+Initial review — LATER / SIMPLICITY: `apps/web/app/ui/workspace-shell.tsx` has
+dense JSX containing both navigation and review callbacks. A later scoped
+formatting pass would make individual controls easier to inspect and reduce
+nearby-change conflicts; no formatting/refactor belongs in this packet.
+
+Validation (Node 24.17.0, pnpm 10.28.1, installed Vitest 4.1.12 with explicit
+`--maxWorkers=2`):
+
+- `pnpm exec turbo run build --filter='@jobguard/web^...'`: passed, seven
+  dependency builds restored missing compiled exports. The first focused run
+  could not collect without those exports; the next exposed a new test's wrong
+  heading assertion, corrected to the actual `Walk the job` heading.
+- `pnpm --filter @jobguard/web test --maxWorkers=2`: 264 files / 3,788 tests
+  passed, including all seven new navigation tests; five database-backed files
+  failed PostgreSQL initialization (`Postgres init script exited with code null`),
+  leaving 42 tests skipped. A rerun outside the sandbox showed the same setup
+  failure. `initdb --version` identified missing ICU library aliases in the local
+  embedded PostgreSQL installation; `postgres --version` then identified missing
+  zstd/lz4/z/ICU aliases. Restored local links to the already installed matching
+  libraries inside ignored `node_modules` only; both version checks then passed.
+  The five affected files were rerun with `pnpm --filter @jobguard/web exec vitest
+  run --maxWorkers=2` and explicit paths: auth/practice integration,
+  recovery billability/database, contractor materials integration,
+  subscription-mandate integration, and managed-recovery integration.
+  **All five files / 42 tests passed. Combined coverage: all 269 files / 3,830
+  tests passed**, including seven new navigation checks. No tests were weakened
+  or excluded to obtain this result. Local dependency-link repairs are not tracked.
+- `pnpm --filter @jobguard/web typecheck`: passed.
+- `pnpm --filter @jobguard/web lint`: passed (the existing web script runs tsc).
+- `pnpm --filter @jobguard/web build`: passed, real Next production build.
+- `git diff --check`: passed.
+- `LANE_BASE_REF=c1bb86fc4 node tools/agent-lane-boundary-lint.mjs`: passed
+  against the committed packet, exactly seven allowed files. The pre-commit
+  attempt refused base equal to HEAD.
+
+The React best-practices checklist found no additional change needed for these
+four URL/label replacements. This is a builder check, not independent review.
+Logs: `/tmp/rt-fix-23-unit.log`, `/tmp/rt-fix-23-db-final.log`,
+`/tmp/rt-fix-23-typecheck.log`, `/tmp/rt-fix-23-lint.log` and
+`/tmp/rt-fix-23-build.log`.
+
+No clean dependency install or browser verification is claimed. E2e is explicitly
+excluded by this packet.
+Commit only; no push, deployment, or server on ports 3000/55432.
+
+### Repair round 1 — PR #1138, Codex P2 comment 4733385906
+
+Starting head `d8d721b1bedca44cbd87af6ba4f4fd94670ac098`. The sole change in
+`apps/web/app/ui/workspace-shell.tsx` is the review's
+`back={()=>location.assign("/jobs")}` destination on line 114. A byte comparison
+against the starting file confirms nothing else changed, including the rest of
+that line. No lane-file change was needed.
+
+Extended `workspace-shell-jobs-links.test.tsx` using its existing loaded-state
+hook setup. Both draft and live captures render through `WorkspaceShell`; the
+tests find its `ReviewProposal`, invoke the actual `back` prop, and assert the
+stubbed `location.assign` receives exactly one call with `/jobs` and no call with
+`/classic`. The rendered-link assertion also covers those capture states. No
+existing test or assertion was removed or weakened.
+
+Validation (Node 24.17.0, pnpm 10.28.1, Vitest 4.1.12):
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/workspace-shell-jobs-links.test.tsx` before the fix | Exit 1 as expected: both new cases caught `/classic`; the three earlier cases passed. |
+| `pnpm --filter @jobguard/web test --maxWorkers=2` after the fix | Exit 1: 264 files / 3,790 tests passed, including both new cases; five PostgreSQL setup failures left 42 tests skipped (269 files / 3,832 tests total). |
+| `pnpm --filter @jobguard/web exec vitest run --maxWorkers=2` with the five failed database files explicitly listed | Exit 1 outside the sandbox too: the same five initialization failures / 42 skipped tests. |
+| `pnpm --filter @jobguard/web typecheck` | Exit 0. |
+| `pnpm --filter @jobguard/web lint` | Exit 0. |
+| `pnpm --filter @jobguard/web build` | Exit 0, real Next production build. |
+| `LANE_BASE_REF=c1bb86fc4 node tools/agent-lane-boundary-lint.mjs` | Exit 0 with the unchanged lane allow-list. |
+| `git diff --check` and exact callback-only source comparison | Passed. |
+
+The PostgreSQL diagnostic reached bootstrap, then reported `shmget` failure:
+`could not create shared memory segment: No space left on device`. This is a
+shared-memory allocation failure, not a disk-space diagnosis. Both bundled
+PostgreSQL binaries pass `--version`; no dependency, host setting or unrelated
+process was changed. The 42 database tests remain unverified in this repair.
+
+The initial lane check saw pnpm's newly generated `.pnpm-store/`. Preserved that
+cache outside the worktree at `/tmp/rt-fix-23-r1-cache-zzu2jlar/.pnpm-store`, then
+reran the unchanged checker. The store is excluded from the commit.
+
+Logs: `/tmp/rt-fix-23-r1-unit.log`, `/tmp/rt-fix-23-r1-db.log`,
+`/tmp/rt-fix-23-r1-typecheck.log`, `/tmp/rt-fix-23-r1-lint.log`,
+`/tmp/rt-fix-23-r1-build.log` and `/tmp/rt-fix-23-r1-lanes.log`.
+No clean install or browser/E2E run; the original packet excludes E2E. Builder
+checks only; independent review remains separate. No migrations, contracts,
+permissions or commercial behavior changed. Commit only; no push or deployment;
+no server started on ports 3000/55432.
+
+### Repair round 1, part 2 — PR #1138, desktop comment 7263529685
+
+Starting head `c3a1737df354039b73ab5aaf4e277a8ae6905bad`; still repair 1.
+The desktop review was against `d8d721b1`. The hosted workspace's `← Jobs`
+link now carries `className="workspace-back"`. An exact source comparison
+confirms that adding this attribute is the only change to
+`workspace-shell.tsx`, including the rest of its dense line. `design-fit.css`
+hides that class only beneath `.jgd .jgd-legacy.jgd-legacy .workspace-page`,
+so the standalone workspace keeps its link. The lane adds only this CSS path.
+
+The new regression renders the actual loaded `WorkspaceShell`, checks the
+link's `/jobs` destination and class, and checks the class-based hide rule's
+full designed-shell scope and declaration. It also rejects the obsolete
+`href="/classic"` selector. Its first run failed on the missing class; all five
+earlier cases passed. No existing assertion was weakened or removed. The
+first typecheck rejected `import.meta` under this repository's CommonJS
+configuration; the CSS read now uses the web runner's existing working directory,
+and the focused suite and typecheck pass with that final test source.
+
+F001/F002 now name the contained controls without claiming all navigation is
+contained. They include the review callback fixed in `c3a1737df` and its existing
+draft/live `WorkspaceShell` click-through coverage. The business-value link is
+explicitly assigned to the RT-FIX-23B follow-up; it and all prohibited review,
+draft-room, jobs-screen and jobguard-app files remain untouched by this repair.
+
+**LATER — RT-FIX-23-LATER-1:** recovery workspace continuity is not fixed here.
+Source inspection found that `demo-s/recovery-18800/launch.tsx` selects
+`session.tenants[0]`, while `(designed)/designed-ui.tsx`'s `chosenTenant` restores
+`jobguard-designed-workspace` from localStorage and checks it against the current
+session memberships. `/jobs` has no existing URL selection mechanism. The
+recovery guide's loaded snapshot supplies the job ID, allocations and fees, but
+not its verified tenant. A correct handoff therefore needs an authenticated job
+identity read plus shared validated selection handling and failure behavior;
+adding a query parameter alone would not work. That is a new bridge between
+these paths, beyond the permitted small change. As instructed, no new mechanism
+or two-membership implementation test was built, and no workspace-continuity
+success is claimed.
+
+Validation (Node 24.17.0, pnpm 10.28.1, Vitest 4.1.12):
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/workspace-shell-jobs-links.test.tsx` | Exit 0; all six cases passed with the final test source. |
+| `pnpm --filter @jobguard/web test --maxWorkers=2` | Exit 1; 264 files / 3,791 tests passed; only the five known embedded-Postgres initialization failures, with 42 tests skipped (269 files / 3,833 tests total). |
+| `pnpm --filter @jobguard/web typecheck` | Exit 0 after correcting the test's CommonJS-compatible CSS path. |
+| `pnpm --filter @jobguard/web lint` | Exit 0; the existing web lint script runs tsc. |
+| `pnpm --filter @jobguard/web build` | Exit 0; real Next production build. |
+| `LANE_BASE_REF=c1bb86fc4 node tools/agent-lane-boundary-lint.mjs` | Exit 0; the CSS path is the sole lane addition. |
+| `git diff --check`, exact WorkspaceShell comparison and changed-file check | Passed; only the five intended files changed. |
+
+The five DB failures report `Postgres init script exited with code 1`, matching
+the preceding repair run; ignored as instructed, without excluding or weakening
+tests. No database, migration, permission, fee or other commercial behavior
+changed. No new simplification item: the initial-review LATER / SIMPLICITY note
+above still applies.
+
+Logs: `/tmp/rt-fix-23-r1p2-focused-before.log`,
+`/tmp/rt-fix-23-r1p2-focused.log`, `/tmp/rt-fix-23-r1p2-unit.log`,
+`/tmp/rt-fix-23-r1p2-typecheck.log`, `/tmp/rt-fix-23-r1p2-lint.log`,
+`/tmp/rt-fix-23-r1p2-build.log` and `/tmp/rt-fix-23-r1p2-lanes.log`.
+The generated pnpm cache is preserved outside the worktree at
+`/tmp/rt-fix-23-r1p2-cache-zygrxcwk/.pnpm-store`; no store files are committed.
+No clean install or browser/E2E verification is claimed; the original packet
+excludes E2E. These are builder checks; separate review of the new head remains
+required. Commit only, using the requested subject; its workspace-continuity
+wording does not supersede the explicit LATER finding above. No push, deployment
+or server on ports 3000/55432.
+## RT-FIX-22 (practice data; base c1bb86fc4)
+
+| ID | Lane | Head sha | Case id | Transcript / exact input | Expected | Actual | Sev | Status | Fix PR |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| RT-FIX-22-1 | RT-FIX-22 | c1bb86fc4 (defect base) | cross-session capture retry | Session A saves id X; session B retries X. | Typed NOT_FOUND; HTTP 404 with code only, no-store; A can retry its own job. | Replaced plain NOT_FOUND and UNAUTHENTICATED errors with existing PracticeAccessError; real PostgreSQL and route regression coverage added. Other route mappings unchanged. | P1 | fixed | local commit only |
+| RT-FIX-22-2 | RT-FIX-22 | c1bb86fc4 (defect base) | dictated capture reload | Save a dictated draft, lose response, reload and submit displayed words as text. | Authenticated resume by pending capture id opens the original job. | Reload loses source kind/retry payload and can create a second job. Design written in RT-FIX-22-resume-spec.md; no implementation. | P1 | open; spec written | — |
+| RT-FIX-22-3 | RT-FIX-22 | c1bb86fc4 (defect base) | second recording cancelled | Edit transcript while speech model loads after starting a second recording; cancel. | Preserve edits made while loading. | apps/web/app/ui/local-dictation.tsx takes its start snapshot at the original click; cancelling can undo intervening transcript edits. | P2 | LATER | — |
+
+Initial review: LATER / SIMPLICITY — `apps/web/app/api/jobs/capture/route.ts`: in a future dedicated cleanup, expand the one-line handler into readable blocks while retaining its single existing `practiceFailure` mapping; this makes error precedence easier to maintain. No cleanup included here.
+
+Validation receipt (29 November 2026): `pnpm --filter @jobguard/core build` passed first. `pnpm --filter @jobguard/db test test/capture.integration.test.ts` passed all 5 tests using Vitest 4.1.12 with maxWorkers=1, real embedded PostgreSQL, a private port allocated from 56000–56499, UTF-8 and the required `jobguard_synthetic_demo` database. The unchanged assertions in the existing tests all pass. `pnpm --filter @jobguard/web exec vitest run app/api/jobs/capture/route.test.ts --maxWorkers=2` passed all 8 tests. `pnpm --filter @jobguard/web test --maxWorkers=2` passed all 3,825 tests across 267 files, with none skipped. `pnpm typecheck`, `pnpm lint` and `pnpm build` passed across all 8 workspace tasks. `node tools/agent-lane-boundary-lint.mjs` passed with `LANE_BASE_REF=c1bb86fc4`; local-only `.pnpm-store/` and the pre-existing `fix22-install.log` were excluded using a temporary core.excludesFile, not granted to the lane or committed. The lane's own register file is implicitly editable by its branch.
+
+Initial runs exposed sandbox initdb restrictions, missing compiled API dependencies, and fixture requirements for practice-session issuance; the successful database run uses the real issuance/authentication helpers, and the full web rerun follows the workspace build. No test was weakened or newly skipped. No Playwright configuration or service on port 3000/55432 was run. No schema migration, parser, model, reader or core changes. Reload resume and recording-cancel repair remain unbuilt. These checks are deterministic evidence, not independent RED review or merge/release approval.
