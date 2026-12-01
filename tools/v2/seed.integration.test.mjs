@@ -4896,10 +4896,11 @@ test("K5B-1 done when: the deposit's draft equals its frozen row; withdraw and d
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
-test("K5B-1 a date stage due earlier is frozen by its draft at the due moment; an extra approved since stays out", async () => {
+test("K5B-1 a date stage due earlier is frozen at the due moment by the first read; an extra approved since stays out", async () => {
   // A past date is due from the schedule start (the cap), so an extra approved after the start came after the due moment.
   const { app, draftJob } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2020-01-01" }, { kind: "date", date: "2099-02-01" }]);
-  assert.equal((await k5bFrozen(draftJob, 1)).length, 0, "a date stage is not frozen until something needs it");
+  // K5 review P1: the read inside k5bSchedule found the stage due, so it stored the freeze; no screen shows an unstored due amount.
+  assert.equal((await k5bFrozen(draftJob, 1)).length, 1, "the first read that finds a date stage due freezes it");
   const extra = await k5a1Propose(app, draftJob, 1200);
   await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
   const shown = await app.paymentSchedule.read(draftJob);
@@ -4915,6 +4916,61 @@ test("K5B-1 a date stage due earlier is frozen by its draft at the due moment; a
   assert.equal((await admin.query("SELECT due_at < (SELECT created_at FROM app.variation_approval WHERE id=$2) AS before FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=1",
     [draftJob, approval])).rows[0].before, true);
 });
+
+// K5 review P1: an approval whose transaction began before a date stage's midnight but commits after it.
+for (const commitsFirst of [true, false]) {
+  test(`K5 review: an approval stamped before a date stage's midnight ${commitsFirst
+    ? "and committed before the first read is counted in the stage" : "but committed after the first read goes after the stage"}`, async () => {
+    const { app, draftJob } = await k5AcceptedJob();
+    await app.quote.activate(draftJob, switchLive());
+    const { rows: [day] } = await admin.query(`SELECT d::text AS date,
+      to_char((d::timestamp AT TIME ZONE 'Europe/London') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS due
+      FROM (SELECT (clock_timestamp() AT TIME ZONE 'Europe/London')::date AS d) today`);
+    const view = await app.paymentSchedule.read(draftJob);
+    await app.paymentSchedule.set(draftJob, k5Command(view,
+      [{ kind: "date", date: day.date }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]));
+    // Only the test administrator moves the schedule start back a day, so the first stage is due at today's midnight.
+    await admin.query(`UPDATE app.v2_payment_schedule SET recorded_at = $2::timestamptz - interval '1 day' WHERE job_id=$1`,
+      [draftJob, day.due]);
+    assert.equal((await k5bFrozen(draftJob, 0)).length, 0, "nothing has read the schedule since it became due");
+    const extra = await k5a1Propose(app, draftJob, 1000);
+    const { rows: [revision] } = await admin.query(`SELECT r.tenant_id, r.revision, r.content_hash, r.signed_delta_pence,
+      s.actor_membership_id FROM app.variation_revision r JOIN app.v2_payment_schedule s ON s.job_id = r.job_id WHERE r.id=$1`,
+    [extra.revisionId]);
+    // An approval transaction that began one second before midnight: the administrator writes it with that stamp,
+    // and commits it either before or after the first read that finds the stage due.
+    const approvalId = randomUUID();
+    const approval = await admin.connect();
+    let first;
+    try {
+      await approval.query("BEGIN");
+      await approval.query(`INSERT INTO app.variation_approval (id,tenant_id,job_id,variation_id,revision_id,revision,
+          content_hash,signed_delta_pence,method,actor_membership_id,approved_at,created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'builder_attestation',$9,$10::timestamptz - interval '1 second',
+          $10::timestamptz - interval '1 second')`, [approvalId, revision.tenant_id, draftJob, extra.variationId,
+        extra.revisionId, revision.revision, revision.content_hash, revision.signed_delta_pence, revision.actor_membership_id, day.due]);
+      if (commitsFirst) await approval.query("COMMIT");
+      first = await app.paymentSchedule.read(draftJob);
+      if (!commitsFirst) await approval.query("COMMIT");
+    } catch (error) {
+      await approval.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally { approval.release(); }
+    assert.deepEqual([first.schedule.stages[0].status, first.schedule.stages[0].frozen], ["due", true],
+      "the read that first finds the stage due stores it");
+    const [frozen] = await k5bFrozen(draftJob, 0);
+    assert.equal(BigInt(frozen.amount), k5Pence(first.schedule.stages[0].amount));
+    assert.equal(frozen.ids.includes(approvalId), commitsFirst);
+    const later = await app.paymentSchedule.read(draftJob);
+    assert.equal(later.schedule.stages[0].amount, first.schedule.stages[0].amount, "a due amount never changes");
+    // 30% of the accepted net, plus a share of the £10 extra only when the stage counted it.
+    const base = k5Pence(first.acceptedTotal) * 30n / 100n;
+    const shown = k5Pence(later.schedule.stages[0].amount);
+    if (commitsFirst) assert.ok(shown >= base + 200n, `counted: ${shown} vs ${base}`);
+    else assert.ok(shown >= base && shown <= base + 1n, `not counted: ${shown} vs ${base}`);
+    await assertScheduleAddsUp(later);
+  });
+}
 
 test("K5B-1 refusals: a stage not due, the database without a frozen row or with a different amount, replay and conflict, append only", async () => {
   const { app, draftJob, view } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);

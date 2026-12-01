@@ -129,7 +129,7 @@ describe("K5A-2 frozen due stages", () => {
     expect(sum(result)).toBe(10700);
   });
 
-  it("D3 midnight: an approval created 23:59:59 before a date stage changes that stage once it commits (known gap, K5B freezes)", () => {
+  it("D3 midnight: unstored, a late-committing 23:59:59 approval would move a due date stage; the stored freeze keeps it", () => {
     const halves = quarters.slice(0, 2).map((stage, index) => ({ ...stage, split: { kind: "percentage" as const, value: "50" },
       trigger: index ? { kind: "date" as const, date: "2026-11-27" } : stage.trigger }));
     const midnight = { kind: "due" as const, index: 1, at: "2026-11-27T00:00:00.000000Z" };
@@ -144,6 +144,13 @@ describe("K5A-2 frozen due stages", () => {
     expect(committed.stages.map(stage => stage.amount)).toEqual(["50.00", "57.00"]);
     expect(committed.stages[1]!.frozen).toBe(false);
     expect(sum(committed)).toBe(10700);
+    // The repository stores the freeze the first time a read finds the stage due (00:00:01, approval not counted).
+    // After that the same late commit cannot move the due amount: it goes after the stage, on the final account.
+    const stored = [...accepted, { index: 1, at: midnight.at, countedApprovalIds: [], amountPence: 5000 }];
+    const kept = projectPaymentSchedule(10000, halves, [midnight, late], "2026-11-27T00:00:02.000000Z", stored);
+    expect(kept.stages.map(stage => [stage.amount, stage.frozen])).toEqual([["50.00", true], ["50.00", true]]);
+    expect(kept.unscheduledExtras).toBe("7.00");
+    expect(sum(kept)).toBe(10700);
   });
 });
 

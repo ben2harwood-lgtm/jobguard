@@ -28,7 +28,9 @@ export class PaymentScheduleRepository {
 
   async read(context: VerifiedTenantContext, jobId: string) {
     this.fence();
-    return withTenant(this.pool, context, async ({ $client: client }) => {
+    return withTenant(this.pool, context, async db => {
+      const client = db.$client;
+      await this.freezeReachedStages(db, context.tenantId, jobId);
       // Desktop Codex P2 on the K5 train: READ COMMITTED gives each query its own snapshot. Every input is insert-only,
       // so an unchanged stamp before and after means no input committed in between; otherwise read again.
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -38,6 +40,34 @@ export class PaymentScheduleRepository {
       }
       throw new PaymentScheduleError("SCHEDULE_STALE");
     });
+  }
+
+  /**
+   * K5 review P1: a stage is frozen the first time a read (or a draft) finds it due, so no screen shows a due amount
+   * that is not stored. The freeze runs under the schedule lock and records the approvals committed by then; an
+   * approval stamped before the due moment that commits after the freeze is not counted and goes after the stage,
+   * as it does for a task stage. Task and acceptance stages are already frozen by their own commands.
+   */
+  private async freezeReachedStages(db: TenantTransaction, tenantId: string, jobId: string) {
+    const client = db.$client;
+    const reached = async () => {
+      const head = await this.head(client, tenantId, jobId);
+      const saved = await this.schedule(client, tenantId, jobId, head.revision);
+      if (!saved) return null;
+      const { facts } = await this.facts(client, tenantId, jobId, saved);
+      const frozen = await this.frozenRows(client, tenantId, jobId, saved.quote_revision_id);
+      const now = await this.clock(client);
+      const open = facts.flatMap(fact => fact.kind === "due" && fact.at <= now &&
+        !frozen.some(row => row.index === fact.index) ? [fact] : []).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index);
+      return open.length ? { head, saved, open } : null;
+    };
+    if (!await reached()) return;
+    await this.lock(client, tenantId, jobId);
+    const found = await reached();
+    if (!found) return;
+    for (const fact of found.open) {
+      await this.freeze(db, Number(found.head.net), found.saved, [fact.index], fact.at, randomUUID(), "system:billing_schedule");
+    }
   }
 
   /** One statement, so one snapshot: how many rows each schedule input has for this job. */
@@ -119,7 +149,7 @@ export class PaymentScheduleRepository {
         to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded_order`, [context.tenantId, jobId, head.revision,
         command.commandId, command.expectedVersion, JSON.stringify(command.stages), actor.id]);
       await this.freeze(db, Number(head.net), saved!, command.stages.flatMap((stage, index) =>
-        stage.trigger.kind === "acceptance" ? [index] : []), saved!.recorded_order, command.commandId, actor.id);
+        stage.trigger.kind === "acceptance" ? [index] : []), saved!.recorded_order, command.commandId, `membership:${actor.id}`);
       await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor.id}`,
         eventType: "v2.billing_schedule.set", subjectType: "job", subjectRef: jobId,
         payload: { references: { commandId: command.commandId, quoteRevisionId: head.revision, scheduleVersion: "1" },
@@ -183,7 +213,7 @@ export class PaymentScheduleRepository {
         to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`,values);
       await this.freeze(db, Number(head.net), schedule, schedule.stages.flatMap((stage, index) => stage.trigger.kind === "task" &&
         stage.trigger.scopeItemId === command.scopeItemId && stage.trigger.taskKey === command.taskKey ? [index] : []),
-      saved!.at, command.commandId, actor.id);
+      saved!.at, command.commandId, `membership:${actor.id}`);
       await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${actor.id}`,
         eventType:"v2.billing_schedule.task_recorded",subjectType:"job",subjectRef:jobId,
         payload:{references:{commandId:command.commandId,quoteRevisionId:head.revision,scopeItemId:command.scopeItemId,
@@ -222,7 +252,7 @@ export class PaymentScheduleRepository {
         const { facts } = await this.facts(client, context.tenantId, jobId, saved);
         const due = facts.find(fact => fact.kind === "due" && fact.index === command.stageIndex);
         if (!due || due.at > await this.clock(client)) throw new PaymentScheduleError("STAGE_NOT_DUE");
-        await this.freeze(db, Number(head.net), saved, [command.stageIndex], due.at, command.commandId, actor);
+        await this.freeze(db, Number(head.net), saved, [command.stageIndex], due.at, command.commandId, `membership:${actor}`);
         frozen = (await this.frozenRows(client, ...key)).find(row => row.index === command.stageIndex)!;
       }
       const drafts = (await this.drafts(client, ...key)).filter(draft => draft.stageIndex === command.stageIndex);
@@ -415,7 +445,7 @@ export class PaymentScheduleRepository {
 
   /** K5A-2: freeze the stages this command makes due, in its transaction, with one audit event each. */
   private async freeze(db: TenantTransaction, total: number, saved: Saved, indexes: number[],
-    at: string, commandId: string, actorId: string) {
+    at: string, commandId: string, actorRef: string) {
     if (!indexes.length) return;
     const client = db.$client;
     const key = [saved.tenant_id, saved.job_id, saved.quote_revision_id] as const;
@@ -437,7 +467,7 @@ export class PaymentScheduleRepository {
         VALUES($1,$2,$3,$4,$5,$6::timestamptz,$7,$8::uuid[])`, [...key, index, commandId, at, amounts[index], approvalIds]);
     }
     await appendAuditBatch(db, indexes.map(index => ({ id: randomUUID(), version: "audit.v1" as const,
-      actorRef: `membership:${actorId}`, eventType: "v2.billing_stage.due_frozen", subjectType: "job", subjectRef: key[1],
+      actorRef, eventType: "v2.billing_stage.due_frozen", subjectType: "job", subjectRef: key[1],
       payload: { references: { commandId, quoteRevisionId: key[2], stageIndex: String(index), countedApprovalsHash: countedHash },
         classifications: { action: "operational" as const } } })));
   }
