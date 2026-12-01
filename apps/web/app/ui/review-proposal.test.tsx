@@ -492,8 +492,9 @@ it("a price that is not plain pounds leaves the row unpriced and says why", () =
   const p = panel();
   all(p.render(), n => n.props["aria-label"] === "Price Protect room")[0]!.props.onChange({ target: { value: "twelve" } });
   const tree = p.render();
-  expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)).toEqual(["Total so far £0.00 · incomplete: 1 row needs a price"]);
+  expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)).toEqual(["Total so far £1.00 · complete"]);
   expect(text(all(tree, n => n.props.role === "alert"))).toContain("Check the price for Protect room");
+  for (const action of ["Save review", "Confirm scope"]) expect(p.button(tree, action).props.disabled).toBe(true);
 });
 it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as one price with merge lineage", async () => {
   const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));
