@@ -399,8 +399,13 @@ describe("RT-FIX-21 repair 3: stress-test batches 1 and 2 (SQK-01..10, FZ-1..3)"
     expect(await priced("Fit skirting, 12 square metres at £40 a metre.")).toEqual([null]);
     expect(await money("Tile the floor, 12 square metres at 60 pounds a metre.")).toBe(72000);
   });
-  it.each(["Fit a basin for three hundred n fifty pounds.", "Fit a basin for a hundred and fifty pounds and a toilet for two hundred"])("SQK-10: a price that isn't read whole stays open: %s", async text => {
+  it.each(["Fit a basin for three hundred n fifty pounds."])("SQK-10: a price that isn't read whole stays open: %s", async text => {
     expect((await priced(text)).every(pence => pence === null)).toBe(true);
+  });
+  // RT-FIX-21 repair 5 (#1160 P2): the toilet is its own item now, so the basin's whole price is read and the toilet's
+  // unread "two hundred" stays open and asked; never £200 or £350 on one row.
+  it("SQK-10: '… and a toilet for two hundred' is its own open row, the basin keeps £150", async () => {
+    expect(await priced("Fit a basin for a hundred and fifty pounds and a toilet for two hundred")).toEqual([15000, null]);
   });
   it.each(["Fit 3 sockets at £85.", "Fit three sockets at £85."])("SQK-09: a count at a price without 'each' is open and asked: %s", async text => {
     const proposal = await extractCaptureFixture("s", text, "rt-fix-21-r3");
