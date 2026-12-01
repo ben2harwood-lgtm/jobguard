@@ -3143,6 +3143,9 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   });
   assert.deepEqual(await reminderRows(owner), [1, 1, 1, 1, 1], "the owner reads its reminder approval, its due decision, authorization, outbox row and receipt");
   assert.deepEqual(await reminderRows(other), [0, 0, 0, 0, 0], "the other firm reads none of them");
+  // The planted follow-up and its due row go again, as the finding did, so Q96 copies the job tables it always has.
+  await asAdmin("DELETE FROM app.recovery_follow_up_due WHERE follow_up_id = $1 OR decision_id = $2", [followUp, dueDecision]);
+  await asAdmin("DELETE FROM app.recovery_follow_up WHERE id = $1", [followUp]);
   // Desktop P1 on 7068b0f7: a capture source no proposal claims is nobody's in the practice tenant.
   const unclaimedSource = randomUUID();
   const sourceText = "Fictional capture text no proposal claims";
