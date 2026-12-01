@@ -4771,6 +4771,7 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
     assert.deepEqual(leaked, [], `firm ${firm.key} reads no other firm's firm-owned events`);
   }
   assert.ok(firms[0].key !== firms[1].key);
+  assert.ok(firms.some(firm => firm.seen.length > 0), "a firm still reads its own firm-owned events");
 });
 
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
