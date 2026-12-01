@@ -3456,7 +3456,7 @@ const q96Uuid = (value, salt) => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
-function q96Copier(client, jobId, salt, keysOf, jobBound) {
+function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   const shapes = new Map();
   const shape = async table => {
     if (!shapes.has(table)) {
@@ -3482,7 +3482,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
   const copied = new Map();
   const copy = async (table, where, params) => {
     const { rows: [source] } = await client.query(`SELECT to_jsonb(r) AS row FROM ${table} r WHERE ${where}
-      ORDER BY r.job_id, r.ctid LIMIT 1`, params);
+      ORDER BY r.job_id::text = $${params.length + 1} DESC, r.job_id, r.ctid LIMIT 1`, [...params, prefer ?? ""]);
     if (!source) return `no ${table} row where ${where}`;
     const identity = `${table} ${JSON.stringify(source.row)}`;
     if (copied.has(identity)) return copied.get(identity) ?? 1;
@@ -3556,32 +3556,11 @@ function q96Copier(client, jobId, salt, keysOf, jobBound) {
   const settle = async () => {
     const uuidText = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
     // Only a uuid key is mapped; a keyed text value (a hash) that fell back keeps its own column.
-    // Rows copied from different source jobs can land on one parent with the same keyed number (two drafts' revision
-    // 2 both repointed to the job's own draft); each such row is moved row by row, and on a collision its keyed
-    // numbers are lifted clear of the job's own.
     for (const [old, target] of alias) if (uuidText.test(String(old)) && uuidText.test(String(target)))
-      for (const [table, { mapped, columns }] of shapes) for (const name of mapped) {
-        // A chase log's item id is its quote or invoice id (a check constraint), so it moves with it.
-        const set = `"${name}" = $1${table === "app.v2_chase_log" && ["quote_id", "invoice_id"].includes(name) ? ", item_id = $1" : ""}`;
-        const numbers = columns.filter(c => c.keyed && ["integer", "bigint", "smallint"].includes(c.type)).map(c => c.name);
-        const { rows } = await client.query(`SELECT ctid::text AS at FROM ${table} WHERE job_id = $1 AND "${name}" = $2`,
-          [jobId, q96Uuid(old, salt)]);
-        for (const [index, { at }] of rows.entries()) {
-          const lifts = [0, ...(numbers.length ? [1000 * (index + 1), 100000 * (index + 1)] : [])];
-          for (const [attempt, lift] of lifts.entries()) {
-            await client.query("SAVEPOINT q96_settle");
-            try {
-              await client.query(`UPDATE ${table} SET ${set}${numbers.map(n => `, "${n}" = "${n}" + ${lift}`).join("")}
-                WHERE ctid = $2::tid`, [target, at]);
-              await client.query("RELEASE SAVEPOINT q96_settle");
-              break;
-            } catch (error) {
-              await client.query("ROLLBACK TO SAVEPOINT q96_settle");
-              if (error.code !== "23505" || attempt === lifts.length - 1) throw error;
-            }
-          }
-        }
-      }
+      for (const [table, { mapped }] of shapes) for (const name of mapped)
+      // A chase log's item id is its quote or invoice id (a check constraint), so it moves with it.
+      await client.query(`UPDATE ${table} SET "${name}" = $1${table === "app.v2_chase_log" && ["quote_id", "invoice_id"].includes(name)
+        ? ", item_id = $1" : ""} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
   };
   return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
 }
@@ -3634,7 +3613,14 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL session_replication_role = replica");
-    const copier = q96Copier(client, importedJob, salt, keysOf, jobBound);
+    // Rows are copied from one source job where it has them: the job holding the most of these tables. Mixing jobs
+    // copies two drafts' revisions onto the imported job's one draft, and their numbers collide (job ids are random,
+    // so which job sorted first used to decide that).
+    const holders = new Map();
+    for (const table of held) for (const { job } of (await client.query(`SELECT DISTINCT job_id::text AS job FROM ${table}
+      WHERE job_id <> $1`, [importedJob])).rows) holders.set(job, (holders.get(job) ?? 0) + 1);
+    const prefer = [...holders].sort(([a, m], [b, n]) => n - m || a.localeCompare(b))[0]?.[0];
+    const copier = q96Copier(client, importedJob, salt, keysOf, jobBound, prefer);
     for (const table of held) {
       // The admin pool's one connection is this transaction's, so the check reads through it.
       if ((await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n > 0) continue;
