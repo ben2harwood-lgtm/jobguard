@@ -7,7 +7,7 @@ import { openCapture } from "./helpers/capture-journey";
 // and the total, and sees the one-price room as its single combined row.
 test.setTimeout(120_000);
 const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds and in the hallway paint the walls six hundred pounds";
-const sockets = "move two sockets ninety pounds and in the hallway";
+const sockets = "move two sockets";
 
 test("rooms: headings, a move and back, one price for the bathroom, and the same after a reload", async ({ page }) => {
   await openCapture(page);
