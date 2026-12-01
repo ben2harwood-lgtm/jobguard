@@ -59,3 +59,13 @@ it("LATER-SAFETY-92 refuses another practice job's review id without waiting on 
   expect(await repository.read(context, a.jobId)).toEqual(a);
   expect(await repository.read(context, b.jobId)).toBeNull();
 });
+
+it("RT-FIX-24 repair 8: a save whose rows overlap is refused by the server, and so is its confirmation", async () => {
+  const repository = new ProposalReviewRepository(runtime);
+  const { review } = await fixture();
+  const parent = review.lines[0]!;
+  const part = (n: number) => ({ ...parent, id: randomUUID(), scopeItemId: randomUUID(), origin: "human" as const, sourceExcerpt: null, description: `${parent.description} part ${n}`, disposition: "accepted" as const, parentScopeItemIds: [parent.scopeItemId] });
+  const overlapping = { ...review, lines: [{ ...parent, disposition: "accepted" as const }, part(1), part(2), ...review.lines.slice(1)] };
+  await expect(repository.save(context, overlapping, 0)).rejects.toThrow(/overlap/u);
+  expect(() => new ConfirmProposalReview(overlapping)).toThrow(/overlap/u);
+});
