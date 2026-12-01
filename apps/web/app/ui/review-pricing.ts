@@ -166,7 +166,8 @@ export function onePriceForRoom<L extends RoomRow & { origin: "proposal" | "huma
   const first = absorbed[0]!;
   const child = { ...first, id: newId(), scopeItemId: newId(), origin: "human" as const, description: onePriceDescription(room, absorbed.map(line => line.description)), room,
     quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", dismissalReason: null,
-    parentScopeItemIds: absorbed.map(line => line.scopeItemId), sourceExcerpt: null } as L;
+    // #1165 review 7309480237 P1: the combined row is the room's one price, whatever the first absorbed row recorded.
+    parentScopeItemIds: absorbed.map(line => line.scopeItemId), sourceExcerpt: null, priceBasis: "room_total" } as L;
   return lines.map(line => absorbed.includes(line) ? { ...line, disposition: "merged" } : line).concat(child);
 }
 
