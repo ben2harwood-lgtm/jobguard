@@ -1443,6 +1443,17 @@ export function unplacedAmountQuestions(text: string, prices: JobRecordProposal[
     const from = afterWithdrawal(corrections[which]!);
     for (const index of set) if (sourceAmounts[index]!.index < from) covered.add(sourceAmounts[index]!.index);
   });
+  // Pre-review 7311619670: position-independent. An amount anywhere after the withdrawal verb inside a withdrawal's
+  // quote ("… the new boiler £2000 and the flue") is uncovered again unless a question other than a correction holds it.
+  const withdrawalSpans = corrections.flatMap(question => {
+    const quoted = /^A spoken correction was made: “([^”]{1,400})”/u.exec(question)?.[1]?.replace(/…$/u, "");
+    const from = afterWithdrawal(question);
+    return quoted && from !== Infinity ? [{ from, end: text.indexOf(quoted) + quoted.length }] : [];
+  });
+  if (withdrawalSpans.length) {
+    const others = coveredOccurrences(text, questions.filter(question => !/^A spoken correction was made: /u.test(question)), sourceAmounts);
+    for (const amount of sourceAmounts) if (withdrawalSpans.some(span => amount.index >= span.from && amount.index < span.end) && !others.has(amount.index)) covered.delete(amount.index);
+  }
   // No occurrence is silently covered by another occurrence's question.
   // One occurrence per source position: exact and fallback recognition of "£100-" are the same occurrence, placed
   // when either reading is placed, and asked once with its longest wording (#1127 review 7307029718).

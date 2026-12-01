@@ -44,3 +44,15 @@ describe("accounting safety net", () => {
     expect(questionsOf(readers.reader("Fit door £100. Don't forget the door handle £20.")).some(question => /Is this work cancelled/u.test(question))).toBe(false);
   });
 });
+
+// Pre-review 7311619670: the net is position-independent; words after the amount never hide it inside the cancellation.
+describe("accounting safety net: amounts mid-cancellation", () => {
+  it.each(names.flatMap(name => ["Paint the kitchen walls £300. Fit the front door £100. Cancel the door, the new boiler £2000 and the flue.",
+    "Paint the kitchen walls £300. Fit the front door £100. Cancel the door, a new boiler for £2000 fitted.",
+    "Paint the kitchen walls £300. Fit the front door £100. Cancel the door, the new boiler £2000 please."].map(text => [name, text] as const)))(
+    "%s: %s", (name, text) => {
+      const { output, asked } = run(name, text);
+      expect(output.lines.some(line => line.unitPricePence.value === 200000) || asked.some(question => /^You said “£2000”.*Which work is this price for\?/u.test(question))).toBe(true);
+      expect(amountAccounting(output, text).issues).toEqual([]);
+    });
+});
