@@ -59,3 +59,21 @@ it("LATER-SAFETY-92 refuses another practice job's review id without waiting on 
   expect(await repository.read(context, a.jobId)).toEqual(a);
   expect(await repository.read(context, b.jobId)).toBeNull();
 });
+
+it("#1132 P1-5 (migration 2108): a single row saved as the room's one price reloads with its basis, and confirms only at quantity 1", async () => {
+  const repository = new ProposalReviewRepository(runtime);
+  const { review } = await fixture();
+  const one = { ...review, lines: review.lines.map((line, index) => index === 0
+    ? { ...line, quantity: "1", unit: "item", unitPricePence: 90000, disposition: "accepted" as const, priceBasis: "room_total" as const } : line) };
+  const saved = await repository.save(context, one, 0);
+  const reloaded = (await repository.read(context, review.jobId))!;
+  expect(reloaded.lines[0]).toMatchObject({ unitPricePence: 90000, quantity: "1", priceBasis: "room_total" });
+  // Other rows read exactly as before: no basis key at all.
+  expect(reloaded.lines.slice(1).every(line => !("priceBasis" in line))).toBe(true);
+  const doubled = await repository.save(context, { ...reloaded, lines: reloaded.lines.map((line, index) => index === 0 ? { ...line, quantity: "2" } : line) }, saved.revision);
+  await expect((async () => new UserCommandDispatcher(runtime).dispatch(context, command(doubled), new ConfirmProposalReview(doubled)))()).rejects.toThrow(/quantity 1/u);
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query("SELECT price_basis FROM app.proposal_review_line WHERE tenant_id=$1 AND review_id=$2 ORDER BY ordinal", [TENANT, review.reviewId])).rows[0]).toEqual({ price_basis: "room_total" });
+    await expect(db.$client.query("UPDATE app.proposal_review_line SET price_basis='per_unit' WHERE tenant_id=$1 AND review_id=$2", [TENANT, review.reviewId])).rejects.toThrow(/check constraint/u);
+  });
+});

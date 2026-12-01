@@ -523,3 +523,21 @@ it("split, Accept the split row, split again: refused, and a draft with two sets
   expect(fetch).not.toHaveBeenCalled();
   expect(alerts(q.render())).toMatch(/split more than once/u);
 });
+it("#1132 P1-5 (migration 2108): a single row priced as the room's one price keeps quantity 1 after Save and reload", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  applyRoomPrice(p, "Kitchen", "900");
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  const saved = reviewBody(fetch).lines as { description: string; unitPricePence: number; priceBasis?: string }[];
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ unitPricePence: 90000, quantity: "1", priceBasis: "room_total" });
+  hooks.reset();
+  const reloaded = { ...result, review: { ...result.review!, lines: saved } } as ReviewCaptureResult, again = server(reloaded);
+  vi.stubGlobal("fetch", again);
+  const q = panel(reloaded);
+  input(q.render(), "Quantity Fit units").props.onChange({ target: { value: "2" } });
+  q.button(q.render(), "Confirm scope").props.onClick(); await settle();
+  expect(again).not.toHaveBeenCalled();
+  expect(alerts(q.render())).toMatch(/one price for Kitchen, so its quantity stays 1/u);
+});

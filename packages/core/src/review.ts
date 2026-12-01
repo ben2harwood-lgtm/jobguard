@@ -24,6 +24,8 @@ export const reviewLineV1 = z.object({
   dismissalReason: z.string().trim().min(1).max(200).nullable(),
   parentScopeItemIds: z.array(uuid),
   sourceExcerpt: z.string().max(1_000).nullable(),
+  // RT-FIX-24 (#1132 P1-5, migration 2108): a single row priced in place as the room's one price.
+  priceBasis: z.literal("room_total").nullable().optional(),
 }).strict().superRefine((line, context) => {
   if ((line.disposition === "dismissed") !== (line.dismissalReason !== null)) {
     context.addIssue({ code: "custom", message: "Dismissed lines require a reason, and only dismissed lines may have one" });
@@ -68,5 +70,7 @@ export function assertReviewConfirmable(review: ProposalReview): void {
   if (!promoted.length) throw new ReviewIncompleteError("At least one scope line must be confirmed");
   for (const line of promoted) {
     if (line.quantity === null || line.unit === null) throw new ReviewIncompleteError("Confirmed scope needs quantity and unit before quoting");
+    // A row that is a room's one price stays at quantity 1, or the fixed price would be multiplied (#1132 P1-5).
+    if (line.priceBasis === "room_total" && !/^1(?:\.0{1,6})?$/u.test(line.quantity)) throw new ReviewIncompleteError("A room's one price stays at quantity 1");
   }
 }
