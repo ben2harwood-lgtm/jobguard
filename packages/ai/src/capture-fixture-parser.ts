@@ -1066,8 +1066,9 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         ? (rateCells[0]!.value.startsWith("RATE:") ? explicit(rateCells, "RATE:") : rateCells[0]!) : null;
       // RT-FIX-19 repair (desktop review 7309152189 P1): an ITEM line said with a correction or a withdrawal ("Cancel fit
       // door", "scratch that", "make that …", "not doing the door") never keeps its price, so it can't confirm a total.
-      spokenCorrection.lastIndex = 0;
-      const withdrawn = spokenCorrection.test(description.value) || itemWithdrawn.test(description.value);
+      // Pre-review 7309408730: every other non-price cell too ("| cancel", "| NOTE: scratch that"), its label set aside.
+      const said = [description.value, ...attributes.filter(cell => !/^(?:£|RATE:|QTY:|UNIT:)/u.test(cell.value)).map(cell => cell.value.replace(/^[A-Z][A-Z ]{0,30}:\s*/u, ""))];
+      const withdrawn = said.some(value => { spokenCorrection.lastIndex = 0; return spokenCorrection.test(value) || itemWithdrawn.test(value); });
       if (withdrawn) questions.push(question(correctionQuestion(keptDescription)));
       const rateValue = rate && !withdrawn ? exactRate(rate.value) : null;
       if (rateCells.length && rateValue === null && !withdrawn) questions.push(question(`Confirm rate for ${label}`));
