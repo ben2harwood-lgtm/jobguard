@@ -33,8 +33,9 @@ export function amountAccounting(output: Output, text: string) {
       && price.provenance.span.start === amount.index && price.provenance.span.end === amount.index + amount.text.length);
     // RT-FIX-19 round 5: a repeated figure is owned only by a question that cites or quotes that occurrence.
     // RT-FIX-19 round 5: a correction question owns a repeated figure only where it quotes that occurrence.
+    // RT-FIX-19 round 7: a quoted correction owns an amount only where its quote locates it.
     const holders = questions.filter((question, which) => owners[which]!.has(at) || mentionsAmount(question, amount.text)
-      && !(located[which] && (repeats.get(amount.text) ?? 0) > 1)
+      && !located[which]
       || question.includes(`source characters ${amount.index + 1}-${amount.index + amount.text.length}`));
     // Quantity/VAT/room questions can quote a price as context. Their repeated
     // references do not create more source amounts. A correction and a second

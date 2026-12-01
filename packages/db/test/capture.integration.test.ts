@@ -64,6 +64,14 @@ describe("browser-local transcript persistence", () => {
     const oldClientRetry = await repo.persist(context, { ...input, acquisition: { ...acquisition, rawFinalText: "Different deleted private words" } });
     expect(oldClientRetry.id).toBe(saved.id);
     expect(JSON.stringify(oldClientRetry)).not.toContain("rawFinalText");
+    // RT-FIX-19 round 7 (review 7303375800 P2): a legacy row that still stores rawFinalText replays through the retry
+    // lookup when only that retired field differs, and is missed when a retained field (humanEdited) differs.
+    await admin.query("ALTER TABLE app.capture_source DISABLE TRIGGER capture_source_immutable");
+    await admin.query("UPDATE app.capture_source SET acquisition_metadata = acquisition_metadata || jsonb_build_object('rawFinalText', 'Legacy private words') WHERE id=$1", [captureId]);
+    await admin.query("ALTER TABLE app.capture_source ENABLE TRIGGER capture_source_immutable");
+    const lookup = { captureId, text, sourceKind: "browser_local_transcript" as const, promptVersion: "v1", schemaVersion: "v1", model: "fixture" };
+    expect((await repo.findExactRetry(context, { ...lookup, acquisition: { ...acquisition, rawFinalText: "Other private words" } }))?.id).toBe(saved.id);
+    expect(await repo.findExactRetry(context, { ...lookup, acquisition: { ...acquisition, humanEdited: !humanEdited } })).toBeNull();
   });
 });
 

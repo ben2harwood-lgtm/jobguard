@@ -173,14 +173,6 @@
     ]
   },
   {
-    "id": "spoken/cases.v1.json/bathroom-shower-room-price/capture",
-    "finding": "NOPUNC-N010",
-    "issues": [
-      "line-count",
-      "open-work"
-    ]
-  },
-  {
     "id": "spoken/cases.v1.json/rewire-consumer-unit/reader",
     "finding": "NOPUNC-N011",
     "issues": [
@@ -396,7 +388,7 @@
     "id": "spoken/held-out.v1.json/ho-4-lounge/capture",
     "finding": "NOPUNC-N023",
     "issues": [
-      "open-work"
+      "line-count"
     ]
   },
   {
@@ -419,7 +411,7 @@
     "id": "spoken/held-out.v1.json/ho-8-loft-same-again/capture",
     "finding": "NOPUNC-N025",
     "issues": [
-      "open-work"
+      "line-count"
     ]
   },
   {
@@ -1045,7 +1037,6 @@
     "finding": "NOPUNC-N063",
     "issues": [
       "description",
-      "fewer-priced-lines",
       "fields",
       "line-count",
       "open-work"
@@ -1076,7 +1067,6 @@
     "finding": "NOPUNC-N064",
     "issues": [
       "description",
-      "fewer-priced-lines",
       "fields",
       "line-count",
       "open-work"
@@ -1107,7 +1097,6 @@
     "finding": "NOPUNC-N065",
     "issues": [
       "description",
-      "fewer-priced-lines",
       "fields",
       "line-count",
       "open-work"
@@ -1138,7 +1127,6 @@
     "finding": "NOPUNC-N066",
     "issues": [
       "description",
-      "fewer-priced-lines",
       "fields",
       "line-count",
       "open-work"
@@ -1199,7 +1187,6 @@
     "finding": "NOPUNC-N068",
     "issues": [
       "description",
-      "fewer-priced-lines",
       "fields",
       "line-count",
       "open-work"
