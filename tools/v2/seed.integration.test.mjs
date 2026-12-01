@@ -2621,7 +2621,11 @@ test("D4B translates and reloads offline, audits once, replays without writes an
       trade: brief.trade, expectedVersion: brief.version, accessWindow: "Saturdays 09:00 to 12:00", photoIds: [] });
     await assert.rejects(translations.translate(jobId, { ...command, commandId: randomUUID(), lang: "ro" }),
       { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" });
-    assert.deepEqual(await translations.translate(jobId, command), saved, "old exact replay stays a no-op after a new brief");
+    // Codex P2 on 1f3b8cf: an exact replay writes nothing and, once a newer brief exists, hands back no old content.
+    await assert.rejects(translations.translate(jobId, command), { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
+      "old exact replay is refused after a new brief");
+    assert.equal(await translationCount(command.commandId), 1);
+    assert.deepEqual(await translationEvents(command.commandId), events, "the refused replay appends nothing");
     await assert.rejects(translations.read(jobId, { ...query, expectedVersion: next.version }), { code: "NOT_FOUND" });
     const updated = await translations.translate(jobId, { ...command, commandId: randomUUID(), expectedVersion: next.version });
     assert.notEqual(updated.sourceTextHash, saved.sourceTextHash);
@@ -2940,6 +2944,9 @@ test("D4B: a brief outdated by a plan change or a newer brief is neither shown t
   await workPlan.edit(jobId, planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { assigneeRef: someone.crewId }));
   assert.equal((await crewBriefs.read(jobId, { ...briefQuery, trade: brief.trade }))[0].current, false);
   await assert.rejects(translations.read(jobId, query), stale, "a plan change hides the old translation");
+  const before = await translationEvents(command.commandId);
+  await assert.rejects(translations.translate(jobId, command), stale, "an exact replay hands back no outdated translation");
+  assert.deepEqual(await translationEvents(command.commandId), before, "and writes nothing");
   await assert.rejects(translations.translate(jobId, { ...command, commandId: randomUUID(), lang: "ro" }), stale);
   const next = await crewBriefs.generate(jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
     trade: brief.trade, expectedVersion: brief.version, accessWindow: rehearsalWindow(), photoIds: [] });
@@ -2981,8 +2988,24 @@ test("D4B: a plan edit that lands just before a translation's lock outdates that
   await edit;
   await assert.rejects(translate, { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
     "the translation sees the edit that took the lock first");
-  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.v2_crew_brief_translation
-    WHERE (job_id, trade, expected_version, lang) = ($1, $2, $3, 'ro')`, [jobId, brief.trade, brief.version - 1])).rows[0].n, 0);
+  await assert.rejects(translations.read(jobId, { version: "v2-crew-brief-translation-query.v1", trade: brief.trade,
+    expectedVersion: brief.version, lang: "ro" }), { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
+  "a copy of the outdated version is never shown");
+});
+
+// Codex P1 on 1f3b8cf: the freshness check never waits for a second pooled connection while holding the first.
+// Four requests on the three-connection runtime pool, one holding the job lock and the rest waiting on it, all settle.
+test("D4B: concurrent translations at the pool limit all settle", async () => {
+  const { brief, translations, translationCommand: command } = await translationSetup();
+  const requests = Array.from({ length: 4 }, () => translations.translate(jobId, { ...command, commandId: randomUUID() }));
+  const outcome = await Promise.race([Promise.allSettled(requests),
+    new Promise(resolve => setTimeout(() => resolve("stalled"), 20000).unref())]);
+  assert.notEqual(outcome, "stalled", "no request waits forever for a pooled connection");
+  assert.equal(outcome.filter(result => result.status === "fulfilled").length, 1, "one translation is made");
+  for (const result of outcome.filter(result => result.status === "rejected")) {
+    assert.equal(result.reason.code, "CREW_BRIEF_TRANSLATION_EXISTS_CONFLICT");
+  }
+  assert.equal(outcome.find(result => result.status === "fulfilled").value.briefVersion, brief.version);
 });
 
 // Rule 29 for D5B-B's crew-briefs GET. It reads the plan (and opens it on first read), so it runs here, after the

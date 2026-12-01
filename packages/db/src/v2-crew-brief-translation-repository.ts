@@ -43,7 +43,9 @@ export class CrewBriefTranslationRepository {
 
   // Desktop Codex P2 on 9cc23c0: only the trade's latest brief that still matches the plan may be translated or shown
   // translated, so a plan change or a new brief from another tab can't leave an old translation looking current.
-  // It runs on its own pooled connection and takes no lock, so it can run while a translation holds the job lock.
+  // Desktop Codex P1 on 1f3b8cf: it takes its own pooled connection, so it only ever runs after this repository's own
+  // transaction has committed and released its connection. Holding one connection while waiting on a second could
+  // exhaust the shared pool. Checking after the read or write means the answer is no older than what is returned.
   private async isCurrent(context: VerifiedTenantContext, jobId: string, trade: string, expectedVersion: number) {
     const [brief] = await this.briefs.read(context, jobId, { version: "v2-crew-brief-query.v1", trade });
     return brief?.version === expectedVersion && brief.current === true;
@@ -53,23 +55,32 @@ export class CrewBriefTranslationRepository {
     const parsed = crewBriefTranslationQueryV1.safeParse(input);
     if (!parsed.success) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_INVALID_QUERY");
     const query = parsed.data;
-    return withTenant(this.pool, context, async ({ $client }) => {
+    const row = await withTenant(this.pool, context, async ({ $client }) => {
       await this.editor($client, sessionId);
       const { rows: [row] } = await $client.query<CrewBriefTranslation>(`SELECT ${columns}
         FROM app.v2_crew_brief_translation WHERE (tenant_id, job_id, trade, expected_version, lang) = ($1,$2,$3,$4,$5)`,
       [context.tenantId, jobId, query.trade, query.expectedVersion - 1, query.lang]);
       if (!row || row.content?.version !== CURRENT_BRIEF) throw new PracticeAccessError("NOT_FOUND");
-      // Checked after the row is read, so what is returned was current no earlier than the read.
-      if (!(await this.isCurrent(context, jobId, query.trade, query.expectedVersion))) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
       return row;
     });
+    return this.currentOnly(context, jobId, query.trade, query.expectedVersion, row);
+  }
+
+  private async currentOnly<T>(context: VerifiedTenantContext, jobId: string, trade: string, expectedVersion: number, result: T) {
+    if (!(await this.isCurrent(context, jobId, trade, expectedVersion))) {
+      throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
+    }
+    return result;
   }
 
   async translate(context: VerifiedTenantContext, jobId: string, sessionId: string, input: CrewBriefTranslationCommand) {
     const parsed = crewBriefTranslationCommandV1.safeParse(input);
     if (!parsed.success) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_INVALID_COMMAND");
     const command = parsed.data;
-    return withTenant(this.pool, context, async database => {
+    // A translation is immutable and keyed by brief version, so one saved just before its brief went out of date is
+    // still a faithful copy of that version. It is never handed out while out of date: every return checks first,
+    // an exact replay included (Codex P2 on 1f3b8cf), without writing again.
+    const saved = await withTenant(this.pool, context, async database => {
       const { $client } = database;
       const actor = await this.editor($client, sessionId);
       // Same first business lock as brief generation, so a new brief cannot race this insert.
@@ -90,9 +101,7 @@ export class CrewBriefTranslationRepository {
         SELECT content, expected_version + 1 AS "briefVersion" FROM app.v2_crew_brief
         WHERE (tenant_id, job_id, trade) = ($1,$2,$3) ORDER BY expected_version DESC LIMIT 1`,
       [context.tenantId, jobId, command.trade]);
-      // Under the job lock a plan edit or new brief can't land between this check and the insert (both take the lock).
-      if (!brief || brief.briefVersion !== command.expectedVersion || !briefMeetsContract(brief.content) ||
-        !(await this.isCurrent(context, jobId, command.trade, command.expectedVersion))) {
+      if (!brief || brief.briefVersion !== command.expectedVersion || !briefMeetsContract(brief.content)) {
         throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
       }
       const key = [context.tenantId, jobId, command.trade, command.expectedVersion - 1, command.lang];
@@ -114,6 +123,7 @@ export class CrewBriefTranslationRepository {
         classifications: { action: "operational" } } }]);
       return saved!;
     });
+    return this.currentOnly(context, jobId, command.trade, command.expectedVersion, saved);
   }
 
   private async editor(client: PoolClient, sessionId: string) {
