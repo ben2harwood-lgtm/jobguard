@@ -328,7 +328,7 @@ BEGIN
   AS $fn$
   DECLARE
     ids uuid[];
-    subject uuid := CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN sr::uuid END;
+    subject_uuid uuid := CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN sr::uuid END;
     jobs uuid[];
   BEGIN
     SELECT array_agg(DISTINCT lower(m.id[1])::uuid) INTO ids FROM regexp_matches(sr || ' ' || coalesce(p::text, ''),
@@ -339,7 +339,7 @@ BEGIN
       UNION ALL SELECT x.job_id FROM app.customer_portal_grant x WHERE x.tenant_id = t AND x.id = ANY (ids)
       UNION ALL SELECT x.job_id FROM app.customer_portal_session x WHERE x.tenant_id = t AND x.id = ANY (ids)%s) q
     WHERE q.job IS NOT NULL;
-    IF jobs IS NULL AND subject IS NOT NULL THEN
+    IF jobs IS NULL AND subject_uuid IS NOT NULL THEN
       SELECT array_agg(DISTINCT q.job) INTO jobs FROM (SELECT NULL::uuid AS job WHERE false%s) q WHERE q.job IS NOT NULL;
     END IF;
     RETURN jobs;
@@ -352,7 +352,7 @@ BEGIN
       WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
         AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
           AND a.attname IN ('tenant_id', 'job_id', 'audit_event_id') AND a.atttypid = 'uuid'::regtype) = 3),
-    (SELECT coalesce(string_agg(format(E'\n        UNION ALL SELECT x.job_id FROM %s x WHERE x.tenant_id = t AND x.id = subject',
+    (SELECT coalesce(string_agg(format(E'\n        UNION ALL SELECT x.job_id FROM %s x WHERE x.tenant_id = t AND x.id = subject_uuid',
         c.oid::regclass), '' ORDER BY c.oid::regclass::text), '')
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p') AND c.relname <> 'job'
