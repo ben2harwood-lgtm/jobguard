@@ -1,0 +1,16 @@
+{
+ "J-flat-186": {
+  "verdict": "wrong",
+  "finding": "SQK-17",
+  "reasons": [
+   "1 said job(s) are left open with no question about them (basin £120.00)"
+  ]
+ },
+ "K-demo-003": {
+  "verdict": "wrong",
+  "finding": "SQK-14",
+  "reasons": [
+   "1 said job(s) are left open with no question about them (walls to ask)"
+  ]
+ }
+}

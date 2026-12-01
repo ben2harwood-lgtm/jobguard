@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-1000": {
+      "branches": [
+        "claude/project-thread-z5yzd3"
+      ],
+      "note": "SQ-1000: saved-total phrasing corpus (1,500+ cases), seeded fuzz test and findings for the spoken quote. Corpus and tests only; no reader, UI or schema change. Practice data only.",
+      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/saved-total",
+      "allow": [
+        "packages/ai/src/redteam/saved-total/**"
+      ]
+    }
+  }
+}
