@@ -79,4 +79,9 @@ describe("overlapping counted rows",()=>{
     const lines=named.map((row,k)=>({...base.lines[0]!,id:id(200+k),...row}));
     expect(()=>assertReviewConfirmable({...base,lines:[...base.lines,...lines]})).toThrow(/replaced row/u);
   });
+  it("confirmation refuses one combined row whose parents share work (pre-review of 279571ed1 P1-1: M=[R1,T])",()=>{
+    const named=shape([["P","merged",[]],["Q","merged",[]],["R","split",["P","Q"]],["R1","merged",["R"]],["R2","merged",["R"]],["Z","merged",[]],["T","merged",["R2","Z","P"]],["M","accepted",["R1","T"]]]);
+    const lines=named.map((row,k)=>({...base.lines[0]!,id:id(300+k),...row}));
+    expect(()=>assertReviewConfirmable({...base,lines:[...base.lines,...lines]})).toThrow(/replaced row/u);
+  });
 });
