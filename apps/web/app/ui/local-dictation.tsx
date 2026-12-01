@@ -60,6 +60,10 @@ export const HOSTED_PROBE_TIMEOUT_MS = 4_000;
 export const HOSTED_FINISH_LABEL = "Finish and show my words";
 /** Seconds of no speech, after starting, before the screen says it can't hear anything. */
 export const QUIET_SECONDS = 5;
+type Take={controller:AbortController;next:number;appended:number;outstanding:number;results:Map<number,string|null>;words:(string|null)[];ended:boolean;discarded:boolean};
+export const MISSED_WORDS = "(missed a few words)";
+/** The words of a take so far, in order; a clip that failed shows as a marker the person can fix in review. */
+const spoken = (words:(string|null)[])=>words.map(word=>word===null?MISSED_WORDS:word.trim()).filter(Boolean).join(" ");
 const clock = (seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,"0")}`;
 export const HOSTED_UNAVAILABLE_MESSAGE = (startLabel:string)=>`The speech service can't take another recording right now, so voice now works on this device instead. Press ${startLabel} to start, or type below.`;
 export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel="Talk through a quote",designed=false,hostedSpeech=false}:{onUse:(text:string,raw:string,method?:DictationMethod)=>void;submitLabel:string;applyDisabled?:boolean;startLabel?:string;designed?:boolean;hostedSpeech?:boolean}){
@@ -71,6 +75,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   const[mode,setMode]=useState<"local"|"hosted">("local"),[transcribing,setTranscribing]=useState(false),[finishing,setFinishing]=useState(false);
   const hosted=useRef<HostedRecording|null>(null),hostedLimit=useRef(0),request=useRef<AbortController|null>(null),hostedUsed=useRef(false);
   const[pendingClip,setPendingClip]=useState<HostedClip|null>(null);
+  const take=useRef<Take|null>(null),[liveWords,setLiveWords]=useState("");
   // Proof of hearing while a hosted take records: loudness, time so far, and whether it has been quiet too long.
   const[meter,setMeter]=useState<{level:number|null;elapsed:number;quiet:boolean;left:number}>({level:null,elapsed:0,quiet:false,left:0});
   const ticker=useRef<ReturnType<typeof setInterval>|null>(null);
@@ -116,46 +121,57 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     let recording:HostedRecording|null=null,failure:DictationFailure|null=null;
     // A microphone question the person can't see (or an in-app browser) leaves the request waiting: explain after 4 s.
     const asking=setTimeout(()=>{if(active.current&&!stopped.current)setAskingMic(true)},MIC_PROMPT_SECONDS*1000);
-    try{recording=await startHostedRecording(hostedLimit.current,()=>void stopHosted(true),()=>noData(recording))}catch(error){failure=speechFailure(error)}
+    const t=newTake();
+    try{recording=await startHostedRecording(hostedLimit.current,()=>void stopHosted(true),()=>noData(recording),clip=>sendPart(t,clip))}catch(error){failure=speechFailure(error)}
     clearTimeout(asking);if(active.current)setAskingMic(false);
     busy.current=false;
-    if(!active.current||stopped.current){recording?.cancel();stopped.current=false;if(active.current){setLoading(false);setMessage("")}return}
+    if(!active.current||stopped.current){recording?.cancel();t.controller.abort();if(take.current===t){take.current=null;request.current=null}stopped.current=false;if(active.current){setLoading(false);setMessage("")}return}
     setLoading(false);
-    if(failure||!recording){failed(failure??"failed");return}
+    if(failure||!recording){take.current=null;request.current=null;failed(failure??"failed");return}
     hosted.current=recording;recordingSnapshot.current={text:finalText,rawLength:raw.current.length,hosted:hostedUsed.current};setInterim("");setEngineUsed("hosted");setListening(true);startTicker(recording);
   }
   // The recorder gave no audio at all: drop the take (nothing is sent) and use on-device voice instead.
   function noData(recording:HostedRecording|null){
     if(!recording||hosted.current!==recording)return;
-    stopTicker();recording.cancel();hosted.current=null;setListening(false);setMode("local");setMessage(HOSTED_NO_DATA_MESSAGE(startLabel));
+    stopTicker();recording.cancel();hosted.current=null;take.current?.controller.abort();take.current=null;request.current=null;setLiveWords("");setListening(false);setMode("local");setMessage(HOSTED_NO_DATA_MESSAGE(startLabel));
   }
-  // atLimit: the time limit stopped the recording, so nothing is sent until the person chooses to.
+  // One hosted take: its clips (one per phrase) are sent as they end and their words shown in order as they come back.
+  function newTake():Take{const t:Take={controller:new AbortController(),next:0,appended:0,outstanding:0,results:new Map(),words:[],ended:false,discarded:false};take.current=t;request.current=t.controller;setLiveWords("");return t}
+  function sendPart(t:Take,clip:HostedClip){
+    const n=t.next++;t.outstanding++;
+    void transcribeHostedClip(clip,t.controller.signal).then(result=>{
+      if(!active.current||take.current!==t||t.controller.signal.aborted)return;
+      t.results.set(n,result.ok?result.text:null);t.outstanding--;
+      while(t.results.has(t.appended)){t.words.push(t.results.get(t.appended)!);t.results.delete(t.appended);t.appended++}
+      setLiveWords(spoken(t.words));maybeFinish(t);
+    });
+  }
+  function maybeFinish(t:Take){
+    if(take.current!==t||!t.ended||t.outstanding>0)return;
+    take.current=null;request.current=null;setTranscribing(false);setLiveWords("");
+    if(t.words.length===0){if(!t.discarded)failed("no_speech");return}
+    // Every clip failed: the service is not working for this person now, so voice moves to this device.
+    if(t.words.every(word=>word===null)){setMode("local");setMessage(HOSTED_FALLBACK_MESSAGE(startLabel));return}
+    const text=spoken(t.words);
+    if(!text){failed("no_speech");return}
+    hostedUsed.current=true;raw.current.push(text);setFinalText(old=>`${old}${old?" ":""}${text}`.trim());
+  }
+  // atLimit: the time limit stopped the recording, so its last clip is sent only if the person chooses to.
   async function stopHosted(atLimit=false){
-    const recording=hosted.current;if(!recording)return;
-    // The cancellation token exists before any await, so Cancel during Stop also prevents the upload.
-    const controller=new AbortController();request.current=controller;
-    // Until the clip is ready the screen stays busy (Start and Use disabled, Cancel offered), even at the time limit.
+    const recording=hosted.current,t=take.current;if(!recording||!t)return;
+    // Until the last clip is ready the screen stays busy (Start and Use disabled, Cancel offered), even at the time limit.
     hosted.current=null;stopTicker();setListening(false);setTranscribing(true);setFinishing(atLimit);
     const clip=await recording.stop();
-    if(!active.current||controller.signal.aborted||request.current!==controller)return;
+    if(!active.current||t.controller.signal.aborted||take.current!==t)return;
     setFinishing(false);
-    if(!clip){request.current=null;setTranscribing(false);failed("no_speech");return}
-    if(atLimit){request.current=null;setTranscribing(false);setPendingClip(clip);setMessage(`Recording stopped at ${Math.round(hostedLimit.current/60)} minutes. Send it to be turned into words, or discard it.`);return}
-    await send(clip,controller);
+    if(clip&&atLimit){setTranscribing(false);setPendingClip(clip);setMessage(`Recording stopped at ${Math.round(hostedLimit.current/60)} minutes. Send the last part to be turned into words, or discard it.`);return}
+    if(clip)sendPart(t,clip);
+    t.ended=true;maybeFinish(t);
   }
-  async function sendPending(){
-    const clip=pendingClip;if(!clip)return;
+  function sendPending(){
+    const clip=pendingClip,t=take.current;if(!clip||!t)return;
     setPendingClip(null);setMessage("");setTranscribing(true);
-    const controller=new AbortController();request.current=controller;
-    await send(clip,controller);
-  }
-  async function send(clip:HostedClip,controller:AbortController){
-    const result=await transcribeHostedClip(clip,controller.signal);
-    if(!active.current||controller.signal.aborted||request.current!==controller)return;
-    request.current=null;setTranscribing(false);
-    if(!result.ok){setMode("local");setMessage(HOSTED_FALLBACK_MESSAGE(startLabel));return}
-    if(!result.text){failed("no_speech");return}
-    hostedUsed.current=true;raw.current.push(result.text);setFinalText(old=>`${old}${old?" ":""}${result.text}`.trim());
+    sendPart(t,clip);t.ended=true;maybeFinish(t);
   }
   async function tap(){
     if(busy.current||checking||applyDisabled||listening||transcribing||pendingClip)return;
@@ -178,8 +194,8 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   }
   function stopLoading(){stopped.current=true;setAskingMic(false);cancelLocalSpeech(engine.current);setLoading(false);setMessage("")}
   // Drops only the clip waiting after the time limit; the words already in the box, and any edits to them, stay.
-  function discardPending(){setPendingClip(null);setMessage("")}
-  function cancelHosted(){stopTicker();hosted.current?.cancel();hosted.current=null;request.current?.abort();request.current=null;setTranscribing(false);setFinishing(false);setPendingClip(null)}
+  function discardPending(){setPendingClip(null);setMessage("");const t=take.current;if(t){t.ended=true;t.discarded=true;maybeFinish(t)}}
+  function cancelHosted(){stopTicker();hosted.current?.cancel();hosted.current=null;request.current?.abort();request.current=null;take.current=null;setLiveWords("");setTranscribing(false);setFinishing(false);setPendingClip(null)}
   function start(value:LocalSpeechAdapter){if(value.configuration.language!=="en-GB"||!value.configuration.processLocally||value.configuration.remoteFallback){setAvailability("unavailable");return}recordingSnapshot.current={text:finalText,rawLength:raw.current.length,hosted:hostedUsed.current};setMessage("");setInterim("");seen.current.clear();setEngineUsed("local");setListening(true);try{session.current=value.start({interim:setInterim,final:(text,id)=>{if(seen.current.has(id))return;seen.current.add(id);raw.current.push(text);setFinalText(old=>`${old}${old?" ":""}${text}`.trim());setInterim("")},error:code=>{session.current?.cancel();session.current=null;setListening(false);setInterim("");failed(listeningFailure(code))},end:()=>{session.current=null;setListening(false);setInterim("")}})}catch{cancelLocalSpeech(value);setListening(false);failed("failed")}}
   function stop(){if(hosted.current){void stopHosted();return}session.current?.stop();setInterim("")}
   function cancel(){
@@ -208,8 +224,9 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
       {meter.quiet&&<p role="status">{HOSTED_QUIET_MESSAGE}</p>}
       <p className="helper">Your words appear when you press {HOSTED_FINISH_LABEL}. You check them before they're used.</p>
       <button type="button" className={buttonClass} onClick={cancel}>Cancel dictation</button></>}
+    {liveWords&&<div data-testid="words-so-far" aria-live="polite"><strong>Words so far</strong><p>{liveWords}</p></div>}
     {interim&&<p className="dictation-interim" data-testid="interim-transcript"><span>Provisional: </span>{interim}</p>}
-    {finalText&&<><label htmlFor="dictation-final">Words to review</label><textarea id="dictation-final" disabled={applyDisabled} value={finalText} onChange={e=>{if(!applyDisabled)setFinalText(e.target.value)}}/><button type="button" className={buttonClass} disabled={applyDisabled} onClick={()=>{if(applyDisabled||transcribing)return;cancelHosted();session.current?.cancel();cancelLocalSpeech(engine.current);setListening(false);if(hostedUsed.current)onUse(finalText,raw.current.join(" "),"hosted");else onUse(finalText,raw.current.join(" "))}}>Use these words</button></>}
+    {finalText&&<><label htmlFor="dictation-final">Words to review</label><textarea id="dictation-final" disabled={applyDisabled} value={finalText} onChange={e=>{if(!applyDisabled)setFinalText(e.target.value)}}/><button type="button" className={buttonClass} disabled={applyDisabled||recordingHosted||transcribing||!!pendingClip} onClick={()=>{if(applyDisabled||recordingHosted||transcribing||pendingClip)return;cancelHosted();session.current?.cancel();cancelLocalSpeech(engine.current);setListening(false);if(hostedUsed.current)onUse(finalText,raw.current.join(" "),"hosted");else onUse(finalText,raw.current.join(" "))}}>Use these words</button></>}
     {message&&<p role="status">{message}</p>}
   </section>;
 }

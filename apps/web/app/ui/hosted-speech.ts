@@ -53,63 +53,93 @@ function recorderType(): string | undefined {
 /** Seconds short of the server's limit at which recording stops by itself. */
 export const HOSTED_STOP_MARGIN_SECONDS = 3;
 
-/** Starts recording after the microphone is granted. Throws getUserMedia's DOMException on refusal. */
+/** Pause detection for words-as-you-speak (V2-SQ-Q step 2). */
+export const SEGMENT = { pauseMs: 700, minSpeechMs: 1_500, maxMs: 20_000, tickMs: 100 } as const;
 
-export async function startHostedRecording(maxSeconds: number, onLimit: () => void, onNoData: () => void = () => {}): Promise<HostedRecording> {
+/**
+ * Starts recording after the microphone is granted. Throws getUserMedia's DOMException on refusal.
+ * With onSegment, the take is cut into separate clips at pauses (about 0.7 s quiet after at least 1.5 s of speech) and
+ * at most every 20 s; each clip is its own MediaRecorder run, so it decodes alone, and is handed over as it ends.
+ * stop() ends the take and returns the last clip. If a new run cannot start, the current one simply carries on.
+ */
+export async function startHostedRecording(maxSeconds: number, onLimit: () => void, onNoData: () => void = () => {}, onSegment?: (clip: HostedClip) => void): Promise<HostedRecording> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
   const mimeType = recorderType();
-  let recorder: MediaRecorder;
-  try { recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 }); }
-  catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
-  const chunks: Blob[] = [], started = Date.now();
   let settled = false, gotData = false;
+  type Run = { recorder: MediaRecorder; chunks: Blob[]; started: number };
+  const begin = (): Run => {
+    const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 });
+    const run: Run = { recorder, chunks: [], started: Date.now() };
+    recorder.ondataavailable = event => { if (event.data.size) { gotData = true; run.chunks.push(event.data); } };
+    recorder.start(1000);
+    return run;
+  };
+  const clipOf = (run: Run): HostedClip | null => {
+    const seconds = Math.min(maxSeconds, Math.max(1, Math.ceil((Date.now() - run.started) / 1000)));
+    const blob = new Blob(run.chunks.splice(0), { type: (run.recorder.mimeType || mimeType || "audio/webm").split(";")[0] ?? "audio/webm" });
+    return blob.size ? { blob, seconds } : null;
+  };
+  let current: Run;
+  try { current = begin(); } catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
   // The meter: an analyser on the same stream, read on this device only. Any failure just means no meter.
   let source: MediaStreamAudioSourceNode | null = null, analyser: AnalyserNode | null = null;
   try {
     if (primed) { source = primed.createMediaStreamSource(stream); analyser = primed.createAnalyser(); analyser.fftSize = 1024; source.connect(analyser); }
   } catch { source = null; analyser = null; }
   const samples = analyser ? new Float32Array(analyser.fftSize) : null;
-  const release = () => {
-    clearTimeout(limit); clearTimeout(noData);
-    try { source?.disconnect(); } catch { /* already gone */ }
-    stream.getTracks().forEach(track => track.stop());
+  const level = (): number | null => {
+    if (!analyser || !samples || primed?.state !== "running") return null;
+    analyser.getFloatTimeDomainData(samples);
+    let sum = 0;
+    for (const sample of samples) sum += sample * sample;
+    return Math.min(1, Math.sqrt(sum / samples.length) * 10);
   };
-  recorder.ondataavailable = event => { if (event.data.size) { gotData = true; chunks.push(event.data); } };
   // Stop a little before the server's limit: timers run late and the encoder's last chunk can add up to a second,
   // and the server counts the actual frames.
   const stopsAfterSeconds = Math.max(1, maxSeconds - HOSTED_STOP_MARGIN_SECONDS);
   const limit = setTimeout(() => { if (!settled) onLimit(); }, stopsAfterSeconds * 1000);
   // Data arrives every second (start(1000)); none after 3 s means the recorder is not working on this device.
   const noData = setTimeout(() => { if (!settled && !gotData) onNoData(); }, NO_DATA_MS);
-  try { recorder.start(1000); } catch (error) { settled = true; release(); throw error; }
+  let speechMs = 0, quietMs = 0, segmenting = !!onSegment;
+  const cut = () => {
+    let next: Run;
+    // Start the next run before stopping this one, so no words fall in a gap; if it can't start, keep one long clip.
+    try { next = begin(); } catch { segmenting = false; return; }
+    const done = current; current = next; speechMs = 0; quietMs = 0;
+    done.recorder.onstop = () => { const clip = clipOf(done); if (clip && !settled) onSegment?.(clip); };
+    try { done.recorder.stop(); } catch { /* the clip is lost; later ones carry on */ }
+  };
+  const ticker = onSegment ? setInterval(() => {
+    if (settled || !segmenting) return;
+    const now = level();
+    if (now !== null) { if (now >= SPEECH_LEVEL) { speechMs += SEGMENT.tickMs; quietMs = 0; } else quietMs += SEGMENT.tickMs; }
+    if ((now !== null && speechMs >= SEGMENT.minSpeechMs && quietMs >= SEGMENT.pauseMs) || Date.now() - current.started >= SEGMENT.maxMs) cut();
+  }, SEGMENT.tickMs) : null;
+  const release = () => {
+    clearTimeout(limit); clearTimeout(noData); if (ticker) clearInterval(ticker);
+    try { source?.disconnect(); } catch { /* already gone */ }
+    stream.getTracks().forEach(track => track.stop());
+  };
   return {
     stopsAfterSeconds,
-    level() {
-      if (!analyser || !samples || primed?.state !== "running") return null;
-      analyser.getFloatTimeDomainData(samples);
-      let sum = 0;
-      for (const sample of samples) sum += sample * sample;
-      return Math.min(1, Math.sqrt(sum / samples.length) * 10);
-    },
+    level,
     stop() {
       if (settled) return Promise.resolve(null);
       settled = true;
+      const run = current;
       return new Promise(resolve => {
-        recorder.onstop = () => {
-          release();
-          const seconds = Math.min(maxSeconds, Math.max(1, Math.ceil((Date.now() - started) / 1000)));
-          const blob = new Blob(chunks.splice(0), { type: (recorder.mimeType || mimeType || "audio/webm").split(";")[0] ?? "audio/webm" });
-          resolve(blob.size ? { blob, seconds } : null);
-        };
-        recorder.onerror = () => { release(); chunks.length = 0; resolve(null); };
-        try { recorder.stop(); } catch { release(); chunks.length = 0; resolve(null); }
+        run.recorder.onstop = () => { release(); resolve(clipOf(run)); };
+        run.recorder.onerror = () => { release(); run.chunks.length = 0; resolve(null); };
+        try { run.recorder.stop(); } catch { release(); run.chunks.length = 0; resolve(null); }
       });
     },
     cancel() {
       if (settled) return;
-      settled = true; recorder.ondataavailable = null; recorder.onstop = null;
-      try { if (recorder.state !== "inactive") recorder.stop(); } catch { /* already stopped */ }
-      release(); chunks.length = 0;
+      settled = true;
+      const run = current;
+      run.recorder.ondataavailable = null; run.recorder.onstop = null;
+      try { if (run.recorder.state !== "inactive") run.recorder.stop(); } catch { /* already stopped */ }
+      release(); run.chunks.length = 0;
     },
   };
 }

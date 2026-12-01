@@ -4,10 +4,10 @@
 // The clip is held in memory for the one model call only: it is never written to the database, logs, storage or a cache.
 // Spending guard: Workers AI gives 10,000 Neurons a day free. Before any model call the route reserves the clip's cost in
 // one shared quota (a Durable Object, so every Worker instance counts against the same 6,000-Neuron day and the same
-// 20-clips-an-hour per session), using the length read from the audio itself. Past either limit it refuses, and the
+// 900 audio seconds an hour per session, however they are split into clips), using the length read from the audio itself. Past either limit it refuses, and the
 // screen falls back to on-device voice.
 import { audioFacts } from "./audio-duration";
-import { QUOTA_CLIPS_PER_HOUR, QUOTA_DAILY_NEURONS, type SpeechQuota } from "./speech-quota";
+import { QUOTA_CLIPS_PER_HOUR, QUOTA_DAILY_NEURONS, QUOTA_SECONDS_PER_HOUR, type SpeechQuota } from "./speech-quota";
 
 export const HOSTED_SPEECH_FLAG = "workers-ai";
 export const HOSTED_SPEECH_MAX_BYTES = 2 * 1024 * 1024;
@@ -15,6 +15,9 @@ export const HOSTED_SPEECH_MAX_BYTES = 2 * 1024 * 1024;
 const MAX_BYTES_BY_TYPE: Record<string, number> = { "audio/webm": 640 * 1024, "audio/ogg": 640 * 1024, "audio/mp4": HOSTED_SPEECH_MAX_BYTES };
 export const HOSTED_SPEECH_MAX_SECONDS = 120;
 export const HOSTED_SPEECH_CLIPS_PER_HOUR = QUOTA_CLIPS_PER_HOUR;
+export const HOSTED_SPEECH_SECONDS_PER_HOUR = QUOTA_SECONDS_PER_HOUR;
+/** The status says yes only while a session has at least this much audio left this hour. */
+const STATUS_MIN_SECONDS = 10;
 export const HOSTED_SPEECH_DAILY_NEURONS = QUOTA_DAILY_NEURONS;
 /** A model call that takes longer than this is abandoned. */
 export const HOSTED_SPEECH_MODEL_DEADLINE_MS = 25_000;
@@ -41,7 +44,7 @@ export const hostedSpeechEnabled = (env: SpeechEnv) => env.JOBGUARD_ENV === "syn
 export async function hostedSpeechStatus(env: SpeechEnv, ai: AiBinding | null, quota: SpeechQuota | null, principal: string | null, now = Date.now()): Promise<SpeechAnswer> {
   if (!hostedSpeechEnabled(env)) return unavailable(404, "NOT_AVAILABLE");
   const available = ai !== null && quota !== null && principal !== null
-    && (await quota.run({ op: "status", principal, need: cost(WHISPER_MODEL, HOSTED_SPEECH_MAX_SECONDS), now })).ok;
+    && (await quota.run({ op: "status", principal, need: cost(WHISPER_MODEL, HOSTED_SPEECH_MAX_SECONDS), seconds: STATUS_MIN_SECONDS, now })).ok;
   return { status: 200, body: { available, maxSeconds: HOSTED_SPEECH_MAX_SECONDS, maxBytes: HOSTED_SPEECH_MAX_BYTES } };
 }
 
@@ -125,7 +128,7 @@ export async function transcribeClip(input: {
 
   const id = (input.holdId ?? (() => crypto.randomUUID()))();
   let held = 0;
-  const reserve = async (neurons: number) => { const answer = await quota.run({ op: "reserve", principal, neurons, now: now(), id }); if (answer.ok) held = neurons; return answer; };
+  const reserve = async (neurons: number) => { const answer = await quota.run({ op: "reserve", principal, neurons, seconds, now: now(), id }); if (answer.ok) held = neurons; return answer; };
   const extend = async (neurons: number) => { const answer = await quota.run({ op: "extend", id, neurons, now: now() }); if (answer.ok) held += neurons; return answer.ok; };
   const settle = (neurons: number) => quota.run({ op: "settle", id, neurons: Math.max(neurons, 0), now: now() });
   // Charge the length the model heard if it is longer than the reading (never less than the reading).

@@ -3,15 +3,19 @@
 // a reservation is atomic across instances. The same core runs in memory for tests and local runs.
 // Nothing here holds audio or words: only a per-session digest, timestamps and Neuron counts.
 
-export const QUOTA_CLIPS_PER_HOUR = 20;
+/** Audio seconds one practice session may send in any hour, however it is split into clips (V2-SQ-Q). */
+export const QUOTA_SECONDS_PER_HOUR = 900;
+/** A cap on the number of clips too, so very short clips cannot flood the quota itself. */
+export const QUOTA_CLIPS_PER_HOUR = 120;
 /** Our own daily ceiling, below the 10,000 free Workers AI Neurons. */
 export const QUOTA_DAILY_NEURONS = 6_000;
 const HOUR_MS = 3_600_000;
 
-export type QuotaState = { day: string; neurons: number; hours: Record<string, number[]>; holds: Record<string, { principal: string; at: number; neurons: number }> };
+type HourEntry = { at: number; seconds: number };
+export type QuotaState = { day: string; neurons: number; hours: Record<string, HourEntry[]>; holds: Record<string, { principal: string; at: number; neurons: number }> };
 export type QuotaRequest =
-  | { op: "status"; principal: string; need: number; now: number }
-  | { op: "reserve"; principal: string; neurons: number; now: number; id: string }
+  | { op: "status"; principal: string; need: number; seconds?: number; now: number }
+  | { op: "reserve"; principal: string; neurons: number; seconds: number; now: number; id: string }
   | { op: "extend"; id: string; neurons: number; now: number }
   | { op: "settle"; id: string; neurons: number; now: number }
   | { op: "release"; id: string; now: number };
@@ -23,7 +27,7 @@ const finite = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number 
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 128;
 
 // A clip still in flight at midnight carries its hold (and its Neurons) into the new day, so its settle still counts;
-// the hourly lists carry over too, so midnight does not hand out a fresh 20 clips. Holds older than this are abandoned.
+// the hourly lists carry over too, so midnight does not hand out a fresh hour of audio. Holds older than this are abandoned.
 const HOLD_MAX_MS = 10 * 60_000;
 function rollDay(state: QuotaState, today: string, now: number) {
   state.day = today;
@@ -32,30 +36,36 @@ function rollDay(state: QuotaState, today: string, now: number) {
   for (const [id, hold] of Object.entries(state.holds)) if (now - hold.at < HOLD_MAX_MS) { holds[id] = hold; neurons += hold.neurons; }
   const hours: QuotaState["hours"] = {};
   for (const [principal, list] of Object.entries(state.hours)) {
-    const recent = list.filter(at => now - at < HOUR_MS);
+    const recent = list.map(entry).filter(item => now - item.at < HOUR_MS);
     if (recent.length) hours[principal] = recent;
   }
   state.holds = holds; state.neurons = neurons; state.hours = hours;
 }
+
+// State saved before V2-SQ-Q holds bare timestamps; each counts as a full two-minute clip.
+const entry = (item: HourEntry | number): HourEntry => typeof item === "number" ? { at: item, seconds: 120 } : item;
 
 /** Applies one operation to the state in place. Returns the answer; the caller persists the state. */
 export function applyQuota(state: QuotaState, request: QuotaRequest): QuotaAnswer {
   if (!request || !finite(request.now)) return { ok: false, code: "BAD_REQUEST" };
   const today = day(request.now);
   if (state.day !== today) rollDay(state, today, request.now);
-  const recent = (principal: string) => (state.hours[principal] ?? []).filter(at => request.now - at < HOUR_MS);
+  const recent = (principal: string) => (state.hours[principal] ?? []).map(entry).filter(item => request.now - item.at < HOUR_MS);
+  const full = (hour: HourEntry[], seconds: number) =>
+    hour.length >= QUOTA_CLIPS_PER_HOUR || hour.reduce((sum, item) => sum + item.seconds, 0) + seconds > QUOTA_SECONDS_PER_HOUR;
   switch (request.op) {
     case "status": {
-      if (!text(request.principal) || !finite(request.need, 1e6)) return { ok: false, code: "BAD_REQUEST" };
-      if (recent(request.principal).length >= QUOTA_CLIPS_PER_HOUR) return { ok: false, code: "TOO_MANY_CLIPS" };
+      const seconds = request.seconds ?? 1;
+      if (!text(request.principal) || !finite(request.need, 1e6) || !finite(seconds, 3_600)) return { ok: false, code: "BAD_REQUEST" };
+      if (full(recent(request.principal), seconds)) return { ok: false, code: "TOO_MANY_CLIPS" };
       return state.neurons + request.need <= QUOTA_DAILY_NEURONS ? { ok: true } : { ok: false, code: "DAILY_ALLOWANCE_USED" };
     }
     case "reserve": {
-      if (!text(request.principal) || !text(request.id) || !finite(request.neurons, 1e6) || state.holds[request.id]) return { ok: false, code: "BAD_REQUEST" };
+      if (!text(request.principal) || !text(request.id) || !finite(request.neurons, 1e6) || !finite(request.seconds, 3_600) || request.seconds < 1 || state.holds[request.id]) return { ok: false, code: "BAD_REQUEST" };
       const hour = recent(request.principal);
-      if (hour.length >= QUOTA_CLIPS_PER_HOUR) return { ok: false, code: "TOO_MANY_CLIPS" };
+      if (full(hour, request.seconds)) return { ok: false, code: "TOO_MANY_CLIPS" };
       if (state.neurons + request.neurons > QUOTA_DAILY_NEURONS) return { ok: false, code: "DAILY_ALLOWANCE_USED" };
-      state.hours[request.principal] = [...hour, request.now];
+      state.hours[request.principal] = [...hour, { at: request.now, seconds: request.seconds }];
       state.holds[request.id] = { principal: request.principal, at: request.now, neurons: request.neurons };
       state.neurons += request.neurons;
       return { ok: true };
@@ -80,7 +90,8 @@ export function applyQuota(state: QuotaState, request: QuotaRequest): QuotaAnswe
       const hold = text(request.id) ? state.holds[request.id] : undefined;
       if (!hold) return { ok: false, code: "UNKNOWN_HOLD" };
       state.neurons = Math.max(0, state.neurons - hold.neurons);
-      const list = state.hours[hold.principal] ?? [], at = list.lastIndexOf(hold.at);
+      const list = (state.hours[hold.principal] ?? []).map(entry), at = list.map(item => item.at).lastIndexOf(hold.at);
+      state.hours[hold.principal] = list;
       if (at >= 0) list.splice(at, 1);
       delete state.holds[request.id];
       return { ok: true };
