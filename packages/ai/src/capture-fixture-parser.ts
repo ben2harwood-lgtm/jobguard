@@ -696,20 +696,25 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     if ((before + " " + after).match(/\d/u)) return [];
     if (/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|incl(?:uding|usive|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only|deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding|scratch|scrap|forget|cancel|ignore|disregard|make\s+(?:that|it)|call\s+it|instead|actually|sorry|rather|or|then|no|not|each|per|a\s+day|an?\s+hour|weekly|monthly)\b|[+~–—/]/iu.test(titleValue)) return [];
     if (saidAmountOpen(before, after)) return [];
-    // An explicit total cue is needed ("£30,000 job", "total", "all in"), and the header must not itself name work:
-    // "JOB: Fit door £100" is priced work, not a total, even when the rows add up to £100 (#1127 review 7306563150).
-    if (!/^\s*(?:job|for\s+the\s+(?:job|lot)|all\s+in|in\s+total|total|altogether)\b/iu.test(after)
-      && !/\b(?:total|all\s+in|whole\s+job|altogether|in\s+total|for\s+the\s+lot|for\s+everything)\b/iu.test(titleValue)) return [];
+    // Allow-list, not deny-list (#1127 review 7306793181): the words after the amount must be exactly a total cue
+    // ("£30,000 job", "£855 all in", "£1,200 total"), and the words before it only name the job. Anything else (an
+    // estimate, a deduction, a withdrawal, labour only, tax …) keeps its question. "JOB: Fit door £100" names work.
+    if (!/^\s*(?:job|total|all\s+in|in\s+total|altogether|for\s+the\s+(?:job|lot|whole\s+job))\s*[.!]?\s*$/iu.test(after)) return [];
+    if (/[,;:()\[\]]|\b(?:estimates?|quotes?|quotation|provisional|budget|guide|ballpark|guess|for|at|minus|less|discount|off|tax|labou?r|strike|delete|remove|total|job)\s*$|\b(?:estimates?|quotes?|quotation|provisional|budget|ballpark|guess|minus|less|discount|tax|labou?r|strike|delete)\b/iu.test(before)) return [];
     if (captureWorkClause(titleValue)) return [];
-    let sum = 0;
+    // Exact decimal arithmetic: each row's quantity × pence must be whole pence, summed as integers.
+    let sum = 0n;
     for (const line of lines) {
-      const quantity = Number(line.quantity.value), price = line.unitPricePence.value;
-      const pence = price === null ? NaN : price * quantity;
-      if (!Number.isFinite(pence) || quantity <= 0 || !Number.isInteger(pence)) return [];
-      sum += pence;
+      const quantity = /^\s*(\d{1,9})(?:\.(\d{1,6}))?\s*$/u.exec(line.quantity.value ?? ""), price = line.unitPricePence.value;
+      if (!quantity || price === null || !Number.isSafeInteger(price)) return [];
+      const fraction = quantity[2] ?? "", scale = 10n ** BigInt(fraction.length);
+      const scaled = BigInt(quantity[1]! + fraction) * BigInt(price);
+      if (scaled === 0n || scaled % scale !== 0n) return [];
+      sum += scaled / scale;
     }
-    if (sum !== amount.pence) return [];
-    return [{ value: sum, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4) + amount.index, amount.text.length) }];
+    const total = amount.pence;
+    if (total === null || !Number.isSafeInteger(total) || sum !== BigInt(total)) return [];
+    return [{ value: total, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4) + amount.index, amount.text.length) }];
   };
   questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence), ...statedTotal()],
     questions.map(item => item.question.value)).map(question));
