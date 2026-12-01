@@ -42,7 +42,8 @@
         "packages/ai/src/redteam/corpus/RT-13-fuzz-metamorphic.v1.json",
         "packages/ai/src/redteam/no-punctuation-findings.v1.json",
         "packages/ai/src/redteam/no-punctuation.test.ts",
-        "apps/api/src/capture/replay-title.test.ts"
+        "apps/api/src/capture/replay-title.test.ts",
+        "packages/ai/src/redteam/corpus/RT-07-injection.v1.json"
       ]
     }
   }
