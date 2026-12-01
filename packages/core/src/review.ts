@@ -66,6 +66,7 @@ export function reconciliationSummary(review: ProposalReview) {
  * - A split's parts (rows whose one parent is that row, not dismissed) are at most two.
  * - No counted row also counts through another counted row's lineage (a row and its own parent or part).
  * - A combined row (two or more parents) or a room's one price stays at quantity 1.
+ * - A counted row whose parent held a room's one price holds it too (#1165).
  */
 export function reviewLineageProblems(review: Pick<ProposalReview, "lines">): string[] {
   const counted = (line: ProposalReview["lines"][number]) => line.disposition === "accepted" || line.disposition === "proposed";
@@ -85,6 +86,11 @@ export function reviewLineageProblems(review: Pick<ProposalReview, "lines">): st
       if (parent && counted(parent)) { problems.push(`“${line.description}” counts work that “${parent.description}” also counts`); break; }
       stack.push(...(parent?.parentScopeItemIds ?? []));
     }
+    // #1165 desktop review 7310747560 P1: a counted row built from a room's one price carries that marker too, or the
+    // room would reload as itemised and take more rows on top of its fixed price.
+    if ((line as { priceBasis?: string | null }).priceBasis !== "room_total"
+      && line.parentScopeItemIds.some(id => (byScope.get(id) as { priceBasis?: string | null } | undefined)?.priceBasis === "room_total"))
+      problems.push(`“${line.description}” takes in a room's one price without keeping it; clear the room price first`);
     if ((line.parentScopeItemIds.length >= 2 || (line as { priceBasis?: string | null }).priceBasis === "room_total") && line.quantity !== null && !/^1(?:\.0{1,6})?$/u.test(line.quantity))
       problems.push(`“${line.description}” combines rows or is a room's one price, so its quantity stays 1`);
   }

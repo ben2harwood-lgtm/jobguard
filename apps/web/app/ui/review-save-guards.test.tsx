@@ -710,3 +710,20 @@ it("#1165 review 7309480237 P2: after a reload, a saved room price can be change
   expect(sent(again)).toEqual(["review"]);
   expect(reviewBody(again).lines[0]).toMatchObject({ unitPricePence: 95000, quantity: "1", priceBasis: "room_total" });
 });
+it("#1165 desktop review 7310747560 P1: a row holding the room price is never merged away, so the room can't reload as itemised", async () => {
+  const result = rooms([{ id: "a", description: "Fit units", room: "Kitchen", pence: 70000 }]), fetch = server(result);
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  applyRoomPrice(p, "Kitchen", "900");
+  p.button(p.render(), "Add omitted line").props.onClick();
+  p.button(p.render(), "Move Omitted item").props.onClick();
+  p.button(all(p.render(), n => n.props.role === "dialog")[0]!, "Kitchen").props.onClick();
+  input(p.render(), "Price Omitted item").props.onChange({ target: { value: "0" } });
+  for (const name of ["Fit units", "Omitted item"]) input(p.render(), `Select ${name} for merge`).props.onChange({ target: { checked: true } });
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  expect(alerts(p.render())).toMatch(/‘Fit units’ holds the room price for Kitchen\. Clear the room price before merging\./u);
+  expect(all(p.render(), n => n.props["aria-label"] === "Description Fit units + Omitted item")).toHaveLength(0);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  const saved = reviewBody(fetch).lines as { description: string; priceBasis?: string; disposition: string }[];
+  expect(saved.find(line => line.description === "Fit units")).toMatchObject({ priceBasis: "room_total", disposition: "accepted" });
+});

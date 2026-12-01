@@ -23,3 +23,14 @@ it("an ordinary row (no basis, or null) still confirms at quantity 2", () => {
 it("accepts no other basis", () => {
   expect(proposalReviewV1.safeParse({ ...review("1"), lines: [{ ...review("1").lines[0]!, priceBasis: "per_unit" }] }).success).toBe(false);
 });
+it("#1165 desktop review 7310747560 P1: a counted row that takes in a room's one price without its marker is refused", async () => {
+  const { reviewLineageProblems } = await import("./review.js");
+  const base = review("1", "room_total");
+  const parent = { ...base.lines[0]!, disposition: "merged" as const };
+  const child = { ...parent, id: id(6), scopeItemId: id(7), origin: "human" as const, description: "Fit units + Omitted item", disposition: "accepted" as const,
+    parentScopeItemIds: [parent.scopeItemId, id(9)], sourceExcerpt: null, priceBasis: undefined };
+  const other = { ...parent, id: id(8), scopeItemId: id(9), origin: "human" as const, description: "Omitted item", unitPricePence: 0, sourceExcerpt: null, priceBasis: undefined };
+  expect(reviewLineageProblems({ lines: [parent, other, child] })).toEqual([expect.stringMatching(/takes in a room's one price without keeping it/u)]);
+  expect(() => assertReviewConfirmable({ ...base, lines: [parent, other, child] })).toThrow(/without keeping it/u);
+  expect(reviewLineageProblems({ lines: [parent, other, { ...child, priceBasis: "room_total" as const }] })).toEqual([]);
+});
