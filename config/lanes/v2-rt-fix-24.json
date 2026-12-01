@@ -19,7 +19,8 @@
         "apps/web/app/(designed)/jobs/[id]/review/focused-review.test.tsx",
         "packages/core/src/review-lineage.test.ts",
         "packages/core/src/review.ts",
-        "packages/db/test/review.integration.test.ts"
+        "packages/db/test/review.integration.test.ts",
+        "packages/db/test/audit-api-capture.test.ts"
       ]
     }
   }
