@@ -2927,6 +2927,30 @@ test("D5B-B with C3C: a brief names the assigned crew record only by id, and goe
   assert.doesNotMatch(JSON.stringify((await latest()).content), /Alex/u);
 });
 
+// D4B, desktop Codex P2 on 9cc23c0: a translation is only for the trade's current brief. A plan change in another tab,
+// or a newer brief, outdates it on the server, so neither a saved translation nor a new one is handed out for it.
+test("D4B: a brief outdated by a plan change or a newer brief is neither shown translated nor translated", async () => {
+  const { brief, crewBriefs, workPlan, translations, translationCommand: command, translationQuery: query } = await translationSetup();
+  const stale = { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" };
+  const saved = await translations.translate(jobId, command);
+  assert.deepEqual(await translations.read(jobId, query), saved, "positive control: the current brief's translation opens");
+  const crew = crewApp((await signIn("builder")).sessionId);
+  const someone = await crew.record(crewCommand({ displayName: "Translation Fictional", phone: "07700900791" }));
+  const plan = await workPlan.read(jobId, planQuery);
+  await workPlan.edit(jobId, planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { assigneeRef: someone.crewId }));
+  assert.equal((await crewBriefs.read(jobId, { ...briefQuery, trade: brief.trade }))[0].current, false);
+  await assert.rejects(translations.read(jobId, query), stale, "a plan change hides the old translation");
+  await assert.rejects(translations.translate(jobId, { ...command, commandId: randomUUID(), lang: "ro" }), stale);
+  const next = await crewBriefs.generate(jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+    trade: brief.trade, expectedVersion: brief.version, accessWindow: rehearsalWindow(), photoIds: [] });
+  const fresh = await translations.translate(jobId, { ...command, commandId: randomUUID(), expectedVersion: next.version });
+  const freshQuery = { ...query, expectedVersion: next.version };
+  assert.deepEqual(await translations.read(jobId, freshQuery), fresh);
+  await crewBriefs.generate(jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+    trade: brief.trade, expectedVersion: next.version, accessWindow: rehearsalWindow(), photoIds: [] });
+  await assert.rejects(translations.read(jobId, freshQuery), stale, "a newer brief hides the older brief's translation");
+});
+
 // Rule 29 for D5B-B's crew-briefs GET. It reads the plan (and opens it on first read), so it runs here, after the
 // plan tests, not in SX's early fixed list; joining sxRoutes puts it in the final signed-out case (c) too.
 test("D5B-B rule 29: the crew-briefs GET has a working positive control, then refuses cases a, b and d", async t => {

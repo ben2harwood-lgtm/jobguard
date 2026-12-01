@@ -4,7 +4,7 @@ import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
-import { briefMeetsContract, CREW_BRIEF_CONTENT_VERSION, type CrewBriefContent } from "./v2-crew-brief-repository.js";
+import { briefMeetsContract, CREW_BRIEF_CONTENT_VERSION, CrewBriefRepository, type CrewBriefContent } from "./v2-crew-brief-repository.js";
 import { briefLanguages, briefTextsForTranslation, FakeTranslator, translatedBriefContent, type Lang } from "./v2-brief-translator.js";
 
 // D4 (#1139): a brief made under older brief rules is kept but not handed back; it has to be made again. Its words
@@ -39,18 +39,28 @@ const columns = `trade, expected_version + 1 AS "briefVersion", lang, provider, 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 export class CrewBriefTranslationRepository {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool, private readonly briefs = new CrewBriefRepository(pool)) {}
+
+  // Desktop Codex P2 on 9cc23c0: only the trade's latest brief that still matches the plan may be translated or shown
+  // translated, so a plan change or a new brief from another tab can't leave an old translation looking current.
+  // Read before the translation transaction opens, so it never waits on a second pooled connection inside it.
+  private async isCurrent(context: VerifiedTenantContext, jobId: string, trade: string, expectedVersion: number) {
+    const [brief] = await this.briefs.read(context, jobId, { version: "v2-crew-brief-query.v1", trade });
+    return brief?.version === expectedVersion && brief.current === true;
+  }
 
   async read(context: VerifiedTenantContext, jobId: string, sessionId: string, input: CrewBriefTranslationQuery) {
     const parsed = crewBriefTranslationQueryV1.safeParse(input);
     if (!parsed.success) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_INVALID_QUERY");
     const query = parsed.data;
+    const current = await this.isCurrent(context, jobId, query.trade, query.expectedVersion);
     return withTenant(this.pool, context, async ({ $client }) => {
       await this.editor($client, sessionId);
       const { rows: [row] } = await $client.query<CrewBriefTranslation>(`SELECT ${columns}
         FROM app.v2_crew_brief_translation WHERE (tenant_id, job_id, trade, expected_version, lang) = ($1,$2,$3,$4,$5)`,
       [context.tenantId, jobId, query.trade, query.expectedVersion - 1, query.lang]);
       if (!row || row.content?.version !== CURRENT_BRIEF) throw new PracticeAccessError("NOT_FOUND");
+      if (!current) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
       return row;
     });
   }
@@ -59,6 +69,7 @@ export class CrewBriefTranslationRepository {
     const parsed = crewBriefTranslationCommandV1.safeParse(input);
     if (!parsed.success) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_INVALID_COMMAND");
     const command = parsed.data;
+    const current = await this.isCurrent(context, jobId, command.trade, command.expectedVersion);
     return withTenant(this.pool, context, async database => {
       const { $client } = database;
       const actor = await this.editor($client, sessionId);
@@ -80,7 +91,7 @@ export class CrewBriefTranslationRepository {
         SELECT content, expected_version + 1 AS "briefVersion" FROM app.v2_crew_brief
         WHERE (tenant_id, job_id, trade) = ($1,$2,$3) ORDER BY expected_version DESC LIMIT 1`,
       [context.tenantId, jobId, command.trade]);
-      if (!brief || brief.briefVersion !== command.expectedVersion || !briefMeetsContract(brief.content)) {
+      if (!brief || brief.briefVersion !== command.expectedVersion || !briefMeetsContract(brief.content) || !current) {
         throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
       }
       const key = [context.tenantId, jobId, command.trade, command.expectedVersion - 1, command.lang];

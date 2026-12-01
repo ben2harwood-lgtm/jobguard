@@ -25,6 +25,8 @@ export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief 
     const read = () => fetch(`${path}?${query}`, { cache: "no-store" });
     try {
       let response = await read();
+      // The server refuses to show a translation of a brief that is no longer the trade's current one.
+      if (response.status === 409) { setStale(true); throw new Error("STALE"); }
       if (response.status === 404) {
         if (replay.current?.lang !== lang) replay.current = { version: "v2-crew-brief-translation-command.v1",
           commandId: crypto.randomUUID(), trade: brief.trade, expectedVersion: brief.version, lang };
