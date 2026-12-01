@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-p-hosted-speech": {
+      "branches": [
+        "claude/project-thread-gkbltb"
+      ],
+      "note": "V2-SQ-P (T2): hosted speech-to-text for the practice spoken quote through the Workers AI binding; on-device voice stays as the fallback. No migration, no V2 table, no secret. Own lane file is implicitly permitted.",
+      "allow": [
+        "apps/web/wrangler.jsonc",
+        "apps/web/app/api/speech/transcribe/route.ts",
+        "apps/web/app/lib/hosted-speech-server.ts",
+        "apps/web/app/lib/hosted-speech-server.test.ts",
+        "apps/web/app/ui/hosted-speech.ts",
+        "apps/web/app/ui/hosted-speech.test.ts",
+        "apps/web/app/ui/hosted-dictation.test.tsx",
+        "apps/web/app/ui/local-dictation.tsx",
+        "apps/web/app/ui/jobguard-app.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/jobs/new/page.tsx",
+        "apps/web/app/ui/walk-it-retry.test.tsx",
+        "apps/web/worker-entry.mjs",
+        "apps/web/worker-speech-gate.mjs",
+        "apps/web/worker-speech-gate.test.ts",
+        "apps/web/app/lib/audio-duration.ts",
+        "apps/web/app/lib/audio-duration.test.ts",
+        "apps/web/app/lib/speech-quota.ts",
+        "apps/web/app/lib/speech-quota.test.ts",
+        "apps/web/speech-quota/worker.mjs",
+        "apps/web/speech-quota/wrangler.jsonc",
+        "apps/web/test/fixtures/audio/**"
+      ]
+    }
+  }
+}
