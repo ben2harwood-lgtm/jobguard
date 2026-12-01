@@ -77,11 +77,15 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
   const mimeType = recorderType();
   let settled = false, gotData = false;
-  type Run = { recorder: MediaRecorder; chunks: Blob[]; started: number; measured: boolean; heard: boolean };
+  // broken: the recorder errored, or stopped by itself before we asked, so its audio is incomplete.
+  type Run = { recorder: MediaRecorder; chunks: Blob[]; started: number; measured: boolean; heard: boolean; broken: boolean };
   const begin = (): Run => {
     const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 });
-    const run: Run = { recorder, chunks: [], started: Date.now(), measured: false, heard: false };
+    const run: Run = { recorder, chunks: [], started: Date.now(), measured: false, heard: false, broken: false };
     recorder.ondataavailable = event => { if (event.data.size) { gotData = true; run.chunks.push(event.data); } };
+    // Tracked from the start, so a failure while recording is not mistaken later for a complete phrase.
+    recorder.onerror = () => { run.broken = true; run.chunks.length = 0; };
+    recorder.onstop = () => { run.broken = true; run.chunks.length = 0; };
     recorder.start(1000);
     return run;
   };
@@ -90,14 +94,16 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
     const blob = new Blob(run.chunks.splice(0), { type: (run.recorder.mimeType || mimeType || "audio/webm").split(";")[0] ?? "audio/webm" });
     return blob.size ? { blob, seconds, ...(run.measured && !run.heard ? { heard: false } : {}) } : null;
   };
-  // A run's clip once its recorder has stopped. A recorder that errors gives LOST_CLIP (shown as missed words); one whose
-  // stop event never comes gives what it has after STOP_WAIT_MS (LOST_CLIP if nothing), so Finish never waits for ever.
-  const finish = (run: Run) => new Promise<HostedPart | null>(resolve => {
+  // A run's clip once its recorder has stopped. A recorder that errored or stopped by itself, or a cut phrase that gives no
+  // audio, gives LOST_CLIP (shown as missed words); one whose stop event never comes gives what it has after STOP_WAIT_MS
+  // (LOST_CLIP if nothing), so Finish never waits for ever. Only the last run of a take may give nothing at all.
+  const finish = (run: Run, phrase: boolean) => new Promise<HostedPart | null>(resolve => {
+    if (run.broken) { resolve(LOST_CLIP); return; }
     let over = false;
     const end = (part: HostedPart | null) => { if (over) return; over = true; clearTimeout(wait); resolve(part); };
     const salvage = () => end(clipOf(run) ?? LOST_CLIP);
     const wait = setTimeout(salvage, STOP_WAIT_MS);
-    run.recorder.onstop = () => end(clipOf(run));
+    run.recorder.onstop = () => end(clipOf(run) ?? (phrase ? LOST_CLIP : null));
     run.recorder.onerror = () => { run.chunks.length = 0; end(LOST_CLIP); };
     try { run.recorder.stop(); } catch { salvage(); }
   });
@@ -131,7 +137,7 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
     try { next = begin(); } catch { segmenting = false; return; }
     const done = current; current = next; speechMs = 0; quietMs = 0;
     // Stop it now (so two runs never overlap for long); only the hand-over waits, so clips still arrive in order.
-    const finishing = finish(done);
+    const finishing = finish(done, true);
     pending = pending.then(() => finishing).then(clip => { if (clip && !cancelled) onSegment?.(clip); });
   };
   const ticker = onSegment ? setInterval(() => {
@@ -152,7 +158,7 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
       if (settled) return Promise.resolve(null);
       settled = true;
       const run = current;
-      const last = finish(run).then(clip => { release(); return clip; });
+      const last = finish(run, false).then(clip => { release(); return clip; });
       // Earlier phrases still finishing are handed over first, so the last clip always comes after them.
       return Promise.all([pending, last]).then(([, clip]) => clip);
     },
