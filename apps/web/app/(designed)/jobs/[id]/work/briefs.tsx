@@ -103,6 +103,16 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
   </article>;
 }
 
+// A refresh that started before a brief was saved can land after it. Keep the higher version of each trade's
+// brief, so the delayed response never puts an older brief back on screen.
+export function keepNewer(previous: View | undefined, next: View): View {
+  if (!previous) return next;
+  return { ...next, briefs: next.briefs.map(brief => {
+    const shown = previous.briefs.find(row => row.trade === brief.trade);
+    return shown && shown.version > brief.version ? shown : brief;
+  }).concat(previous.briefs.filter(row => !next.briefs.some(brief => brief.trade === row.trade))) };
+}
+
 export function Briefs({ jobId }: { jobId: string }) {
   const path = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/crew-briefs`;
   const [view, setView] = useState<View>();
@@ -122,7 +132,8 @@ export function Briefs({ jobId }: { jobId: string }) {
       const detail: unknown = (event as CustomEvent).detail;
       const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
       if (id !== jobId) return;
-      read<View>(path).then(data => { if (current) { setView(data); setProblem(false); } }).catch(() => { if (current) setProblem(true); });
+      read<View>(path).then(data => { if (current) { setView(previous => keepNewer(previous, data)); setProblem(false); } })
+        .catch(() => { if (current) setProblem(true); });
     };
     const names = [PLAN_SAVED_EVENT, JOB_SAVED_EVENT, "job-lifecycle-changed"];
     names.forEach(name => window.addEventListener(name, changed));
