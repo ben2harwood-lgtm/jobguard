@@ -27,7 +27,7 @@ const hooks = vi.hoisted(() => {
 vi.mock("react", async original => ({ ...await original<typeof React>(), ...hooks }));
 const hosted = vi.hoisted(() => ({
   supported: true, available: { available: true, maxSeconds: 120 },
-  recording: { stop: async () => ({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }) as { blob: Blob; seconds: number } | null, cancel: () => {} },
+  recording: { stop: async () => ({ blob: new Blob(["a"], { type: "audio/webm" }), seconds: 4 }) as { blob: Blob; seconds: number; heard?: boolean } | null, cancel: () => {} },
   result: { ok: true, text: "Kitchen. New worktop, £600." } as { ok: true; text: string } | { ok: false },
   calls: { start: 0, transcribe: 0, cancel: 0, probe: 0, prime: 0 },
   onLimit: null as null | (() => void),
@@ -36,7 +36,7 @@ const hosted = vi.hoisted(() => ({
   blocker: null as null | "no_microphone" | "no_recorder",
   micWait: null as null | Promise<void>,
   probeWait: null as null | Promise<void>,
-  onSegment: null as null | ((clip: { blob: Blob; seconds: number }) => void),
+  onSegment: null as null | ((clip: { blob: Blob; seconds: number; heard?: boolean }) => void),
   answer: null as null | ((clip: { blob: Blob }) => Promise<{ ok: true; text: string } | { ok: false }>),
 }));
 vi.mock("./hosted-speech", () => ({
@@ -45,7 +45,7 @@ vi.mock("./hosted-speech", () => ({
   primeHostedAudio: () => { hosted.calls.prime++; },
   SPEECH_LEVEL: 0.15,
   hostedSpeechAvailable: async () => { hosted.calls.probe++; if (hosted.probeWait) await hosted.probeWait; return hosted.available; },
-  startHostedRecording: async (_max: number, onLimit: () => void, onNoData: () => void, onSegment?: (clip: { blob: Blob; seconds: number }) => void) => {
+  startHostedRecording: async (_max: number, onLimit: () => void, onNoData: () => void, onSegment?: (clip: { blob: Blob; seconds: number; heard?: boolean }) => void) => {
     hosted.calls.start++; hosted.onLimit = onLimit; hosted.onNoData = onNoData; hosted.onSegment = onSegment ?? null;
     if (hosted.micWait) await hosted.micWait;
     return { stop: () => hosted.recording.stop(), cancel: () => { hosted.calls.cancel++; }, level: () => hosted.level, stopsAfterSeconds: 117 };
@@ -127,20 +127,57 @@ it("a second clip adds to the words already there", async () => {
   expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen, new worktop. Bathroom, retile.");
 });
 
-it("falls back to on-device voice when the speech service fails, and says so", async () => {
-  hosted.result = { ok: false };
+it("when the speech service fails it says why with the code, keeps the recording for one Try again, then moves to on-device voice", async () => {
+  hosted.result = { ok: false, code: "SPEECH_FAILED" } as never;
+  const s = solo();
+  s.render(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
+  let view = text(s.render());
+  expect(view).toContain("The speech service isn't working right now.");
+  expect(view).toContain("Code: SPEECH_FAILED");
+  expect(view).toContain(HOSTED_NOTICE); // not switched yet
+  expect(hosted.calls.transcribe).toBe(2); // the phrase was already resent once by itself
+  s.button("Try again")!.props.onClick(); await flush();
+  expect(hosted.calls.transcribe).toBe(3); // the same recording, sent once more
+  view = text(s.render());
+  expect(view).toContain(HOSTED_FALLBACK_MESSAGE("Talk through a quote"));
+  expect(view).toContain("Code: SPEECH_FAILED");
+  expect(view).toContain(LOCAL_NOTICE);
+  expect(s.button("Try again")).toBeUndefined();
+  expect(all(s.render(), node => node.type === "textarea")).toHaveLength(0);
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  expect(local.created).toBe(1);
+  expect(hosted.calls.start).toBe(1);
+});
+
+it("Try again that works puts the words in the review box", async () => {
+  hosted.result = { ok: false, code: "SPEECH_TIMED_OUT" } as never;
+  const s = solo();
+  s.render(); await flush();
+  s.button("Talk through a quote")!.props.onClick(); await flush();
+  s.button("Finish and show my words")!.props.onClick(); await flush();
+  expect(text(s.render())).toContain("The speech service took too long to answer.");
+  hosted.result = { ok: true, text: "Kitchen." };
+  s.button("Try again")!.props.onClick(); await flush();
+  expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen.");
+  expect(text(s.render())).not.toContain("Code:");
+});
+
+it.each([
+  ["DAILY_ALLOWANCE_USED", "Today's free speech allowance is used up."],
+  ["UNAUTHENTICATED", "Your practice session has ended. Reload the page to start again."],
+])("a refusal that a resend cannot fix (%s) says why and moves to on-device straight away", async (code, reason) => {
+  hosted.result = { ok: false, code } as never;
   const s = solo();
   s.render(); await flush();
   s.button("Talk through a quote")!.props.onClick(); await flush();
   s.button("Finish and show my words")!.props.onClick(); await flush();
   const view = text(s.render());
-  expect(view).toContain(HOSTED_FALLBACK_MESSAGE("Talk through a quote"));
+  expect(view).toContain(reason);
+  expect(view).toContain(`Code: ${code}`);
   expect(view).toContain(LOCAL_NOTICE);
-  expect(view).not.toContain(HOSTED_NOTICE);
-  expect(all(s.render(), node => node.type === "textarea")).toHaveLength(0);
-  s.button("Talk through a quote")!.props.onClick(); await flush();
-  expect(local.created).toBe(1);
-  expect(hosted.calls.start).toBe(1);
+  expect(s.button("Try again")).toBeUndefined();
 });
 
 it("uses on-device voice and its wording when the server says hosted speech is unavailable", async () => {
@@ -455,9 +492,40 @@ describe("words as you speak", () => {
     hosted.onSegment!(clipOf("c1")); hosted.onSegment!(clipOf("c2")); await flush();
     await reply("c1", { ok: true, text: "Kitchen." });
     await reply("c2", { ok: false });
+    await reply("c2", { ok: false }); // the automatic resend fails too
     s.button("Finish and show my words")!.props.onClick(); await flush();
     await reply("c3", { ok: true, text: "Tiles, £300." });
     expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. (missed a few words) Tiles, £300.");
+  });
+
+  it("a phrase the meter heard no speech in is not sent", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => ({ ...clipOf("quiet-end"), heard: false });
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!({ ...clipOf("silence"), heard: false });
+    hosted.onSegment!(clipOf("c1")); await flush();
+    expect(hosted.calls.transcribe).toBe(1);
+    await reply("c1", { ok: true, text: "Kitchen." });
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    expect(hosted.calls.transcribe).toBe(1);
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen.");
+  });
+
+  it("a failed phrase is resent once by itself; if that works, nothing is missed", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => null;
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!(clipOf("c1")); await flush();
+    await reply("c1", { ok: false });
+    await reply("c1", { ok: true, text: "Kitchen." });
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    expect(hosted.calls.transcribe).toBe(2);
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen.");
+    expect(text(s.render())).not.toContain("missed");
   });
 
   it("Cancel drops the take: nothing further is sent and late answers are ignored", async () => {

@@ -2,7 +2,8 @@
 // Nothing is saved in the browser: the clip lives in memory until the request is sent and is then dropped.
 
 export const HOSTED_SPEECH_ROUTE = "/api/speech/transcribe";
-export type HostedClip = { blob: Blob; seconds: number };
+/** heard: false when the meter worked and never reached speech level during the clip (it is then not sent). */
+export type HostedClip = { blob: Blob; seconds: number; heard?: boolean };
 /** level(): loudness now, 0 to 1, from the microphone stream on this device (nothing is sent); null if it can't be measured. */
 export type HostedRecording = { stop(): Promise<HostedClip | null>; cancel(): void; level(): number | null; stopsAfterSeconds: number };
 /** Loudness (from level()) treated as speech for the meter and the "can't hear you" message. */
@@ -21,7 +22,8 @@ export function primeHostedAudio(): void {
     void primed.resume?.()?.catch?.(() => {});
   } catch { primed = null; }
 }
-export type HostedTranscript = { ok: true; text: string } | { ok: false };
+/** code: the server's refusal code, "NETWORK" if no answer arrived, or "BAD_ANSWER" for an unexpected one. */
+export type HostedTranscript = { ok: true; text: string } | { ok: false; code?: string };
 
 export function hostedSpeechSupported(): boolean {
   return typeof window !== "undefined" && typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
@@ -66,10 +68,10 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
   const mimeType = recorderType();
   let settled = false, gotData = false;
-  type Run = { recorder: MediaRecorder; chunks: Blob[]; started: number };
+  type Run = { recorder: MediaRecorder; chunks: Blob[]; started: number; measured: boolean; heard: boolean };
   const begin = (): Run => {
     const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 });
-    const run: Run = { recorder, chunks: [], started: Date.now() };
+    const run: Run = { recorder, chunks: [], started: Date.now(), measured: false, heard: false };
     recorder.ondataavailable = event => { if (event.data.size) { gotData = true; run.chunks.push(event.data); } };
     recorder.start(1000);
     return run;
@@ -77,7 +79,7 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
   const clipOf = (run: Run): HostedClip | null => {
     const seconds = Math.min(maxSeconds, Math.max(1, Math.ceil((Date.now() - run.started) / 1000)));
     const blob = new Blob(run.chunks.splice(0), { type: (run.recorder.mimeType || mimeType || "audio/webm").split(";")[0] ?? "audio/webm" });
-    return blob.size ? { blob, seconds } : null;
+    return blob.size ? { blob, seconds, ...(run.measured && !run.heard ? { heard: false } : {}) } : null;
   };
   let current: Run;
   try { current = begin(); } catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
@@ -112,7 +114,7 @@ export async function startHostedRecording(maxSeconds: number, onLimit: () => vo
   const ticker = onSegment ? setInterval(() => {
     if (settled || !segmenting) return;
     const now = level();
-    if (now !== null) { if (now >= SPEECH_LEVEL) { speechMs += SEGMENT.tickMs; quietMs = 0; } else quietMs += SEGMENT.tickMs; }
+    if (now !== null) { current.measured = true; if (now >= SPEECH_LEVEL) { current.heard = true; speechMs += SEGMENT.tickMs; quietMs = 0; } else quietMs += SEGMENT.tickMs; }
     if ((now !== null && speechMs >= SEGMENT.minSpeechMs && quietMs >= SEGMENT.pauseMs) || Date.now() - current.started >= SEGMENT.maxMs) cut();
   }, SEGMENT.tickMs) : null;
   const release = () => {
@@ -151,8 +153,8 @@ export async function transcribeHostedClip(clip: HostedClip, signal?: AbortSigna
       method: "POST", credentials: "same-origin", cache: "no-store", ...(signal ? { signal } : {}), body: clip.blob,
       headers: { "Content-Type": clip.blob.type || "audio/webm", "X-Clip-Seconds": String(clip.seconds) },
     });
-    if (!response.ok) return { ok: false };
-    const body = await response.json() as { text?: unknown };
-    return typeof body.text === "string" ? { ok: true, text: body.text.trim() } : { ok: false };
-  } catch { return { ok: false }; }
+    const body = await response.json().catch(() => ({})) as { text?: unknown; code?: unknown };
+    if (!response.ok) return { ok: false, code: typeof body.code === "string" && /^[A-Z_]{1,40}$/.test(body.code) ? body.code : `HTTP_${response.status}` };
+    return typeof body.text === "string" ? { ok: true, text: body.text.trim() } : { ok: false, code: "BAD_ANSWER" };
+  } catch { return { ok: false, code: "NETWORK" }; }
 }

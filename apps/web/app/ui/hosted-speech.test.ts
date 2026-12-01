@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HOSTED_STOP_MARGIN_SECONDS, primeHostedAudio, startHostedRecording } from "./hosted-speech";
+import { HOSTED_STOP_MARGIN_SECONDS, primeHostedAudio, startHostedRecording, transcribeHostedClip } from "./hosted-speech";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -79,6 +79,17 @@ describe("words as you speak: one clip per phrase", () => {
     expect(recorders).toHaveLength(3);
   });
 
+  it("marks a clip the meter heard no speech in, so it is not sent", async () => {
+    const clips: { heard?: boolean }[] = [];
+    const recording = await startHostedRecording(120, () => {}, () => {}, clip => clips.push(clip));
+    pause(20_100); await Promise.resolve();
+    expect(clips).toHaveLength(1);
+    expect(clips[0]!.heard).toBe(false);
+    speak(500);
+    const last = await (async () => { const done = recording.stop(); await vi.runOnlyPendingTimersAsync(); return done; })();
+    expect(last!.heard).toBeUndefined(); // speech was heard: sent as usual
+  });
+
   it("if a new run cannot start, keeps recording one clip instead of losing words", async () => {
     const clips: unknown[] = [];
     await startHostedRecording(120, () => {}, () => {}, clip => clips.push(clip));
@@ -93,4 +104,14 @@ describe("words as you speak: one clip per phrase", () => {
     speak(25_000); pause(1_000);
     expect(recorders).toHaveLength(1);
   });
+});
+
+it("passes the server's refusal code to the screen, and names a lost request", async () => {
+  const clip = { blob: new Blob(["a"], { type: "audio/mp4" }), seconds: 2 };
+  const answer = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  expect(await transcribeHostedClip(clip, undefined, answer(415, { code: "UNREADABLE_AUDIO", fallback: true }))).toEqual({ ok: false, code: "UNREADABLE_AUDIO" });
+  expect(await transcribeHostedClip(clip, undefined, answer(500, { code: "<script>" }))).toEqual({ ok: false, code: "HTTP_500" });
+  expect(await transcribeHostedClip(clip, undefined, answer(200, { nothing: true }))).toEqual({ ok: false, code: "BAD_ANSWER" });
+  expect(await transcribeHostedClip(clip, undefined, (async () => { throw new TypeError("offline"); }) as unknown as typeof fetch)).toEqual({ ok: false, code: "NETWORK" });
+  expect(await transcribeHostedClip(clip, undefined, answer(200, { text: " Kitchen. " }))).toEqual({ ok: true, text: "Kitchen." });
 });

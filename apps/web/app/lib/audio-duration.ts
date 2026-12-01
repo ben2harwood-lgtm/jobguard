@@ -204,10 +204,20 @@ function descriptor(bytes: Uint8Array, at: number, end: number): { tag: number; 
  * for a byte, and the rate must agree with the sample entry's own rate.
  */
 function aacRate(bytes: Uint8Array, mp4a: Box): number | null {
-  // mp4a: 6 reserved + 2 index + 8 reserved + 2 channels + 2 size + 4 reserved + 4 rate (16.16) = 28 bytes, then boxes.
+  // mp4a: 6 reserved + 2 index + 2 version + 6 reserved + 2 channels + 2 size + 4 reserved + 4 rate (16.16) = 28 bytes,
+  // then 16 more bytes in a QuickTime version 1 entry or 36 in version 2 (Apple writers may use either), then boxes.
   if (mp4a.data + 28 > mp4a.end) return null;
-  const entryRate = readUint(bytes, mp4a.data + 24, 2);
-  const esdsList = (boxes(bytes, mp4a.data + 28, mp4a.end) ?? []).filter(b => b.type === "esds");
+  const version = readUint(bytes, mp4a.data + 8, 2);
+  if (version > 2) return null;
+  const childrenAt = mp4a.data + [28, 44, 64][version]!;
+  // Version 2 keeps the real rate as a 64-bit float after the fixed part; versions 0 and 1 as 16.16 at byte 24.
+  const entryRate = version === 2
+    ? (childrenAt <= mp4a.end ? new DataView(bytes.buffer, bytes.byteOffset + mp4a.data + 32, 8).getFloat64(0) : 0)
+    : readUint(bytes, mp4a.data + 24, 2);
+  const children = boxes(bytes, childrenAt, mp4a.end) ?? [];
+  // QuickTime may wrap esds in a 'wave' box.
+  const wave = children.find(b => b.type === "wave");
+  const esdsList = [...children, ...(wave ? boxes(bytes, wave.data, wave.end) ?? [] : [])].filter(b => b.type === "esds");
   if (esdsList.length !== 1) return null;
   const esdsBox = esdsList[0]!;
   if (esdsBox.data + 4 > esdsBox.end || bytes[esdsBox.data] !== 0) return null; // version 0

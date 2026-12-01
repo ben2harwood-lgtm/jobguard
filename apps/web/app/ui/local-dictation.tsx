@@ -60,7 +60,21 @@ export const HOSTED_PROBE_TIMEOUT_MS = 4_000;
 export const HOSTED_FINISH_LABEL = "Finish and show my words";
 /** Seconds of no speech, after starting, before the screen says it can't hear anything. */
 export const QUIET_SECONDS = 5;
-type Take={controller:AbortController;next:number;appended:number;outstanding:number;results:Map<number,string|null>;words:(string|null)[];ended:boolean;discarded:boolean};
+type Take={controller:AbortController;next:number;appended:number;outstanding:number;results:Map<number,string|null>;words:(string|null)[];ended:boolean;discarded:boolean;clips:Map<number,HostedClip>;codes:Map<number,string>;retried:boolean};
+/** A plain reason for each refusal the speech service can give; the code is shown beside it in small text. */
+export function hostedFailureReason(code:string):string{
+  switch(code){
+    case "DAILY_ALLOWANCE_USED":return "Today's free speech allowance is used up.";
+    case "TOO_MANY_CLIPS":return "You've recorded a lot in the last hour. Wait a few minutes and try again.";
+    case "UNAUTHENTICATED":return "Your practice session has ended. Reload the page to start again.";
+    case "SPEECH_TIMED_OUT":return "The speech service took too long to answer.";
+    case "NETWORK":return "The recording didn't reach the speech service. Check the internet connection.";
+    case "UNREADABLE_AUDIO":case "UNSUPPORTED_AUDIO":case "INVALID_CLIP":case "CLIP_TOO_LARGE":case "CLIP_TOO_LONG":return "The speech service couldn't read this recording.";
+    default:return "The speech service isn't working right now.";
+  }
+}
+// Trying again cannot help these, so the screen goes straight to on-device voice (still saying why).
+const NO_RETRY=new Set(["DAILY_ALLOWANCE_USED","UNAUTHENTICATED"]);
 export const MISSED_WORDS = "(missed a few words)";
 /** The words of a take so far, in order; a clip that failed shows as a marker the person can fix in review. */
 const spoken = (words:(string|null)[])=>words.map(word=>word===null?MISSED_WORDS:word.trim()).filter(Boolean).join(" ");
@@ -76,6 +90,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   const hosted=useRef<HostedRecording|null>(null),hostedLimit=useRef(0),request=useRef<AbortController|null>(null),hostedUsed=useRef(false);
   const[pendingClip,setPendingClip]=useState<HostedClip|null>(null);
   const take=useRef<Take|null>(null),[liveWords,setLiveWords]=useState("");
+  const[retry,setRetry]=useState<Take|null>(null),[failureCode,setFailureCode]=useState<string|null>(null);
   // Proof of hearing while a hosted take records: loudness, time so far, and whether it has been quiet too long.
   const[meter,setMeter]=useState<{level:number|null;elapsed:number;quiet:boolean;left:number}>({level:null,elapsed:0,quiet:false,left:0});
   const ticker=useRef<ReturnType<typeof setInterval>|null>(null);
@@ -136,11 +151,16 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     stopTicker();recording.cancel();hosted.current=null;take.current?.controller.abort();take.current=null;request.current=null;setLiveWords("");setListening(false);setMode("local");setMessage(HOSTED_NO_DATA_MESSAGE(startLabel));
   }
   // One hosted take: its clips (one per phrase) are sent as they end and their words shown in order as they come back.
-  function newTake():Take{const t:Take={controller:new AbortController(),next:0,appended:0,outstanding:0,results:new Map(),words:[],ended:false,discarded:false};take.current=t;request.current=t.controller;setLiveWords("");return t}
+  function newTake():Take{setRetry(null);const t:Take={controller:new AbortController(),next:0,appended:0,outstanding:0,results:new Map(),words:[],ended:false,discarded:false,clips:new Map(),codes:new Map(),retried:false};take.current=t;request.current=t.controller;setLiveWords("");return t}
   function sendPart(t:Take,clip:HostedClip){
-    const n=t.next++;t.outstanding++;
-    void transcribeHostedClip(clip,t.controller.signal).then(result=>{
+    // A phrase the meter heard no speech in is not sent: it would only cost and come back empty.
+    if(clip.heard===false)return;
+    const n=t.next++;t.outstanding++;t.clips.set(n,clip);
+    // A phrase that fails is sent once more by itself before it counts as missed.
+    const once=()=>transcribeHostedClip(clip,t.controller.signal);
+    void once().then(first=>first.ok||t.controller.signal.aborted?first:once()).then(result=>{
       if(!active.current||take.current!==t||t.controller.signal.aborted)return;
+      if(result.ok)t.clips.delete(n);else t.codes.set(n,result.code??"BAD_ANSWER");
       t.results.set(n,result.ok?result.text:null);t.outstanding--;
       while(t.results.has(t.appended)){t.words.push(t.results.get(t.appended)!);t.results.delete(t.appended);t.appended++}
       setLiveWords(spoken(t.words));maybeFinish(t);
@@ -148,11 +168,16 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   }
   function maybeFinish(t:Take){
     if(take.current!==t||!t.ended||t.outstanding>0)return;
-    take.current=null;request.current=null;setTranscribing(false);setLiveWords("");
-    if(t.words.length===0){if(!t.discarded)failed("no_speech");return}
-    // Every clip failed: the service is not working for this person now, so voice moves to this device.
-    if(t.words.every(word=>word===null)){setMode("local");setMessage(HOSTED_FALLBACK_MESSAGE(startLabel));return}
+    request.current=null;setTranscribing(false);setLiveWords("");
+    const code=[...t.codes.values()][0]??null;setFailureCode(code);
+    if(t.words.length===0){take.current=null;if(!t.discarded)failed("no_speech");return}
+    // Every clip failed: say why, keep the recording, and offer one resend before voice moves to this device.
+    if(t.words.every(word=>word===null)){
+      if(!t.retried&&code&&!NO_RETRY.has(code)){setRetry(t);setMessage(hostedFailureReason(code));return}
+      take.current=null;setRetry(null);setMode("local");setMessage(`${hostedFailureReason(code??"")} ${HOSTED_FALLBACK_MESSAGE(startLabel)}`);return}
+    take.current=null;setRetry(null);
     const text=spoken(t.words);
+    if(code)setMessage(`${hostedFailureReason(code)} Some words were missed; you can fix them below.`);
     if(!text){failed("no_speech");return}
     hostedUsed.current=true;raw.current.push(text);setFinalText(old=>`${old}${old?" ":""}${text}`.trim());
   }
@@ -168,6 +193,21 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     if(clip)sendPart(t,clip);
     t.ended=true;maybeFinish(t);
   }
+  // One resend of the clips that failed, with the same recording; a second failure moves voice to this device.
+  function retryTake(){
+    const t=retry;if(!t||take.current!==t)return;
+    setRetry(null);setMessage("");setFailureCode(null);setTranscribing(true);t.retried=true;request.current=t.controller;
+    for(const [n,clip] of t.clips){
+      t.outstanding++;
+      void transcribeHostedClip(clip,t.controller.signal).then(result=>{
+        if(!active.current||take.current!==t||t.controller.signal.aborted)return;
+        if(result.ok){t.words[n]=result.text;t.codes.delete(n);t.clips.delete(n)}else t.codes.set(n,result.code??"BAD_ANSWER");
+        t.outstanding--;maybeFinish(t);
+      });
+    }
+    maybeFinish(t);
+  }
+  function useDeviceInstead(){const t=retry;setRetry(null);setFailureCode(null);if(t){t.controller.abort();if(take.current===t)take.current=null}setMode("local");setMessage(HOSTED_FALLBACK_MESSAGE(startLabel))}
   function sendPending(){
     const clip=pendingClip,t=take.current;if(!clip||!t)return;
     setPendingClip(null);setMessage("");setTranscribing(true);
@@ -175,7 +215,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   }
   async function tap(){
     if(busy.current||checking||applyDisabled||listening||transcribing||pendingClip)return;
-    setMessage("");
+    setMessage("");setFailureCode(null);if(retry){retry.controller.abort();if(take.current===retry)take.current=null;setRetry(null)}
     if(mode==="hosted"&&!adapter){await tapHosted();return}
     if(adapter&&availability==="installed"){start(adapter);return}
     const value=adapter??createLocalSpeechAdapter(percent=>{if(active.current)setMessage(`Loading on-device voice: ${percent}%`)});
@@ -195,7 +235,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   function stopLoading(){stopped.current=true;setAskingMic(false);cancelLocalSpeech(engine.current);setLoading(false);setMessage("")}
   // Drops only the clip waiting after the time limit; the words already in the box, and any edits to them, stay.
   function discardPending(){setPendingClip(null);setMessage("");const t=take.current;if(t){t.ended=true;t.discarded=true;maybeFinish(t)}}
-  function cancelHosted(){stopTicker();hosted.current?.cancel();hosted.current=null;request.current?.abort();request.current=null;take.current=null;setLiveWords("");setTranscribing(false);setFinishing(false);setPendingClip(null)}
+  function cancelHosted(){stopTicker();setRetry(null);hosted.current?.cancel();hosted.current=null;request.current?.abort();request.current=null;take.current=null;setLiveWords("");setTranscribing(false);setFinishing(false);setPendingClip(null)}
   function start(value:LocalSpeechAdapter){if(value.configuration.language!=="en-GB"||!value.configuration.processLocally||value.configuration.remoteFallback){setAvailability("unavailable");return}recordingSnapshot.current={text:finalText,rawLength:raw.current.length,hosted:hostedUsed.current};setMessage("");setInterim("");seen.current.clear();setEngineUsed("local");setListening(true);try{session.current=value.start({interim:setInterim,final:(text,id)=>{if(seen.current.has(id))return;seen.current.add(id);raw.current.push(text);setFinalText(old=>`${old}${old?" ":""}${text}`.trim());setInterim("")},error:code=>{session.current?.cancel();session.current=null;setListening(false);setInterim("");failed(listeningFailure(code))},end:()=>{session.current=null;setListening(false);setInterim("")}})}catch{cancelLocalSpeech(value);setListening(false);failed("failed")}}
   function stop(){if(hosted.current){void stopHosted();return}session.current?.stop();setInterim("")}
   function cancel(){
@@ -227,6 +267,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     {liveWords&&<div data-testid="words-so-far" aria-live="polite"><strong>Words so far</strong><p>{liveWords}</p></div>}
     {interim&&<p className="dictation-interim" data-testid="interim-transcript"><span>Provisional: </span>{interim}</p>}
     {finalText&&<><label htmlFor="dictation-final">Words to review</label><textarea id="dictation-final" disabled={applyDisabled} value={finalText} onChange={e=>{if(!applyDisabled)setFinalText(e.target.value)}}/><button type="button" className={buttonClass} disabled={applyDisabled||recordingHosted||transcribing||!!pendingClip} onClick={()=>{if(applyDisabled||recordingHosted||transcribing||pendingClip)return;cancelHosted();session.current?.cancel();cancelLocalSpeech(engine.current);setListening(false);if(hostedUsed.current)onUse(finalText,raw.current.join(" "),"hosted");else onUse(finalText,raw.current.join(" "))}}>Use these words</button></>}
-    {message&&<p role="status">{message}</p>}
+    {message&&<p role="status">{message}{failureCode&&<> <small data-testid="speech-code">Code: {failureCode}</small></>}</p>}
+    {retry&&<><button type="button" className={buttonClass} onClick={retryTake}>Try again</button><button type="button" className={buttonClass} onClick={useDeviceInstead}>Use on-device voice instead</button></>}
   </section>;
 }
