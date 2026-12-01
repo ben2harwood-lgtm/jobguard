@@ -113,17 +113,26 @@ export function keepNewer(previous: View | undefined, next: View): View {
   }).concat(previous.briefs.filter(row => !next.briefs.some(brief => brief.trade === row.trade))) };
 }
 
+// Every read takes a ticket; only the newest read may land, so a slower earlier one (with an old trade list or an
+// old current flag on the same brief version) is dropped.
+export function readSequence() {
+  let latest = 0;
+  return () => { const ticket = ++latest; return () => ticket === latest; };
+}
+
 export function Briefs({ jobId }: { jobId: string }) {
   const path = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/crew-briefs`;
   const [view, setView] = useState<View>();
   const [problem, setProblem] = useState(false);
   const [reload, setReload] = useState(0);
+  const [ticket] = useState(readSequence);
   useEffect(() => {
     let current = true;
+    const newest = ticket();
     setView(undefined); setProblem(false);
-    read<View>(path).then(data => { if (current) setView(data); }).catch(() => { if (current) setProblem(true); });
+    read<View>(path).then(data => { if (current && newest()) setView(data); }).catch(() => { if (current && newest()) setProblem(true); });
     return () => { current = false; };
-  }, [path, reload]);
+  }, [path, reload, ticket]);
   // A plan edit, quote save or lifecycle change on this page can add, drop or outdate a trade's brief.
   // Reread in place, keeping the cards (and any half-filled form) mounted.
   useEffect(() => {
@@ -132,13 +141,14 @@ export function Briefs({ jobId }: { jobId: string }) {
       const detail: unknown = (event as CustomEvent).detail;
       const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
       if (id !== jobId) return;
-      read<View>(path).then(data => { if (current) { setView(previous => keepNewer(previous, data)); setProblem(false); } })
-        .catch(() => { if (current) setProblem(true); });
+      const newest = ticket();
+      read<View>(path).then(data => { if (current && newest()) { setView(previous => keepNewer(previous, data)); setProblem(false); } })
+        .catch(() => { if (current && newest()) setProblem(true); });
     };
     const names = [PLAN_SAVED_EVENT, JOB_SAVED_EVENT, "job-lifecycle-changed"];
     names.forEach(name => window.addEventListener(name, changed));
     return () => { current = false; names.forEach(name => window.removeEventListener(name, changed)); };
-  }, [jobId, path]);
+  }, [jobId, path, ticket]);
   const trades = [...new Set([...(view?.trades ?? []), ...(view?.briefs.map(brief => brief.trade) ?? [])])];
   return <section aria-label="Crew briefs" id="work-briefs">
     <Card title="Briefs" sub="One brief per trade" action={<Tag tone="blue">Internal · Unsent</Tag>}>
