@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-mig-2104": {
+      "branches": [
+        "codex/sandbox/mig-2104-csv-cell"
+      ],
+      "note": "Migration 2104 (Ben approved as 2089, 30 Nov 2026): app.cb_csv_cell protects a formula starter after leading whitespace, matching packages/core csv-cell.ts. Practice data only.",
+      "test": "pnpm --filter @jobguard/core exec vitest run src/csv-cell.test.ts",
+      "allow": [
+        "packages/db/migrations/2104_cb_csv_cell_space_formula.sql",
+        "packages/db/test/migration-proofs/2104_cb_csv_cell_space_formula.proof.json",
+        "packages/core/src/csv-cell.ts",
+        "packages/core/src/csv-cell.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts",
+        "packages/ai/src/redteam/rt07-boundaries.test.ts",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md"
+      ]
+    }
+  }
+}
