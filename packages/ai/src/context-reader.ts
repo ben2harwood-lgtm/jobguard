@@ -263,7 +263,11 @@ function sameUnit(unit: string, perWord: string): boolean {
 const vatQuestion = (value: string) => `Confirm VAT: you said “${value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`;
 // #1132 pre-review 7309821189 P1-3: a number followed by price words ("eighty including parts", "250 cash", "300 labour")
 // may be the price, never a count: it is left for the price question.
-const notCounted = /^(?:coats?|days?|weeks?|hours?|men|lads|pounds|quid|grand|hundred|thousand|times|layers|percent|metres?|meters?|square|sq|m2|m²|of|the|a|an|and|or|to|in|on|for|at|cash|labou?r|including|inc|incl|plus|parts|materials?|all|total|ex|excl|excluding|vat|net|gross|odd|ish|only|flat|fixed|supplied|fitted|altogether|each|apiece|per|quote|quoted|tops|max|maximum|minimum|min)$/iu;
+const notCounted = /^(?:coats?|days?|weeks?|hours?|men|lads|pounds|quid|grand|hundred|thousand|times|layers|percent|metres?|meters?|square|sq|m2|m²|of|the|a|an|and|or|to|in|on|for|at)$/iu;
+// RT-FIX-21 fail-safe round: a price word after a number ("eighty including parts", "250 cash") is not a count, and
+// a describing word ("2 fitted wardrobes") may hide one. Either way the number is never kept and a later number is
+// never taken in its place (pre-review 7310501904 P1-3/P1-4): a number above one before these words asks.
+const priceOrDescribingWord = /^(?:cash|labou?r|including|inc|incl|plus|parts|materials?|all|total|ex|excl|excluding|vat|net|gross|odd|ish|only|flat|fixed|supplied|fitted|altogether|each|apiece|per|quote|quoted|tops|max|maximum|minimum|min)$/iu;
 
 type Field<T> = { value: T; provenance: { kind: "extracted"; span: { sourceId: string; sourceVersion: 1; start: number; end: number } }
   | { kind: "inferred" | "defaulted"; note: string } };
@@ -382,6 +386,11 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       if (/^(?:no|or|sorry|actually|make)$/iu.test(words[0]!) || /\b(?:no|or|sorry|actually)\s+$/iu.test(description.slice(0, match.index))) {
         questions.push(`You said “${match[0]}”. Check how many for “${label()}”; corrections are not applied.`);
         break;
+      }
+      if (counted && count !== null && priceOrDescribingWord.test(words[0]!)) {
+        if (count > 1 && price.value !== null) questions.push(`Check how many for “${label()}”: “${match[0].trim()}” may be a count or part of the price.`);
+        if (count > 1) break;
+        continue;
       }
       if (!counted || notCounted.test(words[0]!) || count === null || count < 1 || /^(?:one)$/iu.test(match[1]!) && /^(?:of|more)$/iu.test(words[0]!)) continue;
       // A count sits directly before what it counts, in the same item. Unsure which thing it belongs to: open and ask.

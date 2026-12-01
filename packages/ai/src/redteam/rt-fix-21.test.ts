@@ -601,3 +601,44 @@ describe("RT-FIX-21 reader fail-safe round", () => {
     }
   }, 120_000);
 });
+
+// Pre-review 7310501904 on aeab3d6c: four inputs the base reader asked about were kept by the fail-safe round. Every
+// pre-review example from both 1 Dec rounds is pinned here and above, so one fix cannot silently undo another.
+describe("RT-FIX-21 fail-safe round 2: pre-review examples stay asked", () => {
+  const all = { capture: (t: string) => parseCaptureFixture("s", t), reader: (t: string) => readSpokenJob("s", t) };
+  const asked = (job: { questions: unknown[] }) => job.questions.map(q => JSON.stringify(q)).join("\n");
+  const priced = (job: { lines: { unitPricePence: { value: number | null } }[] }) => job.lines.map(line => line.unitPricePence.value).filter(value => value !== null);
+  it.each(["Fit the front door £400. Customer is giving us £100.", "Fit the front door £400. She is handing me £100 tomorrow.",
+    "Fit the front door £400. Customer handing us £100.", "Fit the front door £400. They handed over £100."])("P1-1: giving and handing money is a payment, never work: %j", text => {
+    for (const job of Object.values(all).map(read => read(text))) {
+      expect(priced(job)).toEqual([40000]);
+      expect(job.lines).toHaveLength(1);
+      expect(asked(job)).toMatch(/100/u);
+    }
+  });
+  it.each(["Tile the bathroom. Bathroom all in £500. Bathroom all in £600 given the access.", "Rewire the kitchen. Kitchen all in £2500. Kitchen all in £3000 wired and tested."])(
+    "P1-2: a work word like given or wired never hides a competing room total: %j", text => {
+      const job = readSpokenJob("s", text);
+      expect(job.areaPrices).toEqual([]);
+      expect(asked(job)).toMatch(/more than one price/u);
+    });
+  it.each([["Fit 2 fitted wardrobes £1200.", "2"], ["Fit 3 supplied doors £450.", "3"], ["Replace 2 fixed panes £300.", "2"]] as const)(
+    "P1-3: a count before a describing word is asked, never hidden: %j", (text, count) => {
+      const job = readSpokenJob("s", text);
+      expect(asked(job)).toContain(count);
+      expect(asked(job)).toMatch(/how many|each/iu);
+    });
+  it.each(["Fit two fitted wardrobes, three doors on each, at £400 each.", "Hang two fitted blinds and three curtains at £40 each.", "Fit two supplied radiators plus four valves at £50 each."])(
+    "P1-4: a later number for another noun is never taken as the count: %j", text => {
+      const job = readSpokenJob("s", text);
+      for (const line of job.lines) expect(["3", "4"]).not.toContain(line.quantity.value);
+      expect(job.questions.length).toBeGreaterThan(0);
+    });
+  it("P2-5: a left handed door keeps its price", () => {
+    expect(priced(readSpokenJob("s", "Fit a left handed door £250."))).toEqual([25000]);
+    expect(paymentWords.test("givenchy wallpaper")).toBe(false);
+  });
+  it("ordinary counts with describing words before no price still read", () => {
+    expect(readSpokenJob("s", "Fit six sockets").lines[0]!.quantity.value).toBe("6");
+  });
+});
