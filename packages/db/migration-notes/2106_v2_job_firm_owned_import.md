@@ -178,3 +178,9 @@ a party no visible job reaches is hidden, failing closed.
   resolves a `customer_portal` subject through `customer_portal_grant`, and `v2_audit_hidden` reads a grant's or a
   customer session's job, so receipts and audit events follow. A Q99 knock-on test checks that the issuing firm reads
   every row and the other firm none.
+
+## Saved audit exports (desktop P1 on cb445907)
+
+- A saved export's file holds the full events its firm could read. `app.audit_export` gains `v2_firm_key`, filled by
+  the insert with the bound firm, and a restrictive runtime policy makes a practice-tenant export its saving firm's
+  only. An export with no firm (saved before 2106) is nobody's. The catalog moves the table from practiceEmpty to firm.

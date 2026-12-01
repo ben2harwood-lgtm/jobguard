@@ -3154,6 +3154,27 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
     sourceText, createHash("sha256").update(sourceText).digest("hex")]);
   assert.deepEqual([await sourcesSeen(owner, [unclaimedSource]), await sourcesSeen(other, [unclaimedSource])], [0, 0],
     "an unclaimed source is hidden from both firms");
+  // Desktop P1 on cb445907: a saved audit export is the firm that saved it's only; one saved with no firm is nobody's.
+  const savedExport = async (scope, id) => withTenant(runtime, scope, async db => {
+    await appendAuditBatch(db, [{ id, version: "audit.v1", actorRef: `membership:${actorId}`, eventType: "audit.export.created",
+      subjectType: "audit-export", subjectRef: id, payload: { references: { environment: "synthetic_demo" }, classifications: { action: "security" } } }]);
+    await db.$client.query(`INSERT INTO app.audit_export (tenant_id, id, actor_membership_id, created_at, entry_count, head_hash, file)
+      VALUES ($1, $2, $3, now(), 1, $4, '{"version":"audit-export-file.v1","entries":["Fictional hidden event"]}')`,
+    [DEMO_TENANT_ID, id, actorId, "6".repeat(64)]);
+  });
+  const ownerExport = randomUUID();
+  await savedExport(owner, ownerExport);
+  // A firmless export, as one saved before 2106 would be, on an existing event (the chain is left as it is).
+  const { rows: [{ id: legacyExport }] } = await asAdmin(`INSERT INTO app.audit_export (tenant_id, id, actor_membership_id,
+      created_at, entry_count, head_hash, file, v2_firm_key)
+    SELECT e.tenant_id, e.id, $2, now(), 1, $3, '{"version":"audit-export-file.v1"}', NULL FROM app.audit_event e
+    WHERE e.tenant_id = $1 AND NOT EXISTS (SELECT FROM app.audit_export x WHERE (x.tenant_id, x.id) = (e.tenant_id, e.id))
+    ORDER BY e.sequence LIMIT 1 RETURNING id`, [DEMO_TENANT_ID, actorId, "7".repeat(64)]);
+  const exportsSeen = async scope => withTenant(runtime, scope, async db => [
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.audit_export WHERE id = $1", [ownerExport])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.audit_export WHERE id = $1", [legacyExport])).rows[0].n]);
+  assert.deepEqual(await exportsSeen(owner), [1, 0], "the owner reads its own saved export; a firmless one is nobody's");
+  assert.deepEqual(await exportsSeen(other), [0, 0], "the other firm reads neither");
   // An imported job no firm imported is visible to no practice firm, its "importer" included.
   assert.equal(await jobRow(owner, orphanJob), 0);
   for (const table of populated) assert.equal(await rowsOf(owner, table, orphanJob), 0, `${table} orphan rows`);

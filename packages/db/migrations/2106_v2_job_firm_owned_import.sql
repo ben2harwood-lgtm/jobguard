@@ -403,6 +403,14 @@ BEGIN
     AND app.v2_job_hidden(p.tenant_id, p.job_id::text))); END $fn$;
   REVOKE ALL ON FUNCTION app.v2_capture_source_hidden_claim(uuid, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_capture_source_hidden_claim(uuid, uuid) TO jobguard_runtime;
+  -- Desktop P1 on cb445907: a saved audit export's file holds the full events its firm could read. In the shared
+  -- practice tenant it records the firm that saved it (the bound firm, filled in by the insert) and is that firm's only;
+  -- an export saved before 2106, with no firm, is nobody's.
+  ALTER TABLE app.audit_export ADD COLUMN IF NOT EXISTS v2_firm_key text DEFAULT app.current_firm_profile_key();
+  DROP POLICY IF EXISTS v2_practice_firm ON app.audit_export;
+  CREATE POLICY v2_practice_firm ON app.audit_export AS RESTRICTIVE FOR ALL TO jobguard_runtime
+    USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR v2_firm_key = app.current_firm_profile_key())
+    WITH CHECK (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid OR v2_firm_key = app.current_firm_profile_key());
   -- Desktop P1 on 7068b0f7: in the shared practice tenant a source no proposal claims is nobody's, so it fails closed.
   -- The capture command writes the source and its proposal in one transaction, so a committed source is claimed; an
   -- unclaimed one is a legacy or seeded row (2001 hid the fixed practice source by id). Other tenants keep the
