@@ -192,3 +192,18 @@ a party no visible job reaches is hidden, failing closed.
   an event when a row of any job table recorded with it is on a hidden job. The table list is generated from the
   catalog when the migration runs, each table gets a `(tenant_id, audit_event_id)` index, and both the audit policy and
   `v2_audit_chain` use it. Q89 plants both events and checks that the other firm reads neither and gets stubs in its chain.
+
+## Audit events hidden by default (desktop P1s on 9f03281f and 868ec337, made structural)
+
+- In the practice tenant an audit event is now hidden unless it resolves. `app.v2_audit_event_jobs` resolves an event
+  to jobs through any id it names (a job, quote document, customer link grant or session), any job table's row recorded
+  with it (`audit_event_id`), or, failing those, its subject id as a row of any job table (a supplier document for
+  `supplier_facts.confirmed`). Both table lists come from the catalog when the migration runs.
+  `app.v2_audit_event_hidden` shows an event only when its jobs are all visible, when it names a decision,
+  authorization or outbox action (whose rules decide), or when its subject type is job-free (`audit-export`,
+  `crew_contact`, `firm_profile`, `price_book_rate`, listed in practice-catalog.json's `auditJobFree`). The audit
+  policy and `v2_audit_chain` use it; receipts keep `v2_audit_hidden`.
+- The Q98 catalog test runs the live resolver over every practice event the seed wrote and fails on any event type
+  that resolves to nothing and isn't job-free, so a new command can't add an event that skips the rule. It also checks
+  that the job-free list in the policy matches the catalog. Q89 covers a supplier confirmation (the owner reads it, the
+  other firm doesn't, and the other firm's chain stubs it).

@@ -1,10 +1,10 @@
 {
-  "about": "Q98 V2-FL-CATALOG. Every relation jobguard_runtime can read that the firm-lock guard's job-bound catalog does not cover (no job_id, no foreign key into a job table), sorted into one class. firm: a runtime read rule that names the bound firm (checked in the policy text). views: a security_invoker view, so its tables' own rules apply. noJobData: no column can name a job, its customer, site, money or text. practiceEmpty: a contractor or enterprise table that holds no row in the shared practice tenant (checked at the end of the seed run). The seed test fails on a relation in no class or in two, on a class rule that doesn't hold, and on an entry that no longer exists.",
+  "about": "Q98 V2-FL-CATALOG. Every relation jobguard_runtime can read that the firm-lock guard's job-bound catalog does not cover (no job_id, no foreign key into a job table), sorted into one class. firm: a runtime read rule that names the bound firm (checked in the policy text). views: a security_invoker view, so its tables' own rules apply. noJobData: no column can name a job, its customer, site, money or text. practiceEmpty: a contractor or enterprise table that holds no row in the shared practice tenant (checked at the end of the seed run). The seed test fails on a relation in no class or in two, on a class rule that doesn't hold, and on an entry that no longer exists. auditJobFree: audit subject types that name no job; in the practice tenant every other event is hidden unless it resolves to jobs (v2_audit_event_hidden), checked by the same test.",
   "firm": {
     "app.action_attempt": "2106: follows its outbox row's authorization (v2_outbox_hidden)",
     "app.action_authorization": "2106: follows its decision (v2_decision_hidden)",
     "app.action_outbox": "2106: follows its authorization (v2_authorization_hidden)",
-    "app.audit_event": "2106 (Q100): an event naming a hidden job, or a quote document, decision, authorization, outbox action or customer link of one, or recorded with a hidden job's row (v2_audit_hidden, v2_audit_rows_hidden)",
+    "app.audit_event": "2106 (Q100): hidden by default in the practice tenant; shown when it resolves to jobs the firm can see, names a visible decision, authorization or outbox action, or has a job-free subject (v2_audit_event_hidden)",
     "app.audit_export": "2106: a saved export is the bound firm's that saved it (v2_firm_key = current_firm_profile_key); one saved with no firm is nobody's",
     "app.capture_source": "2106: a source claimed by a hidden job's proposal (v2_capture_source_hidden_claim); in the practice tenant an unclaimed source fails closed",
     "app.command_receipt": "2106: a receipt naming a hidden job, quote document or decision (v2_receipt_hidden)",
@@ -76,5 +76,11 @@
     "app.team": "contractor teams",
     "app.team_membership": "contractor teams",
     "app.work_order_current": "contractor work orders"
+  },
+  "auditJobFree": {
+    "audit-export": "an audit export's own event; its file is the saving firm's only (v2_firm_key)",
+    "crew_contact": "a firm crew contact record (keyed by the bound firm)",
+    "firm_profile": "the bound firm's profile",
+    "price_book_rate": "a firm price book rate (keyed by the bound firm)"
   }
 }

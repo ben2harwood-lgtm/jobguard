@@ -312,25 +312,89 @@ BEGIN
   $fn$;
   REVOKE ALL ON FUNCTION app.v2_audit_hidden(uuid, text, jsonb) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_audit_hidden(uuid, text, jsonb) TO jobguard_runtime;
-  -- Desktop P1 on 9f03281f: an event can name a row of a job instead of the job (a discrepancy review names its
-  -- finding, a supplier supersession its fact revision). Every such command writes its job row with the event's id in
-  -- audit_event_id, so an event is also hidden when any job table's row recorded with it is on a hidden job. That table
-  -- list is read from the catalog as this migration runs, and each lookup goes by (tenant, audit event).
+  -- Desktop P1s on 9f03281f and 868ec337, made structural at the coordinator's ask: in the shared practice tenant an
+  -- audit event is hidden by default. It is shown only when it resolves to jobs and none of them is hidden, when it
+  -- names a decision, authorization or outbox action (whose own rules above decide), or when its subject type is one of
+  -- the job-free types below (firm settings and exports, which name no job). An event resolves to a job through:
+  --   * any id it names that is a job, a quote document, a customer link grant or session;
+  --   * any job table's row recorded with it (audit_event_id), such as a discrepancy review or supplier supersession;
+  --   * failing those, its subject id as the id of a row in any job table, such as a supplier document.
+  -- Both table lists are read from the catalog as this migration runs. The seed's catalog test fails when an event
+  -- type its run writes neither resolves nor is job-free, so a new command can't add an event that bypasses this.
   EXECUTE format($def$
-  CREATE OR REPLACE FUNCTION app.v2_audit_rows_hidden(t uuid, e uuid)
-  RETURNS boolean
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  CREATE OR REPLACE FUNCTION app.v2_audit_event_jobs(t uuid, sr text, p jsonb, e uuid)
+  RETURNS uuid[]
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
   AS $fn$
-    SELECT EXISTS (SELECT 1 FROM (%s) j WHERE app.v2_job_hidden(t, j.job_id::text));
+  DECLARE
+    ids uuid[];
+    subject uuid := CASE WHEN sr ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN sr::uuid END;
+    jobs uuid[];
+  BEGIN
+    SELECT array_agg(DISTINCT lower(m.id[1])::uuid) INTO ids FROM regexp_matches(sr || ' ' || coalesce(p::text, ''),
+      '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id);
+    SELECT array_agg(DISTINCT q.job) INTO jobs FROM (
+      SELECT x.id AS job FROM app.job x WHERE x.tenant_id = t AND x.id = ANY (ids)
+      UNION ALL SELECT x.job_id FROM app.quote_document_version x WHERE x.tenant_id = t AND x.id = ANY (ids)
+      UNION ALL SELECT x.job_id FROM app.customer_portal_grant x WHERE x.tenant_id = t AND x.id = ANY (ids)
+      UNION ALL SELECT x.job_id FROM app.customer_portal_session x WHERE x.tenant_id = t AND x.id = ANY (ids)%s) q
+    WHERE q.job IS NOT NULL;
+    IF jobs IS NULL AND subject IS NOT NULL THEN
+      SELECT array_agg(DISTINCT q.job) INTO jobs FROM (SELECT NULL::uuid AS job WHERE false%s) q WHERE q.job IS NOT NULL;
+    END IF;
+    RETURN jobs;
+  END
   $fn$;
-  $def$, (SELECT coalesce(string_agg(format('SELECT x.job_id FROM %s x WHERE x.tenant_id = t AND x.audit_event_id = e',
-      c.oid::regclass), E'\n      UNION ALL ' ORDER BY c.oid::regclass::text), 'SELECT NULL::uuid AS job_id WHERE false')
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
-      AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
-        AND a.attname IN ('tenant_id', 'job_id', 'audit_event_id') AND a.atttypid = 'uuid'::regtype) = 3));
-  REVOKE ALL ON FUNCTION app.v2_audit_rows_hidden(uuid, uuid) FROM PUBLIC;
-  GRANT EXECUTE ON FUNCTION app.v2_audit_rows_hidden(uuid, uuid) TO jobguard_runtime;
+  $def$,
+    (SELECT coalesce(string_agg(format(E'\n      UNION ALL SELECT x.job_id FROM %s x WHERE x.tenant_id = t AND x.audit_event_id = e',
+        c.oid::regclass), '' ORDER BY c.oid::regclass::text), '')
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
+        AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+          AND a.attname IN ('tenant_id', 'job_id', 'audit_event_id') AND a.atttypid = 'uuid'::regtype) = 3),
+    (SELECT coalesce(string_agg(format(E'\n        UNION ALL SELECT x.job_id FROM %s x WHERE x.tenant_id = t AND x.id = subject',
+        c.oid::regclass), '' ORDER BY c.oid::regclass::text), '')
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p') AND c.relname <> 'job'
+        AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+          AND a.attname IN ('tenant_id', 'job_id', 'id') AND a.atttypid = 'uuid'::regtype) = 3));
+  REVOKE ALL ON FUNCTION app.v2_audit_event_jobs(uuid, text, jsonb, uuid) FROM PUBLIC;
+
+  CREATE OR REPLACE FUNCTION app.v2_audit_event_hidden(t uuid, st text, sr text, p jsonb, e uuid)
+  RETURNS boolean
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$
+  DECLARE
+    jobs uuid[] := app.v2_audit_event_jobs(t, sr, p, e);
+    firm text;
+  BEGIN
+    IF jobs IS NOT NULL THEN
+      firm := app.current_firm_profile_key();
+      -- v2_job_hidden's rule, with the firm read once.
+      IF EXISTS (SELECT 1 FROM app.job x WHERE x.tenant_id = t AND x.id = ANY (jobs)
+        AND NOT (CASE WHEN x.practice_session_digest IS NOT NULL
+            THEN coalesce(firm = 'practice:' || x.practice_session_digest, false)
+          WHEN x.provenance = 'imported' AND x.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
+            THEN app.v2_firm_owns_imported_job(x.tenant_id, x.id)
+          ELSE true END)) THEN RETURN true; END IF;
+    END IF;
+    -- The decision, authorization and outbox rules (v2_audit_hidden's tail) apply whether or not a job resolved.
+    IF app.v2_audit_hidden(t, sr, p) THEN RETURN true; END IF;
+    IF jobs IS NOT NULL THEN RETURN false; END IF;
+    IF EXISTS (SELECT 1 FROM regexp_matches(sr || ' ' || coalesce(p::text, ''),
+        '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)
+      WHERE EXISTS (SELECT 1 FROM app.decision d WHERE d.tenant_id = t AND d.id = lower(m.id[1])::uuid)
+        OR EXISTS (SELECT 1 FROM app.action_authorization a WHERE a.tenant_id = t AND a.id = lower(m.id[1])::uuid)
+        OR EXISTS (SELECT 1 FROM app.action_outbox o WHERE o.tenant_id = t AND o.id = lower(m.id[1])::uuid)) THEN
+      RETURN false;
+    END IF;
+    -- Job-free subject types: kept in step with practice-catalog.json's auditJobFree by the seed's catalog test.
+    RETURN st IS NULL OR st <> ALL (ARRAY['audit-export', 'crew_contact', 'firm_profile', 'price_book_rate']);
+  END
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid) TO jobguard_runtime;
+  DROP FUNCTION IF EXISTS app.v2_audit_rows_hidden(uuid, uuid);
   FOR rel IN SELECT c.oid::regclass AS r, c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'app' AND c.relkind = 'r'
       AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
@@ -343,7 +407,7 @@ BEGIN
   DROP POLICY IF EXISTS v2_practice_job_audit ON app.audit_event;
   CREATE POLICY v2_practice_job_audit ON app.audit_event AS RESTRICTIVE FOR SELECT TO jobguard_runtime
     USING (tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid
-      OR NOT (app.v2_audit_hidden(tenant_id, subject_ref, payload) OR app.v2_audit_rows_hidden(tenant_id, id)));
+      OR NOT app.v2_audit_event_hidden(tenant_id, subject_type, subject_ref, payload, id));
 
   -- The audit export verifies the whole chain, so it can't read through the policy above. This checked definer returns
   -- the bound tenant's chain in order, with each hidden event cut to a stub: its sequence and its two hashes, nothing
@@ -366,7 +430,7 @@ BEGIN
         e.previous_hash::text, e.event_hash::text, h.hidden
       FROM app.audit_event e
       CROSS JOIN LATERAL (SELECT e.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
-        AND (app.v2_audit_hidden(e.tenant_id, e.subject_ref::text, e.payload) OR app.v2_audit_rows_hidden(e.tenant_id, e.id)) AS hidden) h
+        AND app.v2_audit_event_hidden(e.tenant_id, e.subject_type, e.subject_ref::text, e.payload, e.id) AS hidden) h
       WHERE e.tenant_id = t ORDER BY e.sequence;
   END
   $fn$;

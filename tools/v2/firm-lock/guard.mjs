@@ -169,8 +169,39 @@ export async function firmLockFailures(admin) {
 
 // Q98 V2-FL-CATALOG: every relation runtime can read, beyond the job-bound catalog above.
 export function practiceCatalogClasses() {
-  const { about: _about, ...classes } = JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8"));
+  const { about: _about, auditJobFree: _jobFree, ...classes } = JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8"));
   return classes;
+}
+
+// Audit subject types that name no job (2106's v2_audit_event_hidden lets them through by type).
+export function auditJobFreeTypes() {
+  return Object.keys(JSON.parse(readFileSync(new URL("./practice-catalog.json", import.meta.url), "utf8")).auditJobFree ?? {}).sort();
+}
+
+// Practice-tenant audit events that resolve to no job, name no decision, authorization or outbox action, and have no
+// job-free subject: the ones 2106 hides from every firm. Runs 2106's own resolver, copied into this session's temporary
+// schema as the admin (who reads every row), so the check can't drift from the policy.
+export async function unresolvedAuditEvents(admin, tenantId, jobFree, excludeActor) {
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: [{ def }] } = await client.query("SELECT pg_get_functiondef('app.v2_audit_event_jobs(uuid, text, jsonb, uuid)'::regprocedure) AS def");
+    await client.query(def.replace(/FUNCTION app\.v2_audit_event_jobs/u, "FUNCTION pg_temp.v2_audit_event_jobs_probe")
+      .replace(/\bSECURITY DEFINER\b/u, ""));
+    const { rows } = await client.query(`SELECT DISTINCT e.subject_type, e.event_type FROM app.audit_event e
+      WHERE e.tenant_id = $1 AND e.actor_ref <> $3 AND e.subject_type <> ALL ($2::text[])
+        AND pg_temp.v2_audit_event_jobs_probe(e.tenant_id, e.subject_ref, e.payload, e.id) IS NULL
+        AND NOT EXISTS (SELECT 1 FROM regexp_matches(e.subject_ref || ' ' || coalesce(e.payload::text, ''),
+            '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi') AS m(id)
+          WHERE EXISTS (SELECT 1 FROM app.decision d WHERE d.tenant_id = e.tenant_id AND d.id = lower(m.id[1])::uuid)
+            OR EXISTS (SELECT 1 FROM app.action_authorization a WHERE a.tenant_id = e.tenant_id AND a.id = lower(m.id[1])::uuid)
+            OR EXISTS (SELECT 1 FROM app.action_outbox o WHERE o.tenant_id = e.tenant_id AND o.id = lower(m.id[1])::uuid))
+      ORDER BY 1, 2`, [tenantId, jobFree, excludeActor]);
+    return rows.map(row => `${row.subject_type} ${row.event_type}`);
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
 }
 
 export async function runtimeReadable(admin) {

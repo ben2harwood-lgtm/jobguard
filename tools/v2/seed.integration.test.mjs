@@ -23,7 +23,7 @@ import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
 import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
-import { firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable } from "./firm-lock/guard.mjs";
+import { auditJobFreeTypes, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -3179,9 +3179,9 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   // the job; the job row each writes records the event. Both events are the owner's only, in reads and in the chain.
   const [reviewEvent, supersedeEvent, reviewRow, supersedeRow] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   await withTenant(runtime, owner, db => appendAuditBatch(db, [
-    { id: reviewEvent, version: "audit.v1", actorRef: "member:synthetic-builder", eventType: "discrepancy.dismissed",
+    { id: reviewEvent, version: "audit.v1", actorRef: "system:q89-fixture", eventType: "discrepancy.dismissed",
       subjectType: "discrepancy_finding", subjectRef: randomUUID(), payload: { hashes: { payloadHash: "8".repeat(64) }, classifications: { action: "operational" } } },
-    { id: supersedeEvent, version: "audit.v1", actorRef: "member:synthetic-builder", eventType: "supplier_bill.superseded",
+    { id: supersedeEvent, version: "audit.v1", actorRef: "system:q89-fixture", eventType: "supplier_bill.superseded",
       subjectType: "supplier_fact", subjectRef: randomUUID(), payload: { hashes: { payloadHash: "9".repeat(64) }, classifications: { action: "operational" } } }]));
   await asAdmin(`INSERT INTO app.discrepancy_review_outcome (id, tenant_id, job_id, finding_id, command_id, revision, outcome, reason,
       actor_ref, subject_ref, payload_hash, audit_event_id, created_at)
@@ -3197,7 +3197,21 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
       [DEMO_TENANT_ID, [reviewEvent, supersedeEvent]])).rows[0].n]);
   assert.deepEqual(await rowEvents(owner), [2, 2], "the owner reads both events, whole in its chain");
   assert.deepEqual(await rowEvents(other), [0, 0], "the other firm reads neither, and its chain cuts both to stubs");
+  // Desktop P1 on 868ec337: supplier fact confirmation names the supplier document (and its proposal), and writes no row
+  // recorded with the event. The document is a row of the job, so the event resolves to the job through its subject.
+  const [supplierDocument, confirmEvent] = [randomUUID(), randomUUID()];
+  await asAdmin(`INSERT INTO app.supplier_document (id, tenant_id, job_id, supplier_context, document_type, content_hash, status)
+    VALUES ($1, $2, $3, 'Fictional Supplier Ltd', 'invoice', $4, 'ready')`, [supplierDocument, DEMO_TENANT_ID, importedJob, "a".repeat(64)]);
+  await withTenant(runtime, owner, db => appendAuditBatch(db, [{ id: confirmEvent, version: "audit.v1", actorRef: "system:q89-fixture",
+    eventType: "supplier_facts.confirmed", subjectType: "supplier_document", subjectRef: supplierDocument,
+    payload: { references: { proposalId: randomUUID() }, hashes: { payloadHash: "a".repeat(64) }, classifications: { action: "operational" } } }]));
+  const confirmSeen = async scope => withTenant(runtime, scope, async db => [
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.audit_event WHERE id = $1", [confirmEvent])).rows[0].n,
+    (await db.$client.query("SELECT count(*)::int AS n FROM app.v2_audit_chain($1) c WHERE c.id = $2", [DEMO_TENANT_ID, confirmEvent])).rows[0].n]);
+  assert.deepEqual(await confirmSeen(owner), [1, 1], "the owner reads its supplier confirmation, whole in its chain");
+  assert.deepEqual(await confirmSeen(other), [0, 0], "the other firm reads none of it");
   // The planted rows go again, as the finding did, so Q96 copies the job tables it always has.
+  await asAdmin("DELETE FROM app.supplier_document WHERE id = $1", [supplierDocument]);
   await asAdmin("DELETE FROM app.discrepancy_review_outcome WHERE id = $1", [reviewRow]);
   await asAdmin("DELETE FROM app.supplier_bill_supersession WHERE id = $1", [supersedeRow]);
   // An imported job no firm imported is visible to no practice firm, its "importer" included.
@@ -4748,6 +4762,16 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
   const practiceRows = async relation => (await admin.query(`SELECT count(*)::int AS n FROM ${relation} WHERE tenant_id = $1`, [DEMO_TENANT_ID])).rows[0].n;
   assert.deepEqual(await practiceCatalogProblems(readable, jobBound, classes, practiceRows), [], "the practice catalog");
   assert.deepEqual(await firmLockFailures(admin), [], "and the job-bound tables it leaves to the firm-lock guard");
+  // Every audit event this run wrote in the practice tenant resolves to jobs, names an action row, or has a job-free
+  // subject; one that doesn't is hidden from every firm by 2106, and its command needs resolving. The job-free list
+  // here is the one in the policy.
+  const jobFree = auditJobFreeTypes();
+  const { rows: [{ src }] } = await admin.query("SELECT prosrc AS src FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure");
+  assert.deepEqual([...src.match(/ARRAY\[([^\]]*)\]/u)[1].matchAll(/'([^']+)'/gu)].map(m => m[1]).sort(), jobFree, "job-free subjects");
+  assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, jobFree, "system:q89-fixture"), [],
+    "practice audit events that resolve to no job");
+  assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, jobFree.filter(type => type !== "price_book_rate"), "system:q89-fixture"),
+    ["price_book_rate v2.price_book.rate_recorded"], "the check can fail");
   // The check can fail: a relation it doesn't know, a firm rule taken away, and practice rows in an "empty" table.
   const revisions = readable.find(row => row.relation === "app.customer_revision");
   const probe = [...readable.filter(row => row.relation !== "app.customer_revision"), { ...revisions, restrictive: [] },
