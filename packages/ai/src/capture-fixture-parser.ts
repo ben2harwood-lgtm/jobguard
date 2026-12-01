@@ -111,7 +111,7 @@ const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b/iu;
 // Articles still permit noun-led replacements ("make that a fire door £200");
 // all other correction filler keeps the existing unbounded amount-waiting grammar.
 // A price word as the object is always a correction subject ("make that price for the same work £200").
-const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|price|prices|figure|amount|cost|rate|total|charge|quote|sum|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand|price|prices|figure|amount|cost|rate|total|charge|quote|sum|slightly|bit|little|tad|lot|much|way|even|far|more|less|somewhat|rather|quite|very|it|one)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
+const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|price|prices|figure|amount|cost|rate|total|charge|quote|sum|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand|price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|slightly|bit|little|tad|lot|much|way|even|far|more|less|somewhat|rather|quite|very|it|one)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
 const ordinaryMakeThat = new RegExp(`^make\\s+that(?=${makeThatWork})`, "iu");
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
 export const spokenCorrection = new RegExp(
@@ -326,6 +326,9 @@ export function plainItemBoundary(text: string, i: number, start: number,
     // Bounded: only a clause that began with "make that" within the last 80 characters is checked.
     if (/\s/u.test(char) && i - start <= 80 && /^[\s,;.]*make\s+that\b/iu.test(text.slice(start, start + 16))
       && /^make\s+that(?:\s+[\p{L}’'-]+){1,3}$/iu.test(visibleWorkText(text.slice(start, i)).trim())
+      // RT-FIX-19 round 7: only while the predicate is still to come ("make that wall good paint the hall": at "paint"
+      // the predicate has ended, so the next item starts).
+      && /^(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\b/iu.test(nextAt(i + 1))
       && ordinaryMakeThat.test(visibleWorkText(text.slice(start, i + 1 + 40)).replace(/^[\s,;.]+/u, ""))) return 0;
     // Continuous speech: "strip out the old kitchen fit six base units" starts a new item at "fit".
     if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && (spokenVerb.test(nextAt(i + 1)) || ordinaryMakeThat.test(nextAt(i + 1)))
@@ -459,8 +462,9 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     if (cue && withdrawal.test(cue[0]) && isWork(head) && amounts(head).length && (!mentionedAmounts(said).length || repeatsNamed(said))
       // RT-FIX-19 round 5: the whole name decides ("cancel the front door" after "the back door …" names other work,
       // although both say "door"); the earlier work must carry every named word.
-      && named.length && !named.every(word => subjectWords(description(head)).includes(word))
-      && chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))) {
+      // RT-FIX-19 round 7: when the name fits this item AND an earlier one ("… back door £120 cancel the door" after
+      // "the front door £100"), it moves out too, so the cancellation is resolved against both and asks which one.
+      && named.length && chunks.slice(0, index).some(earlier => named.every(word => subjectWords(description(earlier.value)).includes(word)))) {
       separated.push({ ...chunk, value: head.replace(/[\s,;]+$/u, "") }, { ...chunk, value: chunk.value.slice(cue.index), start: chunk.start + cue.index });
     } else separated.push(chunk);
   }
@@ -760,7 +764,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   const structuredOnly = text.split(/\r?\n/u).every(line => !line.trim() || /^\s*(?:JOB|ITEM):/u.test(line));
   const wholeJobPrice = titles.length === 1 && stated?.pence !== null && stated !== undefined && structuredOnly
     // RT-FIX-19 round 5: a deposit, stage or part payment is never the whole-job price.
-    && !/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only|deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding)\b|[+~–—]|\d\s*-\s*£?\d/iu.test(titleValue!)
+    && !/\b(?:vat|about|around|roughly|approx(?:imately)?|from|up\s+to|between|plus|extra|excl(?:uding|\.)?|not\s+including|materials?|parts|labou?r\s+only|supply\s+only|fit\s+only|deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding|budget|estimate|estimated|quote|quoted|guide|provisional|ballpark)\b|[+~–—]|\d\s*-\s*£?\d/iu.test(titleValue!)
     && !/^\s*to\b/iu.test(titleValue!.slice(stated.index + stated.text.length))
     && !saidAmountOpen(titleValue!.slice(0, stated.index), titleValue!.slice(stated.index + stated.text.length))
     && fixedLinesMatchTotal(lines, stated.pence)
@@ -844,10 +848,9 @@ export function unplacedAmountQuestions(text: string, prices: JobRecordProposal[
   const said = mentionedAmounts(text), corrections = questions.filter(question => quotesItsCorrection(question, text));
   const asked = questions.filter(question => !quotesItsCorrection(question, text)).join("\n");
   const owned = corrections.length ? new Set(ownedAmounts(text, corrections, said).flatMap(set => [...set])) : new Set<number>();
-  const repeated = new Map<string, number>();
-  for (const amount of said) repeated.set(amount.text, (repeated.get(amount.text) ?? 0) + 1);
-  const correctionText = corrections.join("\n");
   return said.filter((amount, index) => !placed.has(`${amount.index}:${amount.index + amount.text.length}`)
-    && !mentionsAmount(asked, amount.text) && !owned.has(index) && !(repeated.get(amount.text)! === 1 && mentionsAmount(correctionText, amount.text)))
+    // RT-FIX-19 round 7: a quoted correction owns only the amounts its quote locates ("ten pounds" inside "a hundred and
+    // ten pounds" is not the earlier "ten pounds").
+    && !mentionsAmount(asked, amount.text) && !owned.has(index))
     .map(amount => `You said “${amount.text.slice(0, 380)}${amount.text.length > 380 ? "…" : ""}” (source characters ${amount.index + 1}-${amount.index + amount.text.length}). Which work is this price for? Confirm it before quoting.`);
 }

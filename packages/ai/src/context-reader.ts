@@ -70,7 +70,11 @@ export const spokenNumbers: SpokenNumberReader = {
     const stop = new Set(["that", "the", "this", "a", "an", "one", "bit", "item", "line", "price", "it", "and", "then"]);
     const nouns = (value: string) => (value.toLowerCase().match(/\p{L}+/gu) ?? []).filter(word => !stop.has(word));
     // RT-FIX-19 round 5: the whole name decides ("… back door £120 cancel the front door" names other work).
-    if (named && nouns(named[1]!).length && !nouns(named[1]!).every(word => nouns(ownBefore).includes(word))) ownAfter = "";
+    // RT-FIX-19 round 7: a name that also fits an earlier item ("cancel the door" after the front door and the back
+    // door) is ambiguous: it is asked about, never applied to this amount.
+    const earlierItems = itemClauses(before).slice(0, -1);
+    if (named && nouns(named[1]!).length && (!nouns(named[1]!).every(word => nouns(ownBefore).includes(word))
+      || earlierItems.some(item => nouns(named[1]!).every(word => nouns(item).includes(word))))) ownAfter = "";
     return saidAmountOpen(ownBefore, ownAfter, unit === undefined ? "open" : "line", unit);
   },
 };
@@ -93,7 +97,12 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
   if (structured) {
     const { questions: asked, ...money } = understanding, { questions: own, ...record } = structured;
     if (sameValue(understanding, structured)) return structured;
-    if (sameValue(money, record)) return { ...structured, questions: [...own, ...asked.filter(question => !own.some(item => sameValue(item, question)))] };
+    if (sameValue(money, record)) {
+      const merged = [...own, ...asked.filter(question => !own.some(item => sameValue(item, question)))];
+      // RT-FIX-19 round 7 (P3): the merged questions keep the contract's 200-question limit.
+      if (merged.length > 200) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
+      return { ...structured, questions: merged };
+    }
   }
   // Reader B must also reject retracted numbers, even when its own proposed output kept them.
   // Reuse the draft's correction targets, including back-references across sentences.
@@ -492,7 +501,7 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
   // RT-FIX-19 round 5: a record of only JOB and ITEM lines whose title amount is a deposit or part payment reads as the
   // capture grammar reads it ("JOB: Kitchen refit £300 deposit" is asked about, never a speech line priced £300).
   const recordOnly = text.split(/\r?\n/u).every(line => !line.trim() || /^\s*(?:JOB|ITEM):/u.test(line));
-  const partPayment = /\b(?:deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding)\b/iu;
+  const partPayment = /\b(?:deposits?|advance|up\s*-?\s*front|part(?:\s+|-)?payments?|stage(?:\s+payments?)?|instal(?:l)?ments?|retainer|retention|balance|first\s+payment|on\s+account|paid|payments?|received|refund(?:ed)?|owed|outstanding|budget|estimate|estimated|quote|quoted|guide|provisional|ballpark)\b/iu;
   if (!proposal.wholeJobPrice && !(recordOnly && partPayment.test(proposal.title.value) && mentionedAmounts(proposal.title.value).length)) return null;
   // A room named in the job title ("Kitchen refit") is where the items are, as the speech reader would place them.
   const titled = proposal.title.provenance.kind === "extracted" ? roomMention.exec(proposal.title.value) : null;

@@ -169,3 +169,31 @@ describe("RT-FIX-19 round 6", () => {
     expect(amountAccounting(swapped, text).issues).not.toEqual([]);
   });
 });
+
+// RT-FIX-19 round 7 (Ben allowed, 1 Dec 09:14): desktop review 7303375800. Each case failed before the fix.
+describe("RT-FIX-19 round 7", () => {
+  it.each(names.flatMap(name => ["estimate", "budget"].map(word => [name, word] as const)))("1: %s 'Make that %s higher at £120' is a correction: both amounts open", (name, word) => {
+    const output = readers[name](`Fit the door £100. Make that ${word} higher at £120.`);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+  });
+  it.each(names)("2: %s 'Make that wall good paint the hall £300' prices only the hall", name => {
+    expect(prices("Make that wall good paint the hall £300", name)).toEqual([["Make that wall good", null], ["paint the hall", 30000]]);
+  });
+  it.each(names)("3: %s a run-on 'cancel the door' after two doors asks which, and keeps both prices", name => {
+    const text = "Fit the front door £100 then fit the back door £120 cancel the door";
+    const output = readers[name](text);
+    expect(output.lines.map(line => line.unitPricePence.value)).toEqual([10000, 12000]);
+    expect(questionsOf(output).some(q => /Which line did you mean/u.test(q))).toBe(true);
+  });
+  it.each(names)("4: %s asks about the original 'ten pounds' although the correction says 'a hundred and ten pounds'", name => {
+    const text = "Fit door ten pounds. Make that a hundred and ten pounds.";
+    const output = readers[name](text);
+    expect(questionsOf(output).some(q => q.includes("source characters 10-19"))).toBe(true);
+    expect(amountAccounting(output, text).issues).toEqual([]);
+  });
+  it.each(names)("5: %s keeps a labelled budget in the title open", name => {
+    const output = readers[name]("JOB: Kitchen budget £300\nITEM: Fit units | £300");
+    expect("wholeJobPrice" in output ? output.wholeJobPrice : null).toBeNull();
+    expect(questionsOf(output).some(q => q.includes("£300"))).toBe(true);
+  });
+});

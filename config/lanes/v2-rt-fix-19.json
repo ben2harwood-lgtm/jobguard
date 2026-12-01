@@ -33,7 +33,16 @@
         "packages/db/src/capture-repository.ts",
         "packages/db/test/capture.integration.test.ts",
         "apps/api/src/capture/capture.application.ts",
-        "apps/api/src/capture/overlapping-retry.test.ts"
+        "apps/api/src/capture/overlapping-retry.test.ts",
+        "packages/ai/src/redteam/RT-05-speech-realism.test.ts",
+        "packages/ai/src/redteam/corpus/RT-01-money-words.v1.json",
+        "packages/ai/src/redteam/corpus/RT-02-qualifiers.v1.json",
+        "packages/ai/src/redteam/corpus/RT-04-structure.v1.json",
+        "packages/ai/src/redteam/corpus/RT-05-speech-realism.v1.json",
+        "packages/ai/src/redteam/corpus/RT-13-fuzz-metamorphic.v1.json",
+        "packages/ai/src/redteam/no-punctuation-findings.v1.json",
+        "packages/ai/src/redteam/no-punctuation.test.ts",
+        "apps/api/src/capture/replay-title.test.ts"
       ]
     }
   }
