@@ -33,7 +33,10 @@ test("V2-DUI-1a: empty draft message, then the designed review and customer-and-
   const jobId = savedCapture.jobId;
   await expect(page.getByTestId("proposal-line-count")).toHaveText("6");
   await page.getByRole("button", { name: "Check and edit my draft", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}/work$`, "u"));
+  // V2-SQ-N (#1132) opens the focused itemised review first; the designed review and customer-and-site card live on
+  // the job's work page, which is where this journey checks them.
+  await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}/review$`, "u"));
+  await page.goto(`/jobs/${jobId}/work`);
 
   const review = page.locator(".designed-review");
   const confirmScope = review.getByRole("button", { name: "Confirm scope", exact: true });
