@@ -10,7 +10,24 @@ export function fillRequest(lines: readonly QuoteLine[]) {
     description: line.description, unit: line.unit, trade: line.category ?? "", unitPricePence: null, quantity: line.quantity })) };
 }
 
-export type BookFill = { prices: Array<{ id: string; unitRatePence: number; name: string }>; open: number };
+export type BookFill = { prices: Array<{ id: string; unitRatePence: number; name: string; asked: string }>; open: number };
+
+/** What a line was priced as: a book price only lands on a line that still reads the same when the answer arrives. */
+export function askedAs(line: QuoteLine): string {
+  return JSON.stringify([line.description, line.quantity, line.unit, line.category ?? "", line.included]);
+}
+
+/** Whether a filled price may land on the line as it is now: still unpriced and unchanged since it was asked. */
+export function fillLands(line: QuoteLine, price: { asked: string }): boolean {
+  return line.unitRatePence === null && askedAs(line) === price.asked;
+}
+
+/** A book price no longer describes a line whose wording, quantity, unit or trade changed: the line needs a price again. */
+export function afterEdit(line: QuoteLine, patch: Partial<QuoteLine>): Partial<QuoteLine> {
+  const changesWhatWasPriced = (["description", "quantity", "unit", "category"] as const).some(key => key in patch && patch[key] !== line[key]);
+  return line.rateProvenance === "price_book" && !("unitRatePence" in patch) && changesWhatWasPriced
+    ? { ...patch, unitRatePence: null, rateProvenance: null } : patch;
+}
 
 /**
  * Pairs each priced answer with the line it was asked for. Only a price_book answer fills a line; a line the book
@@ -22,7 +39,7 @@ export function bookFill(lines: readonly QuoteLine[], priced: readonly PricedLin
   const prices: BookFill["prices"] = [];
   asked.forEach((line, index) => {
     const answer = priced[index]!;
-    if (answer.source === "price_book") prices.push({ id: line.id, unitRatePence: answer.unitPricePence, name: answer.rate.name });
+    if (answer.source === "price_book") prices.push({ id: line.id, unitRatePence: answer.unitPricePence, name: answer.rate.name, asked: askedAs(line) });
   });
   return { prices, open: asked.length - prices.length };
 }
