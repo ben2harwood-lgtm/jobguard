@@ -736,7 +736,8 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const tail = price.tail;
     // RT-FIX-21 repair 1 (P1-4): a room or whole-job price said including VAT is gross: never offered as a net price.
     // #1156 review 7309804065 P2: the gross figure still competes, so no other total for that room (or job) is offered.
-    if (grossVat.test(tail.slice(0, 40))) {
+    // #1168 desktop review 7330838065: the window counts words, not spaces, so a long gap cannot push the VAT words out.
+    if (grossVat.test(tail.replace(/\s+/gu, " ").slice(0, 40))) {
       questions.push({ text: `You said “${price.text.slice(0, 300)}”. That price includes VAT; confirm the price before VAT.` });
       if (price.room) grossRooms.push(keyOf(price.room)); else wholeJobConflict = true;
       continue;
