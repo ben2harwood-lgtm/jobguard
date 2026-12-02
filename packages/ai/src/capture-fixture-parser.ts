@@ -357,7 +357,9 @@ const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|e
 // #1156 desktop review 7317100003: "£300 VAT is included" / "VAT's included" is a gross price too.
 // #1168 desktop review 7330368021: one grammar for VAT-first inclusive words ("VAT is included", "VAT's included",
 // "VAT's all included", "VAT are all inc", "V.A.T. inclusive"), shared by the per-price and job-wide checks below.
-const vatFirstInclusive = String.raw`(?:vat|v\.\s?a\.\s?t\.?)(?:['’]s|\s{1,3}(?:is|are))?(?:\s{1,3}all)?\s{1,3}(?:inc|incl|included|inclusive|includes?)\b`;
+// #1168 desktop review 7330604589: any run of spaces between the words, as before. Each \s+ sits between fixed words,
+// so no two quantifiers compete for the same characters and a long run of spaces is scanned once.
+const vatFirstInclusive = String.raw`(?:vat|v\.\s?a\.\s?t\.?)(?:['’]s|\s+(?:is|are))?(?:\s+all)?\s+(?:inc|incl|included|inclusive|includes?)\b`;
 export const grossVat = new RegExp(String.raw`(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|(?<![\s,])[\s,]*\b${vatFirstInclusive}`, "iu");
 /** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
 export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;

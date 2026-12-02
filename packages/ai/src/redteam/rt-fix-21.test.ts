@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calculateNetLine, money, parseQuantity } from "@jobguard/core";
 import { extractCaptureFixture } from "../capture.js";
-import { allPricesGross, groupCount, parseCaptureFixture, paymentWords, saysPriceNumber } from "../capture-fixture-parser.js";
+import { allPricesGross, grossVat, groupCount, parseCaptureFixture, paymentWords, saysPriceNumber } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
 // RT-FIX-21 (V2 spoken-quote hardening for the voice demo). Each case failed before its fix.
@@ -669,7 +669,9 @@ describe("#1156 desktop review 7317100003: \"VAT is included\" after a price is 
     .reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0);
   it.each(["Paint the wall £300 VAT is included", "Paint the wall £300 VAT's included", "Paint the wall £300, VAT is all included.", "In the kitchen paint the wall £300 VAT is included.",
     // #1168 desktop review 7330368021.
-    "Paint the wall £300 VAT’s all included", "Paint the wall £300 VAT's all included."])(
+    "Paint the wall £300 VAT’s all included", "Paint the wall £300 VAT's all included.",
+    // #1168 desktop review 7330604589: extra spaces between the words.
+    "Paint the wall £300 VAT    included", "Paint the wall £300 VAT     is     all     included"])(
     "the net rate stays open in both readers, the builder is asked, and the saved proposal prices nothing: %s", async text => {
       expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
       expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
@@ -703,6 +705,7 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     // #1168 desktop review 7330368021: "VAT's all included", job-wide and with a scope.
     "Paint the wall £300. Tile the floor £200. VAT's all included.",
     "Paint the wall £300. Tile the floor £200, VAT’s all included in both.",
+    "Paint the wall £300. Tile the floor £200. VAT    is    included.",
   ])("no net rate is kept in either reader, the builder is asked, and the saved proposal prices nothing: %s", async text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
     expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
@@ -714,4 +717,11 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     expect(capture(text).lines.map(line => line.unitPricePence.value).slice(0, 2)).toEqual([30000, 20000]);
     expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value).slice(0, 2)).toEqual([30000, 20000]);
   });
+});
+
+it("#1168 desktop review 7330604589: long runs of spaces or repeated VAT words are scanned in linear time", () => {
+  const started = performance.now();
+  for (const text of [`Paint the wall £300 VAT${" ".repeat(50000)}x`, "vat ".repeat(20000), `£300 VAT is${" ".repeat(50000)}all`])
+    expect([grossVat.test(text), allPricesGross.test(text)]).toEqual([false, false]);
+  expect(performance.now() - started).toBeLessThan(5000);
 });
