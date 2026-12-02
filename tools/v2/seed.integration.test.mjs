@@ -4318,7 +4318,7 @@ test("FL-1: the core firm lock migration is safe to run twice", async () => {
   assert.deepEqual(await policies(), before);
 });
 
-// V2-AUTH-1 (Q81, migration 2112): a linked builder reads job proof and adds a progress photo and site complete.
+// V2-AUTH-1 (Q81, migration 2114): a linked builder reads job proof and adds a progress photo and site complete.
 // Main's ProofApplication, 0734's job_proof_requirement and lp6 are unchanged (the PX case above still pins that).
 const auth1Digest = sessionId => createHash("sha256").update(sessionId).digest("hex");
 const auth1Command = (action, fields = {}) => ({ version: "practice-proof-command.v1", action, commandId: randomUUID(), ...fields });
@@ -4562,12 +4562,12 @@ test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't re
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE job_id = $1", [jobId])).rows[0].n, 1);
 });
 
-test("AUTH-1 the 2112 migration is safe to run twice", async () => {
+test("AUTH-1 the 2114 migration is safe to run twice", async () => {
   const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation FROM pg_policy WHERE polname = 'v2_practice_firm'
     AND polrelid = ANY('{app.stage_completion,app.stage_review_event}'::regclass[]) ORDER BY 1`)).rows;
   const before = await policies();
   assert.deepEqual(before.map(row => row.relation), ["app.stage_completion", "app.stage_review_event"]);
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2112_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2114_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
 });
 
