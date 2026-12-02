@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import {
   appendAuditBatch, DEMO_MEMBERSHIP_ID, DEMO_TENANT_ID, EvidenceError, EvidenceService, listConfirmedPracticeScopes,
-  ProofApplicationRecords, ProofCommandError, ProofCommandService, readV2JobProofStatement, requireActiveActor,
+  ProofApplicationRecords, ProofCommandError, ProofCommandService, readV2JobProofStatement, RequestBindingRefusedError, requireActiveActor,
   v2ProofEditor, WatchdogError, withTenant, type TenantTransaction,
 } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
@@ -109,11 +109,7 @@ export class V2ProofApplication {
   /** The binding still holds, for the same member, inside this transaction. A revoked or expired credential makes the
    * database refuse with an authorization SQLSTATE (28000 or 42501); that is a refusal too, not an invalid proof. */
   private async bound(db: TenantTransaction, editor: string) {
-    const current = await this.editor(db).catch((error: unknown) => {
-      const code = (error as { code?: unknown })?.code;
-      if (code === "28000" || code === "42501") throw new ProofApplicationError("FORBIDDEN");
-      throw error;
-    });
+    const current = await this.editor(db).catch((error: unknown) => { throw refusal(error) ?? error; });
     if (current !== editor) throw new ProofApplicationError("FORBIDDEN");
   }
 
@@ -196,7 +192,7 @@ export class V2ProofApplication {
           objectVersionId: command.objectVersionId, evidenceType: current.requiredEvidenceType ?? "electrical_certificate" }, completing,
           // Desktop Codex P1: every transaction that changes the upload re-checks the binding, not only the registering one.
           db => this.bound(db, editor));
-      } catch (error) { throw error instanceof ProofApplicationError ? error : finalizeFailure(error); }
+      } catch (error) { throw error instanceof ProofApplicationError ? error : refusal(error) ?? finalizeFailure(error); }
       return this.get(jobId);
     }
     const current = await this.get(jobId);
@@ -216,6 +212,14 @@ export class V2ProofApplication {
     }
     return this.get(jobId);
   }
+}
+
+/** A credential revoked or expired mid-command: the request binding of a later transaction refuses it, or the database
+ * does with an authorization SQLSTATE. Either is a refusal, never an invalid proof. */
+function refusal(error: unknown) {
+  const code = (error as { code?: unknown })?.code;
+  return error instanceof RequestBindingRefusedError || code === "28000" || code === "42501"
+    ? new ProofApplicationError("FORBIDDEN") : undefined;
 }
 
 function asApplicationError(error: unknown) {
