@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateNetLine, money, parseQuantity } from "@jobguard/core";
+import { calculateNetLine, money, parseQuantity, toJobRecordProposal } from "@jobguard/core";
 import { extractCaptureFixture } from "../capture.js";
 import { allPricesGross, grossVat, groupCount, parseCaptureFixture, paymentWords, saysPriceNumber } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
@@ -675,7 +675,8 @@ describe("#1156 desktop review 7317100003: \"VAT is included\" after a price is 
     "the net rate stays open in both readers, the builder is asked, and the saved proposal prices nothing: %s", async text => {
       expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
       expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
-      expect(capture(text).questions.length).toBeGreaterThan(0);
+      expect(JSON.stringify(capture(text).questions)).toMatch(/confirm (?:each |the )?prices? before VAT/iu);
+      expect(JSON.stringify(readSpokenJob("s", text).questions)).toMatch(/confirm (?:each |the )?prices? before VAT/iu);
       expect(await totalSaved(text)).toBe(0);
     });
   it("\"VAT is not included\" keeps the said figure and still asks about VAT", () => {
@@ -735,7 +736,8 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
   ])("no net rate is kept in either reader, the builder is asked, and the saved proposal prices nothing: %s", async text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
     expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
-    expect(capture(text).questions.length).toBeGreaterThan(0);
+    expect(JSON.stringify(capture(text).questions)).toMatch(/confirm (?:each |the )?prices? before VAT/iu);
+    expect(JSON.stringify(readSpokenJob("s", text).questions)).toMatch(/confirm (?:each |the )?prices? before VAT/iu);
     expect(await totalSaved(text)).toBe(0);
   });
   it.each([
@@ -753,10 +755,13 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     "Paint the wall £300. Tile the floor £200 including V.A.T. across the whole job.",
     // #1181 desktop review 7352206768: a semicolon splits a row off, but no price is kept as net.
     "Paint the wall £300. Tile the floor £200, VAT's included; across the whole job.",
-  ])("#1181 desktop reviews 7350535551 and 7352206768: a job-wide scope that also splits off extra rows keeps no net rate in either reader: %s", async text => {
-    expect(capture(text).lines.every(line => line.unitPricePence.value === null)).toBe(true);
-    expect(readSpokenJob("s", text).lines.every(line => line.unitPricePence.value === null)).toBe(true);
-    expect(capture(text).questions.length).toBeGreaterThan(0);
+  ])("#1181 desktop reviews 7350535551 and 7352206768: a job-wide VAT qualifier creates exactly the two original work rows: %s", async text => {
+    expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
+    expect(capture(text).lines.map(line => line.description.value)).toEqual(["Paint the wall", "Tile the floor"]);
+    expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
+    expect(readSpokenJob("s", text).lines.map(line => line.description.value)).toEqual(["Paint the wall", "Tile the floor"]);
+    expect(JSON.stringify(capture(text).questions)).toMatch(/confirm (?:each |the )?prices? before VAT/iu);
+    expect(JSON.stringify(readSpokenJob("s", text).questions)).toMatch(/confirm (?:each |the )?prices? before VAT/iu);
     expect(await totalSaved(text)).toBe(0);
   });
   it.each(["VAT's not included", "VAT is not included"])("\"%s\" said job-wide is not read as gross: both figures are kept", phrase => {
@@ -783,4 +788,55 @@ describe("#1168 desktop review 7330838065: a room price said including VAT stays
       const saved = (await extractCaptureFixture("s", text, "rt-fix-21-vat-room-gap")).lines;
       expect(saved.reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0)).toBe(0);
     });
+});
+
+
+describe("#1181 reviews 7352635991 / 7352770471: VAT scope survives reading and proposal serialization", () => {
+  const beforeVat = /confirm (?:each |the )?prices? before VAT/iu;
+  const cases = [
+    ["Paint the wall £300. Tile the floor £200. In total £500, VAT is included.", ["Paint the wall", "Tile the floor"], [null, null], 0],
+    ["Paint the wall £300 V.A.T. is included.", ["Paint the wall"], [null], 0],
+    ["Paint the wall £300 V. A. T. is included.", ["Paint the wall"], [null], 0],
+    ["Paint the wall £300. Tile the floor £200, VAT is included throughout.", ["Paint the wall", "Tile the floor"], [null, null], 0],
+    ["Paint the wall £300 plus VAT. Tile the floor £200, VAT is included throughout.", ["Paint the wall", "Tile the floor"], [30000, null], 30000],
+    ["Paint the wall £300 including VAT; in the kitchen fit the units £200 plus VAT", ["Paint the wall", "fit the units"], [null, 20000], 20000],
+    ["Paint the wall £300. Tile the floor £200, VAT’s included; across the whole job.", ["Paint the wall", "Tile the floor"], [null, null], 0],
+    ["Paint the wall £300. Tile the floor £200, VAT is included, for the whole job.", ["Paint the wall", "Tile the floor"], [null, null], 0],
+    ["Paint the wall £300. Tile the floor £200 including VAT for this one.", ["Paint the wall", "Tile the floor"], [30000, null], 30000],
+  ] as const;
+  it.each(cases)("keeps exact rows, pence and the before-VAT request: %s", async (text, descriptions, prices, net) => {
+    const proposal = capture(text), reader = readSpokenJob("s", text);
+    // extractCaptureFixture validates/serializes the proposal returned to CaptureApplication for persistence.
+    const saved = await extractCaptureFixture("s", text, "rt-fix-21-vat-1181");
+    for (const job of [proposal, reader, saved]) {
+      // Preserve each reader's existing description format, including untrimmed net-VAT qualifiers.
+      const expected = job === reader ? descriptions : descriptions.map(description =>
+        description === "Paint the wall" && text.includes("£300 plus VAT") ? "Paint the wall £300 plus VAT"
+          : description === "fit the units" ? "fit the units £200 plus VAT"
+          : description === "Tile the floor" && text.includes("included, for the whole job") ? "Tile the floor £200, VAT is included, for the whole job" : description);
+      expect(job.lines.map(line => line.description.value)).toEqual(expected);
+      expect(job.lines.map(line => line.unitPricePence.value)).toEqual(prices);
+      const pricedLines = job === reader ? toJobRecordProposal(reader).lines : job.lines;
+      expect(pricedLines.reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0)).toBe(net);
+      expect(JSON.stringify(job.questions)).toMatch(beforeVat);
+    }
+    expect(reader.areaPrices).toEqual([]);
+    if (text.includes("£200 plus VAT")) {
+      for (const questions of [proposal.questions, reader.questions, saved.questions])
+        expect(JSON.stringify(questions)).toMatch(/Confirm VAT:.*£200 plus VAT/u);
+    }
+  });
+  it.each(["V.A.T.", "V. A. T."])("never offers the gross room price with terminal %s", async vat => {
+    const text = `Kitchen all in £600 ${vat} is included. Fit units.`;
+    const proposal = capture(text), reader = readSpokenJob("s", text);
+    const saved = await extractCaptureFixture("s", text, "rt-fix-21-vat-1181-room");
+    expect(reader.areaPrices).toEqual([]);
+    expect(reader.wholeJobPrice).toBeNull();
+    for (const job of [proposal, reader, saved]) {
+      expect(job.lines.map(line => line.description.value)).toEqual([job === reader ? "Fit units" : text]);
+      expect(job.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(JSON.stringify(job.questions)).toMatch(beforeVat);
+      expect(job.lines.reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0)).toBe(0);
+    }
+  });
 });
