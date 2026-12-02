@@ -693,6 +693,11 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     "Paint the wall £300. Tile the floor £200, VAT is included in all prices.",
     "Paint the wall £300. Tile the floor £200 VAT included on everything.",
     "Paint the wall £300. Tile the floor £200 including VAT on all of it.",
+    // #1168 desktop review 7330123507: "both" and other scopes wider than one price.
+    "Paint the wall £300. Tile the floor £200, VAT is included in both prices.",
+    "Paint the wall £300. Tile the floor £200, VAT's included in both.",
+    "Paint the wall £300. Tile the floor £200 inc VAT for the two of them.",
+    "Paint the wall £300. Tile the floor £200, VAT is included on each of them.",
   ])("no net rate is kept in either reader, the builder is asked, and the saved proposal prices nothing: %s", async text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
     expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);

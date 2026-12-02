@@ -358,6 +358,8 @@ const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|e
 export const grossVat = /(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|(?<![\s,])[\s,]*\bvat(?:\s+(?:is|are)(?:\s+all)?|['’]s)?\s+(?:inc(?:l|luded|lusive)?)\b/iu;
 /** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
 export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
+/** A scope wider than one price after VAT words: "in all prices", "on both", "for each of them", "across the lot". */
+const vatScope = String.raw`(?:in|on|for|across|throughout|to)\s+(?:all|both|every|each|everything|the\s+lot|the\s+whole|them|these|those|(?:the\s+)?(?:two|three|four|five|six|several|whole)|(?:the\s+|my\s+|our\s+)?(?:prices|figures|amounts|items|jobs|lines))\b`;
 /** "All prices include VAT": every price said is gross. */
 const listedPricesGross = new RegExp([
   // RT-FIX-21 repair 5 (#1132 P1-2): "Prices inc VAT", "All prices quoted include VAT", "That all includes VAT".
@@ -367,10 +369,11 @@ const listedPricesGross = new RegExp([
   // A total said including VAT: the line prices that make it up include VAT too.
   String.raw`\b(?:in\s+total|total|altogether|all\s+in|comes?\s+to|adds?\s+up\s+to)\b[^.!?;]{0,40}?\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\b`,
   String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\s+(?:in\s+total|altogether|all\s+in|overall)\b`,
-  // #1168 desktop review 7329995358: VAT words with a job-wide scope are job-wide even straight after a price
-  // ("£200, VAT's included in all prices", "£200 including VAT on everything").
-  String.raw`\b(?:vat|v\.a\.t\.?)(?:['’]s)?\s+(?:(?:is|are)\s+)?(?:all\s+)?(?:inc|incl|included|inclusive|includes?)\.?\s+(?:in|on|for|across|throughout)\s+(?:all|every|each|everything|the\s+lot|the\s+whole)\b`,
-  String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|includes?|included|with)\s+(?:the\s+)?(?:vat|v\.a\.t\.?)\s+(?:in|on|for|across|throughout)\s+(?:all|every|each|everything|the\s+lot|the\s+whole)\b`,
+  // #1168 desktop reviews 7329995358 and 7330123507: VAT words with a scope wider than one price are job-wide even
+  // straight after a price ("£200, VAT's included in all prices", "£200 including VAT on everything", "VAT is included
+  // in both prices", "£200 inc VAT for the two of them"). A wrongly wide reading only asks; a narrow one keeps net.
+  String.raw`\b(?:vat|v\.a\.t\.?)(?:['’]s)?\s+(?:(?:is|are)\s+)?(?:all\s+)?(?:inc|incl|included|inclusive|includes?)\.?\s+${vatScope}`,
+  String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|includes?|included|with)\s+(?:the\s+)?(?:vat|v\.a\.t\.?)\s+${vatScope}`,
 ].join("|"), "iu");
 // #1132 pre-review 7309821189 P1-6, general fail-safe: VAT-inclusive words anywhere that do not follow an amount ("All
 // inc VAT.", "Everything I've quoted includes VAT", "VAT is included in all prices", "£300 and £200, both including VAT",
