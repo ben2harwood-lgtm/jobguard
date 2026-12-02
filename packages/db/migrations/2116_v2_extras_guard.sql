@@ -7,7 +7,7 @@
 --     the command already holds the variation row and the final-account lock takes the job before the variations, so
 --     a busy job is a retryable conflict (VARIATION_JOB_BUSY) rather than a deadlock;
 --   * it refuses any of the three once the job's latest closed/reopened event is 'closed' (JOB_WORK_CLOSED, the code
---     the work-state commands already use);
+--     the work-state commands already use), except on a final-review extra, which is added after Close by design;
 --   * it refuses a withdrawal once the final account is locked (VARIATION_LOCKED_BY_FINAL_ACCOUNT; 0694 already
 --     refuses a price or an approval);
 --   * it refuses a new price on a rejected extra that a customer choice withdrew (VARIATION_WITHDRAWN_BY_CHOICE).
@@ -41,7 +41,9 @@ BEGIN
     EXCEPTION WHEN lock_not_available THEN
       RAISE EXCEPTION 'VARIATION_JOB_BUSY' USING ERRCODE = '40001';
     END;
-    IF (SELECT e.kind FROM app.job_work_state_event e
+    -- Final review (origin 'final_review') is how a builder adds a forgotten line after closing site work and before the
+    -- final-account lock, so closed work doesn't refuse it; the lock still does (0132, 0694 and below).
+    IF v_origin IS DISTINCT FROM 'final_review' AND (SELECT e.kind FROM app.job_work_state_event e
         WHERE (e.tenant_id, e.job_id) = (NEW.tenant_id, NEW.job_id) AND e.kind IN ('closed', 'reopened')
         ORDER BY e.sequence DESC LIMIT 1) = 'closed' THEN
       RAISE EXCEPTION 'JOB_WORK_CLOSED';

@@ -5713,12 +5713,12 @@ test("D4: a crew brief's audit event is read by its own firm and by no other", a
 const egAttestation = "Builder-recorded practice acceptance — not an authenticated customer signature";
 async function egExtras() {
   const { jobId, sessionId } = await pxLiveJob();
-  const { variation, workState } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const { variation, workState, finalAccountLock } = createWorkspaceApplication({ pool: runtime, sessionId });
   const vary = (action, fields) => variation.command(jobId, { version: "variation-command.v1", action, ...fields });
   const price = pence => ({ quantity: "1", unit: "item", unitRatePence: pence, direction: "addition" });
   const current = async extra => (await variation.get(jobId)).variations.find(item => item.id === extra.id);
   return {
-    jobId, workState, current,
+    jobId, workState, finalAccountLock, current,
     propose: async (description, pence) => {
       const id = randomUUID();
       const view = await vary("propose", { proposalId: id, scopeItemId: randomUUID(), existingScopeItemId: null,
@@ -5742,7 +5742,7 @@ async function egExtras() {
   };
 }
 
-test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or withdraw, though the job is still live", async () => {
+test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or withdraw, though the job is still live; final review still can", async () => {
   const x = await egExtras();
   const repriced = await x.propose("fictional skirting", 12500), approved = await x.propose("fictional trim", 4000);
   const withdrawn = await x.propose("fictional beading", 2000);
@@ -5759,6 +5759,15 @@ test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or wit
   assert.deepEqual(await x.rows(), before, "no revision, approval, rejection or audit event is written");
   assert.deepEqual(await x.charges(), { n: 0, pence: 0 });
   for (const extra of [repriced, approved, withdrawn]) assert.equal((await x.current(extra)).state, "priced");
+  // Final review still adds a forgotten, priced line after Close and before the final-account lock, and it is approved.
+  const commandId = randomUUID();
+  await x.finalAccountLock.reviewExtra(x.jobId, { version: "final-review-extra.v1", commandId, scopeItemId: randomUUID(),
+    description: "Fictional forgotten skirting", captureText: "Found in final review",
+    price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } });
+  const forgotten = await x.current({ id: commandId });
+  assert.equal(forgotten.state, "priced");
+  await x.approve({ id: commandId, revisionId: forgotten.currentRevisionId });
+  assert.deepEqual(await x.charges(), { n: 1, pence: 3000 });
 });
 
 test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew, so it is never charged beside its replacement", async t => {

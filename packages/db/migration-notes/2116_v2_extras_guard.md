@@ -23,7 +23,10 @@ transaction it:
   (SQLSTATE 40001), which the repository returns as a plain
   `VARIATION_REVISION_CONFLICT` (409, retry);
 - refuses when the job's latest `closed`/`reopened` event is `closed`
-  (`JOB_WORK_CLOSED`, the work-state code main already maps to 409);
+  (`JOB_WORK_CLOSED`, the work-state code main already maps to 409), except
+  on a final-review extra (`origin = 'final_review'`): final review is how a
+  builder adds a forgotten line after closing site work and before the
+  final-account lock, which still refuses it;
 - refuses a withdrawal once the final account is locked
   (`VARIATION_LOCKED_BY_FINAL_ACCOUNT`; 0694 already refuses a price or an
   approval);
