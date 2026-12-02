@@ -498,8 +498,9 @@ const draftSelect = `SELECT d.stage_index AS "stageIndex", d.draft_no AS "draftN
       SELECT DISTINCT ON (a.variation_id) r.description, a.created_at, a.id FROM app.variation_approval a
       JOIN app.variation_revision r ON (r.tenant_id,r.job_id,r.id)=(a.tenant_id,a.job_id,a.revision_id)
       JOIN app.v2_payment_schedule s ON (s.tenant_id,s.job_id,s.quote_revision_id)=(d.tenant_id,d.job_id,d.quote_revision_id)
-      -- Only extras approved since the schedule are shared into its stages; earlier ones belong to a later invoice.
-      WHERE (a.tenant_id,a.job_id)=(d.tenant_id,d.job_id) AND a.id = ANY(d.counted_approval_ids) AND a.created_at >= s.recorded_at
+      -- Only extras the schedule did not already see are shared into its stages; the ones it saw when it was set belong
+      -- to a later invoice. The same recorded ids decide the amounts, so a late-committing approval is listed too.
+      WHERE (a.tenant_id,a.job_id)=(d.tenant_id,d.job_id) AND a.id = ANY(d.counted_approval_ids) AND NOT (a.id = ANY(s.prior_approval_ids))
       ORDER BY a.variation_id, a.revision DESC, a.created_at DESC, a.id DESC) x) AS extras
   FROM app.v2_stage_invoice_draft d LEFT JOIN app.v2_stage_invoice_draft_withdrawal w
     ON (w.tenant_id,w.job_id,w.quote_revision_id,w.stage_index,w.draft_no)=(d.tenant_id,d.job_id,d.quote_revision_id,d.stage_index,d.draft_no)`;

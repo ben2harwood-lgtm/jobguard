@@ -6288,7 +6288,9 @@ test("K5 review: an approval begun before the schedule but committed after it is
     client.release = (...args) => { client.query = query; return release(...args); };
     return client;
   } };
-  const set = k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
+  const task = view.tasks[0];
+  const set = k5Command(view, [{ kind: "acceptance" }, { kind: "task", scopeItemId: task.scopeItemId, taskKey: task.taskKey },
+    { kind: "date", date: "2099-02-01" }]);
   const setting = createWorkspaceApplication({ pool: watched, sessionId }).paymentSchedule.set(draftJob, set);
   await Promise.race([savedWritten, setting]);
   gate.release();
@@ -6306,6 +6308,41 @@ test("K5 review: an approval begun before the schedule but committed after it is
   assert.equal(k5Pence(shown.schedule.stages[1].amount) + k5Pence(shown.schedule.stages[2].amount),
     k5Pence(view.acceptedTotal) - k5Pence(view.acceptedTotal) * 30n / 100n + 1000n);
   await assertScheduleAddsUp(shown);
+  // Desktop Codex P2: the stage's draft counts A, so it lists A's extra too (the same recorded ids decide both).
+  await app.paymentSchedule.set(draftJob, k5TaskDone(view, task));
+  const due = await app.paymentSchedule.read(draftJob);
+  assert.equal(due.schedule.stages[1].status, "due");
+  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  assert.equal(draft.amount, due.schedule.stages[1].amount);
+  assert.ok(draft.countedApprovalIds.includes(approvalId), "the draft counts the late-committed approval");
+  const { rows: [revision] } = await admin.query("SELECT description FROM app.variation_revision WHERE id=$1", [extra.revisionId]);
+  assert.deepEqual(draft.extras, [revision.description], "and lists its extra");
+});
+
+// Desktop Codex P1 at 0ac933b5: an omission larger than what is planned must not leave a planned stage to draft at full value.
+test("K5 review: an omission larger than the planned stages takes them to nothing; the stage freezes and drafts at £0", async () => {
+  const { app, draftJob } = await k5AcceptedJob();
+  await app.quote.activate(draftJob, switchLive());
+  const view = await app.paymentSchedule.read(draftJob), task = view.tasks[0];
+  await app.paymentSchedule.set(draftJob, k5Command(view, [{ kind: "acceptance" },
+    { kind: "task", scopeItemId: task.scopeItemId, taskKey: task.taskKey }, { kind: "date", date: "2099-02-01" }]));
+  const total = k5Pence(view.acceptedTotal), deposit = total * 30n / 100n, planned = total - deposit;
+  // The deposit is due; omit £30 more than the two planned stages hold.
+  const omission = await k5a1Propose(app, draftJob, Number(planned + 3000n), "omission");
+  await k5a1Approve(app, draftJob, omission.variationId, omission.revisionId);
+  const shown = await app.paymentSchedule.read(draftJob);
+  assert.deepEqual(shown.schedule.stages.map(stage => k5Pence(stage.amount)), [deposit, 0n, 0n], "planned stages go to nothing");
+  assert.equal(shown.schedule.unscheduledExtras, "-30.00", "only what the planned stages could not absorb waits");
+  await assertScheduleAddsUp(shown);
+  await app.paymentSchedule.set(draftJob, k5TaskDone(view, task));
+  const [frozen] = await k5bFrozen(draftJob, 1);
+  assert.equal(BigInt(frozen.amount), 0n, "the stage freezes at £0, not at its planned amount");
+  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  assert.equal(draft.amount, "0.00", "no draft for more than is left to bill");
+  const after = await app.paymentSchedule.read(draftJob);
+  assert.deepEqual(after.schedule.stages.map(stage => stage.amount), shown.schedule.stages.map(stage => stage.amount));
+  assert.equal(after.schedule.unscheduledExtras, "-30.00");
+  await assertScheduleAddsUp(after);
 });
 
 test("K5A-2 frozen rows: second firm can't read or write, runtime can't update or delete, 2110 reruns on saved rows", async () => {
@@ -6382,11 +6419,11 @@ async function k5a1SetOrigin(variationId, origin) {
     await client.query("COMMIT");
   } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
 }
-async function k5a1Propose(app, jobId, unitRatePence) {
+async function k5a1Propose(app, jobId, unitRatePence, direction = "addition") {
   const proposalId = randomUUID();
   const proposed = await app.variation.command(jobId, { version: "variation-command.v1", action: "propose", proposalId,
     scopeItemId: randomUUID(), existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional K5A-1 extra",
-    captureText: "Fictional K5A-1 extra requested", price: { quantity: "1", unit: "item", unitRatePence, direction: "addition" } });
+    captureText: "Fictional K5A-1 extra requested", price: { quantity: "1", unit: "item", unitRatePence, direction } });
   return { variationId: proposalId, revisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId };
 }
 const k5a1Approve = (app, jobId, variationId, revisionId) => app.variation.command(jobId, { version: "variation-command.v1",

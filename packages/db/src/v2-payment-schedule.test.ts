@@ -100,9 +100,9 @@ describe("K5A-2 frozen due stages", () => {
     const revised = (approvalId: string, pence: number, at: string) =>
       ({ kind: "extra" as const, variationId: "omit", approvalId, pence, at });
     const shown = (facts: ReturnType<typeof approval>[]) => projectPaymentSchedule(10000, halves, facts, t(30), rows);
-    // £50 planned, then an £80 omission: the planned stage can't go below nothing, so -£80 waits unscheduled.
+    // £50 planned, then an £80 omission: the planned stage goes to nothing and only the other -£30 waits unscheduled.
     const omitted = shown([revised("o1", -8000, t(2))]);
-    expect([omitted.stages[1]!.amount, omitted.unscheduledExtras]).toEqual(["50.00", "-80.00"]);
+    expect([omitted.stages[1]!.amount, omitted.unscheduledExtras]).toEqual(["0.00", "-30.00"]);
     expect(sum(omitted)).toBe(2000);
     // A later £100 addition first offsets the -£80: the planned stage shows the net £70, nothing unscheduled.
     const added = shown([revised("o1", -8000, t(2)), approval("add", 10000, t(3))]);
@@ -112,9 +112,9 @@ describe("K5A-2 frozen due stages", () => {
     const smaller = shown([revised("o1", -8000, t(2)), revised("o2", -2000, t(3))]);
     expect([smaller.stages[1]!.amount, smaller.unscheduledExtras]).toEqual(["30.00", "0.00"]);
     expect(sum(smaller)).toBe(8000);
-    // An addition too small to cover it leaves the remainder unscheduled and the planned stage unchanged.
+    // An addition too small to cover it leaves the planned stage at nothing and the remainder unscheduled.
     const partial = shown([revised("o1", -8000, t(2)), approval("add", 1000, t(3))]);
-    expect([partial.stages[1]!.amount, partial.unscheduledExtras]).toEqual(["50.00", "-70.00"]);
+    expect([partial.stages[1]!.amount, partial.unscheduledExtras]).toEqual(["0.00", "-20.00"]);
     expect(sum(partial)).toBe(3000);
     // An addition first, then the omission: the same net either way.
     const reversed = shown([approval("add", 10000, t(2)), revised("o1", -8000, t(3))]);
