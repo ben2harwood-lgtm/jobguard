@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-trp08u-auth1"
       ],
-      "note": "RED. Q81 V2-AUTH-1: a linked V2 builder can read job proof and add a progress photo and site complete (migration 2112, V2 mirror of 0734's requirement read; firm lock on stage completions). Main's ProofApplication, 0734 and lp6 unchanged. Mounts: the proof route picks the V2 path on the local V2 stack; workspace wiring; DatabaseSyntheticStorage exported. 2112 locks stage_completion and stage_review_event, so they leave FL-3's pending list.",
+      "note": "RED. Q81 V2-AUTH-1: a linked V2 builder can read job proof and add a progress photo and site complete (migration 2112, V2 mirror of 0734's requirement read; firm lock on stage completions). Main's ProofApplication, 0734 and lp6 unchanged. Mounts: the proof route picks the V2 path on the local V2 stack; workspace wiring; DatabaseSyntheticStorage exported. 2112 locks stage_completion and stage_review_event, so they leave FL-3's pending list. Desktop Codex P1 repair: EvidenceService.finalize takes an optional authorize check run first in each transaction that changes the upload (preparation and rejection).",
       "allow": [
         "apps/api/src/proof/proof.application.ts",
         "apps/api/src/proof/v2-proof.application.test.ts",
@@ -16,6 +16,7 @@
         "apps/web/app/ui/proof-stage.tsx",
         "packages/db/migration-notes/2112_v2_job_proof_requirement.md",
         "packages/db/migrations/2112_v2_job_proof_requirement.sql",
+        "packages/db/src/evidence.ts",
         "packages/db/src/index.ts",
         "packages/db/src/v2-proof-requirement.ts",
         "packages/db/test/migration-proofs/2112_v2_job_proof_requirement.proof.json",
