@@ -4480,14 +4480,16 @@ for (const [name, after, objectVersion, left] of [
   const events = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
     WHERE subject_ref = $1::text AND event_type LIKE 'v2.proof.%'`, [jobId])).rows[0].n;
   const before = await events();
-  // Test administrator fixture: revoke the credential the first time the watched query returns, in its own transaction.
-  let revoked = false;
+  // Test administrator fixture: revoke the credential, in its own transaction, as soon as the transaction that ran the
+  // watched query commits (that transaction holds the session row FOR SHARE, so revoking inside it would wait on itself).
+  let armed = false, revoked = false;
   const revoke = () => auth1Fixture("UPDATE control_plane.practice_session SET revoked_at = now() WHERE token_digest = $1", [digest]);
   const watched = { query: (...args) => runtime.query(...args), async connect() {
     const client = await runtime.connect(), query = client.query.bind(client), release = client.release.bind(client);
     client.query = async (sql, ...rest) => {
       const result = await query(sql, ...rest);
-      if (!revoked && typeof sql === "string" && sql.includes(after)) { revoked = true; await revoke(); }
+      if (!armed && typeof sql === "string" && sql.includes(after)) armed = client;
+      else if (armed === client && !revoked && typeof sql === "string" && /^\s*COMMIT\b/iu.test(sql)) { revoked = true; await revoke(); }
       return result;
     };
     client.release = (...args) => { client.query = query; return release(...args); };
