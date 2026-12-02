@@ -142,7 +142,7 @@ The state machine is `classifyExtraWork(extra-work-input.v1)`. It is a pure func
 | # | State | Owner roles | Next action |
 |---|---|---|---|
 | 0 | waiting_for_evidence | operative, supervisor | add_evidence |
-| 1 | waiting_for_pricing | surveyor | price |
+| 1 | waiting_for_pricing | surveyor | price (`correct_price` for a submitted price that no longer matches the order) |
 | 2 | waiting_for_entitlement_decision | surveyor | decide_entitlement |
 | 3 | held_unclear | surveyor | obtain_instruction |
 | 4 | included_withdraw | supervisor, surveyor, commercial_manager | withdraw |
@@ -164,7 +164,7 @@ The state machine is `classifyExtraWork(extra-work-input.v1)`. It is a pure func
 
 **Billing.** Billed, credited and paid figures are exact rationals. They come only from the stored current allocation projection.
 
-**Entitlement states (CC-S2c).** The database feed gives the classifier the current binding's flags and valid decision, plus two inputs that mirror the guard: `reconsider` (the guard holds the binding without a flag: a decision made before an order revision, an inherited included or unclear hold, or a current non-additional decision) and `needsReprice`. A price that no longer matches the current order reads `waiting_for_pricing` for the surveyor whatever the decision says, because no decision clears it. An extra with no binding yet (a capture-time price) is fed no flags: a decision needs a binding, so its next action is `submit`, which binds it and holds the rule step. Before CC-S2c the feed sent `null` flags, so a held extra read as waiting for the supervisor (#1152 item 2).
+**Entitlement states (CC-S2c).** The database feed gives the classifier the current binding's flags and valid decision, plus two inputs that mirror the guard: `reconsider` (the guard holds the binding without a flag: a decision made before an order revision, an inherited included or unclear hold, or a current non-additional decision) and `needsReprice`. A price that no longer matches the current order reads `waiting_for_pricing` for the surveyor whatever the decision says, because no decision clears it. An extra with no binding yet (a capture-time price) is fed no flags: a decision needs a binding, so its next action is `submit`, which binds it and holds the rule step. Before CC-S2c the feed sent `null` flags, so a held extra read as waiting for the supervisor (#1152 item 2). Since #1158, a submitted (awaiting approval) price that must be priced again has next action `correct_price`: `correct-held-extra.v1` (`docs/contracts/extra-entitlement-v1.md` section 10) supersedes its pending request. An unsubmitted one keeps `price`.
 
 **The evidence gate** is not fed from the database: main has no command to add evidence to an extra. `evidence` is `null`, which means the rules could not be read. It never means the evidence is missing.
 

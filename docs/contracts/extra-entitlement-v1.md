@@ -125,3 +125,27 @@ A v2 rejection names exactly one of `not_agreed`, `price_too_high`, `quantity_di
 
 `app.extra_request_evidence_list`, `app.extra_request_evidence` and `app.extra_rejection_note`: append-only and immutable, forced tenant RLS bound by `app.lp11_policy_tenant()`, runtime SELECT only. A customer session's note is written under one INSERT policy scoped by `app.lp11_extra_customer_tenant` to the request and command being run. The trigger function, the note writer and the reason check are ungranted.
 
+
+## 10. Correcting a held price (#1158, migration 0790)
+
+A rate-code price worked out against an older order revision is held when pricing the same claim against the **current** order would come out different (`app.xa_entitlement_needs_reprice`; the reads show `needsReprice: true` and the next action `waiting_for_pricing`). No decision can release the old amount. Before 0790 such a price left only by withdrawal, or by a rejection and a revised price; a rules-only held request had no step to reject.
+
+`correct-held-extra.v1` prices the extra again:
+
+```
+{ version: "correct-held-extra.v1", commandId, jobId, extraId, answersRequestId, workOrderRevisionId, basis, reason, reasonNote? }
+```
+
+- **Who:** a covered surveyor (`extra.price` on the job), the same as pricing.
+- **What it answers:** the extra's **latest** request, named by `answersRequestId`. Any other request id is `STALE_REVISION`. The request's binding must be the extra's current one and must need repricing; anything else is `INVALID_TRANSITION` (an unheld price is revised with `revise-extra.v2` or withdrawn).
+  - A **pending** request (reasons `quantity_corrected`, `rate_corrected` or `pricing_error`) is superseded: its open Decision is dismissed, its unused client links are closed (kind `replaced`) and their pending or retryable sends cancelled. The result names `supersededRequestId` and `closedLinkIds`.
+  - A **rejected** request may also be answered with `response_to_rejection`.
+- **Against what:** `workOrderRevisionId` is the order revision on screen. If an import moved the order since, the command is `STALE_REVISION`; the check takes a share lock on the order's current pointer, so an import cannot move it before the transaction ends.
+- **The basis** is the v2 basis (`server_sor` or `surveyor_quoted`). The net may stay the same: the old price must be made again even when the total does not change (another unit, line or order).
+- **Measurement:** a price measured against one order line (a capture-time excess claim against a named line, or an earlier correction of one) is measured against that same line again while the current order still has it under the same code. The line is recorded in `app.extra_price_measurement`. Otherwise the price is measured against every current line with the code, exactly as `price-extra.v2` prices. Every price made before 0790 keeps reading that way. The pricing-basis guard and the reprice check read the same row, so the reads, the guard and the writer cannot disagree.
+- **Receipt:** command type `ReviseExtra`. An identical retry replays its stored result; the same command id with another body is `COMMAND_CONFLICT`. The basis row is written with `command_version` `revise-extra.v2` and `answers_request_id` set, so evidence packs and the basis read show it like any revision. Audit event `contractor.extra.price_corrected`.
+- **After:** the new request opens with its own evidence list and starts at the first step. It is decided and approved on its own.
+
+`POST /api/contractor/jobs/{job}/site-extras/{extra}/correct` with the body minus `jobId` and `extraId`, which come only from the path. Status mapping as in section 7. The approvals screen does not offer the correction yet (follow-up).
+
+Storage: `app.extra_price_measurement` (append-only, immutable, forced tenant RLS, runtime SELECT only; the customer approval routine reads it through one LP-11 scoped SELECT policy) and the writer `app.xa_correct_held_price` (SECURITY DEFINER, LP-6d prefix, owned by `jobguard_migration`, runtime EXECUTE only). `app.ent3c_pricing_basis_guard` and `app.xa_entitlement_needs_reprice` are replaced with the same signature, owner and grants. `app.xa_price_v2` is unchanged. Forward fix only.

@@ -155,7 +155,8 @@ describe("a price that no longer matches the current order", () => {
     // The claimed line raised to cover the claim: the old net would be wrong, and no decision clears it (0787 §4).
     await reimport(s.n, { lines: [{ clientLineReference: "L1", sorCode: "REPAIR-DOOR", quantity: "3" }, ...(demoRow(w.demo, s.n).lines as unknown[]).slice(1)] });
     expect(await q("SELECT app.xa_entitlement_needs_reprice($1,$2,$3,$4) v", [w.p.tenantId, s.jobId, s.extraId, s.bindingId])).toEqual([{ v: true }]);
-    expect(await item(s.extraId)).toMatchObject({ state: "waiting_for_pricing", ownerRoles: ["surveyor"], nextAction: "price" });
+    // #1158: the submitted price is corrected in place (correct-held-extra.v1), so the action is correct_price.
+    expect(await item(s.extraId)).toMatchObject({ state: "waiting_for_pricing", ownerRoles: ["surveyor"], nextAction: "correct_price" });
     expect((await context(s.jobId, s.extraId)).decision).toMatchObject({ needsReprice: true, blocked: true });
   });
 });

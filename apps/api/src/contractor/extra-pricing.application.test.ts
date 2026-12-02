@@ -101,3 +101,15 @@ it("EP-CC-S2b: reject and evidence bind the actor to the session and the job and
  await expect(s.app.evidence(s.principal, "not-a-uuid", s.extraId)).rejects.toMatchObject({ code: "NOT_FOUND" });
  await s.pool.end();
 });
+
+it("#1158: a correction binds the actor to the session and the job and extra to the path, and refuses another version or a path id in the body", async () => {
+ vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+ const s = setup(), correct = vi.spyOn(db.ExtraApprovalRepository.prototype, "correctHeldExtra").mockResolvedValue({ netPence: 4000 });
+ const body = { version: "correct-held-extra.v1", commandId: crypto.randomUUID(), answersRequestId: crypto.randomUUID(), workOrderRevisionId: crypto.randomUUID(), basis: sor, reason: "quantity_corrected" };
+ expect(await s.app.correct(s.principal, s.jobId, s.extraId.toUpperCase(), body)).toEqual({ netPence: 4000 });
+ expect(correct).toHaveBeenCalledWith({ tenantId: s.member.tenantId }, s.member, { ...body, jobId: s.jobId, extraId: s.extraId });
+ for (const bad of [{ ...body, version: "revise-extra.v2" }, { ...body, jobId: s.jobId }, { ...body, extraId: s.extraId }, null, [body]])
+  await expect(s.app.correct(s.principal, s.jobId, s.extraId, bad)).rejects.toMatchObject({ code: "INVALID_COMMAND" });
+ expect(correct).toHaveBeenCalledTimes(1);
+ await s.pool.end();
+});

@@ -64,6 +64,12 @@ export const reviseExtraV2 = z.object({ version: z.literal("revise-extra.v2"), .
 export type ExtraPricingBasisV2 = z.infer<typeof extraPricingBasisV2>;
 export type PriceExtraV2 = z.infer<typeof priceExtraV2>;
 export type ReviseExtraV2 = z.infer<typeof reviseExtraV2>;
+/** #1158 (docs/contracts/extra-entitlement-v1.md section 10): price again an extra whose current binding must be priced again against the CURRENT order
+ * (the reads' needsReprice). It names the extra's latest request (pending, which it supersedes, or rejected, which it answers) and the order revision
+ * the surveyor measured against; either moved since is STALE_REVISION. The net may stay the same. Covered surveyors only. */
+export const correctHeldExtraV1 = z.object({ version: z.literal("correct-held-extra.v1"), ...common, extraId: uuid, answersRequestId: uuid, workOrderRevisionId: uuid,
+  basis: extraPricingBasisV2, reason: z.enum(revisionReasons), reasonNote: basisNote.optional() }).strict();
+export type CorrectHeldExtraV1 = z.infer<typeof correctHeldExtraV1>;
 export const extraPricingBasisQueryV1 = z.object({ version: z.literal("extra-pricing-basis-query.v1"), jobId: uuid, extraId: uuid }).strict();
 const bound = { requestId: uuid, stepIndex: z.number().int().min(0).max(20), revisionHash: hash, netPence: pence };
 export const approveExtraStepV1 = z.object({ version: z.literal("approve-extra-step.v1"), ...common, ...bound }).strict();
@@ -235,6 +241,19 @@ export class ExtraApprovalRepository {
         [i.jobId, i.extraId, i.commandId, m, ...this.basisArgs(i.basis), i.reason, i.reasonNote ?? null, i.answersRequestId]);
       const basis = r.basis as { basisId: string; basisHash: string };
       return { result: r, audits: [audit(m, "contractor.extra.revised", i.extraId, { command: i.commandId, job: i.jobId, extra: i.extraId, request: String(r.requestId), answers: i.answersRequestId, reason: i.reason, basis: basis.basisId }, { revision: String(r.revisionHash), basis: basis.basisHash })] };
+    });
+  }
+  async correctHeldExtra(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
+    const i = this.parseV2(correctHeldExtraV1, "correct-held-extra.v1", raw);
+    const content = { version: i.version, jobId: i.jobId, extraId: i.extraId, answersRequestId: i.answersRequestId, workOrderRevisionId: i.workOrderRevisionId,
+      basis: this.basisContent(i.basis), reason: i.reason, reasonNote: i.reasonNote ?? null };
+    return this.run(context, actor, "ReviseExtra", i.commandId, `extra-correct:${i.jobId}:${i.extraId}:${i.commandId}`, content, async (db, _t, m) => {
+      const r = await this.call(db, "SELECT app.xa_correct_held_price($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) r",
+        [i.jobId, i.extraId, i.commandId, m, i.answersRequestId, i.workOrderRevisionId, ...this.basisArgs(i.basis), i.reason, i.reasonNote ?? null]);
+      const basis = r.basis as { basisId: string; basisHash: string };
+      const refs: Record<string, string> = { command: i.commandId, job: i.jobId, extra: i.extraId, request: String(r.requestId), answers: i.answersRequestId, order_revision: i.workOrderRevisionId, reason: i.reason, basis: basis.basisId };
+      if (typeof r.supersededRequestId === "string") refs.superseded = r.supersededRequestId;
+      return { result: r, audits: [audit(m, "contractor.extra.price_corrected", i.extraId, refs, { revision: String(r.revisionHash), basis: basis.basisHash })] };
     });
   }
   /** Contractor read of each priced binding's basis, oldest first. A binding with no recorded basis reads "basis_not_recorded"; nothing is inferred or back-filled.

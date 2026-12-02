@@ -266,6 +266,7 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   // EP-CC-S1 pricing contract v2 adapters: thin routes over PriceExtra / ReviseExtra (same class as the commands).
   "/api/contractor/jobs/[id]/site-extras/[extraId]/price": "pre_live_allowed",
   "/api/contractor/jobs/[id]/site-extras/[extraId]/revise": "pre_live_allowed",
+  "/api/contractor/jobs/[id]/site-extras/[extraId]/correct": "pre_live_allowed",
   "/api/contractor/jobs/[id]/site-extras/[extraId]/entitlement": "pre_live_allowed",
   // EP-CC-S2b: thin adapter over RejectExtra (reject-extra.v2), the same class as the command.
   "/api/contractor/jobs/[id]/site-extras/[extraId]/reject": "pre_live_allowed",

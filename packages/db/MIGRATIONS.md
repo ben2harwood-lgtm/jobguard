@@ -1425,3 +1425,19 @@ call them so the work list, entitlement context and claim record judge an extra 
 `app.xa_entitlement_guard` does. No body, owner or other grant changes; `app.xa_entitlement_blocked`,
 the guard and the decision writer are unchanged. Contract: `docs/contracts/extra-commercial-reads-v1.md`.
 Forward fix only: a corrective migration can revoke the four grants (the reads then fail closed).
+
+### 0790 — #1158 correct a held pending price (Enterprise R1 F, RED approval authority)
+
+`0790_extra_held_price_correction.sql` adds the writer `app.xa_correct_held_price` (SECURITY DEFINER,
+LP-6d prefix, owned by `jobguard_migration`, EXECUTE for `jobguard_runtime` only; command type
+`ReviseExtra`, body `correct-held-extra.v1`) and the append-only, immutable table
+`app.extra_price_measurement` (forced tenant RLS bound by `app.lp11_policy_tenant()`, runtime SELECT only,
+one LP-11 scoped SELECT policy for the customer approval routine). The writer prices again an extra whose
+current binding must be priced again against the current order, answering its latest request (pending,
+which it supersedes, closing unused client links and cancelling their sends; or rejected) against the
+order revision on screen, checked under a share lock. A price measured against one order line is
+measured against that line again and recorded in the table. `app.ent3c_pricing_basis_guard` and
+`app.xa_entitlement_needs_reprice` are replaced with the same signature, owner and ACL and read the same
+row; every price before 0790 has none and reads as before. `app.xa_price_v2` is unchanged. Contract:
+`docs/contracts/extra-entitlement-v1.md` section 10. Forward fix only: a corrective migration can revoke
+the writer's grant while keeping the rows.
