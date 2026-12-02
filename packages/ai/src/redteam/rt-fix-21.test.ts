@@ -723,6 +723,11 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     // #1181 desktop review 7350535551: "that"/"this" followed by more words is a wider scope, not a pointer back.
     "Paint the wall £300. Tile the floor £200, VAT is included in that total.",
     "Paint the wall £300. Tile the floor £200, VAT is included on this whole job.",
+    // #1181 desktop review 7350947616: a pointer back followed by a wider qualifier, and punctuated "inc." / "incl.".
+    "Paint the wall £300. Tile the floor £200, VAT is included in the price for the whole job.",
+    "Paint the wall £300. Tile the floor £200, VAT is included in that price for the whole job.",
+    "Paint the wall £300. Tile the floor £200 inc. VAT across the whole job.",
+    "Paint the wall £300. Tile the floor £200 incl. VAT across the whole job.",
   ])("no net rate is kept in either reader, the builder is asked, and the saved proposal prices nothing: %s", async text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
     expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
@@ -734,6 +739,7 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     "Paint the wall £300. Tile the floor £200, VAT is included in that.",
     "Paint the wall £300. Tile the floor £200 including VAT for this one.",
     "Paint the wall £300. Tile the floor £200, VAT is included in it.",
+    "Paint the wall £300. Tile the floor £200, VAT is included in the price",
   ])("a single-price scope straight after the last price stays with that price only: %s", text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([30000, null]);
   });

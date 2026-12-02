@@ -359,24 +359,27 @@ const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|e
 // "VAT's all included", "VAT are all inc", "V.A.T. inclusive"), shared by the per-price and job-wide checks below.
 // #1168 desktop review 7330604589: any run of spaces between the words, as before. Each \s+ sits between fixed words,
 // so no two quantifiers compete for the same characters and a long run of spaces is scanned once.
-const vatFirstInclusive = String.raw`(?:vat|v\.\s?a\.\s?t\.?)(?:['’]s|\s+(?:is|are))?(?:\s+all)?\s+(?:inc|incl|included|inclusive|includes?)\b`;
-export const grossVat = new RegExp(String.raw`(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|(?<![\s,])[\s,]*\b${vatFirstInclusive}`, "iu");
+// #1181 desktop reviews 7350535551 and 7350947616 (simplicity): one VAT spelling for every check below.
+const vatWord = String.raw`(?:vat|v\.\s?a\.\s?t\.?)`;
+const vatFirstInclusive = String.raw`${vatWord}(?:['’]s|\s+(?:is|are))?(?:\s+all)?\s+(?:inc|incl|included|inclusive|includes?)\b`;
+export const grossVat = new RegExp(String.raw`(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?${vatWord}(?![\p{L}])|(?<![\s,])[\s,]*\b${vatFirstInclusive}`, "iu");
 /** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
-export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
+export const grossVatBefore = new RegExp(String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?${vatWord}(?![\p{L}])`, "iu");
 /** A scope wider than one price after VAT words: "in all prices", "on both", "for each of them", "across the lot". */
 // #1181 desktop reviews 7349258237, 7349644648 and 7350139458: after VAT-inclusive words, any "in/on/for/across/
 // throughout/to ..." phrase is read as a wider scope ("in the final total", "on the overall price", "in both", "for the
 // whole job") unless it plainly points back at the one price ("in the price", "on that", "for this one"). A wrong wide
 // reading only asks about every price; a wrong narrow one would keep a gross figure as net. Bounded: no nested repeats.
-// #1181 desktop review 7350535551: "that" / "this" / "it" point back only when nothing follows them ("included in that."),
-// so "in that total" and "on this whole job" stay wide.
-const vatScope = String.raw`(?:(?:in|on|for|across|throughout|to)\s+(?!(?:the|that|this)\s+(?:price|figure|amount|one|item|line|bit)\b|(?:it|that|this)\b(?!\s+[\p{L}\d]))[\p{L}\d]|overall|altogether|all\s+in\b)`;
+// #1181 desktop reviews 7350535551 and 7350947616: a pointer back ("the price", "that", "this one", "it") counts only when
+// the clause ends right after it ("included in that.", "in the price,"). Anything more ("in that total", "in the price
+// for the whole job") is read as wider, so the builder is asked.
+const vatScope = String.raw`(?:(?:in|on|for|across|throughout|to)\s+(?!(?:(?:the|that|this)\s+(?:price|figure|amount|one|item|line|bit)|it|that|this)\s*(?:[.!?;,]|$))[\p{L}\d]|overall|altogether|all\s+in\b)`;
 /** "All prices include VAT": every price said is gross. */
 const listedPricesGross = new RegExp([
   // RT-FIX-21 repair 5 (#1132 P1-2): "Prices inc VAT", "All prices quoted include VAT", "That all includes VAT".
-  String.raw`\b(?:all\s+)?(?:(?:the\s+|my\s+|our\s+)?prices?|figures?|everything|all\s+of\s+that|those|(?:that|it|this)\s+all)\s+(?:(?:quoted|given|said|above|here)\s+)?(?:are\s+|is\s+|all\s+)?(?:(?:inc|incl)\.?|include|includes|including|inclusive\s+of|with)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])`,
+  String.raw`\b(?:all\s+)?(?:(?:the\s+|my\s+|our\s+)?prices?|figures?|everything|all\s+of\s+that|those|(?:that|it|this)\s+all)\s+(?:(?:quoted|given|said|above|here)\s+)?(?:are\s+|is\s+|all\s+)?(?:(?:inc|incl)\.?|include|includes|including|inclusive\s+of|with)\s+(?:the\s+)?${vatWord}(?![\p{L}])`,
   // "All prices are VAT inclusive".
-  String.raw`\b(?:(?:the\s+|all\s+)?prices?|figures?|everything)\s+(?:(?:quoted|given)\s+)?(?:are\s+|is\s+)?(?:vat|v\.\s?a\.\s?t\.?)\s*-?\s*inclusive\b`,
+  String.raw`\b(?:(?:the\s+|all\s+)?prices?|figures?|everything)\s+(?:(?:quoted|given)\s+)?(?:are\s+|is\s+)?${vatWord}\s*-?\s*inclusive\b`,
   // A total said including VAT: the line prices that make it up include VAT too.
   String.raw`\b(?:in\s+total|total|altogether|all\s+in|comes?\s+to|adds?\s+up\s+to)\b[^.!?;]{0,40}?\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\b`,
   String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\s+(?:in\s+total|altogether|all\s+in|overall)\b`,
@@ -384,13 +387,13 @@ const listedPricesGross = new RegExp([
   // straight after a price ("£200, VAT's included in all prices", "£200 including VAT on everything", "VAT is included
   // in both prices", "£200 inc VAT for the two of them"). A wrongly wide reading only asks; a narrow one keeps net.
   String.raw`\b${vatFirstInclusive}\.?\s+${vatScope}`,
-  String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|includes?|included|with)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)\s+${vatScope}`,
+  String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|includes?|included|with)\s+(?:the\s+)?${vatWord}\s+${vatScope}`,
 ].join("|"), "iu");
 // #1132 pre-review 7309821189 P1-6, general fail-safe: VAT-inclusive words anywhere that do not follow an amount ("All
 // inc VAT.", "Everything I've quoted includes VAT", "VAT is included in all prices", "£300 and £200, both including VAT",
 // "ITEM: Fit door including VAT | £120", #1168 desktop review 7329833993: "VAT's included") make every price gross, so each is asked about and none is kept as net. Words
 // right after an amount ("£120 including VAT") stay with that one price. Every part is bounded: no nested repetition.
-const grossVatWords = new RegExp(String.raw`\b(?:inc|incl|including|inclusive\s+of|includes?|included|with)\.?\s{1,3}(?:the\s{1,3})?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|\b${vatFirstInclusive}`, "giu");
+const grossVatWords = new RegExp(String.raw`\b(?:inc|incl|including|inclusive\s+of|includes?|included|with)\.?\s{1,3}(?:the\s{1,3})?${vatWord}(?![\p{L}])|\b${vatFirstInclusive}`, "giu");
 const amountJustBefore = new RegExp(`(?:[£€$]\\s?\\d[\\d,]{0,15}(?:\\.\\d{1,2})?|\\d[\\d,]{0,15}(?:\\.\\d{1,2})?\\s?(?:k|pounds?|quid)?|\\b(?:${numberWord}|hundred|thousand|grand)(?:\\s(?:pounds?|quid))?)[\\s,]{0,3}(?:(?:for|at)\\s)?$`, "iu");
 export const allPricesGross = {
   test(text: string): boolean {
