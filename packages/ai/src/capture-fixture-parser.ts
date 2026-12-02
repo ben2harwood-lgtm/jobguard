@@ -368,7 +368,9 @@ export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|wit
 // throughout/to ..." phrase is read as a wider scope ("in the final total", "on the overall price", "in both", "for the
 // whole job") unless it plainly points back at the one price ("in the price", "on that", "for this one"). A wrong wide
 // reading only asks about every price; a wrong narrow one would keep a gross figure as net. Bounded: no nested repeats.
-const vatScope = String.raw`(?:(?:in|on|for|across|throughout|to)\s+(?!(?:(?:the|that|this)\s+(?:price|figure|amount|one|item|line|bit)|it|that|this)\b)[\p{L}\d]|overall|altogether|all\s+in\b)`;
+// #1181 desktop review 7350535551: "that" / "this" / "it" point back only when nothing follows them ("included in that."),
+// so "in that total" and "on this whole job" stay wide.
+const vatScope = String.raw`(?:(?:in|on|for|across|throughout|to)\s+(?!(?:the|that|this)\s+(?:price|figure|amount|one|item|line|bit)\b|(?:it|that|this)\b(?!\s+[\p{L}\d]))[\p{L}\d]|overall|altogether|all\s+in\b)`;
 /** "All prices include VAT": every price said is gross. */
 const listedPricesGross = new RegExp([
   // RT-FIX-21 repair 5 (#1132 P1-2): "Prices inc VAT", "All prices quoted include VAT", "That all includes VAT".
@@ -382,7 +384,7 @@ const listedPricesGross = new RegExp([
   // straight after a price ("£200, VAT's included in all prices", "£200 including VAT on everything", "VAT is included
   // in both prices", "£200 inc VAT for the two of them"). A wrongly wide reading only asks; a narrow one keeps net.
   String.raw`\b${vatFirstInclusive}\.?\s+${vatScope}`,
-  String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|includes?|included|with)\s+(?:the\s+)?(?:vat|v\.a\.t\.?)\s+${vatScope}`,
+  String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|includes?|included|with)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)\s+${vatScope}`,
 ].join("|"), "iu");
 // #1132 pre-review 7309821189 P1-6, general fail-safe: VAT-inclusive words anywhere that do not follow an amount ("All
 // inc VAT.", "Everything I've quoted includes VAT", "VAT is included in all prices", "£300 and £200, both including VAT",
