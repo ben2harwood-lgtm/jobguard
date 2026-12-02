@@ -194,4 +194,5 @@ export * from "./merchant-reliability.js";
 export * from "./rate-baseline.js";
 export * from "./operative-view-models.js";
 export * from "./offline-upload-contract.js";
+export * from "./job-understanding.js";
 export * from "./price-book.js";
