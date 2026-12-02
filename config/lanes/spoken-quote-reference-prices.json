@@ -6,14 +6,21 @@
         "codex/sandbox/spoken-quote-reference-prices"
       ],
       "note": "Practice quote capture. Reproduce source row, room and reference-price mistakes on the quote integration branch; run the existing saved-total oracle on new synthetic dictations.",
-      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/spoken-quote-reference-prices.test.ts",
+      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/detached-comparison.test.ts src/redteam/spoken-direct-offer.test.ts src/redteam/spoken-named-recap.test.ts src/redteam/spoken-noun-prices.test.ts src/redteam/spoken-quote-reference-prices.test.ts src/redteam/spoken-withdrawn-work.test.ts",
       "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "docs/testing/spoken-quote-hardening/voice-attribution-check/**",
         "packages/ai/src/capture-fixture-parser.ts",
         "packages/ai/src/context-reader.ts",
-        "packages/core/src/job-understanding.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "packages/ai/src/named-price-recap.ts",
+        "packages/ai/src/redteam/detached-comparison.test.ts",
+        "packages/ai/src/redteam/spoken-direct-offer.test.ts",
+        "packages/ai/src/redteam/spoken-named-recap.test.ts",
+        "packages/ai/src/redteam/spoken-noun-prices.test.ts",
         "packages/ai/src/redteam/spoken-quote-reference-prices.test.ts",
-        "docs/fixtures/ai/golden-run.v1.json",
-        "docs/testing/spoken-quote-hardening/voice-attribution-check/**"
+        "packages/ai/src/redteam/spoken-withdrawn-work.test.ts",
+        "packages/core/src/job-understanding.ts"
       ]
     }
   }

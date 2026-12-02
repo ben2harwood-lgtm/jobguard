@@ -37,12 +37,11 @@ describe("a comparison price is never another charge", () => {
     expect(job.areaPrices).toEqual([]);
     expect(money((await capture(text)).lines)).not.toContain(28500);
   });
-  it("retains a price-first recap for review with valid source citations", async () => {
+  it("attaches a price-first recap directly to the named work with valid source citations", async () => {
     const text = "Fit the shower screen and replace the towel rail. £285 for the towel rail. £125 for the shower screen.";
     const draft = await capture(text);
-    expect(draft.lines.map(line => line.description.value)).toEqual(expect.arrayContaining(["Fit the shower screen", "replace the towel rail"]));
-    expect(money(draft.lines)).toEqual([]);
-    for (const price of ["£125", "£285"]) expect(draft.questions.some(q => q.question.value.includes(price))).toBe(true);
+    expect(draft.lines.map(line => line.description.value)).toEqual(["Fit the shower screen", "replace the towel rail"]);
+    expect(money(draft.lines)).toEqual([12500, 28500]);
   });
 });
 
