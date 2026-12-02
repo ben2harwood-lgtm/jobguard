@@ -667,7 +667,9 @@ describe("RT-FIX-21 fail-safe round 3: pre-review examples", () => {
 describe("#1156 desktop review 7317100003: \"VAT is included\" after a price is a gross price", () => {
   const totalSaved = async (text: string) => (await extractCaptureFixture("s", text, "rt-fix-21-vat-included")).lines
     .reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0);
-  it.each(["Paint the wall £300 VAT is included", "Paint the wall £300 VAT's included", "Paint the wall £300, VAT is all included.", "In the kitchen paint the wall £300 VAT is included."])(
+  it.each(["Paint the wall £300 VAT is included", "Paint the wall £300 VAT's included", "Paint the wall £300, VAT is all included.", "In the kitchen paint the wall £300 VAT is included.",
+    // #1168 desktop review 7330368021.
+    "Paint the wall £300 VAT’s all included", "Paint the wall £300 VAT's all included."])(
     "the net rate stays open in both readers, the builder is asked, and the saved proposal prices nothing: %s", async text => {
       expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
       expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null]);
@@ -698,6 +700,9 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     "Paint the wall £300. Tile the floor £200, VAT's included in both.",
     "Paint the wall £300. Tile the floor £200 inc VAT for the two of them.",
     "Paint the wall £300. Tile the floor £200, VAT is included on each of them.",
+    // #1168 desktop review 7330368021: "VAT's all included", job-wide and with a scope.
+    "Paint the wall £300. Tile the floor £200. VAT's all included.",
+    "Paint the wall £300. Tile the floor £200, VAT’s all included in both.",
   ])("no net rate is kept in either reader, the builder is asked, and the saved proposal prices nothing: %s", async text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
     expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
