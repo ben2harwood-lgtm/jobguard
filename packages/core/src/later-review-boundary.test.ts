@@ -31,7 +31,10 @@ describe("LATER-B8 review boundaries", () => {
 
   it.each(["0", "1", "1.000001", "0.123456"])(
     "L011 preserves declared quantity precision and inclusive money limit: %s", quantity => {
-      expect(() => assertReviewConfirmable(withCommercial(quantity, MAX_MONEY_PENCE))).not.toThrow();
+      // #1132 review: the rate limit is inclusive, but a line total past the quote limit (1.000001 x the maximum) is the
+      // builder's to fix at confirmation, never a database overflow later.
+      if (Number(quantity) <= 1) expect(() => assertReviewConfirmable(withCommercial(quantity, MAX_MONEY_PENCE))).not.toThrow();
+      else expect(() => assertReviewConfirmable(withCommercial(quantity, MAX_MONEY_PENCE))).toThrow(/beyond the quote limit/u);
       expect(() => assertReviewConfirmable(withCommercial(quantity, 0))).not.toThrow();
       expect(() => assertReviewConfirmable(withCommercial(quantity, null))).not.toThrow();
     });

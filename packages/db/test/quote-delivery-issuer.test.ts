@@ -42,6 +42,8 @@ beforeEach(() => {
   if (sql.includes("job_saved_firm_name")) return { rows: [{ name: profile?.trading_name ?? null, company_key: "practice:fictional" }] };
   if (sql.includes("current_firm_profile_key() key")) return { rows: [{ key: "practice:fictional", tenant: "fictional" }] };
   if (sql.includes("pg_advisory_xact_lock")) return { rows: [] };
+  // #1132: a first send checks the draft head is the document's revision.
+  if (sql.includes("SELECT current_revision_id FROM app.quote_draft")) return { rows: [{ current_revision_id: document.quoteRevisionId }] };
   throw new Error(`Unexpected query: ${sql}`);
  });
  delivery = new QuoteDeliveryRepository({} as Pool);

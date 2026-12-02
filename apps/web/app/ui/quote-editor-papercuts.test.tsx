@@ -160,3 +160,15 @@ it.each([
   expect(request).toBeDefined();
   expect(JSON.parse(request![1]!.body as string).acceptedAt).toBe(expected.toISOString());
 });
+
+it("#1133 F001/F002: a half-typed quantity or a total past the quote limit shows a fix-first note and holds Save, never crashing", () => {
+  const cases: Array<Array<[string, string]>> = [[["Quantity Fictional decorating", "1."]], [["Quantity Fictional decorating", "2"], ["Unit rate Fictional decorating", "10000000000"]]];
+  for (const changes of cases) {
+    hooks.reset();
+    render();
+    for (const [label, value] of changes) input(render(), label).props.onChange({ target: { value } });
+    const next = elements(render());
+    expect(next.find(element => element.type === "button" && text(element) === "Save draft revision")!.props.disabled).toBe(true);
+    expect(next.some(element => element.props["data-testid"] === "amount-fix-first")).toBe(true);
+  }
+});

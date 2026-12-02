@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { calculateNetLine, parseQuantity } from "./quantity.js";
+import { money } from "./money.js";
 
 export const CAPTURE_CONTRACT_VERSION = "job_capture_v1" as const;
 export const CAPTURE_PROMPT_VERSION = "job-record-proposal-v1" as const;
@@ -20,18 +22,22 @@ export const proposedScopeLineV1 = z.object({
 });
 export const jobRecordProposalV1 = z.object({
   title: field(z.string().min(1).max(200)),
+  // A cited, consistent stated total; metadata only, never an additional scope line.
+  wholeJobPrice: z.object({ pence: z.number().int().nonnegative(), provenance: provenanceV1.refine(p => p.kind === "extracted") }).optional(),
   lines: z.array(proposedScopeLineV1).min(1),
   materials: z.array(z.object({ description: field(z.string().min(1).max(300)) })),
   questions: z.array(z.object({ question: field(z.string().min(1).max(500)) })),
 });
+// Strip unknown keys, including legacy raw transcripts, at both intake and persistence.
+export const browserLocalDictationAcquisitionV1 = z.object({
+  contractVersion: z.literal("browser_local_dictation_v1"), language: z.literal("en-GB"), processLocally: z.literal(true),
+  audioUploaded: z.literal(false), audioStored: z.literal(false), humanEdited: z.boolean(),
+}).strip();
 export const captureRequestV1 = z.object({
   contractVersion: z.literal(CAPTURE_CONTRACT_VERSION), requested_tenant_id: z.guid({ error: "Invalid uuid" }),
   captureId: z.guid({ error: "Invalid uuid" }), source: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("text"), text: z.string().min(1).max(50_000) }),
-    z.object({ kind: z.literal("browser_local_transcript"), text: z.string().min(1).max(50_000), acquisition: z.object({
-      contractVersion: z.literal("browser_local_dictation_v1"), language: z.literal("en-GB"), processLocally: z.literal(true),
-      audioUploaded: z.literal(false), audioStored: z.literal(false), rawFinalText: z.string().min(1).max(50_000), humanEdited: z.boolean(),
-    }) }),
+    z.object({ kind: z.literal("browser_local_transcript"), text: z.string().min(1).max(50_000), acquisition: browserLocalDictationAcquisitionV1 }),
   ]),
   fixtureId: z.string().min(1).max(100),
 });
@@ -44,7 +50,10 @@ export function suggestCapturePartyClause(text: string): {
   customer: { text: string; start: number; end: number };
   site: { text: string; start: number; end: number };
 } | null {
-  const clauses = [...text.matchAll(/\bfor\s+([^,;!?\r\n]+?)\s+at\s+/giu)];
+  // RT-FIX-21 item 6: a customer name is at most a title and four words, so the scan is bounded (linear on long notes).
+  // RT-FIX-21 repair 4: the name starts with a letter and every whitespace run is bounded, so a long run of spaces
+  // after "for" is scanned once, never revisited.
+  const clauses = [...text.matchAll(/\bfor[ \t]{1,8}(\p{L}[^,;!?\r\n]{0,79}?)[ \t]{1,8}at[ \t]{1,8}/giu)];
   if (clauses.length !== 1) return null;
   const clause = clauses[0]!;
   const name = clause[1]!;
@@ -58,4 +67,19 @@ export function suggestCapturePartyClause(text: string): {
   return { start: clause.index, end: siteStart + tail.length,
     customer: { text: name, start: customerStart, end: customerStart + name.length },
     site: { text: tail, start: siteStart, end: siteStart + tail.length } };
+}
+
+/** Same exact line arithmetic as review/quote; unknown or invalid rows cannot confirm a stated total. */
+export function fixedLinesMatchTotal(lines: readonly JobRecordProposal["lines"][number][], pence: number): boolean {
+  if (!lines.length || !Number.isSafeInteger(pence)) return false;
+  try {
+    let sum = 0n;
+    for (const line of lines) {
+      if (line.unitPricePence.value === null || line.quantity.value === null) return false;
+      const quantity = parseQuantity(line.quantity.value);
+      if (quantity.scaled <= 0n) return false;
+      sum += BigInt(calculateNetLine(quantity, money(line.unitPricePence.value)).pence);
+    }
+    return sum === BigInt(pence);
+  } catch { return false; }
 }
