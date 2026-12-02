@@ -574,6 +574,21 @@ describe("words as you speak", () => {
     expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen.");
   });
 
+  it("after Discard at the time limit, earlier phrases still being turned into words are waited for, not dropped by a new take", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => clipOf("last");
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!(clipOf("c1")); await flush(); // no answer yet
+    hosted.onLimit!(); await flush();
+    s.button("Discard recording")!.props.onClick(); await flush();
+    s.button("Talk through a quote")?.props.onClick(); await flush(); // the screen is still busy: no new take starts
+    expect(hosted.calls.start).toBe(1);
+    await reply("c1", { ok: true, text: "Kitchen." });
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen.");
+  });
+
   it("Use these words is disabled while a take is recording", async () => {
     const s = solo();
     s.render(); await flush();

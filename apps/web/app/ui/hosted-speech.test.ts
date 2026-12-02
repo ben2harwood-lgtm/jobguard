@@ -36,13 +36,13 @@ it("reports a recorder that has given no audio after 3 s, but not one that has",
 });
 
 describe("words as you speak: one clip per phrase", () => {
-  let amplitude = 0, recorders: FakeRun[] = [], failNext = false, holdStops = false;
+  let amplitude = 0, recorders: FakeRun[] = [], failNext = false, holdStops = false, noAudio = false;
   class FakeRun {
     static isTypeSupported = () => true;
     mimeType = "audio/webm"; state = "inactive";
     ondataavailable: ((event: { data: Blob }) => void) | null = null; onstop: (() => void) | null = null; onerror: unknown = null;
     constructor() { if (failNext) throw new Error("no second recorder"); recorders.push(this); }
-    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob([`audio-${recorders.indexOf(this)}`]) }); }
+    start() { this.state = "recording"; if (noAudio) return; this.ondataavailable?.({ data: new Blob([`audio-${recorders.indexOf(this)}`]) }); }
     stop() { this.state = "inactive"; if (holdStops) return; queueMicrotask(() => this.onstop?.()); }
   }
   class FakeContext {
@@ -51,7 +51,7 @@ describe("words as you speak: one clip per phrase", () => {
     createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(samples: Float32Array) { samples.fill(amplitude); } }; }
   }
   beforeEach(() => {
-    amplitude = 0; recorders = []; failNext = false; holdStops = false;
+    amplitude = 0; recorders = []; failNext = false; holdStops = false; noAudio = false;
     vi.useFakeTimers();
     vi.stubGlobal("window", { AudioContext: FakeContext });
     vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) } });
@@ -151,6 +151,31 @@ describe("words as you speak: one clip per phrase", () => {
     const done = recording.stop();
     (recorders[0]!.onerror as () => void)();
     expect(await nameOf(await done)).toBe("LOST");
+  });
+
+  it("a recorder that errors or stops by itself while recording is handed over as lost at the next cut or at Finish", async () => {
+    for (const fault of ["error", "stop"] as const) {
+      recorders = [];
+      const clips: string[] = [];
+      const recording = await startHostedRecording(120, () => {}, () => {}, part => { void nameOf(part).then(name => clips.push(name)); });
+      const fail = (run: FakeRun) => fault === "error" ? (run.onerror as () => void)() : run.onstop!();
+      fail(recorders[0]!); // before any cut: its partial audio must not be sent as a whole phrase
+      speak(2_000); pause(800); await settle();
+      expect(clips).toEqual(["LOST"]);
+      fail(recorders[1]!); // before Finish
+      const done = recording.stop(); await vi.runOnlyPendingTimersAsync();
+      expect(await nameOf(await done)).toBe("LOST");
+    }
+  });
+
+  it("a cut phrase with no audio at all is handed over as lost; an empty last run is just nothing", async () => {
+    noAudio = true;
+    const clips: string[] = [];
+    const recording = await startHostedRecording(120, () => {}, () => {}, part => { void nameOf(part).then(name => clips.push(name)); });
+    speak(2_000); pause(800); await settle();
+    expect(clips).toEqual(["LOST"]);
+    const done = recording.stop(); await vi.runOnlyPendingTimersAsync();
+    expect(await done).toBeNull();
   });
 
   it("Cancel during a cut hands nothing over", async () => {
