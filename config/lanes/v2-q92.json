@@ -24,13 +24,13 @@
         "packages/core/src/quote.ts",
         "packages/core/src/rate-baseline.ts",
         "packages/db/migration-notes/2095_v2_price_book.md",
-        "packages/db/migration-notes/2099_v2_price_book_provenance.md",
+        "packages/db/migration-notes/2117_v2_price_book_provenance.md",
         "packages/db/migrations/2095_v2_price_book.sql",
-        "packages/db/migrations/2099_v2_price_book_provenance.sql",
+        "packages/db/migrations/2117_v2_price_book_provenance.sql",
         "packages/db/src/index.ts",
         "packages/db/src/v2-price-book-repository.ts",
         "packages/db/test/migration-proofs/2095_v2_price_book.proof.json",
-        "packages/db/test/migration-proofs/2099_v2_price_book_provenance.proof.json",
+        "packages/db/test/migration-proofs/2117_v2_price_book_provenance.proof.json",
         "tools/v2/bootstrap.mjs",
         "tools/v2/seed.integration.test.mjs"
       ]

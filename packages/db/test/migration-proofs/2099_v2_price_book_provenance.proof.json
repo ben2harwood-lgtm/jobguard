@@ -1,6 +1,0 @@
-{
-  "migration": "2099_v2_price_book_provenance.sql",
-  "lp0": [],
-  "upgrade": [],
-  "tenancy": []
-}

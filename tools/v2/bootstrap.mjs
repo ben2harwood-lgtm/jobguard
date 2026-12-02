@@ -87,8 +87,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
   // V2-Q92 the firm's price book (2095), after the firm lock.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2095_v2_price_book.sql", import.meta.url), "utf8"));
-  // V2-Q93 a quote line can say its rate came from the price book (2099), after the book.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2099_v2_price_book_provenance.sql", import.meta.url), "utf8"));
+  // V2-Q93 a quote line can say its rate came from the price book (2117), after the book.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2117_v2_price_book_provenance.sql", import.meta.url), "utf8"));
   // Q99 V2-CUST-LINK (2103): main's six customer-link routines, with only their database-name predicate widened.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2103_v2_customer_link.sql", import.meta.url), "utf8"));
   // V2-K4: local-only chasing tables, after the checked V2 boundary.

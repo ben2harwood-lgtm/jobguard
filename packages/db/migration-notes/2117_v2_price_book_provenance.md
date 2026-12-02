@@ -1,6 +1,6 @@
-# 2099 · V2 price book provenance
+# 2117 · V2 price book provenance
 
-The checked V2 bootstrap applies 2099 after the V2 price book (2095). The shared runner leaves databases without the dedicated V2 database name and firm policy untouched, so the 0009 checks there are unchanged.
+The checked V2 bootstrap applies 2117 after the V2 price book (2095). The shared runner leaves databases without the dedicated V2 database name and firm policy untouched, so the 0009 checks there are unchanged.
 
 It widens two 0009 checks to accept `price_book`:
 - `app.quote_line.rate_provenance`
