@@ -5604,6 +5604,9 @@ test("Q93: a book price saves as price_book provenance with its observation, and
     { source: "price_book", unitPricePence: 6500, rate: { rateId: socket.rateId, revision: 1, name: "Twin USB socket" } },
     { source: "needs_price", unitPricePence: null, reason: "no_rate" },
   ]);
+  // The line's quantity travels with it: a spoken count prices the line only when it is that quantity.
+  const counted = [{ ...asked[0], description: "Fit 3 twin USB sockets", quantity: "3" }, { ...asked[0], description: "Fit 3 twin USB sockets", quantity: "1" }];
+  assert.deepEqual((await book.price(counted)).map(line => line.source), ["price_book", "needs_price"]);
   const fromBook = [{ ...lines[0], unitRatePence: 6500, rateProvenance: "price_book" }, { ...lines[1], unitRatePence: null, rateProvenance: null }];
   const saved = await save(1, fromBook);
   const open = saved.revisions.at(-1);

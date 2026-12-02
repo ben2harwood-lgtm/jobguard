@@ -6,12 +6,15 @@ import { bookFill, fillNotice, fillRequest, linesToFill, type BookFill } from ".
 
 // V2-Q93, V2 only (the quote editor shows it on a V2 room-layout quote). Fills open prices from the builder's own
 // price book into the draft on screen. Nothing is saved until the builder saves the quote as usual.
-export function V2PriceBookFill({ lines, onFill }: { lines: readonly QuoteLine[]; onFill: (fill: BookFill) => void }) {
+// While a fill is out, the editor holds saving and editing (onBusy), so a save cannot replace the lines a fill lands on.
+export function V2PriceBookFill({ lines, onFill, disabled = false, onBusy }: { lines: readonly QuoteLine[];
+  onFill: (fill: BookFill) => void; disabled?: boolean; onBusy?: (busy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const open = linesToFill(lines).length;
   async function fill() {
     setBusy(true);
+    onBusy?.(true);
     setNotice("");
     try {
       const response = await fetch("/api/v2-backend/price-book/price", { method: "POST", cache: "no-store",
@@ -25,11 +28,12 @@ export function V2PriceBookFill({ lines, onFill }: { lines: readonly QuoteLine[]
       setNotice("Your price book could not be read. Nothing was changed.");
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
   if (open === 0 && !notice) return null;
   return <section className="price-book-fill" aria-label="Your price book">
-    {open > 0 && <button disabled={busy} onClick={() => void fill()}>Fill prices from your price book</button>}
+    {open > 0 && <button disabled={busy || disabled} onClick={() => void fill()}>Fill prices from your price book</button>}
     {notice && <p role="status" data-testid="price-book-fill-notice">{notice}</p>}
   </section>;
 }

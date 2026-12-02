@@ -15,3 +15,8 @@ it("offers the price book only while a line has no price, and saves nothing itse
   expect(open).not.toContain("Save");
   expect(renderToStaticMarkup(<V2PriceBookFill lines={[line({ unitRatePence: 6_500, rateProvenance: "entered" })]} onFill={() => undefined}/>)).toBe("");
 });
+
+it("cannot start a fill while the quote is saving or previewing (desktop review on #1180)", () => {
+  expect(renderToStaticMarkup(<V2PriceBookFill lines={[line()]} disabled onFill={() => undefined}/>)).toContain("<button disabled=\"\"");
+  expect(renderToStaticMarkup(<V2PriceBookFill lines={[line()]} onFill={() => undefined}/>)).not.toContain("disabled");
+});
