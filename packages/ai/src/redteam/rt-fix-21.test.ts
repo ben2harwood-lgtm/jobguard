@@ -725,3 +725,15 @@ it("#1168 desktop review 7330604589: long runs of spaces or repeated VAT words a
     expect([grossVat.test(text), allPricesGross.test(text)]).toEqual([false, false]);
   expect(performance.now() - started).toBeLessThan(5000);
 });
+
+describe("#1168 desktop review 7330838065: a room price said including VAT stays gross across a long gap", () => {
+  const gap = " ".repeat(50);
+  it.each([`Kitchen all in £600 VAT is${gap}included. Fit units.`, "Kitchen all in £600 VAT is included. Fit units.", `Kitchen all in £600 VAT’s${gap}all${gap}included. Fit units.`])(
+    "the room price is held back as gross, the builder is asked for the price before VAT, and nothing is saved priced: %s", async text => {
+      const read = readSpokenJob("s", text);
+      expect(read.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(JSON.stringify(read.questions)).toMatch(/That price includes VAT; confirm the price before VAT/u);
+      const saved = (await extractCaptureFixture("s", text, "rt-fix-21-vat-room-gap")).lines;
+      expect(saved.reduce((sum, line) => sum + (lineTotalPence({ quantity: line.quantity.value, unitPricePence: line.unitPricePence.value }) ?? 0), 0)).toBe(0);
+    });
+});
