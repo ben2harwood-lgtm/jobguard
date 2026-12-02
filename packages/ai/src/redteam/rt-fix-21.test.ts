@@ -716,14 +716,21 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     "Paint the wall £300. Tile the floor £200, VAT's included on the whole job.",
     "Paint the wall £300. Tile the floor £200 including VAT on all of the prices.",
     "Paint the wall £300. Tile the floor £200, VAT is included in all the prices.",
+    // #1181 desktop review 7350139458: any scope word wider than "this price" counts as job-wide.
+    "Paint the wall £300. Tile the floor £200, VAT is included in the final total.",
+    "Paint the wall £300. Tile the floor £200, VAT is included in the overall price.",
+    "Paint the wall £300. Tile the floor £200 including VAT across the whole lot.",
   ])("no net rate is kept in either reader, the builder is asked, and the saved proposal prices nothing: %s", async text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
     expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
     expect(capture(text).questions.length).toBeGreaterThan(0);
     expect(await totalSaved(text)).toBe(0);
   });
-  it("\"VAT is included in the price\" straight after the last price stays with that price only", () => {
-    const text = "Paint the wall £300. Tile the floor £200, VAT is included in the price.";
+  it.each([
+    "Paint the wall £300. Tile the floor £200, VAT is included in the price.",
+    "Paint the wall £300. Tile the floor £200, VAT is included in that.",
+    "Paint the wall £300. Tile the floor £200 including VAT for this one.",
+  ])("a single-price scope straight after the last price stays with that price only: %s", text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([30000, null]);
   });
   it.each(["VAT's not included", "VAT is not included"])("\"%s\" said job-wide is not read as gross: both figures are kept", phrase => {

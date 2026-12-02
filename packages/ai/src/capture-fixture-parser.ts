@@ -364,9 +364,11 @@ export const grossVat = new RegExp(String.raw`(?<![\s,])[\s,]*\b(?:(?:inc|incl)\
 /** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
 export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
 /** A scope wider than one price after VAT words: "in all prices", "on both", "for each of them", "across the lot". */
-// #1181 desktop reviews 7349258237 and 7349644648: whole-job qualifiers ("in (the) total", "overall", "altogether", "all in",
-// "on the whole job") are a wide scope too; an optional article or "all (of) the" may come before any scope word.
-const vatScope = String.raw`(?:(?:in|on|for|across|throughout|to)\s+(?:(?:the|my|our|these|those|all(?:\s+of)?(?:\s+(?:the|my|our|these|those))?)\s+)?(?:all|both|every|everything|each|lot|whole(?:\s+(?:job|lot|thing|quote))?|them|these|those|total|two|three|four|five|six|several|prices|figures|amounts|items|jobs|lines|job|quote)|overall|altogether|all\s+in)\b`;
+// #1181 desktop reviews 7349258237, 7349644648 and 7350139458: after VAT-inclusive words, any "in/on/for/across/
+// throughout/to ..." phrase is read as a wider scope ("in the final total", "on the overall price", "in both", "for the
+// whole job") unless it plainly points back at the one price ("in the price", "on that", "for this one"). A wrong wide
+// reading only asks about every price; a wrong narrow one would keep a gross figure as net. Bounded: no nested repeats.
+const vatScope = String.raw`(?:(?:in|on|for|across|throughout|to)\s+(?!(?:(?:the|that|this)\s+(?:price|figure|amount|one|item|line|bit)|it|that|this)\b)[\p{L}\d]|overall|altogether|all\s+in\b)`;
 /** "All prices include VAT": every price said is gross. */
 const listedPricesGross = new RegExp([
   // RT-FIX-21 repair 5 (#1132 P1-2): "Prices inc VAT", "All prices quoted include VAT", "That all includes VAT".
