@@ -205,7 +205,8 @@ describe("V2-Q92 price book", () => {
     const priced = (description: string, quantity?: string | null) =>
       priceFromBook([line({ description, unit: "days", ...(quantity === undefined ? {} : { quantity }) })], [day])[0];
     for (const [description, quantity] of [["3 electrician days", "1"], ["Three electrician days", null], ["Electrician for 2 days", "3"],
-      ["1.5 electrician days", "1.5"]] as const) {
+      ["1.5 electrician days", "1.5"], ["Electrician 3days", "1"], ["Electrician x3 days", "1"], ["Electrician days x3", "1"],
+      ["3x electrician days", "3"], ["Electrician half day", "1"], ["Electrician for a couple of days", "2"]] as const) {
       expect(priced(description, quantity)).toEqual(expect.objectContaining({ source: "needs_price", reason: "no_rate" }));
     }
     for (const [description, quantity] of [["3 electrician days", "3"], ["Three electrician days", "3"], ["Electrician days", "4"],

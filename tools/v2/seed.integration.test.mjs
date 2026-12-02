@@ -5607,6 +5607,12 @@ test("Q93: a book price saves as price_book provenance with its observation, and
   // The line's quantity travels with it: a spoken count prices the line only when it is that quantity.
   const counted = [{ ...asked[0], description: "Fit 3 twin USB sockets", quantity: "3" }, { ...asked[0], description: "Fit 3 twin USB sockets", quantity: "1" }];
   assert.deepEqual((await book.price(counted)).map(line => line.source), ["price_book", "needs_price"]);
+  // A labour line's numbers must be its quantity too: three days said, one day quantified, needs a price.
+  const sparky = await book.record(rateCommand({ kind: "labour", name: "Spark tester day", trade: "Electrics", unit: "day", pencePerUnit: 30000 }));
+  const days = (quantity) => ({ description: "3 Spark tester days", unit: "days", trade: "Electrics", unitPricePence: null, quantity });
+  assert.deepEqual((await book.price([days("3"), days("1"), days(null)])).map(line => line.source), ["price_book", "needs_price", "needs_price"]);
+  await book.record(rateCommand({ rateId: sparky.rateId, expectedRevision: 1, kind: "labour", name: "Spark tester day", trade: "Electrics",
+    unit: "day", pencePerUnit: 30000, retired: true }));
   const fromBook = [{ ...lines[0], unitRatePence: 6500, rateProvenance: "price_book" }, { ...lines[1], unitRatePence: null, rateProvenance: null }];
   const saved = await save(1, fromBook);
   const open = saved.revisions.at(-1);

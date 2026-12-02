@@ -98,10 +98,15 @@ const NUMBER_VALUES: Readonly<Record<string, number>> = { one: 1, two: 2, three:
   nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
   nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
   thousand: 1000 };
+/** Amounts said without a plain number ("half day", "a couple of days") cannot be checked against the quantity. */
+const VAGUE_AMOUNTS = new Set(["half", "halves", "quarter", "quarters", "couple", "few", "several", "fortnight", "week", "weeks"]);
 /** A labour line's numbers are its quantity ("3 electrician days"): when the line carries a quantity, every number said
- * must be it, and a line without one confirms none. "1.5 days" reads as 1 and 5, so it needs a price. */
+ * must be it, and a line without one confirms none. A number glued to letters ("3days", "x3"), a decimal ("1.5", read
+ * as 1 and 5) or a vague amount ("half") cannot be checked, so the line needs a price. */
 function numbersAreQuantity(lineTokens: readonly string[], quantity: string | null | undefined): boolean {
-  return lineTokens.filter(isNumber).every(token => countIsQuantity(token, quantity));
+  if (quantity === undefined) return true;
+  return lineTokens.every(token => VAGUE_AMOUNTS.has(token) ? false
+    : isNumber(token) ? countIsQuantity(token, quantity) : !/\p{N}/u.test(token));
 }
 /** Whether a spoken count is the line's quantity. No quantity (null) confirms nothing; an absent field is not checked. */
 function countIsQuantity(count: string, quantity: string | null | undefined): boolean {
