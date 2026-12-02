@@ -182,7 +182,9 @@ export function classifyExtraWork(raw: unknown): ExtraWorkClassification {
     if (step!.kind === "company") return open("waiting_for_contractor_approval", { roles: [...new Set(step!.eligibleRoles)].sort() });
     return open("waiting_for_client_approval");
   }
-  if (i.lifecycle === "rejected") return open("rejected");
+  // A rejected request whose price no longer matches the order is answered by correct-held-extra.v1, which accepts an
+  // unchanged net; revise-extra.v2 refuses an equal net, so `revise` would be a dead end (#1171 LATER items 1, 4, 7).
+  if (i.lifecycle === "rejected") return i.priced && i.entitlement.needsReprice === true ? open("rejected", { action: "correct_price" }) : open("rejected");
   if (i.lifecycle === "approved") return open("approved_not_exported");
   // Exported: billed and paid figures come only from the stored allocation projection.
   const b = i.billing!, billed = parseExactPence(b.billedNet), credited = parseExactPence(b.creditedNet), paid = parseExactPence(b.paidNet);

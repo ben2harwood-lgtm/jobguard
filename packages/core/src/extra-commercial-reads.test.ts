@@ -133,6 +133,13 @@ describe("work list precedence", () => {
     expect(action(logged({ entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } }))).toEqual(["waiting_for_pricing", "price", ["surveyor"]]);
     expect(action(base({ priced: false }))).toEqual(["waiting_for_pricing", "price", ["surveyor"]]);
   });
+  it("a rejected request with a stale price is corrected, even when the corrected net is unchanged; otherwise it is revised", () => {
+    const action = (input: ExtraWorkInput) => { const r = classifyExtraWork(input); return r.open ? [r.state, r.nextAction, [...r.ownerRoles]] : null; };
+    const stale = { flags: ["order_revised" as const], validDecision: null, needsReprice: true };
+    expect(action(base({ lifecycle: "rejected", entitlement: stale }))).toEqual(["rejected", "correct_price", ["surveyor"]]);
+    expect(action(base({ lifecycle: "rejected" }))).toEqual(["rejected", "revise", ["surveyor"]]);
+    expect(action(base({ lifecycle: "rejected", entitlement: { ...stale, needsReprice: false } }))).toEqual(["rejected", "revise", ["surveyor"]]);
+  });
   it("unknown evidence rules are not missing evidence", () => {
     expect(state(logged({ evidence: null }))).toBe("priced_not_submitted");
   });
