@@ -187,7 +187,9 @@ export class V2ProofApplication {
       const current = await this.get(jobId);
       try {
         await this.evidence.finalize(practice.context, { commandId: command.commandId, uploadId: command.uploadId,
-          objectVersionId: command.objectVersionId, evidenceType: current.requiredEvidenceType ?? "electrical_certificate" }, completing);
+          objectVersionId: command.objectVersionId, evidenceType: current.requiredEvidenceType ?? "electrical_certificate" }, completing,
+          // Desktop Codex P1: every transaction that changes the upload re-checks the binding, not only the registering one.
+          db => this.bound(db, editor));
       } catch (error) { throw error instanceof ProofApplicationError ? error : finalizeFailure(error); }
       return this.get(jobId);
     }
