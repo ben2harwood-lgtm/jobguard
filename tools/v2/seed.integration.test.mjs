@@ -2725,6 +2725,46 @@ test("C3C: two crew records with the same name get separate assignments, and old
   assert.equal((await assignedEvents(draftJob)).length, 3);
 });
 
+// D4 (#1139, v4): a task on a crew record names no one in the brief. It says "Assigned crew member" and carries the
+// record id, so a reassignment makes the brief out of date and a name correction does not.
+test("D5B-B with C3C: a brief names the assigned crew record only by id, and goes out of date on reassignment", async () => {
+  const { crewBriefs, workPlan, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const crew = crewApp((await signIn("builder")).sessionId);
+  const sam = await crew.record(crewCommand());
+  const alex = await crew.record(crewCommand({ displayName: "Alex Fictional", phone: "07700900789" }));
+  const assign = async assigneeRef => {
+    const plan = await workPlan.read(jobId, planQuery);
+    await workPlan.edit(jobId, planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { assigneeRef }));
+  };
+  const owner = brief => { const task = brief.content.tasks.find(task => task.taskKey === "tiling-tile");
+    return [task.owner, task.ownerRef]; };
+  await assign(sam.crewId);
+  const forSam = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest())?.version ?? 0 }));
+  assert.deepEqual(owner(forSam), ["Assigned crew member", sam.crewId]);
+  assert.doesNotMatch(JSON.stringify(forSam.content), /Fictional|07700|@crew/u, "no crew name or contact reaches the brief");
+  assert.equal((await latest()).current, true);
+  await assign(alex.crewId);
+  assert.equal((await latest()).current, false, "a reassignment marks the brief out of date");
+  const forAlex = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: forSam.version }));
+  assert.equal(forAlex.version, forSam.version + 1);
+  assert.deepEqual(owner(forAlex), ["Assigned crew member", alex.crewId]);
+  await crew.record(crewCommand({ crewId: alex.crewId, expectedRevision: 1, displayName: "Alex Corrected",
+    phone: "07700900789" }));
+  assert.equal((await latest()).current, true, "a name correction leaves the brief current, since it names no one");
+  assert.doesNotMatch(JSON.stringify((await latest()).content), /Alex/u);
+});
+
+// Rule 29 for D5B-B's crew-briefs GET. It reads the plan (and opens it on first read), so it runs here, after the
+// plan tests, not in SX's early fixed list; joining sxRoutes puts it in the final signed-out case (c) too.
+test("D5B-B rule 29: the crew-briefs GET has a working positive control, then refuses cases a, b and d", async t => {
+  const route = { path: `/api/v2-backend/jobs/${jobId}/crew-briefs`, tenantId: DEMO_TENANT_ID,
+    expect: body => { assert.ok(Array.isArray(body.trades) && body.trades.length); assert.ok(Array.isArray(body.briefs)); } };
+  const observed = await assertBuilderRouteRefuses({ request: sxRequest, signIn, route });
+  for (const result of observed) t.diagnostic(`SX web ${route.path} ${result.case}: ${result.status} ${result.code}`);
+  sxRoutes.push(route);
+});
+
 test("C3C: a task can never be assigned to another firm's crew record, even past the app check", async () => {
   const { draftJob, sessionId, read, edit } = await draftForPlan();
   const outsider = await signIn("second-builder");
