@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { expect, it, vi } from "vitest";
 import { HttpException, type ExecutionContext } from "@nestjs/common";
-import { CustomerQuoteApplication, customerQuoteHttp } from "./customer-quote.js";
+import { CustomerQuoteApplication, customerQuoteHttp, customerView } from "./customer-quote.js";
 import { CustomerQuoteAuthGuard, CustomerQuoteController } from "./customer-quote.controller.js";
 import { CustomerSigninApplication, CustomerRefused } from "./customer-signin.js";
 import type { CustomerRequest } from "./customer-auth.guard.js";
@@ -68,4 +68,35 @@ it("the quote adapter reuses the unchanged guard, restores the command body and 
  await new CustomerQuoteAuthGuard(()=>new CustomerSigninApplication(f.identity,"synthetic_demo")).canActivate({switchToHttp:()=>({getRequest:()=>q,getResponse:()=>({setHeader:vi.fn()})})} as ExecutionContext);
  expect(q.body).toBe(command);expect(Object.getOwnPropertyDescriptor(q,"customerScope")).toMatchObject({writable:false,configurable:false});
  expect(f.query).toHaveBeenCalledOnce();
+});
+it("#1132 review: the customer's quote response carries a one-total room's total and none of its line prices", () => {
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const party = { name: "Fictional", address: ["1 Pretend Row"], email: "customer@example.invalid" };
+  const document = { schemaVersion: "quote-document.v1", documentVersion: 1, reference: "Q-1", quoteRevisionId: id(1), currency: "GBP", issuer: party, customer: party,
+    lines: [{ scopeItemId: id(10), description: "Tile the floor", quantity: "1", unit: "item", netPence: 12345 }, { scopeItemId: id(11), description: "Fit taps", quantity: "1", unit: "item", netPence: 6789 }],
+    exclusions: [], qualifications: [], subtotalPence: 19134, discountPence: 0, netPence: 19134, taxPence: 3827, totalPence: 22961,
+    sections: [{ name: "Bathroom", mode: "room_total", scopeItemIds: [id(10), id(11)] }] };
+  const sent = customerView({ version: "customer-quote-view.v1", jobId: job, quote: { id: id(2), revision: 1, hash: "a".repeat(64), document } }) as { quote: { hash: string; document: { sections: Array<{ totalPence: number }> } } };
+  expect(JSON.stringify(sent)).not.toContain("12345");
+  expect(JSON.stringify(sent)).not.toContain("6789");
+  expect(sent.quote.document.sections[0]!.totalPence).toBe(19134);
+  expect(sent.quote.hash).toBe("a".repeat(64));
+  expect(customerView({ version: "customer-quote-view.v1", jobId: job, quote: null })).toEqual({ version: "customer-quote-view.v1", jobId: job, quote: null });
+});
+it("#1132 review: the customer handler is the only code that calls the customer quote definer, so its raw rows are never passed on elsewhere", async () => {
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join, relative } = await import("node:path");
+  const root = join(__dirname, "../../../..");
+  const callers: string[] = [];
+  const walk = (dir: string) => { for (const name of readdirSync(dir)) {
+    if (["node_modules", "dist", ".next", "migrations", "e2e", ".git", ".jobguard"].includes(name)) continue;
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walk(path);
+    else if (/\.(ts|tsx|mjs|js)$/u.test(name) && !/\.test\.|\.spec\./u.test(name) && readFileSync(path, "utf8").includes("customer_portal_quote")) callers.push(relative(root, path));
+  } };
+  for (const top of ["apps", "packages", "tools"]) walk(join(root, top));
+  // Q99's parity helper only names the routine, to compare main's migration text with 2103's; it never calls it.
+  expect(readFileSync(join(root, "tools/v2/test/main-routines.mjs"), "utf8")).not.toMatch(/\.query\(|SELECT\s+identity\.customer_portal_quote/u);
+  expect(callers).toEqual(["apps/api/src/auth/customer-quote.ts", "tools/v2/test/main-routines.mjs"]);
+  expect(readFileSync(join(root, "apps/api/src/auth/customer-quote.ts"), "utf8")).toMatch(/return customerView\(\(await this\.identity\.provider\.repository\.pool\.query/u);
 });

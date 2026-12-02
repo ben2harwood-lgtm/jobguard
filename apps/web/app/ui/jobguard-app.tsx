@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JobSummary, SessionView } from "../lib/contracts";
 import { jobsResponseV1, sessionResponseV1, UiRequestError } from "../lib/contracts";
 import { ReviewProposal, type ReviewCaptureResult } from "./review-proposal";
+import { byRoom, reviewRows } from "./draft-rooms";
+import { Card, Note, PRACTICE_SESSION_GENERATION_KEY, startPracticeSession } from "../(designed)/designed-ui";
 import { LocalDictation } from "./local-dictation";
 import { DecisionInbox } from "./decision-inbox";
 import { VariationFlow } from "./variation-flow";
@@ -46,7 +48,7 @@ export function JobGuardApp({ hasCompanySession = false, blankPractice = false, 
   const loadJobs=useCallback(async(selected:string)=>{const ownRequest=++requestId.current;setLoading(true);setError(null);setJobs([]);try{const parsed=jobsResponseV1.safeParse(await responseJson(await fetch(`/api/jobs?tenantId=${encodeURIComponent(selected)}`,{cache:"no-store"})));if(!parsed.success||parsed.data.tenantId!==selected)throw new UiRequestError("INVALID_RESPONSE");if(ownRequest===requestId.current)setJobs(parsed.data.jobs);}catch(caught){if(ownRequest===requestId.current){setError(caught instanceof UiRequestError?caught:new UiRequestError("UNAVAILABLE"));if(caught instanceof UiRequestError&&caught.code==="UNAUTHENTICATED"){setSession(null);setTenantId("");setJobs([]);setDecisionCounts({mandatory:0,advisory:0,pending:0});}}}finally{if(ownRequest===requestId.current)setLoading(false);}},[]);
   useEffect(()=>{if(session&&tenantId)void loadJobs(tenantId);},[session,tenantId,loadJobs]);
   useEffect(()=>{if(!session||!tenantId)return;let current=true;void fetch(`/api/decisions?tenantId=${encodeURIComponent(tenantId)}`,{cache:"no-store"}).then(async response=>response.ok?response.json():null).then((value:{counts?:typeof decisionCounts}|null)=>{if(current&&value?.counts)setDecisionCounts(value.counts)}).catch(()=>{});return()=>{current=false;};},[session,tenantId]);
-  async function signIn(){setChecking(true);setError(null);try{await responseJson(await fetch("/api/session",{method:"POST"}));await checkSession();}catch{setError(new UiRequestError("UNAVAILABLE"));setChecking(false);}}
+  async function signIn(){setChecking(true);setError(null);try{await responseJson(await startPracticeSession());await checkSession();}catch{setError(new UiRequestError("UNAVAILABLE"));setChecking(false);}}
   async function resetCompany(){
     setResetting(true);setError(null);
     try {
@@ -88,15 +90,15 @@ function Logo(){return <span className="logo" aria-hidden="true">JG</span>} func
 
 const referenceWalk=`Practice decorating. Protect room £200.00. Prepare walls £200.00. Paint walls £200.00. Finish trim £200.00. Clean site £100.00. Replace shelves`;
 type CaptureResult=ReviewCaptureResult;
-export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id:string)=>`/jobs/${id}`,onCaptured}:{tenantId:string;close:()=>void;initialText?:string;mode?:"own"|"example";reviewHref?:(id:string)=>string;onCaptured?:(result:ReviewCaptureResult)=>void}) {
+export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id:string)=>`/jobs/${id}`,onCaptured,designed=false}:{designed?:boolean;tenantId:string;close:()=>void;initialText?:string;mode?:"own"|"example";reviewHref?:(id:string)=>string;onCaptured?:(result:ReviewCaptureResult)=>void}) {
   const [reviewing,setReviewing]=useState(false),
     [textValue,setTextValue]=useState(initialText ?? (mode==="own"?"":referenceWalk)),
     [dictation,setDictation]=useState<{raw:string}|null>(null),
     [result,setResult]=useState<CaptureResult|null>(null),
     [message,setMessage]=useState(""),
     [busy,setBusy]=useState(false);
-  // A capture ID belongs to exact source bytes and provenance, not this mounted form.
-  // Retain earlier attempts too: returning to their input must retry the same save.
+  // A capture ID belongs to one session's exact source bytes and provenance.
+  // Keep confirmed IDs for this open screen; persist only unknown outcomes across reloads.
   const captureIds=useRef(new Map<string,string>()), submitting=useRef(false);
   if(reviewing&&result)return <ReviewProposal result={result} back={()=>setReviewing(false)}/>;
 
@@ -111,19 +113,39 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
       requested_tenant_id:tenantId,
       source:dictation?{
         kind:"browser_local_transcript",text:textValue,
-        acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,rawFinalText:dictation.raw,humanEdited:textValue!==dictation.raw}
+        acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,humanEdited:textValue!==dictation.raw}
       }:{kind:"text",text:textValue},
       fixtureId:"deterministic-local-v1"
     };
     const snapshot=JSON.stringify(input);
-    let captureId=captureIds.current.get(snapshot);
-    if(!captureId){captureId=crypto.randomUUID();captureIds.current.set(snapshot,captureId);}
     // The ref closes the same-tick double-click window before React renders disabled controls.
     submitting.current=true;setBusy(true);setMessage("Making your draft…");
     try {
-      const response=await fetch("/api/jobs/capture",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...input,captureId})});
-      if(!response.ok)throw new Error(((await response.json())as{code?:string}).code);
+      const generation=sessionStorage.getItem(PRACTICE_SESSION_GENERATION_KEY)??crypto.randomUUID();
+      sessionStorage.setItem(PRACTICE_SESSION_GENERATION_KEY,generation);
+      // Survive a reload after an unknown outcome without storing source words or credentials.
+      const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(snapshot));
+      const key=`jobguard-capture-v1:${generation}:${tenantId}:${Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("")}`;
+      const stored=captureIds.current.get(key)??sessionStorage.getItem(key);
+      let captureId=stored===null?crypto.randomUUID():z.uuid().parse(stored);
+      // Fail before sending if retry identity cannot be retained for a reload.
+      sessionStorage.setItem(key,captureId);
+      captureIds.current.set(key,captureId);
+      const send=()=>fetch("/api/jobs/capture",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...input,captureId})});
+      let response=await send();
+      if(!response.ok){
+        const {code}=await response.json() as {code?:string};
+        if(code!=="NOT_FOUND"||stored===null)throw new Error(code);
+        // A credential replaced elsewhere can leave an inaccessible retry ID behind.
+        // Only an explicit NOT_FOUND permits one fresh attempt, never an unknown outcome.
+        sessionStorage.removeItem(key);captureIds.current.delete(key);
+        captureId=crypto.randomUUID();
+        sessionStorage.setItem(key,captureId);captureIds.current.set(key,captureId);
+        response=await send();
+        if(!response.ok)throw new Error(((await response.json())as{code?:string}).code);
+      }
       const captured=await response.json() as CaptureResult;
+      sessionStorage.removeItem(key);
       setResult(captured);onCaptured?.(captured);
       setMessage("Your draft is ready. Check it below — nothing has been sent.");
     } catch(error) {
@@ -134,30 +156,35 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
       submitting.current=false;setBusy(false);
     }
   }
-  return <section className="walk">
-    <button type="button" className="back" onClick={close}>← Back to jobs</button>
-    <p className="eyebrow">New job · safe demo</p><h1>Walk the job</h1>
-    <p className="screen-intro">Say or type the job the way you'd tell the customer. JobGuard splits it into lines for you to check. You can edit anything before it goes further.</p>
-    <LocalDictation applyDisabled={busy} onUse={(text,raw)=>{if(submitting.current)return;setTextValue(text);setDictation({raw});sourceChanged();}}/>
-    <div className="walk-grid"><div className="walk-input">
+  const draft=<>
+      {!result?<p>Make a draft from these work details. Any previously saved drafts stay in Jobs.</p>:<>
+        {designed?<Note>Draft only · check it first · nothing sent</Note>:<p className="pilot-badge">Draft only · check it first · nothing sent</p>}
+        <p>Proposal lines: <strong data-testid="proposal-line-count">{result.proposal.lines.length}</strong></p>
+        <p>Check every line. You can change, remove or add work on the next screen.</p>
+        {/* V2-SQ-N: lines under their room headings, in the review screen's order, price on the right. */}
+        <div data-testid="draft-rooms">{byRoom(reviewRows(result)).map(group=><section key={group.room} aria-label={group.room}><h3>{group.room}</h3><ol>{group.rows.map(line=><li key={line.id} style={{display:"flex",justifyContent:"space-between",gap:12}}><strong>{line.description}</strong><span style={{marginInlineStart:"auto",textAlign:"right",whiteSpace:"nowrap"}}>{line.unitPricePence===null?"Price needed":`£${(line.unitPricePence/100).toFixed(2)}`}</span></li>)}</ol></section>)}</div>
+        <h3>One thing to check</h3>{result.proposal.questions.map(({question})=><p key={question.value}>? {question.value}</p>)}
+        <details><summary>See the original words saved with this draft</summary><pre>{result.source.text}</pre></details>
+        <button className={designed?"btn primary wide":"primary wide"} type="button" onClick={()=>location.assign(reviewHref(result.jobId))}>Check and edit my draft</button>
+        <p className="helper">Next, approve each line and answer anything JobGuard was unsure about.</p>
+      </>}
+  </>;
+  const draftTitle=result?"Here is the draft JobGuard made":"Your draft will appear here";
+  return <section className={designed?"walk designed-capture":"walk"}>
+    <button type="button" className={designed?"btn ghost back":"back"} onClick={close}>← Back to jobs</button>
+    <p className={designed?"kicker":"eyebrow"}>New job · safe demo</p><h1>Walk the job</h1>
+    <p className="screen-intro">Say or type the job the way you'd tell the customer. JobGuard splits it into lines for you to check.</p>
+    <LocalDictation submitLabel="Make my draft" designed={designed} applyDisabled={busy} onUse={(text,raw)=>{if(submitting.current)return;setTextValue(text);setDictation({raw});sourceChanged();}}/>
+    <div className="walk-grid"><div className={designed?"walk-input card card-body form":"walk-input"}>
       <label htmlFor="walk-source"><strong>Work details</strong><span>{mode==="own"?"Describe your own job. The example is a hint only.":"Example — replace this with your own words"}</span></label>
       <textarea id="walk-source" aria-describedby="walk-help" placeholder={mode==="own"?referenceWalk:undefined} value={textValue} disabled={busy} onChange={e=>{if(submitting.current)return;setTextValue(e.target.value);sourceChanged();}} rows={15}/>
       <p id="walk-help" className="helper">Include the job name, each piece of work and a price if you know it. Missing prices can be added later.</p>
-      <button className="primary wide" type="button" disabled={busy} onClick={()=>void submit()}>Make my draft</button>
+      <button className={designed?"btn primary wide":"primary wide"} type="button" disabled={busy} onClick={()=>void submit()}>Make my draft</button>
       <p className="helper">This only makes a draft for you to check. It does not send anything.</p>
       <p className="result-message">{message}</p>
-    </div><div className="proposal" aria-label="Cited proposal">
-      <h2>{result?"Here is the draft JobGuard made":"Your draft will appear here"}</h2>
-      {!result?<p>{captureIds.current.size?"Make a draft from these work details. Any previously saved drafts stay in Jobs.":"Nothing has happened yet. Check the example, change it if you want, then tap Make my draft."}</p>:<>
-        <p className="pilot-badge">Draft only · check it first · nothing sent</p>
-        <p>Proposal lines: <strong data-testid="proposal-line-count">{result.proposal.lines.length}</strong></p>
-        <p>Check every line. You can change, remove or add work on the next screen.</p>
-        <ol>{result.proposal.lines.map((line,index)=><li key={index}><strong>{line.description.value}</strong><span>{line.unitPricePence.value===null?"Price needed":`£${(line.unitPricePence.value/100).toFixed(2)}`}</span></li>)}</ol>
-        <h3>One thing to check</h3>{result.proposal.questions.map(({question})=><p key={question.value}>? {question.value}</p>)}
-        <details><summary>See the original words saved with this draft</summary><pre>{result.source.text}</pre></details>
-        <button className="primary wide" type="button" onClick={()=>location.assign(reviewHref(result.jobId))}>Check and edit my draft</button>
-        <p className="helper">Next, approve each line and answer anything JobGuard was unsure about.</p>
-      </>}
-    </div></div>
+    </div>{designed
+      ?<Card className="capture-proposal" title={draftTitle}><div className="card-body" aria-label="Cited proposal">{draft}</div></Card>
+      :<div className="proposal" aria-label="Cited proposal"><h2>{draftTitle}</h2>{draft}</div>}
+    </div>
   </section>;
 }

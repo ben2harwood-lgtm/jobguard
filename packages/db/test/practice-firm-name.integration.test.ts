@@ -10,6 +10,7 @@ import { QuoteRepository } from "../src/quote-repository.js";
 import { QuoteAcceptanceRepository } from "../src/acceptance-repository.js";
 import { withTenant, verifiedTenantContextForQueuedJob, verifiedTenantContextFromMembership, type AuthenticatedMembership } from "../src/tenant-context.js";
 import { seedSyntheticPartyFixture } from "../src/synthetic-party-fixture.js";
+import { quoteDocumentV1, renderQuotePdf } from "@jobguard/core";
 
 const own = "0757_practice_firm_name.sql";
 const start = { version: "blank-practice-company.v1", action: "start" };
@@ -164,3 +165,24 @@ it("blank practice owner saves a name for only its own quote and acceptance", as
  expect(await withTenant(c.runtime,auth.context,async db => (await db.$client.query("SELECT app.job_saved_firm_name($1) name",[job])).rows[0].name)).toBeNull();
  }
 },300_000);
+
+it("#1132 pre-review: off V2, a quote sent before layout marks reopens as the same document and takes the acceptance", async () => {
+ expect(process.env.JOBGUARD_LOCAL_V2).not.toBe("1");
+ const a = await firm(), delivery = new QuoteDeliveryRepository(c.runtime), acceptance = new QuoteAcceptanceRepository(c.runtime);
+ const first = await delivery.preview(a.auth.context, a.job, recipient);
+ // Set-up only: the copy as v2/main froze it, without a layout mark, written with triggers off.
+ const { pdfLayout: _layout, ...unmarked } = first.document;
+ const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(unmarked))).digest("hex");
+ const db = await c.admin.connect();
+ try {
+  await db.query("BEGIN"); await db.query("SET LOCAL session_replication_role = replica");
+  await db.query("UPDATE app.quote_document_version SET snapshot=$2, content_hash=$3, object_version_id=$4 WHERE id=$1", [first.documentId, JSON.stringify(unmarked), hash, hash]);
+  await db.query("COMMIT");
+ } catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
+ await delivery.issue(a.auth.context, a.job, { documentId: first.documentId, contentHash: hash, recipient, commandId: randomUUID() });
+ const reopened = await delivery.preview(a.auth.context, a.job, recipient);
+ expect([reopened.documentId, reopened.hash]).toEqual([first.documentId, hash]);
+ await acceptance.accept(a.auth.context, a.job, { commandId: randomUUID(), documentId: first.documentId, documentHash: hash, documentVersion: first.document.documentVersion,
+  statedCustomerName: "Fictional Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+ expect((await c.admin.query("SELECT accepted_quote_version_id FROM app.job WHERE id=$1", [a.job])).rows[0].accepted_quote_version_id).toBe(first.documentId);
+});

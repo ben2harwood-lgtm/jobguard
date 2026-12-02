@@ -79,7 +79,16 @@ describe("SERIOUS-B3 quote regressions (real PostgreSQL required)",()=>{
   });
   it("S07 replaces an old contradictory preview with a new version and preserves its original bytes",async()=>{
     const f=await fixture(), saved=await f.save([{...f.lines[0]!,quantity:"2"}]), oldId=randomUUID();
-    const old=await new QuoteDocumentRepository(runtime).create(context,{jobId:f.jobId,documentId:oldId,quoteRevisionId:saved.id,objectVersionId:"synthetic-old-version",document:{schemaVersion:"quote-document.v1",documentVersion:1,reference:"Q-0001",quoteRevisionId:saved.id,currency:"GBP",issuer:{name:"Synthetic Builder",address:["Fictional Road"],email:"builder@example.invalid"},customer:{name:"Synthetic Customer",address:["Fictional Street"],email:"a@example.invalid"},lines:[{scopeItemId:f.lines[0]!.scopeItemId,description:f.lines[0]!.description,quantity:"2",unit:"item",netPence:10000}],exclusions:[],qualifications:[],subtotalPence:20000,discountPence:0,netPence:20000,taxPence:4000,totalPence:24000}});
+    const contradictory={schemaVersion:"quote-document.v1",documentVersion:1,reference:"Q-0001",quoteRevisionId:saved.id,currency:"GBP",issuer:{name:"Synthetic Builder",address:["Fictional Road"],email:"builder@example.invalid"},customer:{name:"Synthetic Customer",address:["Fictional Street"],email:"a@example.invalid"},lines:[{scopeItemId:f.lines[0]!.scopeItemId,description:f.lines[0]!.description,quantity:"2",unit:"item",netPence:10000}],exclusions:[],qualifications:[],subtotalPence:20000,discountPence:0,netPence:20000,taxPence:4000,totalPence:24000};
+    // #1132 round 5: a line net that contradicts the revision can no longer be frozen; the old preview below is written as legacy rows were.
+    await expect(new QuoteDocumentRepository(runtime).create(context,{jobId:f.jobId,documentId:randomUUID(),quoteRevisionId:saved.id,objectVersionId:"synthetic-refused",document:contradictory})).rejects.toThrow("QUOTE_LINES_OMITTED_OR_CHANGED");
+    const old=await withTenant(runtime,context,async db=>{
+      const parties=(await db.$client.query("SELECT app.require_current_job_parties($1,$2) AS snapshot",[T,f.jobId])).rows[0]!.snapshot;
+      const document=quoteDocumentV1.parse({...contradictory,jobParties:parties,customer:{name:parties.customer.name,address:[...parties.site.addressLines,parties.site.town,parties.site.postcode],email:"a@example.invalid"}});
+      const pdf=renderQuotePdf(document),hash=createHash("sha256").update(pdf).digest("hex");
+      await db.$client.query(`INSERT INTO app.quote_document_version(id,tenant_id,job_id,quote_revision_id,document_version,reference,content_hash,object_key,object_version_id,pdf_byte_length,issuer,customer,snapshot) VALUES($1,$2,$3,$4,1,'Q-0001',$5::char(64),$6,'synthetic-old-version',$7,$8,$9,$10)`,[oldId,T,f.jobId,saved.id,hash,`synthetic/${oldId}.pdf`,pdf.byteLength,JSON.stringify(document.issuer),JSON.stringify(document.customer),JSON.stringify(document)]);
+      return {pdf};
+    });
     const corrected=await f.delivery.preview(context,f.jobId,"a@example.invalid");
     expect(corrected.documentId).not.toBe(oldId);
     expect(corrected.document.documentVersion).toBe(2);
