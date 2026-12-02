@@ -22,7 +22,7 @@ const predictions = z.array(z.object({
  * requires a fresh fixture record. Paths work from both src and compiled dist. */
 export async function captureImplementationHashes() {
   const paths = ["packages/core/src/capture.ts", "packages/ai/src/capture.ts",
-    "packages/ai/src/capture-fixture-parser.ts", "packages/ai/src/named-price-recap.ts", "packages/ai/src/fixture-provider.ts",
+    "packages/ai/src/capture-fixture-parser.ts", "packages/ai/src/named-price-recap.ts", "packages/ai/src/conversation-open-work.ts", "packages/ai/src/field-price-recap.ts", "packages/ai/src/fixture-provider.ts",
     "packages/ai/src/gateway.ts", "packages/ai/src/types.ts",
     "packages/ai/src/capture-evaluation.ts", "packages/ai/src/evaluation-runner.ts",
     "packages/ai/src/golden-run-record.ts"];

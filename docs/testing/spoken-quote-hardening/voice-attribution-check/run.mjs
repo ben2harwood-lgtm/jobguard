@@ -24,7 +24,7 @@ for (const directory of [join(ai, "src/redteam/corpus"), join(root, "docs/fixtur
 for (const item of read(join(ai, "src/redteam/saved-total/cases.v1.json"))) existing.add(normalise(item.text));
 const readCases = path => readFileSync(path, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
 // Earlier batches are the comparison set for a replay. A new batch is checked against all of them.
-const batches = ["cases.jsonl", "round-two.jsonl", "final-holdout.jsonl"].map(name => new URL(name, import.meta.url));
+const batches = ["cases.jsonl", "round-two.jsonl", "final-holdout.jsonl", "conversation/cases.jsonl", "conversation/followup-holdout.jsonl"].map(name => new URL(name, import.meta.url));
 const inputFile = fixturePath ? pathToFileURL(resolve(fixturePath)) : batches[0];
 const position = batches.findIndex(url => url.href === inputFile.href);
 for (const batch of position < 0 ? batches : batches.slice(0, position)) {

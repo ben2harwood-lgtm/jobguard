@@ -1,6 +1,7 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
+import { retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
+import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
@@ -43,7 +44,13 @@ function itemClauses(text: string): string[] {
   return clauses;
 }
 export const spokenNumbers: SpokenNumberReader = {
-  namedPrices: text => namedPriceRecap(text, amounts),
+  namedPrices: text => {
+    const scheduled = retainedScheduledWork(text);
+    if (scheduled?.chunk.recap) return [scheduled.chunk.recap];
+    const named = namedPriceRecap(text, amounts);
+    if (named.length) return named;
+    return fieldPriceRecap(text, amounts)?.chunks.flatMap(chunk => chunk.recap ? [chunk.recap] : []) ?? [];
+  },
   money(words) {
     if (invisibleFormat.test(words)) return null;
     const text = words.trim();
@@ -113,7 +120,25 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
   // Reader B must also reject retracted numbers, even when its own proposed output kept them.
   // Reuse the draft's correction targets, including back-references across sentences.
   const check = (candidate: JobUnderstanding) => {
-    const output = checkUnderstandingNumbers(candidate, sourceText, spokenNumbers);
+    const dictated = dictatedSpokenOffer(sourceText);
+    const useDictated = dictated && !spokenNumbers.namedPrices?.(sourceText).length;
+    const reader: SpokenNumberReader = useDictated ? {
+      ...spokenNumbers,
+      namedPrices: () => [dictated.binding],
+      money: words => words === sourceText.slice(dictated.binding.priceStart, dictated.binding.priceEnd)
+        ? dictatedOfferMoney(words) : spokenNumbers.money(words),
+    } : spokenNumbers;
+    const output = checkUnderstandingNumbers(candidate, sourceText, reader);
+    const fieldHolds = fieldRecapHolds(sourceText, amounts);
+    if (fieldHolds.length) {
+      output.lines = output.lines.map(line => isHeldFieldPrice(fieldHolds, line.unitPricePence.value, line.unitPricePence.provenance)
+        ? { ...line, priceBasis: "none", unitPricePence: { value: null,
+          provenance: { kind: "defaulted", note: "Confirm whether this named work is in scope before quoting" } } } : line);
+      output.areaPrices = output.areaPrices.filter(price => !isHeldFieldPrice(fieldHolds, price.pence, price.provenance));
+      if (output.wholeJobPrice && isHeldFieldPrice(fieldHolds, output.wholeJobPrice.pence, output.wholeJobPrice.provenance))
+        output.wholeJobPrice = null;
+      output.questions.push(...fieldHolds.map(item => ({ text: item.question })));
+    }
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
@@ -123,7 +148,7 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     if (output.questions.length > 200) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
     return output;
   };
-  const corrections = spokenCorrection.test(sourceText) ? plainDraft(sourceText, isWork, isTiming).corrections : [];
+  const corrections = spokenCorrection.test(sourceText) || documentRevision(sourceText) || /\b(?:corrected\s+quote|current\b[^.;!?]{0,60}\bprice)\b/iu.test(sourceText) ? plainDraft(sourceText, isWork, isTiming).corrections : [];
   if (!corrections.length) return check(understanding);
   const questions = [...understanding.questions];
   const corrected = (provenance: JobUnderstanding["lines"][number]["description"]["provenance"]) => provenance.kind === "extracted"
@@ -280,7 +305,7 @@ type Field<T> = { value: T; provenance: { kind: "extracted"; span: { sourceId: s
   | { kind: "inferred" | "defaulted"; note: string } };
 type Built = { line: JobUnderstanding["lines"][number]; questions: string[] };
 
-function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string | null, inTotalClause: boolean): Built {
+function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string | null, holdPrice: boolean): Built {
   const cite = (start: number, length: number) => ({ kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: chunk.start + start, end: chunk.start + start + length } });
   const value = chunk.value, questions: string[] = [];
   let descriptionEnd = value.length;
@@ -305,7 +330,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       questions.push(`You said “${value.slice(0, 300)}”. Confirm the measured quantity: a range or fraction was said.`);
     }
     const rate = rangeBefore ? null : perMetre.exec(value);
-    if (rate && !inTotalClause) {
+    if (rate && !holdPrice) {
       const pence = spokenNumbers.money(rate[1]!);
       // A second rate or a correction after this one ("60 a metre, or 80 a metre") leaves the rate open.
       const tail = value.slice(rate.index + rate[0].length);
@@ -325,7 +350,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     // "14 square metres of vinyl at 32 a metre": words after the measure still name the work.
     const between = value.slice(m.index + m[0].length, rate?.index ?? value.length);
     descriptionEnd = /\p{L}{3,}/u.test(between.replace(/^\s*(?:of|in|on)\b/iu, "x")) && /^\s*(?:of|in)\s/iu.test(between) ? (rate?.index ?? value.length) : Math.min(m.index, rate?.index ?? m.index);
-  } else if (!inTotalClause) {
+  } else if (!holdPrice) {
     const said = amounts(value);
     const bare = pricedBare.exec(value);
     const candidates: { text: string; at: number; pence: number | null }[] = said.map(found => ({ text: found.text, at: found.index, pence: found.pence }));
@@ -345,7 +370,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       const per = whole ?? perAnyAfter.exec(after);
       const each = eachAfter.test(after) || !!per && !!counted && sameUnit(counted[1]!, per[1]!);
       const vat = vatOnly.test(after);
-      if (after.trim() && !each && !vat && !includedTail.test(after) && !plainCommaTail.test(tail)) questions.push(`Confirm price: ${value.slice(0, 450)}`);
+      if (after.trim() && chunk.pricedScopeStart === undefined && !each && !vat && !includedTail.test(after) && !plainCommaTail.test(tail)) questions.push(`Confirm price: ${value.slice(0, 450)}`);
       else {
         price = { value: found.pence!, provenance: cite(found.at, found.text.length) };
         priceBasis = each ? "each" : "line";
@@ -367,7 +392,8 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     }
   }
   // Trim the price words ("for", "at", a comma) left at the end of the description; it stays a prefix of the source.
-  let description = value.slice(0, descriptionEnd);
+  const scopeStart = price.value === null ? 0 : chunk.pricedScopeStart ?? 0;
+  let description = value.slice(scopeStart, descriptionEnd);
   let trimEnd = description.length;
   // Scan backwards once; a failed suffix must not retry every partition of a whitespace run.
   while (trimEnd > 0) {
@@ -381,7 +407,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
   if (!description) description = value;
   description = description.slice(0, 500);
 
-  if (!m) {
+  if (!m && !chunk.fieldRecap) {
     // A said count ("move two sockets", "fit six base units"), kept unless a price is for several.
     const counted = new RegExp(`(?<![\\p{L}\\p{N}£.,])(\\d{1,4}|${numberWord})\\s+((?:[\\p{L}-]+\\s+){0,2}[\\p{L}-]+)`, "giu");
     for (const match of description.matchAll(counted)) {
@@ -414,9 +440,9 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
         questions.push(`Check “${label()}”: the price is kept for the whole line, not for each.`);
         break;
       }
-      quantity = { value: String(count), provenance: cite(match.index, match[1]!.length) };
+      quantity = { value: String(count), provenance: cite(scopeStart + match.index, match[1]!.length) };
       keptCountAt = match.index;
-      unit = { value: counted.slice(0, 40), provenance: cite(match.index + match[0].indexOf(counted, match[1]!.length), Math.min(counted.length, 40)) };
+      unit = { value: counted.slice(0, 40), provenance: cite(scopeStart + match.index + match[0].indexOf(counted, match[1]!.length), Math.min(counted.length, 40)) };
       break;
     }
     // "six doors and two windows at fifty pounds a window" or "six doors and two doors at fifty pounds a door":
@@ -468,7 +494,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
   const { trade, word } = tradeOf(description, room);
   return {
     line: {
-      description: { value: description, provenance: chunk.inferred ? { kind: "inferred", note: "Assembled around a customer clause; check the source" } : cite(0, description.length) },
+      description: { value: description, provenance: chunk.inferred ? { kind: "inferred", note: "Assembled around a customer clause; check the source" } : cite(scopeStart, description.length) },
       quantity, unit, unitPricePence: price, areaKey,
       trade: { value: trade, provenance: { kind: "inferred", note: word ? `Trade from the word “${word.slice(0, 60)}”` : "No trade word; check it" } },
       priceBasis,
@@ -535,7 +561,11 @@ function totals(text: string): TotalPrice[] {
     // Totals call the same function as line prices (saidAmountOpen), with the words of the same clause either side:
     // "a quarter of a thousand pounds", "five hundred pounds or six hundred", "500 pounds per day" all stay open and
     // are asked about with the whole phrase, including comma-separated qualifications and corrections.
-    const partial = !!price && saidAmountOpen(read.slice(0, priceAt), read.slice(priceEnd));
+    const qualifier = detachedOfferCondition.exec(text.slice(clauseEnd, clauseEnd + 100));
+    // A comma can put “Pending approval, …” just outside the total's own item boundary.
+    const leadingApproval = /(?:^|[.;!?])\s*(?:pending|subject\s+to)\s+(?:approval|confirmation)\s*,\s*$/iu
+      .test(text.slice(Math.max(0, clauseStart - 80), clauseStart));
+    const partial = !!price && (saidAmountOpen(read.slice(0, priceAt), read.slice(priceEnd)) || qualifier?.index === 0 || leadingApproval);
     const pence = single && !partial ? spokenNumbers.money(words) : null;
     found.push({ start: clauseStart + priceAt, end: clauseStart + priceEnd, pence: price ? pence : null, room: room ? roomName(room[0]) : null,
       text: clause.trim(), tail: clause.slice(priceEnd), clauseStart: phraseStart, clauseEnd: phraseStop, phraseStart, phraseEnd: phraseStop });
@@ -632,9 +662,9 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   const titled = draft.title && !isWork(draft.title.value) ? roomMention.exec(draft.title.value) : null;
   if (titled && draft.title) current = { key: openArea(roomName(titled[0]), draft.title.start, draft.title.start + titled.index, titled[0].length), name: roomName(titled[0]) };
   let pendingRoom: { name: string; start: number; length: number } | null = null;
-  const priced = draft.lineCoversTotal ? [] : totals(text);
+  const priced = draft.lineCoversTotal || draft.openWalkthrough ? [] : totals(text);
   const chunks: Cell[] = [];
-  for (let chunk of draft.chunks.flatMap(splitWithin)) {
+  for (let chunk of draft.openWalkthrough ? draft.chunks : draft.chunks.flatMap(splitWithin)) {
     const cut = priced.find(price => price.phraseStart > chunk.start && price.phraseStart < chunk.start + chunk.value.length);
     if (cut && !chunk.inferred) chunk = { ...chunk, value: chunk.value.slice(0, cut.phraseStart - chunk.start).replace(/(?:[\s,]+(?:the|for the|for|and))*[\s,]*$/iu, ""), start: chunk.start };
     if (!chunk.value || priced.some(price => chunk.start >= price.phraseStart && chunk.start + chunk.value.length <= price.phraseEnd + 1)) continue;
@@ -644,7 +674,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const loneVerb = before && /^[\p{L}-]+$/u.test(visibleWorkText(before.value)) && isVerb(before.value) && /^\s+and\s+$/iu.test(gap);
     // "new front door supplied by the customer, we just fit it, 250": "fit it" is the same item.
     const sameItem = before && /^\s*$/u.test(gap) && /(?:^|\s)(?:just|we|i|we'll|i'll|they|then we)$/iu.test(visibleWorkText(before.value)) && /^[\p{L}-]+\s+(?:it|them|that|those)\b/iu.test(visibleWorkText(chunk.value));
-    if (before && !before.inferred && !chunk.inferred && (/^\s*$/u.test(gap) && bareVerb.test(visibleWorkText(chunk.value)) || loneVerb || sameItem) && !roomOnly.test(visibleWorkText(before.value))) {
+    if (before && !before.areaHeading && !chunk.areaHeading && !before.inferred && !chunk.inferred && (/^\s*$/u.test(gap) && bareVerb.test(visibleWorkText(chunk.value)) || loneVerb || sameItem) && !roomOnly.test(visibleWorkText(before.value))) {
       chunks[chunks.length - 1] = { value: text.slice(before.start, chunk.start + chunk.value.length), start: before.start };
     } else chunks.push(chunk);
   }
@@ -653,7 +683,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const chunk = chunks[index]!, end = chunk.start + chunk.value.length;
     const nextStart = chunks[index + 1]?.start ?? text.length;
     const gap = text.slice(end, nextStart);
-    if (chunk.inferred || !/^[\s,]*(?:(?:about|around|roughly|approximately)\s+)?\d[\d.]*\s+(?:square|sq\b|m2|m²|linear|met(?:re|er)s?\b)/iu.test(gap)) continue;
+    if (draft.openWalkthrough || chunk.inferred || !/^[\s,]*(?:(?:about|around|roughly|approximately)\s+)?\d[\d.]*\s+(?:square|sq\b|m2|m²|linear|met(?:re|er)s?\b)/iu.test(gap)) continue;
     let stop = gap.length;
     for (let at = 0; at < gap.length; at++) if (/[;!?\n]/u.test(gap[at]!) || gap[at] === "." && !(/\d/u.test(gap[at - 1] ?? "") && /\d/u.test(gap[at + 1] ?? ""))) { stop = at; break; }
     chunks[index] = { ...chunk, value: text.slice(chunk.start, end + stop).replace(/[\s,]+$/u, ""), start: chunk.start };
@@ -679,6 +709,10 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     }
     // "And downstairs": a place word on its own, not work.
     if (!chunk.inferred && /^(?:and\s+|then\s+)?(?:upstairs|downstairs|outside|inside)[\s,.]*$/iu.test(visibleWorkText(chunk.value))) continue;
+    if (chunk.areaHeading) {
+      pendingRoom = { name: roomName(chunk.areaHeading.value), start: chunk.areaHeading.start, length: chunk.areaHeading.value.length };
+      continue;
+    }
     const leading = leadingContentOffset(chunk.value);
     const only = chunk.inferred ? null : roomOnly.exec(chunk.value.slice(leading));
     if (only) {
@@ -712,7 +746,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     }
     const areaKey = current?.key ?? wholeJob();
     const inTotal = priced.some(price => chunk.start < price.phraseEnd && chunk.start + chunk.value.length > price.phraseStart);
-    const built = readLine(sourceId, chunk, areaKey, current?.name ?? null, inTotal);
+    const built = readLine(sourceId, chunk, areaKey, current?.name ?? null, inTotal || !!draft.openWalkthrough);
     lines.push(chunk.correction ? openNumbers(built.line) : built.line);
     const lineIndex = lines.length - 1;
     questions.push(...built.questions.filter(question => !chunk.correction || !/^Confirm price:/u.test(question))
@@ -794,7 +828,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   const opening = lines[0];
   if (opening && unpunctuatedSpeech(text) && !isWork(opening.description.value) && (wholeJobPrice || areaPrices.length))
     questions.push({ text: `Check the opening work: “${opening.description.value.slice(0, 350)}”. Use Split if this includes more than one item before confirming the total price.`, lineIndex: 0 });
-  for (const note of draft.notes) if (/^(?:Confirm (?:timing|cancellation|the comparison figure|the proposed work and price|inclusions:)|What does “|Does “)/u.test(note)) questions.push({ text: note.slice(0, 500) });
+  for (const note of draft.notes) if (/^(?:Confirm (?:timing|cancellation|the comparison figure|the proposed work and price|the quantity, rate and stated line total|the offer terms:|inclusions:)|Check the surrounding site notes:|Check site note:|What does “|Does “)/u.test(note)) questions.push({ text: note.slice(0, 500) });
   // RT-FIX-21 repair 4 (#1132 P1-3, 7303228521): "All prices include VAT" makes every said price gross: no line, room or
   // whole-job price is kept as net; each is asked about.
   if (allPricesGross.test(text) && (lines.some(line => line.unitPricePence.value !== null) || areaPrices.length || wholeJobPrice)) {

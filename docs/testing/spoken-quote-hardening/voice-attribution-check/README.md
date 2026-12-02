@@ -2,6 +2,8 @@
 
 The cases use fictional work and prices. An exact result requires the expected outcome for the named work, including a targeted question when its price was explicitly uncertain. An open result means the builder still has something to resolve. The targeted samples measure these specific behaviours and cannot establish a real-world success rate.
 
+See the [480 conversational dictations, held-out results and audio checks](./conversation/README.md) for the subsequent campaign.
+
 ## Second pass on the same draft
 
 The before column uses the previous draft, `3c56ea52`. Both capture readers ran on the same inputs before and after the fixes. The verdict comes from the #1160 saved-total oracle. A separate check flags prohibited amounts on the contextual reader. The source fingerprints, counts and five recogniser outputs are in [the result record](./round-two-results.json).
