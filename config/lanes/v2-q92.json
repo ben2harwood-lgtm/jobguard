@@ -28,6 +28,7 @@
         "packages/db/migrations/2095_v2_price_book.sql",
         "packages/db/migrations/2117_v2_price_book_provenance.sql",
         "packages/db/src/index.ts",
+        "packages/db/src/rate-suggestion-repository.ts",
         "packages/db/src/v2-price-book-repository.ts",
         "packages/db/test/migration-proofs/2095_v2_price_book.proof.json",
         "packages/db/test/migration-proofs/2117_v2_price_book_provenance.proof.json",
