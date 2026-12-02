@@ -4498,7 +4498,8 @@ for (const [name, after, objectVersion, left] of [
   try {
     const v2Proof = createWorkspaceApplication({ pool: watched, sessionId: builder.sessionId }).v2Proof;
     await assert.rejects(v2Proof.command(jobId, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: objectVersion(started) })),
-      error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code), "the revoked session is refused");
+      error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code)
+        || assert.fail(`refused as ${error.code}: ${error.message} (cause ${error.cause?.code ?? "none"})`), "the revoked session is refused");
     assert.ok(revoked, "the credential was revoked mid-command");
     const { rows: [upload] } = await admin.query("SELECT state, rejection_code FROM app.evidence_upload WHERE id = $1", [started.upload.id]);
     assert.deepEqual(upload, { state: left, rejection_code: null }, "no transaction after the revocation changed the upload");

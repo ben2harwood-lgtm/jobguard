@@ -106,9 +106,15 @@ export class V2ProofApplication {
     return editor;
   }
 
-  /** The binding still holds, for the same member, inside this transaction. */
+  /** The binding still holds, for the same member, inside this transaction. A revoked or expired credential makes the
+   * database refuse with an authorization SQLSTATE (28000 or 42501); that is a refusal too, not an invalid proof. */
   private async bound(db: TenantTransaction, editor: string) {
-    if (await this.editor(db) !== editor) throw new ProofApplicationError("FORBIDDEN");
+    const current = await this.editor(db).catch((error: unknown) => {
+      const code = (error as { code?: unknown })?.code;
+      if (code === "28000" || code === "42501") throw new ProofApplicationError("FORBIDDEN");
+      throw error;
+    });
+    if (current !== editor) throw new ProofApplicationError("FORBIDDEN");
   }
 
   /** The recorded first answer, read only after the binding is re-checked in the same transaction. */
