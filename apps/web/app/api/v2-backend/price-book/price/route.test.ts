@@ -59,6 +59,13 @@ describe("V2 price-book price route", () => {
     expect(price).toHaveBeenCalledWith(lines);
   });
 
+  it("passes each line's quantity through, so a spoken count is checked against it (Q93)", async () => {
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+    const counted = [{ ...lines[0], description: "Fit 3 panel doors", quantity: "1" }, { ...lines[0], quantity: null }];
+    expect((await POST(request({ version: "price-book-price.v1", lines: counted }))).status).toBe(200);
+    expect(price).toHaveBeenCalledWith(counted);
+  });
+
   it("maps a practice refusal, and hides any other failure", async () => {
     vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
     price.mockRejectedValueOnce(new Error("boom"));

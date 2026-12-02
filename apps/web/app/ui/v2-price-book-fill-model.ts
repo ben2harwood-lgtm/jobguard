@@ -7,7 +7,7 @@ export function linesToFill(lines: readonly QuoteLine[]): QuoteLine[] {
 
 export function fillRequest(lines: readonly QuoteLine[]) {
   return { version: "price-book-price.v1" as const, lines: linesToFill(lines).map(line => ({
-    description: line.description, unit: line.unit, trade: line.category ?? "", unitPricePence: null })) };
+    description: line.description, unit: line.unit, trade: line.category ?? "", unitPricePence: null, quantity: line.quantity })) };
 }
 
 export type BookFill = { prices: Array<{ id: string; unitRatePence: number; name: string }>; open: number };

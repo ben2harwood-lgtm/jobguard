@@ -13,8 +13,8 @@ describe("V2-Q93 price-book fill", () => {
       line(4, { category: null })];
     expect(linesToFill(lines).map(item => item.id)).toEqual([id(1), id(4)]);
     expect(fillRequest(lines)).toEqual({ version: "price-book-price.v1", lines: [
-      { description: "Line 1", unit: "each", trade: "Electrics", unitPricePence: null },
-      { description: "Line 4", unit: "each", trade: "", unitPricePence: null }] });
+      { description: "Line 1", unit: "each", trade: "Electrics", unitPricePence: null, quantity: "1" },
+      { description: "Line 4", unit: "each", trade: "", unitPricePence: null, quantity: "1" }] });
   });
 
   it("fills book prices only, leaves the rest open, and refuses an answer for other lines", () => {

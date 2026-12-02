@@ -38,7 +38,10 @@ export type PriceBookRate = z.infer<typeof priceBookRateV1>;
 
 /** The plain values of one quote line; job-understanding.v1 lines map onto it field by field. */
 export const priceableLineV1 = z.strictObject({ description: z.string().max(500), unit: z.string().max(40).nullable(), trade: z.string().max(40),
-  unitPricePence: z.number().int().min(0).nullable() });
+  unitPricePence: z.number().int().min(0).nullable(),
+  // V2-Q93: the line's own quantity, when the caller has one. When it is sent, a number in front of the name prices
+  // the line only if it is that quantity ("Fit 3 panel doors" with quantity 1 is one three-panel door).
+  quantity: z.string().max(40).nullable().optional() });
 export type PriceableLine = z.infer<typeof priceableLineV1>;
 
 export type PricedLine =
@@ -91,6 +94,17 @@ const NUMBER_WORDS = new Set(["one", "two", "three", "four", "five", "six", "sev
   "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty",
   "sixty", "seventy", "eighty", "ninety", "hundred", "thousand"]);
 const ONE = new Set(["1", "one"]);
+const NUMBER_VALUES: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
+  nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
+  nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
+  thousand: 1000 };
+/** Whether a spoken count is the line's quantity. No quantity (null) confirms nothing; an absent field is not checked. */
+function countIsQuantity(count: string, quantity: string | null | undefined): boolean {
+  if (quantity === undefined) return true;
+  if (quantity === null || !/^\s*\d+(?:\.\d+)?\s*$/u.test(quantity)) return false;
+  const value = /^\p{N}+$/u.test(count) ? Number(count) : NUMBER_VALUES[count];
+  return value !== undefined && value === Number(quantity);
+}
 const isNumber = (token: string): boolean => /^\p{N}+$/u.test(token) || NUMBER_WORDS.has(token);
 /** The only ways a line may start before its quantity and name. A material is a cost, so only "supply" leads it. */
 // Bare "supply" never leads an item: a fitted price covers fitting the builder did not say.
@@ -110,7 +124,8 @@ function plain(text: string): string {
  * place, a size or rating, a second thing or other work, leaves the line needing a price. A missed match only costs
  * the builder a typed price; a wrong one would price work the rate does not cover.
  */
-function nameIsTheLine(rate: PriceBookRate, lineTokens: readonly string[], rawTokens: readonly string[]): boolean {
+function nameIsTheLine(rate: PriceBookRate, lineTokens: readonly string[], rawTokens: readonly string[],
+  quantity: string | null | undefined): boolean {
   const name = tokens(plain(rate.name));
   if (name.length === 0 || name.includes("|")) return false;
   const leads = rate.kind === "material" ? MATERIAL_LEADS : ITEM_LEADS;
@@ -126,7 +141,7 @@ function nameIsTheLine(rate: PriceBookRate, lineTokens: readonly string[], rawTo
     // A count must agree with the name: "Fit 6 panel door" is one six-panel door, never six "Panel door"s, and
     // "Supply and fit 5 lever lock" is one five-lever lock. More than one needs the plural; one needs the singular.
     const raw = rawTokens[end - 1]!, plural = raw !== singular(raw);
-    return ONE.has(rest[0]!) ? !plural : plural;
+    return (ONE.has(rest[0]!) ? !plural : plural) && countIsQuantity(rest[0]!, quantity);
   });
 }
 
@@ -145,7 +160,7 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   if (!nameFits) return null;
   // "Supply and fit fencing" includes materials, so a labour rate never prices a line that supplies anything, anywhere.
   if (rate.kind === "labour") return lineUnit === rateUnit && !/\bsuppl(?:y|ied|ying|ies)\b/u.test(plain(line.description)) ? named.length : null;
-  if (!nameIsTheLine(rate, lineTokens, rawTokens)) return null;
+  if (!nameIsTheLine(rate, lineTokens, rawTokens, line.quantity)) return null;
   return unitsAgree(rate, line, named) ? named.length : null;
 }
 
