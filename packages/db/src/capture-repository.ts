@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { deepgramTranscriptSourceV1, jobRecordProposalV1, type JobRecordProposal } from "@jobguard/core";
+import { browserLocalDictationAcquisitionV1, deepgramTranscriptSourceV1, jobRecordProposalV1, type JobRecordProposal } from "@jobguard/core";
 import { SpeechAudioError } from "./speech-audio.js";
+import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 
 export class CaptureConflictError extends Error { readonly code = "CAPTURE_ID_REUSED"; }
@@ -9,28 +10,59 @@ export type PersistCapture = { practiceSessionDigest?: string; captureId: string
 
 export class CaptureRepository {
   constructor(private readonly pool: Pool) {}
+  /** RT-FIX-19: an exact retry (same practice session, text, source kind, acquisition metadata and pinned versions)
+   * finds the stored capture, so the caller replays it before drafting again; a later parser revision may draft a
+   * different proposal from the same words. Anything else returns null, and persist decides as strictly as before. */
+  async findExactRetry(context: VerifiedTenantContext, input: Omit<PersistCapture, "proposal">) {
+    const hash = createHash("sha256").update(Buffer.from(input.text, "utf8")).digest("hex");
+    return withTenant(this.pool, context, async (db) => {
+      if (input.practiceSessionDigest) {
+        const auth = (await db.$client.query("SELECT * FROM app.authenticate_practice_session($1)", [input.practiceSessionDigest])).rows[0];
+        if (!auth || auth.tenant_id !== context.tenantId) throw new PracticeAccessError("UNAUTHENTICATED");
+      }
+      await db.$client.query("SELECT pg_advisory_xact_lock(hashtext($1::uuid::text),hashtext('capture:' || $2::uuid::text))", [context.tenantId, input.captureId]);
+      // The same acquisition comparison as persist: the retired raw field is never stored, so it never decides a replay.
+      const acquisition = input.acquisition == null ? null : browserLocalDictationAcquisitionV1.parse(input.acquisition);
+      const existing = (await db.$client.query(`SELECT p.*,s.content_text,s.kind AS source_kind,
+        (s.acquisition_metadata - 'rawFinalText') IS NOT DISTINCT FROM $3::jsonb AS acquisition_matches
+        FROM app.job_record_proposal p JOIN app.capture_source s ON (s.tenant_id,s.id)=(p.tenant_id,p.source_id)
+        WHERE p.tenant_id=$1 AND p.capture_id=$2`, [context.tenantId, input.captureId, acquisition])).rows[0];
+      if (!existing) return null;
+      if (input.practiceSessionDigest) {
+        const owner = (await db.$client.query("SELECT 1 FROM app.job WHERE tenant_id=$1 AND id=$2 AND practice_session_digest=$3", [context.tenantId, existing.job_id, input.practiceSessionDigest])).rows[0];
+        if (!owner) return null;
+      }
+      const exact = existing.source_sha256 === hash && existing.content_text === input.text && existing.source_kind === (input.sourceKind ?? "text")
+        && existing.acquisition_matches && existing.prompt_version === input.promptVersion && existing.schema_version === input.schemaVersion
+        && existing.model === input.model;
+      return exact ? existing : null;
+    });
+  }
   async persist(context: VerifiedTenantContext, input: PersistCapture) {
     const proposal = jobRecordProposalV1.parse(input.proposal);
+    const acquisition = input.acquisition == null ? null : browserLocalDictationAcquisitionV1.parse(input.acquisition);
     const bytes = Buffer.from(input.text, "utf8");
     const hash = createHash("sha256").update(bytes).digest("hex");
     validateProposalReferences(proposal, input.captureId, input.text);
     return withTenant(this.pool, context, async (db) => {
       if (input.practiceSessionDigest) {
         const auth = (await db.$client.query("SELECT * FROM app.authenticate_practice_session($1)", [input.practiceSessionDigest])).rows[0];
-        if (!auth || auth.tenant_id !== context.tenantId) throw new Error("UNAUTHENTICATED");
+        if (!auth || auth.tenant_id !== context.tenantId) throw new PracticeAccessError("UNAUTHENTICATED");
       }
       // Serialize the tenant/capture identity before looking for a prior result, including
       // the absent-row case. This business lock precedes all inserts and any audit work.
       await db.$client.query("SELECT pg_advisory_xact_lock(hashtext($1::uuid::text),hashtext('capture:' || $2::uuid::text))", [context.tenantId, input.captureId]);
+      // Ignore only the retired raw field on legacy rows, inside SQL: never return its
+      // value to the application or rewrite the row. All retained provenance still matches.
       const existing = (await db.$client.query(`SELECT p.*,s.content_text,s.kind AS source_kind,
-        s.acquisition_metadata IS NOT DISTINCT FROM $3::jsonb AS acquisition_matches,
+        (s.acquisition_metadata - 'rawFinalText') IS NOT DISTINCT FROM $3::jsonb AS acquisition_matches,
         p.proposal = $4::jsonb AS proposal_matches
         FROM app.job_record_proposal p JOIN app.capture_source s ON (s.tenant_id,s.id)=(p.tenant_id,p.source_id)
-        WHERE p.tenant_id=$1 AND p.capture_id=$2`, [context.tenantId,input.captureId,input.acquisition??null,proposal])).rows[0];
+        WHERE p.tenant_id=$1 AND p.capture_id=$2`, [context.tenantId,input.captureId,acquisition,proposal])).rows[0];
       if (existing) {
         if (input.practiceSessionDigest) {
           const owner = (await db.$client.query("SELECT 1 FROM app.job WHERE tenant_id=$1 AND id=$2 AND practice_session_digest=$3", [context.tenantId,existing.job_id,input.practiceSessionDigest])).rows[0];
-          if (!owner) throw new Error("NOT_FOUND");
+          if (!owner) throw new PracticeAccessError("NOT_FOUND");
         }
         if (existing.source_sha256 !== hash || existing.content_text !== input.text ||
           existing.source_kind !== (input.sourceKind??"text") || !existing.acquisition_matches ||
@@ -41,7 +73,7 @@ export class CaptureRepository {
         return existing;
       }
       const jobId=randomUUID(), proposalId=randomUUID();
-      await db.$client.query(`INSERT INTO app.capture_source(id,tenant_id,kind,content_bytes,content_text,sha256,acquisition_metadata,audio_byte_length) VALUES($1,$2,$3,$4,$5,$6,$7,0)`,[input.captureId,context.tenantId,input.sourceKind??"text",bytes,input.text,hash,input.acquisition??null]);
+      await db.$client.query(`INSERT INTO app.capture_source(id,tenant_id,kind,content_bytes,content_text,sha256,acquisition_metadata,audio_byte_length) VALUES($1,$2,$3,$4,$5,$6,$7,0)`,[input.captureId,context.tenantId,input.sourceKind??"text",bytes,input.text,hash,acquisition]);
       await db.$client.query(`INSERT INTO app.job(id,tenant_id,title,practice_session_digest,practice_scenario) VALUES($1,$2,$3,$4,$5)`,[jobId,context.tenantId,proposal.title.value,input.practiceSessionDigest??null,input.practiceSessionDigest?"capture":null]);
       await db.$client.query(`INSERT INTO app.job_record_proposal(id,tenant_id,capture_id,job_id,source_id,source_version,source_sha256,prompt_version,schema_version,model,proposal) VALUES($1,$2,$3,$4,$3,1,$5,$6,$7,$8,$9)`,[proposalId,context.tenantId,input.captureId,jobId,hash,input.promptVersion,input.schemaVersion,input.model,proposal]);
       for (const [index,line] of proposal.lines.entries()) {
@@ -90,7 +122,7 @@ export class CaptureRepository {
 
   async readByJob(context: VerifiedTenantContext, jobId: string) {
     return withTenant(this.pool, context, async (db) => {
-      const proposal=(await db.$client.query(`SELECT p.id,p.job_id,p.capture_id,p.proposal,s.content_text,s.kind AS source_kind,s.acquisition_metadata,s.audio_byte_length,p.source_version,j.status FROM app.job_record_proposal p JOIN app.capture_source s ON (s.tenant_id,s.id)=(p.tenant_id,p.source_id) JOIN app.job j ON (j.tenant_id,j.id)=(p.tenant_id,p.job_id) WHERE p.tenant_id=$1 AND p.job_id=$2`,[context.tenantId,jobId])).rows[0];
+      const proposal=(await db.$client.query(`SELECT p.id,p.job_id,p.capture_id,p.proposal,s.content_text,s.kind AS source_kind,(s.acquisition_metadata - 'rawFinalText') AS acquisition_metadata,s.audio_byte_length,p.source_version,j.status FROM app.job_record_proposal p JOIN app.capture_source s ON (s.tenant_id,s.id)=(p.tenant_id,p.source_id) JOIN app.job j ON (j.tenant_id,j.id)=(p.tenant_id,p.job_id) WHERE p.tenant_id=$1 AND p.job_id=$2`,[context.tenantId,jobId])).rows[0];
       if(!proposal) return null;
       const lines=(await db.$client.query(`SELECT id,scope_item_id,proposed_data,source_reference FROM app.proposal_line WHERE tenant_id=$1 AND job_id=$2 AND proposal_id=$3 ORDER BY ordinal`,[context.tenantId,jobId,proposal.id])).rows;
       return {...proposal,lines};
