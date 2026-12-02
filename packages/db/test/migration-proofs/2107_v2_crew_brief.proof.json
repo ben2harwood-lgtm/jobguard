@@ -1,5 +1,5 @@
 {
-  "migration": "2105_v2_quote_section.sql",
+  "migration": "2107_v2_crew_brief.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []

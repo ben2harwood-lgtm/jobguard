@@ -177,14 +177,14 @@ export function onePriceDescription(room: string, rows: readonly { description: 
 }
 
 /**
- * "One price for the room". One counted row: its price is set in place, as one item, so the room comes to the
- * typed figure. Two or more: the existing combine, then the typed figure, so there is one row and one price.
- * The combined row records every row it absorbed as its parents (a merge).
+ * "One price for the room". One counted row: its price is set in place, as one item. Two or more: one new row at the
+ * typed figure, recording every row it covers as its parents (a merge), so the room has one row and one price.
  */
 /** #1132 review: rows whose wording says a price. One price for the room would carry those words to the customer
  * next to a single figure, so the row is reworded first (the wording is editable here, before scope is confirmed). */
-export function onePricePricedWording<R extends { description: string }>(absorbed: readonly R[]): R[] {
-  return absorbed.filter(row => statesPrice(row.description));
+export function onePricePricedWording<R extends { description: string; unit?: string | null }>(absorbed: readonly R[]): R[] {
+  // Fourth desktop review P2-7: the unit is folded into the one-price row's words ("Labour (2 day (£180/day))"), so it is checked too.
+  return absorbed.filter(row => statesPrice(row.description) || (typeof row.unit === "string" && statesPrice(row.unit)));
 }
 /** True when the room's work cannot be named in one 500-character price row, so one price is not offered (#1132). */
 export function onePriceBlocked(room: string, absorbed: readonly { description: string; quantity: string | null; unit: string | null }[]): boolean {
@@ -194,19 +194,21 @@ export function onePriceBlocked(room: string, absorbed: readonly { description: 
 }
 
 export function onePriceForRoom<L extends RoomRow & { origin: "proposal" | "human"; category: string; unit: string | null;
-  dismissalReason: string | null; sourceExcerpt: string | null }>(lines: readonly L[], room: string, pence: number, newId: () => string): L[] {
+  dismissalReason: string | null; sourceExcerpt: string | null; priceBasis?: "room_total" | null | undefined }>(lines: readonly L[], room: string, pence: number, newId: () => string): L[] {
   const absorbed = lines.filter(line => line.room === room && countsTowardTotal(line));
   if (!absorbed.length) return [...lines];
-  // A single row takes the price in place, keeping its scope identity (no split or merge is recorded). A measured
-  // one keeps its measure in its words ("Lay flooring (20 m²)"), so the commitment is never lost behind "1 item".
   if (onePriceBlocked(room, absorbed)) return [...lines];
+  // One row is priced in place (V2-SQ-N pins dismissing that row afterwards); several rows become one combined row.
+  // #1132: a measured row keeps its measure in its words ("Lay flooring (20 m²)"), so the commitment is never lost behind "1 item".
   if (absorbed.length === 1) return lines.map(line => line.id === absorbed[0]!.id
-    ? { ...line, description: absorbedText(line), quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" } : line);
+    // #1132 P1-5 (migration 2108): the row records that it is the room's one price, so the fixed price survives reload.
+    ? { ...line, description: absorbedText(line), quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", priceBasis: "room_total" } : line);
   const description = onePriceDescription(room, absorbed);
   const first = absorbed[0]!;
   const child = { ...first, id: newId(), scopeItemId: newId(), origin: "human" as const, description: description!, room,
     quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", dismissalReason: null,
-    parentScopeItemIds: absorbed.map(line => line.scopeItemId), sourceExcerpt: null } as L;
+    // #1165 review 7309480237 P1: the combined row is the room's one price, whatever the first absorbed row recorded.
+    parentScopeItemIds: absorbed.map(line => line.scopeItemId), sourceExcerpt: null, priceBasis: "room_total" } as L;
   return lines.map(line => absorbed.includes(line) ? { ...line, disposition: "merged" } : line).concat(child);
 }
 

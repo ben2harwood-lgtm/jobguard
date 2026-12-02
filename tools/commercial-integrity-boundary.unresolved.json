@@ -37,15 +37,15 @@
   {
     "code": "UNRESOLVED_COVERED_EDGE",
     "file": "packages/db/src/quote-delivery-repository.ts",
-    "line": 86,
-    "fingerprint": "df9811a00007f3b861e53060907e5af6f1e3bafd989fa3b4e434679fd876a8f3",
+    "line": 105,
+    "fingerprint": "746c26838e7778985f9ad2678e0eda72f376ba602f5f2e1e05100574ad72dfff",
     "reason": "Business ActionExecutor.execute(context,id) is a terminal execute call; its first argument is not static SQL."
   },
   {
     "code": "UNRESOLVED_COVERED_EDGE",
     "file": "packages/db/src/quote-delivery-repository.ts",
-    "line": 87,
-    "fingerprint": "39961ceac78e527f77703ef9be109d0bcd3c1301cc8f462e467401c4b328521c",
+    "line": 106,
+    "fingerprint": "b93858073a4c9045a4c61422c6760dbecc12218a968d3324492e3869a436a58d",
     "reason": "Second business ActionExecutor.execute(context,id) call has the same unresolved syntactic boundary."
   },
   {
@@ -64,8 +64,8 @@
   },
   {
     "file": "packages/db/src/quote-document-repository.ts",
-    "line": 9,
-    "fingerprint": "a03814ad97eb55bfe1dca02eca37c87717afeb72090091c8703d5a9d14d1222d",
+    "line": 17,
+    "fingerprint": "b59e688c9b544cfb8e3316e6b9b06a726ff168f821858ea4628c5c943bc18885",
     "reason": "Receipt result->>'outboxActionId' only joins the first authorization grant to return its expiry; no advisory result reaches money.",
     "code": "UNRESOLVED_COVERED_EDGE"
   },

@@ -219,9 +219,9 @@ describe("V2-SQ-D one-price scope text", () => {
   it("#1132 review 3/4: one price on a single measured row keeps the 20 m² and the row's own identity", () => {
     const floor = { id: "a", scopeItemId: "sa", room: "Bathroom", description: "Lay flooring", parentScopeItemIds: [], quantity: "20", unit: "m²",
       unitPricePence: 4500, disposition: "accepted", origin: "proposal" as const, category: "Flooring", dismissalReason: null, sourceExcerpt: null };
-    expect(onePriceForRoom([floor], "Bathroom", 60000, () => "new")).toEqual([{ ...floor, description: "Lay flooring (20 m²)", quantity: "1", unit: "item", unitPricePence: 60000 }]);
+    expect(onePriceForRoom([floor], "Bathroom", 60000, () => "new")).toEqual([{ ...floor, description: "Lay flooring (20 m²)", quantity: "1", unit: "item", unitPricePence: 60000, priceBasis: "room_total" }]);
     const plain = { ...floor, quantity: "1", unit: "item" };
-    expect(onePriceForRoom([plain], "Bathroom", 60000, () => "new")).toEqual([{ ...plain, unitPricePence: 60000 }]);
+    expect(onePriceForRoom([plain], "Bathroom", 60000, () => "new")).toEqual([{ ...plain, unitPricePence: 60000, priceBasis: "room_total" }]);
     // Too long to keep its measure: nothing changes, and one price is not offered.
     const long = { ...floor, description: "x".repeat(495) };
     expect(onePriceBlocked("Bathroom", [long])).toBe(true);
@@ -252,6 +252,12 @@ describe("V2-SQ-D one-price scope text", () => {
     expect(moveToRoom(rows, "y", "Kitchen")[1]).toEqual({ ...rows[1], room: "Kitchen" });
     const long = [{ id: "x", room: "Bathroom", description: `Bathroom: ${"t".repeat(488)}`, parentScopeItemIds: ["a", "b"] }];
     expect(moveToRoom(long, "x", "Upstairs kitchen")[0]).toEqual({ ...long[0], room: "Upstairs kitchen", description: "t".repeat(488) });
+  });
+  it("fourth desktop review P2-7: one room price is refused while a row's unit states a rate", () => {
+    const labour = { description: "Labour", unit: "day (£180/day)", quantity: "2" };
+    expect(onePricePricedWording([labour])).toEqual([labour]);
+    expect(onePricePricedWording([{ ...labour, unit: "day" }])).toEqual([]);
+    expect(onePriceBlocked("Bathroom", [labour])).toBe(true);
   });
   it("never cuts work: too much to name in 500 characters returns null, so the room stays itemised", () => {
     expect(onePriceDescription("Bathroom", Array.from({ length: 40 }, (_, i) => r(`task number ${i + 1} with some words`)))).toBeNull();

@@ -62,7 +62,7 @@ describe("plain words draft helper", () => {
     const result = citations("Bathroom at fictional site! Fit bath, basin and toilet? Paint walls; seal floor\nclean site");
     expect(result.title.value).toBe("Bathroom");
     expect(result.lines.map(line => line.description.value)).toEqual(["Fit bath, basin and toilet", "Paint walls", "seal floor", "clean site"]);
-    expect(citations(`${"x".repeat(201)}. Fit bath; paint walls`).title.value).toHaveLength(200);
+    expect(citations(`Project name: ${"x".repeat(201)}. Fit bath; paint walls`).title.value).toHaveLength(200);
   });
   it("keeps the old single line and question if fewer than two work lines are found", () => {
     const text = "Bathroom. Fit bath £450. Should take two weeks";
@@ -70,14 +70,16 @@ describe("plain words draft helper", () => {
     expect(result.lines).toHaveLength(1);
     expect(result.lines[0]?.description.value).toBe(text);
     expect(result.lines[0]?.unitPricePence.value).toBeNull();
-    expect(result.questions.map(q => q.question.value)).toEqual(["Check this line. Use Split to make separate work items, then edit and accept each one."]);
+    expect(result.questions.map(q => q.question.value)).toEqual(["Check this line. Use Split to make separate work items, then edit and accept each one.",
+      "You said “£450” (source characters 20-23). Which work is this price for? Confirm it before quoting."]);
   });
   it("never routes any ITEM: record through the plain splitter (generated prefixes and suffixes)", () => {
     const structured = "JOB: Fixed title\nITEM: Fit bath | £450.00\nITEM: Paint walls | £200.00";
     const expected = parseCaptureFixture("source", structured);
     for (const prefix of ["", walk, ",".repeat(1000), "<script>throw Error()</script>", Array(101).fill("Fit bath").join("; ")]) {
       for (const suffix of ["", walk, "\nFit boiler £700. Remove door"]) {
-        const actual = parseCaptureFixture("source", `${prefix}\n${structured}\n${suffix}`);
+        const text = `${prefix}\n${structured}\n${suffix}`;
+        const actual = parseCaptureFixture("source", text);
         // Compare every field and provenance byte, allowing only the source shift.
         const shifted = JSON.parse(JSON.stringify(actual), (_key, value: unknown) => {
           if (value && typeof value === "object" && "sourceId" in value && "start" in value && "end" in value) {
@@ -86,7 +88,11 @@ describe("plain words draft helper", () => {
           }
           return value;
         });
-        expect(shifted).toEqual(expected);
+        const extra = [...text.matchAll(/4800 pounds|£700/gu)].map(match => ({ question: {
+          value: `You said “${match[0]}” (source characters ${match.index + 1}-${match.index + match[0].length}). Which work is this price for? Confirm it before quoting.`,
+          provenance: { kind: "inferred", note: "A human must resolve the source ambiguity" },
+        } }));
+        expect(shifted).toEqual({ ...expected, questions: [...expected.questions, ...extra] });
       }
     }
   });
@@ -259,18 +265,26 @@ describe("continuous spoken quotes", () => {
       expect(result.questions.some(q => q.question.value.startsWith("Confirm price: paint the walls"))).toBe(true);
     });
   it("reads only an amount as the other end of a range", () => {
-    expect(rows("paint the walls for £500 to a high standard")).toEqual([["paint the walls for £500 to a high standard", "1", "item", 50000]]);
+    // RT-FIX-21 item 8 (desktop review 7262985393 item 7): the priced words come out of the description, so a rate edit
+    // never shows two prices; the words after it are asked about.
+    expect(rows("paint the walls for £500 to a high standard")).toEqual([["paint the walls", "1", "item", 50000]]);
+    expect(citations("paint the walls for £500 to a high standard").questions.map(q => q.question.value)).toContain("Confirm price: paint the walls for £500 to a high standard; confirm what the stated amount includes.");
     for (const text of ["paint the walls for fifty pounds or sixty", "paint the walls for £400 to a thousand pounds"]) {
       expect(citations(text).lines[0]!.unitPricePence.value).toBeNull();
     }
   });
-  it.each(["fit six doors at fifty pounds a door plus VAT", "fit six doors at fifty pounds per door inc VAT", "fit six doors at fifty pounds each plus VAT"])(
+  it.each(["fit six doors at fifty pounds a door plus VAT", "fit six doors at fifty pounds each plus VAT"])(
     "reads a per-item price with VAT words after it, keeps the number and asks about VAT: %s", text => {
       const result = citations(text);
       expect(rows(text)).toEqual([["fit six doors", "6", "doors", 5000]]);
       expect(cited(text, result.lines[0]!)).toBe("fifty pounds");
       expect(result.questions.map(q => q.question.value)).toContain(`Confirm VAT: you said “${text}”. The price is kept as said; VAT is not added or taken off.`);
     });
+  it("RT-FIX-21 P1-2: a per-item price said inc VAT stays open, never a net rate", () => {
+    const text = "fit six doors at fifty pounds per door inc VAT";
+    expect(rows(text)).toEqual([["fit six doors", "6", "doors", null]]);
+    expect(citations(text).questions.map(q => q.question.value)).toContain("You said “fifty pounds per door” including VAT. Confirm the price before VAT.");
+  });
   it.each(["fit six doors at fifty pounds a day plus VAT", "fit six doors at fifty pounds a day including materials", "fit six doors at fifty pounds a visit for the hall"])(
     "leaves a per-item price open when its word is not the counted thing, whatever follows: %s", text => {
       const result = citations(text);
@@ -325,4 +339,189 @@ describe("continuous spoken quotes", () => {
 it.each([["two hundred pounds", 200], ["sixty quid", 60], ["a thousand pounds", 1000], ["one thousand two hundred and fifty pounds", 1250],
   ["twenty five pounds", 25], ["two two pounds", null], ["hundred pounds", null], ["fifteen hundred pounds", 1500], ["two hundred three hundred pounds", null]])("reads spoken pounds: %s", (words, value) => {
   expect(spokenPounds(words)).toBe(value);
+});
+
+describe("RT-FIX-17: a structured JOB: header amount", () => {
+  const rows = "\nITEM: Protect room | £600.00\nITEM: Paint walls | £600.00";
+  it("equal to the sum of the priced ITEM rows is the stated total: no question", () => {
+    const questions = parseCaptureFixture("source", `JOB: Fictional check £1,200 job${rows}`).questions.map(q => q.question.value);
+    expect(questions).toEqual(["Confirm disposal and waste allowance"]);
+  });
+  it.each([["£1,500", "£1,500"], ["£600 or £1,200", "£600"]])("that does not match the rows is still asked about: %s", (said, asked) => {
+    const questions = parseCaptureFixture("source", `JOB: Fictional check ${said} job${rows}`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes(`“${asked}”`) && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it.each([
+    "deposit £1,200", "£1,200 plus materials", "about £1,200", "£1,200 plus VAT", "£1,200 including VAT", "£1,200 excluding VAT",
+    "£1,200 scratch that", "£1,200 then make that 1,500", "£1,200 or 1500", "£1,200 a day", "£1,200 each",
+  ])("qualified, corrected or alternative is still asked about: %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: Fictional check ${said}${rows}`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£1,200”") && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it.each(["Fit door £100", "Fictional check £100"])("without a total cue, or naming work, is still asked about even when the rows match: %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}\nITEM: Paint walls | £100.00`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£100”") && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it("asks about each unplaced occurrence of a repeated amount, not just the first", async () => {
+    const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
+    const text = "fit a door £100 and paint the hall £100";
+    const asked = unplacedAmountQuestions(text, [], ["You said “fit a door £100”. Which work is this?"]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("source characters 36-39");
+    expect(unplacedAmountQuestions(text, [], [])).toHaveLength(2);
+    const many = unplacedAmountQuestions("paint £5. ".repeat(7), [], []);
+    expect(many).toHaveLength(1);
+    expect(many[0]).toContain("“£5” 7 times (source characters 7-8, 17-18,");
+  });
+  it.each([
+    "£1,200 provisional total", "estimate for kitchen £1,200 job", "£1,200 minus two hundred", "£1,200, strike that",
+    "£1,200 inc. tax", "£1,200 for labour", "£1,200",
+  ])("not a plain total (estimate, deduction, withdrawal, labour, tax, no cue) is still asked about: %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: Fictional check ${said}${rows}`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£1,200”") && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it.each([["£0.29 job", "0.29", "£1.00", false], ["£9999980000.02 job", "0.999999", "£9999990000.01", true]])("uses exact decimal arithmetic: %s", (said, quantity, price, asked) => {
+    const questions = parseCaptureFixture("source", `JOB: Fictional check ${said}\nITEM: Paint walls | QTY: ${quantity} | ${price}`).questions.map(q => q.question.value);
+    expect(questions.some(q => /Which work is this price for/u.test(q))).toBe(asked);
+  });
+  it.each([
+    ["Total £100 inc. tax", "£100", "\nITEM: Paint walls | £100.00"], ["Total £100 labour-only", "£100", "\nITEM: Paint walls | £100.00"],
+    ["Total £100, strike that", "£100", "\nITEM: Paint walls | £100.00"], ["Total £1,200 provisional", "£1,200", rows],
+    ["Total £1,200 downpayment", "£1,200", rows], ["Total fit door £1,200", "£1,200", rows],
+  ])("a total cue does not hide a qualifier, withdrawal or work (review 7306895569): %s", (said, amount, items) => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}${items}`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes(`“${amount}”`) && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it("questions about one occurrence never cover another occurrence of the same wording (review 7306895569)", () => {
+    const questions = parseCaptureFixture("source", "JOB: Total £100 deposit\nITEM: Fit door £100 | QTY: bad | RATE: unknown").questions.map(q => q.question.value);
+    expect(questions).toEqual([
+      "Confirm disposal and waste allowance", "Confirm rate for Fit door £100", "Confirm quantity for Fit door £100",
+      "You said “£100” (source characters 12-15). Which work is this price for? Confirm it before quoting.",
+    ]);
+  });
+  it.each(["Fictional check fit door £100 total", "Fictional check tentative £100 total", "Fictional check superseded £100 total",
+    "Fictional check withdrawn £100 total", "Fit Door £100 total"])("words before the amount that are not a job name are still asked about (review 7307029718): %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}\nITEM: Paint walls | £100.00`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£100”") && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it("one source occurrence gets one question, even when two readings overlap (review 7307029718)", () => {
+    const questions = parseCaptureFixture("source", "JOB: Fictional check £100- total\nITEM: Paint walls | £100.00").questions.map(q => q.question.value);
+    expect(questions.filter(q => /source characters 22-/u.test(q))).toEqual([
+      "You said “£100-” (source characters 22-26). Which work is this price for? Confirm it before quoting.",
+    ]);
+  });
+  it.each(["Fictional Check Downpayment £100 total", "Fictional Check Approximate £100 total", "Fictional Check Retracted £100 total",
+    "Fictional Check Demolish Wall £100 total"])("a capitalised word is not a job name (review 7307348658): %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}\nITEM: Paint walls | £100.00`).questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£100”") && /Which work is this price for/u.test(q))).toBe(true);
+  });
+  it.each(["Kitchen £100 job", "Fictional Final Check £100 job", "Upstairs bathroom renovation £100 total"])("room and job-name words before a matching total need no question: %s", said => {
+    const questions = parseCaptureFixture("source", `JOB: ${said}\nITEM: Paint walls | £100.00`).questions.map(q => q.question.value);
+    expect(questions).toEqual(["Confirm disposal and waste allowance"]);
+  });
+  it("questions quoting words said twice cover neither occurrence (review 7307348658)", () => {
+    const questions = parseCaptureFixture("source", "JOB: Total £100 deposit\nITEM: Total £100 deposit | QTY: bad | RATE: unknown").questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("source characters 12-15"))).toBe(true);
+  });
+  it("a room-prefixed opening before a verb outside spokenVerb stays an open line, never dropped (review 7307404489)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = "kitchen fit door £100 then clean site £200 then paint wall £300";
+    const job = parseCaptureFixture("source", text);
+    expect(job.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
+      ["kitchen fit door £100", null], ["clean site", 20000], ["paint wall", 30000]]);
+    expect(job.questions.map(q => q.question.value)).toContain("Confirm price: kitchen fit door £100");
+    expect(readSpokenJob("source", text).lines.some(line => /fit door/u.test(line.description.value))).toBe(true);
+  });
+  it("an unclear room opening priced each never crashes capture; its amount is quoted (review 7308140484)", () => {
+    const job = parseCaptureFixture("source", "kitchen fit door £100 each then clean site £200 then paint wall £300");
+    expect(job.lines[0]!.unitPricePence.value).toBeNull();
+    expect(job.questions.map(q => q.question.value)).toContain("Confirm how many: “kitchen fit door £100 each” is priced at £100 each.");
+  });
+  it("ordinary work said after make that stays an open, unpriced line in both readers (review 7308140484)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = "Paint the walls £400. Make that opening wider for £300";
+    for (const lines of [parseCaptureFixture("source", text).lines, readSpokenJob("source", text).lines])
+      expect(lines.map(line => [line.description.value.replace(/ £400$/u, ""), line.unitPricePence.value])).toEqual([["Paint the walls", null], ["Make that opening wider", null]]);
+  });
+  it("any work after make that stays an open line in its place, not only listed adjectives (review 7308415369)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = "fit door £100 then make that opening bigger £200 then paint wall £300";
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)]) {
+      const rows = job.lines.map(line => [line.description.value, line.unitPricePence.value]);
+      const open = rows.findIndex(([description]) => /make that opening bigger/u.test(String(description)));
+      expect(open).toBeGreaterThan(-1);
+      expect(rows[open]![1]).toBeNull();
+      expect(rows.findIndex(([description]) => /paint wall/u.test(String(description)))).toBeGreaterThan(open);
+    }
+  });
+  it.each(["make that £200", "make that two hundred", "make that price £200", "make that slightly less"])("a plain price correction adds no open line: %s", async said => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = `fit door £100 then ${said} then paint wall £300`;
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+      expect(job.lines.some(line => /^make that/iu.test(line.description.value))).toBe(false);
+  });
+  it("Reader A keeps recovered work in the room it was said in (review 7308415369)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const job = readSpokenJob("source", "Kitchen: fit door £100, make that opening wider £200. Bathroom: paint wall £300");
+    const open = job.lines.find(line => /^make that opening wider$/u.test(line.description.value))!;
+    const door = job.lines.find(line => /fit door/u.test(line.description.value))!;
+    expect(open).not.toBe(door);
+    expect(door.unitPricePence.value).toBeNull();
+    const wall = job.lines.find(line => /paint wall/u.test(line.description.value))!;
+    expect(open.unitPricePence.value).toBeNull();
+    expect(open.areaKey).toBe(door.areaKey);
+    expect(open.areaKey).not.toBe(wall.areaKey);
+  });
+  it.each(["Kitchen: fit door £100. Make that opening wider £200. Paint wall £300", "Kitchen fit door £100, make that opening wider £200, paint wall £300",
+    "Kitchen: fit door £100, make that opening wider £200. Bathroom: paint wall £300"])("after a room label the corrected work stays open in both readers, with one open line for the new work: %s", async text => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)]) {
+      const rows = job.lines.map(line => [line.description.value, line.unitPricePence.value]);
+      expect(rows.find(([description]) => /fit door/u.test(String(description)))![1]).toBeNull();
+      expect(rows.filter(([description]) => /^make that opening wider$/iu.test(String(description)))).toHaveLength(1);
+      expect(rows.find(([description]) => /paint wall/iu.test(String(description)))![1]).toBe(30000);
+    }
+  });
+  it("article-led work naming something new stays an open line in both readers (review 7309151466)", async () => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    const text = "Fit door £100 then make that a wider opening £200 then paint wall £300";
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+      expect(job.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
+        ["Fit door £100 then make that a wider opening £200", null], ["make that a wider opening", null], ["paint wall", 30000]]);
+  });
+  it.each(["Fit door £100 then make that the front door £200", "Fit doors £100 then make that a pair of doors £200", "Fit door £100 then make that a total of £200"])(
+    "an article-led rename of the same item, or a price word, adds no line: %s", async text => {
+      const { readSpokenJob } = await import("./context-reader.js");
+      for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+        expect(job.lines.filter(line => /^make that/iu.test(line.description.value))).toEqual([]);
+    });
+  it.each([
+    ["Fit door £100 then make that a wider opening in the wall £200 then paint wall £300", "make that a wider opening in the wall"],
+    ["Fit door £100 then make that a little opening £200 then paint wall £300", "make that a little opening"],
+  ])("article-led work with modifiers and prepositions stays an open line in both readers (review 7309438227): %s", async (text, open) => {
+    const { readSpokenJob } = await import("./context-reader.js");
+    for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)]) {
+      expect(job.lines.filter(line => line.description.value === open).map(line => line.unitPricePence.value)).toEqual([null]);
+      expect(job.lines.find(line => line.description.value === "paint wall")?.unitPricePence.value).toBe(30000);
+    }
+  });
+  it.each(["Fit door £100. Make that a fire door £200.", "Fit door £100\nMake that a fire door £200", "Fit door £100 then make that a fire door £200",
+    "Fit door £100 then make that a little more", "Fit door £100 then make that a bit less £90", "Fit door £100 then make that the same price"])(
+    "an article-led rename of the corrected line, punctuated or not, or a price change adds no line (review 7309438227): %s", async text => {
+      const { readSpokenJob } = await import("./context-reader.js");
+      for (const job of [parseCaptureFixture("source", text), readSpokenJob("source", text)])
+        expect(job.lines.filter(line => /^make that/iu.test(line.description.value))).toEqual([]);
+    });
+  it("an amount quoted without any surrounding source words covers nothing", async () => {
+    const { unplacedAmountQuestions } = await import("./capture-fixture-parser.js");
+    expect(unplacedAmountQuestions("deposit £100 then door £100", [], ["Is £100 right?"])).toHaveLength(2);
+  });
+  it("matching with a fractional quantity is the stated total: no question", () => {
+    const questions = parseCaptureFixture("source", "JOB: Fictional check £1,200 job\nITEM: Paint walls | QTY: 2.5 | £400.00\nITEM: Protect room | £200.00").questions.map(q => q.question.value);
+    expect(questions).toEqual(["Confirm disposal and waste allowance"]);
+  });
+  it("with an unpriced row is still asked about", () => {
+    const questions = parseCaptureFixture("source", "JOB: Fictional check £1,200 job\nITEM: Protect room | £600.00\nITEM: Paint walls").questions.map(q => q.question.value);
+    expect(questions.some(q => q.includes("“£1,200”"))).toBe(true);
+  });
 });

@@ -95,6 +95,8 @@ it("#1132 review: the customer handler is the only code that calls the customer 
     else if (/\.(ts|tsx|mjs|js)$/u.test(name) && !/\.test\.|\.spec\./u.test(name) && readFileSync(path, "utf8").includes("customer_portal_quote")) callers.push(relative(root, path));
   } };
   for (const top of ["apps", "packages", "tools"]) walk(join(root, top));
-  expect(callers).toEqual(["apps/api/src/auth/customer-quote.ts"]);
+  // Q99's parity helper only names the routine, to compare main's migration text with 2103's; it never calls it.
+  expect(readFileSync(join(root, "tools/v2/test/main-routines.mjs"), "utf8")).not.toMatch(/\.query\(|SELECT\s+identity\.customer_portal_quote/u);
+  expect(callers).toEqual(["apps/api/src/auth/customer-quote.ts", "tools/v2/test/main-routines.mjs"]);
   expect(readFileSync(join(root, "apps/api/src/auth/customer-quote.ts"), "utf8")).toMatch(/return customerView\(\(await this\.identity\.provider\.repository\.pool\.query/u);
 });
