@@ -728,6 +728,10 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     "Paint the wall £300. Tile the floor £200, VAT is included in that price for the whole job.",
     "Paint the wall £300. Tile the floor £200 inc. VAT across the whole job.",
     "Paint the wall £300. Tile the floor £200 incl. VAT across the whole job.",
+    // #1181 desktop review 7352206768: clause punctuation between the VAT words and the scope.
+    "Paint the wall £300. Tile the floor £200, VAT is included, for the whole job.",
+    "Paint the wall £300. Tile the floor £200 including VAT, on everything.",
+    "Paint the wall £300. Tile the floor £200 inc VAT – for the lot.",
   ])("no net rate is kept in either reader, the builder is asked, and the saved proposal prices nothing: %s", async text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
     expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
@@ -740,13 +744,16 @@ describe("#1168 desktop review 7329833993: job-wide \"VAT's included\" makes eve
     "Paint the wall £300. Tile the floor £200 including VAT for this one.",
     "Paint the wall £300. Tile the floor £200, VAT is included in it.",
     "Paint the wall £300. Tile the floor £200, VAT is included in the price",
+    "Paint the wall £300. Tile the floor £200, VAT is included, for this one.",
   ])("a single-price scope straight after the last price stays with that price only: %s", text => {
     expect(capture(text).lines.map(line => line.unitPricePence.value)).toEqual([30000, null]);
   });
   it.each([
     "Paint the wall £300. Tile the floor £200 including V. A. T. across the whole job.",
     "Paint the wall £300. Tile the floor £200 including V.A.T. across the whole job.",
-  ])("#1181 desktop review 7350535551: a spelled-out V.A.T. with a job-wide scope keeps no net rate in either reader: %s", async text => {
+    // #1181 desktop review 7352206768: a semicolon splits a row off, but no price is kept as net.
+    "Paint the wall £300. Tile the floor £200, VAT's included; across the whole job.",
+  ])("#1181 desktop reviews 7350535551 and 7352206768: a job-wide scope that also splits off extra rows keeps no net rate in either reader: %s", async text => {
     expect(capture(text).lines.every(line => line.unitPricePence.value === null)).toBe(true);
     expect(readSpokenJob("s", text).lines.every(line => line.unitPricePence.value === null)).toBe(true);
     expect(capture(text).questions.length).toBeGreaterThan(0);

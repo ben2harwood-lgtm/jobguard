@@ -386,8 +386,10 @@ const listedPricesGross = new RegExp([
   // #1168 desktop reviews 7329995358 and 7330123507: VAT words with a scope wider than one price are job-wide even
   // straight after a price ("£200, VAT's included in all prices", "£200 including VAT on everything", "VAT is included
   // in both prices", "£200 inc VAT for the two of them"). A wrongly wide reading only asks; a narrow one keeps net.
-  String.raw`\b${vatFirstInclusive}\.?\s+${vatScope}`,
-  String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|includes?|included|with)\s+(?:the\s+)?${vatWord}\s+${vatScope}`,
+  // #1181 desktop review 7352206768: clause punctuation may sit between the VAT words and the scope ("VAT is
+  // included, for the whole job"). One bounded character class, so a long run is still scanned once.
+  String.raw`\b${vatFirstInclusive}\.?[\s,;:–—-]+${vatScope}`,
+  String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|includes?|included|with)\s+(?:the\s+)?${vatWord}[\s,;:–—-]+${vatScope}`,
 ].join("|"), "iu");
 // #1132 pre-review 7309821189 P1-6, general fail-safe: VAT-inclusive words anywhere that do not follow an amount ("All
 // inc VAT.", "Everything I've quoted includes VAT", "VAT is included in all prices", "£300 and £200, both including VAT",
