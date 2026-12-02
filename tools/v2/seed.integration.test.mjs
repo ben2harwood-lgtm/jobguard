@@ -4467,6 +4467,46 @@ for (const [name, column, broken, restored] of [
   assert.equal((await auth1Post(jobId, builder, select)).status, 200, "restored for the later cases");
 });
 
+// Desktop Codex P1 at 27870090: a credential revoked after the command's first check can't change the upload in any
+// later transaction: not the quarantine step before the object is read, and not the rejection after a bad object.
+for (const [name, after, objectVersion, left] of [
+  ["before finalize prepares the upload", "v2_job_proof_requirement", started => started.upload.objectVersionId, "pending"],
+  ["after the upload is quarantined, so the rejection is refused too", "SET state='quarantined'", () => "missing-version", "quarantined"],
+]) test(`AUTH-1 review: a linked session revoked ${name}`, async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const digest = auth1Digest(builder.sessionId);
+  const events = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE subject_ref = $1::text AND event_type LIKE 'v2.proof.%'`, [jobId])).rows[0].n;
+  const before = await events();
+  // Test administrator fixture: revoke the credential the first time the watched query returns, in its own transaction.
+  let revoked = false;
+  const revoke = () => auth1Fixture("UPDATE control_plane.practice_session SET revoked_at = now() WHERE token_digest = $1", [digest]);
+  const watched = { query: (...args) => runtime.query(...args), async connect() {
+    const client = await runtime.connect(), query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      const result = await query(sql, ...rest);
+      if (!revoked && typeof sql === "string" && sql.includes(after)) { revoked = true; await revoke(); }
+      return result;
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  try {
+    const v2Proof = createWorkspaceApplication({ pool: watched, sessionId: builder.sessionId }).v2Proof;
+    await assert.rejects(v2Proof.command(jobId, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: objectVersion(started) })),
+      error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code), "the revoked session is refused");
+    assert.ok(revoked, "the credential was revoked mid-command");
+    const { rows: [upload] } = await admin.query("SELECT state, rejection_code FROM app.evidence_upload WHERE id = $1", [started.upload.id]);
+    assert.deepEqual(upload, { state: left, rejection_code: null }, "no transaction after the revocation changed the upload");
+    assert.equal(await events(), before, "no V2 proof event");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.evidence_object WHERE upload_id = $1", [started.upload.id])).rows[0].n, 0);
+  } finally {
+    await auth1Fixture("UPDATE control_plane.practice_session SET revoked_at = NULL WHERE token_digest = $1", [digest]);
+  }
+});
+
 test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't reach the read or the completion rows directly", async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
