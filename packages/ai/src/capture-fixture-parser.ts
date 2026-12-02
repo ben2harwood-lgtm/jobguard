@@ -69,7 +69,7 @@ export const visibleWorkText = (value: string) => value.replace(/[\p{Cf}\p{Defau
 const gerundWork = /^(?:taking\s+(?:out|down|up|off)|ripping\s+out|stripping\s+out|removing|fitting|installing|replacing|tiling|painting|plastering|skimming|laying|hanging|building|repairing|rewiring|sanding|priming|decorating)\s+(?:a|an|the|new|old|two|three|four|five|six|seven|eight|nine|ten|\d+|all|some|in|up|out|down)\b/iu;
 export const workClause = (value: string, alreadyVisible = false) => {
   const visible = alreadyVisible ? value : visibleWorkText(value);
-  return workWord.test(visible) || spokenVerb.test(visible) || /^woodwork\s+in\s+gloss\b/iu.test(visible) || gerundWork.test(visible);
+  return workWord.test(visible) || changeWork.test(visible) || spokenVerb.test(visible) || /^woodwork\s+in\s+gloss\b/iu.test(visible) || gerundWork.test(visible);
 };
 // A room before a verb is work; a named job such as "Kitchen refit" is a title.
 const roomWorkPrefix = new RegExp(`^${roomLead}${roomPart}\\s+`, "iu");
@@ -182,6 +182,7 @@ const correctionAtStart = new RegExp(spokenCorrection.source, "iuy");
 // Not a closed list of work adjectives (#1127 review 7308415369): any words after "make that" that do not start with a
 // price word, a number or an article may be work ("make that opening bigger"), so they are kept, unpriced, and asked.
 const correctionNotObject = "price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|it|one|that|this|a|an|the|bit|lot|much|more|less|slightly|little|way|instead|euros?|pounds?|quid|each|plus|vat|extra|ex|inc|including|excluding|without|with|after|before|on|upon|following|having|given|thinking|considering|actually|sorry|um|uh|er|erm|well|so|now|just|really|again|then|in|at|for|to|by|from|if|when|once|since|as|because|once|okay|ok|right|yes|no|maybe|probably|say|call|about|around|roughly|approximately|nearly|almost|over|under|up|down|back|another|other|same";
+const changeWork = new RegExp(`^(?:change|changing)\\s+(?:the|a|an)\\s+(?!(?:${correctionNotObject}|room|quantity|count|first|second|wording|description|plan|schedule|date|order|address|name)\\b)\\p{L}`, "iu");
 const correctionWork = new RegExp(`\\bmake\\s+that\\s+(?!(?:${correctionNotObject}|${numberWord})\\b)(?![\\p{L}’'-]*(?:${numberWord})\\b)[\\p{L}]{2}[\\p{L}’'-]+(?![\\d£$€])(?:\\s+(?!(?:for|at|and|then|or|but|hundred|thousand|pounds?|quid|${numberWord})\\b)[\\p{L}’'-]+){0,5}`, "iu");
 // #1127 review 7309151466: article-led words ("make that a wider opening") are work too when they name something the
 // corrected item did not ("opening" after "Fit door"). "make that a fire door" after "Fit door" renames the same item
@@ -319,6 +320,11 @@ const nonPriceWords = /[%€$]|\b(?:percent|euros?|dollars?|cashback|discount|de
 // (a dash with a space after it) is punctuation; "-£50" and "−£50", with the sign against the amount, are a minus.
 const limitBefore = /(?:(?<![\p{L}])(?:up\s+to|at\s+(?:the\s+)?(?:most|least|maximum|minimum|max|min)|no\s+(?:more|less|higher|lower|greater)\s+than|not\s+(?:more|less)\s+than|not\s+(?:over|exceeding)|(?:a\s+|the\s+)?(?:maximum|minimum|max|min)(?:\s+(?:price|cost|charge|budget|spend))?(?:\s+of)?|capped\s+at|starting\s+(?:at|from)|(?:take|knock)\s+off|deduct(?:ion)?(?:\s+of)?|discount(?:\s+of)?|minus(?:\s+the)?|less|rebate(?:\s+of)?|refund(?:\s+of)?|back\s+for|(?:a\s+)?credit(?:\s+of)?|under|below|over|above)\s*|(?:^|\s)[-–]|−\s*|\(\s*)$/iu;
 const limitAfter = /^\s*(?:[-–−)]|(?:pounds?\s+|quid\s+)?(?:minimum|maximum|min|max|tops|at\s+(?:the\s+)?(?:most|least)|or\s+(?:less|more|under|over|below|above|thereabouts)|credit(?:ed)?|off(?:\s+(?:the\s+)?(?:bill|price|total|invoice|quote))?|discount|rebate|refund(?:ed)?|back)(?![\p{L}]))/iu;
+// A price reported from another quote or a past job cannot set this quote's price.
+// Match the words immediately around this amount so a separately stated current price can still be used.
+const reportedPriceBefore = /\b(?:(?:another|a different|the other|(?:the|their) (?:previous|old)|a local|the customer['’]s)\s+(?:[\p{L}-]+\s+){1,2}(?:(?:has|had)\s+)?(?:already\s+)?(?:quoted|charged|billed)(?:\s+(?:us|them|me|the customer))?|last\s+(?:year|month|time|week)\s+(?:we|I)\s+(?:charged|quoted|billed)|(?:old|previous)\s+(?:invoice|quote|estimate)\s+(?:shows|says|was|came to))(?:\s*:)?\s*$/iu;
+const reportedPriceAfter = /^\s*(?:by\s+(?:another|a different|the previous)\s+(?:builder|firm|company|plumber|electrician)|(?:(?:all\s+in|in\s+total)\s+)?(?:for|on)\s+(?:our|the|a)\s+(?:last|previous|different)\s+job)\b/iu;
+const reportedPrice = (before: string, after: string) => reportedPriceBefore.test(before) || reportedPriceAfter.test(after);
 /**
  * The one place that holds every said-amount guard, for line prices (plainPrice) and room and whole-job totals alike.
  * `before` and `after` are the words of the same clause either side of the amount. The amount stays open, and is asked
@@ -343,7 +349,8 @@ export function saidAmountOpen(before: string, after: string, rates: "open" | "l
   const rateOpen = !!rate && (unit !== undefined ? !!rate[1] && rate[1].toLowerCase() !== "piece" && (!unit || !(sameUnit(normalUnit(unit), normalUnit(rate[1]))
       || normalUnit(unit) === "m²" && normalUnit(rate[1]) === "m"))
     : rates === "open" || /^(?:days?|hours?)$/iu.test(rate[1] ?? "") || /^\s*\//u.test(after));
-  return priceCondition.test(before) || priceCondition.test(after) || nonPriceWords.test(`${before} ${after}`)
+  return reportedPrice(before, after)
+    || priceCondition.test(before) || priceCondition.test(after) || nonPriceWords.test(`${before} ${after}`)
     || /^[km½]/iu.test(after) || /[€$]\s*$/u.test(before)
     || spokenCorrection.test(before) || spokenCorrection.test(after) || readInPart(before, after) || loosePence.test(`${before} ${after}`) || numberAfter.test(after) || rangeAfter.test(after)
     || invisibleFormat.test(priceBefore) || invisibleFormat.test(after)
@@ -582,8 +589,9 @@ export function plainNextItem(next: string, isWork: (value: string, alreadyVisib
  */
 // `isWork` lets the context reader (SQ-C) also treat "in the kitchen rip out …" as work; the v1 parser passes the default.
 export function plainDraft(text: string, isWork: (value: string, alreadyVisible?: boolean) => boolean = workClause,
-  isTiming: (value: string, alreadyVisible?: boolean) => boolean = (value, visible) => timing.test(visible ? value : visibleWorkText(value))): { chunks: Cell[]; corrections: Cell[]; notes: string[]; title: Cell | null; spokenJoins?: boolean } {
+  isTiming: (value: string, alreadyVisible?: boolean) => boolean = (value, visible) => timing.test(visible ? value : visibleWorkText(value))): { chunks: Cell[]; corrections: Cell[]; notes: string[]; title: Cell | null; spokenJoins?: boolean; hasClarifiedContext?: boolean } {
   const chunks: Cell[] = [], notes: string[] = [];
+  let hasClarifiedContext = false;
   const points = amountPoints(text);
   const recognition = plainRecognition(text);
   // Any spoken correction keeps the earlier clause reading (corrections resolve against whole clauses).
@@ -617,7 +625,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       const opener = /^(?:(?:right|ok(?:ay)?|so|well|now|and|then)\b[,\s]+)+/iu.exec(value);
       if (opener && value.length > opener[0].length) { value = value.slice(opener[0].length); at += opener[0].length; }
       // RT-FIX-21: "So we've got the kitchen first." names the room the next work is in; it is never the job title.
-      const got = new RegExp(`^(?:we['’]ve\\s+got|we\\s+have(?:\\s+got)?|starting\\s+(?:with|in)|start\\s+(?:with|in))\\s+(?=(?:the\\s+)?${roomPart}(?:\\s+first)?[\\s,]*$)`, "iu").exec(value);
+      const got = new RegExp(`^(?:we['’]ve\\s+got|we\\s+have(?:\\s+got)?|starting\\s+(?:with|in)|start\\s+(?:with|in)|(?:we\\s+need\\s+to\\s+)?do\\s+in)\\s+(?=(?:the\\s+)?${roomPart}(?:\\s+first)?[\\s,]*$)`, "iu").exec(value);
       if (got) {
         chunks.push({ value: value.slice(got[0].length).replace(/(?:\s+first)?[\s,]*$/iu, ""), start: at + got[0].length });
         spokenJoins = true;
@@ -817,6 +825,12 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       }
     }
     const previous = corrected.at(-1);
+    // A bare noun phrase immediately repeating the object of a work instruction is a speech echo.
+    // Require the whole unqualified object. A new action, room, count or price is separate evidence.
+    if (previous && !previous.correction && !chunk.correction && !isWork(chunk.value) && !workClause(chunk.value) && /^[\p{L}-]+(?:\s+[\p{L}-]+){0,7}$/u.test(chunk.value)) {
+      const previousObject = /^(?:chang(?:e|ing)|replac(?:e|ing)|fit(?:ting)?|install(?:ing)?|paint(?:ing)?|repair(?:ing)?)\s+(?:the\s+)?(.+)$/iu.exec(previous.value)?.[1];
+      if (previousObject && previousObject.toLowerCase() === chunk.value.replace(/^the\s+/iu, "").toLowerCase()) continue;
+    }
     if (previous && isWork(chunk.value) && !amounts(previous.value).length && !previous.correction
       && description(chunk.value).startsWith(`${description(previous.value)} `)) {
       // An unfinished prefix ("fit the, fit the latch") is not an extra item.
@@ -839,6 +853,13 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const titleValue = titleText === undefined ? undefined : trimSourceText(titleText);
   const title = first && titleValue ? { value: titleValue, start: first.start + first.value.indexOf(titleValue) } : null;
   const work = chunks.filter((chunk, index) => {
+    // An isolated alphanumeric code has no action or unit. Keep its exact words for review.
+    // A code attached to a work instruction (e.g. “fit unit 3B2”) stays in its description.
+    if (chunks.length > 1 && !chunk.correction && /^\d+[a-z]\d+$/iu.test(chunk.value)) {
+      hasClarifiedContext = true;
+      notes.push(`What does “${chunk.value.slice(0, 400)}” refer to?`);
+      return false;
+    }
     if (isTiming(chunk.value)) { notes.push(`Confirm timing: ${chunk.value.slice(0, 450)}`); return false; }
     // RT-FIX-21 repair 3 (SQK-02/FZ-3, SQK-03): money already paid, a deposit or up-front sum, and a said total are asked
     // about, never added as another line.
@@ -854,6 +875,11 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       return false;
     }
     if (!isWork(chunk.value) && (total.test(chunk.value) || overallPrice.test(visibleWorkText(chunk.value)))) {
+      if (amounts(chunk.value).some(amount => reportedPrice(chunk.value.slice(0, amount.index), chunk.value.slice(amount.index + amount.text.length)))) {
+        hasClarifiedContext = true;
+        notes.push(`Confirm the comparison figure in “${chunk.value.slice(0, 380)}”. Which price applies to this job?`);
+        return false;
+      }
       if (chunk.correction) notes.push(correctionQuestion(chunk.correction));
       if (vatWords.test(chunk.value)) notes.push(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. VAT is not added or taken off.`);
       notes.push(`You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
@@ -889,13 +915,15 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     const after = text.slice(party.end, chunk.start + chunk.value.length);
     return { ...chunk, value: before + after, start: chunk.start, inferred: !!after.trim(), originalValue: chunk.value };
   });
-  return { chunks: cleaned, corrections: corrected.filter(chunk => !!chunk.correction), notes, title, ...(spokenJoins ? { spokenJoins: true } : {}) };
+  return { chunks: cleaned, corrections: corrected.filter(chunk => !!chunk.correction), notes, title, ...(spokenJoins ? { spokenJoins: true } : {}), ...(hasClarifiedContext ? { hasClarifiedContext: true } : {}) };
 }
 
 function plainPrice(chunk: Cell): (Cell & { pence: number; at: number }) | null {
   const matches = amounts(chunk.value);
   if (chunk.correction || matches.length !== 1 || matches[0]!.text === chunk.value || matches[0]!.pence === null || total.test(chunk.value)) return null;
   const match = matches[0]!;
+  // A price-first recap has no preceding description to cite. Keep the full words open for review.
+  if (match.index === 0 && /^\s+for\b/iu.test(chunk.value.slice(match.text.length))) return null;
   // Never keep part of an amount: every said-amount guard, the same function totals call.
   const read = hideRoomNumbers(chunk.value);
   if (saidAmountOpen(read.slice(0, match.index), read.slice(match.index + match.text.length), "line")) return null;
@@ -1018,7 +1046,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     const recognisedWork = draft.chunks.some(chunk => captureWorkClause(chunk.value) || roomLabel.test(chunk.value) && captureWorkClause(chunk.value.replace(roomLabel, "")));
     const correctedTotal = draft.spokenJoins && draft.corrections.some(chunk => total.test(chunk.value));
     if ((said >= 2 && draft.chunks.length > 0 && (recognisedWork || draft.spokenJoins)) || single
-      || correctedTotal && recognisedWork) {
+      || (correctedTotal || draft.hasClarifiedContext) && recognisedWork) {
       plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "")
         || roomLed && /^(?:in|on)\s/iu.test(visibleWorkText(draft.title?.value ?? "")) ? null : draft.title;
       questions[0] = question("Confirm disposal and waste allowance");
@@ -1129,7 +1157,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         };
       })]);
     } else {
-      if (total.test(text)) questions.push(...draft.notes.map(question));
+      questions.push(...draft.notes.filter(note => total.test(text) || draft.hasClarifiedContext).map(question));
       const description = trimSourceText(text);
       const kept = description.slice(0, 500);
       if (kept.length < description.length) questions.push(question("Confirm the work items; the source note is longer than one description and was shortened"));

@@ -176,7 +176,11 @@ export function checkUnderstandingNumbers(understanding: JobUnderstanding, sourc
     const sentence = sourceText.slice(from, to).toLowerCase();
     const nearest = (name: string) => {
       let best: { distance: number; length: number } | null = null;
-      for (const token of [name.toLowerCase().trim(), name.toLowerCase().trim().split(/\s+/u).at(-1)!]) {
+      const label = name.toLowerCase().trim();
+      const tokens = new Set([label, label.split(/\s+/u).at(-1)!]);
+      // Spoken work can share an unqualified Hall/Hallway area. Both spellings can cite its price.
+      if (label === "hall" || label === "hallway") { tokens.add("hall"); tokens.add("hallway"); }
+      for (const token of tokens) {
         if (!token) continue;
         const word = new RegExp(`(?<![\\p{L}])${token.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?![\\p{L}])`, "gu");
         for (const found of sentence.matchAll(word)) {

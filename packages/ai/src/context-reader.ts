@@ -597,11 +597,18 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   const draft = plainDraft(text, isWork, isTiming);
   const areas: JobUnderstanding["areas"] = [];
   const timeline: Timeline = [];
-  const openArea = (name: string, start: number, at: number, length: number) => {
+  // Keep the first spoken label and its real citation. Only the two unqualified names are synonyms.
+  const spokenAreaKey = (name: string) => {
     const key = keyOf(name);
-    if (!areas.some(area => area.key === key)) areas.push({ key, name: { value: name, provenance: { kind: "extracted",
+    if (key !== "hall" && key !== "hallway") return key;
+    return areas.find(area => area.key === "hall" || area.key === "hallway")?.key ?? key;
+  };
+  const openArea = (name: string, start: number, at: number, length: number) => {
+    const key = spokenAreaKey(name);
+    const existing = areas.find(area => area.key === key);
+    if (!existing) areas.push({ key, name: { value: name, provenance: { kind: "extracted",
       span: { sourceId, sourceVersion: 1, start: at, end: at + length } } }, kind: name === "Whole job" ? "whole_job" : OUTSIDE.test(name) ? "outside" : "room" });
-    timeline.push({ start, name });
+    timeline.push({ start, name: existing?.name.value ?? name });
     return key;
   };
   const wholeJob = () => {
@@ -744,7 +751,8 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     if (vatWords.test(tail)) questions.push({ text: vatQuestion(price.text) });
     else if (includedTail.test(tail)) questions.push({ text: `Confirm price: ${price.text.slice(0, 400)}; confirm what the stated amount includes.` });
     // "the WC all in 1100" after "Downstairs WC": the room already open whose name ends with the said words.
-    const room = price.room ? areas.find(area => area.key === keyOf(price.room!)) ?? areas.find(area => area.key.endsWith(`-${keyOf(price.room!)}`)) : undefined;
+    const pricedRoomKey = price.room ? spokenAreaKey(price.room) : null;
+    const room = price.room ? areas.find(area => area.key === pricedRoomKey) ?? areas.find(area => area.key.endsWith(`-${keyOf(price.room!)}`)) : undefined;
     if (price.room && !room) {
       const key = keyOf(price.room);
       areas.push({ key, name: { value: price.room, provenance }, kind: OUTSIDE.test(price.room) ? "outside" : "room" });
@@ -759,7 +767,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   }
   if (wholeJobConflict) wholeJobPrice = null;
   for (const gross of grossRooms) {
-    const held = areaPrices.filter(price => price.areaKey === gross || price.areaKey.endsWith(`-${gross}`));
+    const held = areaPrices.filter(price => price.areaKey === spokenAreaKey(gross) || price.areaKey.endsWith(`-${gross}`));
     if (!held.length) continue;
     questions.push({ text: `You said more than one price for ${areas.find(area => area.key === held[0]!.areaKey)?.name.value ?? gross}, one including VAT. Check which applies.`.slice(0, 500), areaKey: held[0]!.areaKey });
     areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => !held.includes(price)));
@@ -776,7 +784,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   const opening = lines[0];
   if (opening && unpunctuatedSpeech(text) && !isWork(opening.description.value) && (wholeJobPrice || areaPrices.length))
     questions.push({ text: `Check the opening work: “${opening.description.value.slice(0, 350)}”. Use Split if this includes more than one item before confirming the total price.`, lineIndex: 0 });
-  for (const note of draft.notes) if (/^Confirm (?:timing|cancellation)/u.test(note)) questions.push({ text: note.slice(0, 500) });
+  for (const note of draft.notes) if (/^(?:Confirm (?:timing|cancellation|the comparison figure)|What does “)/u.test(note)) questions.push({ text: note.slice(0, 500) });
   // RT-FIX-21 repair 4 (#1132 P1-3, 7303228521): "All prices include VAT" makes every said price gross: no line, room or
   // whole-job price is kept as net; each is asked about.
   if (allPricesGross.test(text) && (lines.some(line => line.unitPricePence.value !== null) || areaPrices.length || wholeJobPrice)) {

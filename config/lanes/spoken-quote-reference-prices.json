@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "spoken-quote-reference-prices": {
+      "branches": [
+        "codex/sandbox/spoken-quote-reference-prices"
+      ],
+      "note": "Practice quote capture. Reproduce source row, room and reference-price mistakes on the quote integration branch; run the existing saved-total oracle on new synthetic dictations.",
+      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/spoken-quote-reference-prices.test.ts",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/core/src/job-understanding.ts",
+        "packages/ai/src/redteam/spoken-quote-reference-prices.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json",
+        "docs/testing/spoken-quote-hardening/voice-attribution-check/**"
+      ]
+    }
+  }
+}
