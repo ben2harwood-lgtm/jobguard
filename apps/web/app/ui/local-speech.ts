@@ -8,17 +8,20 @@ export function createLocalSpeechAdapter(progress:(percent:number)=>void):LocalS
   if (!navigator.mediaDevices?.getUserMedia || typeof Worker === "undefined" || typeof WebAssembly === "undefined" || !window.AudioContext || !crypto.subtle) return null;
   let worker:Worker|undefined, stream:MediaStream|undefined, context:AudioContext|undefined;
   let source:MediaStreamAudioSourceNode|undefined, processor:ScriptProcessorNode|undefined;
-  let callbacks:Callbacks|undefined, ready=false, cancelled=false, stopping=false, pending=0, sequence=0;
+  let callbacks:Callbacks|undefined, ready=false, cancelled=false, stopping=false, pending=0, sequence=0, heard=false;
   let timer:ReturnType<typeof setTimeout>|undefined;
   const dispose = () => {
+    // Cancel settles a pending install, so the page is free to try again.
+    const reject=rejectLoad; rejectLoad=undefined; reject?.(new Error("Local speech cancelled"));
     cancelled=true; ready=false; clearTimeout(timer);
     if(processor){processor.onaudioprocess=null;processor.disconnect()}
     source?.disconnect(); stream?.getTracks().forEach(track=>track.stop());
     void context?.close().catch(()=>{});worker?.terminate();worker=undefined;
   };
   let rejectLoad:((reason:Error)=>void)|undefined;
-  const fail = () => { const cb=callbacks;dispose();rejectLoad?.(new Error("Local speech unavailable"));cb?.error("local-unavailable"); };
-  const finish = () => {const cb=callbacks;dispose();cb?.end()};
+  const fail = () => { const cb=callbacks, reject=rejectLoad;rejectLoad=undefined;dispose();reject?.(new Error("Local speech unavailable"));cb?.error("local-unavailable"); };
+  // RT-FIX-21 P2-11: a session that ends with no final words reports no-speech, as the native recogniser does.
+  const finish = () => {const cb=callbacks;dispose();if(heard)cb?.end();else cb?.error("no-speech")};
   const session:LocalSpeechSession={
     stop(){if(cancelled||stopping)return;stopping=true;if(processor)processor.onaudioprocess=null;stream?.getTracks().forEach(track=>track.stop());
       if(pending===0)worker?.postMessage({action:"retrieveFinalResult",recognizerId:"draft"});
@@ -54,7 +57,7 @@ export function createLocalSpeechAdapter(progress:(percent:number)=>void):LocalS
             }
             if(data.event==="partialresult"||data.event==="result"){
               if(typeof data.result?.partial==="string")callbacks?.interim(data.result.partial);
-              if(typeof data.result?.text==="string"&&data.result.text.trim())callbacks?.final(data.result.text,`${++sequence}:${data.result.text}`);
+              if(typeof data.result?.text==="string"&&data.result.text.trim()){heard=true;callbacks?.final(data.result.text,`${++sequence}:${data.result.text}`)}
               if(pending>0){pending--;if(stopping&&pending===0)worker?.postMessage({action:"retrieveFinalResult",recognizerId:"draft"})}
               else if(stopping)finish();
             }
@@ -66,7 +69,7 @@ export function createLocalSpeechAdapter(progress:(percent:number)=>void):LocalS
     },
     start(cb){
       if(!ready||!worker||!context||!stream)throw Error("Local speech not ready");
-      callbacks=cb;
+      callbacks=cb;heard=false;
       source=context.createMediaStreamSource(stream);
       // A bounded streaming buffer, never MediaRecorder, storage, or a network payload.
       processor=context.createScriptProcessor(4096,1,1);
