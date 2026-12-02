@@ -170,7 +170,10 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   if (!nameFits) return null;
   // "Supply and fit fencing" includes materials, so a labour rate never prices a line that supplies anything, anywhere.
   if (rate.kind === "labour") {
-    return lineUnit === rateUnit && !/\bsuppl(?:y|ied|ying|ies)\b/u.test(plain(line.description)) && numbersAreQuantity(lineTokens, line.quantity)
+    const text = plain(line.description);
+    // A decimal or fraction ("1.1 days", "1/2 day") splits into numbers that can each equal the quantity, so it is never checked token by token.
+    const amountUnclear = line.quantity !== undefined && /\p{N}\s*[.,/]\s*\p{N}/u.test(text);
+    return lineUnit === rateUnit && !/\bsuppl(?:y|ied|ying|ies)\b/u.test(text) && !amountUnclear && numbersAreQuantity(lineTokens, line.quantity)
       ? named.length : null;
   }
   if (!nameIsTheLine(rate, lineTokens, rawTokens, line.quantity)) return null;
