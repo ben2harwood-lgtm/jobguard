@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { cancellationKitRows, type QuoteDocument } from "@jobguard/core";
+import { cancellationKitRows, type CustomerQuoteDocument } from "@jobguard/core";
 import { QuoteLinesByRoom } from "../../ui/quote-rooms";
-type View = { jobId: string; jobRevision: number; status: string; quote: { id: string; revision: number; hash: string; document: QuoteDocument } | null };
+type View = { jobId: string; jobRevision: number; status: string; quote: { id: string; revision: number; hash: string; document: CustomerQuoteDocument } | null };
 export default function CustomerQuote() {
   const [view,setView]=useState<View>(), [message,setMessage]=useState("Loading your quote…"), [busy,setBusy]=useState(false);
   const [commandId,setCommandId]=useState<string>();

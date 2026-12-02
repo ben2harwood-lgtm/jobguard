@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { quoteDocumentV1, type QuoteLine } from "@jobguard/core";
+import { customerQuoteDocument, quoteDocumentV1, type QuoteLine } from "@jobguard/core";
 import { editorRoomTotal, OTHER_WORK, QuoteLinesByRoom, quoteSectionsFor, roomGroups, savedLayout } from "./quote-rooms";
 
 // V2-SQ-E: the quote laid out by room, as the editor saves it and the customer reads it.
@@ -22,6 +22,16 @@ describe("V2-SQ-E quote rooms", () => {
    { name: "Bathroom", mode: "room_total", scopeItemIds: [id(1), id(3)] },
    { name: "Kitchen", mode: "itemised", scopeItemIds: [id(2)] },
    { name: "Hallway", mode: "itemised", scopeItemIds: [id(5)] }]);
+ });
+ it("#1132 review: rooms named after object built-ins save as ordinary itemised rooms", () => {
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+   const sections = quoteSectionsFor(lines, { [id(1)]: name }, {});
+   expect(sections?.[0]).toEqual({ name, mode: "itemised", scopeItemIds: [id(1)] });
+   const back = savedLayout(sections);
+   expect(back.roomOf[id(1)]).toBe(name);
+   expect(Object.prototype.hasOwnProperty.call(back.modes, name)).toBe(true);
+   expect(quoteSectionsFor(lines, back.roomOf, back.modes)?.[0]?.mode).toBe("itemised");
+  }
  });
  it("saves no layout when no line has a room, and puts a roomless line under Other work", () => {
   expect(quoteSectionsFor(lines, {}, {})).toBeUndefined();
@@ -47,5 +57,11 @@ describe("V2-SQ-E quote rooms", () => {
   expect(html).toContain("Room total £1,300.00");
   expect(html).toContain("<li>Fit kitchen worktop: 1 job — £450.00</li>");
   expect(html).not.toContain("Replace shelves");
+ });
+ it("#1132 review: the customer's copy shows the same room total, from the total it was sent rather than its lines", () => {
+  const full = doc(quoteSectionsFor(lines, roomOf, { Bathroom: "room_total" }));
+  const sent = customerQuoteDocument(full);
+  expect(renderToStaticMarkup(<QuoteLinesByRoom document={sent} gbp={gbp}/>)).toBe(renderToStaticMarkup(<QuoteLinesByRoom document={full} gbp={gbp}/>));
+  expect(JSON.stringify(sent.lines)).not.toMatch(/"netPence":(50000|80000)\b/u);
  });
 });

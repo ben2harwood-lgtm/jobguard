@@ -48,6 +48,8 @@ test("rooms: the bathroom as one room total in the editor, the preview and the c
   await expect(page.getByRole("form", { name: "Customer and site details" }).locator("fieldset")).toBeEnabled();
   const lines = page.locator(".review-line");
   for (let i = 0; i < await lines.count(); i++) await lines.nth(i).getByRole("button", { name: /^Accept /u }).click();
+  // #1132 review: the bathroom is quoted as one figure, so its wording must not say a line price. Reword the sockets row.
+  await page.getByRole("textbox", { name: /^Description move two sockets/u }).fill("Move two sockets");
   const answers = page.getByRole("textbox", { name: /^Answer /u });
   for (let i = 0; i < await answers.count(); i++) await answers.nth(i).fill("Builder removes the waste in this practice job.");
   await click("Save review");
@@ -61,6 +63,7 @@ test("rooms: the bathroom as one room total in the editor, the preview and the c
   await quote.getByLabel("Show Bathroom as").selectOption("room_total");
   await expect(quote.getByTestId("quote-editor-room-total")).toHaveText("Room total £590.00");
   await expect(page.getByRole("button", { name: "Preview this quote" })).toBeDisabled();
+  await expect(page.getByTestId("room-price-wording")).toHaveCount(0);
   await click("Save draft revision");
   await expect(page.getByTestId("quote-revision")).toHaveText("1");
   await expect(page.getByTestId("quote-gross")).toHaveText(gross!);
@@ -69,6 +72,7 @@ test("rooms: the bathroom as one room total in the editor, the preview and the c
   await expect(preview.locator(".quote-room h3")).toHaveText(["Kitchen", "Bathroom", "Hallway"]);
   await expect(preview.getByTestId("quote-room-total")).toHaveText(["Room total £590.00"]);
   await expect(preview.getByRole("region", { name: "Bathroom" }).getByRole("listitem")).not.toContainText(["£"]);
+  await expect(preview.getByRole("region", { name: "Bathroom" })).not.toContainText(/pounds|ninety/u);
   await expect(preview.getByRole("region", { name: "Kitchen" }).getByRole("listitem")).toContainText(["£2,000.00"]);
   await noSideScroll();
   await page.screenshot({ path: `test-results/V2-SQ-E-rooms-preview-${test.info().project.name}.png`, fullPage: true });
@@ -85,6 +89,7 @@ test("rooms: the bathroom as one room total in the editor, the preview and the c
     await expect(separate.locator(".quote-room h3")).toHaveText(["Kitchen", "Bathroom", "Hallway"]);
     await expect(separate.getByTestId("quote-room-total")).toHaveText(["Room total £590.00"]);
     await expect(separate.getByRole("region", { name: "Bathroom" }).getByRole("listitem")).not.toContainText(["£"]);
+    await expect(separate.getByRole("region", { name: "Bathroom" })).not.toContainText(/pounds|ninety/u);
     expect(await separate.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await separate.screenshot({ path: `test-results/V2-SQ-E-rooms-customer-${test.info().project.name}.png`, fullPage: true });
   } finally { await customer.close(); }

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { openFullJobIfFocused } from "./focused-review";
 
 // V2-SQ3: the spoken quote's ordinary journey, from words in Work details to a saved quote that reopens unchanged.
 export type Row = { description: string; quantity: string; unit: string; price: string; fill?: string };
@@ -63,6 +64,7 @@ export async function draftSaveAndReopen(page: Page, { words, rows, before, afte
   const capture = await (await captured).json() as { jobId: string; captureId: string; source: { kind: string; text: string; [key: string]: unknown } };
   expect(capture.source.text).toBe(words);
   await click(page, "Check and edit my draft");
+  await openFullJobIfFocused(page);
   await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
   expect(new URL(page.url()).pathname.split("/")[2]).toBe(capture.jobId);
   expect(await reviewRows(page)).toEqual(rows.map(({ fill: _fill, ...row }) => row));

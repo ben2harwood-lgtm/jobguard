@@ -1,4 +1,4 @@
-import { customerQuoteAcceptanceV1, customerQuoteReadV1 } from "@jobguard/core";
+import { customerQuoteAcceptanceV1, customerQuoteDocument, customerQuoteReadV1, quoteDocumentV1 } from "@jobguard/core";
 import type { IdentityApplication } from "./identity.application.js";
 import type { IdentityHttpRequest } from "./identity-http.js";
 import { CustomerSigninApplication, CustomerRefused, customerToken, customerRefusal } from "./customer-signin.js";
@@ -15,12 +15,18 @@ export class CustomerQuoteApplication {
     const token = customerToken(request)!;
     const [tenant, job, customer] = token.split(".");
     try {
-      return (await this.identity.provider.repository.pool.query<{ result: unknown }>(
+      return customerView((await this.identity.provider.repository.pool.query<{ result: unknown }>(
         "SELECT identity.customer_portal_quote($1,$2,$3,$4,$5::jsonb) result",
         [tenant, job, customer, this.identity.provider.digest(`customer-session:${token}`), JSON.stringify(parsed.data)],
-      )).rows[0]!.result;
+      )).rows[0]!.result);
     } catch (error) { if ((error as { code?: string })?.code === "42501") throw new CustomerRefused(); throw error; }
   }
+}
+/** #1132 review: the customer is sent their copy of the quote; a room shown as one total carries that total, never its line prices. */
+export function customerView(result: unknown): unknown {
+  const quote = (result as { quote?: { document?: unknown } | null } | null)?.quote;
+  if (!quote?.document) return result;
+  return { ...(result as object), quote: { ...quote, document: customerQuoteDocument(quoteDocumentV1.parse(quote.document)) } };
 }
 export async function customerQuoteHttp(application: () => CustomerQuoteApplication, action: CustomerQuoteAction, request: Request): Promise<Response> {
   const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };

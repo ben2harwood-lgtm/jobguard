@@ -245,6 +245,10 @@ describe("V2-SQ-C Reader A", () => {
       // The other end of a range or alternative: never the first amount alone.
       () => `, the ${pick(rooms)} all in ${money()} or ${pick(["six hundred", "600", "six", "seven hundred pounds"])}`,
       () => ` for ${money()} or ${pick(["six hundred", "600", "seven hundred pounds"])}`];
+    // #1132 runner timing: the 5 s wall clock failed under shared-runner load. The budget is this worker's own CPU time
+    // (about 1.4 s locally), so the property still fails on a slow parser, never on a busy machine.
+    const cpuMs = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
+    const startedCpu = cpuMs();
     for (let run = 0; run < 400; run++) {
       const parts: string[] = [];
       const count = 1 + Math.floor(random() * 6);
@@ -274,7 +278,8 @@ describe("V2-SQ-C Reader A", () => {
         }
       }
     }
-  });
+    expect(cpuMs() - startedCpu).toBeLessThan(8000);
+  }, 120_000);
 });
 
 describe("V2-SQ-M limit and credit words only count beside the amount", () => {
