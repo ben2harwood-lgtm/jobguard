@@ -86,6 +86,13 @@ BEGIN
       SELECT FROM app.job j WHERE (j.tenant_id, j.id) = (v2_choice_allowance_step.tenant_id, v2_choice_allowance_step.job_id)
     ));
 
+  -- 2116's Extras guard (a definer owned by jobguard_migration) reads withdraw_variation_id under this FORCE RLS, so it
+  -- needs its own read-only policy for the bound firm's rows. 2116 adds the same one if it runs after this; both are
+  -- idempotent, so either order leaves exactly one.
+  DROP POLICY IF EXISTS v2_extras_guard_read ON app.v2_choice_allowance;
+  CREATE POLICY v2_extras_guard_read ON app.v2_choice_allowance FOR SELECT TO jobguard_migration
+    USING (tenant_id = (SELECT app.lp11_policy_tenant()));
+
   REVOKE ALL ON app.v2_choice_allowance, app.v2_choice_allowance_step FROM PUBLIC;
   GRANT SELECT, INSERT ON app.v2_choice_allowance, app.v2_choice_allowance_step TO jobguard_runtime;
 END

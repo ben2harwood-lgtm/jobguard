@@ -7392,7 +7392,7 @@ test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew,
   await x.reject(old);
   // Stand-in for E9's row: the £36 extra was withdrawn by a customer choice that drafted a £20 replacement.
   const { rows: [job] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [x.jobId]);
-  // It mirrors E9's 2092: owned by jobguard_migration, FORCE row security, a policy for runtime only.
+  // It mirrors E9's 2118: owned by jobguard_migration, FORCE row security, a policy for runtime only.
   await admin.query(`CREATE TABLE app.v2_choice_allowance (tenant_id uuid NOT NULL, job_id uuid NOT NULL, withdraw_variation_id uuid)`);
   try {
     await admin.query(`ALTER TABLE app.v2_choice_allowance OWNER TO jobguard_migration;
