@@ -4175,7 +4175,8 @@ test("2118 review: a firm's job read that outlives its session's expiry returns 
   const { sessionId } = await signIn("builder");
   const { context } = await authenticatePracticeSession(runtime, sessionId);
   const digest = createHash("sha256").update(sessionId).digest("hex");
-  const jobs = "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL ORDER BY id";
+  // No ORDER BY: a sort would read (and check) every row on the first fetch; a plain scan checks each row as it is fetched.
+  const jobs = "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL";
   const visible = (await withTenant(runtime, context, db => db.$client.query(jobs))).rowCount;
   assert.ok(visible >= 2, "the control: the builder's firm reads at least two of its jobs");
   // Test administrator fixture: the session expires three seconds from now, while the read below is open.
