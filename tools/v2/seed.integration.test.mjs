@@ -7389,6 +7389,37 @@ test("K5 review: an omission approved while its extra's task is being confirmed 
   await assertScheduleAddsUp(after);
 });
 
+test("K5 review: an omission approved while a schedule naming its extra's task is saved refuses the schedule", async () => {
+  // Desktop Codex P1 at 297ca189: the omission would sit in the schedule's opening approvals while the task it removed
+  // stayed a trigger on the immutable schedule, so the stage could never become due.
+  const job = await k5AcceptedJob();
+  const { app, draftJob } = job;
+  await app.quote.activate(draftJob, switchLive());
+  const proposalId = randomUUID(), extraScope = randomUUID();
+  const price = { quantity: "1", unit: "item", unitRatePence: 900 };
+  const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
+    scopeItemId: extraScope, existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional K5 raced schedule extra",
+    captureText: "Fictional K5 raced schedule extra requested", price: { ...price, direction: "addition" } });
+  const revisionId = proposed.variations.find(item => item.id === proposalId).currentRevisionId;
+  await k5a1Approve(app, draftJob, proposalId, revisionId);
+  await job.edit({ ...planEdit(await job.read(), { scopeItemId: extraScope, key: customTaskKey },
+    { position: 1, trade: "joiner", durationMinutes: 30 }), variationRevisionId: revisionId });
+  const view = await app.paymentSchedule.read(draftJob);
+  const flipId = randomUUID();
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "revise", variationId: proposalId,
+    revisionId: flipId, expectedRevisionId: revisionId, description: "Fictional K5 raced schedule extra no longer needed",
+    price: { ...price, direction: "omission" } });
+  const raced = k5RacingPool("INSERT INTO app.v2_payment_schedule\n", () => k5a1Approve(app, draftJob, proposalId, flipId));
+  const set = k5Command(view, [{ kind: "acceptance" }, { kind: "task", scopeItemId: extraScope, taskKey: customTaskKey },
+    { kind: "date", date: "2099-01-01" }]);
+  await assert.rejects(createWorkspaceApplication({ pool: raced.pool, sessionId: job.sessionId }).paymentSchedule.set(draftJob, set),
+    { code: "SCHEDULE_INVALID" });
+  assert.equal(raced.hits(), 1, "the omission was approved inside the save");
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_payment_schedule WHERE command_id=$1", [set.commandId])).rowCount, 0,
+    "no schedule binds the removed task");
+  assert.deepEqual(await frozenRows(draftJob, set.commandId), [], "nothing froze");
+});
+
 test("K5 repair: drafting a date stage late keeps the shown amount when an earlier approval was not counted by a later task freeze", async () => {
   // Desktop Codex P1 on e658c75. Order on the clock: schedule start < approval < date stage due < task frozen, but the
   // approval committed after the task froze (the late-commit race), so the task's frozen row does not count it.
