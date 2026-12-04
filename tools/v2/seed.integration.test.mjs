@@ -3010,8 +3010,8 @@ test("D4B: a plan edit that lands just before a translation's lock outdates that
   assert.equal(await translationCount(raced), 0, "the refused translation is not saved");
   assert.deepEqual(await translationEvents(raced), [], "and is not audited");
   await assert.rejects(translations.read(jobId, { version: "v2-crew-brief-translation-query.v1", trade: brief.trade,
-    expectedVersion: brief.version, lang: "ro" }), { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
-  "a copy of the outdated version is never shown");
+    expectedVersion: brief.version, lang: "ro" }), { code: "NOT_FOUND" },
+  "no copy of the outdated version was made, so none is shown");
 });
 
 // Codex P1 on 1f3b8cf: the freshness check never waits for a second pooled connection while holding the first.
