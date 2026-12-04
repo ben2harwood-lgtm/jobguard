@@ -4172,6 +4172,7 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
 // row. A read that starts before the session expires returns nothing more once it has. (Expiry, not revocation: the
 // binding holds the session row FOR SHARE, so a revocation waits for the read's transaction to end.)
 test("2118 review: a firm's job read that outlives its session's expiry returns no more rows", async () => {
+  await draftForPlan(); await draftForPlan(); await draftForPlan();
   const { sessionId } = await signIn("builder");
   const { context } = await authenticatePracticeSession(runtime, sessionId);
   const digest = createHash("sha256").update(sessionId).digest("hex");
