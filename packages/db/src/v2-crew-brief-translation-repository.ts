@@ -43,44 +43,37 @@ export class CrewBriefTranslationRepository {
 
   // Desktop Codex P2 on 9cc23c0: only the trade's latest brief that still matches the plan may be translated or shown
   // translated, so a plan change or a new brief from another tab can't leave an old translation looking current.
-  // Desktop Codex P1 on 1f3b8cf: it takes its own pooled connection, so it only ever runs after this repository's own
-  // transaction has committed and released its connection. Holding one connection while waiting on a second could
-  // exhaust the shared pool. Checking after the read or write means the answer is no older than what is returned.
-  private async isCurrent(context: VerifiedTenantContext, jobId: string, trade: string, expectedVersion: number) {
-    const [brief] = await this.briefs.read(context, jobId, { version: "v2-crew-brief-query.v1", trade });
-    return brief?.version === expectedVersion && brief.current === true;
+  // Desktop Codex P1 at e73d5b9: the check runs on this transaction's own connection, under the job lock for a
+  // command, so a refused translation writes no row and no audit event, and no second pooled connection is held.
+  private async requireCurrent(client: PoolClient, tenantId: string, jobId: string, trade: string, expectedVersion: number) {
+    const [brief] = await this.briefs.readOn(client, tenantId, jobId, trade);
+    if (brief?.version !== expectedVersion || brief.current !== true) {
+      throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
+    }
   }
 
   async read(context: VerifiedTenantContext, jobId: string, sessionId: string, input: CrewBriefTranslationQuery) {
     const parsed = crewBriefTranslationQueryV1.safeParse(input);
     if (!parsed.success) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_INVALID_QUERY");
     const query = parsed.data;
-    const row = await withTenant(this.pool, context, async ({ $client }) => {
+    return withTenant(this.pool, context, async ({ $client }) => {
       await this.editor($client, sessionId);
       const { rows: [row] } = await $client.query<CrewBriefTranslation>(`SELECT ${columns}
         FROM app.v2_crew_brief_translation WHERE (tenant_id, job_id, trade, expected_version, lang) = ($1,$2,$3,$4,$5)`,
       [context.tenantId, jobId, query.trade, query.expectedVersion - 1, query.lang]);
       if (!row || row.content?.version !== CURRENT_BRIEF) throw new PracticeAccessError("NOT_FOUND");
+      await this.requireCurrent($client, context.tenantId, jobId, query.trade, query.expectedVersion);
       return row;
     });
-    return this.currentOnly(context, jobId, query.trade, query.expectedVersion, row);
-  }
-
-  private async currentOnly<T>(context: VerifiedTenantContext, jobId: string, trade: string, expectedVersion: number, result: T) {
-    if (!(await this.isCurrent(context, jobId, trade, expectedVersion))) {
-      throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
-    }
-    return result;
   }
 
   async translate(context: VerifiedTenantContext, jobId: string, sessionId: string, input: CrewBriefTranslationCommand) {
     const parsed = crewBriefTranslationCommandV1.safeParse(input);
     if (!parsed.success) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_INVALID_COMMAND");
     const command = parsed.data;
-    // A translation is immutable and keyed by brief version, so one saved just before its brief went out of date is
-    // still a faithful copy of that version. It is never handed out while out of date: every return checks first,
-    // an exact replay included (Codex P2 on 1f3b8cf), without writing again.
-    const saved = await withTenant(this.pool, context, async database => {
+    // Every return checks freshness under the job lock first, an exact replay included (Codex P2 on 1f3b8cf), so an
+    // out-of-date brief is neither translated nor handed back translated.
+    return withTenant(this.pool, context, async database => {
       const { $client } = database;
       const actor = await this.editor($client, sessionId);
       // Same first business lock as brief generation, so a new brief cannot race this insert.
@@ -95,6 +88,7 @@ export class CrewBriefTranslationRepository {
           throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_COMMAND_CONFLICT");
         }
         if (prior.content?.version !== CURRENT_BRIEF) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
+        await this.requireCurrent($client, context.tenantId, jobId, command.trade, command.expectedVersion);
         return prior;
       }
       const { rows: [brief] } = await $client.query<{ content: CrewBriefContent; briefVersion: number }>(`
@@ -104,6 +98,7 @@ export class CrewBriefTranslationRepository {
       if (!brief || brief.briefVersion !== command.expectedVersion || !briefMeetsContract(brief.content)) {
         throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
       }
+      await this.requireCurrent($client, context.tenantId, jobId, command.trade, command.expectedVersion);
       const key = [context.tenantId, jobId, command.trade, command.expectedVersion - 1, command.lang];
       const { rowCount: exists } = await $client.query(`SELECT 1 FROM app.v2_crew_brief_translation
         WHERE (tenant_id, job_id, trade, expected_version, lang) = ($1,$2,$3,$4,$5)`, key);
@@ -123,7 +118,6 @@ export class CrewBriefTranslationRepository {
         classifications: { action: "operational" } } }]);
       return saved!;
     });
-    return this.currentOnly(context, jobId, command.trade, command.expectedVersion, saved);
   }
 
   private async editor(client: PoolClient, sessionId: string) {

@@ -2961,7 +2961,11 @@ test("D4B: a brief outdated by a plan change or a newer brief is neither shown t
   const before = await translationEvents(command.commandId);
   await assert.rejects(translations.translate(jobId, command), stale, "an exact replay hands back no outdated translation");
   assert.deepEqual(await translationEvents(command.commandId), before, "and writes nothing");
-  await assert.rejects(translations.translate(jobId, { ...command, commandId: randomUUID(), lang: "ro" }), stale);
+  // Desktop Codex P1 at e73d5b9: a refused translation of an outdated brief leaves no row and no audit event.
+  const refused = randomUUID();
+  await assert.rejects(translations.translate(jobId, { ...command, commandId: refused, lang: "ro" }), stale);
+  assert.equal(await translationCount(refused), 0, "the refused translation is not saved");
+  assert.deepEqual(await translationEvents(refused), [], "and is not audited");
   const next = await crewBriefs.generate(jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
     trade: brief.trade, expectedVersion: brief.version, accessWindow: rehearsalWindow(), photoIds: [] });
   const fresh = await translations.translate(jobId, { ...command, commandId: randomUUID(), expectedVersion: next.version });
@@ -2991,17 +2995,20 @@ test("D4B: a plan edit that lands just before a translation's lock outdates that
   const lockPool = new Pool({ connectionString: migrationUrl, max: 1 });
   const holder = await lockPool.connect();
   let edit, translate;
+  const raced = randomUUID();
   try {
     await holder.query("BEGIN");
     await holder.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [DEMO_TENANT_ID, jobId]);
     edit = workPlan.edit(jobId, planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { assigneeRef: someone.crewId }));
     await waiting(1);
-    translate = translations.translate(jobId, { ...command, lang: "ro" });
+    translate = translations.translate(jobId, { ...command, commandId: raced, lang: "ro" });
     await waiting(2);
   } finally { await holder.query("COMMIT"); holder.release(); await lockPool.end(); }
   await edit;
   await assert.rejects(translate, { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
     "the translation sees the edit that took the lock first");
+  assert.equal(await translationCount(raced), 0, "the refused translation is not saved");
+  assert.deepEqual(await translationEvents(raced), [], "and is not audited");
   await assert.rejects(translations.read(jobId, { version: "v2-crew-brief-translation-query.v1", trade: brief.trade,
     expectedVersion: brief.version, lang: "ro" }), { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
   "a copy of the outdated version is never shown");

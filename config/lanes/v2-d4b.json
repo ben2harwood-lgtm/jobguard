@@ -21,6 +21,7 @@
         "packages/db/migrations/2114_v2_crew_brief_translation.sql",
         "packages/db/src/index.ts",
         "packages/db/src/v2-brief-translator.ts",
+        "packages/db/src/v2-crew-brief-repository.ts",
         "packages/db/src/v2-crew-brief-translation-repository.ts",
         "packages/db/test/migration-proofs/2114_v2_crew_brief_translation.proof.json",
         "packages/db/test/purchase-order-audit.integration.test.ts",
