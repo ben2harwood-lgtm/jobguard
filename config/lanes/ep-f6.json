@@ -4,7 +4,8 @@
     "ep-f6": {
       "branches": [
         "claude/ep-f6-dashboard-e4146a",
-        "claude/project-thread-41auxy"
+        "claude/project-thread-41auxy",
+        "claude/ep-f6-41auxy"
       ],
       "note": "EP-F6 bounded contractor dashboard reads (RED: permission-scoped money facts). Synthetic only. No migration.",
       "allow": [
