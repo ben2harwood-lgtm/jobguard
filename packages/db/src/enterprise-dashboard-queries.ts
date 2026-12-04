@@ -213,12 +213,16 @@ export const enterpriseDashboardSelectionSql = `${dashboardAuthorityCtes}), sel 
   CASE WHEN outcome.kind='approved' AND q.net_pence IS NOT NULL AND q.binding_id=binding.id THEN ARRAY[outcome.id::text,binding.source_revision_id::text] END approved_sources,
   q.net_pence::bigint approved_net,coalesce(steps.content,'[]'::jsonb) steps_json,${dashboardExtraContent}
  FROM members e ${dashboardExtraJoins}
+), member_groups AS MATERIALIZED (
+ -- One pass over the duplicate members, grouped by canonical extra (no per-extra rescan of extra_rows).
+ SELECT m.tenant_id,m.job_id,m.canonical_id,array_agg(m.variation_id::text ORDER BY m.variation_id::text COLLATE "C") extra_ids,
+  array_agg(m.command_id::text) commands
+ FROM extra_rows m GROUP BY m.tenant_id,m.job_id,m.canonical_id
 ), base AS MATERIALIZED (
  SELECT c.tenant_id,c.job_id,c.variation_id,c.region_id,c.team_id,c.operative_id,c.client_id,c.contract_id,r.price_id,r.price_net,r.steps_json,
-  CASE WHEN r.approved_sources IS NOT NULL THEN r.approved_net END approved_net,r.approved_sources,
-  (SELECT array_agg(m.variation_id::text ORDER BY m.variation_id::text COLLATE "C") FROM extra_rows m WHERE(m.tenant_id,m.job_id,m.canonical_id)=(c.tenant_id,c.job_id,c.variation_id)) extra_ids,
-  (SELECT array_agg(m.command_id::text) FROM extra_rows m WHERE(m.tenant_id,m.job_id,m.canonical_id)=(c.tenant_id,c.job_id,c.variation_id)) commands
+  CASE WHEN r.approved_sources IS NOT NULL THEN r.approved_net END approved_net,r.approved_sources,g.extra_ids,g.commands
  FROM selected c JOIN extra_rows r ON(r.tenant_id,r.job_id,r.variation_id)=(c.tenant_id,c.job_id,c.variation_id)
+ JOIN member_groups g ON(g.tenant_id,g.job_id,g.canonical_id)=(c.tenant_id,c.job_id,c.variation_id)
 ), visits AS MATERIALIZED (
  SELECT v.tenant_id,v.job_id,v.id,coalesce(a.id,v.id) source_id,v.completed_at,a.answer,j.region_id,j.team_id,
   CASE WHEN m.role='operative' THEN v.membership_id END operative_id,j.client_id,j.contract_id
