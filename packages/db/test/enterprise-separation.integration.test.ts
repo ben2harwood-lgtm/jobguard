@@ -4,7 +4,8 @@
 // id gets, and that nothing is written in either company.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ContractorPartyRepository, ExtraApprovalRepository, SiteExtraRepository, SorIncludesRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
+import { ContractorBillingDelivery, ContractorPartyRepository, ExtraApprovalRepository, SiteExtraRepository, SorIncludesRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
+import { world as billingWorld } from "./contractor-billing-fixtures.js";
 import { approveInput, chainWorld, cluster, submitted, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 import { decideV1, latestDecisionOf, orderRevisionOf, priceV2 } from "./extra-price-v2-fixtures.js";
 import { raiseOn } from "./extra-approval-chain-fixtures.js";
@@ -136,7 +137,14 @@ describe("EP-C5 separation gaps", () => {
     expect(await versionsOfA()).toEqual(aVersions);
     await untouched(async () => {
       expect(await code(ratesV2.importVersion({ ...b.p, tenantId: a.p.tenantId }, { ...v2, commandId: randomUUID() })), "forged v2 import").not.toBe("ok");
-      expect(await code(ratesV2.itemIncludes(b.p, aVersions[0]!.id as string, "FOREIGN-1")), "v2 includes of A's version").not.toBe("ok");
+    });
+    // Company A's own v2 version with a known item and includes text: A reads it; B gets NOT_FOUND for that exact version and code.
+    const ownV2 = await ratesV2.importVersion(a.p, { ...v2, commandId: randomUUID(), effectiveFrom: "2027-05-01",
+      items: [{ code: "A-ONLY-1", description: "Fictional A item", unit: "each", rate: { pence: 100, currency: "GBP" }, includes: "Fictional A includes" }] });
+    expect((await ratesV2.itemIncludes(a.p, ownV2.versionId, "A-ONLY-1")).includes).toBe("Fictional A includes");
+    await untouched(async () => {
+      expect(await code(ratesV2.itemIncludes(b.p, ownV2.versionId, "A-ONLY-1")), "v2 includes of A's version").toBe(await code(ratesV2.itemIncludes(b.p, randomUUID(), "A-ONLY-1")));
+      expect(await code(ratesV2.itemIncludes(b.p, ownV2.versionId, "A-ONLY-1"))).not.toBe("ok");
     });
     // Control: company A's owner imports into its own schedule, through both versions.
     expect(await code(rates.importVersion(a.p, { ...body, commandId: randomUUID() }))).toBe("ok");
@@ -159,5 +167,61 @@ describe("EP-C5 separation gaps", () => {
       // Company B's member presented as a member of company A: refused before any read.
       expect(await code(parties.readResident({ ...(await session(b, foreign)), tenantId: a.p.tenantId }, jobId)), "forged tenant").toBe("NOT_FOUND");
     });
+  }, 120_000);
+
+  it("C5-G6 billing read (and download, which reads through it): another company's finance session gets the unknown-job answer and writes nothing", async () => {
+    const fa = await billingWorld(c), fb = await billingWorld(c);
+    await fa.exported();
+    // Control first: company A's finance session reads its own job's exports.
+    expect((await fa.repo.read(fa.ctx, fa.session, fa.s.jobId)).exports.length).toBeGreaterThan(0);
+    const before = [await written(fa.w), await written(fb.w)];
+    const [real, absent] = [await code(fb.repo.read(fb.ctx, fb.session, fa.s.jobId)), await code(fb.repo.read(fb.ctx, fb.session, randomUUID()))];
+    expect(real, "another company").not.toBe("ok");
+    expect(real, "another company: real job answers like an unknown job").toBe(absent);
+    // Company B's session presented with company A's job and tenant context: refused.
+    expect(await code(fb.repo.read(fa.ctx, fb.session, fa.s.jobId)), "forged context").not.toBe("ok");
+    expect([await written(fa.w), await written(fb.w)]).toEqual(before);
+  }, 180_000);
+
+  it("C5-G6 billing actions (export, import, approve-delivery, advance-delivery): another company's finance session gets the unknown-job answer and writes nothing", async () => {
+    const fa = await billingWorld(c), fb = await billingWorld(c), batch = await fa.exported();
+    const view = await fa.repo.read(fa.ctx, fa.session, fa.s.jobId);
+    const approve = () => ({ version: "billing-approve-delivery.v1", commandId: randomUUID(), batchId: batch.batchId, channel: "fake_sftp",
+      destination: "fictional.invalid", contentHash: view.exports[0]!.jsonHash, expiresAt: new Date(Date.now() + 3600000).toISOString() });
+    // Control: company A's own finance session approves a delivery of its own export.
+    const { outboxActionId } = await fa.repo.approveDelivery(fa.ctx, fa.session, fa.s.jobId, approve());
+    const delivery = new ContractorBillingDelivery(c.runtime, new Map()), invoiced = fa.event("invoiced");
+    const actions: Record<string, (job: string) => Promise<unknown>> = {
+      export: job => fb.repo.finalise(fb.ctx, fb.session, job, fa.exportInput()),
+      import: job => fb.repo.import(fb.ctx, fb.session, job, fa.importInput([invoiced])),
+      "approve-delivery": job => fb.repo.approveDelivery(fb.ctx, fb.session, job, approve()),
+      "advance-delivery execute": job => delivery.execute(fb.ctx, fb.session, job, outboxActionId),
+      "advance-delivery reconcile": job => delivery.reconcile(fb.ctx, fb.session, job, outboxActionId),
+    };
+    for (const [name, act] of Object.entries(actions)) {
+      const before = [await written(fa.w), await written(fb.w)];
+      const [real, absent] = [await code(act(fa.s.jobId)), await code(act(randomUUID()))];
+      expect(real, name).not.toBe("ok");
+      expect(real, `${name}: real job answers like an unknown job`).toBe(absent);
+      expect([await written(fa.w), await written(fb.w)], name).toEqual(before);
+    }
+  }, 240_000);
+
+  it("C5-G7 request evidence and pricing basis reads: another company's and another branch's surveyor get the unknown-extra answer", async () => {
+    const s = await quoted(27000), surveyor = a.members.surveyor.member;
+    const query = (version: string, extraId = s.extraId) => ({ version, jobId: s.jobId, extraId });
+    const reads = {
+      evidence: async (w: ChainWorld, m: AuthenticatedMembership, extraId?: string) => repo().requestEvidence(await as(w, m), m, query("extra-request-evidence-query.v1", extraId)),
+      basis: async (w: ChainWorld, m: AuthenticatedMembership, extraId?: string) => repo().pricingBasis(await as(w, m), m, query("extra-pricing-basis-query.v1", extraId)),
+    };
+    // These reads check the caller's branch grant first, so every outsider gets PERMISSION_DENIED, the same for a real and an unknown extra.
+    for (const [name, read] of Object.entries(reads)) {
+      expect(await code(read(a, surveyor)), `${name} control`).toBe("ok");
+      await untouched(async () => {
+        const foreign = b.members.surveyor.member, branch = a.otherSurveyor.member;
+        await sameAsUnknown(`${name}: another company`, "PERMISSION_DENIED", () => read(b, foreign), () => read(b, foreign, randomUUID()));
+        await sameAsUnknown(`${name}: another branch`, "PERMISSION_DENIED", () => read(a, branch), () => read(a, branch, randomUUID()));
+      });
+    }
   }, 120_000);
 });
