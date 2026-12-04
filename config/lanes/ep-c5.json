@@ -9,8 +9,7 @@
       "note": "EP-C5 (RED, tenant isolation): a registry naming the wrong-company and wrong-scope PostgreSQL proof of every contractor route, plus proofs for the four routes that had none. Tests only; no product code, no migration.",
       "allow": [
         "apps/api/src/contractor/separation-registry.test.ts",
-        "packages/db/test/enterprise-separation.integration.test.ts",
-        "config/lanes/ep-c5.json"
+        "packages/db/test/enterprise-separation.integration.test.ts"
       ]
     }
   }
