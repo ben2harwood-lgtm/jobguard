@@ -73,14 +73,18 @@ export function ExtraApprovals() {
     if (r.status === 401) { setError("Sign in to the practice first (open the practice hub)."); setExtras([]); setQueue([]); return; }
     const body = await r.json();
     if (!r.ok) throw new Error(`Extras unavailable (${body.code}).`);
-    if (body.role === "surveyor") for (const extra of body.extras as Extra[]) {
-      if (!(["approved", "rejected"].includes(extra.outcome ?? extra.state) || extra.needsReprice === true) || body.rates?.[extra.jobId]) continue;
-      const response = await fetch(`/api/northside/extras/${extra.extraId}/revise`, { cache: "no-store" });
-      const revision = await response.json();
-      if (!response.ok) throw new Error(`Revision rates unavailable (${revision.code}).`);
-      body.rates ??= {}; body.rates[extra.jobId] = revision.rates;
-    }
+    // The list and queue show at once; a failed rate lookup only holds back the controls that need that job's rates.
     setRole(body.role); setExtras(body.extras); setRates(body.rates ?? {}); setQueue(body.queue ?? []); setLinks(Object.fromEntries((body.localLinks ?? []).map((link: { extraId: string; path: string; recipient: string }) => [link.extraId, link])));
+    if (body.role !== "surveyor") return;
+    const found: Record<string, Rate[]> = { ...(body.rates ?? {}) }, failed: string[] = [];
+    for (const extra of body.extras as Extra[]) {
+      if (!(["approved", "rejected"].includes(extra.outcome ?? extra.state) || extra.needsReprice === true) || found[extra.jobId]) continue;
+      const response = await fetch(`/api/northside/extras/${extra.extraId}/revise`, { cache: "no-store" });
+      const revision = await response.json().catch(() => ({}));
+      if (response.ok) found[extra.jobId] = revision.rates; else failed.push(`${extra.orderReference} (${revision.code ?? "UNAVAILABLE"})`);
+    }
+    setRates(found);
+    if (failed.length) throw new Error(`Rates could not be loaded for ${failed.join(", ")}, so those extras cannot be corrected or revised yet. Refresh to try again.`);
   }, []);
   useEffect(() => { void load().catch(e => setError((e as Error).message)); }, [load]);
   async function run(extra: Extra, action: string, body: Record<string, unknown> = {}) {
@@ -96,7 +100,7 @@ export function ExtraApprovals() {
       if (!r.ok && action === "correct" && r.status >= 400 && r.status < 500) newCorrection(extra.extraId);
       if (!r.ok) throw new Error(r.body.code === "ENTITLEMENT_UNDECIDED" ? "That step was refused: the surveyor must first record that this extra is additional work (ENTITLEMENT_UNDECIDED)."
         : action === "entitlement" && r.body.code === "STALE_REVISION" ? "The order or price changed since you started this decision. Check what is shown now, then start again (STALE_REVISION)."
-        : action === "correct" && r.body.code === "STALE_REVISION" ? "The order or the approval request changed since this screen loaded. Check what is shown now, then correct the price again (STALE_REVISION)." : `That step was refused (${r.body.code}).`);
+        : action === "correct" && r.body.code === "STALE_REVISION" ? "The order or the approval request changed since this screen loaded. Check what is shown now, then correct the price again (STALE_REVISION)." : action === "correct" && r.status >= 500 ? `The correction may already have been saved: the answer did not arrive. Press Correct the price again without changing anything, and it is safe to send twice (${r.body.code}).` : `That step was refused (${r.body.code}).`);
       if (action === "entitlement") clearEntitlement(extra);
       if (action === "correct") { clearCorrection(extra.extraId); setCorrected(previous => ({ ...previous, [extra.extraId]: extra.requestId ?? "" }));
         setOutcome("Price corrected against the current order. A new approval request was created and starts at the first step."); }
@@ -122,6 +126,11 @@ export function ExtraApprovals() {
     {outcome && <p role="status" className={styles.ok}>{outcome}</p>}
     {extras === null ? <p role="status">Loading…</p> : extras.length === 0 ? <p data-testid="no-extras">No extras to show.</p> : extras.map(x => {
       const link = links[x.extraId];
+      // A correction committed but the list could not reload: this card shows the superseded request, so it offers no action on it.
+      if (role === "surveyor" && x.requestId !== null && corrected[x.extraId] === x.requestId) return <section key={x.extraId} id={`extra-${x.extraId}`} tabIndex={-1} className={styles.card} data-testid="extra-card" aria-label={`Extra on ${x.orderReference}`}>
+        <h2>{x.orderReference}: {x.description}</h2>
+        <p role="status" data-testid="correction-superseded">This price was corrected and a new approval request replaced the one shown before. Refresh to see it before doing anything else with this extra. <button disabled={busy} onClick={() => { setError(""); void load().catch(e => setError((e as Error).message)); }}>Refresh</button></p>
+      </section>;
       const card = pick[x.extraId] ?? { code: rates[x.jobId]?.[0]?.code ?? "", quantity: "1" };
       const rate = rates[x.jobId]?.find(r => r.code === card.code), qty = Number(card.quantity);
       // Pricing contract v2: the database prices the rate code (excess over the order only, at the tendered adjustment). The screen shows what is sent, never an amount.
@@ -186,7 +195,7 @@ export function ExtraApprovals() {
               const same = (x.orderLines ?? []).filter(l => l.code === draft.code);
               return <p data-testid="correct-measure-basis"><strong>{bound ? `Measured on order line ${bound.reference ?? `${bound.position + 1}`} only, which instructs ${bound.quantity}. Enter what you measured for that line, not the job total.`
                 : same.length > 0 ? `Measured across every order line with ${draft.code} (${same.map(l => l.quantity).join(" + ")} instructed). Enter the total you measured for all of them.`
-                : `${draft.code} is not on the order: the whole quantity you enter is extra.`}</strong></p>;
+                : `${draft.code} is not on the order: the whole quantity you enter is used for pricing. Whether it is extra is the recorded decision.`}</strong></p>;
             })()}
             <div className={styles.row}><label htmlFor={`correct-qty-${x.extraId}`}>Quantity measured</label><input id={`correct-qty-${x.extraId}`} inputMode="decimal" value={draft.quantity} onChange={e => edit({ quantity: e.target.value })} /></div>
             <div className={styles.row}><label htmlFor={`correct-reason-${x.extraId}`}>Why it is corrected</label><select id={`correct-reason-${x.extraId}`} value={draft.reason} onChange={e => edit({ reason: e.target.value })}><option value="">Choose a reason</option>{rejected && <option value="response_to_rejection">Answering the rejection</option>}<option value="quantity_corrected">Quantity corrected</option><option value="rate_corrected">Rate corrected</option><option value="pricing_error">Pricing error</option></select></div>
