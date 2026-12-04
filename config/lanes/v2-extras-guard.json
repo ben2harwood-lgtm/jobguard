@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-extras-guard": {
+      "branches": [
+        "claude/project-thread-2k8989-extras-guard"
+      ],
+      "note": "RED money. V2-EXTRAS-GUARD: V2 migration 2116 adds one BEFORE INSERT trigger on main's variation revision, approval and rejection rows (Extras' price, approve and withdraw) so they refuse a job whose site work is closed, a withdrawal after the final-account lock, and a re-price of an extra a customer choice (V2-E9) withdrew. The variation repository maps the new refusals. Coordinator lifted the 'never change main's variation code' rule for this packet only.",
+      "allow": [
+        "packages/db/migration-notes/2116_v2_extras_guard.md",
+        "packages/db/migrations/2116_v2_extras_guard.sql",
+        "packages/db/src/variation-repository.ts",
+        "packages/db/test/migration-proofs/2116_v2_extras_guard.proof.json",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

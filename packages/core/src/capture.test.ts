@@ -1,7 +1,26 @@
 import { describe,expect,it } from "vitest";
 import { captureRequestV1,jobRecordProposalV1 } from "./capture.js";
 describe("proposal boundary",()=>{it("rejects extracted values without a versioned span",()=>{expect(jobRecordProposalV1.safeParse({title:{value:"x",provenance:{kind:"extracted"}},lines:[],materials:[],questions:[]}).success).toBe(false);});});
-describe("browser-local capture boundary",()=>{it("requires explicit local-only acquisition facts",()=>{const input={contractVersion:"job_capture_v1",requested_tenant_id:"10000000-0000-4000-8000-000000000001",captureId:"20000000-0000-4000-8000-000000000001",fixtureId:"fixture",source:{kind:"browser_local_transcript",text:"Test",acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,rawFinalText:"Test",humanEdited:false}}};expect(captureRequestV1.safeParse(input).success).toBe(true);expect(captureRequestV1.safeParse({...input,source:{...input.source,acquisition:{...input.source.acquisition,processLocally:false}}}).success).toBe(false)})});
+describe("browser-local capture boundary", () => {
+  const acquisition = { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true,
+    audioUploaded: false, audioStored: false, humanEdited: false };
+  const input = { contractVersion: "job_capture_v1", requested_tenant_id: "10000000-0000-4000-8000-000000000001",
+    captureId: "20000000-0000-4000-8000-000000000001", fixtureId: "fixture",
+    source: { kind: "browser_local_transcript", text: "Kitchen fit two new sockets at 85 pounds each", acquisition } };
+  it("requires explicit local-only acquisition facts without a raw transcript", () => {
+    expect(captureRequestV1.parse(input).source).toEqual(input.source);
+    expect(captureRequestV1.safeParse({ ...input, source: { ...input.source,
+      acquisition: { ...acquisition, processLocally: false } } }).success).toBe(false);
+  });
+  it.each([false, true])("strips legacy raw text and unknown acquisition keys (edited=%s)", humanEdited => {
+    const parsed = captureRequestV1.parse({ ...input, source: { ...input.source,
+      acquisition: { ...acquisition, humanEdited,
+        rawFinalText: "Kitchen for Mr Zephyrquill fit two new sockets at 85 pounds each", unknown: "private" } } });
+    expect(parsed.source).toEqual({ ...input.source, acquisition: { ...acquisition, humanEdited } });
+    expect(parsed.source).not.toHaveProperty("acquisition.rawFinalText");
+    expect(JSON.stringify(parsed)).not.toContain("Zephyrquill");
+  });
+});
 
 describe("party clause text suggestions", () => {
   it("returns exact Unicode source offsets and stops before work details", async () => {
