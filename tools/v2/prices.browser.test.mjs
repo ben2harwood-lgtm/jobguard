@@ -248,6 +248,30 @@ for (const width of [360, 1280]) {
       await page.unroute(book);
       await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
       await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+      // One order for every check: an older focus check that answers after a newer quiet check failed never shows
+      // the prices again. A quiet check has just gone out, so the next is due about three seconds after this focus.
+      await page.waitForRequest(request => request.url() === book, { timeout: 15_000 });
+      await page.waitForTimeout(2_000);
+      let olderFocus, quietFailed;
+      const newerFailed = new Promise(resolve => { quietFailed = resolve; });
+      await page.route(book, async route => {
+        if (!olderFocus) { olderFocus = route; return; }
+        await route.abort();
+        quietFailed();
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.getByTestId("prices-checking")).toContainText("Checking you are still signed in");
+      await newerFailed;
+      await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in");
+      const olderAnswered = page.waitForResponse(response => response.url() === book);
+      await olderFocus.continue();
+      assert.equal((await olderAnswered).status(), 200);
+      await page.waitForTimeout(500);
+      await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in");
+      await expect(page.getByText(kept, { exact: true })).toBeHidden();
+      await page.unroute(book);
+      await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
+      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
       // A first load that fails shows no account panel at all; a retry after an account switch shows only the new
       // account, so the earlier firm's Sent panel never sits beside the new firm's prices.
       await page.route(book, route => route.abort());

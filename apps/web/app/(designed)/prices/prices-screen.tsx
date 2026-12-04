@@ -287,18 +287,27 @@ export function DesignedPrices() {
   const [checking, setChecking] = useState<"pending" | "failed" | null>(null), [refresh, setRefresh] = useState(0);
   const changed = useCallback(() => setBook(n => n + 1), []);
   const goneStale = useCallback((why: Stale) => setStale(why), []);
-  const asked = useRef(0);
-  const revalidate = useCallback(async () => {
+  const asked = useRef(0), shown = useRef(checking);
+  shown.current = checking;
+  /**
+   * One check, one order: the focus check, Try again and the quiet timer all take the next number, and only the
+   * newest answer counts. An older success can never show the prices after a newer check has hidden them.
+   * A quiet check shows nothing while it runs; it hides the page when the session has gone or cannot be checked.
+   */
+  const revalidate = useCallback(async (quiet = false) => {
     // The first check binds the session; later ones (tab back in view) must find the same one.
-    if (session && document.visibilityState !== "visible") return;
+    if (quiet ? !session : session && document.visibilityState !== "visible") return;
     const mine = ++asked.current;
-    setChecking("pending");
+    if (!quiet) setChecking("pending");
     try {
       const next = await call<unknown>(SESSION_CHECK, undefined, undefined, CHECK_TIMEOUT_MS);
       if (mine !== asked.current) return;
       if (!isBook(next)) { setChecking("failed"); return; }
       if (!session) { setSession(next.session); setChecking(null); return; }
       if (next.session !== session) { setStale("switched"); return; }
+      // A quiet success ends a check it overtook (the page says "Checking…"); a page hidden by a failed check stays
+      // hidden until Try again, and a page on show just stays as it is.
+      if (quiet && shown.current !== "pending") return;
       setChecking(null); setRefresh(n => n + 1);
     } catch (error) {
       if (mine !== asked.current) return;
@@ -310,12 +319,9 @@ export function DesignedPrices() {
   // account. A quiet check every few seconds clears it anyway; it shows nothing unless the session has gone.
   useEffect(() => {
     if (!session || stale) return;
-    // No answer, a bad answer or no answer in time hides the page just as a failed focus check does.
-    const timer = window.setInterval(() => void call<unknown>(SESSION_CHECK, undefined, undefined, CHECK_TIMEOUT_MS).then(
-      next => { if (!isBook(next)) setChecking("failed"); else if (next.session !== session) setStale("switched"); },
-      error => { const lost = lostSession((error as PriceRequestError).code); if (lost) setStale(lost); else setChecking("failed"); }), QUIET_CHECK_MS);
+    const timer = window.setInterval(() => void revalidate(true), QUIET_CHECK_MS);
     return () => window.clearInterval(timer);
-  }, [session, stale]);
+  }, [session, stale, revalidate]);
   useEffect(() => {
     const listen = () => void revalidate();
     window.addEventListener("focus", listen); document.addEventListener("visibilitychange", listen);
