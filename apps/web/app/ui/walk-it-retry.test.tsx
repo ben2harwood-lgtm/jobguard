@@ -542,3 +542,14 @@ it("cancelling while the on-device model loads settles the install so it can be 
     expect(track.stop).toHaveBeenCalled();
   } finally { vi.unstubAllGlobals(); }
 });
+
+it("words from the hosted speech service are sent as checked text, never recorded as on-device dictation", async () => {
+  const server = captureServer(), p = panel();
+  all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse(firstSource, "Hosted words", "hosted");
+  await p.submit();
+  expect(server.requests[0]!.source).toEqual({ kind: "text", text: firstSource });
+  expect(JSON.stringify(server.requests)).not.toContain("processLocally");
+  all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse(editedSource, editedSource, "local");
+  await p.submit();
+  expect(server.requests.at(-1)!.source).toMatchObject({ kind: "browser_local_transcript", acquisition: { processLocally: true, audioUploaded: false } });
+});
