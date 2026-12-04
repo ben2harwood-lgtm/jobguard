@@ -453,6 +453,23 @@ describe("correcting a held price", () => {
     expect(text(render())).toContain("Nothing was withdrawn: this extra has a newer approval request");
     expect(f.button()).toBeUndefined();
   });
+  it("a withdrawal reason chosen for one request is not sent for its replacement after a refresh (#1190 desktop round 2 P1)", async () => {
+    let replaced = false;
+    const f = await open(() => replaced ? held(null, { requestId: "extra-a-request-2", needsReprice: false }) : held(null));
+    const withdrawButton = () => nodes(render()).find(n => n.type === "button" && text(n) === "Withdraw this extra")!;
+    nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "not_done" } });
+    expect(withdrawButton().props.disabled).toBe(false);
+    // Another action refreshes the list, which now shows the replacement request (same amount, same steps).
+    f.change("correct-qty", "2"); f.change("correct-reason", "quantity_corrected");
+    replaced = true;
+    f.button()!.props.onClick!(); await settle();
+    expect(withdrawButton().props.disabled).toBe(true);
+    expect(nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.value).toBe("");
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "withdraw-request-changed"))).toContain("choose the reason again");
+    nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "raised_in_error" } });
+    withdrawButton().props.onClick!(); await settle();
+    expect(f.posts.at(-1)).toEqual({ url: "/api/northside/extras/extra-a/withdraw", body: expect.objectContaining({ reasonCode: "raised_in_error", requestId: "extra-a-request-2" }) });
+  });
   it("a cleared hold (INVALID_TRANSITION) reloads, and the obsolete control goes away (desktop review P2-4)", async () => {
     let needs = true;
     const f = await open(() => held("rejected", { needsReprice: needs }), "surveyor", [{ ok: false, status: 409, code: "INVALID_TRANSITION" }]);
