@@ -4427,8 +4427,11 @@ test("#1132 review: a bathroom shown as one figure is never previewed while a li
     assert.ok(!document.lines.some(line => line.description === priced));
     const pdf = new TextDecoder().decode((await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId)).pdf);
     assert.match(pdf, /\(Room total GBP 1300\.00\) Tj/u);
-    assert.doesNotMatch(pdf, /2400|eight hundred|80 cash/u);
-    assert.doesNotMatch(JSON.stringify((await sqeSnapshot(view.documentId)).snapshot), /2400|eight hundred|80 cash/u);
+    // Random ids and hashes can contain "2400" by chance (5b2400fe-…), so they are masked before checking the wording.
+    const masked = text => text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu, "<id>")
+      .replace(/[0-9a-f]{32,}/giu, "<hash>");
+    assert.doesNotMatch(masked(pdf), /2400|eight hundred|80 cash/u);
+    assert.doesNotMatch(masked(JSON.stringify((await sqeSnapshot(view.documentId)).snapshot)), /2400|eight hundred|80 cash/u);
   }
 });
 test("#1132 + RT-FIX-21: the typed Smith job with the kitchen shown as one total is never previewed while a kitchen row says its price", async () => {
@@ -4966,12 +4969,26 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     const uuidText = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
     // Only a uuid key is mapped; a keyed text value (a hash) that fell back keeps its own column.
     for (const [old, target] of alias) if (uuidText.test(String(old)) && uuidText.test(String(target)))
-      for (const [table, { mapped }] of shapes) for (const name of mapped)
+      for (const [table, { mapped }] of shapes) for (const name of mapped) {
+      // A copied quote revision repointed onto the job's own draft can repeat a revision number that draft already
+      // has (quote_revision's (tenant_id, quote_draft_id, revision) key). Those rows move one at a time, each taking
+      // the draft's next free number, so the result doesn't depend on which source jobs the random ids picked.
+      if (table === "app.quote_revision" && name === "quote_draft_id") {
+        const { rows } = await client.query(`SELECT ctid::text AS at FROM app.quote_revision WHERE job_id = $1 AND quote_draft_id = $2
+          ORDER BY revision`, [jobId, q96Uuid(old, salt)]);
+        for (const { at } of rows) await client.query(`UPDATE app.quote_revision r SET quote_draft_id = $1,
+            revision = CASE WHEN EXISTS (SELECT FROM app.quote_revision x WHERE x.tenant_id = r.tenant_id
+              AND x.quote_draft_id = $1 AND x.revision = r.revision) THEN (SELECT max(x.revision) + 1 FROM app.quote_revision x
+              WHERE x.tenant_id = r.tenant_id AND x.quote_draft_id = $1) ELSE r.revision END
+          WHERE r.ctid = $2::tid`, [target, at]);
+        continue;
+      }
       // A chase log's item id is its quote or invoice id (a check constraint), so the three move together, whichever
       // of them is reached first.
       await client.query(`UPDATE ${table} SET ${table === "app.v2_chase_log" && ["quote_id", "invoice_id", "item_id"].includes(name)
         ? "item_id = $1, quote_id = CASE WHEN kind = 'quote' THEN $1::uuid END, invoice_id = CASE WHEN kind = 'invoice' THEN $1::uuid END"
         : `"${name}" = $1`} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
+    }
   };
   return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
 }
