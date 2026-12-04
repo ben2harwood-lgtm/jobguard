@@ -10,7 +10,8 @@
       "allow": [
         "docs/contracts/connector-expected-outcomes-v1.md",
         "docs/fixtures/connector-expected-outcomes-v1.json",
-        "apps/api/src/contractor/connector-expected-outcomes.test.ts"
+        "apps/api/src/contractor/connector-expected-outcomes.test.ts",
+        "apps/api/turbo.json"
       ]
     }
   }

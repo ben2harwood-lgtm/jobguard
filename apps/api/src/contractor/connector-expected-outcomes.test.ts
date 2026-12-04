@@ -5,10 +5,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BillingDataError, calculateCumulativeFee, deriveUnambiguousBilling, diffWorkOrderRevision, matchWorkOrderLines,
-  priceWorkOrderLines, renderBillingExport, validateWorkOrderRow, workOrderContentFields, type WorkOrderPricedLine,
+  priceWorkOrderLines, qualifyingPrincipal, renderBillingExport, validateWorkOrderRow, workOrderContentFields,
+  type EnterpriseExtra, type EnterpriseGroup, type WorkOrderPricedLine,
 } from "@jobguard/core";
 import type { OutboundAction } from "@jobguard/db";
 import { connectorInputV1 } from "../connectors/inbound.js";
+import { createInMemorySftpServer } from "../connectors/sftp.synthetic.js";
 import { createSyntheticBillingAdapter } from "./billing.adapters.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -21,12 +23,43 @@ type F = { n: bigint; d: bigint };
 const f = (v: string | { numerator: string; denominator: string }): F => typeof v === "string"
   ? (([n, d]) => ({ n: BigInt(n!), d: BigInt(d ?? "1") }))(v.split("/")) : { n: BigInt(v.numerator), d: BigInt(v.denominator) };
 const cmp = (a: F, b: F) => { const x = a.n * b.d, y = b.n * a.d; return x < y ? -1 : x > y ? 1 : 0; };
-const sub = (a: F, b: F): F => ({ n: a.n * b.d - b.n * a.d, d: a.d * b.d });
-const min = (...xs: F[]) => xs.reduce((a, b) => cmp(a, b) <= 0 ? a : b);
 const same = (actual: any, expected: string) => expect(cmp(f(actual), f(expected)), `${JSON.stringify(actual)} vs ${expected}`).toBe(0);
-function q(line: any): F {
-  const A = f(String(fx.fee.approvedNetPence)), value = min(A, sub(f(line.billedNet), f(line.creditedNet)), f(line.paidNet));
-  return value.n < 0n ? { n: 0n, d: 1n } : value;
+const add = (a: F, b: F): F => ({ n: a.n * b.d + b.n * a.d, d: a.d * b.d });
+const zero = (x: F) => cmp(x, { n: 0n, d: 1n }) === 0;
+const text = (x: F) => ({ numerator: String(x.n), denominator: String(x.d) });
+
+// Q_g comes from JobGuard's own qualifying-principal path (BUILD_PLAN §9.1.9), fed the billing facts derived above for
+// one made-up, site-originated, approved and exported extra. The test never computes min(A, I − C, D) itself.
+const uuid = (n: number) => `30000000-0000-4000-8000-${String(100 + n).padStart(12, "0")}`;
+const recorded = "2026-11-02T10:00:00Z";
+function groupFor(l: { billedNet: any; creditedNet: any; paidNet: any; rejected?: boolean }, approvedPence: number, n = 0): EnterpriseGroup {
+  const [extraId, revisionId, supervisor, operative] = [uuid(10 * n + 1), uuid(10 * n + 2), uuid(10 * n + 3), uuid(10 * n + 4)];
+  const [tenantId, jobId, scopeItemId, exportLineId] = [fx.ids.tenant, fx.ids.job, uuid(10 * n + 5), uuid(10 * n + 6)];
+  const fact = (kind: "invoiced" | "credited" | "settled", net: F) => ({ tenantId, jobId, scopeItemId, revisionId, revisionHash: fx.ids.revisionHash, exportLineId,
+    invoiceId: "INV-1", invoiceLineId: `EXT-${n + 1}`, sourceRef: `${kind}-${n}`, kind, net: text(net), recordedAt: recorded, effectiveAt: recorded,
+    allocationRule: kind === "settled" ? "pro_rata" as const : null, originalSourceRef: null, status: "finalized" as const });
+  const [billed, credited, paid] = [f(l.billedNet), f(l.creditedNet), f(l.paidNet)];
+  const grant = (membershipId: string, role: "supervisor" | "operative") => ({ id: uuid(10 * n + 7), tenantId, jobId, membershipId, role });
+  const extra: EnterpriseExtra = {
+    id: extraId, tenantId, jobId, scopeItemId, duplicateOf: null, workDone: true, exportedAt: recorded, exportLineId, billingBalances: null,
+    state: l.rejected ? "billing_rejected" : zero(paid) ? "billed" : "paid",
+    revision: { id: revisionId, hash: fx.ids.revisionHash, serverRecordedAt: "2026-11-01T09:00:00Z", netPence: approvedPence, priceConfirmed: true, priceSource: "server_sor",
+      requirement: { ruleVersion: "rules.v1", steps: [{ role: "supervisor", alternates: [] }], photoRequired: false, residentRequired: false },
+      approvals: [{ index: 0, revisionId, hash: fx.ids.revisionHash, netPence: approvedPence, ruleVersion: "rules.v1", actorId: supervisor, grant: grant(supervisor, "supervisor"),
+        role: "supervisor", timing: "before_work", serverRecordedAt: "2026-11-01T10:00:00Z" }] },
+    origin: { version: "extra-origin.v1", tenantId, jobId, variationId: extraId, origin: { version: "variation-origin.v1", jobTrack: "contractor", kind: "site_user" },
+      commandId: uuid(10 * n + 8), raisingMembershipId: operative, raisingRole: "operative", serverRecordedAt: "2026-11-01T08:00:00Z", deviceId: null, deviceCapturedAt: null, evidenceHash: null },
+    raisingCommand: { id: uuid(10 * n + 8), type: "LogSiteExtra", actorId: operative, role: "operative", grant: grant(operative, "operative"), assigned: true },
+    orderAtOrigin: { revisionId: uuid(10 * n + 9), hash: fx.ids.revisionHash, coverage: "new" }, captureNote: "Fictional extra", photo: { status: "none", evidenceId: null,
+      hash: null, tenantId: null, jobId: null, scopeItemId: null, objectVersionId: null }, residentCaptured: false, residentConfirmationHash: null, prompt: null,
+    billingFacts: [fact("invoiced", billed), ...zero(credited) ? [] : [fact("credited", credited)], ...zero(paid) ? [] : [fact("settled", paid)]],
+  };
+  return { version: "enterprise-group.v1", tenantId, jobId, jobTrack: "contractor", currency: "GBP", mode: "synthetic_demo", feeGate: false,
+    canonicalId: extraId, members: [extra], unresolvedCandidateIds: [], agreementVersionId: "v1" };
+}
+function q(line: any, approvedPence: number = fx.fee.approvedNetPence, n = 0): F {
+  const value = qualifyingPrincipal(groupFor(line, approvedPence, n), { reference: true });
+  return { n: value.numerator, d: value.denominator };
 }
 // A negative delta must name the posting it compensates; a made-up earlier derivation stands in for it.
 function fee(Q: F, priorPence: number, compensates: string | null = null) {
@@ -95,7 +128,7 @@ describe("work orders", () => {
     expect(nets(price("rev3"))).toEqual(e.rev3LineNetPence);
     expect(nets(price("rev3")).reduce((a, b) => a + b, 0)).toBe(e.rev3OrderNetPence);
   });
-  pgOnly("EO-03", "rev3 first is STALE_REVISION with nothing written; rev2 then rev3 revise to 2 and 3; late rev2 is STALE_REVISION");
+  pgOnly("EO-03", "rev3 first is STALE_REVISION: order unchanged, but a rejected row receipt (errorCode STALE_REVISION), its batch and audit event are recorded; rev2 then rev3 revise to 2 and 3; late rev2 is STALE_REVISION, recorded the same way");
 
   it("EO-04 cancellation is revisable content that carries no lines", () => {
     const e = caseOf("EO-04").expected.pure;
@@ -104,7 +137,7 @@ describe("work orders", () => {
     expect(content.lines).toEqual(e.cancelContentLines);
     expect(sameContent("rev1", "cancel")).toBe(e.contentEqualToRev1);
   });
-  pgOnly("EO-04", "cancel appends revision 2 keeping rev-1 lines and identities; job stays live; the logged extra is unchanged");
+  pgOnly("EO-04", "cancel appends revision 2 keeping rev-1 lines and identities; job stays live; the same extra id keeps origin site_user and its amount");
 });
 
 describe("billing export delivery", () => {
@@ -118,6 +151,14 @@ describe("billing export delivery", () => {
   };
   const adapter = (scenario: string) => createSyntheticBillingAdapter({ version: "billing-fake-adapter.v1", mode: "synthetic_demo", channel: "fake_sftp", scenario });
 
+  // The same deliveries at the in-memory SFTP connector's own boundary (its own conflict code and scenario names).
+  const sftpAdapter = (scenario: "success" | "unknown_accepted" | "unknown_absent" | "unknown_unresolved") =>
+    createInMemorySftpServer(new Map([[fx.ids.clientContract, fx.ids.tenant]])).connect(
+      { CONNECTOR_CONFIG_VERSION: "connector-environment.v1", JOBGUARD_ENV: "synthetic_demo", CONNECTOR_ENDPOINT_KIND: "fake",
+        CONNECTOR_ENDPOINT_REF: "fixture:server", CONNECTOR_CREDENTIAL_REF: "fixture:key1" },
+      { version: "sftp-fixture-scope.v1", tenantId: fx.ids.tenant, clientContractId: fx.ids.clientContract, operations: ["export_delivery"], maxBytes: 100000 },
+      scenario).adapter;
+
   it("EO-05 export delivered twice: one artifact, one simulated effect, changed binding conflicts", async () => {
     const e = caseOf("EO-05").expected.pure;
     const [a, b] = [artifact(), artifact()];
@@ -129,8 +170,18 @@ describe("billing export delivery", () => {
     expect(second).toEqual(first);
     expect(first.kind).toBe("succeeded");
     expect(sftp.simulatedEffects).toBe(e.simulatedEffectsAfterTwoDeliveries);
-    await expect(sftp.deliver(action({ recipient: "other-billing.invalid" }))).rejects.toMatchObject({ code: e.changedBinding });
+    await expect(sftp.deliver(action({ recipient: "other-billing.invalid" }))).rejects.toMatchObject({ code: e.changedBinding.billingAdapter });
     expect(sftp.simulatedEffects).toBe(e.simulatedEffectsAfterConflict);
+  });
+
+  it("EO-05 at the SFTP connector boundary: same result twice, changed binding is the connector's own conflict", async () => {
+    const e = caseOf("EO-05").expected.pure;
+    const connector = sftpAdapter("success");
+    const first = await connector.deliver(action()), second = await connector.deliver(action());
+    expect(second).toEqual(first);
+    expect(first.kind).toBe("succeeded");
+    await expect(connector.deliver(action({ recipient: "other-billing.invalid" }))).rejects.toMatchObject({ code: e.changedBinding.sftpConnector });
+    expect(await connector.deliver(action())).toEqual(first);
   });
 
   it.each(["unknown_accepted", "unknown_unresolved", "unknown_not_accepted"])("EO-06 unknown outcome (%s) is reconciled, never blindly resent", async scenario => {
@@ -140,6 +191,14 @@ describe("billing export delivery", () => {
       await sftp.reconcile("fictional-effect-eo"), (await sftp.deliver(action())).kind];
     expect(results).toEqual(e.results);
     expect(sftp.simulatedEffects).toBe(e.simulatedEffects);
+  });
+
+  it.each(["unknown_accepted", "unknown_unresolved", "unknown_not_accepted"])("EO-06 at the SFTP connector boundary (%s)", async scenario => {
+    const pure = caseOf("EO-06").expected.pure, e = pure[scenario];
+    const connector = sftpAdapter(pure.sftpScenario[scenario]);
+    const results = [(await connector.deliver(action())).kind, (await connector.deliver(action())).kind,
+      await connector.reconcile("fictional-effect-eo"), (await connector.deliver(action())).kind];
+    expect(results).toEqual(e.results);
   });
   pgOnly("EO-06", "retry only after durable reconciliation shows safe non-delivery under current authority");
 });
@@ -205,10 +264,11 @@ describe("billing status", () => {
     expect(line(r, "EXT-1").rejected).toBe(e.extraRejected);
     same(line(r, "EXT-1").creditedNet, e.extraCreditedNet);
     same(line(r, "EXT-1").paidNet, e.extraPaidNet);
+    expect(cmp(q(line(r, "EXT-1")), f(e.q))).toBe(0);
     const result = fee(q(line(r, "EXT-1")), 0);
     expect([result.cumulativeFee.pence, result.postingDelta.pence]).toEqual([e.feePence, e.deltaPence]);
   });
-  pgOnly("EO-11", "a connector cannot link a rejected fact (BILLING_COMPOSITION_REQUIRED)");
+  pgOnly("EO-11", "staged fixture:reject-ext linking the rejected fact with the same id is BILLING_COMPOSITION_REQUIRED; the same id on a credited fact links");
 
   it("EO-12 mixed invoice: order and other lines are paid but contribute nothing to the fee base", () => {
     const e = caseOf("EO-12").expected.pure;
@@ -227,4 +287,16 @@ describe("billing status", () => {
     expect(code).toBe(e.changed);
   });
   pgOnly("EO-13", "the first stored result is kept after the conflicting delivery");
+
+  it("EO-14 two small extras under one agreement: principals summed exactly, fee rounded once", () => {
+    const e = caseOf("EO-14").expected.pure;
+    const paidInFull = { billedNet: "5", creditedNet: "0", paidNet: "5" };
+    const groups = [q(paidInFull, 5, 0), q(paidInFull, 5, 1)];
+    groups.forEach((g, i) => expect(cmp(g, f(e.qPerGroup[i]))).toBe(0));
+    const agreement = groups.reduce(add);
+    expect(cmp(agreement, f(e.qAgreement))).toBe(0);
+    expect(fee(agreement, 0).cumulativeFee.pence).toBe(e.feePence);
+    // A per-extra implementation would round each group to nothing and fail the line above.
+    expect(groups.map(g => fee(g, 0).cumulativeFee.pence).reduce((a, b) => a + b, 0)).toBe(e.perExtraRoundingWouldGive);
+  });
 });
