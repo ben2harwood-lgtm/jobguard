@@ -10,7 +10,7 @@ import styles from "../../northside/northside.module.css";
 type Extra = { extraId: string; jobId: string; orderReference: string; description: string; note: string; state: string; hasPhoto: boolean; residentConfirmed: boolean; quotedPence: number | null; netPence: number | null; requestId: string | null; revisionHash: string | null;
   steps: Array<{ index: number; role: string; done: boolean }>; nextStepIndex: number | null; nextStepRole: string | null; clientRequired: boolean; linkIssued: boolean; linkClosed: string | null; outcome: string | null;
   bindingId?: string | null; workOrderRevisionId?: string | null; entitlement?: string | null; decisionNumber?: number | null;
-  orderRevision?: number | null; orderLines?: Array<{ code: string; quantity: string }> | null; claim?: { sorCode: string | null; claimedQuantity: string | null } | null; orderChangedSincePrice?: boolean | null };
+  orderRevision?: number | null; orderLines?: Array<{ code: string; quantity: string }> | null; claim?: { sorCode: string | null; claimedQuantity: string | null } | null; orderChangedSincePrice?: boolean | null; needsReprice?: boolean | null };
 type Rate = { code: string; description: string; unit: string; ratePence: number };
 // EP-CC-S2a (docs/contracts/extra-entitlement-v1.md): the surveyor's answer to "is this really extra?". Only "additional" lets approval go on.
 const entitlementWords: Record<string, string> = { additional: "Additional work", included_in_order: "Included in the order", included_in_rate: "Included in the rate", unclear: "Unclear" };
@@ -29,6 +29,10 @@ export function ExtraApprovals() {
   const [links, setLinks] = useState<Record<string, { extraId: string; path: string; recipient: string }>>({});
   const [reason, setReason] = useState<Record<string, string>>({}), [outcome, setOutcome] = useState("");
   const [pick, setPick] = useState<Record<string, { code: string; quantity: string }>>({});
+  // #1158: one command id per correction draft, so a retry after an uncertain answer replays the saved correction. Editing the draft,
+  // a definite refusal or a success starts a new one.
+  const [correctCommand, setCorrectCommand] = useState<Record<string, string>>({});
+  const newCorrection = (extraId: string) => setCorrectCommand(previous => ({ ...previous, [extraId]: crypto.randomUUID() }));
   // An entitlement draft belongs to the priced binding and order revision on screen when the surveyor began it. A reload can bring a newer
   // order (an import) or price: the draft is then not sent, and the surveyor starts again on what is now shown.
   // It also names the latest decision shown (another surveyor's newer decision makes it stale) and keeps one command id, so a retry after an
@@ -53,7 +57,7 @@ export function ExtraApprovals() {
     const body = await r.json();
     if (!r.ok) throw new Error(`Extras unavailable (${body.code}).`);
     if (body.role === "surveyor") for (const extra of body.extras as Extra[]) {
-      if (!["approved", "rejected"].includes(extra.outcome ?? extra.state) || body.rates?.[extra.jobId]) continue;
+      if (!(["approved", "rejected"].includes(extra.outcome ?? extra.state) || extra.needsReprice === true) || body.rates?.[extra.jobId]) continue;
       const response = await fetch(`/api/northside/extras/${extra.extraId}/revise`, { cache: "no-store" });
       const revision = await response.json();
       if (!response.ok) throw new Error(`Revision rates unavailable (${revision.code}).`);
@@ -71,12 +75,15 @@ export function ExtraApprovals() {
       // A definite refusal (a 4xx answer) was not saved: a new attempt is a new command. An uncertain one keeps the command for its retry.
       if (!r.ok && action === "entitlement" && r.status >= 400 && r.status < 500)
         setEntBasis(previous => previous[extra.extraId] ? { ...previous, [extra.extraId]: { ...previous[extra.extraId]!, commandId: crypto.randomUUID() } } : previous);
+      if (!r.ok && action === "correct" && r.status >= 400 && r.status < 500) newCorrection(extra.extraId);
       if (!r.ok) throw new Error(r.body.code === "ENTITLEMENT_UNDECIDED" ? "That step was refused: the surveyor must first record that this extra is additional work (ENTITLEMENT_UNDECIDED)."
-        : action === "entitlement" && r.body.code === "STALE_REVISION" ? "The order or price changed since you started this decision. Check what is shown now, then start again (STALE_REVISION)." : `That step was refused (${r.body.code}).`);
+        : action === "entitlement" && r.body.code === "STALE_REVISION" ? "The order or price changed since you started this decision. Check what is shown now, then start again (STALE_REVISION)."
+        : action === "correct" && r.body.code === "STALE_REVISION" ? "The order or the approval request changed since this screen loaded. Check what is shown now, then correct the price again (STALE_REVISION)." : `That step was refused (${r.body.code}).`);
       if (action === "entitlement") clearEntitlement(extra);
+      if (action === "correct") newCorrection(extra.extraId);
       if (action === "send") setLinks(previous => ({ ...previous, [extra.extraId]: { extraId: extra.extraId, path: r.body.path, recipient: r.body.recipient } }));
       await load();
-      if (["reject", "withdraw", "revise", "entitlement"].includes(action)) setOutcome(action === "revise" ? "Price revised. A new approval request was created." : action === "reject" ? "Extra rejected." : action === "entitlement" ? "Decision recorded." : "Extra withdrawn.");
+      if (["reject", "withdraw", "revise", "entitlement", "correct"].includes(action)) setOutcome(action === "correct" ? "Price corrected against the current order. A new approval request was created and starts at the first step." : action === "revise" ? "Price revised. A new approval request was created." : action === "reject" ? "Extra rejected." : action === "entitlement" ? "Decision recorded." : "Extra withdrawn.");
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   return <main className={styles.page}>
@@ -132,7 +139,24 @@ export function ExtraApprovals() {
           <div className={styles.row}><label htmlFor={`withdraw-${x.extraId}`}>Reason for withdrawal</label><select id={`withdraw-${x.extraId}`} required value={reason[`withdraw-${x.extraId}`] ?? ""} onChange={e => setReason({ ...reason, [`withdraw-${x.extraId}`]: e.target.value })}><option value="">Choose a reason</option><option value="not_done">Not done</option><option value="raised_in_error">Raised in error</option><option value="resident_cancelled">Resident cancelled</option><option value="already_on_order">Already on order</option><option value="included_in_rate">Included in the rate</option></select></div>
           <button disabled={busy || !reason[`withdraw-${x.extraId}`]} onClick={() => void run(x, "withdraw", { reasonCode: reason[`withdraw-${x.extraId}`] })}>Withdraw this extra</button>
         </div>}
-        {role === "surveyor" && ["approved", "rejected"].includes(x.outcome ?? x.state) && rates[x.jobId] && <div>
+        {role === "surveyor" && x.needsReprice === true && x.requestId !== null && !!x.workOrderRevisionId && ((x.state === "awaiting_approval" && !x.outcome) || x.outcome === "rejected") && rates[x.jobId] && (() => {
+          // The claimed code and quantity start the draft when the rate list still has them; the server prices against the current order.
+          const claimed = x.claim?.sorCode && rates[x.jobId]!.some(r => r.code === x.claim!.sorCode) ? { code: x.claim.sorCode, quantity: x.claim.claimedQuantity ?? "1" } : null;
+          const draft = pick[x.extraId] ?? claimed ?? card, rateC = rates[x.jobId]!.find(r => r.code === draft.code), qtyC = Number(draft.quantity);
+          const measuredC = rateC && Number.isInteger(qtyC) && qtyC >= 1 && qtyC <= 1000 ? `${qtyC} × ${pounds(rateC.ratePence)} per ${rateC.unit}` : null;
+          const rejected = x.outcome === "rejected", key = `correct-reason-${x.extraId}`, why = reason[key] ?? (rejected ? "response_to_rejection" : "");
+          const edit = (next: Partial<{ code: string; quantity: string }>) => { setPick({ ...pick, [x.extraId]: { ...draft, ...next } }); newCorrection(x.extraId); };
+          return <div data-testid="correct-price">
+            <p role="alert">This price no longer matches the current order, so it cannot be approved as it stands. Price it again against the order shown above. The amount may stay the same; it still has to be made again.</p>
+            <div className={styles.row}><label htmlFor={`correct-rate-${x.extraId}`}>Rate card item</label><select id={`correct-rate-${x.extraId}`} value={draft.code} onChange={e => edit({ code: e.target.value })}>{rates[x.jobId]!.map(r => <option key={r.code} value={r.code}>{r.code} - {r.description} ({pounds(r.ratePence)} per {r.unit})</option>)}</select></div>
+            <div className={styles.row}><label htmlFor={`correct-qty-${x.extraId}`}>Quantity measured</label><input id={`correct-qty-${x.extraId}`} inputMode="numeric" value={draft.quantity} onChange={e => edit({ quantity: e.target.value })} /></div>
+            <div className={styles.row}><label htmlFor={key}>Why it is corrected</label><select id={key} value={why} onChange={e => { setReason({ ...reason, [key]: e.target.value }); newCorrection(x.extraId); }}><option value="">Choose a reason</option>{rejected && <option value="response_to_rejection">Answering the rejection</option>}<option value="quantity_corrected">Quantity corrected</option><option value="rate_corrected">Rate corrected</option><option value="pricing_error">Pricing error</option></select></div>
+            <p>Sent for pricing: <strong data-testid="correct-price-preview">{measuredC ?? "-"}</strong>. The server prices it against the current order, beyond the order, with the tendered adjustment.{!rejected && " The request waiting for approval is replaced, and any client link not yet used is closed."}</p>
+            <button disabled={busy || measuredC === null || !why} onClick={() => { if (busy || measuredC === null || !why) return; const commandId = correctCommand[x.extraId] ?? crypto.randomUUID(); setCorrectCommand({ ...correctCommand, [x.extraId]: commandId });
+              void run(x, "correct", { commandId, sorCode: draft.code, quantity: qtyC, requestId: x.requestId, workOrderRevisionId: x.workOrderRevisionId, reason: why }); }}>Correct the price</button>
+          </div>;
+        })()}
+        {role === "surveyor" && ["approved", "rejected"].includes(x.outcome ?? x.state) && x.needsReprice !== true && rates[x.jobId] && <div>
           <div className={styles.row}><label htmlFor={`revise-rate-${x.extraId}`}>Revised rate card item</label><select id={`revise-rate-${x.extraId}`} value={card.code} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, code: e.target.value } })}>{rates[x.jobId]!.map(r => <option key={r.code} value={r.code}>{r.code} - {r.description} ({pounds(r.ratePence)} per {r.unit})</option>)}</select></div>
           <div className={styles.row}><label htmlFor={`revise-qty-${x.extraId}`}>Revised quantity measured</label><input id={`revise-qty-${x.extraId}`} inputMode="numeric" value={card.quantity} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, quantity: e.target.value } })} /></div>
           <p>Revised measure sent for pricing: <strong data-testid="revision-price-preview">{measured ?? "-"}</strong>. The server prices it from the rate card, beyond the order, with the tendered adjustment.</p>
