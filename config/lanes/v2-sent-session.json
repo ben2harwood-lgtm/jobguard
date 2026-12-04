@@ -7,6 +7,7 @@
       ],
       "note": "Firm isolation repair from the desktop Codex review of #1151 at b4b62b1 (P1 in the shared designed shell). The Sent panel read /api/practice-sent with whatever cookie the browser held, so after an account switch in another tab a page bound to firm A could show firm B's Sent rows. /api/session now returns a one-way, purpose-bound page-session binding; the Messages panel sends it back and /api/practice-sent refuses (409 SESSION_CHANGED) a binding that does not match its own cookie, after V2-PAIR-1 and sign-in checks and before any row is read. No table, grant, migration, write or money path changes. Shell mounts: designed-ui.tsx Messages panel; contracts.ts one optional session field.",
       "allow": [
+        "apps/api/src/auth/identity.test.ts",
         "apps/web/app/(designed)/designed-ui.tsx",
         "apps/web/app/(designed)/sent-page-session.test.ts",
         "apps/web/app/api/practice-sent/route.test.ts",
