@@ -27,8 +27,16 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
     const priceSchema = z.object({ ...common, quantity: z.number().int().min(1).max(1000), sorCode: z.string().min(1).max(100) }).strict();
     // A revision names the request it answers (the one on screen), so an identical HTTP retry rebuilds the identical command.
     const reviseSchema = priceSchema.extend({ requestId: z.guid({ error: "Invalid uuid" }) }).strict();
+    // #1158: a held price (one that no longer matches the current order) is priced again in place. It names the request it answers and the order
+    // revision on screen; the database refuses a stale one, and decides whether the request still needs repricing.
+    // Its reasons are revise-extra.v2's four (db revisionReasons); the command's own schema checks them again.
+    // The measure is v2 decimal text (as the contractor price route takes it), so a 10.5 m claim can be corrected without rounding.
+    const correctSchema = z.object({ ...common, sorCode: z.string().min(1).max(80), quantityText: z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/u).refine(q => /[1-9]/u.test(q)),
+      requestId: z.guid({ error: "Invalid uuid" }), workOrderRevisionId: z.guid({ error: "Invalid uuid" }),
+      reason: z.enum(["response_to_rejection", "quantity_corrected", "rate_corrected", "pricing_error"]) }).strict();
     const body = action === "price" ? parseDemoBody(priceSchema, await bodyOf(request))
       : action === "revise" ? parseDemoBody(reviseSchema, await bodyOf(request))
+      : action === "correct" ? parseDemoBody(correctSchema, await bodyOf(request))
       : action === "reject" ? parseDemoBody(rejectSchema, await bodyOf(request))
       : action === "withdraw" ? parseDemoBody(withdrawSchema, await bodyOf(request))
       : action === "entitlement" ? parseDemoBody(entitlementSchema, await bodyOf(request))
@@ -55,6 +63,16 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
       const result = await repo.reviseExtra(tenant, member, { version: "revise-extra.v2", commandId, jobId, extraId, basis: { kind: "server_sor", sorCode: price.sorCode, claimedQuantity: String(price.quantity) },
         reason: answered.kind === "rejected" ? "response_to_rejection" : "quantity_corrected", answersRequestId });
       return json({ version: "northside-revised.v1", environment: "synthetic_demo", realExternalActions: 0, netPence: (result.basis as { netPence: number }).netPence, result });
+    }
+    if (action === "correct") {
+      if (role !== "surveyor") throw new DemoError("PERMISSION_DENIED", 403);
+      const c = parseDemoBody(correctSchema, body);
+      if (!await covered(jobId)) throw new DemoError("PERMISSION_DENIED", 403);
+      // The browser's command id is required for an exact replay: a retry of an uncertain answer resends the same body. No money is computed here.
+      if (!body.commandId) throw new DemoError("INVALID_COMMAND", 422);
+      const result = await repo.correctHeldExtra(tenant, member, { version: "correct-held-extra.v1", commandId, jobId, extraId, answersRequestId: uuid(c.requestId), workOrderRevisionId: uuid(c.workOrderRevisionId),
+        basis: { kind: "server_sor", sorCode: c.sorCode, claimedQuantity: c.quantityText }, reason: c.reason });
+      return json({ version: "northside-corrected.v1", environment: "synthetic_demo", realExternalActions: 0, netPence: (result.basis as { netPence: number }).netPence, result });
     }
     if (action === "entitlement") {
       if (role !== "surveyor") throw new DemoError("PERMISSION_DENIED", 403);

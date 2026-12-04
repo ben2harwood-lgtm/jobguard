@@ -145,13 +145,13 @@ it("ACTION-ATTRIBUTION durably binds every journey command to the persisted test
   expect(surveyorRow).toMatchObject({ quotedPence: 108000, state: "logged", entitlement: "additional", decisionNumber: 1 });
   expect(surveyorRow.bindingId).toMatch(/^[0-9a-f-]{36}$/u); expect(surveyorRow.workOrderRevisionId).toMatch(/^[0-9a-f-]{36}$/u);
   // The decision's context: the order's current revision and lines, and what the price claims (a quoted free-text price has no rate code or order revision).
-  expect(surveyorRow).toMatchObject({ orderRevision: expect.any(Number), claim: { sorCode: null, claimedQuantity: null }, orderChangedSincePrice: false });
+  expect(surveyorRow).toMatchObject({ orderRevision: expect.any(Number), claim: { sorCode: null, claimedQuantity: null }, orderChangedSincePrice: false, needsReprice: false });
   expect(surveyorRow.orderLines!.length).toBeGreaterThan(0);
   for (const line of surveyorRow.orderLines!) expect(line).toEqual({ code: expect.any(String), quantity: expect.stringMatching(/^\d/u) });
   // EP-CC-S2a: the entitlement fields are the surveyor's only.
   for (const [target, role] of [[seed.journey.operativeMembershipId, "operative"], [seed.supervisorMembershipId, "supervisor"]] as const) {
     const member = await act(target);
-    expect((await northsideExtras(c.runtime, member, role, await ctx())).find(row => row.extraId === extra.extraId), role).toMatchObject({ bindingId: null, workOrderRevisionId: null, entitlement: null, decisionNumber: null, orderRevision: null, orderLines: null, claim: null, orderChangedSincePrice: null });
+    expect((await northsideExtras(c.runtime, member, role, await ctx())).find(row => row.extraId === extra.extraId), role).toMatchObject({ bindingId: null, workOrderRevisionId: null, entitlement: null, decisionNumber: null, orderRevision: null, orderLines: null, claim: null, orderChangedSincePrice: null, needsReprice: null });
   }
   const sup = await act(seed.supervisorMembershipId), submitId = randomUUID();
   const submitted = await repo.submitExtra(await ctx(), sup, { version: "submit-extra.v1", commandId: submitId, jobId: extra.jobId, extraId: extra.extraId });
@@ -232,7 +232,7 @@ it("CLIENT-ISOLATION permits a second client's own extra and denies cross-client
   const right = await act(clientId);
   const clientRows = await northsideExtras(c.runtime, right, "client_approver", await ctx());
   expect(clientRows.map(e => e.extraId)).toEqual([extra.extraId]);
-  expect(clientRows[0]).toMatchObject({ bindingId: null, workOrderRevisionId: null, entitlement: null, decisionNumber: null, orderRevision: null, orderLines: null, claim: null, orderChangedSincePrice: null });
+  expect(clientRows[0]).toMatchObject({ bindingId: null, workOrderRevisionId: null, entitlement: null, decisionNumber: null, orderRevision: null, orderLines: null, claim: null, orderChangedSincePrice: null, needsReprice: null });
   expect(await repo.clientApprovalView(await ctx(), right, view)).toMatchObject({ netPence: 108000, doneWithoutRequiredPreapproval: "not_derived" });
   await repo.decideClientApproval(await ctx(), right, { ...decision, commandId: randomUUID() });
   expect((await northsideExtras(c.runtime, right, "client_approver", await ctx()))).toEqual([]); // no historical-read entitlement from this presentation

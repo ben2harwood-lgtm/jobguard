@@ -1,5 +1,5 @@
 import * as React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExtraApprovals } from "./extra-approvals";
 
 // Persistent hook slots exercise the rendered controls and handlers, as in customer/extra-approvals.
@@ -204,4 +204,277 @@ it("shows the current order lines and the order-revised notice when the order ch
   expect(text(lines)).toContain("CLEAR-GUTTER × 2 (same code as the claim)");
   expect(text(render())).toContain("revision 2 now instructs");
   expect(nodes(render()).some(n => n.props["data-testid"] === "entitlement-order-revised")).toBe(true);
+});
+
+// #1158: a held price (one that no longer matches the current order) is corrected in place against the order on screen.
+describe("correcting a held price", () => {
+  const held = (outcome: "rejected" | null, extra: Record<string, unknown> = {}) => ({ extraId: "extra-a", jobId: "fictional-job", orderReference: "FICTIONAL-169", description: "Clear gutters", note: "Practice only",
+    state: outcome ? "rejected" : "awaiting_approval", outcome, quotedPence: 700, netPence: 700, requestId: "extra-a-request", revisionHash: null, steps: [], nextStepIndex: outcome ? null : 0, nextStepRole: outcome ? null : "supervisor",
+    clientRequired: false, linkIssued: false, linkClosed: null, hasPhoto: false, residentConfirmed: false, bindingId: "extra-a-binding", workOrderRevisionId: "order-revision-2", entitlement: null, decisionNumber: 0,
+    orderRevision: 2, orderLines: [{ code: "FICTIONAL-B", quantity: "1" }], claim: { sorCode: "FICTIONAL-B", claimedQuantity: "2" }, orderChangedSincePrice: true, needsReprice: true, ...extra });
+  async function open(card: ReturnType<typeof held> | (() => ReturnType<typeof held>), role = "surveyor", answers: Array<{ ok: boolean; status: number; code?: string }> = []) {
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === "POST") { posts.push({ url, body: JSON.parse(options.body as string) as Record<string, unknown> }); const a = answers.shift() ?? { ok: true, status: 201 }; return { ok: a.ok, status: a.status, json: async () => a.ok ? {} : { code: a.code } }; }
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      return { ok: true, json: async () => ({ role, extras: [typeof card === "function" ? card() : card], rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    const button = () => nodes(render()).find(n => n.type === "button" && text(n) === "Correct the price");
+    const change = (id: string, value: string) => nodes(render()).find(n => n.props.id === `${id}-extra-a`)!.props.onChange!({ target: { value } });
+    return { posts, button, change };
+  }
+  it("a pending held price starts from the claimed code, needs a fresh quantity and a reason, and sends the request and order revision on screen", async () => {
+    const f = await open(held(null));
+    // Desktop review P1: the quantity is never copied from the earlier claim, whose unit may have changed.
+    expect(nodes(render()).find(n => n.props.id === "correct-rate-extra-a")!.props).toMatchObject({ value: "FICTIONAL-B" });
+    expect(nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props).toMatchObject({ value: "" });
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-earlier-claim"))).toContain("FICTIONAL-B × 2");
+    expect(f.button()!.props.disabled).toBe(true);
+    f.change("correct-qty", "2");
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-price-preview"))).toBe("2 × £12.34 per fitting");
+    expect(text(render())).toContain("The request waiting for approval is replaced");
+    expect(f.button()!.props.disabled).toBe(true);
+    f.button()!.props.onClick!(); await settle(); expect(f.posts).toEqual([]);
+    f.change("correct-reason", "quantity_corrected");
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts).toEqual([{ url: "/api/northside/extras/extra-a/correct", body: { version: "northside-command.v1", jobId: "fictional-job", commandId: expect.any(String),
+      sorCode: "FICTIONAL-B", quantityText: "2", requestId: "extra-a-request", workOrderRevisionId: "order-revision-2", reason: "quantity_corrected" } }]);
+    expect(text(render())).toContain("Price corrected against the current order.");
+  });
+  it("a rejected held price answers the rejection, shows the current order, and the dead-end revise control is not offered", async () => {
+    const f = await open(held("rejected"));
+    expect(text(render())).not.toContain("Revise this extra");
+    expect(text(render())).not.toContain("The request waiting for approval is replaced");
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-order"))).toContain("FICTIONAL-B × 1");
+    // One click on the preset reason cannot send the old quantity in a possibly new unit.
+    expect(f.button()!.props.disabled).toBe(true);
+    f.change("correct-qty", "2");
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[0]).toMatchObject({ url: "/api/northside/extras/extra-a/correct", body: { reason: "response_to_rejection", requestId: "extra-a-request" } });
+  });
+  it("is not offered when the price still matches the order, nor to other roles", async () => {
+    expect((await open(held(null, { needsReprice: false }))).button()).toBeUndefined();
+    for (const role of ["supervisor", "commercial_manager", "operative"]) {
+      hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
+      expect((await open(held(null), role)).button()).toBeUndefined();
+    }
+  });
+  it("corrects a decimal claim as decimal text, without rounding (pre-review P1-1)", async () => {
+    const f = await open(held("rejected", { claim: { sorCode: "FICTIONAL-B", claimedQuantity: "10.5" } }));
+    f.change("correct-qty", "10.5");
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-price-preview"))).toBe("10.5 × £12.34 per fitting");
+    for (const bad of ["0", "0.0", "1.1234567", "-1", "abc", ""]) { f.change("correct-qty", bad); expect(f.button()!.props.disabled).toBe(true); }
+    f.change("correct-qty", "10.5");
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[0]!.body).toMatchObject({ quantityText: "10.5" });
+    expect(f.posts[0]!.body).not.toHaveProperty("quantity");
+  });
+  it("a STALE answer reloads the list, holds the draft with a notice, and Start again binds a fresh draft to the new revision (pre-review P1-2, P2-1)", async () => {
+    let revision = "order-revision-2";
+    const f = await open(() => held("rejected", { workOrderRevisionId: revision }), "surveyor", [{ ok: false, status: 409, code: "STALE_REVISION" }]);
+    f.change("correct-qty", "3");
+    revision = "order-revision-3";
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[0]!.body).toMatchObject({ workOrderRevisionId: "order-revision-2" });
+    expect(nodes(render()).some(n => n.props["data-testid"] === "correct-changed")).toBe(true);
+    expect(f.button()!.props.disabled).toBe(true);
+    f.button()!.props.onClick!(); await settle(); expect(f.posts).toHaveLength(1);
+    nodes(render()).find(n => n.type === "button" && text(n) === "Start again" && nodes(render()).some(m => m.props["data-testid"] === "correct-changed"))!.props.onClick!();
+    expect(nodes(render()).some(n => n.props["data-testid"] === "correct-changed")).toBe(false);
+    f.change("correct-qty", "4");
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[1]!.body).toMatchObject({ workOrderRevisionId: "order-revision-3", quantityText: "4" });
+  });
+  it("starts with no rate item chosen when the claimed code is not on the rate list (pre-review P2-3)", async () => {
+    const f = await open(held("rejected", { claim: { sorCode: "NOT-LISTED", claimedQuantity: "2" } }));
+    expect(nodes(render()).find(n => n.props.id === "correct-rate-extra-a")!.props).toMatchObject({ value: "" });
+    expect(f.button()!.props.disabled).toBe(true);
+    f.change("correct-rate", "FICTIONAL-A"); f.change("correct-qty", "1");
+    expect(f.button()!.props.disabled).toBe(false);
+  });
+  it("changing the rate item clears the quantity, so a measure in one unit is never sent in another (desktop review round 2 P1)", async () => {
+    const f = await open(held("rejected"));
+    f.change("correct-qty", "3");
+    expect(f.button()!.props.disabled).toBe(false);
+    f.change("correct-rate", "FICTIONAL-A");
+    expect(nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props).toMatchObject({ value: "" });
+    expect(f.button()!.props.disabled).toBe(true);
+    f.button()!.props.onClick!(); await settle(); expect(f.posts).toEqual([]);
+    f.change("correct-qty", "1");
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[0]!.body).toMatchObject({ sorCode: "FICTIONAL-A", quantityText: "1" });
+  });
+  it("an exported extra with an approved outcome offers no revision (desktop review round 2)", async () => {
+    const f = await open(held(null, { state: "exported", outcome: "approved", needsReprice: false }));
+    expect(f.button()).toBeUndefined();
+    expect(text(render())).not.toContain("Revise this extra");
+  });
+  it("a pending hold's order notice points to the correction instead of withdrawal (desktop review round 2)", async () => {
+    await open(held(null));
+    const notice = text(nodes(render()).find(n => n.props["data-testid"] === "entitlement-order-revised"));
+    expect(notice).toContain("use Correct the price below");
+    expect(notice).not.toContain("withdraw it");
+  });
+  it("a successful correction reloads the replacement request, and the correction control goes away (desktop review round 2)", async () => {
+    let after = false;
+    const f = await open(() => after ? held(null, { requestId: "extra-a-request-2", netPence: 900, needsReprice: false, orderChangedSincePrice: false }) : held(null));
+    f.change("correct-qty", "2"); f.change("correct-reason", "quantity_corrected");
+    after = true;
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts).toHaveLength(1);
+    expect(f.button()).toBeUndefined();
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "extra-amount"))).toBe("£9.00");
+    expect(text(render())).toContain("Price corrected against the current order.");
+  });
+  it("says which order lines the measure is for: the one bound line, every line with the code, or none (desktop review round 3 P1)", async () => {
+    const lines = [{ code: "FICTIONAL-B", quantity: "3" }, { code: "FICTIONAL-A", quantity: "1" }, { code: "FICTIONAL-B", quantity: "4" }];
+    const basis = () => text(nodes(render()).find(n => n.props["data-testid"] === "correct-measure-basis"));
+    const f = await open(held("rejected", { orderLines: lines, measuredLine: { code: "FICTIONAL-B", quantity: "3", reference: "L1", position: 0 } }));
+    expect(basis()).toContain("Measured on order line L1 only, which instructs 3. Enter what you measured for that line, not the job total.");
+    f.change("correct-rate", "FICTIONAL-A");
+    expect(basis()).toContain("Measured across every order line with FICTIONAL-A (1 instructed)");
+    hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
+    await open(held("rejected", { orderLines: lines, measuredLine: null }));
+    expect(basis()).toContain("Measured across every order line with FICTIONAL-B (3 + 4 instructed). Enter the total you measured for all of them.");
+    hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
+    await open(held("rejected", { orderLines: [{ code: "FICTIONAL-A", quantity: "1" }], measuredLine: null }));
+    expect(basis()).toContain("FICTIONAL-B is not on the order: the whole quantity you enter is used for pricing.");
+  });
+  it("a committed correction stays confirmed and its form hidden when the reload after it fails (desktop review round 3)", async () => {
+    let fail = false;
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === "POST") { posts.push(url); fail = true; return { ok: true, status: 201, json: async () => ({}) }; }
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      if (fail) return { ok: false, json: async () => ({ code: "DATABASE_UNAVAILABLE" }) };
+      return { ok: true, json: async () => ({ role: "surveyor", extras: [held("rejected")], rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props.onChange!({ target: { value: "2" } });
+    nodes(render()).find(n => n.type === "button" && text(n) === "Correct the price")!.props.onClick!(); await settle();
+    expect(posts).toHaveLength(1);
+    expect(text(render())).toContain("Price corrected against the current order.");
+    expect(nodes(render()).some(n => n.type === "button" && (text(n) === "Correct the price" || text(n) === "Revise this extra"))).toBe(false);
+  });
+  it("a committed correction of a pending request whose reload fails offers no action on the superseded card, only Refresh (desktop review round 4 P1)", async () => {
+    let fail = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === "POST") { fail = true; posted = true; return { ok: true, status: 201, json: async () => ({}) }; }
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      if (fail) return { ok: false, json: async () => ({ code: "DATABASE_UNAVAILABLE" }) };
+      return { ok: true, json: async () => ({ role: "surveyor", extras: [posted ? held(null, { requestId: "extra-a-request-2", needsReprice: false }) : held(null)], rates: {} }) };
+    }));
+    let posted = false;
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    expect(text(render())).toContain("Withdraw this extra");
+    nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props.onChange!({ target: { value: "2" } });
+    nodes(render()).find(n => n.props.id === "correct-reason-extra-a")!.props.onChange!({ target: { value: "quantity_corrected" } });
+    nodes(render()).find(n => n.type === "button" && text(n) === "Correct the price")!.props.onClick!(); await settle();
+    expect(text(render())).toContain("Price corrected against the current order.");
+    const buttons = nodes(render()).filter(n => n.type === "button").map(text);
+    expect(buttons).toEqual(["Refresh"]);
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correction-superseded"))).toContain("a new approval request replaced the one shown before");
+    fail = false;
+    nodes(render()).find(n => n.type === "button" && text(n) === "Refresh")!.props.onClick!(); await settle();
+    expect(nodes(render()).some(n => n.props["data-testid"] === "correction-superseded")).toBe(false);
+    expect(text(render())).toContain("Withdraw this extra");
+  });
+  for (const failure of ["503", "no answer"] as const) it(`an uncertain correction of a pending request (${failure}) offers only the same command again or Refresh, never Withdraw (desktop review rounds 4 P2, 5 P1)`, async () => {
+    let replaced = false;
+    const posts: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === "POST") { posts.push(JSON.parse(options.body as string)); replaced = true;
+        if (posts.length === 1) { if (failure === "503") return { ok: false, status: 503, json: async () => ({ code: "DATABASE_UNAVAILABLE" }) }; throw new TypeError("Failed to fetch"); }
+        return { ok: true, status: 201, json: async () => ({}) }; }
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      return { ok: true, json: async () => ({ role: "surveyor", extras: [replaced ? held(null, { requestId: "extra-a-request-2", needsReprice: false }) : held(null)], rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props.onChange!({ target: { value: "2" } });
+    nodes(render()).find(n => n.props.id === "correct-reason-extra-a")!.props.onChange!({ target: { value: "quantity_corrected" } });
+    replaced = false;
+    nodes(render()).find(n => n.type === "button" && text(n) === "Correct the price")!.props.onClick!(); await settle();
+    replaced = false;
+    expect(text(render())).toContain("The correction may already have been saved");
+    expect(nodes(render()).filter(n => n.type === "button").map(text)).toEqual(["Send the same correction again", "Refresh"]);
+    nodes(render()).find(n => n.type === "button" && text(n) === "Send the same correction again")!.props.onClick!(); await settle();
+    expect(posts[1]).toEqual(posts[0]);
+    expect(nodes(render()).some(n => n.props["data-testid"] === "correction-uncertain")).toBe(false);
+    expect(text(render())).toContain("Price corrected against the current order.");
+  });
+  it("a slower, older load cannot put back rates in a superseded unit over a newer load (desktop review round 5 P1)", async () => {
+    const packs = [{ ...rates[1]!, unit: "pack of 10" }];
+    const gates: Array<() => void> = [];
+    let lookups = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/revise")) { const n = ++lookups; if (n === 1) await new Promise<void>(resolve => gates.push(resolve)); return { ok: true, json: async () => ({ rates: n === 1 ? rates : packs }) }; }
+      return { ok: true, json: async () => ({ role: "surveyor", extras: [held("rejected")], rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    const refresh = nodes(render()).find(n => n.type === "button" && text(n) === "Refresh")!;
+    refresh.props.onClick!(); await settle();
+    gates.splice(0).forEach(open => open()); await settle();
+    nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props.onChange!({ target: { value: "2" } });
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-price-preview"))).toContain("per pack of 10");
+  });
+  it("one dropped rate lookup keeps the others: three jobs, the middle lookup rejects (desktop review round 5 P2)", async () => {
+    const three = ["a", "b", "c"].map(k => held("rejected", { extraId: `extra-${k}`, jobId: `job-${k}`, orderReference: `FICTIONAL-${k}` }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("extra-b/revise")) throw new TypeError("Failed to fetch");
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      return { ok: true, json: async () => ({ role: "surveyor", extras: three, rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    expect(nodes(render()).filter(n => n.type === "button" && text(n) === "Correct the price")).toHaveLength(2);
+    expect(text(render())).toContain("Rates could not be loaded for FICTIONAL-b (NETWORK)");
+    expect(nodes(render()).filter(n => n.props["data-testid"] === "correct-rates-missing")).toHaveLength(1);
+  });
+  it("a failed rate lookup still shows the list and says which extra's rates are missing (desktop review round 4 P2)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/revise")) return { ok: false, status: 503, json: async () => ({ code: "DATABASE_UNAVAILABLE" }) };
+      return { ok: true, json: async () => ({ role: "surveyor", extras: [held("rejected")], rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    expect(nodes(render()).filter(n => n.props["data-testid"] === "extra-card")).toHaveLength(1);
+    expect(text(render())).toContain("Rates could not be loaded for FICTIONAL-169 (DATABASE_UNAVAILABLE)");
+    expect(nodes(render()).some(n => n.type === "button" && text(n) === "Correct the price")).toBe(false);
+    // Round 5 P2: the advice still points to correction, with a refresh, never to withdrawal.
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-rates-missing"))).toContain("has not loaded yet");
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "entitlement-order-revised") ?? { props: {} } as never)).not.toContain("withdraw it");
+  });
+  it("a cleared hold (INVALID_TRANSITION) reloads, and the obsolete control goes away (desktop review P2-4)", async () => {
+    let needs = true;
+    const f = await open(() => held("rejected", { needsReprice: needs }), "surveyor", [{ ok: false, status: 409, code: "INVALID_TRANSITION" }]);
+    f.change("correct-qty", "2");
+    needs = false;
+    f.button()!.props.onClick!(); await settle();
+    expect(f.button()).toBeUndefined();
+    expect(text(render())).toContain("Revise this extra");
+  });
+  it("a rejected extra since marked a duplicate offers neither correction nor revision (desktop review P2-6)", async () => {
+    const f = await open(held("rejected", { state: "duplicate" }));
+    expect(f.button()).toBeUndefined();
+    expect(text(render())).not.toContain("Revise this extra");
+  });
+  it("an approved held price keeps the revise control (pre-review P2-2)", async () => {
+    const f = await open(held(null, { state: "approved", outcome: "approved" }));
+    expect(f.button()).toBeUndefined();
+    expect(text(render())).toContain("Revise this extra");
+  });
+  it("retries with the same command after an uncertain answer, and a new one after a refusal", async () => {
+    const f = await open(held("rejected"), "surveyor", [{ ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }, { ok: false, status: 422, code: "INVALID_COMMAND" }, { ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }]);
+    const again = () => nodes(render()).find(n => n.type === "button" && text(n) === "Send the same correction again")!;
+    f.change("correct-qty", "2");
+    f.button()!.props.onClick!(); await settle();
+    again().props.onClick!(); await settle();
+    expect(text(render())).toContain("That step was refused (INVALID_COMMAND).");
+    f.button()!.props.onClick!(); await settle();
+    again().props.onClick!(); await settle();
+    const ids = f.posts.map(p => p.body.commandId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[1]);
+    expect(ids[3]).toBe(ids[2]);
+    expect(f.posts[1]!.body).toEqual(f.posts[0]!.body);
+  });
 });
