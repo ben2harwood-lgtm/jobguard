@@ -22,7 +22,7 @@ for (const width of [360, 1280]) {
   test(`Q92-UI add a price, see it price a quote line, change it, stop using it at ${width}px`, { timeout: 120_000 }, async () => {
     // A made-up word keeps this run's rate apart from any other rate in the shared practice firm.
     const tag = `zq${randomBytes(5).toString("hex").replace(/[0-9]/gu, digit => "ghijklmnop"[Number(digit)])}`;
-    const name = `Socket ${tag}`, line = `Fit six socket ${tag}`, material = `Adhesive ${tag}`;
+    const name = `Socket ${tag}`, line = `Fit socket ${tag}`, material = `Adhesive ${tag}`;
     const context = await v2Context(browser, storageState, width);
     try {
       const page = await context.newPage(), foreign = [], errors = [];

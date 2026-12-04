@@ -25,7 +25,8 @@ export async function POST(request: Request) {
   const refused = await signedIn();
   if (refused) return refused;
   const body: unknown = await request.json().catch(() => null);
-  const quote = priceRequestV1.safeParse(body);
+  const quote = priceRequestV1.safeParse(body), check = priceCheckV1.safeParse(body);
+  if (!quote.success && !check.success) return failure("PRICE_BOOK_INVALID", 400);
   if (quote.success) {
     try {
       const lines = await (await workspaceApplication()).priceBook.price(quote.data.lines);
@@ -38,10 +39,8 @@ export async function POST(request: Request) {
   // The answer names the firm's own rates, so it goes only to the session whose book the screen is showing.
   const switched = await sameSession(request);
   if (switched) return switched;
-  const check = priceCheckV1.safeParse(body);
-  if (!check.success) return failure("PRICE_BOOK_INVALID", 400);
   try {
-    return NextResponse.json({ lines: await (await workspaceApplication()).priceBook.price(check.data.lines) }, { headers });
+    return NextResponse.json({ lines: await (await workspaceApplication()).priceBook.price(check.data!.lines) }, { headers });
   } catch (error) {
     return refusal(error);
   }

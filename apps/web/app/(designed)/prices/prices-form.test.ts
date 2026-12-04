@@ -148,7 +148,7 @@ describe("V2-Q92-UI price form", () => {
       unit: "each", pencePerUnit: name === "Socket" ? 4000 : 6500, markupBasisPoints: 0 });
     const book = [rate("Socket", "000000000001"), rate("Double socket", "000000000002")];
     const line = (description: string, unitPricePence: number | null = null) => ({ description, unit: "each", trade: "Electrics", unitPricePence });
-    const [specific, said, joined, none] = priceFromBook([line("Fit six double socket"), line("Fit a double socket", 7500), line("Fit sockets and switches"),
+    const [specific, said, joined, none] = priceFromBook([line("Fit six double sockets"), line("Fit a double socket", 7500), line("Fit sockets and switches"),
       line("Fit a cooker hood")], book);
     expect(explain(specific!)[2]).toBe("Priced from your prices: Double socket, £65.00 a unit.");
     expect(explain(said!)[2]).toBe("You said £75.00 a unit, so your said price is used.");
