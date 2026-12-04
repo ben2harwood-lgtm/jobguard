@@ -6300,7 +6300,8 @@ async function k5AcceptedJob() {
     documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
     statedCustomerName: "Fictional Schedule Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
   await fixture.read();
-  return { ...fixture, app, cookies, csrfToken };
+  const document = { documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash };
+  return { ...fixture, app, cookies, csrfToken, document };
 }
 const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", commandId: randomUUID(),
   jobId: view.jobId, quoteRevisionId: view.quoteRevisionId, expectedVersion: 0,
@@ -7330,6 +7331,88 @@ test("K5 repair: a stage on an approved extra's task can be set, confirmed and d
     customTaskKey, actor.id])), { code: "23503" });
   await assertScheduleAddsUp(await app.paymentSchedule.read(draftJob));
   await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+// A pool whose connections run `before` ahead of the first statement matching `marker`, inside the command's transaction.
+function k5RacingPool(marker, before) {
+  let hits = 0;
+  const pool = { query: (...args) => runtime.query(...args), async connect() {
+    const client = await runtime.connect(), query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      if (typeof sql === "string" && sql.includes(marker) && ++hits === 1) {
+        let timer;
+        await Promise.race([before(), new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`the racing step before "${marker}" did not finish`)), 15_000);
+        })]).finally(() => clearTimeout(timer));
+      }
+      return query(sql, ...rest);
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  return { pool, hits: () => hits };
+}
+
+test("K5 review: an omission approved while its extra's task is being confirmed refuses the confirmation", async () => {
+  // Desktop Codex P1 at 11863085: approvals don't take the plan lock. An omission approved after the plan check
+  // could be counted in the task stage's frozen amount while the removed task was recorded done.
+  const job = await k5AcceptedJob();
+  const { app, draftJob } = job;
+  await app.quote.activate(draftJob, switchLive());
+  const proposalId = randomUUID(), extraScope = randomUUID();
+  const price = { quantity: "1", unit: "item", unitRatePence: 900 };
+  const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
+    scopeItemId: extraScope, existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional K5 raced extra",
+    captureText: "Fictional K5 raced extra requested", price: { ...price, direction: "addition" } });
+  const revisionId = proposed.variations.find(item => item.id === proposalId).currentRevisionId;
+  await k5a1Approve(app, draftJob, proposalId, revisionId);
+  await job.edit({ ...planEdit(await job.read(), { scopeItemId: extraScope, key: customTaskKey },
+    { position: 1, trade: "joiner", durationMinutes: 30 }), variationRevisionId: revisionId });
+  const view = await app.paymentSchedule.read(draftJob);
+  const extra = { kind: "task", scopeItemId: extraScope, taskKey: customTaskKey };
+  await app.paymentSchedule.set(draftJob, k5Command(view, [{ kind: "acceptance" }, extra, { kind: "date", date: "2099-01-01" }]));
+  // The extra is revised to an omission now; its approval lands inside the confirmation, after the plan check.
+  const flipId = randomUUID();
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "revise", variationId: proposalId,
+    revisionId: flipId, expectedRevisionId: revisionId, description: "Fictional K5 raced extra no longer needed",
+    price: { ...price, direction: "omission" } });
+  const raced = k5RacingPool("INSERT INTO app.v2_payment_schedule_task_done", () => k5a1Approve(app, draftJob, proposalId, flipId));
+  const done = k5TaskDone(view, extra);
+  await assert.rejects(createWorkspaceApplication({ pool: raced.pool, sessionId: job.sessionId }).paymentSchedule.set(draftJob, done),
+    { code: "SCHEDULE_INVALID" });
+  assert.equal(raced.hits(), 1, "the omission was approved inside the confirmation");
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_payment_schedule_task_done WHERE command_id=$1", [done.commandId])).rowCount, 0,
+    "the removed task is not recorded done");
+  assert.deepEqual(await frozenRows(draftJob, done.commandId), [], "nothing froze");
+  const after = await app.paymentSchedule.read(draftJob);
+  assert.equal(after.tasks.some(task => task.scopeItemId === extraScope), false, "the omission took the task out of the plan");
+  assert.equal(after.schedule.stages[1].status, "planned");
+  await assertScheduleAddsUp(after);
+});
+
+test("K5 review: cancelling the acceptance while a draft is made waits for the draft, and no draft follows it", async () => {
+  // Desktop Codex P1 at 11863085: cancellation locks the job row, which schedule commands did not hold, so a draft
+  // could commit against an acceptance cancelled after its check.
+  const job = await k5AcceptedJob();
+  const { app, draftJob } = job;
+  const view = await app.paymentSchedule.read(draftJob);
+  await app.paymentSchedule.set(draftJob, k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }]));
+  let cancelling;
+  const cancel = () => app.quote.disposition(draftJob, { ...job.document, version: "quote-disposition-command.v1",
+    commandId: randomUUID(), kind: "acceptance_cancelled", occurredAt: new Date().toISOString() });
+  // Just before the draft is stored, the cancellation starts on another connection and must wait for this one.
+  const raced = k5RacingPool("INSERT INTO app.v2_stage_invoice_draft", async () => {
+    cancelling = cancel();
+    cancelling.catch(() => {});
+    await k5WaitsOnPlanLock();
+  });
+  const draft = await createWorkspaceApplication({ pool: raced.pool, sessionId: job.sessionId }).paymentSchedule
+    .set(draftJob, await k5bDraft(draftJob, 0));
+  assert.equal(raced.hits(), 1);
+  assert.equal(draft.draftNo, 1, "the draft was made under the acceptance it checked");
+  const cancelled = await cancelling;
+  assert.equal(cancelled.activeAcceptance, null, "the cancellation then went through");
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1)), { code: "SCHEDULE_ACCEPTANCE_REQUIRED" });
 });
 
 test("K5 repair: drafting a date stage late keeps the shown amount when an earlier approval was not counted by a later task freeze", async () => {
