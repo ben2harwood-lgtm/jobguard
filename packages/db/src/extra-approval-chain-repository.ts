@@ -81,7 +81,8 @@ export const rejectionNote = rejectionNoteV1;
 /** The extra is named too: a request of another extra on the same job is NOT_FOUND. */
 export const rejectExtraV2 = z.object({ version: z.literal("reject-extra.v2"), ...common, extraId: uuid, ...bound, reasonCode: z.enum(rejectionReasons), note: rejectionNote.optional() }).strict();
 export type RejectExtraV2 = z.infer<typeof rejectExtraV2>;
-export const withdrawExtraV1 = z.object({ version: z.literal("withdraw-extra.v1"), ...common, extraId: uuid, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order", "included_in_rate"]) }).strict();
+// requestId (0791): the request on screen, null for a logged extra; when given, a newer request is STALE_REVISION instead of being withdrawn.
+export const withdrawExtraV1 = z.object({ version: z.literal("withdraw-extra.v1"), ...common, extraId: uuid, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order", "included_in_rate"]), requestId: uuid.nullable().optional() }).strict();
 /** Entitlement (docs/contracts/extra-entitlement-v1.md): a covered surveyor decides whether the extra's CURRENT priced binding is genuinely additional,
  * against the order revision they saw. The outcome list is core's, so the reads and this command cannot drift. */
 export const entitlementOutcomes = entitlementOutcomesV1;
@@ -362,8 +363,10 @@ export class ExtraApprovalRepository {
 
   async withdrawExtra(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
     const i = this.parse(withdrawExtraV1, raw);
-    return this.run(context, actor, "WithdrawExtra", i.commandId, `extra-withdraw:${i.jobId}:${i.extraId}:${i.commandId}`, { jobId: i.jobId, extraId: i.extraId, reasonCode: i.reasonCode }, async (db, _t, m) => {
-      const r = await this.call(db, "SELECT app.xa_withdraw($1,$2,$3,$4,$5) r", [i.jobId, i.extraId, i.commandId, m, i.reasonCode]);
+    const bound = i.requestId !== undefined;
+    return this.run(context, actor, "WithdrawExtra", i.commandId, `extra-withdraw:${i.jobId}:${i.extraId}:${i.commandId}`, { jobId: i.jobId, extraId: i.extraId, reasonCode: i.reasonCode, ...(bound ? { requestId: i.requestId } : {}) }, async (db, _t, m) => {
+      const r = bound ? await this.call(db, "SELECT app.xa_withdraw_request($1,$2,$3,$4,$5,$6) r", [i.jobId, i.extraId, i.commandId, m, i.reasonCode, i.requestId])
+        : await this.call(db, "SELECT app.xa_withdraw($1,$2,$3,$4,$5) r", [i.jobId, i.extraId, i.commandId, m, i.reasonCode]);
       return { result: r, audits: [audit(m, "contractor.extra.withdrawn", i.extraId, { command: i.commandId, job: i.jobId, extra: i.extraId })] };
     });
   }

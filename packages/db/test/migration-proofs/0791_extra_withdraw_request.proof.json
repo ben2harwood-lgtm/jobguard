@@ -1,0 +1,126 @@
+{
+  "migration": "0791_extra_withdraw_request.sql",
+  "lp0": [
+    {
+      "section": "authorityPaths",
+      "before": null,
+      "after": {
+        "id": "ap-extra-withdraw-request",
+        "title": "Extra withdrawal bound to the request on screen",
+        "description": "#1186 round-6 P1: app.xa_withdraw_request, a SECURITY DEFINER routine with the LP-6d prefix (receipt as WithdrawExtra, job command lock, MON-8 feature, replay/conflict), withdraws a contractor extra only when the request named (none for a logged extra) is still its latest, otherwise STALE_REVISION, so a tab showing a superseded request cannot withdraw a replacement its user never saw. It is app.xa_withdraw (0787 body, unchanged) plus that one check; it writes only the withdrawal outcome. A forward migration can drop the routine.",
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the withdrawal writer bound to the request's tenant, bound actor and the request on screen.",
+          "LP-12": "Keep withdrawal a single checked routine: the named request must still be the latest under the job's command lock."
+        },
+        "sources": [
+          "packages/db/migrations/0791_extra_withdraw_request.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-held-price-correction.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "groups",
+      "before": null,
+      "after": {
+        "id": "a-extra-withdraw-request",
+        "title": "Extra withdrawal bound to the request on screen",
+        "kind": "evidence",
+        "status": "approved_current",
+        "target": {
+          "state": "review_at_card",
+          "note": "Keep withdrawal inside the checked routine that names the request on screen."
+        },
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the withdrawal writer bound to the request's tenant, bound actor and the request on screen.",
+          "LP-12": "Keep withdrawal a single checked routine: the named request must still be the latest under the job's command lock."
+        },
+        "downstream": "#1186 round-6 P1: app.xa_withdraw_request, a SECURITY DEFINER routine with the LP-6d prefix (receipt as WithdrawExtra, job command lock, MON-8 feature, replay/conflict), withdraws a contractor extra only when the request named (none for a logged extra) is still its latest, otherwise STALE_REVISION, so a tab showing a superseded request cannot withdraw a replacement its user never saw. It is app.xa_withdraw (0787 body, unchanged) plus that one check; it writes only the withdrawal outcome. A forward migration can drop the routine.",
+        "path": "ap-extra-withdraw-request",
+        "sources": [
+          "packages/db/migrations/0791_extra_withdraw_request.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-held-price-correction.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.xa_withdraw_request(uuid,uuid,uuid,uuid,text,uuid)|jobguard_runtime|EXECUTE|-",
+        "group": "a-extra-withdraw-request"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.xa_withdraw_request(uuid,uuid,uuid,uuid,text,uuid)|jobguard_migration",
+        "group": "a-extra-withdraw-request"
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_withdraw_request(uuid,uuid,uuid,uuid,text,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "f51e193882bc844cde32d256ff85d812ee16707dc67056379239c5afd527eb28",
+        "staticWrites": [
+          "app.extra_approval_outcome"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant",
+          "app.lp5_bind_effect",
+          "app.xa_begin",
+          "app.xa_covers",
+          "app.xa_event",
+          "app.xa_latest_kind",
+          "app.xa_resolve_decision"
+        ]
+      }
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_withdraw_request",
+        "args": "p_job uuid, p_variation uuid, p_command uuid, p_actor uuid, p_reason text, p_request uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    }
+  ],
+  "tenancy": []
+}

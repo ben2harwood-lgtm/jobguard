@@ -1441,3 +1441,13 @@ measured against that line again and recorded in the table. `app.ent3c_pricing_b
 row; every price before 0790 has none and reads as before. `app.xa_price_v2` is unchanged. Contract:
 `docs/contracts/extra-entitlement-v1.md` section 10. Forward fix only: a corrective migration can revoke
 the writer's grant while keeping the rows.
+
+### 0791 — #1186 round 6: withdraw the request on screen (Enterprise R1 F, RED approval authority)
+
+`0791_extra_withdraw_request.sql` adds the writer `app.xa_withdraw_request` (SECURITY DEFINER, LP-6d prefix,
+owned by `jobguard_migration`, EXECUTE for `jobguard_runtime` only; command type `WithdrawExtra`, body
+`withdraw-extra.v1` with `requestId`). It is `app.xa_withdraw` (latest body 0787) plus one check: the request
+named, or none for a logged extra, must still be the extra's latest under the job's command lock, otherwise
+`STALE_REVISION`. Since 0790 a correction replaces a pending request, so a tab still showing the old one could
+otherwise withdraw a replacement its user never saw. `app.xa_withdraw` is unchanged for running instances.
+Forward fix only: a corrective migration can revoke the writer's grant.
