@@ -140,6 +140,33 @@ describe("K5A-2 frozen due stages", () => {
     expect(added.stages.map(stage => stage.amount)).toEqual(["20.00", "5.00", "5.00"]);
   });
 
+  it("desktop Codex P1: revising a near-total omission keeps the agreed proportions, not the rounded pennies", () => {
+    const halves = ["50", "50"].map((value, index) => ({ label: `Stage ${index}`,
+      split: { kind: "percentage" as const, value }, trigger: { kind: "acceptance" as const } }));
+    const revised = (approvalId: string, pence: number, at: string) =>
+      ({ kind: "extra" as const, variationId: "omit", approvalId, pence, at });
+    const shown = (facts: ReturnType<typeof approval>[]) => projectPaymentSchedule(10000, halves, facts, t(30));
+    // A £99.99 omission on two £50 stages rounds them to 0p and 1p.
+    const omitted = shown([revised("o1", -9999, t(2))]);
+    expect(omitted.stages.map(stage => stage.amount)).toEqual(["0.00", "0.01"]);
+    // Revised to 1p: £99.98 comes back, split by the agreed 50/50, never £0 and £99.99.
+    const smaller = shown([revised("o1", -9999, t(2)), revised("o2", -1, t(3))]);
+    expect(smaller.stages.map(stage => stage.amount)).toEqual(["50.00", "49.99"]);
+    expect([smaller.unscheduledExtras, sum(smaller)]).toEqual(["0.00", 9999]);
+  });
+
+  it("desktop Codex P2: an agreed 0% stage never receives a rounding penny", () => {
+    const split = ["25", "25", "25", "25", "0"].map((value, index) => ({ label: `Stage ${index}`,
+      split: { kind: "percentage" as const, value }, trigger: { kind: "acceptance" as const } }));
+    const start = initialStageAmounts(10002, split);
+    expect(start.at(-1)).toBe(0);
+    expect(start.reduce((a, b) => a + b, 0)).toBe(10002);
+    // A later extra shared across the planned stages leaves the 0% stage at nothing too.
+    const shown = projectPaymentSchedule(10002, split, [approval("add", 3, t(2))], t(30));
+    expect(shown.stages.at(-1)!.amount).toBe("0.00");
+    expect(sum(shown)).toBe(10005);
+  });
+
   it("desktop Codex P1: a year-zero date is refused before it is saved", () => {
     const stage = (date: string) => ({ label: "Final", split: { kind: "percentage", value: "100" }, trigger: { kind: "date", date } });
     expect(paymentStageV1.safeParse(stage("0000-01-01")).success).toBe(false);

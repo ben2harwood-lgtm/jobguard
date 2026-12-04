@@ -225,6 +225,13 @@ export class PaymentScheduleRepository {
       await this.freeze(db, Number(head.net), schedule, schedule.stages.flatMap((stage, index) => stage.trigger.kind === "task" &&
         stage.trigger.scopeItemId === command.scopeItemId && stage.trigger.taskKey === command.taskKey ? [index] : []),
       saved!.at, command.commandId, `membership:${actor.id}`);
+      // Desktop Codex P1 at 11863085: approvals don't take the plan lock, and each READ COMMITTED statement sees new
+      // commits. An omission approved after the plan check but before the freeze would be counted in the frozen amount
+      // while its task is recorded done. Read the plan again now: whatever the freeze counted is visible here too, so
+      // the task is still planned under exactly the approvals the freeze used, or the whole command is refused.
+      if (!hasTask(await this.effectiveTasks(client, context.tenantId, jobId, head.revision), command.scopeItemId, command.taskKey)) {
+        throw new PaymentScheduleError("SCHEDULE_INVALID");
+      }
       await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${actor.id}`,
         eventType:"v2.billing_schedule.task_recorded",subjectType:"job",subjectRef:jobId,
         payload:{references:{commandId:command.commandId,quoteRevisionId:head.revision,scopeItemId:command.scopeItemId,
@@ -439,6 +446,9 @@ export class PaymentScheduleRepository {
    * job therefore run one after the other, so the effective plan read below is the committed one.
    */
   private async lock(client: PoolClient, tenantId: string, jobId: string) {
+    // Desktop Codex P1 at 11863085: cancelling an acceptance locks the job row and clears its accepted quote. Hold the
+    // job row first (the order cancellation uses), so a command's acceptance read can't be undone before it commits.
+    await client.query(`SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2) FOR SHARE`, [tenantId, jobId]);
     await client.query(`SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE`, [tenantId, jobId]);
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${tenantId}`]);
   }

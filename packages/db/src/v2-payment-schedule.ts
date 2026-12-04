@@ -65,7 +65,9 @@ export function initialStageAmounts(total: number, stages: PaymentStage[]): numb
     throw new PaymentScheduleError("SCHEDULE_INVALID");
   }
   const rest = total - fixed;
-  const last = percentages.at(-1);
+  // The rounding remainder goes to the last stage with a share, never to an agreed 0% stage (desktop Codex P2 at
+  // 11863085: £100.02 split 25/25/25/25/0 gave the 0% stage 2p).
+  const last = percentages.filter(index => values[index]! > 0).at(-1);
   let remaining = rest;
   const amounts = stages.map((stage, index) => {
     if (stage.split.kind === "fixed") return values[index]!;
@@ -143,12 +145,15 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
   // The carried balance goes into the next change, so a later addition first offsets it.
   const share = (delta: number) => {
     const planned = amounts.map((_, index) => index).filter(index => !due[index]);
-    // Weights are the planned stages' current amounts. When an omission has taken them all to nothing, a later
-    // change is shared by the agreed amounts instead (desktop Codex P1: revising an £80 omission on two £40 stages to
-    // £20 restores £30 to each, not £0 and £60).
+    // Weights are always the agreed amounts, never the current ones: rounding a near-total omission leaves pennies
+    // (0p and 1p) that would otherwise steer every later change (desktop Codex P1 at 11863085: revising a £99.99
+    // omission on two £50 stages to 1p must restore £49.99/£50.00, not £0 and £99.99; and at 00e49e81: revising an
+    // £80 omission on two £40 stages to £20 restores £30 to each).
     const current = planned.reduce((sum, index) => sum + amounts[index]!, 0);
-    const weights = current === 0 ? agreed : amounts;
+    const weights = agreed;
     const weight = planned.reduce((sum, index) => sum + weights[index]!, 0);
+    // The rounding remainder goes to the last stage with a share, so an agreed 0% stage never receives money.
+    const last = planned.reduce((found, index, position) => weights[index]! > 0 ? position : found, planned.length - 1);
     const change = money(unallocated + delta).pence;
     const target = money(current + change).pence;
     if (!planned.length) { unallocated = change; return; }
@@ -162,7 +167,7 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     let assigned = 0;
     planned.forEach((index, position) => {
       prefix += BigInt(weights[index]!);
-      const cumulative = position === planned.length - 1 ? target : weight === 0 ? 0 :
+      const cumulative = position >= last ? target : weight === 0 ? 0 :
         Number(multiplyRatio(BigInt(target), prefix, BigInt(weight), "half_even"));
       amounts[index] = cumulative - assigned;
       assigned = cumulative;
