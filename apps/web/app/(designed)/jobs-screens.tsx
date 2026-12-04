@@ -25,7 +25,7 @@ export function DesignedJobs() {
 
 export function JobsList({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId);
+  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts);
   const [filter, setFilter] = useState("");

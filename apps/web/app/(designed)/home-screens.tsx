@@ -32,7 +32,7 @@ const ATTENTION_PHOTOS = ["crew", "boards", "invoice"];
 
 export function Today({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId);
+  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts, 0, failed);
   const shown = attention.items;
@@ -83,7 +83,7 @@ export function DesignedCheck() {
 }
 function Check({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId);
+  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const [counts, setCounts] = useState(workspace.decisions?.counts ?? null);
   const attention = useAttention(workspace, jobs, facts, counts?.pending, failed);
@@ -99,7 +99,7 @@ export function DesignedMoney() {
 }
 function MoneyHome({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId);
+  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const values = facts ? Object.fromEntries(Object.entries(facts).map(([id, fact]) => [id, fact.value])) : null;
   const outstanding = total(values, value => value.outstandingGross.pence), invoiced = total(values, value => value.invoicedGross.pence);
@@ -152,7 +152,7 @@ const LINKS: [string, string][] = [["/demo-s", "Small-builder practice chooser"]
 
 function More({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId);
+  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const [tool, setTool] = useState<keyof typeof TOOLS | null>(null);
   const close = () => setTool(null);
   return <Shell workspace={workspace} title="Built to protect your profit." subtitle={INNER_SUBTITLE} active="more">

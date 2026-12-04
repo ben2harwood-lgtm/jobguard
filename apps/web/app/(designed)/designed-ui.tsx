@@ -100,9 +100,11 @@ export function statusTag(status: JobSummary["status"]) {
 export function needsChecking(job: JobSummary) { return job.document.delivery === "queued" || job.document.delivery === "outcome_unknown" || job.customerPayment === "due"; }
 export const siteOrTitle = (job: JobSummary) => known(job.siteLabel) || job.title;
 
-export async function readJson(url: string, signal?: AbortSignal) {
-  const response = await fetch(url, { cache: "no-store", ...(signal ? { signal } : {}) });
+/** `pageSession`, when given, binds the read to the session the page was loaded under (see /api/session). */
+export async function readJson(url: string, signal?: AbortSignal, pageSession?: string) {
+  const response = await fetch(url, { cache: "no-store", ...(signal ? { signal } : {}), ...(pageSession ? { headers: { "x-jobguard-page-session": pageSession } } : {}) });
   if (response.status === 401) throw new Error("UNAUTHENTICATED");
+  if (response.status === 409) throw new Error("SESSION_CHANGED");
   if (response.status === 403 || response.status === 404) throw new Error("FORBIDDEN");
   if (!response.ok) throw new Error("UNAVAILABLE");
   return response.json() as Promise<unknown>;
@@ -144,7 +146,7 @@ export function useWorkspace(): [Load, () => void] {
         const session = sessionResponseV1.parse(await readJson("/api/session"));
         const tenantId = chosenTenant(session);
         if (!tenantId) throw new Error("UNAVAILABLE");
-        const decisions = await readJson(`/api/decisions?tenantId=${encodeURIComponent(tenantId)}`).then(raw => decisionsV1.parse(raw)).catch(() => null);
+        const decisions = await readJson(`/api/decisions?tenantId=${encodeURIComponent(tenantId)}`, undefined, session.pageSession).then(raw => decisionsV1.parse(raw)).catch(() => null);
         if (current) setLoad({ state: "ready", workspace: { session, tenantId, pending: decisions?.counts.pending ?? 0, decisions } });
       } catch (error) {
         if (current) setLoad({ state: error instanceof Error && error.message === "UNAUTHENTICATED" ? "signed-out" : "error" });
@@ -155,7 +157,11 @@ export function useWorkspace(): [Load, () => void] {
   return [load, () => { setLoad({ state: "loading" }); setAttempt(n => n + 1); }];
 }
 
-export function useJobs(tenantId: string) {
+/**
+ * The firm's jobs, reloaded on focus and on job events. `pageSession` binds every reload to the page's own session, so
+ * after another tab signs in as someone else the list fails closed instead of showing that session's jobs.
+ */
+export function useJobs(tenantId: string, pageSession?: string) {
   const [saved, setSaved] = useState<{ tenantId: string; jobs: JobSummary[] | null; failed: boolean } | null>(null);
   useEffect(() => {
     let current = true, generation = 0;
@@ -165,7 +171,7 @@ export function useJobs(tenantId: string) {
       const run = ++generation;
       controller?.abort(); controller = new AbortController();
       setSaved(null);
-      void readJson(`/api/jobs?tenantId=${encodeURIComponent(tenantId)}`, controller.signal).then(raw => {
+      void readJson(`/api/jobs?tenantId=${encodeURIComponent(tenantId)}`, controller.signal, pageSession).then(raw => {
         const parsed = jobsResponseV1.parse(raw);
         if (parsed.tenantId !== tenantId || parsed.jobs.some(job => job.tenantId !== tenantId)) throw new Error("WRONG_WORKSPACE_RESPONSE");
         if (current && run === generation) { ids = parsed.jobs.map(job => job.id); setSaved({ tenantId, jobs: parsed.jobs, failed: false }); }
@@ -180,7 +186,7 @@ export function useJobs(tenantId: string) {
     window.addEventListener("focus", load);
     for (const event of JOB_EVENTS) window.addEventListener(event, changed);
     return () => { current = false; controller?.abort(); window.removeEventListener("focus", load); for (const event of JOB_EVENTS) window.removeEventListener(event, changed); };
-  }, [tenantId]);
+  }, [tenantId, pageSession]);
   return saved?.tenantId === tenantId ? saved : { jobs: null, failed: false };
 }
 
@@ -306,7 +312,7 @@ export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, fa
       const run = ++generation;
       controller?.abort(); controller = new AbortController();
       setSaved(null);
-      void readJson(`/api/decisions?tenantId=${encodeURIComponent(workspace.tenantId)}`, controller.signal).then(raw => {
+      void readJson(`/api/decisions?tenantId=${encodeURIComponent(workspace.tenantId)}`, controller.signal, workspace.session.pageSession).then(raw => {
         const identity = z.object({ tenantId: z.guid().optional() }).parse(raw);
         if (identity.tenantId !== undefined && identity.tenantId !== workspace.tenantId) throw new Error("WRONG_WORKSPACE_RESPONSE");
         return decisionsV1.parse(raw);
@@ -315,7 +321,7 @@ export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, fa
     };
     load(); const cleanup = onJobRefresh(JSON.parse(ids) as string[], load);
     return () => { current = false; controller?.abort(); cleanup(); };
-  }, [workspace.tenantId, ids, refreshKey, key]);
+  }, [workspace.tenantId, workspace.session.pageSession, ids, refreshKey, key]);
   const decisions = saved?.key === key ? saved.decisions : null;
   const items = attentionJobs(jobs ?? [], decisions, facts);
   const complete = jobs !== null && decisions !== null && facts !== null && jobs.every(job => facts[job.id]?.checksAvailable);
@@ -359,7 +365,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
       <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>
-    {panel === "search" && <SearchPanel tenantId={workspace?.tenantId ?? ""} close={() => setPanel(null)}/>}
+    {panel === "search" && <SearchPanel tenantId={workspace?.tenantId ?? ""} pageSession={workspace?.session.pageSession} close={() => setPanel(null)}/>}
     {panel === "messages" && <MessagesPanel focus={sentFocus} close={() => setPanel(null)}/>}
     {panel === "settings" && workspace && <SettingsPanel workspace={workspace} close={() => setPanel(null)}/>}
   </div>;
@@ -405,9 +411,9 @@ function MessagesPanel({ focus, close }: { focus: string | null; close: () => vo
   </Panel>;
 }
 
-function SearchPanel({ tenantId, close }: { tenantId: string; close: () => void }) {
+function SearchPanel({ tenantId, pageSession, close }: { tenantId: string; pageSession: string | undefined; close: () => void }) {
   const router = useRouter();
-  const { jobs } = useJobs(tenantId);
+  const { jobs } = useJobs(tenantId, pageSession);
   const [term, setTerm] = useState("");
   const found = useMemo(() => (jobs ?? []).filter(job => `${job.title} ${job.siteLabel} ${job.customerLabel}`.toLowerCase().includes(term.toLowerCase())), [jobs, term]);
   return <Panel title="Find it in JobGuard" text="Search the practice jobs in this workspace." close={close}>

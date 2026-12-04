@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-jobs-session": {
+      "branches": [
+        "claude/project-thread-kqp02f-jobs"
+      ],
+      "note": "Firm isolation follow-up held by the rule-29 pre-review of #1187. In the shared example firm every anonymous session has the same tenant, so useJobs' reload on window focus (and the decisions reads) listed the browser's current session's jobs under a page loaded for another session. /api/session returns the page-session binding (same helper as #1187); the designed shell sends it on /api/jobs and /api/decisions, which refuse a binding that does not name their own cookie (409 SESSION_CHANGED) before reading. A request with no binding (legacy screens, e2e helpers, tools) is unchanged. No table, grant, migration, write or money path changes.",
+      "allow": [
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/jobs-page-session.test.ts",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/api/decisions/route.test.ts",
+        "apps/web/app/api/decisions/route.ts",
+        "apps/web/app/api/jobs/route.test.ts",
+        "apps/web/app/api/jobs/route.ts",
+        "apps/web/app/api/session/route.ts",
+        "apps/web/app/lib/contracts.ts",
+        "apps/web/app/lib/page-session.ts"
+      ]
+    }
+  }
+}

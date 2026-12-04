@@ -1,5 +1,6 @@
 import { isRouteValidationError } from "../../lib/route-error-code";
 import { practiceFailure } from "../../lib/synthetic-server";
+import { pageSessionRefusal } from "../../lib/page-session";
 import{cookies}from"next/headers";import{NextRequest,NextResponse}from"next/server";import{hasSyntheticSession}from"../../lib/synthetic-server";import{workspaceApplication}from"../../lib/workspace-server";
 async function authenticated(){return hasSyntheticSession((await cookies()).get("jg_session")?.value)}
 function failure(error: unknown) {
@@ -32,6 +33,9 @@ function failure(error: unknown) {
 }
 export async function GET(request: NextRequest) {
   if (!await authenticated()) return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401 });
+  // As /api/jobs: a designed page's binding must name this cookie's session, or nothing is read.
+  const switched = pageSessionRefusal(request, (await cookies()).get("jg_session")?.value);
+  if (switched) return switched;
   const explicitJob = request.nextUrl.searchParams.get("jobId");
   const requestedJob = explicitJob ?? (await cookies()).get("jg_decision_job")?.value;
   const tenantId = request.nextUrl.searchParams.get("tenantId");
