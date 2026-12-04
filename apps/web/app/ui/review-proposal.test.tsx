@@ -1,3 +1,4 @@
+import { proposalReviewV1 } from "@jobguard/core";
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { captureWorkspaceResponseV1 } from "@jobguard/api/capture-contracts";
@@ -73,6 +74,18 @@ it("keeps full accessible names and walkthrough Accept text with one-word visibl
   expect(all(tree, n => n.props["aria-label"] === `Description ${description}`)[0]!.props.value).toBe(description);
   expect(text(all(tree, n => n.type === "blockquote")[0])).toContain(line.sourceExcerpt);
 });
+it("adds a human line to the whole job with trade Other, and shows old fixed labels the same way", async () => {
+  const fetch = vi.fn(async () => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }) }));
+  vi.stubGlobal("fetch", fetch);
+  const old = { ...line, room: "Practice job", category: "Work" };
+  const p = panel({ ...fixture, review: { ...fixture.review!, lines: [old] } } as ReviewCaptureResult);
+  p.button(p.render(), "Add omitted line").props.onClick();
+  await p.button(p.render(), "Save review").props.onClick();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const lines = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).review.lines;
+  expect(lines.map((saved: { room: string; category: string }) => [saved.room, saved.category])).toEqual([["Whole job", "Other"], ["Whole job", "Other"]]);
+});
+
 it("announces Split, focuses the first adjacent editable child, and saves the unchanged lineage payload", async () => {
   const fetch = vi.fn(async () => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }) }));
   vi.stubGlobal("fetch", fetch);
@@ -128,6 +141,73 @@ function validFixture(): ReviewCaptureResult {
   };
 }
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+
+it("RV4-02: locks every review control while confirmation is pending, so no unsaved edit is hidden", async () => {
+  const result = validFixture(), respond = server(result);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const fetch = vi.fn(async (url: string, options: RequestInit) => {
+    if (url.endsWith("/confirm")) await pending;
+    return respond(url, options);
+  });
+  vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(fetch.mock.calls.map(call => call[0].split("/").at(-1))).toEqual(["review", "confirm"]);
+  const tree = p.render();
+  // Native fieldset disabling covers inputs, selects, row actions, questions and room tools.
+  const locked = all(tree, n => n.type === "fieldset" && n.props.disabled === true);
+  expect(locked).toHaveLength(1);
+  for (const control of all(tree, n => ["input", "select", "textarea", "button"].includes(String(n.type)))) {
+    expect(control.props.disabled === true || all(locked[0], n => n === control).length === 1, `Unlocked ${control.props["aria-label"] ?? text(control)}`).toBe(true);
+  }
+  release(); await settle();
+  expect(text(p.render())).toContain("Scope confirmed");
+  const saved = JSON.parse(fetch.mock.calls[0]![1].body as string);
+  expect(saved.review.lines[0].description).toBe("Protect room");
+});
+
+it.each(["Save review", "Confirm scope"])("RV4-03: %s blocks an invalid price, retains typed text, and submits only after correction", async action => {
+  const result = validFixture();
+  result.review!.lines[0]!.unitPricePence = 20000;
+  const fetch = server(result); vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  const price = () => all(p.render(), n => n.props["aria-label"] === "Price Protect room")[0]!;
+  price().props.onChange({ target: { value: "250.001" } });
+  const tree = p.render();
+  expect(text(all(tree, n => n.props.role === "alert"))).toContain("decimal");
+  expect(price().props.value).toBe("250.001");
+  // Call the handler too: submission must fail closed beyond disabled styling.
+  p.button(tree, action).props.onClick(); await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(p.button(p.render(), action).props.disabled).toBe(true);
+  expect(price().props.value).toBe("250.001");
+  price().props.onChange({ target: { value: "250.00" } });
+  expect(p.button(p.render(), action).props.disabled).toBe(false);
+  p.button(p.render(), action).props.onClick(); await settle();
+  const saved = JSON.parse(fetch.mock.calls[0]![1].body as string);
+  expect(saved.review.lines[0].unitPricePence).toBe(25000);
+  expect(fetch).toHaveBeenCalledTimes(action === "Confirm scope" ? 2 : 1);
+});
+
+it("blocks both submissions for an invalid visible room price, then permits returning to itemised prices", async () => {
+  const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
+  const p = panel(validFixture());
+  all(p.render(), n => n.type === "input" && n.props.name === "mode-Room" && !n.props.checked)[0]!.props.onChange();
+  all(p.render(), n => n.props["aria-label"] === "Room price Room")[0]!.props.onChange({ target: { value: "250.001" } });
+  p.button(p.render(), "Set one price for Room").props.onClick();
+  const tree = p.render();
+  expect(text(tree)).toContain("decimal");
+  for (const action of ["Save review", "Confirm scope"]) {
+    expect(p.button(tree, action).props.disabled).toBe(true);
+    p.button(tree, action).props.onClick();
+  }
+  await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(all(p.render(), n => n.props["aria-label"] === "Room price Room")[0]!.props.value).toBe("250.001");
+  all(p.render(), n => n.type === "input" && n.props.name === "mode-Room" && !n.props.checked)[0]!.props.onChange();
+  expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
+});
 function server(result: ReviewCaptureResult, confirmStatus = 200) {
   return vi.fn(async (url: string, options: RequestInit) => {
     if (url.endsWith("/review")) {
@@ -379,4 +459,270 @@ it("retains the nested editor when showing Scope and restores its identity on re
  const pricing = p.render({ sectionView: "pricing" });
  expect(editor(pricing).key).toBe(original.key);
  expect(editor(pricing).props.hidden).toBe(false);
+});
+
+// Fourth desktop review P2-8: combining measured rows keeps each row's measure in the combined wording.
+it("combines 20 m² of flooring and 15 m of skirting into one row that still names both measures", () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }) })));
+  const floor = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description: "Lay flooring", quantity: "20", unit: "m²", unitPricePence: 3000, disposition: "accepted" };
+  const skirting = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description: "Fit skirting", quantity: "15", unit: "m", unitPricePence: 1000, disposition: "accepted" };
+  const p = panel({ ...fixture, review: { ...fixture.review!, lines: [floor, skirting] } } as ReviewCaptureResult);
+  for (const name of ["Lay flooring", "Fit skirting"]) all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.onChange({ target: { checked: true } });
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  expect(all(p.render(), n => n.props["aria-label"] === "Description Lay flooring (20 m²) + Fit skirting (15 m)")).toHaveLength(1);
+});
+// V2-SQ2: combine keeps the known sum, split never guesses, and the running total says when it is incomplete.
+// Fifth desktop review P1-6: Dismiss then Split saves, because the split row carries no dismissal reason.
+it("a dismissed row that is split saves as split with no dismissal reason", async () => {
+  const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));
+  vi.stubGlobal("fetch", fetch);
+  const walls = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description: "paint the walls", disposition: "accepted" };
+  const p = panel({ ...fixture, review: { ...fixture.review!, lines: [walls] } } as ReviewCaptureResult);
+  p.button(p.render(), "Dismiss paint the walls").props.onClick();
+  p.button(p.render(), "Split paint the walls").props.onClick();
+  await p.button(p.render(), "Save review").props.onClick(); await settle();
+  const review = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).review;
+  expect(review.lines[0]).toMatchObject({ disposition: "split", dismissalReason: null });
+  expect((proposalReviewV1.safeParse(review).error?.issues ?? []).filter(issue => issue.path[0] === "lines")).toEqual([]);
+});
+it("combines two priced rows, splits the result blank, and saves the prices typed into each part", async () => {
+  const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));
+  vi.stubGlobal("fetch", fetch);
+  const walls = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description: "paint the walls", unitPricePence: 20000, disposition: "accepted" };
+  const door = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description: "fit the door", unitPricePence: 6000, disposition: "accepted" };
+  const p = panel({ ...fixture, review: { ...fixture.review!, lines: [walls, door] } } as ReviewCaptureResult);
+  const byTestId = (tree: React.ReactNode, id: string) => all(tree, n => n.props["data-testid"] === id).map(text);
+  expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £260.00 · complete"]);
+  expect(byTestId(p.render(), "line-total")).toEqual(["Line total: £200.00", "Line total: £60.00"]);
+  for (const name of ["paint the walls", "fit the door"]) all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.onChange({ target: { checked: true } });
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  expect(byTestId(p.render(), "row-origin")).toEqual(["Combined from 2 rows · £260.00"]);
+  expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £260.00 · complete"]);
+  p.button(p.render(), "Split paint the walls + fit the door").props.onClick();
+  expect(byTestId(p.render(), "row-origin")).toEqual(["Combined from 2 rows · £260.00", "Before the split: £260.00 for the whole row", "Before the split: £260.00 for the whole row"]);
+  expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £0.00 · incomplete: 2 rows need a price"]);
+  const prices = all(p.render(), n => n.type === "input" && /^Price paint the walls \+ fit the door — part [AB]$/u.test(n.props["aria-label"] ?? ""));
+  expect(prices.map(n => n.props.value)).toEqual(["", ""]);
+  prices[0]!.props.onChange({ target: { value: "160" } });
+  expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £160.00 · incomplete: 1 row needs a price"]);
+  all(p.render(), n => n.props["aria-label"] === "Price paint the walls + fit the door — part B")[0]!.props.onChange({ target: { value: "100.00" } });
+  expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £260.00 · complete"]);
+  await p.button(p.render(), "Save review").props.onClick(); await settle();
+  const saved = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).review.lines;
+  expect(saved.map((l: { disposition: string; unitPricePence: number | null }) => [l.disposition, l.unitPricePence]))
+    .toEqual([["merged", 20000], ["merged", 6000], ["split", 26000], ["proposed", 16000], ["proposed", 10000]]);
+});
+it("a price that is not plain pounds leaves the row unpriced and says why", () => {
+  const p = panel();
+  all(p.render(), n => n.props["aria-label"] === "Price Protect room")[0]!.props.onChange({ target: { value: "twelve" } });
+  const tree = p.render();
+  expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)).toEqual(["Total so far £1.00 · complete"]);
+  expect(text(all(tree, n => n.props.role === "alert"))).toContain("Check the price for Protect room");
+  for (const action of ["Save review", "Confirm scope"]) expect(p.button(tree, action).props.disabled).toBe(true);
+});
+it("#1088 finding 4: a lone £ never silently clears a price: it says why and blocks Save and Confirm until fixed", () => {
+  const p = panel();
+  const price = () => all(p.render(), n => n.props["aria-label"] === "Price Protect room")[0]!;
+  price().props.onChange({ target: { value: "120" } });
+  expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
+  price().props.onChange({ target: { value: "£" } });
+  const tree = p.render();
+  // RT-FIX-24: a price that can't be read never changes the stored figure; it is named and blocks Save and Confirm.
+  expect(all(tree, n => n.props["data-testid"] === "running-total").map(text)[0]).toContain("£120.00");
+  expect(text(all(tree, n => n.props.role === "alert"))).toContain("Fix the price for ‘Protect room’, then save.");
+  expect(p.button(tree, "Save review").props.disabled).toBe(true);
+  expect(p.button(tree, "Confirm scope").props.disabled).toBe(true);
+  expect(all(tree, n => n.props["data-testid"] === "price-fix-first")).toHaveLength(1);
+  price().props.onChange({ target: { value: "" } });
+  expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
+});
+it("#1133 F003: a price with part pennies (0.005) or no digits never saves the row as unpriced", () => {
+  for (const bad of ["0.005", "£1.234", "twelve"]) {
+    const p = panel();
+    all(p.render(), n => n.props["aria-label"] === "Price Protect room")[0]!.props.onChange({ target: { value: bad } });
+    const tree = p.render();
+    expect(p.button(tree, "Save review").props.disabled).toBe(true);
+    expect(p.button(tree, "Confirm scope").props.disabled).toBe(true);
+    expect(all(tree, n => n.props["data-testid"] === "price-fix-first")).toHaveLength(1);
+  }
+});
+it("V2-SQ-D: groups rows by room, moves a row and back, and quotes one room as one price with merge lineage", async () => {
+  const fetch = vi.fn(async (_url: string, options: RequestInit) => ({ ok: false, json: async () => ({ code: "TEST_RESPONSE" }), body: options.body }));
+  vi.stubGlobal("fetch", fetch);
+  const make = (id: string, description: string, room: string, category: string, unitPricePence: number | null, quantity = "1") =>
+    ({ ...line, id, scopeItemId: `scope-${id}`, description, room, category, quantity, unitPricePence, disposition: "proposed" });
+  const rows = [make("k1", "Fit the units", "Kitchen", "Kitchen fitting", 120000), make("b1", "Tile the floor", "Bathroom", "Tiling", null),
+    make("b2", "Two sockets", "Bathroom", "Electrics", 4500, "2"), make("h1", "Paint the hall", "Hall", "Decorating", 30000)];
+  const result = { ...fixture,
+    proposal: { lines: rows.map(r => ({ id: r.id, unitPricePence: { value: r.unitPricePence }, room: r.room, category: r.category, roomInferred: r.id === "b2" })),
+      questions: [], roomPrices: [{ room: "Bathroom", pence: 90000, words: "nine hundred for the bathroom" }], wholeJobPrice: null },
+    review: { ...fixture.review!, lines: rows } } as unknown as ReviewCaptureResult;
+  const p = panel(result);
+  const byTestId = (tree: React.ReactNode, id: string) => all(tree, n => n.props["data-testid"] === id).map(text);
+  const heads = (tree: React.ReactNode) => all(tree, n => n.type === "section" && n.props["data-testid"] === "room-group").map(n => n.props["aria-label"]);
+  expect(heads(p.render())).toEqual(["Kitchen", "Bathroom", "Hall"]);
+  expect(byTestId(p.render(), "room-total")).toEqual(["£1,200.00", "£90.00 · incomplete: 1 row needs a price", "£300.00"]);
+  expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £1,590.00 · incomplete: 1 row needs a price"]);
+  // A trade the closed list holds is a select; an inferred trade shows "check" until touched.
+  expect(all(p.render(), n => n.type === "select" && n.props["aria-label"] === "Trade Tile the floor")[0]!.props.value).toBe("Tiling");
+  expect(all(p.render(), n => n.props["aria-label"] === "Trade looks right: Tile the floor")).toHaveLength(1);
+  all(p.render(), n => n.props["aria-label"] === "Trade Tile the floor")[0]!.props.onChange({ target: { value: "Flooring" } });
+  expect(all(p.render(), n => n.props["aria-label"] === "Trade looks right: Tile the floor")).toHaveLength(0);
+  // Combine is one room at a time.
+  for (const name of ["Fit the units", "Tile the floor"]) all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.onChange({ target: { checked: true } });
+  expect(p.button(p.render(), "Merge selected (2)").props.disabled).toBe(true);
+  for (const name of ["Fit the units", "Tile the floor"]) all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.onChange({ target: { checked: false } });
+  // Move the sockets to the kitchen and back: only the two subtotals change, and the row keeps everything else.
+  p.button(p.render(), "Move Two sockets").props.onClick();
+  p.button(all(p.render(), n => n.props.className === "move-sheet")[0]!, "Kitchen").props.onClick();
+  expect(byTestId(p.render(), "room-total")).toEqual(["£1,290.00", "£0.00 · incomplete: 1 row needs a price", "£300.00"]);
+  expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £1,590.00 · incomplete: 1 row needs a price"]);
+  p.button(p.render(), "Move Two sockets").props.onClick();
+  p.button(all(p.render(), n => n.props.className === "move-sheet")[0]!, "Bathroom").props.onClick();
+  expect(heads(p.render())).toEqual(["Kitchen", "Bathroom", "Hall"]);
+  // One price for the bathroom: the said figure is offered, never applied without a press; a moved row counts as checked.
+  all(p.render(), n => n.type === "input" && n.props.name === "mode-Bathroom" && n.props.checked === false)[0]!.props.onChange();
+  expect(all(p.render(), n => n.props["aria-label"] === "Room price Bathroom")[0]!.props.value).toBe("");
+  p.button(p.render(), "Use the £900.00 you said for Bathroom").props.onClick();
+  expect(byTestId(p.render(), "room-total")[1]).toBe("£90.00 · incomplete: 1 row needs a price");
+  p.button(p.render(), "Set one price for Bathroom").props.onClick();
+  const confirm = all(p.render(), n => n.props.className === "room-confirm")[0]!;
+  expect(text(confirm)).toContain("these 2 rows, which become one row");
+  expect(all(confirm, n => n.type === "li").map(text)).toEqual(["Tile the floor · proposed", "Two sockets · proposed"]);
+  p.button(confirm, "Apply one price").props.onClick();
+  expect(byTestId(p.render(), "room-total")).toEqual(["£1,200.00", "£900.00", "£300.00"]);
+  expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £2,400.00 · complete"]);
+  expect(byTestId(p.render(), "row-origin")).toContain("Itemised incomplete · room price £900.00");
+  // #1132 P1 + RT-FIX-24: the two absorbed rows stay as history, with Accept, Split, Dismiss and Merge turned off, so nothing is charged twice.
+  const replaced = all(p.render(), n => n.props["data-testid"] === "replaced-row");
+  expect(replaced).toHaveLength(2);
+  for (const name of ["Tile the floor", "Two sockets"]) {
+    for (const control of [`Split ${name}`, `Dismiss ${name}`]) {
+      const found = all(p.render(), n => n.props["aria-label"] === control);
+      expect(found).toHaveLength(1);
+      expect(found[0]!.props.disabled).toBe(true);
+    }
+    expect(all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.disabled).toBe(true);
+  }
+  // Undo before save restores the rows.
+  p.button(p.render(), "Undo one price for Bathroom").props.onClick();
+  expect(byTestId(p.render(), "running-total")).toEqual(["Total so far £1,590.00 · incomplete: 1 row needs a price"]);
+  all(p.render(), n => n.type === "input" && n.props.name === "mode-Bathroom" && n.props.checked === false)[0]!.props.onChange();
+  all(p.render(), n => n.props["aria-label"] === "Room price Bathroom")[0]!.props.onChange({ target: { value: "900" } });
+  // #1132 review 3: rows ticked for Merge and then absorbed by a room price are unticked, so Merge stays usable.
+  for (const name of ["Tile the floor", "Two sockets"]) all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.onChange({ target: { checked: true } });
+  expect(p.button(p.render(), "Merge selected (2)").props.disabled).toBe(false);
+  p.button(p.render(), "Set one price for Bathroom").props.onClick();
+  p.button(all(p.render(), n => n.props.className === "room-confirm")[0]!, "Apply one price").props.onClick();
+  expect(p.button(p.render(), "Merge selected (0)").props.disabled).toBe(true);
+  for (const name of ["Tile the floor", "Two sockets"]) expect(all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.checked).toBe(false);
+  await p.button(p.render(), "Save review").props.onClick(); await settle();
+  const saved = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).review.lines;
+  expect(saved.map((l: { room: string; disposition: string; unitPricePence: number | null; parentScopeItemIds: string[] }) => [l.room, l.disposition, l.unitPricePence, l.parentScopeItemIds]))
+    .toEqual([["Kitchen", "proposed", 120000, []], ["Bathroom", "merged", null, []], ["Bathroom", "merged", 4500, []], ["Hall", "proposed", 30000, []],
+      ["Bathroom", "accepted", 90000, ["scope-b1", "scope-b2"]]]);
+  expect(saved.at(-1).description).toBe("Bathroom: Tile the floor; Two sockets (× 2)");
+});
+it("#1132 review: a room named constructor offers no phantom Undo and keeps its own price box", () => {
+  const rows = [{ ...line, id: "c1", scopeItemId: "scope-c1", description: "Fit the units", room: "constructor", category: "Kitchen fitting", quantity: "1", unitPricePence: 1000, disposition: "proposed" }];
+  const result = { ...fixture, proposal: { lines: rows.map(r => ({ id: r.id, unitPricePence: { value: r.unitPricePence }, room: r.room, category: r.category, roomInferred: false })),
+    questions: [], roomPrices: [], wholeJobPrice: null }, review: { ...fixture.review!, lines: rows } } as unknown as ReviewCaptureResult;
+  const p = panel(result);
+  expect(text(p.render())).not.toContain("Undo works until you save");
+  expect(() => p.render()).not.toThrow();
+  // Nor does the room's saved state read an inherited mode or price: nothing blocks Save.
+  expect(p.button(p.render(), "Save review").props.disabled).toBe(false);
+  // Renaming it (and renaming back to __proto__) never reads an inherited undo entry.
+  for (const [from, to] of [["constructor", "__proto__"], ["__proto__", "Kitchen"]] as const) {
+    all(p.render(), n => n.props["aria-label"] === `Rename ${from}`)[0]!.props.onChange({ target: { value: to } });
+    expect(() => p.button(all(p.render(), n => n.type === "section" && n.props["aria-label"] === from)[0]!, "Rename").props.onClick()).not.toThrow();
+    expect(all(p.render(), n => n.type === "section" && n.props["data-testid"] === "room-group").map(n => n.props["aria-label"])).toEqual([to]);
+  }
+});
+it("#1132 review 4: splitting a ticked row unticks it, so Merge works on the rows still ticked", () => {
+  const make = (description: string) => ({ ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description, unitPricePence: 1000, disposition: "accepted" });
+  const p = panel({ ...fixture, review: { ...fixture.review!, lines: [make("paint the walls"), make("fit the door"), make("hang the shelf")] } } as ReviewCaptureResult);
+  const tick = (name: string) => all(p.render(), n => n.props["aria-label"] === `Select ${name} for merge`)[0]!.props.onChange({ target: { checked: true } });
+  tick("paint the walls");
+  p.button(p.render(), "Split paint the walls").props.onClick();
+  expect(p.button(p.render(), "Merge selected (0)").props.disabled).toBe(true);
+  tick("fit the door"); tick("hang the shelf");
+  p.button(p.render(), "Merge selected (2)").props.onClick();
+  expect(text(p.render())).not.toContain("Untick the others");
+  expect(all(p.render(), n => n.props["data-testid"] === "row-origin").map(text)).toContain("Combined from 2 rows · £20.00");
+});
+it("V2-SQ-D: one price is blocked while a row's inferred room is unchecked, and rooms can be added, renamed and merged", () => {
+  const make = (id: string, description: string, room: string) => ({ ...line, id, scopeItemId: `scope-${id}`, description, room, unitPricePence: 1000, disposition: "accepted" });
+  const rows = [make("a", "Strip the units", "Kitchen"), make("b", "Fit a sink", "Kitchen"), make("c", "Paint the hall", "Hall")];
+  const result = { ...fixture, proposal: { lines: rows.map(r => ({ id: r.id, unitPricePence: { value: 1000 }, room: r.room, category: "Work", roomInferred: r.id === "b" })), questions: [] },
+    review: { ...fixture.review!, lines: rows } } as unknown as ReviewCaptureResult;
+  const p = panel(result);
+  const heads = (tree: React.ReactNode) => all(tree, n => n.type === "section" && n.props["data-testid"] === "room-group").map(n => n.props["aria-label"]);
+  all(p.render(), n => n.type === "input" && n.props.name === "mode-Kitchen" && n.props.checked === false)[0]!.props.onChange();
+  all(p.render(), n => n.props["aria-label"] === "Room price Kitchen")[0]!.props.onChange({ target: { value: "500" } });
+  p.button(p.render(), "Set one price for Kitchen").props.onClick();
+  expect(all(p.render(), n => n.props.className === "room-confirm")).toHaveLength(0);
+  expect(all(p.render(), n => n.props["data-testid"] === "room-notice").map(text)).toEqual(["Check the room on ‘Fit a sink’ before quoting Kitchen as one price."]);
+  p.button(p.render(), "Room looks right: Fit a sink").props.onClick();
+  p.button(p.render(), "Set one price for Kitchen").props.onClick();
+  expect(all(p.render(), n => n.props.className === "room-confirm")).toHaveLength(1);
+  // Rooms: add an empty one, rename, merge (rows move, order kept).
+  all(p.render(), n => n.props["aria-label"] === "Add a room")[0]!.props.onChange({ target: { value: "  Loft " } });
+  p.button(p.render(), "Add room").props.onClick();
+  expect(heads(p.render())).toEqual(["Kitchen", "Hall", "Loft"]);
+  all(p.render(), n => n.props["aria-label"] === "Rename Hall")[0]!.props.onChange({ target: { value: "Landing" } });
+  p.button(all(p.render(), n => n.type === "section" && n.props["aria-label"] === "Hall")[0]!, "Rename").props.onClick();
+  expect(heads(p.render())).toEqual(["Kitchen", "Landing", "Loft"]);
+  all(p.render(), n => n.props["aria-label"] === "Merge Kitchen into")[0]!.props.onChange({ target: { value: "Landing" } });
+  expect(heads(p.render())).toEqual(["Landing", "Loft"]);
+  expect(all(p.render(), n => n.type === "article").map(n => n.key)).toEqual(["a", "b", "c"]);
+  all(p.render(), n => n.props["aria-label"] === "Rename Loft")[0]!.props.onChange({ target: { value: "   " } });
+  p.button(all(p.render(), n => n.type === "section" && n.props["aria-label"] === "Loft")[0]!, "Rename").props.onClick();
+  expect(all(p.render(), n => n.props["data-testid"] === "room-notice").map(text)).toEqual(["A room name is 1 to 100 characters."]);
+});
+it("V2-SQ-D: splitting the one-price row ends its undo, so undo cannot duplicate or orphan rows", () => {
+  const make = (id: string, description: string) => ({ ...line, id, scopeItemId: `scope-${id}`, description, room: "Kitchen", unitPricePence: 1000, disposition: "accepted" });
+  const rows = [make("a", "Strip the units"), make("b", "Fit a sink")];
+  const result = { ...fixture, proposal: { lines: rows.map(r => ({ id: r.id, unitPricePence: { value: 1000 }, room: r.room, category: "Work", roomInferred: false })), questions: [] },
+    review: { ...fixture.review!, lines: rows } } as unknown as ReviewCaptureResult;
+  const p = panel(result);
+  all(p.render(), n => n.type === "input" && n.props.name === "mode-Kitchen" && n.props.checked === false)[0]!.props.onChange();
+  all(p.render(), n => n.props["aria-label"] === "Room price Kitchen")[0]!.props.onChange({ target: { value: "500" } });
+  p.button(p.render(), "Set one price for Kitchen").props.onClick();
+  p.button(all(p.render(), n => n.props.className === "room-confirm")[0]!, "Apply one price").props.onClick();
+  expect(all(p.render(), n => n.props["aria-label"] === "Undo one price for Kitchen" || text(n) === "Undo one price for Kitchen")).not.toHaveLength(0);
+  p.button(p.render(), "Split Kitchen: Strip the units; Fit a sink").props.onClick();
+  expect(all(p.render(), n => n.type === "button" && text(n) === "Undo one price for Kitchen")).toHaveLength(0);
+  expect(all(p.render(), n => n.type === "article")).toHaveLength(5);
+});
+it("V2-SQ-D: undo after editing the one-price row's price shows the restored price, not the edit", () => {
+  const row = { ...line, id: "a", scopeItemId: "scope-a", description: "Strip the units", room: "Kitchen", unitPricePence: 1000, disposition: "accepted" };
+  const result = { ...fixture, proposal: { lines: [{ id: "a", unitPricePence: { value: 1000 }, room: "Kitchen", category: "Work", roomInferred: false }], questions: [] },
+    review: { ...fixture.review!, lines: [row] } } as unknown as ReviewCaptureResult;
+  const p = panel(result);
+  all(p.render(), n => n.type === "input" && n.props.name === "mode-Kitchen" && n.props.checked === false)[0]!.props.onChange();
+  all(p.render(), n => n.props["aria-label"] === "Room price Kitchen")[0]!.props.onChange({ target: { value: "500" } });
+  p.button(p.render(), "Set one price for Kitchen").props.onClick();
+  p.button(all(p.render(), n => n.props.className === "room-confirm")[0]!, "Apply one price").props.onClick();
+  const priced = () => all(p.render(), n => n.type === "input" && String(n.props["aria-label"] ?? "").startsWith("Price "));
+  for (const input of priced()) input.props.onChange({ target: { value: "777" } });
+  p.button(p.render(), "Undo one price for Kitchen").props.onClick();
+  expect(priced().map(input => input.props.value)).toEqual(["10.00"]);
+});
+it("V2-SQ-D: renaming a one-price room keeps its undo, which restores the rows under the new name", () => {
+  const make = (id: string, description: string) => ({ ...line, id, scopeItemId: `scope-${id}`, description, room: "Kitchen", unitPricePence: 1000, disposition: "accepted" });
+  const rows = [make("a", "Strip the units"), make("b", "Fit a sink")];
+  const result = { ...fixture, proposal: { lines: rows.map(r => ({ id: r.id, unitPricePence: { value: 1000 }, room: r.room, category: "Work", roomInferred: false })), questions: [] },
+    review: { ...fixture.review!, lines: rows } } as unknown as ReviewCaptureResult;
+  const p = panel(result);
+  const heads = (tree: React.ReactNode) => all(tree, n => n.type === "section" && n.props["data-testid"] === "room-group").map(n => n.props["aria-label"]);
+  all(p.render(), n => n.type === "input" && n.props.name === "mode-Kitchen" && n.props.checked === false)[0]!.props.onChange();
+  all(p.render(), n => n.props["aria-label"] === "Room price Kitchen")[0]!.props.onChange({ target: { value: "500" } });
+  p.button(p.render(), "Set one price for Kitchen").props.onClick();
+  p.button(all(p.render(), n => n.props.className === "room-confirm")[0]!, "Apply one price").props.onClick();
+  all(p.render(), n => n.props["aria-label"] === "Rename Kitchen")[0]!.props.onChange({ target: { value: "Utility" } });
+  p.button(all(p.render(), n => n.type === "section" && n.props["aria-label"] === "Kitchen")[0]!, "Rename").props.onClick();
+  p.button(p.render(), "Undo one price for Utility").props.onClick();
+  expect(heads(p.render())).toEqual(["Utility"]);
+  expect(all(p.render(), n => n.type === "article").map(n => n.key)).toEqual(["a", "b"]);
 });
