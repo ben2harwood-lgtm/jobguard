@@ -59,3 +59,90 @@ it("LATER-SAFETY-92 refuses another practice job's review id without waiting on 
   expect(await repository.read(context, a.jobId)).toEqual(a);
   expect(await repository.read(context, b.jobId)).toBeNull();
 });
+// Seventh desktop review P1: a saved review that a direct request built, where a merge took row A and a split part
+// of A is also accepted, is refused at confirmation, with nothing confirmed.
+it("refuses to confirm two accepted rows that overlap through a retired ancestor they share", async () => {
+  const { review, reserved } = await fixture();
+  const a = review.lines[0]!, human = (description: string, parents: string[], disposition: ProposalReview["lines"][number]["disposition"] = "accepted") =>
+    ({ ...a, id: randomUUID(), scopeItemId: randomUUID(), origin: "human" as const, description, sourceExcerpt: null, disposition, parentScopeItemIds: parents });
+  const other = human("Protect the floor", [], "merged"), part = human("Fit edited cabinets — part 1", [a.scopeItemId]);
+  const merged = human("Fit edited cabinets and protect the floor", [a.scopeItemId, other.scopeItemId]);
+  const repo = new ProposalReviewRepository(runtime);
+  const saved = await repo.save(context, { ...review, lines: [{ ...a, disposition: "split" }, other, part, merged] }, 0);
+  expect(() => new ConfirmProposalReview(saved)).toThrow(/replaced row/u);
+  // The sibling parts of the same split confirm.
+  const valid = await repo.save(context, { ...saved, lines: [{ ...a, disposition: "split" }, { ...other, disposition: "accepted" }, part, { ...merged, description: "Fit edited cabinets — part 2", parentScopeItemIds: [a.scopeItemId] }] }, saved.revision);
+  expect(() => new ConfirmProposalReview(valid)).not.toThrow();
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query(`SELECT state FROM app.scope_identity WHERE id=$1`, [reserved])).rows[0].state).not.toBe("confirmed");
+    expect((await db.$client.query(`SELECT status FROM app.job WHERE id=$1`, [review.jobId])).rows[0].status).toBe("draft");
+  });
+});
+// #1148 desktop review 7313784585: a direct save where a merged A+B row is accepted while A's split parts are also
+// accepted is refused at confirmation (packages/core overlappingCountedRows), with nothing confirmed.
+it("refuses to confirm a merged A+B row beside A's accepted split parts", async () => {
+  const { review, reserved } = await fixture();
+  const a = review.lines[0]!, human = (description: string, parents: string[], disposition: ProposalReview["lines"][number]["disposition"] = "accepted") =>
+    ({ ...a, id: randomUUID(), scopeItemId: randomUUID(), origin: "human" as const, description, sourceExcerpt: null, disposition, parentScopeItemIds: parents });
+  const b = human("Protect the floor", [], "merged");
+  const part1 = human("Fit edited cabinets — part 1", [a.scopeItemId]), part2 = human("Fit edited cabinets — part 2", [a.scopeItemId]);
+  const merged = human("Fit edited cabinets and protect the floor", [a.scopeItemId, b.scopeItemId]);
+  const saved = await new ProposalReviewRepository(runtime).save(context, { ...review, lines: [{ ...a, disposition: "split" }, b, part1, part2, merged] }, 0);
+  expect(() => new ConfirmProposalReview(saved)).toThrow(/replaced row/u);
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query(`SELECT state FROM app.scope_identity WHERE id=$1`, [reserved])).rows[0].state).not.toBe("confirmed");
+    expect((await db.$client.query(`SELECT status FROM app.job WHERE id=$1`, [review.jobId])).rows[0].status).toBe("draft");
+  });
+  // Valid split siblings still save and confirm: A's two parts beside B, with no merged row.
+  const valid = await new ProposalReviewRepository(runtime).save(context, { ...saved, lines: [{ ...a, disposition: "split" }, { ...b, disposition: "accepted" }, part1, part2] }, saved.revision);
+  await new UserCommandDispatcher(runtime).dispatch(context, command(valid), new ConfirmProposalReview(valid));
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query(`SELECT status FROM app.job WHERE id=$1`, [review.jobId])).rows[0].status).toBe("quoting");
+  });
+});
+
+it("#1132 P1-5 (migration 2108): a single row saved as the room's one price reloads with its basis, and confirms only at quantity 1", async () => {
+  const repository = new ProposalReviewRepository(runtime);
+  const { review } = await fixture();
+  const one = { ...review, lines: review.lines.map((line, index) => index === 0
+    ? { ...line, quantity: "1", unit: "item", unitPricePence: 90000, disposition: "accepted" as const, priceBasis: "room_total" as const } : line) };
+  const saved = await repository.save(context, one, 0);
+  const reloaded = (await repository.read(context, review.jobId))!;
+  expect(reloaded.lines[0]).toMatchObject({ unitPricePence: 90000, quantity: "1", priceBasis: "room_total" });
+  // Other rows read exactly as before: no basis key at all.
+  expect(reloaded.lines.slice(1).every(line => !("priceBasis" in line))).toBe(true);
+  // RT-FIX-24 repair 8: the server's lineage check refuses the doubled room price on save as well as on confirmation.
+  const doubled = { ...reloaded, lines: reloaded.lines.map((line, index) => index === 0 ? { ...line, quantity: "2" } : line) };
+  await expect(repository.save(context, doubled, saved.revision)).rejects.toThrow(/quantity stays 1/u);
+  expect(() => new ConfirmProposalReview(doubled)).toThrow(/quantity/u);
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query("SELECT price_basis FROM app.proposal_review_line WHERE tenant_id=$1 AND review_id=$2 ORDER BY ordinal", [TENANT, review.reviewId])).rows[0]).toEqual({ price_basis: "room_total" });
+    await expect(db.$client.query("UPDATE app.proposal_review_line SET price_basis='per_unit' WHERE tenant_id=$1 AND review_id=$2", [TENANT, review.reviewId])).rejects.toThrow(/check constraint/u);
+  });
+});
+it("#1165 e2e (V2-SQ-N): a review holding a room's one price confirms, and the job moves to quoting at that price", async () => {
+  const repository = new ProposalReviewRepository(runtime);
+  const { review } = await fixture();
+  const one = { ...review, lines: review.lines.map((line, index) => index === 0
+    ? { ...line, quantity: "1", unit: "item", unitPricePence: 90000, disposition: "accepted" as const, priceBasis: "room_total" as const } : line) };
+  await repository.save(context, one, 0);
+  const reloaded = (await repository.read(context, review.jobId))!;
+  expect(reloaded.lines[0]).toMatchObject({ priceBasis: "room_total" });
+  await new UserCommandDispatcher(runtime).dispatch(context, command(reloaded), new ConfirmProposalReview(reloaded));
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query("SELECT status FROM app.job WHERE id=$1", [review.jobId])).rows[0].status).toBe("quoting");
+    expect((await db.$client.query("SELECT quantity_decimal::text q,unit_price_pence::int unit_price_pence,total_pence::int total_pence FROM app.scope_revision WHERE scope_item_id=$1", [reloaded.lines[0]!.scopeItemId])).rows)
+      .toEqual([{ q: expect.stringMatching(/^1(?:\.0+)?$/u), unit_price_pence: 90000, total_pence: 90000 }]);
+  });
+});
+
+it("RT-FIX-24 repair 8: a save whose rows overlap is refused by the server, and so is its confirmation", async () => {
+  const repository = new ProposalReviewRepository(runtime);
+  const { review } = await fixture();
+  const parent = review.lines[0]!;
+  const part = (n: number) => ({ ...parent, id: randomUUID(), scopeItemId: randomUUID(), origin: "human" as const, sourceExcerpt: null, description: `${parent.description} part ${n}`, disposition: "accepted" as const, parentScopeItemIds: [parent.scopeItemId] });
+  const overlapping = { ...review, lines: [{ ...parent, disposition: "accepted" as const }, part(1), part(2), ...review.lines.slice(1)] };
+  await expect(repository.save(context, overlapping, 0)).rejects.toThrow(/overlap/u);
+  // #1132: confirmation's replaced-row check (overlappingCountedRows) refuses it first, with its own message.
+  expect(() => new ConfirmProposalReview(overlapping)).toThrow(/overlap|replaced row cannot be confirmed/u);
+});

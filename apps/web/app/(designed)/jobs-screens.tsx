@@ -49,14 +49,13 @@ export function JobsList({ workspace }: { workspace: Workspace }) {
   </Shell>;
 }
 
-export function DesignedNewJob() {
-  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace}/>}</Screen>;
+export function DesignedNewJob({ hostedSpeech = false }: { hostedSpeech?: boolean } = {}) {
+  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace} hostedSpeech={hostedSpeech}/>}</Screen>;
 }
-function NewJob({ workspace }: { workspace: Workspace }) {
+function NewJob({ workspace, hostedSpeech }: { workspace: Workspace; hostedSpeech: boolean }) {
   const router = useRouter();
   return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. JobGuard makes a draft for you to check — nothing is sent yet." active="jobs">
-    <Head kicker="NEW JOB" title="Describe the work" text="Type or paste what you plan to do. You can check and change everything before a quote."/>
-    <Legacy label="Start a new job" cards><WalkIt mode="own" tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/work`}/></Legacy>
+    <WalkIt designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}/>
   </Shell>;
 }
 

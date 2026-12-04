@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Locator } from "@playwright/test";
+import { openFullJobIfFocused } from "./helpers/focused-review";
 
 // Real own-job setup only: no seeded jobs, successful mocked reads, live AI or providers.
 // Both configured projects run; phone is explicitly the walk's 390 × 844.
@@ -20,6 +21,7 @@ async function blankFirm(page: Page) {
 async function createJob(page: Page, text: string, net: number, customer: string, address: string, split = false) {
   await page.getByLabel("Work details").fill(text);
   await click(page, "Make my draft"); await click(page, "Check and edit my draft");
+  await openFullJobIfFocused(page);
   await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
   const jobId = new URL(page.url()).pathname.split("/")[2]!;
   if (/\bfor\s+.+?\s+at\s+\d/u.test(text)) {

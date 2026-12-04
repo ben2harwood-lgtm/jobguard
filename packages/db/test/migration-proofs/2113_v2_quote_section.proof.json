@@ -1,0 +1,6 @@
+{
+  "migration": "2113_v2_quote_section.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

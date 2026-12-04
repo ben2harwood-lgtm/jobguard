@@ -5,34 +5,112 @@ import { fileURLToPath } from "node:url";
 
 export const AUDIT_ARGS = Object.freeze(["audit", "--json", "--audit-level=low", "--ignore-registry-errors=false", "--ignore-unfixable=false"]);
 const severities = ["info", "low", "moderate", "high", "critical"];
+// Every tar advisory below is fixed only by tar 8 (or 7.5.24 / 8.0.2), all published 26-30 Nov 2026 and so still inside the
+// 14-day minimumReleaseAge. They all come from the one tar copy under Expo's @expo/cli (mobile dev tooling).
+const TAR_ADVISORIES = [
+  ["GHSA-25mm-r35j-6hgm", "high", ">=8.0.0"],
+  ["GHSA-mhqm-9wj8-w7r4", "high", ">=8.0.0"],
+  ["GHSA-jmj2-9c5q-vw73", "high", ">=8.0.0"],
+  ["GHSA-hqgx-p3r3-2cfg", "high", ">=8.0.0"],
+  ["GHSA-gvrf-jx37-rjv5", "high", ">=8.0.0"],
+  ["GHSA-6wwr-g865-f46r", "high", ">=8.0.0"],
+  ["GHSA-4pf9-5fpx-xmr6", "high", ">=8.0.0"],
+  ["GHSA-3wwj-8j6r-q339", "high", ">=8.0.0"],
+  ["GHSA-98v3-7xjr-fg83", "high", ">=8.0.0"],
+  ["GHSA-wpwg-r92p-fjjh", "high", ">=8.0.0"],
+  ["GHSA-rgjp-p5j7-w36x", "high", ">=8.0.0"],
+  ["GHSA-qv2w-fc3h-pm27", "high", ">=8.0.0"],
+  ["GHSA-p96f-8xj2-g85p", "moderate", ">=8.0.0"],
+  ["GHSA-mpg7-vg3p-wc3m", "high", ">=8.0.0"],
+  ["GHSA-ffhw-4r4q-5cwv", "high", ">=8.0.0"],
+  ["GHSA-7c32-79xj-j3jp", "high", ">=8.0.2"],
+  ["GHSA-72fp-85cc-g945", "high", ">=8.0.0"],
+  ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"],
+  ["GHSA-xm6h-2993-3ch9", "high", ">=8.0.0"],
+  ["GHSA-9hmx-4f52-v64x", "high", ">=8.0.0"]
+];
+const tarException = ([advisory, severity, patched]) => Object.freeze({
+  advisory,
+  module: "tar",
+  severity,
+  patched,
+  pathPrefix: "apps__mobile>expo>",
+  reason: "fix is inside the 14-day release-age rule until 14 Dec; Expo mobile dev tooling only; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-14",
+});
+
 export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   advisory: "GHSA-fc5q-39xc-vjpf",
   module: "picomatch",
   severity: "high",
+  // pnpm's registry report uses this exact sentinel for an unfixable advisory.
+  patched: "<0.0.0",
+  pathPrefix: undefined,
   reason: "no patched release; dev/build tooling only; Ben 17 Nov 2026",
   expires: "2026-12-17",
-})]);
+}), Object.freeze({
+  advisory: "GHSA-ghv9-86vm-4v8m",
+  module: "cross-spawn",
+  severity: "critical",
+  // The fix (7.1.0, published 28 Nov 2026) is still inside the 14-day minimumReleaseAge, so it cannot be installed yet.
+  patched: ">=7.1.0",
+  pathPrefix: "apps__mobile>expo>",
+  reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-12",
+}), Object.freeze({
+  advisory: "GHSA-m6qr-m48x-3xhh",
+  module: "cross-spawn",
+  severity: "high",
+  patched: ">=7.1.0",
+  pathPrefix: "apps__mobile>expo>",
+  reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-12",
+}), Object.freeze({
+  advisory: "GHSA-6jpm-p5cq-9q44",
+  module: "terser",
+  severity: "moderate",
+  // The fix (5.51.3, published 20 Nov 2026) is still inside the 14-day minimumReleaseAge until 4 Dec.
+  patched: ">=5.51.3",
+  pathPrefix: undefined,
+  reason: "fix 5.51.3 is inside the 14-day release-age rule until 4 Dec; build tooling only (sourcemap leak); bump due 4 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-06",
+}), Object.freeze({
+  advisory: "GHSA-w73w-hhm4-q25p",
+  module: "node-forge",
+  severity: "low",
+  // The fix (1.4.4, published 23 Nov 2026) is still inside the 14-day minimumReleaseAge until 7 Dec.
+  patched: ">=1.4.4",
+  pathPrefix: "apps__mobile>expo>",
+  reason: "fix 1.4.4 is inside the 14-day release-age rule until 7 Dec; Expo mobile dev tooling only; bump due 7 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-10",
+}), ...TAR_ADVISORIES.map(tarException)]);
 
-function applicableException(report, counts, now) {
-  const exception = AUDIT_EXCEPTIONS[0];
-  if (!Number.isFinite(now.getTime()) || now.toISOString().slice(0, 10) > exception.expires) return;
+function applicableExceptions(report, counts, now) {
+  if (!Number.isFinite(now.getTime())) return;
+  const today = now.toISOString().slice(0, 10);
   const advisories = report.advisories;
   if (!advisories || typeof advisories !== "object" || Array.isArray(advisories)) return;
   const entries = Object.values(advisories);
   if (!entries.length) return;
-  if (!entries.every((entry) => entry?.github_advisory_id === exception.advisory &&
-    entry.module_name === exception.module && entry.severity === exception.severity &&
-    // pnpm's registry report uses this exact sentinel for an unfixable advisory.
-    entry.patched_versions === "<0.0.0" &&
-    Array.isArray(entry.findings) && entry.findings.length > 0 &&
-    entry.findings.every((finding) => Array.isArray(finding?.paths) && finding.paths.length > 0 &&
-      finding.paths.every((path) => typeof path === "string" &&
-        path.split(">").every(Boolean) && path.split(">").at(-1) === exception.module)))) return;
-  // pnpm counts findings (installed versions), not advisories or dependency paths.
+  const used = new Set();
+  const expected = Object.fromEntries(severities.map((s) => [s, 0]));
+  for (const entry of entries) {
+    const exception = AUDIT_EXCEPTIONS.find((candidate) => entry?.github_advisory_id === candidate.advisory &&
+      entry.module_name === candidate.module && entry.severity === candidate.severity &&
+      entry.patched_versions === candidate.patched &&
+      Array.isArray(entry.findings) && entry.findings.length > 0 &&
+      entry.findings.every((finding) => Array.isArray(finding?.paths) && finding.paths.length > 0 &&
+        finding.paths.every((path) => typeof path === "string" &&
+          path.split(">").every(Boolean) && path.split(">").at(-1) === candidate.module &&
+          (!candidate.pathPrefix || path.startsWith(candidate.pathPrefix)))));
+    if (!exception || today > exception.expires) return;
+    used.add(exception);
+    // pnpm counts findings (installed versions), not advisories or dependency paths.
+    expected[entry.severity] += entry.findings.length;
+  }
   // Reconcile every reported finding; missing details must never hide another vulnerability.
-  const findingCount = entries.reduce((sum, entry) => sum + entry.findings.length, 0);
-  if (severities.some((s) => counts[s] !== (s === exception.severity ? findingCount : 0))) return;
-  return exception;
+  if (severities.some((s) => counts[s] !== expected[s])) return;
+  return [...used];
 }
 
 export function assessAudit(result, { now = new Date() } = {}) {
@@ -46,8 +124,8 @@ export function assessAudit(result, { now = new Date() } = {}) {
   }
   const total = severities.reduce((sum, severity) => sum + counts[severity], 0);
   if (total && (result.status === 0 || result.status === 1)) {
-    const exception = applicableException(report, counts, now);
-    if (exception) return { code: 0, message: `Dependency scan completed with one named exception applied: ${exception.advisory} (${exception.module}, ${exception.severity}); ${exception.reason}; expires ${exception.expires} (inclusive, UTC).`, report };
+    const exceptions = applicableExceptions(report, counts, now);
+    if (exceptions) return { code: 0, message: `Dependency scan completed with ${exceptions.length === 1 ? "one named exception" : `${exceptions.length} named exceptions`} applied: ${exceptions.map((e) => `${e.advisory} (${e.module}, ${e.severity}); ${e.reason}; expires ${e.expires} (inclusive, UTC)`).join("; ")}.`, report };
   }
   if (total) return { code: 1, message: `Dependency scan found ${total} advisory findings (${severities.map((s) => `${s}: ${counts[s]}`).join(", ")}). No exceptions were applied.`, report };
   if (result.status !== 0) return { code: 2, message: `Dependency scan exited ${result.status}; zero reported findings are not accepted as a successful scan.`, report };
