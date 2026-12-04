@@ -1,10 +1,10 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { isTrustedBrowserOrigin } from "../../../../contractor/origin";
-const h = vi.hoisted(() => ({ actor: vi.fn(), query: vi.fn(), queue: vi.fn(), extras: vi.fn(), rates: vi.fn(), reject: vi.fn(), withdraw: vi.fn(), revise: vi.fn(), approve: vi.fn(), decide: vi.fn() }));
+const h = vi.hoisted(() => ({ actor: vi.fn(), query: vi.fn(), queue: vi.fn(), extras: vi.fn(), rates: vi.fn(), reject: vi.fn(), withdraw: vi.fn(), revise: vi.fn(), correct: vi.fn(), approve: vi.fn(), decide: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@jobguard/db", () => ({
-  ExtraApprovalRepository: class { queue = h.queue; approveExtraStep = h.approve; rejectExtra = h.reject; withdrawExtra = h.withdraw; reviseExtra = h.revise; decideEntitlement = h.decide; },
+  ExtraApprovalRepository: class { queue = h.queue; approveExtraStep = h.approve; rejectExtra = h.reject; withdrawExtra = h.withdraw; reviseExtra = h.revise; correctHeldExtra = h.correct; decideEntitlement = h.decide; },
   withTenant: async (_pool: unknown, _context: unknown, fn: (db: unknown) => unknown) => fn({ $client: { query: h.query } }),
   northsideExtras: h.extras, northsideRateCard: h.rates,
 }));
@@ -229,4 +229,32 @@ it("passes a surveyor's entitlement decision through and refuses other roles, fo
 });
 it("accepts included_in_rate as a withdrawal reason", async () => {
   expect((await call("withdraw", { reasonCode: "included_in_rate" })).status).toBe(200);
+});
+
+// #1158: a held price is corrected against the request and order revision on screen; the database decides whether it is held.
+describe("correct", () => {
+  const body = { sorCode: "CLEAR-VOID", quantity: 2, requestId: extra.requestId, workOrderRevisionId: id(10), reason: "response_to_rejection" };
+  it("sends the correction command for a covered surveyor; the database prices it", async () => {
+    h.actor.mockResolvedValue({ pool: {}, member, role: "surveyor" });
+    h.correct.mockResolvedValue({ requestId: id(8), basis: { netPence: 1930 } });
+    const response = await call("correct", body);
+    expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ version: "northside-corrected.v1", netPence: 1930 });
+    expect(h.correct).toHaveBeenCalledWith(tenant, member, { version: "correct-held-extra.v1", commandId: common.commandId, jobId: extra.jobId, extraId: extra.extraId,
+      answersRequestId: extra.requestId, workOrderRevisionId: id(10), basis: { kind: "server_sor", sorCode: "CLEAR-VOID", claimedQuantity: "2" }, reason: "response_to_rejection" });
+  });
+  it.each(["supervisor", "commercial_manager", "operative", "client_approver"])("refuses %s", async role => {
+    h.actor.mockResolvedValue({ pool: {}, member, role });
+    expect((await call("correct", body)).status).toBe(403); expect(h.correct).not.toHaveBeenCalled();
+  });
+  it("refuses an uncovered surveyor, a missing command id, an unknown reason and client supplied money or identity", async () => {
+    h.actor.mockResolvedValue({ pool: {}, member, role: "surveyor" });
+    for (const bad of [{ reason: "order_revised" }, { workOrderRevisionId: "x" }, { requestId: undefined }, { netPence: 1 }, { tenantId: id(1) }, { answersRequestId: id(5) }])
+      expect((await call("correct", { ...body, ...bad })).status).toBe(422);
+    const { commandId: _omit, ...noCommand } = common;
+    const bare = await POST(new Request(`http://localhost:3000/api/northside/extras/${extra.extraId}/correct`, { method: "POST", headers: { origin: "http://localhost:3000", "content-type": "application/json" }, body: JSON.stringify({ ...noCommand, ...body }) }), params("correct"));
+    expect(bare.status).toBe(422);
+    h.query.mockResolvedValue({ rows: [{ allowed: false }] });
+    expect((await call("correct", body)).status).toBe(403);
+    expect(h.correct).not.toHaveBeenCalled();
+  });
 });

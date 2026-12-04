@@ -1,5 +1,5 @@
 import * as React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExtraApprovals } from "./extra-approvals";
 
 // Persistent hook slots exercise the rendered controls and handlers, as in customer/extra-approvals.
@@ -204,4 +204,64 @@ it("shows the current order lines and the order-revised notice when the order ch
   expect(text(lines)).toContain("CLEAR-GUTTER × 2 (same code as the claim)");
   expect(text(render())).toContain("revision 2 now instructs");
   expect(nodes(render()).some(n => n.props["data-testid"] === "entitlement-order-revised")).toBe(true);
+});
+
+// #1158: a held price (one that no longer matches the current order) is corrected in place against the order on screen.
+describe("correcting a held price", () => {
+  const held = (outcome: "rejected" | null, extra: Record<string, unknown> = {}) => ({ extraId: "extra-a", jobId: "fictional-job", orderReference: "FICTIONAL-169", description: "Clear gutters", note: "Practice only",
+    state: outcome ? "rejected" : "awaiting_approval", outcome, quotedPence: 700, netPence: 700, requestId: "extra-a-request", revisionHash: null, steps: [], nextStepIndex: outcome ? null : 0, nextStepRole: outcome ? null : "supervisor",
+    clientRequired: false, linkIssued: false, linkClosed: null, hasPhoto: false, residentConfirmed: false, bindingId: "extra-a-binding", workOrderRevisionId: "order-revision-2", entitlement: null, decisionNumber: 0,
+    orderRevision: 2, orderLines: [{ code: "FICTIONAL-B", quantity: "1" }], claim: { sorCode: "FICTIONAL-B", claimedQuantity: "2" }, orderChangedSincePrice: true, needsReprice: true, ...extra });
+  async function open(card: ReturnType<typeof held>, role = "surveyor", answers: Array<{ ok: boolean; status: number; code?: string }> = []) {
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === "POST") { posts.push({ url, body: JSON.parse(options.body as string) as Record<string, unknown> }); const a = answers.shift() ?? { ok: true, status: 201 }; return { ok: a.ok, status: a.status, json: async () => a.ok ? {} : { code: a.code } }; }
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      return { ok: true, json: async () => ({ role, extras: [card], rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    const button = () => nodes(render()).find(n => n.type === "button" && text(n) === "Correct the price");
+    const change = (id: string, value: string) => nodes(render()).find(n => n.props.id === `${id}-extra-a`)!.props.onChange!({ target: { value } });
+    return { posts, button, change };
+  }
+  it("a pending held price starts from the claim, needs a reason, and sends the request and order revision on screen", async () => {
+    const f = await open(held(null));
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-price-preview"))).toBe("2 × £12.34 per fitting");
+    expect(text(render())).toContain("The request waiting for approval is replaced");
+    expect(f.button()!.props.disabled).toBe(true);
+    f.button()!.props.onClick!(); await settle(); expect(f.posts).toEqual([]);
+    f.change("correct-reason", "quantity_corrected");
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts).toEqual([{ url: "/api/northside/extras/extra-a/correct", body: { version: "northside-command.v1", jobId: "fictional-job", commandId: expect.any(String),
+      sorCode: "FICTIONAL-B", quantity: 2, requestId: "extra-a-request", workOrderRevisionId: "order-revision-2", reason: "quantity_corrected" } }]);
+    expect(text(render())).toContain("Price corrected against the current order.");
+  });
+  it("a rejected held price answers the rejection, and the dead-end revise control is not offered", async () => {
+    const f = await open(held("rejected"));
+    expect(text(render())).not.toContain("Revise this extra");
+    expect(text(render())).not.toContain("The request waiting for approval is replaced");
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[0]).toMatchObject({ url: "/api/northside/extras/extra-a/correct", body: { reason: "response_to_rejection", requestId: "extra-a-request" } });
+  });
+  it("is not offered when the price still matches the order, nor to other roles", async () => {
+    expect((await open(held(null, { needsReprice: false }))).button()).toBeUndefined();
+    for (const role of ["supervisor", "commercial_manager", "operative"]) {
+      hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
+      expect((await open(held(null), role)).button()).toBeUndefined();
+    }
+  });
+  it("retries with the same command after an uncertain answer, and a new one after a refusal or an edit", async () => {
+    const f = await open(held("rejected"), "surveyor", [{ ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }, { ok: false, status: 409, code: "STALE_REVISION" }]);
+    f.button()!.props.onClick!(); await settle();
+    f.button()!.props.onClick!(); await settle();
+    expect(text(render())).toContain("correct the price again (STALE_REVISION)");
+    f.button()!.props.onClick!(); await settle();
+    f.change("correct-qty", "3");
+    f.button()!.props.onClick!(); await settle();
+    const ids = f.posts.map(p => p.body.commandId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[1]);
+    expect(ids[3]).not.toBe(ids[2]);
+    expect(f.posts[3]!.body).toMatchObject({ quantity: 3 });
+  });
 });
