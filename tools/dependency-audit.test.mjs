@@ -76,7 +76,9 @@ const TAR_IDS = [
   ["GHSA-ffhw-4r4q-5cwv", "high", ">=8.0.0"],
   ["GHSA-7c32-79xj-j3jp", "high", ">=8.0.2"],
   ["GHSA-72fp-85cc-g945", "high", ">=8.0.0"],
-  ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"]
+  ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"],
+  ["GHSA-xm6h-2993-3ch9", "high", ">=8.0.0"],
+  ["GHSA-9hmx-4f52-v64x", "high", ">=8.0.0"]
 ];
 test("allowlist contains exactly the approved, dated exceptions", () => {
   assert.deepEqual(AUDIT_EXCEPTIONS, [{
@@ -84,6 +86,11 @@ test("allowlist contains exactly the approved, dated exceptions", () => {
     reason: "no patched release; dev/build tooling only; Ben 17 Nov 2026", expires: "2026-12-17",
   }, {
     advisory: "GHSA-ghv9-86vm-4v8m", module: "cross-spawn", severity: "critical", patched: ">=7.1.0",
+    pathPrefix: "apps__mobile>expo>",
+    reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
+    expires: "2026-12-12",
+  }, {
+    advisory: "GHSA-m6qr-m48x-3xhh", module: "cross-spawn", severity: "high", patched: ">=7.1.0",
     pathPrefix: "apps__mobile>expo>",
     reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
     expires: "2026-12-12",
@@ -278,11 +285,12 @@ const tarAll = () => TAR_IDS.map(([id, severity, patched]) => ({
   github_advisory_id: id, module_name: "tar", severity, patched_versions: patched,
   findings: [{ version: "7.5.22", paths: ["apps__mobile>expo>@expo/cli>tar"] }],
 }));
-test("all eighteen tar advisories apply together with the others, and an unlisted tar advisory still fails", () => {
-  const all = [crossSpawn(), terser(), nodeForge(), ...tarAll()];
+test("all twenty tar advisories apply together with the others, and an unlisted tar advisory still fails", () => {
+  const crossSpawn2 = { ...crossSpawn(), github_advisory_id: "GHSA-m6qr-m48x-3xhh", severity: "high" };
+  const all = [crossSpawn(), crossSpawn2, terser(), nodeForge(), ...tarAll()];
   const result = assessFindings(all, crossSpawnDate());
   assert.equal(result.code, 0);
-  assert.match(result.message, /21 named exceptions applied/u);
+  assert.match(result.message, /24 named exceptions applied/u);
   const extra = { ...tarAll()[0], github_advisory_id: "GHSA-new-new-new1" };
   assert.equal(assessFindings([...all, extra], crossSpawnDate()).code, 1);
   assert.equal(assessFindings(all, new Date("2026-12-15T00:00:00Z")).code, 1);
