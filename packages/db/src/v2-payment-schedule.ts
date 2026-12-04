@@ -10,7 +10,8 @@ export const paymentStageV1 = z.strictObject({
   ]),
   trigger: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("acceptance") }),
-    z.strictObject({ kind: z.literal("date"), date: z.iso.date() }),
+    // Desktop Codex P1: year 0000 passes ISO but PostgreSQL can't cast it, which would leave the schedule unreadable.
+    z.strictObject({ kind: z.literal("date"), date: z.iso.date().refine(date => !date.startsWith("0000-")) }),
     z.strictObject({ kind: z.literal("task"), scopeItemId: z.uuid(), taskKey: z.string().min(1).max(40) }),
   ]),
 });
@@ -26,10 +27,12 @@ export const paymentScheduleTaskDoneV1 = z.strictObject({
 });
 // V2-K5B-1: a draft of a deposit or stage invoice, made from the stage's frozen row. Never issued or sent.
 export const stageDraftCommandV1 = z.strictObject({
-  version: z.literal("v2-stage-draft-command.v1"), commandId: z.uuid(), stageIndex: z.number().int().min(0).max(19),
+  version: z.literal("v2-stage-draft-command.v1"), commandId: z.uuid(), quoteRevisionId: z.uuid(),
+  stageIndex: z.number().int().min(0).max(19),
 });
 export const stageDraftWithdrawCommandV1 = z.strictObject({
-  version: z.literal("v2-stage-draft-withdraw-command.v1"), commandId: z.uuid(), stageIndex: z.number().int().min(0).max(19),
+  version: z.literal("v2-stage-draft-withdraw-command.v1"), commandId: z.uuid(), quoteRevisionId: z.uuid(),
+  stageIndex: z.number().int().min(0).max(19),
   draftNo: z.number().int().min(1).max(1000), reason: z.string().trim().min(1).max(200),
 });
 export type PaymentStage = z.infer<typeof paymentStageV1>;
@@ -128,6 +131,7 @@ export function approvalsBeforeDue(facts: ScheduleFact[], frozen: FrozenStage[],
 export function replayPaymentSchedule(total: number, stages: PaymentStage[], facts: ScheduleFact[], now: string,
   frozen: FrozenStage[] = []) {
   const amounts = initialStageAmounts(total, stages);
+  const agreed = [...amounts];
   const due = stages.map(() => false);
   const variations = new Map<string, number>();
   const priorVariations = new Map<string, number>();
@@ -139,9 +143,14 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
   // The carried balance goes into the next change, so a later addition first offsets it.
   const share = (delta: number) => {
     const planned = amounts.map((_, index) => index).filter(index => !due[index]);
-    const weight = planned.reduce((sum, index) => sum + amounts[index]!, 0);
+    // Weights are the planned stages' current amounts. When an omission has taken them all to nothing, a later
+    // change is shared by the agreed amounts instead (desktop Codex P1: revising an £80 omission on two £40 stages to
+    // £20 restores £30 to each, not £0 and £60).
+    const current = planned.reduce((sum, index) => sum + amounts[index]!, 0);
+    const weights = current === 0 ? agreed : amounts;
+    const weight = planned.reduce((sum, index) => sum + weights[index]!, 0);
     const change = money(unallocated + delta).pence;
-    const target = money(weight + change).pence;
+    const target = money(current + change).pence;
     if (!planned.length) { unallocated = change; return; }
     if (target < 0) {
       for (const index of planned) amounts[index] = 0;
@@ -152,7 +161,7 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     let prefix = 0n;
     let assigned = 0;
     planned.forEach((index, position) => {
-      prefix += BigInt(amounts[index]!);
+      prefix += BigInt(weights[index]!);
       const cumulative = position === planned.length - 1 ? target : weight === 0 ? 0 :
         Number(multiplyRatio(BigInt(target), prefix, BigInt(weight), "half_even"));
       amounts[index] = cumulative - assigned;

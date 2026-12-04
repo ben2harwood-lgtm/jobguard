@@ -102,11 +102,11 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
           Confirm task done for this schedule
         </button>}
         {stage.drafts.map(draft => <StageDraftCard key={draft.draftNo} stageLabel={stage.label} draft={draft} busy={busy}
-          onWithdraw={() => void draftCommand({ version: "v2-stage-draft-withdraw-command.v1", stageIndex: index, draftNo: draft.draftNo,
-            reason: "Withdrawn by the builder" }, `withdraw/${index}/${draft.draftNo}`)}/>)}
+          onWithdraw={() => void draftCommand({ version: "v2-stage-draft-withdraw-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index, draftNo: draft.draftNo,
+            reason: "Withdrawn by the builder" }, `withdraw/${view.quoteRevisionId}/${index}/${draft.draftNo}`)}/>)}
         {stage.status === "due" && stage.drafts.every(draft => draft.withdrawnAt) && <button type="button" disabled={busy}
-          onClick={() => void draftCommand({ version: "v2-stage-draft-command.v1", stageIndex: index },
-            `draft/${index}/${stage.drafts.length + 1}`)}>Make draft invoice</button>}
+          onClick={() => void draftCommand({ version: "v2-stage-draft-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index },
+            `draft/${view.quoteRevisionId}/${index}/${stage.drafts.length + 1}`)}>Make draft invoice</button>}
       </li>)}</ol>
       <p>Extras approved before the schedule was set: £{view.schedule.extrasBeforeSchedule} ex-VAT — for a later invoice or the final account.</p>
       <p>Extras since the schedule was set: £{view.schedule.extrasSinceSchedule} ex-VAT</p>

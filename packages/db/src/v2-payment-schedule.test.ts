@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialStageAmounts, paymentScheduleSetV1, projectPaymentSchedule, replayPaymentSchedule, type PaymentStage } from "./v2-payment-schedule.js";
+import { initialStageAmounts, paymentScheduleSetV1, paymentStageV1, projectPaymentSchedule, replayPaymentSchedule, type PaymentStage } from "./v2-payment-schedule.js";
 const stages: PaymentStage[] = ["30", "40", "30"].map((value, index) => ({ label: `Stage ${index}`, split: { kind: "percentage", value }, trigger: { kind: "acceptance" } }));
 const due = (index: number, at = "2026-11-24T12:00:00.000Z") => ({ kind: "due" as const, index, at });
 const extra = (pence: number, at = "2026-11-24T13:00:00.000Z") => ({ kind: "extra" as const, variationId: "extra", pence, at });
@@ -119,6 +119,31 @@ describe("K5A-2 frozen due stages", () => {
     // An addition first, then the omission: the same net either way.
     const reversed = shown([approval("add", 10000, t(2)), revised("o1", -8000, t(3))]);
     expect([reversed.stages[1]!.amount, reversed.unscheduledExtras]).toEqual(["70.00", "0.00"]);
+  });
+
+  it("desktop Codex P1: revising an omission that zeroed every planned stage restores the agreed shares", () => {
+    const stages = ["20", "40", "40"].map((value, index) => ({ label: `Stage ${index}`,
+      split: { kind: "percentage" as const, value }, trigger: { kind: "acceptance" as const } }));
+    const rows = [frozen(0, 1, [], 2000)];
+    const revised = (approvalId: string, pence: number, at: string) =>
+      ({ kind: "extra" as const, variationId: "omit", approvalId, pence, at });
+    const shown = (facts: ReturnType<typeof approval>[]) => projectPaymentSchedule(10000, stages, facts, t(30), rows);
+    // £20 due, two £40 stages planned; an £80 omission takes both to nothing.
+    const omitted = shown([revised("o1", -8000, t(2))]);
+    expect(omitted.stages.map(stage => stage.amount)).toEqual(["20.00", "0.00", "0.00"]);
+    // Revised to £20: £60 comes back, shared £30 and £30 by the agreed 40/40, not £0 and £60.
+    const smaller = shown([revised("o1", -8000, t(2)), revised("o2", -2000, t(3))]);
+    expect(smaller.stages.map(stage => stage.amount)).toEqual(["20.00", "30.00", "30.00"]);
+    expect([smaller.unscheduledExtras, sum(smaller)]).toEqual(["0.00", 8000]);
+    // An addition after the zeroing is shared the same way.
+    const added = shown([revised("o1", -8000, t(2)), approval("add", 1000, t(3))]);
+    expect(added.stages.map(stage => stage.amount)).toEqual(["20.00", "5.00", "5.00"]);
+  });
+
+  it("desktop Codex P1: a year-zero date is refused before it is saved", () => {
+    const stage = (date: string) => ({ label: "Final", split: { kind: "percentage", value: "100" }, trigger: { kind: "date", date } });
+    expect(paymentStageV1.safeParse(stage("0000-01-01")).success).toBe(false);
+    expect(paymentStageV1.safeParse(stage("2027-01-01")).success).toBe(true);
   });
 
   it("an approval in row k's set but not row k-1's lands between due facts k-1 and k (three frozen rows)", () => {

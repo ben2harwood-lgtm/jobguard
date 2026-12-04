@@ -6880,7 +6880,7 @@ test("K5 review: an approval begun before the schedule but committed after it is
   await app.paymentSchedule.set(draftJob, k5TaskDone(view, task));
   const due = await app.paymentSchedule.read(draftJob);
   assert.equal(due.schedule.stages[1].status, "due");
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
   assert.equal(draft.amount, due.schedule.stages[1].amount);
   assert.ok(draft.countedApprovalIds.includes(approvalId), "the draft counts the late-committed approval");
   const { rows: [revision] } = await admin.query("SELECT description FROM app.variation_revision WHERE id=$1", [extra.revisionId]);
@@ -6905,7 +6905,7 @@ test("K5 review: an omission larger than the planned stages takes them to nothin
   await app.paymentSchedule.set(draftJob, k5TaskDone(view, task));
   const [frozen] = await k5bFrozen(draftJob, 1);
   assert.equal(BigInt(frozen.amount), 0n, "the stage freezes at £0, not at its planned amount");
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
   assert.equal(draft.amount, "0.00", "no draft for more than is left to bill");
   const after = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(after.schedule.stages.map(stage => stage.amount), shown.schedule.stages.map(stage => stage.amount));
@@ -7085,9 +7085,13 @@ test("K5A-1 frozen stages keep their amount, and count a newly counted origin on
 });
 
 // V2-K5B-1 (Q58): a due stage gets a draft of its invoice from the frozen row. Nothing is issued, posted or sent.
-const k5bDraft = (stageIndex, commandId = randomUUID()) => ({ version: "v2-stage-draft-command.v1", commandId, stageIndex });
-const k5bWithdraw = (stageIndex, draftNo, commandId = randomUUID()) => ({ version: "v2-stage-draft-withdraw-command.v1",
-  commandId, stageIndex, draftNo, reason: "Fictional K5B-1 withdrawal" });
+// Draft commands name the quote revision the builder is looking at: the job's saved schedule's.
+const k5bRevision = async jobId => (await admin.query("SELECT quote_revision_id FROM app.v2_payment_schedule WHERE job_id = $1",
+  [jobId])).rows[0]?.quote_revision_id ?? randomUUID();
+const k5bDraft = async (jobId, stageIndex, commandId = randomUUID()) => ({ version: "v2-stage-draft-command.v1", commandId,
+  quoteRevisionId: await k5bRevision(jobId), stageIndex });
+const k5bWithdraw = async (jobId, stageIndex, draftNo, commandId = randomUUID()) => ({ version: "v2-stage-draft-withdraw-command.v1",
+  commandId, quoteRevisionId: await k5bRevision(jobId), stageIndex, draftNo, reason: "Fictional K5B-1 withdrawal" });
 const k5bFrozen = async (jobId, index) => (await admin.query(`SELECT amount_pence::text AS amount, counted_approval_ids::text[] AS ids
   FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=$2`, [jobId, index])).rows;
 const k5bMoney = async jobId => (await admin.query(`SELECT
@@ -7108,7 +7112,7 @@ test("K5B-1 done when: the deposit's draft equals its frozen row; withdraw and d
   const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
   const [frozen] = await k5bFrozen(draftJob, 0);
   const path = `/api/jobs/${draftJob}/payment-schedule`;
-  const first = await json(await request(path, { cookies, csrf: csrfToken, body: k5bDraft(0) }));
+  const first = await json(await request(path, { cookies, csrf: csrfToken, body: await k5bDraft(draftJob, 0) }));
   assert.equal(first.draftNo, 1);
   assert.equal(k5Pence(first.amount), BigInt(frozen.amount));
   assert.deepEqual([...first.countedApprovalIds].sort(), [...frozen.ids].sort());
@@ -7117,10 +7121,10 @@ test("K5B-1 done when: the deposit's draft equals its frozen row; withdraw and d
   assert.deepEqual(read.schedule.stages[0].drafts.map(draft => draft.draftNo), [1]);
   assert.equal(read.schedule.stages[0].drafts[0].amount, read.schedule.stages[0].amount, "the draft shows what the screen showed");
   // A second draft while one is live is refused; withdraw, then draft 2 has the same frozen amount.
-  assert.equal((await json(await request(path, { cookies, csrf: csrfToken, body: k5bDraft(0) }), 409)).code, "STAGE_DRAFT_LIVE");
-  const withdrawn = await app.paymentSchedule.set(draftJob, k5bWithdraw(0, 1));
+  assert.equal((await json(await request(path, { cookies, csrf: csrfToken, body: await k5bDraft(draftJob, 0) }), 409)).code, "STAGE_DRAFT_LIVE");
+  const withdrawn = await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
   assert.ok(withdrawn.withdrawnAt);
-  const second = await app.paymentSchedule.set(draftJob, k5bDraft(0));
+  const second = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
   assert.equal(second.draftNo, 2);
   assert.equal(second.amount, first.amount);
   assert.deepEqual(await k5bFrozen(draftJob, 0), [frozen], "the frozen row never changes");
@@ -7140,7 +7144,7 @@ test("K5B-1 a date stage due earlier is frozen at the due moment by the first re
   await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
   const shown = await app.paymentSchedule.read(draftJob);
   assert.equal(shown.schedule.stages[1].status, "due");
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
   assert.equal(draft.amount, shown.schedule.stages[1].amount, "the draft equals the projection shown before the press");
   const [frozen] = await k5bFrozen(draftJob, 1);
   assert.equal(k5Pence(draft.amount), BigInt(frozen.amount));
@@ -7208,13 +7212,21 @@ for (const commitsFirst of [true, false]) {
 
 test("K5B-1 refusals: a stage not due, the database without a frozen row or with a different amount, replay and conflict, append only", async () => {
   const { app, draftJob, view } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
-  await assert.rejects(app.paymentSchedule.set(draftJob, k5bDraft(1)), { code: "STAGE_NOT_DUE" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1)), { code: "STAGE_NOT_DUE" });
   assert.equal((await k5bFrozen(draftJob, 1)).length, 0, "nothing frozen");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n, 0);
-  await assert.rejects(app.paymentSchedule.set(draftJob, k5bDraft(7)), { code: "SCHEDULE_INVALID" });
-  await assert.rejects(app.paymentSchedule.set(draftJob, k5bWithdraw(0, 1)), { code: "STAGE_DRAFT_NOT_FOUND" });
-  const command = k5bDraft(0);
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 7)), { code: "SCHEDULE_INVALID" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1)), { code: "STAGE_DRAFT_NOT_FOUND" });
+  // Desktop Codex P1: a tab still showing another accepted quote's schedule can neither draft nor withdraw here.
+  const elsewhere = { quoteRevisionId: randomUUID() };
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...await k5bDraft(draftJob, 0), ...elsewhere }), { code: "SCHEDULE_STALE" });
+  assert.equal((await k5bFrozen(draftJob, 0)).length, 0, "a stale draft freezes nothing");
+  const command = await k5bDraft(draftJob, 0);
   const made = await app.paymentSchedule.set(draftJob, command);
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...await k5bWithdraw(draftJob, 0, made.draftNo), ...elsewhere }),
+    { code: "SCHEDULE_STALE" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft_withdrawal WHERE job_id=$1",
+    [draftJob])).rows[0].n, 0, "a stale withdrawal withdraws nothing");
   assert.deepEqual(await app.paymentSchedule.set(draftJob, command), made, "a replay returns the stored draft");
   await assert.rejects(app.paymentSchedule.set(draftJob, { ...command, stageIndex: 1 }), { code: "STAGE_DRAFT_COMMAND_CONFLICT" });
   const actor = (await admin.query("SELECT actor_membership_id AS id FROM app.v2_stage_invoice_draft WHERE command_id=$1", [command.commandId])).rows[0].id;
@@ -7231,11 +7243,11 @@ test("K5B-1 refusals: a stage not due, the database without a frozen row or with
 
 test("K5B-1 the second firm sees and writes no draft or withdrawal, and 2121 reruns without change", async () => {
   const { app, draftJob, view } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
-  await app.paymentSchedule.set(draftJob, k5bDraft(0));
-  await app.paymentSchedule.set(draftJob, k5bWithdraw(0, 1));
+  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
   const outsider = await signIn("second-builder");
   const otherApp = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
-  await assert.rejects(otherApp.paymentSchedule.set(draftJob, k5bDraft(0)), { code: "NOT_FOUND" });
+  await assert.rejects(otherApp.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0)), { code: "NOT_FOUND" });
   const { context: otherPractice } = await authenticatePracticeSession(runtime, outsider.sessionId);
   for (const context of [otherPractice, outsider.realContext]) {
     const query = (sql, values) => withTenant(runtime, context, db => db.$client.query(sql, values));
@@ -7268,7 +7280,7 @@ test("K5B-1 a draft lists only extras approved since the schedule; a draft's com
   const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
   const triggers = [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }];
   await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, triggers));
-  const draft = await fixture.app.paymentSchedule.set(fixture.draftJob, k5bDraft(0));
+  const draft = await fixture.app.paymentSchedule.set(fixture.draftJob, await k5bDraft(fixture.draftJob, 0));
   assert.deepEqual(draft.extras, [], "an extra approved before the schedule is not in this draft");
   const used = draft.commandId;
   await assert.rejects(fixture.app.paymentSchedule.set(fixture.draftJob, { ...k5Command(view, triggers), commandId: used }), { code: "SCHEDULE_REPLAY_CONFLICT" });
@@ -7301,7 +7313,7 @@ test("K5 repair: a stage on an approved extra's task can be set, confirmed and d
   const after = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(after.schedule.stages.map(stage => stage.status), ["due", "due", "planned"]);
   const [frozen] = await k5bFrozen(draftJob, 1);
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
   assert.equal(k5Pence(draft.amount), BigInt(frozen.amount), "the extra's stage drafts from its frozen row");
   // The database still binds a confirmation to this job's schedule: another job's revision is refused.
   const other = await k5AcceptedJob();
@@ -7343,7 +7355,7 @@ test("K5 repair: drafting a date stage late keeps the shown amount when an earli
   assert.deepEqual(taskRow.ids, [], "the task froze without the approval");
   const shown = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(shown.schedule.stages.map(stage => stage.status), ["due", "due", "planned"]);
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(0));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
   assert.equal(draft.amount, shown.schedule.stages[0].amount, "the draft equals the amount shown before the press");
   assert.deepEqual(draft.countedApprovalIds, [], "the late approval stays after the task freeze");
   const after = await app.paymentSchedule.read(draftJob);
@@ -7395,7 +7407,7 @@ test("K5 repair: a draft lists each extra once, at its latest counted revision, 
   const { rows: [{ ids }] } = await admin.query(`SELECT array_agg(id::text) AS ids FROM app.variation_approval
     WHERE job_id=$1 AND variation_id=$2`, [draftJob, extra.variationId]);
   assert.equal(ids.length, 2, "two approved revisions of one extra");
-  const draft = await app.paymentSchedule.set(draftJob, k5bDraft(1));
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1));
   assert.deepEqual([...draft.countedApprovalIds].sort(), [...ids].sort(), "the draft counts both approvals");
   assert.deepEqual(draft.extras, ["Fictional K5 extra, revised"], "one line, the latest counted revision");
   await revise("Fictional K5 extra, revised again", 20000, second);
