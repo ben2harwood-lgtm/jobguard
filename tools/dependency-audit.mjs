@@ -25,7 +25,9 @@ const TAR_ADVISORIES = [
   ["GHSA-ffhw-4r4q-5cwv", "high", ">=8.0.0"],
   ["GHSA-7c32-79xj-j3jp", "high", ">=8.0.2"],
   ["GHSA-72fp-85cc-g945", "high", ">=8.0.0"],
-  ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"]
+  ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"],
+  ["GHSA-xm6h-2993-3ch9", "high", ">=8.0.0"],
+  ["GHSA-9hmx-4f52-v64x", "high", ">=8.0.0"]
 ];
 const tarException = ([advisory, severity, patched]) => Object.freeze({
   advisory,
@@ -51,6 +53,14 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   module: "cross-spawn",
   severity: "critical",
   // The fix (7.1.0, published 28 Nov 2026) is still inside the 14-day minimumReleaseAge, so it cannot be installed yet.
+  patched: ">=7.1.0",
+  pathPrefix: "apps__mobile>expo>",
+  reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-12",
+}), Object.freeze({
+  advisory: "GHSA-m6qr-m48x-3xhh",
+  module: "cross-spawn",
+  severity: "high",
   patched: ">=7.1.0",
   pathPrefix: "apps__mobile>expo>",
   reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
