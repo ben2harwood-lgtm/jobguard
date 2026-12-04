@@ -57,26 +57,34 @@ const statements = p("enterprise-fee-posting.integration", "ENT-11b self-attack:
 const promotions = p("connector-promotion.integration", "refuses a tenant-B principal in a tenant-A promotion transaction before importing or writing either tenant");
 const promotionsScope = p("connector-promotion.integration", "hides foreign/altered event identities, refuses removed members and unauthorized members without writes");
 
+const workspace = p("contractor.integration", "isolates two contractor tenants and one small-builder tenant, including scoped IDs and pooled context");
+const bundle = p("evidence-bundle-screen.integration", "checks actual approvals read-only, preserves absences, and refuses inaccessible/foreign jobs before reading objects");
+const sorSearch = p("site-extra-order-check.integration", "[C11] another tenant's context, an unstamped context");
+const sorSearchScope = p("site-extra-order-check.integration", "[C10] ");
+const sorRecent = p("site-extra-recent-items.integration", "empty history is successful; search and recents have identical target refusals");
+const customerLink = p("contractor-parties.integration", "denies foreign tenant/job, revoked membership, unlinked client and wrong payer without effects");
+const customerLinkScope = p("contractor-parties.integration", "DW3 denies unresolved job scopes, all excluded roles and unknown IDs identically");
+const practiceRevoke = p("contractor-practice-session.integration", "[PH11] all revoke refusals are indistinguishable and write nothing");
 const financeOnly = "finance and tenant-wide roles only; there is no narrower scope to cross";
 const companyAdmin = "company administration is tenant-wide by design (owner/admin)";
 
 const J = "/api/contractor/jobs/[id]";
 const X = `${J}/site-extras/[extraId]`;
 export const separationRegistry: Readonly<Record<string, Entry>> = {
-  "GET /api/contractor": { company: sep("C5-G1 contractor workspace"), scope: wide(companyAdmin) },
-  "POST /api/contractor": { company: sep("C5-G1 contractor workspace"), scope: wide(companyAdmin) },
+  "GET /api/contractor": { company: workspace, scope: wide(companyAdmin) },
+  "POST /api/contractor": { company: workspace, scope: wide(companyAdmin) },
   "GET /api/contractor/audit-exports": { company: audit, scope: auditRoles },
   "POST /api/contractor/audit-exports": { company: audit, scope: auditRoles },
   "POST /api/contractor/baseline": { company: baseline, scope: dashboardScope },
   "POST /api/contractor/baseline/compare": { company: baseline, scope: dashboardScope },
-  "POST /api/contractor/clients/[clientId]/customer-link": { company: sep("C5-G6 customer link"), scope: sep("C5-G6 customer link") },
+  "POST /api/contractor/clients/[clientId]/customer-link": { company: customerLink, scope: customerLinkScope },
   "POST /api/contractor/dashboard": { company: dashboard, scope: dashboardScope },
   "GET /api/contractor/extra-work-list": { company: commercialReads, scope: commercialReads },
   [`GET ${J}/assignments`]: { company: assignments, scope: schedulingScope },
   [`GET ${J}/billing`]: { company: billingCompany, scope: wide(financeOnly) },
   [`GET ${J}/billing/[action]`]: { company: billingSame, scope: wide(financeOnly) },
   [`POST ${J}/billing/[action]`]: { company: billingCompany, scope: wide(financeOnly) },
-  [`GET ${J}/bundle-check`]: { company: sep("C5-G5 bundle check"), scope: sep("C5-G5 bundle check") },
+  [`GET ${J}/bundle-check`]: { company: bundle, scope: bundle },
   [`GET ${J}/duplicate-candidates`]: { company: duplicates, scope: duplicates },
   [`POST ${J}/duplicate-candidates`]: { company: duplicates, scope: duplicates },
   [`POST ${J}/duplicate-dispositions`]: { company: dispositions, scope: dispositions },
@@ -111,14 +119,14 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   [`GET ${J}/site-visits`]: { company: visitCompany, scope: schedulingScope },
   [`POST ${J}/site-visits/start`]: { company: visitCompany, scope: visitScope },
   [`POST ${J}/site-visits/[visitId]/complete`]: { company: visitCompany, scope: visitScope },
-  [`GET ${J}/sor-items`]: { company: sep("C5-G2 rate codes"), scope: sep("C5-G2 rate codes") },
-  [`GET ${J}/sor-items/recent`]: { company: sep("C5-G2 rate codes"), scope: sep("C5-G2 rate codes") },
+  [`GET ${J}/sor-items`]: { company: sorSearch, scope: sorSearchScope },
+  [`GET ${J}/sor-items/recent`]: { company: sorRecent, scope: sorRecent },
   [`GET ${J}/supervisor-queries`]: { company: supervisorQuery, scope: supervisorQuery },
   [`POST ${J}/supervisor-queries`]: { company: supervisorQuery, scope: supervisorQuery },
   "GET /api/contractor/practice/acting-as": { company: actingAs, scope: actingAsTarget },
   "POST /api/contractor/practice/acting-as/end": { company: actingAs, scope: actingAsTarget },
   "POST /api/contractor/practice/workers/[workerId]/acting-as": { company: actingAs, scope: actingAsTarget },
-  "POST /api/contractor/practice/session/revoke": { company: sep("C5-G8 practice session revoke"), scope: wide("a practice session is one company's own sign-in; no narrower scope") },
+  "POST /api/contractor/practice/session/revoke": { company: practiceRevoke, scope: wide("a practice session is one company's own sign-in; no narrower scope") },
   "GET /api/contractor/site/jobs": { company: visitCompany, scope: visitScope },
   "GET /api/contractor/sor-versions": { company: sep("C5-G2 rate codes"), scope: wide(companyAdmin) },
   "POST /api/contractor/sor-versions": { company: sep("C5-G2 rate codes"), scope: wide(companyAdmin) },
@@ -181,9 +189,9 @@ describe("EP-C5 contractor route separation registry", () => {
   });
 
   it("refuses an unlisted route, a stale entry and a proof title that is not a test", async () => {
-    const titledTrue = titled('it("C5-G1 contractor workspace refuses", async () => {})', "C5-G1 contractor workspace");
+    const titledTrue = titled('it("C5-G2 rate codes refuse", async () => {})', "C5-G2 rate codes");
     expect(titledTrue).toBe(true);
-    expect(titled('// "C5-G1 contractor workspace" in a comment', "C5-G1 contractor workspace")).toBe(false);
+    expect(titled('// "C5-G2 rate codes" in a comment', "C5-G2 rate codes")).toBe(false);
     expect(titled('it.each([1, 2])("[PW6] foreign target %s", () => {})', "[PW6] foreign target")).toBe(true);
   });
 });
