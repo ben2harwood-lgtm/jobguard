@@ -6806,6 +6806,21 @@ test("e9: a failure after the withdrawal commits finishes on the next resume wit
   assert.deepEqual((await e9Drafts(jobId)).map(d => d.state).sort(), ["priced", "rejected"]);
 });
 
+// Since 2116 (V2-EXTRAS-GUARD), Extras refuses "Change price" on an extra a choice withdrew, so the revival these tests
+// recover from can no longer be made. Each one first proves the refusal through the real choice flow, then plants the
+// same re-price with only the guard's revision trigger off, as data made before 2116 would be, so E9's recovery stays proven.
+async function e9RepriceWithdrawn(app, jobId, body) {
+  const before = await e9Rows(jobId);
+  await assert.rejects(app.variation.command(jobId, body), { code: "VARIATION_WITHDRAWN_BY_CHOICE" });
+  assert.deepEqual(await e9Rows(jobId), before, "the refused re-price writes nothing");
+  await admin.query("ALTER TABLE app.variation_revision DISABLE TRIGGER v2_extras_guard");
+  try {
+    return await app.variation.command(jobId, body);
+  } finally {
+    await admin.query("ALTER TABLE app.variation_revision ENABLE TRIGGER v2_extras_guard");
+  }
+}
+
 test("e9: a builder re-price after a committed withdrawal never sticks the choice", async () => {
   const { jobId, choices: real, command, sessionId, app } = await e9Setup();
   const { choices: [over] } = await real.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
@@ -6813,7 +6828,7 @@ test("e9: a builder re-price after a committed withdrawal never sticks the choic
   await assert.rejects(broken.command(jobId, command(1, { chosen: { item: "Fictional zellige tile", amount: "40.00" } })), { code: "SEAM" });
   // Before E9 retries, the builder uses "Change price" in Extras on the withdrawn extra.
   const old = (await app.variation.get(jobId)).variations.find(item => item.id === over.draft.variationId);
-  await app.variation.command(jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId: randomUUID(),
+  await e9RepriceWithdrawn(app, jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId: randomUUID(),
     expectedRevisionId: old.currentRevisionId, description: old.description,
     price: { quantity: "6", unit: "m2", unitRatePence: 500, direction: "addition" } });
   const repriced = (await app.variation.get(jobId)).variations.find(item => item.id === old.id);
@@ -6860,7 +6875,7 @@ async function e9ReviveWithdrawn(approve) {
   const old = (await app.variation.get(jobId)).variations.find(item => item.id === over.draft.variationId);
   assert.equal(old.state, "rejected");
   const revisionId = randomUUID();
-  await app.variation.command(jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId,
+  await e9RepriceWithdrawn(app, jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId,
     expectedRevisionId: old.currentRevisionId, description: old.description,
     price: { quantity: "6", unit: "m2", unitRatePence: 500, direction: "addition" } });
   if (approve) await app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: old.id,
@@ -6908,7 +6923,7 @@ async function e9RaceAfterLook(approve) {
   const old = stale.variations.find(item => item.id === over.draft.variationId);
   assert.equal(old.state, "rejected");
   const revisionId = randomUUID();
-  await app.variation.command(jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId,
+  await e9RepriceWithdrawn(app, jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId,
     expectedRevisionId: old.currentRevisionId, description: old.description,
     price: { quantity: "6", unit: "m2", unitRatePence: 500, direction: "addition" } });
   if (approve) await app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: old.id,
@@ -6954,7 +6969,7 @@ test("e9: after a withdrawn extra is re-approved in Extras, the next over-allowa
   const old = (await app.variation.get(jobId)).variations.find(item => item.id === over.draft.variationId);
   assert.equal(old.state, "rejected");
   const revisionId = randomUUID();
-  await app.variation.command(jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId,
+  await e9RepriceWithdrawn(app, jobId, { version: "variation-command.v1", action: "revise", variationId: old.id, revisionId,
     expectedRevisionId: old.currentRevisionId, description: old.description,
     price: { quantity: "6", unit: "m2", unitRatePence: 500, direction: "addition" } });
   await app.variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: old.id,
