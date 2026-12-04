@@ -89,6 +89,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2114_v2_crew_brief_translation.sql", import.meta.url), "utf8"));
   // V2-Q92 the firm's price book (2095), after the firm lock.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2095_v2_price_book.sql", import.meta.url), "utf8"));
+  // V2-Q93 a quote line can say its rate came from the price book (2117), after the book.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2117_v2_price_book_provenance.sql", import.meta.url), "utf8"));
   // Q99 V2-CUST-LINK (2103): main's six customer-link routines, with only their database-name predicate widened.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2103_v2_customer_link.sql", import.meta.url), "utf8"));
   // V2-K4: local-only chasing tables, after the checked V2 boundary.
@@ -97,6 +99,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   // V2-SQ-E quote laid out by room (2113).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2113_v2_quote_section.sql", import.meta.url), "utf8"));
+  // V2-EXTRAS-GUARD (2116): Extras' price, approve and withdraw refuse a closed job, and a re-price of an extra a choice withdrew.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

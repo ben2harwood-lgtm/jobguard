@@ -180,6 +180,44 @@ describe("V2-Q92 price book", () => {
     }
   });
 
+  it("when the line carries its quantity, a number in front of the name must be that quantity (Q93)", () => {
+    const door = rate({ name: "Panel door", trade: "Carpentry", pencePerUnit: 12_000 });
+    const socket = rate();
+    const priced = (description: string, quantity: string | null, trade = "Carpentry") =>
+      priceFromBook([line({ description, trade, unit: null, quantity })], [door, socket])[0];
+    // "Fit 3 panel doors" said as one item is one three-panel door; with no quantity the count is not confirmed.
+    for (const [description, quantity] of [["Fit 3 panel doors", "1"], ["Fit 3 panel doors", null], ["Fit three panel doors", "2"],
+      ["Fit 3 panel doors", "3 doors"]] as const) {
+      expect(priced(description, quantity)).toEqual(expect.objectContaining({ source: "needs_price", reason: "no_rate" }));
+    }
+    for (const [description, quantity] of [["Fit 3 panel doors", "3"], ["Fit three panel doors", "3"], ["Fit 3 panel doors", "3.00"],
+      ["Panel door", null], ["Fit panel doors", "4"], ["Fit one panel door", "1"]] as const) {
+      expect(priced(description, quantity)).toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 12_000 }));
+    }
+    expect(priced("Fit 1,200 double sockets", "1200", "Electrics")).toEqual(expect.objectContaining({ source: "price_book" }));
+    // A caller that sends no quantity field keeps the plain rule.
+    expect(priceFromBook([line({ description: "Fit 3 panel doors", trade: "Carpentry", unit: null })], [door])[0])
+      .toEqual(expect.objectContaining({ source: "price_book" }));
+  });
+
+  it("a labour line's numbers must be its quantity when it carries one (desktop review on #1180)", () => {
+    const day = rate({ kind: "labour", name: "Electrician day", unit: "day", pencePerUnit: 30_000 });
+    const priced = (description: string, quantity?: string | null) =>
+      priceFromBook([line({ description, unit: "days", ...(quantity === undefined ? {} : { quantity }) })], [day])[0];
+    for (const [description, quantity] of [["3 electrician days", "1"], ["Three electrician days", null], ["Electrician for 2 days", "3"],
+      ["1.5 electrician days", "1.5"], ["1.1 electrician days", "1"], ["2.2 electrician days", "2"], ["1/2 electrician day", "1"],
+      ["Electrician 3days", "1"], ["Electrician x3 days", "1"], ["Electrician days x3", "1"],
+      ["3x electrician days", "3"], ["Electrician half day", "1"], ["Electrician for a couple of days", "2"]] as const) {
+      expect(priced(description, quantity)).toEqual(expect.objectContaining({ source: "needs_price", reason: "no_rate" }));
+    }
+    for (const [description, quantity] of [["3 electrician days", "3"], ["Three electrician days", "3"], ["Electrician days", "4"],
+      ["Electrician days", null]] as const) {
+      expect(priced(description, quantity)).toEqual(expect.objectContaining({ source: "price_book", unitPricePence: 30_000 }));
+    }
+    // A caller that sends no quantity field keeps the plain rule.
+    expect(priced("3 electrician days")).toEqual(expect.objectContaining({ source: "price_book" }));
+  });
+
   it("labour never takes a line that an item in the same unit names just as closely but does not fit (Q92-FIX-2)", () => {
     const fitted = rate({ name: "Fencing", trade: "Groundworks", unit: "day", pencePerUnit: 45_000 });
     const labour = rate({ kind: "labour", name: "Fencing day", trade: "Groundworks", unit: "day", pencePerUnit: 20_000 });

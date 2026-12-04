@@ -20,7 +20,7 @@ const storedAcceptancesV1 = z.array(z.object({
   acceptedAt: z.iso.datetime(), recordHash: digest, baselineHash: digest,
   policyVersion: z.literal("rate-baseline.v1"), provenance: z.literal("suggestion_accepted"), environment: z.literal("synthetic_demo"),
   sources: z.array(z.object({ observationId: uuid, jobId: uuid, scopeItemId: uuid,
-    sourceScopeRevisionId: uuid, provenance: z.enum(["entered", "suggestion_accepted"]) }).strict()).min(3),
+    sourceScopeRevisionId: uuid, provenance: z.enum(["entered", "suggestion_accepted", "price_book"]) }).strict()).min(3),
 }).strict());
 const observationSql = `SELECT coalesce(jsonb_agg(jsonb_build_object(
  'version','rate-observation.v1','id',o.id,'tenantId',o.tenant_id,'jobId',o.job_id,
