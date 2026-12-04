@@ -20,13 +20,21 @@ const hooks = vi.hoisted(() => {
       if (!(index in slots)) slots[index] = initial;
       return [slots[index], (value: unknown) => { slots[index] = typeof value === "function" ? (value as (old: unknown) => unknown)(slots[index]) : value; }];
     },
+    useRef(initial: unknown) { const index = cursor++; if (!(index in slots)) slots[index] = { current: initial }; return slots[index]; },
+    useCallback(fn: unknown, deps: unknown[]) {
+      const index = cursor++, old = slots[index] as { fn: unknown; deps: unknown[] } | undefined;
+      if (!old || !deps.every((value, i) => Object.is(value, old.deps[i]))) slots[index] = { fn, deps };
+      return (slots[index] as { fn: unknown }).fn;
+    },
     useEffect(callback: () => (() => void) | void, deps: unknown[]) {
       const index = cursor++, old = slots[index] as unknown[] | undefined;
       if (!old || !deps.every((value, i) => Object.is(value, old[i]))) { slots[index] = deps; effects.push(() => { callback(); }); }
     },
   };
 });
-vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useState: (initial: unknown) => hooks.useState(initial), useEffect: (callback: () => (() => void) | void, deps: unknown[]) => hooks.useEffect(callback, deps) }));
+vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useState: (initial: unknown) => hooks.useState(initial), useEffect: (callback: () => (() => void) | void, deps: unknown[]) => hooks.useEffect(callback, deps),
+  useRef: (initial: unknown) => hooks.useRef(initial), useCallback: (fn: unknown, deps: unknown[]) => hooks.useCallback(fn, deps) }));
+vi.mock("next/link", () => ({ default: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === "jg_session" && stub.cookie ? { value: stub.cookie } : undefined }) }));
@@ -37,7 +45,10 @@ vi.mock("../lib/workspace-server", () => ({ workspaceApplication: async () => ({
 import { GET as session } from "../api/session/route";
 import { GET as jobs } from "../api/jobs/route";
 import { GET as decisions } from "../api/decisions/route";
-import { readJson, useJobs, useWorkspace } from "./designed-ui";
+import { MessagesEntry, Panel, readJson, useJobs, useWorkspace, type Workspace } from "./designed-ui";
+import { DecisionInbox } from "../ui/decision-inbox";
+import * as React from "react";
+import type { ReactElement, ReactNode } from "react";
 import { sessionResponseV1 } from "../lib/contracts";
 import { NextRequest } from "next/server";
 
@@ -52,6 +63,14 @@ const fetches = vi.fn(async (url: string, init?: RequestInit) => {
   return routes[path]!(new NextRequest(`https://practice.invalid${url}`, init as never));
 });
 const listeners = new Map<string, Set<() => void>>();
+const documentStub = { visibilityState: "visible", addEventListener: (name: string, fn: () => void) => windowStub.addEventListener(`doc:${name}`, fn), removeEventListener: (name: string, fn: () => void) => windowStub.removeEventListener(`doc:${name}`, fn) };
+// Every element key and text in a rendered tree, without rendering any component.
+const collect = (node: ReactNode, out: string[] = []): string[] => {
+  if (Array.isArray(node)) { for (const child of node) collect(child, out); return out; }
+  if (typeof node === "string" || typeof node === "number") { out.push(String(node)); return out; }
+  if (node && typeof node === "object" && "props" in node) { const element = node as ReactElement<{ children?: ReactNode }>; if (element.key) out.push(`key:${element.key}`); collect(element.props.children, out); }
+  return out;
+};
 const windowStub = { addEventListener: (name: string, fn: () => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(fn); },
   removeEventListener: (name: string, fn: () => void) => { listeners.get(name)?.delete(fn); } };
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -60,7 +79,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
   vi.stubGlobal("fetch", fetches);
-  vi.stubGlobal("window", windowStub); listeners.clear(); hooks.reset(); hooksOn.beforeDecisions = undefined;
+  vi.stubGlobal("window", windowStub); vi.stubGlobal("document", documentStub); vi.stubGlobal("React", React); listeners.clear(); hooks.reset(); hooksOn.beforeDecisions = undefined;
   stub.parties.mockImplementation(async ({ sessionId }: { sessionId: string }) => ({ jobs: [job(sessionId)] }));
   stub.decisions.mockImplementation(async () => ({ version: "decision-inbox.v1", decisions: [{ id: `finding-of-${stub.cookie}` }], counts: { mandatory: 0, advisory: 0, pending: 1 } }));
 });
@@ -109,4 +128,47 @@ it("a switch between the session read and the decisions read never mounts the pa
   run(); await settle(); await settle();
   expect(run()).toEqual({ state: "changed" });
   expect(stub.decisions).not.toHaveBeenCalled();
+});
+
+it("a sign-out between the session read and the decisions read shows the signed-out screen, not the old workspace", async () => {
+  stub.cookie = SESSION_A;
+  hooksOn.beforeDecisions = () => { stub.cookie = undefined; };
+  const run = () => { hooks.render(); const [load] = useWorkspace(); hooks.flush(); return load; };
+  run(); await settle(); await settle();
+  expect(run()).toEqual({ state: "signed-out" });
+});
+
+it("a session answer without a page binding never loads a designed workspace or reads decisions unbound", async () => {
+  stub.cookie = SESSION_A;
+  routes2["/api/session"] = async () => { const body = await (await session()).json() as Record<string, unknown>; delete body.pageSession; return Response.json(body); };
+  try {
+    const run = () => { hooks.render(); const [load] = useWorkspace(); hooks.flush(); return load; };
+    run(); await settle(); await settle();
+    expect(run()).toEqual({ state: "error" });
+    expect(fetches.mock.calls.map(([url]) => url)).toEqual(["/api/session"]);
+  } finally { routes2["/api/session"] = () => session(); }
+});
+
+it("Messages on a screen with no verified workspace (session changed, signed out, loading) reads nothing", async () => {
+  const placeholder = MessagesEntry({ workspace: null, focus: "doc", close: () => undefined });
+  expect(placeholder.type).toBe(Panel);
+  expect(collect(placeholder).join(" ")).not.toMatch(/Sent/u);
+  expect(fetches).not.toHaveBeenCalled();
+  const workspace = { tenantId: SHARED_TENANT, pending: 0, decisions: null, session: { version: 1, principal: { displayName: "A" }, tenants: [], pageSession: "p" } } as Workspace;
+  expect((MessagesEntry({ workspace, focus: null, close: () => undefined }).type as { name: string }).name).toBe("MessagesPanel");
+});
+
+it("the mounted Check inbox hides its decisions while revalidating on tab return, and keeps them hidden after a sign-out", async () => {
+  const pageA = await loadPage(SESSION_A);
+  const props = { close: () => undefined, tenantId: SHARED_TENANT, onCounts: () => undefined, pageSession: pageA };
+  const run = () => { hooks.render(); const tree = DecisionInbox(props); hooks.flush(); return collect(tree); };
+  run(); await settle();
+  expect(run()).toContain(`key:finding-of-${SESSION_A}`);
+  stub.cookie = undefined; // another tab signed out
+  for (const fn of listeners.get("focus") ?? []) fn();
+  expect(run()).not.toContain(`key:finding-of-${SESSION_A}`); // hidden while the bound read is pending
+  await settle();
+  const after = run();
+  expect(after).not.toContain(`key:finding-of-${SESSION_A}`);
+  expect(after).toContain("You are signed out. Sign in again to see decisions.");
 });

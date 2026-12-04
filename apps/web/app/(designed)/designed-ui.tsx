@@ -144,11 +144,13 @@ export function useWorkspace(): [Load, () => void] {
     (async () => {
       try {
         const session = sessionResponseV1.parse(await readJson("/api/session"));
+        // A designed page only works bound to its session: without a binding every later read would be unbound.
+        if (!session.pageSession) throw new Error("UNAVAILABLE");
         const tenantId = chosenTenant(session);
         if (!tenantId) throw new Error("UNAVAILABLE");
         // A switch in another tab between these two reads is refused (409): never mount this page for the old session.
         const decisions = await readJson(`/api/decisions?tenantId=${encodeURIComponent(tenantId)}`, undefined, session.pageSession).then(raw => decisionsV1.parse(raw))
-          .catch((error: unknown) => { if (error instanceof Error && error.message === "SESSION_CHANGED") throw error; return null; });
+          .catch((error: unknown) => { if (error instanceof Error && (error.message === "SESSION_CHANGED" || error.message === "UNAUTHENTICATED")) throw error; return null; });
         if (current) setLoad({ state: "ready", workspace: { session, tenantId, pending: decisions?.counts.pending ?? 0, decisions } });
       } catch (error) {
         const code = error instanceof Error ? error.message : "";
@@ -369,7 +371,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>
     {panel === "search" && <SearchPanel tenantId={workspace?.tenantId ?? ""} pageSession={workspace?.session.pageSession} close={() => setPanel(null)}/>}
-    {panel === "messages" && <MessagesPanel focus={sentFocus} close={() => setPanel(null)}/>}
+    {panel === "messages" && <MessagesEntry workspace={workspace} focus={sentFocus} close={() => setPanel(null)}/>}
     {panel === "settings" && workspace && <SettingsPanel workspace={workspace} close={() => setPanel(null)}/>}
   </div>;
 }
@@ -385,6 +387,15 @@ const practiceSentV1 = z.object({ items: z.array(z.object({ kind: z.literal("quo
   status: z.enum(["queued", "simulated_delivery", "outcome_unknown", "cancelled"]), practice: z.literal(true) })) });
 type PracticeSent = z.infer<typeof practiceSentV1>["items"][number];
 const SENT_STATUS: Record<PracticeSent["status"], string> = { simulated_delivery: "Shown as sent", queued: "Waiting in the practice queue", outcome_unknown: "Outcome unknown, check it", cancelled: "Cancelled" };
+
+/**
+ * Messages only for a verified workspace. The loading, signed-out, changed and error screens (and the fixture-only
+ * mocks) have none, so they read nothing: Sent would otherwise answer for whatever cookie the browser now holds.
+ */
+export function MessagesEntry({ workspace, focus, close }: { workspace: Workspace | null; focus: string | null; close: () => void }) {
+  if (!workspace) return <Panel title="Your messages" text="Open your practice workspace to see what you’ve sent. Nothing is read until it has loaded." close={close}/>;
+  return <MessagesPanel focus={focus} close={close}/>;
+}
 
 /** V2-SQ-A: Messages gains a Sent view of what this practice firm has "sent". Read only; every row says it was practice. */
 function MessagesPanel({ focus, close }: { focus: string | null; close: () => void }) {
