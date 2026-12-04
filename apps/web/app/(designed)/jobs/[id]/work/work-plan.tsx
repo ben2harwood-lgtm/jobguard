@@ -26,12 +26,17 @@ type PlanView = {
 type TaskChanges = Partial<Pick<Task, "position" | "durationMinutes" | "trade" | "scheduledDate" | "assignee">>;
 type EditableTask = Pick<Task, "title" | "key" | "scopeItemId"> &
   Partial<Pick<Task, "trade" | "position" | "durationMinutes" | "scheduledDate" | "assignee" | "assigneeRef">>;
-type Problem = { message: string; reload?: boolean };
+// `read` marks a failed plan read, which the next good read clears; a save's problem stays until the user acts.
+type Problem = { message: string; reload?: boolean; read?: true };
 // V2-C9: the read never makes the plan; until "Make the plan" is pressed it answers planMade: false.
 type PlanRead = PlanView | { planMade: false };
 const made = (view: PlanRead): view is PlanView => !("planMade" in view) || view.planMade !== false;
 
-class PlanRequestError extends Error {}
+class PlanRequestError extends Error {
+  constructor(code: string, readonly status: number) { super(code); }
+}
+// A refusal (signed out, another firm, no such job) is not a passing outage: the card must not keep showing the plan.
+const refused = (error: unknown) => error instanceof PlanRequestError && error.status < 500;
 
 async function requestPlan<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -41,7 +46,7 @@ async function requestPlan<T>(path: string, body?: unknown): Promise<T> {
     }),
   });
   const data = await response.json();
-  if (!response.ok) throw new PlanRequestError(data.code);
+  if (!response.ok) throw new PlanRequestError(data.code, response.status);
   return data;
 }
 
@@ -113,6 +118,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
   const show = useCallback((view: PlanRead) => {
     loaded.current = true;
     setOutOfDate(false);
+    setProblem(current => current?.read ? null : current);
     setUnmade(!made(view));
     setPlan(made(view) ? view : null);
   }, []);
@@ -130,8 +136,12 @@ export function WorkPlan({ jobId }: { jobId: string }) {
     }).catch(error => {
       if (read !== reads.current) return true;
       if (error instanceof PlanRequestError && error.message === "QUOTE_REVISION_NOT_FOUND") { loaded.current = true; setUnmade(false); setPlan(null); return true; }
-      if (onReturn && loaded.current) setOutOfDate(true);
-      else setProblem({ message: "The plan could not open. Your job is unchanged.", reload: true });
+      // E5A: an outage on return keeps the card and any open form; a refusal clears them.
+      if (onReturn && loaded.current && !refused(error)) setOutOfDate(true);
+      else {
+        if (refused(error)) { loaded.current = false; setEditing(null); setPlan(undefined); setOutOfDate(false); }
+        setProblem({ message: "The plan could not open. Your job is unchanged.", reload: true, read: true });
+      }
       return false;
     });
   }, [readPlan, show]);
@@ -182,7 +192,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         const { view, current } = await readPlan();
         if (current) show(view);
       } catch {
-        setProblem({ message: "The task was saved, but the updated plan could not open.", reload: true });
+        setProblem({ message: "The task was saved, but the updated plan could not open.", reload: true, read: true });
       }
     } catch (error) {
       const stale = error instanceof PlanRequestError && error.message === "WORK_PLAN_VERSION_CONFLICT";

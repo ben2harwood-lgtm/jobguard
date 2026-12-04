@@ -46,10 +46,12 @@ const clashes = { version: "v2-plan-clashes.v1", jobId, tasks: plan.tasks.map(ro
 const request = vi.fn<typeof fetch>();
 const reads = (path: string) => request.mock.calls.filter(([url, init]) => url === path && !init?.method).length;
 let tree: React.ReactNode = null;
+// Each task's warning is mounted (called) too, so a read it made would be counted.
 function elements(node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return [];
-  return [node as React.ReactElement<Record<string, unknown>>, ...elements(node.props.children)];
+  const inner = node.type === PlanClashWarning ? PlanClashWarning(node.props as Parameters<typeof PlanClashWarning>[0]) : node.props.children;
+  return [node as React.ReactElement<Record<string, unknown>>, ...elements(inner)];
 }
 const text = (node: React.ReactNode): string => Array.isArray(node) ? node.map(text).join("")
   : React.isValidElement<{ children?: React.ReactNode }>(node) ? text(node.props.children) : node == null || typeof node === "boolean" ? "" : String(node);
@@ -63,7 +65,9 @@ async function settle() {
   }
 }
 const shown = () => elements(tree);
-const warnings = () => shown().filter(node => node.type === PlanClashWarning && (node.props.clashes as unknown[]).length).length;
+const warnings = () => shown().filter(node => node.props["data-testid"] === "plan-clash-warning").length;
+const editButton = () => shown().find(node => node.props["aria-label"] === "Edit task Tile walls");
+const titles = () => shown().filter(node => node.type === "h3").map(node => text(node.props.children as React.ReactNode));
 const form = () => shown().find(node => typeof node.props.save === "function");
 const alerts = () => shown().filter(node => node.props.role === "alert");
 const statuses = () => shown().filter(node => node.props.role === "status").map(node => text(node.props.children as React.ReactNode));
@@ -84,7 +88,7 @@ beforeEach(() => {
 afterEach(() => { rt.slots.forEach(slot => typeof slot.cleanup === "function" && slot.cleanup()); vi.unstubAllGlobals(); });
 
 describe("V2-E5A-3 Plan card on return", () => {
-  it("makes one clash read per plan read, for a card of two tasks, and one more for one return", async () => {
+  it("makes one clash read per plan read, for a mounted card of two tasks, and one more for one return", async () => {
     request.mockImplementation(async url => Response.json(url === clashPath ? clashes : plan));
     await settle();
     expect(reads(planPath)).toBe(1);
@@ -140,6 +144,57 @@ describe("V2-E5A-3 Plan card on return", () => {
     request.mockImplementation(async () => Response.json({ code: "SERVICE_UNAVAILABLE" }, { status: 503 }));
     await returnToPage();
     answerOld(Response.json(clashes));
+    await settle();
+    expect(warnings()).toBe(0);
+  });
+
+  it("clears the plan and any open form when the re-read on return is refused, and keeps no warning", async () => {
+    for (const [status, code] of [[401, "UNAUTHENTICATED"], [404, "NOT_FOUND"]] as const) {
+      rt.slots = []; request.mockReset();
+      request.mockImplementation(async url => Response.json(url === clashPath ? clashes : plan));
+      await settle();
+      (editButton()!.props.onClick as () => void)();
+      await settle();
+      expect(form()).toBeDefined();
+
+      request.mockImplementation(async () => Response.json({ code }, { status }));
+      await returnToPage();
+      expect(form(), code).toBeUndefined();
+      expect(titles(), code).toEqual([]);
+      expect(warnings(), code).toBe(0);
+      expect(alerts().map(node => text(node.props.children as React.ReactNode)).join(""), code).toContain("The plan could not open.");
+      expect(statuses(), code).not.toContain("The plan could not be refreshed and may be out of date.");
+      rt.slots.forEach(slot => typeof slot.cleanup === "function" && slot.cleanup());
+    }
+  });
+
+  it("unlocks a plan whose first read failed once a later read on return succeeds", async () => {
+    request.mockImplementation(async url => url === clashPath ? Response.json(clashes)
+      : Response.json({ code: "SERVICE_UNAVAILABLE" }, { status: 503 }));
+    await settle();
+    expect(alerts()).toHaveLength(1);
+
+    request.mockImplementation(async url => Response.json(url === clashPath ? clashes : plan));
+    await returnToPage();
+    expect(alerts()).toEqual([]);
+    expect(titles()).toEqual(["1. Tile walls", "2. Grout walls"]);
+    expect(editButton()!.props.disabled).toBeFalsy();
+  });
+
+  it("hides a clash answer for the previous crew member while the reassigned plan's check is still pending", async () => {
+    request.mockImplementation(async url => Response.json(url === clashPath ? clashes : plan));
+    await settle();
+    expect(warnings()).toBe(2);
+
+    // Same day, same task keys, another crew member: the old answer would still match by scope item, key and day.
+    const reassigned = { ...plan, version: 2, tasks: plan.tasks.map(row => ({ ...row, assigneeRef: "00000000-0000-4000-8000-000000000099" })) };
+    let answerNew!: (response: Response) => void;
+    request.mockImplementation(async url => url === clashPath
+      ? new Promise<Response>(resolve => { answerNew = resolve; }) : Response.json(reassigned));
+    await returnToPage();
+    expect(warnings()).toBe(0);
+
+    answerNew(Response.json({ ...clashes, tasks: [] }));
     await settle();
     expect(warnings()).toBe(0);
   });

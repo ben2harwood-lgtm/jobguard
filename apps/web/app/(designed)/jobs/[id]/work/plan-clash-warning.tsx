@@ -56,20 +56,21 @@ export function gatherReturns(onReturn: () => void, wait = 50) {
  * lifecycle change on this tab (such as a cancelled acceptance) or a refreshed plan all re-check. When the
  * page comes back into view it re-reads the plan itself, so the days shown and the check agree. If that
  * re-read fails (refreshPlan resolves false), the last answer is dropped, and so is any read still in flight,
- * because the days it was for may have changed. Only the newest read is kept.
+ * because the days it was for may have changed. Each answer belongs to the plan read it followed and is
+ * hidden as soon as the card shows another one (a reassigned crew member, say). Only the newest read is kept.
  */
 export function usePlanClashes(jobId: string, plan: object | null | undefined, refreshPlan: () => Promise<boolean>) {
-  const [view, setView] = useState<ClashView | null>(null);
+  const [answer, setAnswer] = useState<{ plan: object; view: ClashView | null } | null>(null);
   const latest = useRef(0);
   useEffect(() => {
-    if (!plan) { latest.current++; setView(null); return; }
+    if (!plan) { latest.current++; setAnswer(null); return; }
     const read = ++latest.current;
-    void readClashes(jobId).then(result => { if (read === latest.current) setView(result); });
+    void readClashes(jobId).then(view => { if (read === latest.current) setAnswer({ plan, view }); });
     return () => { latest.current++; };
   }, [jobId, plan]);
   useEffect(() => {
     const returns = gatherReturns(() => void refreshPlan().then(fresh => {
-      if (!fresh) { latest.current++; setView(null); }
+      if (!fresh) { latest.current++; setAnswer(null); }
     }));
     const page = typeof document === "undefined" ? null : document;
     const recheck = () => { if (!page || page.visibilityState === "visible") returns.returned(); };
@@ -77,7 +78,7 @@ export function usePlanClashes(jobId: string, plan: object | null | undefined, r
     page?.addEventListener("visibilitychange", recheck);
     return () => { returns.stop(); window.removeEventListener("focus", recheck); page?.removeEventListener("visibilitychange", recheck); };
   }, [refreshPlan]);
-  return view;
+  return answer && answer.plan === plan ? answer.view : null;
 }
 
 /** A warning only. It never blocks an edit. The card picks each task's clashes at render time, for the day it shows. */
