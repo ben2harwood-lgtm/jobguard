@@ -5,7 +5,7 @@ export type DecisionView={id:string;findingId:string;fingerprint:string;jobId:st
 type Inbox={version:"decision-inbox.v1";decisions:DecisionView[];counts:{mandatory:number;advisory:number;pending:number}};
 // `pageSession` (designed Check page) binds every read and dismissal to the session the page was loaded under, so after
 // another tab signs in as someone else this inbox is refused instead of showing, or acting on, that session's decisions.
-export function DecisionInbox({close,tenantId,onCounts,pageSession}:{close:()=>void;tenantId:string;onCounts:(counts:Inbox["counts"])=>void;pageSession?:string}) {
+export function DecisionInbox({close,tenantId,onCounts,pageSession}:{close:()=>void;tenantId:string;onCounts:(counts:Inbox["counts"])=>void;pageSession?:string|undefined}) {
  const bound:Record<string,string>=pageSession?{"x-jobguard-page-session":pageSession}:{};
  const [view,setView]=useState<Inbox|null>(null),[selected,setSelected]=useState<DecisionView|null>(null),[message,setMessage]=useState(""),[error,setError]=useState("");
  const load=useCallback(async()=>{setError("");const response=await fetch(`/api/decisions?tenantId=${encodeURIComponent(tenantId)}`,{cache:"no-store",headers:bound});if(response.status===409){setView(null);setSelected(null);setError("You signed in to a different account in another tab. Reload this page to see that account’s decisions.");return}if(!response.ok){setError("Decisions could not load");return}const next=await response.json() as Inbox;setView(next);onCounts(next.counts);setSelected(current=>next.decisions.find(x=>x.id===current?.id)??null)},[tenantId,onCounts,pageSession]);
