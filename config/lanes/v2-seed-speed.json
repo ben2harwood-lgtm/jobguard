@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-trp08u-seedperf"
       ],
-      "note": "RED tenancy, no behaviour change. V2 migration 2118 redefines 2106's app.v2_firm_owns_imported_job (walk back from the job instead of forward from every firm job) and app.job's v2_practice_firm policy (firm key once per statement), so seed job reads stop slowing the K4 rehearsal toward its 240 s limit.",
+      "note": "RED tenancy, no behaviour change. V2 migration 2118 redefines 2106's app.v2_firm_owns_imported_job (walk back from the job instead of forward from every firm job) and recreates app.job's v2_practice_firm policy on it (firm key still checked per row), so seed job reads stop slowing the K4 rehearsal (profiled against its then 240 s limit; the test now allows 480 s).",
       "allow": [
         "packages/db/migration-notes/2118_v2_firm_policy_speed.md",
         "packages/db/migrations/2118_v2_firm_policy_speed.sql",

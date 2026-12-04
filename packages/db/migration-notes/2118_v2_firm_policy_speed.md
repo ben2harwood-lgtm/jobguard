@@ -11,13 +11,22 @@ It changes no table, grant, row or answer. It redefines two things 2106 made:
   2106 (a v3 import row, or, when there is none, v1's frozen parties and its succeeded adopt receipt). It stops at a
   job that names a practice session, and `j` is the firm's when that session is the firm's. Each imported job has
   one source, so the walk is a short chain rather than the firm's whole job list.
-- `app.job`'s `v2_practice_firm` policy reads `app.current_firm_profile_key()` once per statement, as an uncorrelated
-  subquery, instead of once per job row. As before, it is read only when a row with a practice session needs it.
+- `app.job`'s `v2_practice_firm` policy is recreated to call the new walk. Its firm key stays a live
+  `app.current_firm_profile_key()` call per row, exactly as in 2106: that function also checks that the bound session
+  is still valid, so a read that outlives a revoked or expired session returns no more rows. (An earlier draft read the
+  key once per statement; desktop review found that let a held cursor keep reading after the session ended, so it was
+  dropped, with a PostgreSQL regression.)
 
 Why: a profiled seed run on v2/main (bfa5c2eb) spent about 220 s in the forward walk (130k calls) and about 194 s in
 the firm key (595k calls), mostly through app.job's policies inside other policy helpers. The K4 chasing rehearsal
 had reached about 192 s against its 240 s limit.
 
 Rerunning is safe: both statements replace what is there.
+
+Recovery: if a firm's job visibility is ever wrong after 2118, do not hand-restore 2106's definitions, because the next
+bootstrap reapplies 2118. Ship a corrective V2 migration numbered after 2118 that restores 2106's
+`app.v2_firm_owns_imported_job` body and `v2_practice_firm` policy (or the corrected rule), add it to
+`tools/v2/bootstrap.mjs` straight after 2118, and update `tools/v2/firm-lock/guard.mjs` and the Q89/Q96 seed cases to
+pin the corrected rule.
 
 Renumbered from 2115 to 2118 on 4 Dec 2026 to sit above v2/main (2116, 2117); SQL unchanged.

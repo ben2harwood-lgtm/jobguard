@@ -5,8 +5,9 @@
 --     practice session; the job is the firm's when that session is the firm's. Each step is the forward walk's own link
 --     (a v3 import row, or with none, v1's frozen parties plus its succeeded adopt receipt), so the set of jobs a firm
 --     owns is unchanged.
---   * app.job's v2_practice_firm policy called app.current_firm_profile_key() once per job row (595k calls, about
---     0.33 ms each). It now reads the key once per statement, as an uncorrelated subquery, still only when a row needs it.
+--   * app.job's v2_practice_firm policy is recreated over the new walk. Its firm key stays a live call per row, as in
+--     2106: app.current_firm_profile_key() also checks the bound session is still valid, so it can't be cached for the
+--     statement (a read that outlived its session would keep returning rows).
 -- No table, grant or other policy changes, and nothing changes outside the V2 local database.
 BEGIN;
 
@@ -61,16 +62,17 @@ BEGIN
   REVOKE ALL ON FUNCTION app.v2_firm_owns_imported_job(uuid, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_firm_owns_imported_job(uuid, uuid) TO jobguard_runtime;
 
-  -- 2106's rule, with the firm key read once per statement.
+  -- 2106's rule. The firm key stays a live call per row (it also checks the bound session is still valid, so a
+  -- read that outlives the session stops there); only the import walk above is faster.
   DROP POLICY v2_practice_firm ON app.job;
   CREATE POLICY v2_practice_firm ON app.job AS RESTRICTIVE FOR ALL TO jobguard_runtime
     USING (CASE WHEN practice_session_digest IS NOT NULL
-        THEN (SELECT app.current_firm_profile_key()) = 'practice:' || practice_session_digest
+        THEN app.current_firm_profile_key() = 'practice:' || practice_session_digest
       WHEN provenance = 'imported' AND tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
         THEN app.v2_firm_owns_imported_job(tenant_id, id)
       ELSE true END)
     WITH CHECK (CASE WHEN practice_session_digest IS NOT NULL
-        THEN (SELECT app.current_firm_profile_key()) = 'practice:' || practice_session_digest
+        THEN app.current_firm_profile_key() = 'practice:' || practice_session_digest
       WHEN provenance = 'imported' AND tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
         THEN app.v2_firm_owns_imported_job(tenant_id, id)
       ELSE true END);
