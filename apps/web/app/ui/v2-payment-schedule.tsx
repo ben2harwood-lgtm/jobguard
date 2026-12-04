@@ -7,6 +7,11 @@ type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
   trigger: "acceptance" | "date" | "task"; date: string; task: string };
 const blank = (index: number): StageDraft => ({ label: ["Deposit", "Stage", "Completion"][index] ?? "Stage",
   kind: "percentage", value: ["30", "40", "30"][index] ?? "0", trigger: index ? "date" : "acceptance", date: "", task: "" });
+/** A date stage's amount is fixed when the stage becomes due (the first read on or after the date), not when it is invoiced. */
+export function DateStageLine({ label, amount, date }: { label: string; amount: string; date: string }) {
+  return <span>{label} — £{amount} ex-VAT · due from {date}; amount fixed once it is due</span>;
+}
+
 export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const [view, setView] = useState<PaymentScheduleView | null>(null);
   const [stages, setStages] = useState(() => [blank(0), blank(1), blank(2)]);
@@ -92,7 +97,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     {view?.schedule ? <>
       <ol>{view.schedule.stages.map((stage, index) => <li key={index}>
         {stage.trigger.kind === "date"
-          ? <span>{stage.label} — £{stage.amount} ex-VAT · due from {stage.trigger.date}; amount fixed when invoiced</span>
+          ? <DateStageLine label={stage.label} amount={stage.amount} date={stage.trigger.date}/>
           : <strong>{stage.label} — £{stage.amount} ex-VAT</strong>}
         <p>{stage.frozen ? "Due now · amount fixed" : stage.status === "due" ? "Due now" : "Planned"} · {
           stage.trigger.kind === "acceptance" ? "On acceptance" : stage.trigger.kind === "date" ? stage.trigger.date : `On task done: ${stage.trigger.taskKey}`}</p>
