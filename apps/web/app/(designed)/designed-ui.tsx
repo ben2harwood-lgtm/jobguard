@@ -188,9 +188,9 @@ export function useJobs(tenantId: string, pageSession?: string) {
       const id = typeof detail === "string" ? detail : detail?.jobId;
       if (id && ids.includes(id)) load();
     };
-    window.addEventListener("focus", load);
+    const returned = onTabReturn(load);
     for (const event of JOB_EVENTS) window.addEventListener(event, changed);
-    return () => { current = false; controller?.abort(); window.removeEventListener("focus", load); for (const event of JOB_EVENTS) window.removeEventListener(event, changed); };
+    return () => { current = false; controller?.abort(); returned(); for (const event of JOB_EVENTS) window.removeEventListener(event, changed); };
   }, [tenantId, pageSession]);
   return saved?.tenantId === tenantId ? saved : { jobs: null, failed: false, changed: false };
 }
@@ -256,15 +256,24 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
     value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined };
 }
 const JOB_EVENTS = ["job-lifecycle-changed", "job-saved", "jobguard:invoice-changed"];
+/**
+ * Calls `refresh` when the user comes back to this tab: window focus, or the page becoming visible again (which can
+ * happen with focus left in the address bar). Every bound reload uses it, so a switch elsewhere is caught either way.
+ */
+export function onTabReturn(refresh: () => void) {
+  const visible = () => { if (document.visibilityState !== "hidden") refresh(); };
+  window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", visible);
+  return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", visible); };
+}
 export function onJobRefresh(jobIds: readonly string[], refresh: () => void) {
   const changed = (event: Event) => {
     const detail: unknown = (event as CustomEvent<unknown>).detail;
     const jobId = typeof detail === "string" ? detail : detail && typeof detail === "object" && "jobId" in detail ? detail.jobId : undefined;
     if (typeof jobId === "string" && jobIds.includes(jobId)) refresh();
   };
-  window.addEventListener("focus", refresh);
+  const returned = onTabReturn(refresh);
   for (const name of JOB_EVENTS) window.addEventListener(name, changed);
-  return () => { window.removeEventListener("focus", refresh); for (const name of JOB_EVENTS) window.removeEventListener(name, changed); };
+  return () => { returned(); for (const name of JOB_EVENTS) window.removeEventListener(name, changed); };
 }
 /** Identity is part of the render key as well as the effect: old-company data is never rendered for one frame. */
 export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
@@ -370,7 +379,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
       <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>
-    {panel === "search" && <SearchPanel tenantId={workspace?.tenantId ?? ""} pageSession={workspace?.session.pageSession} close={() => setPanel(null)}/>}
+    {panel === "search" && <SearchEntry workspace={workspace} close={() => setPanel(null)}/>}
     {panel === "messages" && <MessagesEntry workspace={workspace} focus={sentFocus} close={() => setPanel(null)}/>}
     {panel === "settings" && workspace && <SettingsPanel workspace={workspace} close={() => setPanel(null)}/>}
   </div>;
@@ -395,6 +404,12 @@ const SENT_STATUS: Record<PracticeSent["status"], string> = { simulated_delivery
 export function MessagesEntry({ workspace, focus, close }: { workspace: Workspace | null; focus: string | null; close: () => void }) {
   if (!workspace) return <Panel title="Your messages" text="Open your practice workspace to see what you’ve sent. Nothing is read until it has loaded." close={close}/>;
   return <MessagesPanel focus={focus} close={close}/>;
+}
+
+/** Search only for a verified workspace: the no-workspace screens read nothing (no unbound, tenant-less jobs read). */
+export function SearchEntry({ workspace, close }: { workspace: Workspace | null; close: () => void }) {
+  if (!workspace) return <Panel title="Find it in JobGuard" text="Open your practice workspace to search its jobs. Nothing is read until it has loaded." close={close}/>;
+  return <SearchPanel tenantId={workspace.tenantId} pageSession={workspace.session.pageSession} close={close}/>;
 }
 
 /** V2-SQ-A: Messages gains a Sent view of what this practice firm has "sent". Read only; every row says it was practice. */

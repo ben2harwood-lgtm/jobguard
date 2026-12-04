@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const SHARED_TENANT = "11111111-1111-4111-8111-111111111111";
 const SESSION_A = "00000000-0000-4000-8000-00000000000a", SESSION_B = "00000000-0000-4000-8000-00000000000b";
-const stub = vi.hoisted(() => ({ cookie: undefined as string | undefined, parties: vi.fn(), decisions: vi.fn() }));
+const stub = vi.hoisted(() => ({ cookie: undefined as string | undefined, parties: vi.fn(), decisions: vi.fn(), dismiss: vi.fn() }));
 // A minimal hook runner (as in real-designed-screens.test.tsx): drives the real useJobs/useWorkspace effects.
 const hooks = vi.hoisted(() => {
   let cursor = 0;
@@ -40,12 +40,12 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === "jg_session" && stub.cookie ? { value: stub.cookie } : undefined }) }));
 vi.mock("../lib/synthetic-server", async original => ({ ...await original<typeof import("../lib/synthetic-server")>(), practiceFailure: () => null,
   syntheticWorkspace: async () => ({ tenants: [{ id: SHARED_TENANT, name: "Example firm" }], jobs: [], blankCompany: false, linkedCompany: false }) }));
-vi.mock("../lib/workspace-server", () => ({ workspaceApplication: async () => ({ parties: { list: stub.parties }, customerInvoice: { listForJobs: async () => [] }, decisions: { list: stub.decisions } }) }));
+vi.mock("../lib/workspace-server", () => ({ workspaceApplication: async () => ({ parties: { list: stub.parties }, customerInvoice: { listForJobs: async () => [] }, decisions: { list: stub.decisions, dismiss: stub.dismiss } }) }));
 
 import { GET as session } from "../api/session/route";
 import { GET as jobs } from "../api/jobs/route";
-import { GET as decisions } from "../api/decisions/route";
-import { MessagesEntry, Panel, readJson, useJobs, useWorkspace, type Workspace } from "./designed-ui";
+import { GET as decisions, POST as dismissDecision } from "../api/decisions/route";
+import { MessagesEntry, Panel, SearchEntry, readJson, useAttention, useJobs, useWorkspace, type Workspace } from "./designed-ui";
 import { DecisionInbox } from "../ui/decision-inbox";
 import * as React from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -59,11 +59,19 @@ const hooksOn = { beforeDecisions: undefined as undefined | (() => void) };
 const fetches = vi.fn(async (url: string, init?: RequestInit) => {
   const path = new URL(url, "https://practice.invalid").pathname;
   if (routes2[path]) return routes2[path]!();
+  if (path === "/api/decisions" && init?.method === "POST") return dismissDecision(new Request(`https://practice.invalid${url}`, init));
   if (path === "/api/decisions") hooksOn.beforeDecisions?.();
   return routes[path]!(new NextRequest(`https://practice.invalid${url}`, init as never));
 });
 const listeners = new Map<string, Set<() => void>>();
 const documentStub = { visibilityState: "visible", addEventListener: (name: string, fn: () => void) => windowStub.addEventListener(`doc:${name}`, fn), removeEventListener: (name: string, fn: () => void) => windowStub.removeEventListener(`doc:${name}`, fn) };
+// The first element in a tree that matches, without rendering any component.
+const find = (node: ReactNode, match: (element: ReactElement<Record<string, unknown>>) => boolean): ReactElement<Record<string, unknown>> | undefined => {
+  if (Array.isArray(node)) { for (const child of node) { const hit = find(child, match); if (hit) return hit; } return undefined; }
+  if (node && typeof node === "object" && "props" in node) { const element = node as ReactElement<Record<string, unknown>>; if (match(element)) return element; return find(element.props.children as ReactNode, match); }
+  return undefined;
+};
+const visibleAgain = () => { for (const fn of listeners.get("doc:visibilitychange") ?? []) fn(); };
 // Every element key and text in a rendered tree, without rendering any component.
 const collect = (node: ReactNode, out: string[] = []): string[] => {
   if (Array.isArray(node)) { for (const child of node) collect(child, out); return out; }
@@ -171,4 +179,58 @@ it("the mounted Check inbox hides its decisions while revalidating on tab return
   const after = run();
   expect(after).not.toContain(`key:finding-of-${SESSION_A}`);
   expect(after).toContain("You are signed out. Sign in again to see decisions.");
+});
+
+it("the page becoming visible again (no window focus) reloads the bound job list and the Check attention reads", async () => {
+  const pageA = await loadPage(SESSION_A);
+  const workspace = { tenantId: SHARED_TENANT, pending: 0, decisions: null, session: { version: 1, principal: { displayName: "A" }, tenants: [], pageSession: pageA } } as Workspace;
+  const run = () => { hooks.render(); const jobs = useJobs(SHARED_TENANT, pageA); const attention = useAttention(workspace, jobs.jobs, {}); hooks.flush(); return { jobs, attention }; };
+  run(); await settle(); await settle();
+  expect(run().jobs.jobs?.map(item => item.title)).toEqual(["Job of session a"]);
+  stub.cookie = SESSION_B; stub.parties.mockClear(); stub.decisions.mockClear();
+  visibleAgain();
+  await settle(); await settle();
+  const after = run();
+  expect(after.jobs.jobs).toBeNull(); expect(after.jobs.changed).toBe(true);
+  expect(after.attention.items).toEqual([]);
+  expect(stub.parties).not.toHaveBeenCalled(); expect(stub.decisions).not.toHaveBeenCalled();
+});
+
+it("Search on a screen with no verified workspace reads nothing", () => {
+  const placeholder = SearchEntry({ workspace: null, close: () => undefined });
+  expect(placeholder.type).toBe(Panel);
+  expect(fetches).not.toHaveBeenCalled();
+});
+
+it("a 401 on dismissing a selected decision hides the inbox and its selection", async () => {
+  const pageA = await loadPage(SESSION_A);
+  stub.decisions.mockImplementation(async () => ({ version: "decision-inbox.v1", decisions: [{ id: "advisory-1", title: "Advisory one", detail: "Secret detail", classification: "advisory", resolution: "open", source: { type: "t", subjectRef: "s", snapshotRevision: 1 }, rule: { id: "r", version: "v" }, actionHref: "/x", fingerprint: "f", jobId: "j", jobLabel: "J" }], counts: { mandatory: 0, advisory: 1, pending: 1 } }));
+  const props = { close: () => undefined, tenantId: SHARED_TENANT, onCounts: () => undefined, pageSession: pageA };
+  const render = () => { hooks.render(); const tree = DecisionInbox(props); hooks.flush(); return tree; };
+  render(); await settle();
+  (find(render(), element => element.key === "advisory-1")!.props.onClick as () => void)();
+  const selected = render();
+  expect(collect(selected)).toContain("Secret detail");
+  stub.cookie = undefined; // signed out elsewhere: the POST gets 401
+  (find(selected, element => collect(element.props.children as ReactNode).includes("Dismiss suggestion") && element.type === "button")!.props.onClick as () => void)();
+  await settle(); await settle();
+  const after = collect(render());
+  expect(after).not.toContain("Secret detail"); expect(after).not.toContain("key:advisory-1");
+  expect(after).toContain("You are signed out. Nothing was dismissed. Sign in again to see decisions.");
+  expect(stub.dismiss).not.toHaveBeenCalled();
+});
+
+it("a truncated inbox answer on tab return keeps the decisions hidden and says it could not load", async () => {
+  const pageA = await loadPage(SESSION_A);
+  const props = { close: () => undefined, tenantId: SHARED_TENANT, onCounts: () => undefined, pageSession: pageA };
+  const run = () => { hooks.render(); const tree = DecisionInbox(props); hooks.flush(); return collect(tree); };
+  run(); await settle();
+  expect(run()).toContain(`key:finding-of-${SESSION_A}`);
+  routes2["/api/decisions"] = async () => new Response("{\"version\":\"decision-inbox.v1\",\"decis", { status: 200 });
+  try {
+    visibleAgain(); await settle(); await settle();
+    const after = run();
+    expect(after).not.toContain(`key:finding-of-${SESSION_A}`);
+    expect(after).toContain("Decisions could not load");
+  } finally { delete routes2["/api/decisions"]; }
 });
