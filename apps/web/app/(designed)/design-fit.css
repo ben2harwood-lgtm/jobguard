@@ -133,3 +133,8 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
 .jgd .designed-quote .quote-room{display:grid;gap:10px;margin-block:12px}
 .jgd .designed-quote .quote-room-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .jgd .designed-quote .quote-room-head h3{margin:0;font-size:16px}
+/* The Move to… sheet keeps its fixed place above the phone navigation bar (z-index 100) once the review is out of the
+   legacy wrapper, and every review, quote and customer-and-site control meets the 44 × 44 px touch target. */
+.jgd .designed-review .move-sheet.move-sheet{position:fixed;left:0;right:0;bottom:0;z-index:101;display:grid;gap:6px;max-height:70vh;overflow:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(0,0,0,.12)}
+.jgd .designed-review .move-sheet.move-sheet button{width:100%;margin:0}
+.jgd :is(.designed-review,.designed-parties,.designed-quote) button:not(.jgd-legacy *){min-height:44px;min-width:44px}

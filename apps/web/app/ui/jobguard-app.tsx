@@ -109,6 +109,8 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
   }
   async function submit() {
     if(submitting.current)return;
+    // Spaces or new lines alone are no work details: say so here, keeping the text, rather than send a capture the parser refuses.
+    if(textValue.trim()===""){setMessage(captureErrorMessage("INVALID_CAPTURE",true));return;}
     const input={
       contractVersion:"job_capture_v1",
       requested_tenant_id:tenantId,

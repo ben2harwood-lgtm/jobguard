@@ -23,8 +23,12 @@ export async function expectNoSideScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 }
 
-/** Every visible designed button in the panel is at least 44 px tall. */
+/** Every visible button in the panel, outside the legacy tools it hosts, is at least 44 × 44 px. */
 export async function expectTallButtons(panel: Locator) {
-  const heights = await panel.locator("button.btn:visible").evaluateAll(buttons => buttons.map(button => [button.textContent?.trim(), button.getBoundingClientRect().height] as const));
-  for (const [name, height] of heights) expect(height, `${name} is under 44 px`).toBeGreaterThanOrEqual(44);
+  const sizes = await panel.locator("button:visible").evaluateAll(buttons => buttons.filter(button => !button.closest(".jgd-legacy"))
+    .map(button => { const { width, height } = button.getBoundingClientRect(); return [button.textContent?.trim(), width, height] as const; }));
+  for (const [name, width, height] of sizes) {
+    expect(height, `${name} is under 44 px tall`).toBeGreaterThanOrEqual(44);
+    expect(width, `${name} is under 44 px wide`).toBeGreaterThanOrEqual(44);
+  }
 }
