@@ -7,8 +7,8 @@ type Preview = { view: { documentId: string; reference: string; documentVersion:
 const click = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
 // The Sent route answers only for the page's own session: ask /api/session for this browser's binding first, as the page does.
 async function readSent(request: APIRequestContext) {
-  const { pageSession } = await (await request.get("/api/session")).json() as { pageSession: string };
-  return request.get("/api/practice-sent", { headers: { "x-jobguard-page-session": pageSession } });
+  const { pageSession, tenants } = await (await request.get("/api/session")).json() as { pageSession: string; tenants: { id: string }[] };
+  return request.get(`/api/practice-sent?tenantId=${tenants[0]!.id}`, { headers: { "x-jobguard-page-session": pageSession } });
 }
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
@@ -84,7 +84,7 @@ test("a practice quote send shows in Sent and opens the exact document", async (
     const list = await readSent(other.request);
     expect(list.status()).toBe(200);
     expect(list.headers()["cache-control"]).toBe("no-store");
-    expect(await list.json()).toEqual({ items: [] });
+    expect((await list.json()).items).toEqual([]);
     expect((await other.request.get(`/api/jobs/${jobId}/quotes/artifacts/${preview.view.documentId}`)).ok()).toBe(false);
     await other.goto("/today?panel=sent");
     const empty = other.getByRole("dialog", { name: "Your messages" });
@@ -105,10 +105,10 @@ test("after another tab signs in as a different firm, an open page's Sent never 
   try {
     expect((await other.request.post("/api/session")).ok()).toBe(true);
     // Its own page reads its own (empty) Sent list.
-    expect(await (await readSent(other.request)).json()).toEqual({ items: [] });
+    expect((await (await readSent(other.request)).json()).items).toEqual([]);
     // Back in the first tab, which is still bound to the first firm: choosing Sent reads again and is refused.
     await panel.getByRole("tab", { name: "Sent" }).click();
-    await expect(panel.getByRole("alert")).toHaveText("You signed in to a different account in another tab. Reload this page to see that account’s Sent list.");
+    await expect(panel.getByRole("alert")).toHaveText("Your practice session changed. Reload this page to see Sent.");
     await expect(panel.locator("[data-sent-document]")).toHaveCount(0);
     // The old page's binding is refused over HTTP too.
     const stale = await page.request.get("/api/practice-sent", { headers: { "x-jobguard-page-session": "x".repeat(43) } });
@@ -130,6 +130,16 @@ test("in the shared example firm, one session never sees another session's sends
     // Plan-check condition 1: in the same tenant, the link to the exact document is refused for another session.
     expect((await other.request.get(`/api/jobs/${jobId}/quotes/artifacts/${preview.view.documentId}`)).ok()).toBe(false);
   } finally { await separate.close(); }
+  // The shared example session also holds an empty second workspace: its Sent is empty, never the primary's quote.
+  const { pageSession, tenants } = await (await page.request.get("/api/session")).json() as { pageSession: string; tenants: { id: string }[] };
+  expect(tenants.length).toBeGreaterThan(1);
+  const second = await page.request.get(`/api/practice-sent?tenantId=${tenants[1]!.id}`, { headers: { "x-jobguard-page-session": pageSession } });
+  expect(await second.json()).toEqual({ tenantId: tenants[1]!.id, items: [] });
+  await page.evaluate(id => localStorage.setItem("jobguard-designed-workspace", id), tenants[1]!.id);
+  await page.goto("/today?panel=sent");
+  const panel = page.getByRole("dialog", { name: "Your messages" });
+  await expect(panel.getByRole("heading", { name: "Nothing sent yet." })).toBeVisible();
+  await expect(panel.locator(`[data-sent-document="${preview.view.documentId}"]`)).toHaveCount(0);
 });
 
 test("the Sent list refuses a request with no practice session", async ({ playwright, baseURL }) => {

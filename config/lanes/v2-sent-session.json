@@ -15,7 +15,8 @@
         "apps/web/app/api/session/route.ts",
         "apps/web/app/lib/contracts.ts",
         "apps/web/app/lib/page-session.ts",
-        "apps/web/e2e/V2-SQ-A-practice-sent.spec.ts"
+        "apps/web/e2e/V2-SQ-A-practice-sent.spec.ts",
+        "tools/v2/seed.integration.test.mjs"
       ]
     }
   }
