@@ -5788,7 +5788,11 @@ const q99Issuer = async grant => (await admin.query("SELECT identity_membership_
 const q99Accept = (cookie, view) => request("/api/customer-portal/quote-accept", { cookies: cookie, body: {
   version: "customer-quote-acceptance.v1", commandId: randomUUID(), jobId: view.jobId, expectedJobRevision: view.jobRevision,
   target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } } });
-const q99Enqueued = async () => (await admin.query("SELECT count(*)::int AS n FROM graphile_worker.v2_seed_enqueue_log")).rows[0].n;
+// Counted like effectCounts: worker cron ticks and the worker's own re-enqueues (discover_outbox re-enqueues
+// execute_outbox for every pending outbox row each minute) are not the app's, so a window crossing a minute
+// boundary no longer counts them; any job an app or test role enqueues still counts.
+const q99Enqueued = async () => (await admin.query(`SELECT count(*)::int AS n FROM graphile_worker.v2_seed_enqueue_log
+  WHERE NOT cron AND enqueued_by <> ALL($1::name[])`, [WORKER_ROLES])).rows[0].n;
 const q99Grants = async job => (await admin.query("SELECT count(*)::int AS n FROM app.customer_portal_grant WHERE job_id = $1", [job])).rows[0].n;
 const q99Effects = async () => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.action_outbox) AS outbox,
