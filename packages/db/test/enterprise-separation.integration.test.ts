@@ -4,15 +4,18 @@
 // id gets, and that nothing is written in either company.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ExtraApprovalRepository, SiteExtraRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
+import { ContractorPartyRepository, ExtraApprovalRepository, SiteExtraRepository, SorIncludesRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
 import { approveInput, chainWorld, cluster, submitted, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 import { decideV1, latestDecisionOf, orderRevisionOf, priceV2 } from "./extra-price-v2-fixtures.js";
 import { raiseOn } from "./extra-approval-chain-fixtures.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
+import { memberSessionPrincipal } from "./contractor-practice-session-fixtures.js";
 
 let c: Cluster, a: ChainWorld, b: ChainWorld;
 const repo = () => new ExtraApprovalRepository(c.runtime);
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string; message?: string }) => e.code ?? e.message ?? String(e));
+/** The member acting through its own persisted session credential, as the route does. */
+const session = async (w: ChainWorld, m: AuthenticatedMembership) => await memberSessionPrincipal(c.admin, c.runtime, w.p.tenantId, m.membershipId) as AuthenticatedMembership;
 const as = async (w: ChainWorld, m: AuthenticatedMembership) => testActorContext(c.admin, await w.ctx, m);
 const q = async (sql: string, args: unknown[] = []) => (await c.admin.query(sql, args)).rows;
 /** Rows a refused call could have written, per company: commercial facts, receipts and the audit chain. */
@@ -24,10 +27,11 @@ const written = async (w: ChainWorld) => (await q(`SELECT
   (SELECT count(*) FROM app.command_receipt WHERE tenant_id=$1)::int receipts,
   (SELECT count(*) FROM app.audit_event WHERE tenant_id=$1)::int audit`, [w.p.tenantId]))[0];
 /** An outsider's answer for the real extra equals its answer for an id that does not exist: refused, and no existence oracle. */
-const sameAsUnknown = async (label: string, real: () => Promise<unknown>, unknown: () => Promise<unknown>) => {
+const sameAsUnknown = async (label: string, expected: string, real: () => Promise<unknown>, unknown: () => Promise<unknown>) => {
   const [seen, absent] = [await code(real()), await code(unknown())];
-  expect(seen, label).not.toBe("ok");
-  expect(seen, `${label}: real id answers like an unknown id`).toBe(absent);
+  // The domain refusal itself, so two identical harness errors cannot pass as "the same answer".
+  expect(seen, label).toBe(expected);
+  expect(absent, `${label}: real id answers like an unknown id`).toBe(expected);
 };
 const untouched = async (run: () => Promise<void>) => {
   const before = [await written(a), await written(b)];
@@ -57,8 +61,8 @@ describe("EP-C5 separation gaps", () => {
     const unknownInput = async () => decideV1({ ...s, extraId: randomUUID(), workOrderRevisionId: await orderRevisionOf(c, s.jobId), expectedDecisionNumber: 0 }, "additional", "not_on_order");
     await untouched(async () => {
       const foreign = b.members.surveyor.member, branch = a.otherSurveyor.member;
-      await sameAsUnknown("another company", async () => repo().decideEntitlement(await as(b, foreign), foreign, await input()), async () => repo().decideEntitlement(await as(b, foreign), foreign, await unknownInput()));
-      await sameAsUnknown("another branch", async () => repo().decideEntitlement(await as(a, branch), branch, await input()), async () => repo().decideEntitlement(await as(a, branch), branch, await unknownInput()));
+      await sameAsUnknown("another company", "NOT_FOUND", async () => repo().decideEntitlement(await as(b, foreign), foreign, await input()), async () => repo().decideEntitlement(await as(b, foreign), foreign, await unknownInput()));
+      await sameAsUnknown("another branch", "PERMISSION_DENIED", async () => repo().decideEntitlement(await as(a, branch), branch, await input()), async () => repo().decideEntitlement(await as(a, branch), branch, await unknownInput()));
       // A forged context: company B's member presented with company A's tenant context is refused before any read.
       expect(await code(repo().decideEntitlement(await as(a, foreign), foreign, await input())), "forged context").not.toBe("ok");
     });
@@ -72,7 +76,7 @@ describe("EP-C5 separation gaps", () => {
     const sup = a.members.supervisor.member, unknown = () => ({ ...input(randomUUID()), requestId: randomUUID() });
     await untouched(async () => {
       const foreign = b.members.supervisor.member, team = a.otherSupervisor.member;
-      await sameAsUnknown("another company", async () => repo().rejectExtra(await as(b, foreign), foreign, input()), async () => repo().rejectExtra(await as(b, foreign), foreign, unknown()));
+      await sameAsUnknown("another company", "NOT_FOUND", async () => repo().rejectExtra(await as(b, foreign), foreign, input()), async () => repo().rejectExtra(await as(b, foreign), foreign, unknown()));
       // Same company, another team: refused with no writes. Finding (handed to the commercial-controls builder, LATER): this caller gets
       // PERMISSION_DENIED for a real request but NOT_FOUND for an unknown id, so it can tell that a request id exists in its own company.
       expect(await code(repo().rejectExtra(await as(a, team), team, input())), "another team").not.toBe("ok");
@@ -93,8 +97,8 @@ describe("EP-C5 separation gaps", () => {
       workOrderRevisionId: await orderRevisionOf(c, jobId), basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "10" }, reason: "quantity_corrected" });
     await untouched(async () => {
       const foreign = b.members.surveyor.member, branch = a.otherSurveyor.member;
-      await sameAsUnknown("another company", async () => repo().correctHeldExtra(await as(b, foreign), foreign, await input()), async () => repo().correctHeldExtra(await as(b, foreign), foreign, await input(randomUUID())));
-      await sameAsUnknown("another branch", async () => repo().correctHeldExtra(await as(a, branch), branch, await input()), async () => repo().correctHeldExtra(await as(a, branch), branch, await input(randomUUID())));
+      await sameAsUnknown("another company", "NOT_FOUND", async () => repo().correctHeldExtra(await as(b, foreign), foreign, await input()), async () => repo().correctHeldExtra(await as(b, foreign), foreign, await input(randomUUID())));
+      await sameAsUnknown("another branch", "PERMISSION_DENIED", async () => repo().correctHeldExtra(await as(a, branch), branch, await input()), async () => repo().correctHeldExtra(await as(a, branch), branch, await input(randomUUID())));
     });
     expect(await code(repo().correctHeldExtra(await as(a, surveyor), surveyor, await input()))).toBe("ok");
   }, 120_000);
@@ -123,7 +127,37 @@ describe("EP-C5 separation gaps", () => {
       expect(await code(rates.importVersion({ ...b.p, tenantId: a.p.tenantId }, { ...body, commandId: randomUUID() })), "forged import").not.toBe("ok");
       expect(await code(rates.list({ ...b.p, tenantId: a.p.tenantId })), "forged list").not.toBe("ok");
     });
-    // Control: company A's owner imports into its own schedule.
+    // The route sends sor-version-import.v2 (includes text) to SorIncludesRepository: the same separation holds there.
+    const ratesV2 = new SorIncludesRepository(c.runtime);
+    const v2 = { ...body, version: "sor-version-import.v2", items: [{ ...body.items[0]!, includes: "Fictional foreign includes" }] };
+    const resultV2 = await ratesV2.importVersion(b.p, { ...v2, commandId: randomUUID(), effectiveFrom: "2027-03-01" });
+    expect(await q("SELECT tenant_id FROM app.sor_version WHERE id=$1", [resultV2.versionId])).toEqual([{ tenant_id: b.p.tenantId }]);
+    expect(await written(a)).toEqual(aBefore);
+    expect(await versionsOfA()).toEqual(aVersions);
+    await untouched(async () => {
+      expect(await code(ratesV2.importVersion({ ...b.p, tenantId: a.p.tenantId }, { ...v2, commandId: randomUUID() })), "forged v2 import").not.toBe("ok");
+      expect(await code(ratesV2.itemIncludes(b.p, aVersions[0]!.id as string, "FOREIGN-1")), "v2 includes of A's version").not.toBe("ok");
+    });
+    // Control: company A's owner imports into its own schedule, through both versions.
     expect(await code(rates.importVersion(a.p, { ...body, commandId: randomUUID() }))).toBe("ok");
+    expect(await code(ratesV2.importVersion(a.p, { ...v2, commandId: randomUUID(), effectiveFrom: "2027-04-01" }))).toBe("ok");
+  }, 120_000);
+
+  it("C5-G5 resident contact: another company's supervisor and another team's supervisor get the unknown-job answer and write nothing", async () => {
+    const parties = new ContractorPartyRepository(c.runtime), sup = a.members.supervisor.member, n = a.nextOrder++;
+    const canary = { kind: "contact", contact: { version: "resident-contact.v1", name: "Fictional C5 Resident", phone: "00000999777", email: "c5-canary@resident-canary.invalid" } };
+    const imported = await new WorkOrderRepository(c.runtime).importCsv(a.p, { commandId: randomUUID(), name: "fictional-c5.csv", kind: "csv",
+      csv: demoFile([demoRow(a.demo, n, { resident: canary, teamId: a.demo.teamId })]) });
+    expect(imported.rows[0]).toMatchObject({ outcome: "created" });
+    const jobId = (await q("SELECT job_id FROM app.work_order WHERE tenant_id=$1 AND id=$2", [a.p.tenantId, imported.rows[0]!.workOrderId]))[0].job_id as string;
+    // Control first: the job's own team supervisor reads the contact through the controlled read routine.
+    expect(await parties.readResident(await session(a, sup), jobId)).toMatchObject({ version: "contractor-resident-read.v1", jobId, resident: canary });
+    await untouched(async () => {
+      const foreign = b.members.supervisor.member, team = a.otherSupervisor.member;
+      await sameAsUnknown("another company", "NOT_FOUND", async () => parties.readResident(await session(b, foreign), jobId), async () => parties.readResident(await session(b, foreign), randomUUID()));
+      await sameAsUnknown("another team", "NOT_FOUND", async () => parties.readResident(await session(a, team), jobId), async () => parties.readResident(await session(a, team), randomUUID()));
+      // Company B's member presented as a member of company A: refused before any read.
+      expect(await code(parties.readResident({ ...(await session(b, foreign)), tenantId: a.p.tenantId }, jobId)), "forged tenant").toBe("NOT_FOUND");
+    });
   }, 120_000);
 });

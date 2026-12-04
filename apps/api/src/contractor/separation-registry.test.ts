@@ -24,7 +24,8 @@ const billingSame = p("contractor-billing-replay.integration", "E6-26 an unautho
 const commercialReads = p("extra-commercial-reads.integration", "refuses another company's session, another team's supervisor and another branch's surveyor");
 const dashboard = p("enterprise-dashboard.integration", "[E9-12 E9-15] revocation takes effect on the next request and a session cannot choose a foreign context");
 const dashboardScope = p("enterprise-dashboard.integration", "[E9-09 E9-10 E9-11 E9-13] applies covering dashboard grants and tenant scope before all output");
-const baseline = p("imported-baseline-sources.integration", "denies another session/job, unknown job, foreign tenant");
+// The baseline routes call EnterpriseBaselineRepository.import/read: foreign read is NOT_FOUND and foreign team bindings are refused.
+const baseline = p("enterprise-dashboard-stored.integration", "stores immutable history, serializes replay once, reproduces with a new repository instance and requires complete current team coverage");
 const promptsRepo = p("enterprise-live-prompt-repository.integration", "rejects foreign, unknown and uncovered jobs, including another supervisor's job");
 const promptsCommands = p("enterprise-live-prompt-commands.integration", "an unauthorised caller gets the identical EXTRA_FORBIDDEN for an unknown job, a foreign job");
 const promptsOffice = p("enterprise-live-prompt-office.integration", "rechecks detail roles, tenant/job scope, and revoked grants even for empty jobs");
@@ -40,6 +41,8 @@ const evidenceScope = p("site-extra-evidence.integration", "[E17] every role tha
 const visitCompany = p("site-visit-authority.integration", "[B4] every job refusal is one decision: random id, another tenant's job");
 const visitScope = p("site-visit-authority.integration", "[B1] the supervisor of another branch is refused as a job refusal");
 const orderCheck = p("site-extra-order-check.integration", "[C11] another tenant's context, an unstamped context");
+// One templated test per reader (sorItems and orderCheck), so the cited title keeps the template text.
+const orderCheckScope = p("site-extra-order-check.integration", "[C10] ${name}: every job refusal is one NOT_FOUND");
 const workOrdersCompany = p("work-order-import.integration", "answers another tenant's batch, order, job and revision ids exactly as it answers unknown ones");
 const workOrdersScope = p("work-order-import.integration", "shows a branch-scoped admin only the orders, batches and revisions of clients in that branch");
 const workOrderImportCompany = p("work-order-import.integration", "refuses another tenant's contract, client, site and team, committing nothing of those orders");
@@ -60,12 +63,13 @@ const promotionsScope = p("connector-promotion.integration", "hides foreign/alte
 const workspace = p("contractor.integration", "isolates two contractor tenants and one small-builder tenant, including scoped IDs and pooled context");
 const bundle = p("evidence-bundle-screen.integration", "checks actual approvals read-only, preserves absences, and refuses inaccessible/foreign jobs before reading objects");
 const sorSearch = p("site-extra-order-check.integration", "[C11] another tenant's context, an unstamped context");
-const sorSearchScope = p("site-extra-order-check.integration", "[C10] ");
+const sorSearchScope = orderCheckScope;
 const sorRecent = p("site-extra-recent-items.integration", "empty history is successful; search and recents have identical target refusals");
 const customerLink = p("contractor-parties.integration", "denies foreign tenant/job, revoked membership, unlinked client and wrong payer without effects");
 const customerLinkScope = p("contractor-parties.integration", "DW3 denies unresolved job scopes, all excluded roles and unknown IDs identically");
 const practiceRevoke = p("contractor-practice-session.integration", "[PH11] all revoke refusals are indistinguishable and write nothing");
 const financeOnly = "finance and tenant-wide roles only; there is no narrower scope to cross";
+const rateSchedules = "rate schedules are company-level (no client, branch or team column): any member with contract.read lists them, and import is company administration";
 const companyAdmin = "company administration is tenant-wide by design (owner/admin)";
 
 const J = "/api/contractor/jobs/[id]";
@@ -75,8 +79,8 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   "POST /api/contractor": { company: workspace, scope: wide(companyAdmin) },
   "GET /api/contractor/audit-exports": { company: audit, scope: auditRoles },
   "POST /api/contractor/audit-exports": { company: audit, scope: auditRoles },
-  "POST /api/contractor/baseline": { company: baseline, scope: dashboardScope },
-  "POST /api/contractor/baseline/compare": { company: baseline, scope: dashboardScope },
+  "POST /api/contractor/baseline": { company: baseline, scope: baseline },
+  "POST /api/contractor/baseline/compare": { company: baseline, scope: baseline },
   "POST /api/contractor/clients/[clientId]/customer-link": { company: customerLink, scope: customerLinkScope },
   "POST /api/contractor/dashboard": { company: dashboard, scope: dashboardScope },
   "GET /api/contractor/extra-work-list": { company: commercialReads, scope: commercialReads },
@@ -91,7 +95,7 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   [`POST ${J}/duplicate-unlinks`]: { company: unlinks, scope: unlinks },
   [`POST ${J}/finish`]: { company: finish, scope: finish },
   [`GET ${J}/office-signals`]: { company: promptsOffice, scope: promptsOffice },
-  [`GET ${J}/order-check`]: { company: orderCheck, scope: visitScope },
+  [`GET ${J}/order-check`]: { company: orderCheck, scope: orderCheckScope },
   [`GET ${J}/order-lines`]: { company: visitCompany, scope: visitScope },
   [`GET ${J}/possible-extras`]: { company: promptsRepo, scope: promptsRepo },
   [`GET ${J}/possible-extras/[promptId]`]: { company: promptsRepo, scope: promptsOffice },
@@ -101,7 +105,7 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   [`GET ${J}/possible-extras/evidence`]: { company: promptsRepo, scope: promptsRepo },
   [`POST ${J}/possible-extras/materials`]: { company: promptsCommands, scope: promptsRepo },
   [`POST ${J}/possible-extras/observations`]: { company: promptsCommands, scope: promptsRepo },
-  [`GET ${J}/resident-contact`]: { company: visitCompany, scope: resident },
+  [`GET ${J}/resident-contact`]: { company: sep("C5-G5 resident contact"), scope: resident },
   [`POST ${J}/site-extras`]: { company: siteExtra, scope: siteExtraSame },
   [`POST ${J}/site-extras/sor`]: { company: pricingCompany, scope: pricingScope },
   [`GET ${X}/asked-against-approved`]: { company: commercialReads, scope: commercialReads },
@@ -128,8 +132,8 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   "POST /api/contractor/practice/workers/[workerId]/acting-as": { company: actingAs, scope: actingAsTarget },
   "POST /api/contractor/practice/session/revoke": { company: practiceRevoke, scope: wide("a practice session is one company's own sign-in; no narrower scope") },
   "GET /api/contractor/site/jobs": { company: visitCompany, scope: visitScope },
-  "GET /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(companyAdmin) },
-  "POST /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(companyAdmin) },
+  "GET /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(rateSchedules) },
+  "POST /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(rateSchedules) },
   "POST /api/contractor/statements/[action]": { company: statements, scope: wide(financeOnly) },
   "GET /api/contractor/work-order-imports": { company: workOrdersCompany, scope: workOrdersScope },
   "POST /api/contractor/work-order-imports": { company: workOrderImportCompany, scope: workOrderImportScope },
