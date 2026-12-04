@@ -156,7 +156,9 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     const last = planned.reduce((found, index, position) => weights[index]! > 0 ? position : found, planned.length - 1);
     const change = money(unallocated + delta).pence;
     const target = money(current + change).pence;
-    if (!planned.length) { unallocated = change; return; }
+    // Desktop Codex P1 at 297ca189: when every planned stage was agreed at nothing (a 0% completion after a 100%
+    // deposit), a change has no agreed share to follow, so it is carried as unscheduled, never put on a 0% stage.
+    if (!planned.length || weight === 0) { unallocated = change; return; }
     if (target < 0) {
       for (const index of planned) amounts[index] = 0;
       unallocated = target;

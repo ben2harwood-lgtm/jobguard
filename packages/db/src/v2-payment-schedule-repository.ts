@@ -159,6 +159,13 @@ export class PaymentScheduleRepository {
           WHERE (a.tenant_id,a.job_id)=($1,$2))) RETURNING *,
         to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded_order`, [context.tenantId, jobId, head.revision,
         command.commandId, command.expectedVersion, JSON.stringify(command.stages), actor.id]);
+      // Desktop Codex P1 at 297ca189: approvals don't take the plan lock. An omission approved after the check above is
+      // in the insert's opening approvals while its removed task stays a trigger on this immutable schedule. Every
+      // approval the insert saw is visible to this later read, so check the triggers again under the same approvals.
+      const after = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
+      if (command.stages.some(stage => stage.trigger.kind === "task" && !hasTask(after, stage.trigger.scopeItemId, stage.trigger.taskKey))) {
+        throw new PaymentScheduleError("SCHEDULE_INVALID");
+      }
       await this.freeze(db, Number(head.net), saved!, command.stages.flatMap((stage, index) =>
         stage.trigger.kind === "acceptance" ? [index] : []), saved!.recorded_order, command.commandId, `membership:${actor.id}`);
       await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor.id}`,

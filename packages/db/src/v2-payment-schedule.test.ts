@@ -167,6 +167,17 @@ describe("K5A-2 frozen due stages", () => {
     expect(sum(shown)).toBe(10005);
   });
 
+  it("desktop Codex P1: an extra after a 100% deposit is unscheduled, never put on a 0% completion stage", () => {
+    const split: PaymentStage[] = [
+      { label: "Deposit", split: { kind: "percentage", value: "100" }, trigger: { kind: "acceptance" } },
+      { label: "Completion", split: { kind: "percentage", value: "0" }, trigger: { kind: "date", date: "2099-01-01" } }];
+    const rows = [frozen(0, 1, [], 10000)];
+    const shown = projectPaymentSchedule(10000, split, [approval("add", 2000, t(2))], t(30), rows);
+    expect(shown.stages.map(stage => stage.amount)).toEqual(["100.00", "0.00"]);
+    expect(shown.unscheduledExtras).toBe("20.00");
+    expect(sum(shown)).toBe(12000);
+  });
+
   it("desktop Codex P1: a year-zero date is refused before it is saved", () => {
     const stage = (date: string) => ({ label: "Final", split: { kind: "percentage", value: "100" }, trigger: { kind: "date", date } });
     expect(paymentStageV1.safeParse(stage("0000-01-01")).success).toBe(false);
