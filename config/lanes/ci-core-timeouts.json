@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-h334d4"
       ],
-      "note": "Dependency-review fix for v2/main: glob override 14.0.6 (GHSA-qxr8-q827-836c) and a time-boxed cross-spawn audit exception to 12 Dec (GHSA-ghv9-86vm-4v8m; fix 7.1.0 is inside the 14-day release-age rule). Reuses this lane file because the earlier CI-timeout work on this branch already merged. Follow-up due 12 Dec 2026 (after 18:48 UTC): bump cross-spawn to 7.1.x and delete the exception in tools/dependency-audit.mjs.",
+      "note": "Dependency-review fix for v2/main: glob override 14.0.6 (GHSA-qxr8-q827-836c), minimatch override 11.0.9 (high, quadratic compile, 11.0.0 to 11.0.6), ws override 8.23.0 (GHSA-37g9-w4hg-h9qr) and a time-boxed cross-spawn audit exception to 12 Dec (GHSA-ghv9-86vm-4v8m; fix 7.1.0 is inside the 14-day release-age rule). Reuses this lane file because the earlier CI-timeout work on this branch already merged. Follow-up due 12 Dec 2026 (after 18:48 UTC): bump cross-spawn to 7.1.x and delete the exception in tools/dependency-audit.mjs.",
       "test": "node --test tools/dependency-audit.test.mjs && pnpm install --frozen-lockfile",
       "allow": [
         "package.json",

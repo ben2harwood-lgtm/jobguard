@@ -7,12 +7,14 @@ import { after, before, test } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { ChoiceAllowanceApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
-import { M1_QUOTE_POLICY } from "../../packages/core/dist/index.js";
+import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, statesPrice } from "../../packages/core/dist/index.js";
 import { ChoiceAllowanceRepository, CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, choiceUuid, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-F8
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
+// V2-SQ-E
+import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -508,6 +510,19 @@ test("SQ-F a spoken bathroom job plans in stage order with no splashback or hall
   assert.equal(refreshed.tasks.at(-1).scopeItemId, other, "the custom task follows the refresh");
 });
 
+test("third desktop review P2-8: captured tiling and decorating keep their trade and get trades.v1 tasks", async () => {
+  const { sessionId } = await signIn("builder");
+  const { capture } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const saved = await capture.create({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
+    fixtureId: "v2-p2-8-trades", source: { kind: "text", text: "In the bathroom tile the floor for four hundred pounds and in the bedroom paint the walls for three hundred pounds" } });
+  const categories = saved.proposal.lines.map(line => line.category);
+  assert.ok(categories.includes("Tiling"), JSON.stringify(categories));
+  assert.ok(categories.includes("Decorating"), JSON.stringify(categories));
+  const { read } = await draftForPlan(categories, saved.proposal.lines.map(line => line.description.value));
+  const plan = await read();
+  assert.equal(plan.templateKey, "trades.v1");
+  assert.ok(plan.tasks.some(task => task.key === "tiling-tile") && plan.tasks.some(task => task.key === "decorating-paint"));
+});
 test("SQ-F a plan stored under the splashback template reads back identically and its refresh stays on it", async () => {
   const { draftJob, sessionId, save, read } = await draftForPlan();
   const { context } = await authenticatePracticeSession(runtime, sessionId);
@@ -2710,6 +2725,46 @@ test("C3C: two crew records with the same name get separate assignments, and old
   assert.equal((await assignedEvents(draftJob)).length, 3);
 });
 
+// D4 (#1139, v4): a task on a crew record names no one in the brief. It says "Assigned crew member" and carries the
+// record id, so a reassignment makes the brief out of date and a name correction does not.
+test("D5B-B with C3C: a brief names the assigned crew record only by id, and goes out of date on reassignment", async () => {
+  const { crewBriefs, workPlan, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const crew = crewApp((await signIn("builder")).sessionId);
+  const sam = await crew.record(crewCommand());
+  const alex = await crew.record(crewCommand({ displayName: "Alex Fictional", phone: "07700900789" }));
+  const assign = async assigneeRef => {
+    const plan = await workPlan.read(jobId, planQuery);
+    await workPlan.edit(jobId, planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { assigneeRef }));
+  };
+  const owner = brief => { const task = brief.content.tasks.find(task => task.taskKey === "tiling-tile");
+    return [task.owner, task.ownerRef]; };
+  await assign(sam.crewId);
+  const forSam = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: (await latest())?.version ?? 0 }));
+  assert.deepEqual(owner(forSam), ["Assigned crew member", sam.crewId]);
+  assert.doesNotMatch(JSON.stringify(forSam.content), /Fictional|07700|@crew/u, "no crew name or contact reaches the brief");
+  assert.equal((await latest()).current, true);
+  await assign(alex.crewId);
+  assert.equal((await latest()).current, false, "a reassignment marks the brief out of date");
+  const forAlex = await crewBriefs.generate(jobId, command("tiler", { expectedVersion: forSam.version }));
+  assert.equal(forAlex.version, forSam.version + 1);
+  assert.deepEqual(owner(forAlex), ["Assigned crew member", alex.crewId]);
+  await crew.record(crewCommand({ crewId: alex.crewId, expectedRevision: 1, displayName: "Alex Corrected",
+    phone: "07700900789" }));
+  assert.equal((await latest()).current, true, "a name correction leaves the brief current, since it names no one");
+  assert.doesNotMatch(JSON.stringify((await latest()).content), /Alex/u);
+});
+
+// Rule 29 for D5B-B's crew-briefs GET. It reads the plan (and opens it on first read), so it runs here, after the
+// plan tests, not in SX's early fixed list; joining sxRoutes puts it in the final signed-out case (c) too.
+test("D5B-B rule 29: the crew-briefs GET has a working positive control, then refuses cases a, b and d", async t => {
+  const route = { path: `/api/v2-backend/jobs/${jobId}/crew-briefs`, tenantId: DEMO_TENANT_ID,
+    expect: body => { assert.ok(Array.isArray(body.trades) && body.trades.length); assert.ok(Array.isArray(body.briefs)); } };
+  const observed = await assertBuilderRouteRefuses({ request: sxRequest, signIn, route });
+  for (const result of observed) t.diagnostic(`SX web ${route.path} ${result.case}: ${result.status} ${result.code}`);
+  sxRoutes.push(route);
+});
+
 test("C3C: a task can never be assigned to another firm's crew record, even past the app check", async () => {
   const { draftJob, sessionId, read, edit } = await draftForPlan();
   const outsider = await signIn("second-builder");
@@ -4574,6 +4629,385 @@ test("FL-1: the core firm lock migration is safe to run twice", async () => {
   assert.deepEqual(await policies(), before);
 });
 
+// V2-SQ-E: the quote laid out by room. Rooms come from the review; the quote stores each room's display.
+const sqeRooms = [["Strip out the bathroom", "Bathroom", "£500.00"], ["Tile the bathroom walls", "Bathroom", "£800.00"],
+  ["Fit the kitchen worktop", "Kitchen", "£450.00"], ["Replace the kitchen shelves", "Kitchen", "£90.00"],
+  ["Paint the hallway", "Hallway", "£300.00"], ["Fit the hallway skirting", "Hallway", "£120.00"]];
+const sqeLayout = (bathroom = "room_total") => ids => [
+  { name: "Bathroom", mode: bathroom, scopeItemIds: [ids[0], ids[1]] },
+  { name: "Kitchen", mode: "itemised", scopeItemIds: [ids[2]] },
+  { name: "Hallway", mode: "itemised", scopeItemIds: [ids[4], ids[5]] }];
+async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invalid", rooms = sqeRooms) {
+  const { sessionId } = await signIn(localPart);
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const saved = await app.capture.create({
+    contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(), fixtureId: "v2-sq-e-rooms",
+    source: { kind: "text", text: ["JOB: Three fictional rooms",
+      ...rooms.map(([description, , rate]) => `ITEM: ${description} | QTY: 1 | UNIT: job | RATE: ${rate}`)].join("\n") },
+  });
+  const review = await app.capture.save(saved.jobId, {
+    contractVersion: "proposal_review_command_v1", expectedRevision: 0,
+    review: { version: "proposal_review_v1", jobId: saved.jobId, proposalId: saved.proposalId, reviewId: saved.reviewId, revision: 0,
+      questions: saved.proposal.questions.map(({ question }) => ({ id: randomUUID(), question: question.value, blocking: true,
+        disposition: "answered", answer: "The fictional builder will clear each room." })),
+      lines: saved.proposal.lines.map(line => ({ id: line.id, scopeItemId: line.scopeItemId, origin: "proposal",
+        description: line.description.value, room: rooms.find(([d]) => d === line.description.value)[1], category: "Other",
+        quantity: line.quantity.value, unit: line.unit.value, unitPricePence: line.unitPricePence.value, disposition: "accepted",
+        dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: line.sourceExcerpt })) },
+  });
+  await app.capture.confirm(saved.jobId, { contractVersion: "proposal_review_confirm_v1", commandId: randomUUID(), expectedRevision: review.review.revision });
+  const partyView = await app.parties.view({ sessionId }, saved.jobId);
+  await app.parties.command({ sessionId }, saved.jobId, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(), expectedJobRevision: partyView.jobRevision,
+    expectedBindingId: null, customerRef: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Rooms Customer", email, phone: "+447700900043" },
+    site: { version: "site.v1", addressLines: ["7 Pretend Row"], town: "Sampleford", postcode: "ZY1 0AB" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { scope } = await app.quote.get(saved.jobId);
+  // The kitchen shelves are excluded on the quote: they stay in Exclusions and never sit in a room.
+  const lines = rooms.map(([description]) => ({ ...scope.find(line => line.description === description), id: randomUUID(),
+    origin: "captured", included: description !== "Replace the kitchen shelves",
+    exclusionReason: description === "Replace the kitchen shelves" ? "Customer is keeping the shelves" : null,
+    discountPercent: "0", taxTreatment: M1_QUOTE_POLICY.taxTreatment, rateProvenance: "entered", category: "Other", region: null }));
+  const ids = lines.map(line => line.scopeItemId), draftId = randomUUID();
+  const save = (expectedRevision, sections) => app.quote.save(saved.jobId, { contractVersion: "quote_draft_command_v1", draftId, expectedRevision,
+    currency: M1_QUOTE_POLICY.currency, taxPolicyVersion: M1_QUOTE_POLICY.taxPolicyVersion, lines, ...(sections && { sections }) });
+  const preview = () => app.quote.preview(saved.jobId, { version: "quote-preview-command.v1", recipient: email });
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  return { app, context, jobId: saved.jobId, ids, lines, save, preview };
+}
+const sqeSnapshot = async documentId => (await admin.query(
+  "SELECT snapshot, content_hash FROM app.quote_document_version WHERE id=$1", [documentId])).rows[0];
+
+test("#1132 review: a bathroom shown as one figure is never previewed while a line's wording says its price", async () => {
+  // Second desktop review P1-5: the typed Smith example's bare figure ("fit new ones for 2400") counts as a price too.
+  for (const priced of ["Tile the bathroom walls eight hundred pounds", "fit new ones for 2400", "Fit tap 80 cash"]) {
+    const said = sqeRooms.map(([description, room, rate]) => [description === "Tile the bathroom walls" ? priced : description, room, rate]);
+    const { context, jobId, ids, lines, save, preview } = await sqeQuote("builder", "customer@jobguard-v2.invalid", said);
+    await save(0, sqeLayout()(ids));
+    await assert.rejects(preview(), { message: "QUOTE_ROOM_PRICE_IN_WORDING" }, priced);
+    await save(1, sqeLayout("itemised")(ids));
+    const shown = await preview();
+    assert.ok(shown.document.lines.some(line => line.description === priced));
+    // Reworded for the customer, the room is one figure again, and neither the PDF nor the customer's page carries the line price.
+    lines[1].description = "Tile the bathroom walls";
+    await save(2, sqeLayout()(ids));
+    const { view, document } = await preview();
+    assert.ok(!document.lines.some(line => line.description === priced));
+    const pdf = new TextDecoder().decode((await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId)).pdf);
+    assert.match(pdf, /\(Room total GBP 1300\.00\) Tj/u);
+    assert.doesNotMatch(pdf, /2400|eight hundred|80 cash/u);
+    assert.doesNotMatch(JSON.stringify((await sqeSnapshot(view.documentId)).snapshot), /2400|eight hundred|80 cash/u);
+  }
+});
+test("#1132 + RT-FIX-21: the typed Smith job with the kitchen shown as one total is never previewed while a kitchen row says its price", async () => {
+  const smith = JSON.parse(readFileSync(new URL("../../docs/fixtures/ai/spoken-quote-understanding/capture-typed-rooms.v1.json", import.meta.url), "utf8"))
+    .cases.find(c => c.id === "smith-typed").text;
+  const { sessionId } = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const saved = await app.capture.create({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
+    fixtureId: "v2-smith-typed", source: { kind: "text", text: smith } });
+  const roomOf = new Map(saved.proposal.lines.map(line => [line.scopeItemId, line.room]));
+  const kitchen = saved.proposal.lines.filter(line => line.room === "Kitchen");
+  // The reader leaves the bare figure in the words ("fit new ones for 2400") and the price box empty, as typed.
+  assert.ok(kitchen.some(line => statesPrice(line.description.value)), JSON.stringify(kitchen.map(line => line.description.value)));
+  const review = await app.capture.save(saved.jobId, {
+    contractVersion: "proposal_review_command_v1", expectedRevision: 0,
+    review: { version: "proposal_review_v1", jobId: saved.jobId, proposalId: saved.proposalId, reviewId: saved.reviewId, revision: 0,
+      questions: saved.proposal.questions.map(({ question }) => ({ id: randomUUID(), question: question.value, blocking: true,
+        disposition: "answered", answer: "The fictional builder will clear each room." })),
+      lines: saved.proposal.lines.map(line => ({ id: line.id, scopeItemId: line.scopeItemId, origin: "proposal", description: line.description.value,
+        room: line.room, category: "Other", quantity: "1", unit: "item", unitPricePence: 10000, disposition: "accepted",
+        dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: line.sourceExcerpt })) },
+  });
+  await app.capture.confirm(saved.jobId, { contractVersion: "proposal_review_confirm_v1", commandId: randomUUID(), expectedRevision: review.review.revision });
+  const partyView = await app.parties.view({ sessionId }, saved.jobId);
+  await app.parties.command({ sessionId }, saved.jobId, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(), expectedJobRevision: partyView.jobRevision,
+    expectedBindingId: null, customerRef: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Smith Customer", email: "smith@jobguard-v2.invalid", phone: "+447700900044" },
+    site: { version: "site.v1", addressLines: ["9 Pretend Row"], town: "Sampleford", postcode: "ZY1 0AB" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { scope } = await app.quote.get(saved.jobId);
+  const lines = scope.map(line => ({ ...line, id: randomUUID(), origin: "captured", included: true, exclusionReason: null,
+    discountPercent: "0", taxTreatment: M1_QUOTE_POLICY.taxTreatment, rateProvenance: "entered", category: "Other", region: null }));
+  const rooms = [...new Set(lines.map(line => roomOf.get(line.scopeItemId)))];
+  const layout = kitchenMode => rooms.map(name => ({ name, mode: name === "Kitchen" ? kitchenMode : "itemised",
+    scopeItemIds: lines.filter(line => roomOf.get(line.scopeItemId) === name).map(line => line.scopeItemId) }));
+  const draftId = randomUUID();
+  const save = (expectedRevision, sections) => app.quote.save(saved.jobId, { contractVersion: "quote_draft_command_v1", draftId, expectedRevision,
+    currency: M1_QUOTE_POLICY.currency, taxPolicyVersion: M1_QUOTE_POLICY.taxPolicyVersion, lines, sections });
+  const preview = () => app.quote.preview(saved.jobId, { version: "quote-preview-command.v1", recipient: "smith@jobguard-v2.invalid" });
+  await save(0, layout("room_total"));
+  await assert.rejects(preview(), { message: "QUOTE_ROOM_PRICE_IN_WORDING" });
+  // Itemised, every row shows its own price, so the same words may be previewed.
+  await save(1, layout("itemised"));
+  assert.ok((await preview()).document.lines.some(line => line.description === "fit new ones for 2400"));
+});
+test("second desktop review P2-8: an exclusion with 500-character words and a 200-character reason previews and prints in full", async () => {
+  const { context, jobId, ids, lines, save, preview } = await sqeQuote();
+  lines[3].description = "Replace the kitchen shelves ".repeat(20).slice(0, 500).trim().padEnd(500, "s");
+  lines[3].exclusionReason = "Customer is keeping the shelves ".repeat(8).slice(0, 200).trim().padEnd(200, "k");
+  await save(0, sqeLayout()(ids));
+  const { view, document } = await preview();
+  // Desktop review 7322681004 D-1 (with C6's splitter): the 702 characters come as entries that each fit a PDF row.
+  assert.equal(document.exclusions.join(" "), `${lines[3].description}: ${lines[3].exclusionReason}`);
+  assert.ok(document.exclusions.length > 1 && document.exclusions.every(entry => entry.length <= 84));
+  const { pdf } = await new QuoteDeliveryRepository(runtime).pdf(context, jobId, view.documentId);
+  assert.match(new TextDecoder().decode(pdf), /\(EXCLUSIONS\) Tj/u);
+});
+test("desktop review 7322681004 D-1: an exclusion with a 300-character unbroken word is cut into PDF rows, none past the width", async () => {
+  const { lines, ids, save, preview } = await sqeQuote();
+  lines[3].description = "SKU".padEnd(300, "X");
+  lines[3].exclusionReason = "Customer supplies it";
+  await save(0, sqeLayout()(ids));
+  const { document } = await preview();
+  assert.ok(document.exclusions.every(entry => entry.length <= 84));
+  assert.equal(document.exclusions.join("").replace(/\s+/gu, ""), `${lines[3].description}:${lines[3].exclusionReason}`.replace(/\s+/gu, ""));
+});
+test("third desktop review P2-7: an unissued preview made before V2 exclusions is not reused for the same revision", async () => {
+  const { app, jobId, ids, save, preview } = await sqeQuote();
+  await save(0, sqeLayout()(ids));
+  const first = await preview();
+  const { pdfLayout: _layout, ...frozen } = first.document;
+  const legacy = { ...frozen, exclusions: ["Replace shelves — not in this practice quote"] };
+  const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(legacy))).digest("hex");
+  // Set-up only: the preview as an older build froze it, written with triggers off (stored previews are immutable).
+  const setup = await admin.connect();
+  try {
+    await setup.query("BEGIN");
+    await setup.query("SET LOCAL session_replication_role = replica");
+    await setup.query("UPDATE app.quote_document_version SET snapshot=$2, content_hash=$3 WHERE id=$1", [first.view.documentId, JSON.stringify(legacy), hash]);
+    await setup.query("COMMIT");
+  } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
+  // Fourth desktop review P2-6: a tab still holding the old preview cannot send it first.
+  await assert.rejects(app.quote.issue(jobId, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: first.view.documentId,
+    contentHash: hash, recipient: "rooms@jobguard-v2.invalid" }), { message: "QUOTE_CHANGED" });
+  const again = await preview();
+  assert.notEqual(again.view.documentId, first.view.documentId);
+  assert.equal(again.document.pdfLayout, 2, "a new preview is frozen with the wrapping layout");
+  assert.deepEqual(again.document.exclusions, ["Replace the kitchen shelves: Customer is keeping the shelves"]);
+});
+test("SQ-E done when: the customer's quote is laid out by room, the bathroom as one figure, and reopening keeps it", async () => {
+  const { app, context, jobId: roomsJob, ids, save, preview } = await sqeQuote();
+  const layout = sqeLayout()(ids);
+  const saved = await save(0, layout);
+  assert.deepEqual(saved.revisions.at(-1).sections, layout);
+  assert.equal(saved.roomLayout, true);
+  const { view, document } = await preview();
+  assert.deepEqual(document.sections, layout);
+  const { pdf, hash } = await new QuoteDeliveryRepository(runtime).pdf(context, roomsJob, view.documentId);
+  const text = new TextDecoder().decode(pdf);
+  assert.equal(hash, view.contentHash);
+  assert.deepEqual([...text.matchAll(/\(ROOM: ([^)]+)\) Tj/gu)].map(m => m[1]), ["Bathroom", "Kitchen", "Hallway"]);
+  const bathroom = document.lines.filter(line => layout[0].scopeItemIds.includes(line.scopeItemId));
+  assert.equal(bathroom.reduce((sum, line) => sum + line.netPence, 0), 130000);
+  assert.match(text, /\(Room total GBP 1300\.00\) Tj/u);
+  assert.doesNotMatch(text, /Strip out the bathroom \| 1 job \| GBP/u);
+  assert.match(text, /Fit the kitchen worktop \| 1 job \| GBP 450\.00/u);
+  assert.match(text, /\(TOTAL GBP 2604\.00\) Tj/u, "the total is unchanged by the layout");
+  assert.equal(document.totalPence, 260400);
+  assert.ok(!layout.flatMap(room => room.scopeItemIds).includes(ids[3]));
+  assert.deepEqual(document.exclusions, ["Replace the kitchen shelves: Customer is keeping the shelves"]); // #1132 review: the saved revision's own exclusion, not a fixed line
+  const reopened = await app.quote.get(roomsJob);
+  assert.deepEqual(reopened.revisions.at(-1).sections, layout);
+  // The customer's page reads this frozen snapshot.
+  assert.deepEqual((await sqeSnapshot(view.documentId)).snapshot.sections, layout);
+});
+
+test("SQ-E: a new layout is a new document version, and the layout must match the stored rooms", async () => {
+  const { context, jobId: roomsJob, ids, save, preview } = await sqeQuote();
+  await save(0, sqeLayout()(ids));
+  const first = await preview();
+  const changed = await save(1, sqeLayout("itemised")(ids));
+  const revisionId = changed.draft.currentRevisionId;
+  const documents = new QuoteDocumentRepository(runtime);
+  const supplied = { ...first.document, quoteRevisionId: revisionId, sections: sqeLayout("itemised")(ids) };
+  delete supplied.cancellationKit;
+  const create = (document, documentId = randomUUID()) => documents.create(context, { jobId: roomsJob, documentId,
+    quoteRevisionId: revisionId, objectVersionId: randomUUID(), document });
+  await assert.rejects(create(supplied), { message: "QUOTE_DOCUMENT_VERSION_CONFLICT" });
+  const next = { ...supplied, documentVersion: first.document.documentVersion + 1 };
+  await assert.rejects(create({ ...next, sections: sqeLayout()(ids) }), { message: "QUOTE_LAYOUT_MISMATCH" });
+  const { sections, ...withoutRooms } = next;
+  await assert.rejects(create(withoutRooms), { message: "QUOTE_LAYOUT_MISMATCH" });
+  // #1132 review: swapped line nets (the header total unchanged) or a changed quantity never freeze into a document.
+  const [a, b, ...rest] = next.lines;
+  assert.notEqual(a.netPence, b.netPence);
+  await assert.rejects(create({ ...next, lines: [{ ...a, netPence: b.netPence }, { ...b, netPence: a.netPence }, ...rest] }), { message: "QUOTE_LINES_OMITTED_OR_CHANGED" });
+  await assert.rejects(create({ ...next, lines: [{ ...a, quantity: "2" }, b, ...rest] }), { message: "QUOTE_LINES_OMITTED_OR_CHANGED" });
+  const created = await create(next);
+  assert.notEqual(created.content_hash, first.view.contentHash);
+  assert.deepEqual((await sqeSnapshot(created.id)).snapshot.sections, sections);
+});
+
+test("SQ-E: a quote saved without rooms makes a document without sections, as before", async () => {
+  const { app, jobId: plainJob, save, preview } = await sqeQuote();
+  const saved = await save(0);
+  assert.equal(saved.revisions.at(-1).sections, undefined);
+  const { view, document } = await preview();
+  assert.equal("sections" in document, false);
+  const stored = await sqeSnapshot(view.documentId);
+  assert.equal("sections" in stored.snapshot, false);
+  assert.equal(stored.content_hash, createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(stored.snapshot))).digest("hex"));
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.v2_quote_section WHERE job_id=$1", [plainJob])).rows[0].n, 0);
+  await assert.rejects(app.quote.save(plainJob, { contractVersion: "quote_draft_command_v1", draftId: saved.draft.id, expectedRevision: 1,
+    currency: M1_QUOTE_POLICY.currency, taxPolicyVersion: M1_QUOTE_POLICY.taxPolicyVersion, lines: saved.revisions.at(-1).lines,
+    sections: [{ name: "Bathroom", mode: "itemised", scopeItemIds: [saved.revisions.at(-1).lines[0].scopeItemId] }] }),
+  { code: "INVALID_QUOTE" }, "a layout that leaves an included line out of every room is refused");
+});
+
+test("SQ-E: room rows are locked to their own firm, immutable, and refuse an excluded line", async () => {
+  const { context, jobId: roomsJob, ids, save } = await sqeQuote();
+  const saved = await save(0, sqeLayout()(ids));
+  const revisionId = saved.draft.currentRevisionId;
+  const { rows: [{ forced }] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced FROM pg_class WHERE oid='app.v2_quote_section'::regclass`);
+  assert.equal(forced, true);
+  const { realContext, sessionId } = await signIn("second-builder");
+  const { context: secondPractice } = await authenticatePracticeSession(runtime, sessionId);
+  for (const scope of [realContext, secondPractice]) await withTenant(runtime, scope, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_quote_section WHERE job_id=$1", [roomsJob])).rowCount, 0);
+  });
+  await withTenant(runtime, context, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_quote_section WHERE job_id=$1", [roomsJob])).rowCount, 5);
+  });
+  const attempt = sql => withTenant(runtime, context, db => db.$client.query(sql, [revisionId]));
+  await assert.rejects(attempt("UPDATE app.v2_quote_section SET display_mode='itemised' WHERE quote_revision_id=$1"), { code: "42501" });
+  await assert.rejects(attempt("DELETE FROM app.v2_quote_section WHERE quote_revision_id=$1"), { code: "42501" });
+  await assert.rejects(admin.query("UPDATE app.v2_quote_section SET display_mode='itemised' WHERE quote_revision_id=$1", [revisionId]));
+  const insert = (scopeItemId, name, order, mode) => withTenant(runtime, context, db => db.$client.query(
+    "INSERT INTO app.v2_quote_section(tenant_id,job_id,quote_revision_id,scope_item_id,room_name,room_order,display_mode) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+    [context.tenantId, roomsJob, revisionId, scopeItemId, name, order, mode]));
+  await assert.rejects(insert(ids[3], "Kitchen", 2, "itemised"), { message: "V2_QUOTE_SECTION_LINE_EXCLUDED" });
+});
+
+test("SQ-E: the room trigger refuses one room with two places or two modes in a revision", async () => {
+  const { context, jobId: roomsJob, ids, save } = await sqeQuote();
+  await save(0);
+  const saved = await save(1);
+  const revisionId = saved.draft.currentRevisionId;
+  const values = [context.tenantId, roomsJob, revisionId];
+  const sql = "INSERT INTO app.v2_quote_section(tenant_id,job_id,quote_revision_id,scope_item_id,room_name,room_order,display_mode) VALUES ($1,$2,$3,$4,$5,$6,$7)";
+  const insert = (scopeItemId, name, order, mode) => withTenant(runtime, context, db => db.$client.query(sql, [...values, scopeItemId, name, order, mode]));
+  // Set-up only: one existing room row, written with triggers off (the seal below would refuse it, as it should).
+  const setup = await admin.connect();
+  try {
+    await setup.query("BEGIN");
+    await setup.query("SET LOCAL session_replication_role = replica");
+    await setup.query(sql, [...values, ids[0], "Bathroom", 1, "room_total"]);
+    await setup.query("COMMIT");
+  } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
+  await assert.rejects(insert(ids[1], "Bathroom", 1, "itemised"), { message: "V2_QUOTE_SECTION_ROOM_INCONSISTENT" });
+  await assert.rejects(insert(ids[1], "Bathroom", 2, "room_total"), { message: "V2_QUOTE_SECTION_ROOM_INCONSISTENT" });
+  await assert.rejects(insert(ids[2], "Kitchen", 1, "itemised"), { message: "V2_QUOTE_SECTION_ROOM_INCONSISTENT" });
+  // Consistent rows are still refused: the revision was committed earlier, so its layout is sealed.
+  await assert.rejects(insert(ids[1], "Bathroom", 1, "room_total"), { message: "V2_QUOTE_SECTION_SEALED" });
+  await assert.rejects(insert(ids[2], "Kitchen", 2, "itemised"), { message: "V2_QUOTE_SECTION_SEALED" });
+});
+
+test("SQ-E: a saved revision never gains rooms later, plain or laid out, before or after a preview (#1132)", async () => {
+  const { context, jobId: roomsJob, ids, save, preview } = await sqeQuote();
+  const plain = await save(0);
+  const plainRevision = plain.draft.currentRevisionId;
+  const sql = "INSERT INTO app.v2_quote_section(tenant_id,job_id,quote_revision_id,scope_item_id,room_name,room_order,display_mode) VALUES ($1,$2,$3,$4,$5,$6,$7)";
+  const insert = (revisionId, scopeItemId) => withTenant(runtime, context, db => db.$client.query(sql,
+    [context.tenantId, roomsJob, revisionId, scopeItemId, "Bathroom", 1, "room_total"]));
+  await assert.rejects(insert(plainRevision, ids[0]), { message: "V2_QUOTE_SECTION_SEALED" });
+  const { document } = await preview();
+  assert.equal("sections" in document, false);
+  await assert.rejects(insert(plainRevision, ids[0]), { message: "V2_QUOTE_SECTION_SEALED" });
+  const laid = await save(1, sqeLayout()(ids));
+  assert.deepEqual(laid.revisions.at(-1).sections, sqeLayout()(ids), "rooms saved with their own revision still work");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.v2_quote_section WHERE quote_revision_id=$1", [plainRevision])).rows[0].n, 0);
+});
+
+test("SQ-E: a preview names the saved revision it shows, and an older or unloaded one is refused (#1132)", async () => {
+  const { app, jobId: roomsJob, ids, save } = await sqeQuote();
+  await save(0, sqeLayout()(ids));
+  await save(1, sqeLayout("itemised")(ids));
+  const ask = expectedRevision => app.quote.preview(roomsJob, { version: "quote-preview-command.v1", recipient: "rooms@jobguard-v2.invalid", expectedRevision });
+  for (const stale of [0, 1]) await assert.rejects(ask(stale), { message: "QUOTE_CHANGED" });
+  const { document } = await ask(2);
+  assert.deepEqual(document.sections, sqeLayout("itemised")(ids));
+});
+
+const asAdminWithoutTriggers = async (sql, values) => {
+  // Set-up only: stands in for rows written under the rules before #1132 (immutable tables, so triggers are off).
+  const setup = await admin.connect();
+  try {
+    await setup.query("BEGIN");
+    await setup.query("SET LOCAL session_replication_role = replica");
+    await setup.query(sql, values);
+    await setup.query("COMMIT");
+  } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
+};
+
+test("#1132 review: a rate past 32 bits saves and reopens", async () => {
+  const { app, jobId, lines, save } = await sqeQuote();
+  lines[0].unitRatePence = 2_147_483_648;
+  await save(0);
+  const reopened = await app.quote.get(jobId);
+  assert.equal(reopened.revisions.at(-1).lines.find(line => line.scopeItemId === lines[0].scopeItemId).unitRatePence, 2_147_483_648);
+});
+
+test("#1132 review: a 0 quantity saved under older rules is never previewed or sent", async () => {
+  const { jobId, lines, save, preview, app } = await sqeQuote();
+  const saved = await save(0);
+  const { view: { documentId, contentHash } } = await preview();
+  // An older preview that froze a 0 quantity cannot be sent.
+  await asAdminWithoutTriggers("UPDATE app.quote_document_version SET snapshot=jsonb_set(snapshot,'{lines,0,quantity}','\"0\"') WHERE id=$1", [documentId]);
+  await assert.rejects(app.quote.issue(jobId, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash,
+    recipient: "rooms@jobguard-v2.invalid" }), { message: "QUOTE_NOT_ISSUABLE" });
+  // An older draft marked issuable with a 0 quantity cannot be previewed again.
+  await asAdminWithoutTriggers("UPDATE app.quote_line SET quantity_decimal='0' WHERE quote_revision_id=$1 AND scope_item_id=$2", [saved.revisions.at(-1).id, lines[0].scopeItemId]);
+  await assert.rejects(preview(), { message: "QUOTE_NOT_ISSUABLE" });
+});
+
+test("#1132 review: a tab holding an older preview cannot send it once the draft has moved on, and a committed send still replays", async () => {
+  const email = "customer@jobguard-v2.invalid";
+  const { jobId, lines, save, preview, app } = await sqeQuote("builder", email);
+  const send = (view, commandId = randomUUID()) => app.quote.issue(jobId, { version: "quote-send-command.v1", commandId, documentId: view.documentId,
+    contentHash: view.contentHash, recipient: email });
+  await save(0);
+  const { view: first } = await preview();
+  lines[0].unitRatePence += 100;
+  await save(1);
+  await assert.rejects(send(first), { message: "QUOTE_CHANGED" });
+  const { view: second } = await preview();
+  const commandId = randomUUID();
+  const sent = await send(second, commandId);
+  lines[0].unitRatePence += 100;
+  await save(2);
+  assert.deepEqual(await send(second, commandId), sent);
+});
+
+test("#1132 review: a send that committed before the 0-quantity rule still replays", async () => {
+  const email = "customer@jobguard-v2.invalid";
+  const { jobId, save, preview, app } = await sqeQuote("builder", email);
+  await save(0);
+  const { view } = await preview();
+  const command = { version: "quote-send-command.v1", commandId: randomUUID(), documentId: view.documentId, contentHash: view.contentHash, recipient: email };
+  const sent = await app.quote.issue(jobId, command);
+  await asAdminWithoutTriggers("UPDATE app.quote_document_version SET snapshot=jsonb_set(snapshot,'{lines,0,quantity}','\"0\"') WHERE id=$1", [view.documentId]);
+  assert.deepEqual(await app.quote.issue(jobId, command), sent);
+});
+
+test("SQ-E: the room layout migration is safe to run twice", async () => {
+  const shape = async () => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM pg_policy WHERE polrelid='app.v2_quote_section'::regclass) AS policies,
+    (SELECT count(*)::int FROM pg_trigger WHERE tgrelid='app.v2_quote_section'::regclass AND NOT tgisinternal) AS triggers,
+    (SELECT count(*)::int FROM app.v2_quote_section) AS rows,
+    (SELECT string_agg(privilege_type, ',' ORDER BY privilege_type) FROM information_schema.role_table_grants
+      WHERE table_schema='app' AND table_name='v2_quote_section' AND grantee='jobguard_runtime') AS grants`)).rows[0];
+  const before = await shape();
+  assert.deepEqual({ policies: before.policies, triggers: before.triggers, grants: before.grants }, { policies: 2, triggers: 2, grants: "INSERT,SELECT" });
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2113_v2_quote_section.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await shape(), before);
+});
 test("D4: a trades.v1 brief keeps the plan's stage order and its approved extras' own task keys", async () => {
   const { jobId: liveJob, sessionId, lines } = await pxLiveJob(["Plumbing", "Plumbing", "Tiling"],
     ["Move the basin waste", "Fit the new bath", "Tile the bath panel"]);
@@ -4827,7 +5261,7 @@ async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
 
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
-test("V2-K4 real PostgreSQL rehearsal", { timeout: 240_000 }, async t => {
+test("V2-K4 real PostgreSQL rehearsal", { timeout: 480_000 }, async t => {
   Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
   if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
   const { runChasingProof } = await import("./chasing.integration.test.mjs");
@@ -5468,6 +5902,51 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+// V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
+// its rate came from the book; a line the book cannot price stays open and blocks sending.
+test("Q93: a book price saves as price_book provenance with its observation, and an open line blocks sending", async () => {
+  const { draftJob, sessionId, lines, save } = await draftForPlan(["Electrics", "Tiling"], ["Fit twin USB sockets", "Tile the kitchen"]);
+  const book = bookApp(sessionId);
+  // A name no other test records, so this book has exactly one rate for the line.
+  const socket = await book.record(rateCommand({ name: "Twin USB socket", trade: "Electrics", unit: "each", pencePerUnit: 6500 }));
+  const asked = lines.map(line => ({ description: line.description, unit: line.unit, trade: line.category, unitPricePence: null }));
+  const priced = await book.price(asked);
+  assert.deepEqual(priced, [
+    { source: "price_book", unitPricePence: 6500, rate: { rateId: socket.rateId, revision: 1, name: "Twin USB socket" } },
+    { source: "needs_price", unitPricePence: null, reason: "no_rate" },
+  ]);
+  // The line's quantity travels with it: a spoken count prices the line only when it is that quantity.
+  const counted = [{ ...asked[0], description: "Fit 3 twin USB sockets", quantity: "3" }, { ...asked[0], description: "Fit 3 twin USB sockets", quantity: "1" }];
+  assert.deepEqual((await book.price(counted)).map(line => line.source), ["price_book", "needs_price"]);
+  // A labour line's numbers must be its quantity too: three days said, one day quantified, needs a price.
+  const sparky = await book.record(rateCommand({ kind: "labour", name: "Spark tester day", trade: "Electrics", unit: "day", pencePerUnit: 30000 }));
+  const days = (quantity) => ({ description: "3 Spark tester days", unit: "days", trade: "Electrics", unitPricePence: null, quantity });
+  assert.deepEqual((await book.price([days("3"), days("1"), days(null)])).map(line => line.source), ["price_book", "needs_price", "needs_price"]);
+  await book.record(rateCommand({ rateId: sparky.rateId, expectedRevision: 1, kind: "labour", name: "Spark tester day", trade: "Electrics",
+    unit: "day", pencePerUnit: 30000, retired: true }));
+  const fromBook = [{ ...lines[0], unitRatePence: 6500, rateProvenance: "price_book" }, { ...lines[1], unitRatePence: null, rateProvenance: null }];
+  const saved = await save(1, fromBook);
+  const open = saved.revisions.at(-1);
+  assert.equal(open.revision, 2);
+  assert.deepEqual(open.lines.map(line => [line.rateProvenance, line.unitRatePence]), [["price_book", 6500], [null, null]]);
+  assert.equal(open.issuable, false);
+  assert.ok(open.blockers.some(blocker => blocker.code === "missing_rate"));
+  const { rows: observed } = await admin.query(`SELECT provenance, rate_principal_pence FROM app.rate_book_observation
+    WHERE job_id = $1 AND scope_item_id = $2 AND provenance = 'price_book'`, [draftJob, lines[0].scopeItemId]);
+  assert.deepEqual(observed, [{ provenance: "price_book", rate_principal_pence: "6500" }]);
+  // Pricing the open line by hand makes the revision's total the sum of its priced lines.
+  const done = (await save(2, [fromBook[0], { ...lines[1], unitRatePence: 9500, rateProvenance: "entered" }])).revisions.at(-1);
+  assert.equal(done.netPence, 6500 + 9500);
+  assert.ok(!done.blockers.some(blocker => blocker.code === "missing_rate"));
+  // The database still refuses any other source of a rate.
+  const { rows: checks } = await admin.query(`SELECT conrelid::regclass::text AS relation, pg_get_constraintdef(oid) AS definition
+    FROM pg_constraint WHERE conname IN ('quote_line_rate_provenance_check', 'rate_book_observation_provenance_check') ORDER BY 1`);
+  assert.deepEqual(checks.map(row => row.relation), ["app.quote_line", "app.rate_book_observation"]);
+  for (const { definition } of checks) assert.match(definition, /'entered'.*'suggestion_accepted'.*'price_book'/u);
+  await book.record(rateCommand({ rateId: socket.rateId, expectedRevision: 1, name: "Twin USB socket", trade: "Electrics", unit: "each",
+    pencePerUnit: 6500, retired: true }));
+});
+
 // Q99 V2-CUST-LINK (2103): the practice customer link, its parity with main, its refusals and its knock-on reach.
 const q99Routines = customerLinkRoutines;
 // Main's owner, SECURITY DEFINER, config and grants for the six, read from main's live catalog before 2103 (30 Nov).
@@ -5656,6 +6135,95 @@ test("Q99: a V2 practice job issues a customer link; the customer signs in, read
   assert.match(JSON.stringify(builderView), /"customer_portal"/u);
 });
 
+test("#1132 + Q99: a customer signed in through the V2 link sees the rooms, the bathroom as one figure, and no bathroom line prices", async () => {
+  const localPart = "builder";
+  const { app, jobId: job, ids, save, preview } = await sqeQuote(localPart, q99Customer.email);
+  await save(0, sqeLayout()(ids));
+  const { view: { documentId, contentHash } } = await preview();
+  const { cookies } = await signIn(localPart);
+  await app.quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash, recipient: q99Customer.email });
+  const delivered = await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId, mode: "success" } }));
+  assert.equal(delivered.status, "simulated_delivery");
+  const { rows: [{ customer_id: customerId }] } = await admin.query(`SELECT b.customer_id
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [job]);
+  const issued = await json(await q99Issue({ job, customerId, documentId, cookies }));
+  const signedIn = await q99SignIn(q99Credential(issued.path));
+  assert.equal(signedIn.status, 200);
+  const view = await json(await q99Read(signedIn.cookie, job));
+  assert.deepEqual([view.quote.id, view.quote.hash], [documentId, contentHash]);
+  const { sections, lines } = view.quote.document;
+  assert.deepEqual(sections.map(room => [room.name, room.mode, room.totalPence]), [["Bathroom", "room_total", 130000], ["Kitchen", "itemised", undefined], ["Hallway", "itemised", undefined]]);
+  const bathroom = new Set(sections[0].scopeItemIds);
+  assert.ok(lines.filter(line => bathroom.has(line.scopeItemId)).every(line => !("netPence" in line)), "bathroom lines carry no price of their own");
+  assert.ok(lines.filter(line => !bathroom.has(line.scopeItemId)).every(line => Number.isInteger(line.netPence)));
+});
+test("fourth desktop review P1-4: a flat quote issued before the upgrade reopens as the same document and takes the customer's acceptance", async () => {
+  const { app, jobId: job, save, preview } = await sqeQuote("builder", q99Customer.email);
+  await save(0);
+  const first = await preview();
+  assert.equal(first.document.sections, undefined);
+  // Set-up only: the preview as the build before round 10 froze it (no layout mark), written with triggers off.
+  const { pdfLayout: _layout, ...legacy } = first.document;
+  const hash = createHash("sha256").update(renderQuotePdf(quoteDocumentV1.parse(legacy))).digest("hex");
+  const setup = await admin.connect();
+  try {
+    await setup.query("BEGIN");
+    await setup.query("SET LOCAL session_replication_role = replica");
+    await setup.query("UPDATE app.quote_document_version SET snapshot=$2, content_hash=$3, object_version_id=$4 WHERE id=$1", [first.view.documentId, JSON.stringify(legacy), hash, hash]);
+    await setup.query("COMMIT");
+  } catch (error) { await setup.query("ROLLBACK"); throw error; } finally { setup.release(); }
+  const { cookies } = await signIn("builder");
+  await app.quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: first.view.documentId, contentHash: hash, recipient: q99Customer.email });
+  assert.equal((await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId: first.view.documentId, mode: "success" } }))).status, "simulated_delivery");
+  // Fifth desktop review P1-5: the firm then edits its contact email; the sent copy still reopens as it was sent.
+  const { sessionId } = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const profiles = new FirmProfileRepository(runtime);
+  const { profile } = await profiles.read(context);
+  assert.ok(profile && profile.contactEmail === first.document.issuer.email, "the edit below changes the issuer a new preview would freeze");
+  await profiles.save(context, { ...profile, contactEmail: "new-contact@jobguard-v2.invalid" });
+  try {
+  const reopened = await preview();
+  assert.equal(reopened.view.documentId, first.view.documentId, "the issued document is reopened, not remade");
+  assert.equal(reopened.view.contentHash, hash);
+  assert.equal(reopened.document.issuer.email, legacy.issuer.email);
+  // The customer's link still opens the copy they were sent.
+  const { rows: [{ customer_id: customerId }] } = await admin.query(`SELECT b.customer_id
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [job]);
+  const signedIn = await q99SignIn(q99Credential((await json(await q99Issue({ job, customerId, documentId: first.view.documentId, cookies }))).path));
+  assert.equal(signedIn.status, 200);
+  const seen = await json(await q99Read(signedIn.cookie, job));
+  assert.deepEqual([seen.quote.id, seen.quote.hash], [first.view.documentId, hash]);
+  await app.quote.accept(job, { version: "quote-acceptance-command.v1", commandId: randomUUID(), documentId: first.view.documentId,
+    documentVersion: legacy.documentVersion, documentHash: hash, statedCustomerName: "Fictional Link Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  assert.equal((await admin.query("SELECT accepted_quote_version_id FROM app.job WHERE id = $1", [job])).rows[0].accepted_quote_version_id, first.view.documentId);
+  } finally { await profiles.save(context, profile); }
+});
+test("sixth desktop review P1-6: a sent copy passed over by a newer version is not reopened; a fresh preview is made for approval", async () => {
+  const email = "customer@jobguard-v2.invalid";
+  const { app, jobId: job, ids, save, preview } = await sqeQuote("builder", email);
+  await save(0, sqeLayout("itemised")(ids));
+  const first = await preview();
+  const { cookies } = await signIn("builder");
+  await app.quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: first.view.documentId, contentHash: first.view.contentHash, recipient: email });
+  assert.equal((await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId: first.view.documentId, mode: "success" } }))).status, "simulated_delivery");
+  // Before anyone else's preview, the sent copy is the one reopened.
+  assert.equal((await preview()).view.documentId, first.view.documentId);
+  const other = await app.quote.preview(job, { version: "quote-preview-command.v1", recipient: "second-builder@jobguard-v2.invalid" });
+  assert.notEqual(other.view.documentId, first.view.documentId);
+  const again = await preview();
+  assert.ok(![first.view.documentId, other.view.documentId].includes(again.view.documentId), "a fresh preview, not the passed-over sent copy");
+  assert.ok(again.view.documentVersion > other.view.documentVersion);
+  // The fresh preview is then the one reopened, so repeat previews don't mint new versions.
+  const repeat = await preview();
+  assert.equal(repeat.view.documentId, again.view.documentId);
+  assert.equal(repeat.view.documentVersion, again.view.documentVersion);
+});
 test("Q99 refusals: other firm, other session, bad digest, oversized or non-.invalid content, revoked or expired, other job", async () => {
   const w = await q99Quote();
   const second = await signIn("second-builder");
@@ -6752,6 +7320,172 @@ test("D4: a crew brief's audit event is read by its own firm and by no other", a
   for (const firm of firms) assert.ok(firm.events.every(event => firm.jobs.has(event.subject_ref)), "and no firm reads a brief event on a job it can't see");
 });
 
+// V2-EXTRAS-GUARD (2116): main's Extras commands on a live job. Close leaves app.job.status 'live', so these prove the
+// guard reads the work-state event, not the status; and a re-price can't revive an extra a customer choice withdrew.
+const egAttestation = "Builder-recorded practice acceptance — not an authenticated customer signature";
+async function egExtras() {
+  const { jobId, sessionId } = await pxLiveJob();
+  const { variation, workState, finalAccountLock } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const vary = (action, fields) => variation.command(jobId, { version: "variation-command.v1", action, ...fields });
+  const price = pence => ({ quantity: "1", unit: "item", unitRatePence: pence, direction: "addition" });
+  const current = async extra => (await variation.get(jobId)).variations.find(item => item.id === extra.id);
+  return {
+    jobId, workState, finalAccountLock, current,
+    propose: async (description, pence) => {
+      const id = randomUUID();
+      const view = await vary("propose", { proposalId: id, scopeItemId: randomUUID(), existingScopeItemId: null,
+        lineageParentScopeItemId: null, description, captureText: `Fictional customer asks for ${description}`, price: price(pence) });
+      return { id, revisionId: view.variations.find(item => item.id === id).currentRevisionId };
+    },
+    approve: extra => vary("approve", { variationId: extra.id, revisionId: extra.revisionId, approvalId: randomUUID(), attestation: egAttestation }),
+    reject: extra => vary("reject", { variationId: extra.id, revisionId: extra.revisionId, rejectionId: randomUUID() }),
+    revise: async (extra, pence) => {
+      const revisionId = randomUUID();
+      await vary("revise", { variationId: extra.id, revisionId, expectedRevisionId: extra.revisionId, description: "Fictional re-price", price: price(pence) });
+      return { id: extra.id, revisionId };
+    },
+    charges: async () => (await admin.query(`SELECT count(*)::int AS n, coalesce(sum(signed_delta_pence), 0)::int AS pence
+      FROM app.variation_approval WHERE job_id = $1`, [jobId])).rows[0],
+    rows: async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.variation_revision WHERE job_id = $1) AS revisions,
+      (SELECT count(*)::int FROM app.variation_approval WHERE job_id = $1) AS approvals,
+      (SELECT count(*)::int FROM app.variation_rejection WHERE job_id = $1) AS rejections,
+      (SELECT count(*)::int FROM app.audit_event WHERE subject_type = 'variation' AND subject_ref IN
+        (SELECT id::text FROM app.variation WHERE job_id = $1)) AS events`, [jobId])).rows[0],
+  };
+}
+
+test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or withdraw, though the job is still live; final review still can", async () => {
+  const x = await egExtras();
+  const repriced = await x.propose("fictional skirting", 12500), approved = await x.propose("fictional trim", 4000);
+  const withdrawn = await x.propose("fictional beading", 2000);
+  const state = await x.workState.get(x.jobId);
+  const closed = await x.workState.command(x.jobId, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [x.jobId])).rows[0].status, "live");
+  const before = await x.rows();
+  await assert.rejects(x.revise(repriced, 15000), { code: "JOB_WORK_CLOSED" });
+  await assert.rejects(x.approve(approved), { code: "JOB_WORK_CLOSED" });
+  await assert.rejects(x.reject(withdrawn), { code: "JOB_WORK_CLOSED" });
+  assert.deepEqual(await x.rows(), before, "no revision, approval, rejection or audit event is written");
+  assert.deepEqual(await x.charges(), { n: 0, pence: 0 });
+  for (const extra of [repriced, approved, withdrawn]) assert.equal((await x.current(extra)).state, "priced");
+  // Final review still adds a forgotten, priced line after Close and before the final-account lock, and it is approved.
+  const commandId = randomUUID();
+  await x.finalAccountLock.reviewExtra(x.jobId, { version: "final-review-extra.v1", commandId, scopeItemId: randomUUID(),
+    description: "Fictional forgotten skirting", captureText: "Found in final review",
+    price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } });
+  const forgotten = await x.current({ id: commandId });
+  assert.equal(forgotten.state, "priced");
+  await x.approve({ id: commandId, revisionId: forgotten.currentRevisionId });
+  assert.deepEqual(await x.charges(), { n: 1, pence: 3000 });
+});
+
+test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew, so it is never charged beside its replacement", async t => {
+  if ((await admin.query("SELECT to_regclass('app.v2_choice_allowance') IS NOT NULL AS present")).rows[0].present) {
+    t.skip("E9's own seed tests prove this through real choices once app.v2_choice_allowance exists");
+    return;
+  }
+  const x = await egExtras();
+  const old = await x.propose("fictional metro tile upgrade", 3600);
+  await x.reject(old);
+  // Stand-in for E9's row: the £36 extra was withdrawn by a customer choice that drafted a £20 replacement.
+  const { rows: [job] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [x.jobId]);
+  // It mirrors E9's 2092: owned by jobguard_migration, FORCE row security, a policy for runtime only.
+  await admin.query(`CREATE TABLE app.v2_choice_allowance (tenant_id uuid NOT NULL, job_id uuid NOT NULL, withdraw_variation_id uuid)`);
+  try {
+    await admin.query(`ALTER TABLE app.v2_choice_allowance OWNER TO jobguard_migration;
+      ALTER TABLE app.v2_choice_allowance ENABLE ROW LEVEL SECURITY; ALTER TABLE app.v2_choice_allowance FORCE ROW LEVEL SECURITY;
+      CREATE POLICY v2_choice_allowance_runtime ON app.v2_choice_allowance TO jobguard_runtime
+        USING (tenant_id = (SELECT app.lp11_policy_tenant()));
+      GRANT SELECT, INSERT ON app.v2_choice_allowance TO jobguard_runtime`);
+    // Re-running 2116 now that the table exists adds its read policy; without it the guard, as owner, would read no rows.
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
+    assert.deepEqual((await admin.query(`SELECT polname, polcmd, polroles::regrole[]::text AS roles FROM pg_policy
+      WHERE polrelid = 'app.v2_choice_allowance'::regclass ORDER BY polname`)).rows, [
+      { polname: "v2_choice_allowance_runtime", polcmd: "*", roles: "{jobguard_runtime}" },
+      { polname: "v2_extras_guard_read", polcmd: "r", roles: "{jobguard_migration}" }]);
+    await admin.query("INSERT INTO app.v2_choice_allowance VALUES ($1, $2, $3)", [job.tenant_id, x.jobId, old.id]);
+    const replacement = await x.propose("fictional plain tile upgrade", 2000);
+    const before = await x.rows();
+    // Main's "Change price" then approve on the withdrawn extra was the double charge: both are refused.
+    await assert.rejects(x.revise(old, 3600), { code: "VARIATION_WITHDRAWN_BY_CHOICE" });
+    await assert.rejects(x.approve(old), { message: "EXACT_CURRENT_PRICED_REVISION_REQUIRED" });
+    assert.deepEqual(await x.rows(), before);
+    assert.equal((await x.current(old)).state, "rejected");
+    await x.approve(replacement);
+    assert.deepEqual(await x.charges(), { n: 1, pence: 2000 }, "one charge for one choice");
+    // An extra the customer simply turned down is still re-priced as main allows.
+    const declined = await x.propose("fictional coving", 5000);
+    await x.reject(declined);
+    const revived = await x.revise(declined, 4500);
+    assert.equal((await x.current(declined)).state, "priced");
+    await x.approve(revived);
+    assert.deepEqual(await x.charges(), { n: 2, pence: 6500 });
+  } finally {
+    await admin.query("DROP TABLE app.v2_choice_allowance");
+  }
+});
+
+test("EXTRAS-GUARD: a withdrawal is refused after the final-account lock, and a busy job is a retryable conflict", async () => {
+  const x = await egExtras();
+  const extra = await x.propose("fictional threshold strip", 1500);
+  const { rows: [revision] } = await admin.query(`SELECT tenant_id, confirmed_by_membership_id AS actor FROM app.variation_revision
+    WHERE id = $1`, [extra.revisionId]);
+  // A stand-in lock row, written with its own checks off and committed, so main's real withdrawal runs the guard as runtime.
+  const lockId = randomUUID();
+  const replica = async sql => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await sql();
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  };
+  await replica(() => admin.query(`INSERT INTO app.final_account_lock(tenant_id, job_id, id, final_account_revision_id,
+    baseline_quote_version_id, capture_register_hash, line_set_hash, scope_disposition_hash, snapshot_digest, snapshot, declaration,
+    declaration_version, onboarding_terms_version, locking_membership_id, locked_at, command_id, audit_event_id)
+    VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid(), $4, $4, $4, $4, '{}',
+    'I''ve reviewed the work and extras on this job and this is my complete final account.', 'final_account_declaration.v1',
+    'synthetic_final_check_terms.v1', $5, clock_timestamp(), gen_random_uuid(), gen_random_uuid())`,
+  [revision.tenant_id, x.jobId, lockId, "a".repeat(64), revision.actor]));
+  try {
+    const before = await x.rows();
+    await assert.rejects(x.reject(extra), { code: "VARIATION_LOCKED_BY_FINAL_ACCOUNT" });
+    assert.deepEqual(await x.rows(), before);
+  } finally {
+    await replica(() => admin.query("DELETE FROM app.final_account_lock WHERE id = $1", [lockId]));
+  }
+  // While Close or the final-account lock holds the job, Extras doesn't wait behind it: the command is a conflict to retry.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [x.jobId]);
+    await assert.rejects(x.approve(extra), { code: "VARIATION_REVISION_CONFLICT" });
+    await assert.rejects(x.reject(extra), { code: "VARIATION_REVISION_CONFLICT" });
+  } finally {
+    await admin.query("ROLLBACK");
+  }
+  assert.deepEqual(await x.charges(), { n: 0, pence: 0 });
+  await x.approve(extra);
+  assert.deepEqual(await x.charges(), { n: 1, pence: 1500 });
+});
+
+test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async () => {
+  const triggers = async () => (await admin.query(`SELECT tgrelid::regclass::text AS relation, tgname FROM pg_trigger
+    WHERE tgname = 'v2_extras_guard' ORDER BY 1`)).rows;
+  const first = await triggers();
+  assert.deepEqual(first.map(row => row.relation), ["app.variation_approval", "app.variation_rejection", "app.variation_revision"]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await triggers(), first);
+  const { rows: [fn] } = await admin.query(`SELECT prosecdef, proconfig, has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime
+    FROM pg_proc p WHERE p.oid = 'app.v2_guard_extras()'::regprocedure`);
+  assert.deepEqual(fn, { prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false });
+});
+
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
@@ -6797,3 +7531,4 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
   assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
 });
+

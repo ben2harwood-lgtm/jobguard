@@ -126,8 +126,10 @@ describe("night audit capture regressions (scripted SQL)", () => {
     const review = reviewFixture(); review.lines[0]!.disposition = disposition;
     if (disposition === "merged") review.lines.push({ ...review.lines[0]!, id: randomUUID(), scopeItemId: randomUUID() });
     const parents = review.lines.map(line => line.scopeItemId), childId = randomUUID();
+    // RT-FIX-24 repair 8: a row combining two rows is one price at quantity 1 (the server refuses 3 × £25 for it).
     review.lines.push({ ...review.lines[0]!, id: randomUUID(), scopeItemId: childId, origin: "human",
-      sourceExcerpt: null, disposition: "accepted", parentScopeItemIds: parents });
+      sourceExcerpt: null, disposition: "accepted", parentScopeItemIds: parents,
+      ...(parents.length > 1 ? { quantity: "1", unitPricePence: 15000 } : {}) });
     const db = new RecordedSql(review);
     await new ConfirmProposalReview(review).mutate(db.transaction(), command(review));
     expect(db.inserts("scope_revision").map(call => call.values[3])).toEqual([childId]);
