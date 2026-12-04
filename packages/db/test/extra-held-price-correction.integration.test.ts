@@ -216,12 +216,16 @@ describe("correcting a held pending price (#1158)", () => {
     await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
       csv: demoFile([demoRow(w.demo, n, { expectedRevision: 1, lines: [{ ...lines[0]!, quantity: "3" }, lines[1]!] })]) });
     expect(await needsReprice(s)).toBe(true);
+    // #1186: the surveyor's row names the bound line (L1, now instructing 3), so the screen asks for L1's measure, not the job total.
+    const row = async (extraId: string) => (await northsideExtras(c.runtime, surveyor(), "surveyor", await as(surveyor()))).find(e => e.extraId === extraId);
+    expect((await row(s.extraId))?.measuredLine).toEqual({ code: "REPAIR-DOOR", quantity: "3", reference: "L1", position: 0 });
     const door = { kind: "server_sor", sorCode: "REPAIR-DOOR", claimedQuantity: "5" };
     const r = await correct(await correction(s, { basis: door }));
     expect(r).toMatchObject({ basis: { instructedQuantity: "3", pricedQuantity: "2", measuredScopeItemId: l1 } });
     const c1 = { ...s, bindingId: String(r.bindingId), requestId: String(r.requestId) };
     expect(await q("SELECT scope_item_id FROM app.extra_price_measurement WHERE binding_id=$1", [c1.bindingId])).toEqual([{ scope_item_id: l1 }]);
     expect(await needsReprice(c1)).toBe(false);
+    expect((await row(s.extraId))?.measuredLine).toMatchObject({ reference: "L1", quantity: "3" });
     // The other line changing does not touch a price measured against L1; L1 changing again does, and the next correction keeps measuring L1.
     await new WorkOrderRepository(c.runtime).importCsv(w.p, { commandId: randomUUID(), name: "fictional.csv", kind: "csv",
       csv: demoFile([demoRow(w.demo, n, { expectedRevision: 2, lines: [{ ...lines[0]!, quantity: "3" }, { ...lines[1]!, quantity: "1" }] })]) });
@@ -243,6 +247,7 @@ describe("correcting a held pending price (#1158)", () => {
       csv: demoFile([demoRow(w.demo, m, { expectedRevision: 1, lines: [{ ...lines[0]!, quantity: "3" }, lines[1]!] })]) });
     const v = { jobId: job2, extraId, bindingId: String(priced.bindingId), requestId: String(pr.requestId) };
     expect(await needsReprice(v)).toBe(true);
+    expect((await row(extraId))?.measuredLine).toBeNull();
     const vr = await correct(await correction(v, { basis: { ...door, claimedQuantity: "10" } }));
     expect(vr).toMatchObject({ basis: { instructedQuantity: "7", pricedQuantity: "3", measuredScopeItemId: null } });
     expect(await q("SELECT 1 FROM app.extra_price_measurement WHERE binding_id=$1", [String(vr.bindingId)])).toEqual([]);

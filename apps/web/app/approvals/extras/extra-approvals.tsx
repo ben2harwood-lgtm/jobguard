@@ -10,7 +10,8 @@ import styles from "../../northside/northside.module.css";
 type Extra = { extraId: string; jobId: string; orderReference: string; description: string; note: string; state: string; hasPhoto: boolean; residentConfirmed: boolean; quotedPence: number | null; netPence: number | null; requestId: string | null; revisionHash: string | null;
   steps: Array<{ index: number; role: string; done: boolean }>; nextStepIndex: number | null; nextStepRole: string | null; clientRequired: boolean; linkIssued: boolean; linkClosed: string | null; outcome: string | null;
   bindingId?: string | null; workOrderRevisionId?: string | null; entitlement?: string | null; decisionNumber?: number | null;
-  orderRevision?: number | null; orderLines?: Array<{ code: string; quantity: string }> | null; claim?: { sorCode: string | null; claimedQuantity: string | null } | null; orderChangedSincePrice?: boolean | null; needsReprice?: boolean | null };
+  orderRevision?: number | null; orderLines?: Array<{ code: string; quantity: string }> | null; claim?: { sorCode: string | null; claimedQuantity: string | null } | null; orderChangedSincePrice?: boolean | null; needsReprice?: boolean | null;
+  measuredLine?: { code: string; quantity: string; reference: string | null; position: number } | null };
 type Rate = { code: string; description: string; unit: string; ratePence: number };
 // EP-CC-S2a (docs/contracts/extra-entitlement-v1.md): the surveyor's answer to "is this really extra?". Only "additional" lets approval go on.
 const entitlementWords: Record<string, string> = { additional: "Additional work", included_in_order: "Included in the order", included_in_rate: "Included in the rate", unclear: "Unclear" };
@@ -44,6 +45,8 @@ export function ExtraApprovals() {
     setCorrectBasis(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== extraId)));
     setCorrectDraft(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== extraId)));
   };
+  // A committed correction hides its form for the superseded request even if the reload that follows fails.
+  const [corrected, setCorrected] = useState<Record<string, string>>({});
   const correctionChanged = (x: Extra) => { const b = correctBasis[x.extraId]; return !!b && (b.requestId !== x.requestId || b.workOrderRevisionId !== x.workOrderRevisionId); };
   // The surveyor's own measure, as the v2 basis takes it: a positive decimal with up to 12 whole and 6 fractional digits (a 10.5 m claim is valid).
   const measureText = (q: string) => /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/u.test(q) && /[1-9]/u.test(q) ? q : null;
@@ -95,7 +98,8 @@ export function ExtraApprovals() {
         : action === "entitlement" && r.body.code === "STALE_REVISION" ? "The order or price changed since you started this decision. Check what is shown now, then start again (STALE_REVISION)."
         : action === "correct" && r.body.code === "STALE_REVISION" ? "The order or the approval request changed since this screen loaded. Check what is shown now, then correct the price again (STALE_REVISION)." : `That step was refused (${r.body.code}).`);
       if (action === "entitlement") clearEntitlement(extra);
-      if (action === "correct") clearCorrection(extra.extraId);
+      if (action === "correct") { clearCorrection(extra.extraId); setCorrected(previous => ({ ...previous, [extra.extraId]: extra.requestId ?? "" }));
+        setOutcome("Price corrected against the current order. A new approval request was created and starts at the first step."); }
       if (action === "send") setLinks(previous => ({ ...previous, [extra.extraId]: { extraId: extra.extraId, path: r.body.path, recipient: r.body.recipient } }));
       await load();
       if (["reject", "withdraw", "revise", "entitlement", "correct"].includes(action)) setOutcome(action === "correct" ? "Price corrected against the current order. A new approval request was created and starts at the first step." : action === "revise" ? "Price revised. A new approval request was created." : action === "reject" ? "Extra rejected." : action === "entitlement" ? "Decision recorded." : "Extra withdrawn.");
@@ -103,7 +107,7 @@ export function ExtraApprovals() {
   }
   // A held price whose request is pending or rejected is corrected in place; the database refuses an approved one, which is revised instead.
   const correctable = (x: Extra) => role === "surveyor" && x.needsReprice === true && x.requestId !== null && !!x.workOrderRevisionId
-    && ((x.state === "awaiting_approval" && !x.outcome) || (x.outcome === "rejected" && x.state === "rejected")) && !!rates[x.jobId];
+    && ((x.state === "awaiting_approval" && !x.outcome) || (x.outcome === "rejected" && x.state === "rejected")) && !!rates[x.jobId] && corrected[x.extraId] !== x.requestId;
   return <main className={styles.page}>
     <NorthsidePractice />
     <Link href="/northside">Practice hub</Link>
@@ -174,6 +178,16 @@ export function ExtraApprovals() {
               {x.orderLines?.length ? <ul>{x.orderLines.map((l, i) => <li key={i}>{l.code} × {l.quantity}</li>)}</ul> : <p>No order lines.</p>}</div>}
             {changed && <p role="alert" data-testid="correct-changed">The order or the approval request changed since you started this correction. Check what is shown now, then start again. <button onClick={() => clearCorrection(x.extraId)}>Start again</button></p>}
             <div className={styles.row}><label htmlFor={`correct-rate-${x.extraId}`}>Rate card item</label><select id={`correct-rate-${x.extraId}`} value={draft.code} onChange={e => edit({ code: e.target.value, quantity: "" })}><option value="">Choose a rate card item</option>{rates[x.jobId]!.map(r => <option key={r.code} value={r.code}>{r.code} - {r.description} ({pounds(r.ratePence)} per {r.unit})</option>)}</select></div>
+            {(() => {
+              // How the server measures the excess (0790): against the one bound line while it keeps this code, otherwise against every line with the code.
+              // The surveyor must enter the measure for exactly those lines, never the job total across other lines.
+              if (!draft.code) return null;
+              const bound = x.measuredLine && x.measuredLine.code === draft.code ? x.measuredLine : null;
+              const same = (x.orderLines ?? []).filter(l => l.code === draft.code);
+              return <p data-testid="correct-measure-basis"><strong>{bound ? `Measured on order line ${bound.reference ?? `${bound.position + 1}`} only, which instructs ${bound.quantity}. Enter what you measured for that line, not the job total.`
+                : same.length > 0 ? `Measured across every order line with ${draft.code} (${same.map(l => l.quantity).join(" + ")} instructed). Enter the total you measured for all of them.`
+                : `${draft.code} is not on the order: the whole quantity you enter is extra.`}</strong></p>;
+            })()}
             <div className={styles.row}><label htmlFor={`correct-qty-${x.extraId}`}>Quantity measured</label><input id={`correct-qty-${x.extraId}`} inputMode="decimal" value={draft.quantity} onChange={e => edit({ quantity: e.target.value })} /></div>
             <div className={styles.row}><label htmlFor={`correct-reason-${x.extraId}`}>Why it is corrected</label><select id={`correct-reason-${x.extraId}`} value={draft.reason} onChange={e => edit({ reason: e.target.value })}><option value="">Choose a reason</option>{rejected && <option value="response_to_rejection">Answering the rejection</option>}<option value="quantity_corrected">Quantity corrected</option><option value="rate_corrected">Rate corrected</option><option value="pricing_error">Pricing error</option></select></div>
             <p>Sent for pricing: <strong data-testid="correct-price-preview">{measuredC ?? "-"}</strong>. The server prices it against the current order, beyond the order, with the tendered adjustment.{!rejected && " The request waiting for approval is replaced, and any client link not yet used is closed."}</p>
@@ -182,7 +196,7 @@ export function ExtraApprovals() {
               void run(x, "correct", { commandId: b.commandId, sorCode: draft.code, quantityText: qtyC, requestId: b.requestId, workOrderRevisionId: b.workOrderRevisionId, reason: draft.reason }); }}>Correct the price</button>
           </div>;
         })()}
-        {role === "surveyor" && ["approved", "rejected"].includes(x.state) && !correctable(x) && rates[x.jobId] && <div>
+        {role === "surveyor" && ["approved", "rejected"].includes(x.state) && !correctable(x) && corrected[x.extraId] !== x.requestId && rates[x.jobId] && <div>
           <div className={styles.row}><label htmlFor={`revise-rate-${x.extraId}`}>Revised rate card item</label><select id={`revise-rate-${x.extraId}`} value={card.code} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, code: e.target.value } })}>{rates[x.jobId]!.map(r => <option key={r.code} value={r.code}>{r.code} - {r.description} ({pounds(r.ratePence)} per {r.unit})</option>)}</select></div>
           <div className={styles.row}><label htmlFor={`revise-qty-${x.extraId}`}>Revised quantity measured</label><input id={`revise-qty-${x.extraId}`} inputMode="numeric" value={card.quantity} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, quantity: e.target.value } })} /></div>
           <p>Revised measure sent for pricing: <strong data-testid="revision-price-preview">{measured ?? "-"}</strong>. The server prices it from the rate card, beyond the order, with the tendered adjustment.</p>

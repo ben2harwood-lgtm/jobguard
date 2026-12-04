@@ -327,6 +327,36 @@ describe("correcting a held price", () => {
     expect(text(nodes(render()).find(n => n.props["data-testid"] === "extra-amount"))).toBe("£9.00");
     expect(text(render())).toContain("Price corrected against the current order.");
   });
+  it("says which order lines the measure is for: the one bound line, every line with the code, or none (desktop review round 3 P1)", async () => {
+    const lines = [{ code: "FICTIONAL-B", quantity: "3" }, { code: "FICTIONAL-A", quantity: "1" }, { code: "FICTIONAL-B", quantity: "4" }];
+    const basis = () => text(nodes(render()).find(n => n.props["data-testid"] === "correct-measure-basis"));
+    const f = await open(held("rejected", { orderLines: lines, measuredLine: { code: "FICTIONAL-B", quantity: "3", reference: "L1", position: 0 } }));
+    expect(basis()).toContain("Measured on order line L1 only, which instructs 3. Enter what you measured for that line, not the job total.");
+    f.change("correct-rate", "FICTIONAL-A");
+    expect(basis()).toContain("Measured across every order line with FICTIONAL-A (1 instructed)");
+    hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
+    await open(held("rejected", { orderLines: lines, measuredLine: null }));
+    expect(basis()).toContain("Measured across every order line with FICTIONAL-B (3 + 4 instructed). Enter the total you measured for all of them.");
+    hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
+    await open(held("rejected", { orderLines: [{ code: "FICTIONAL-A", quantity: "1" }], measuredLine: null }));
+    expect(basis()).toContain("FICTIONAL-B is not on the order: the whole quantity you enter is extra.");
+  });
+  it("a committed correction stays confirmed and its form hidden when the reload after it fails (desktop review round 3)", async () => {
+    let fail = false;
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === "POST") { posts.push(url); fail = true; return { ok: true, status: 201, json: async () => ({}) }; }
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      if (fail) return { ok: false, json: async () => ({ code: "DATABASE_UNAVAILABLE" }) };
+      return { ok: true, json: async () => ({ role: "surveyor", extras: [held("rejected")], rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props.onChange!({ target: { value: "2" } });
+    nodes(render()).find(n => n.type === "button" && text(n) === "Correct the price")!.props.onClick!(); await settle();
+    expect(posts).toHaveLength(1);
+    expect(text(render())).toContain("Price corrected against the current order.");
+    expect(nodes(render()).some(n => n.type === "button" && (text(n) === "Correct the price" || text(n) === "Revise this extra"))).toBe(false);
+  });
   it("a cleared hold (INVALID_TRANSITION) reloads, and the obsolete control goes away (desktop review P2-4)", async () => {
     let needs = true;
     const f = await open(() => held("rejected", { needsReprice: needs }), "surveyor", [{ ok: false, status: 409, code: "INVALID_TRANSITION" }]);
@@ -347,11 +377,11 @@ describe("correcting a held price", () => {
     expect(text(render())).toContain("Revise this extra");
   });
   it("retries with the same command after an uncertain answer, and a new one after a refusal or an edit", async () => {
-    const f = await open(held("rejected"), "surveyor", [{ ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }, { ok: false, status: 409, code: "STALE_REVISION" }]);
+    const f = await open(held("rejected"), "surveyor", [{ ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }, { ok: false, status: 422, code: "INVALID_COMMAND" }, { ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }]);
     f.change("correct-qty", "2");
     f.button()!.props.onClick!(); await settle();
     f.button()!.props.onClick!(); await settle();
-    expect(text(render())).toContain("correct the price again (STALE_REVISION)");
+    expect(text(render())).toContain("That step was refused (INVALID_COMMAND).");
     f.button()!.props.onClick!(); await settle();
     f.change("correct-qty", "3");
     f.button()!.props.onClick!(); await settle();
