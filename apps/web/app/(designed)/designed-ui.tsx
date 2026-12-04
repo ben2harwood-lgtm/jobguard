@@ -261,9 +261,10 @@ const JOB_EVENTS = ["job-lifecycle-changed", "job-saved", "jobguard:invoice-chan
  * happen with focus left in the address bar). Every bound reload uses it, so a switch elsewhere is caught either way.
  */
 export function onTabReturn(refresh: () => void) {
-  const visible = () => { if (document.visibilityState !== "hidden") refresh(); };
-  window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", visible);
-  return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", visible); };
+  const page = typeof document === "undefined" ? null : document;
+  const visible = () => { if (page?.visibilityState !== "hidden") refresh(); };
+  window.addEventListener("focus", refresh); page?.addEventListener("visibilitychange", visible);
+  return () => { window.removeEventListener("focus", refresh); page?.removeEventListener("visibilitychange", visible); };
 }
 export function onJobRefresh(jobIds: readonly string[], refresh: () => void) {
   const changed = (event: Event) => {
