@@ -1,4 +1,4 @@
-# 2109 V2-K5A payment schedule
+# 2119 V2-K5A payment schedule
 
 Working planning data only; this table has no invoice, approval, payment or send
 consumer. M4-18 and a separately approved K5B remain responsible for invoicing.
@@ -24,7 +24,7 @@ rounding; the last takes the remainder. Extras outside the remaining stages are
 shown separately, including omissions too large to reduce only planned stages.
 Hidden JobGuard catches are excluded at the source query by origin.
 
-The shared migration runner discovers 2109, but changes nothing outside the
+The shared migration runner discovers 2119, but changes nothing outside the
 checked V2 database and firm-policy fence. Bootstrap applies it after 2001–2004.
 No backfill. Shared catalogue proofs are empty because those databases have no
 V2 table; the appended full V2 seed tests exercise the actual grants and RLS.
@@ -46,3 +46,4 @@ id, and only those count as extras approved before the schedule. An approval who
 but committed after it used to count as "before" because of its timestamp, and so fell out of every stage. It now counts
 as an extra from the schedule start, after any stage frozen at the start. On a rerun, rows saved before the column take
 the old rule (stamped before the schedule).
+Renumbered again on 4 Dec 2026 to sit above v2/main (2117) and the seed speed-up's 2118; SQL unchanged.

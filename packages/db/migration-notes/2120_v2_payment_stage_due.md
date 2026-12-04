@@ -1,15 +1,15 @@
-# 2110 V2-K5A-2 custom-task stages and frozen due amounts
+# 2120 V2-K5A-2 custom-task stages and frozen due amounts
 
-Working planning data only, like 2109. Nothing here drafts, issues or sends an
+Working planning data only, like 2119. Nothing here drafts, issues or sends an
 invoice or moves money. K5B stays responsible for invoices.
 
 Fix 1. c2 keeps custom-scope-item tasks only in the effective plan (edits over
-the stored template tasks), so 2109's foreign key from
+the stored template tasks), so 2119's foreign key from
 `app.v2_payment_schedule_task_done` to `app.v2_work_plan_task` refused them.
 An approved extra's task is on a scope item that no accepted quote line
 carries, so a foreign key to `app.quote_line` would refuse it too (Codex P1
-on the K5 train). 2110 drops the template-task key (and a quote-line key, if
-an earlier draft of 2110 added one) and keeps only 2109's key to the job's own
+on the K5 train). 2120 drops the template-task key (and a quote-line key, if
+an earlier draft of 2120 added one) and keeps only 2119's key to the job's own
 schedule, `app.v2_payment_schedule (tenant_id, job_id, quote_revision_id)`.
 The set and task-done commands check the
 trigger against the effective plan, read in their own transaction after the
@@ -26,14 +26,14 @@ K5B freezes every stage, date stages too, when it drafts an invoice.
 
 Runtime grants: SELECT and INSERT only. UPDATE, DELETE and TRUNCATE are never
 granted. RLS is enabled and forced with the same tenant helper and parent-job
-visibility as 2109. Each frozen row appends one `v2.billing_stage.due_frozen`
+visibility as 2119. Each frozen row appends one `v2.billing_stage.due_frozen`
 tenant-chain event carrying references only, in the command's transaction; a
 replay appends nothing.
 
-Same V2-only `DO $v2$` wrapper and database-name and firm-policy fence as 2109,
-so the shared runner changes nothing elsewhere. Bootstrap applies it after 2109.
+Same V2-only `DO $v2$` wrapper and database-name and firm-policy fence as 2119,
+so the shared runner changes nothing elsewhere. Bootstrap applies it after 2119.
 Idempotent: rerunning finds no old foreign key, keeps the new one and the table.
-No backfill: K5A schedules saved before 2110 keep the time-ordered projection
+No backfill: K5A schedules saved before 2120 keep the time-ordered projection
 for their existing due stages. Shared catalogue proofs are empty because those
 databases have no V2 table; the V2 seed tests exercise grants and RLS.
 Forward-fix in a later migration. Do not drop frozen rows or audit history.
@@ -44,3 +44,4 @@ joined to `app.job`), the same as the other V2 tables, so v2/main's FL guard
 holds. Rerunning drops and re-creates the policy.
 
 Renumbered to 2110 on 1 Dec, when K5 landed alone above v2/main's 2106 (V2 migration register).
+Renumbered again on 4 Dec 2026 to sit above v2/main (2117) and the seed speed-up's 2118; SQL unchanged.
