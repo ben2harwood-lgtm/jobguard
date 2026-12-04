@@ -464,7 +464,7 @@ describe("correcting a held price", () => {
     replaced = true;
     f.button()!.props.onClick!(); await settle();
     expect(withdrawButton().props.disabled).toBe(true);
-    expect(nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.value).toBe("");
+    expect(nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props).toMatchObject({ value: "" });
     expect(text(nodes(render()).find(n => n.props["data-testid"] === "withdraw-request-changed"))).toContain("choose the reason again");
     nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "raised_in_error" } });
     withdrawButton().props.onClick!(); await settle();
