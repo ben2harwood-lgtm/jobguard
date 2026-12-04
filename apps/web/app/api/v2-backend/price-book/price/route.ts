@@ -15,6 +15,8 @@ const priceCheckV1 = z.strictObject({
     unit: z.string().trim().min(1).max(40).nullable(),
     trade: z.enum(PRICE_BOOK_TRADES),
     unitPricePence: z.number().int().min(0).max(10_000_000).nullable(),
+    // The line's own quantity, null when it has none, so a number in the line is checked exactly as the quote fill checks it.
+    quantity: z.string().trim().max(40).nullable(),
   })).min(1).max(50),
 });
 

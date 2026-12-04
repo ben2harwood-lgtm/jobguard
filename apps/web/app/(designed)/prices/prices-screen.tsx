@@ -83,7 +83,7 @@ function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict }:
 /** `book` changes whenever the list of prices is reloaded: an answer from the old book is cleared, never shown. */
 function CheckLine({ book, session, onStale }: { book: number; session: string | null; onStale: (why: Stale) => void }) {
   const [description, setDescription] = useState(""), [trade, setTrade] = useState<PriceBookTrade>("Electrics"), [unit, setUnit] = useState("each");
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useState(""), [quantity, setQuantity] = useState("");
   const [result, setResult] = useState<PricedLine | null>(null), [problem, setProblem] = useState(""), [busy, setBusy] = useState(false);
   const asked = useRef(0);
   const invalidate = useCallback(() => { asked.current += 1; setResult(null); setProblem(""); setBusy(false); }, []);
@@ -92,14 +92,14 @@ function CheckLine({ book, session, onStale }: { book: number; session: string |
   async function check() {
     const mine = ++asked.current;
     setResult(null); setProblem("");
-    if (!description.trim()) { setProblem("Type a quote line to check, such as “Fit six double sockets”."); return; }
+    if (!description.trim()) { setProblem("Type a quote line to check, such as “Fit double sockets”."); return; }
     const saidPence = said.trim() ? toPence(said) : null;
     if (said.trim() && (saidPence === null || saidPence > PRICE_BOOK_MAX_PENCE)) { setProblem("Type the price you said in pounds and pence, such as 75 or 75.50, or leave it empty."); return; }
     if (!session) { setProblem("Your prices are still loading. Try again in a moment."); return; }
     setBusy(true);
     try {
       const { lines } = await call<{ lines: PricedLine[] }>(`${API}/price`, { version: "price-book-check.v1",
-        lines: [{ description: description.trim(), unit: unit.trim() || null, trade, unitPricePence: saidPence }] }, session);
+        lines: [{ description: description.trim(), unit: unit.trim() || null, trade, unitPricePence: saidPence, quantity: quantity.trim() || null }] }, session);
       if (mine === asked.current) setResult(lines[0] ?? null);
     } catch (error) {
       const code = (error as PriceRequestError).code;
@@ -110,10 +110,11 @@ function CheckLine({ book, session, onStale }: { book: number; session: string |
     finally { if (mine === asked.current) setBusy(false); }
   }
   const shown = result && explain(result);
-  return <Card title="Preview: how your prices will fill in a quote" sub="Try a line. Nothing is saved, and quotes do not use your prices yet.">
+  return <Card title="Preview: how your prices will fill in a quote" sub="Try a line. Checking saves nothing. Your saved prices fill a quote when someone chooses “Fill prices from your price book”.">
     <div className="card-body form" data-testid="check-line">
       <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise one of your prices may fit, with the same trade and unit. {fitRule("item")} {fitRule("material")} {fitRule("labour")}</li><li>For a fitted price or a material, anything more, such as a room, a size, other work or a second item (“sockets and switches”), and the line stays “needs a price” for you to fill in. So does a line two prices fit equally. JobGuard never guesses.</li><li>Prices are for one unit: the quote multiplies by the number on the line.</li></ol>
-      <label>Quote line<input style={tap} value={description} maxLength={500} placeholder="Fit six double sockets" onChange={e => edit(setDescription)(e.target.value)}/></label>
+      <label>Quote line<input style={tap} value={description} maxLength={500} placeholder="Fit double sockets" onChange={e => edit(setDescription)(e.target.value)}/></label>
+      <label>Quantity on the quote line (optional)<input style={tap} inputMode="decimal" value={quantity} maxLength={40} placeholder="Leave empty if the line has none" onChange={e => edit(setQuantity)(e.target.value)}/></label>
       <label>Trade<select style={tap} value={trade} onChange={e => edit(v => setTrade(v as PriceBookTrade))(e.target.value)}>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
       <label>Priced by<input style={tap} value={unit} maxLength={40} onChange={e => edit(setUnit)(e.target.value)}/></label>
       <label>Price you said for one unit (£, optional)<input style={tap} inputMode="decimal" value={said} placeholder="Leave empty to use your prices" onChange={e => edit(setSaid)(e.target.value)}/></label>
@@ -229,7 +230,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
     {!canEdit && <div data-testid="read-only"><Note>You are looking at the made-up practice firm’s prices. To add and change your own, <a href="/sign-in">sign in to your company</a>.</Note></div>}
     <div className="form">
       <label>Search your prices<input type="search" style={tap} value={search} placeholder="socket, tiling, day" onChange={e => setSearch(e.target.value)}/></label>
-      {canEdit && <Action primary onClick={() => { setDone(""); setFailed(""); setDraft({ ...blankDraft, newRateId: crypto.randomUUID() }); }}>Add a price</Action>}
+      {canEdit && <Action primary disabled={busy} onClick={() => { setDone(""); setFailed(""); setDraft({ ...blankDraft, newRateId: crypto.randomUUID() }); }}>Add a price</Action>}
     </div>
     {rates.length === 0 && <Card title="No prices yet"><div className="card-body form"><p>{canEdit ? "Add the prices you charge, such as an electrician’s day rate or a fitted socket. Then try a quote line in the checker below to see which price it would get." : "This firm has no prices yet."}</p><p>A line no price fits stays “needs a price”. Nothing is guessed.</p></div></Card>}
     {rates.length > 0 && groups.length === 0 && <Card title={`Nothing matches “${search.trim()}”`}><p className="card-body">Try another word, or clear the search.</p></Card>}

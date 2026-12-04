@@ -157,6 +157,16 @@ describe("V2-Q92-UI price form", () => {
     expect(explain({ source: "needs_price", unitPricePence: null, reason: "two_rates_fit" })[2]).toContain("two of your prices fit this line equally well");
   });
 
+  it("checks a number in the line against the line's quantity, as the quote fill does", () => {
+    const book = [{ rateId: "77777777-7777-4777-8777-000000000001", revision: 1, kind: "item" as const, name: "Panel door",
+      trade: "Carpentry" as const, unit: "each", pencePerUnit: 12_000, markupBasisPoints: 0 }];
+    const check = (quantity: string | null) => priceFromBook([{ description: "Fit 3 panel doors", unit: "each", trade: "Carpentry",
+      unitPricePence: null, quantity }], book)[0]!.source;
+    expect(check("3")).toBe("price_book");
+    expect(check("1")).toBe("needs_price");
+    expect(check(null)).toBe("needs_price");
+  });
+
   it("refuses an item or material name no quote line could match, as the matcher decides, and allows it for labour", () => {
     expect(problems(draft({ kind: "material", name: "Self-levelling compound", unit: "bag" }))).toEqual([NAME_CANNOT_MATCH]);
     expect(problems(draft({ kind: "material", name: "Tongue and groove", unit: "m2", trade: "Carpentry" }))).toEqual([NAME_CANNOT_MATCH]);

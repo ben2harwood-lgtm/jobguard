@@ -21,7 +21,7 @@ const command = { version: "price-book-rate.v1", commandId: id, rateId: id, expe
   name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500 };
 const stored = { rateId: id, revision: 1, kind: "item", name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500,
   markupBasisPoints: 0, retired: false, actorMembershipId: "22222222-2222-4222-8222-222222222222", recordedAt: "2026-11-30T10:00:00.000Z" };
-const line = { description: "Fit six double sockets", unit: "each", trade: "Electrics", unitPricePence: null };
+const line = { description: "Fit six double sockets", unit: "each", trade: "Electrics", unitPricePence: null, quantity: "6" };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -133,7 +133,9 @@ describe("V2-Q92-UI price book routes", () => {
     expect(record).not.toHaveBeenCalled();
     for (const body of [{ lines: [line] }, { version: "price-book-check.v1", lines: [] },
       { version: "price-book-check.v1", lines: [{ ...line, trade: "Wizardry" }] },
-      { version: "price-book-check.v1", lines: [{ ...line, extra: 1 }] }]) {
+      { version: "price-book-check.v1", lines: [{ ...line, extra: 1 }] },
+      // The checker always says the line's quantity (null when it has none), as the quote fill does.
+      { version: "price-book-check.v1", lines: [{ description: line.description, unit: line.unit, trade: line.trade, unitPricePence: null }] }]) {
       expect((await PRICE(post("/price", body))).status).toBe(400);
     }
     expect(price).toHaveBeenCalledTimes(1);
