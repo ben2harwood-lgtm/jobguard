@@ -91,10 +91,10 @@ function Logo(){return <span className="logo" aria-hidden="true">JG</span>} func
 
 const referenceWalk=`Practice decorating. Protect room £200.00. Prepare walls £200.00. Paint walls £200.00. Finish trim £200.00. Clean site £100.00. Replace shelves`;
 type CaptureResult=ReviewCaptureResult;
-export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id:string)=>`/jobs/${id}`,onCaptured,designed=false}:{designed?:boolean;tenantId:string;close:()=>void;initialText?:string;mode?:"own"|"example";reviewHref?:(id:string)=>string;onCaptured?:(result:ReviewCaptureResult)=>void}) {
+export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id:string)=>`/jobs/${id}`,onCaptured,designed=false,hostedSpeech=false}:{designed?:boolean;hostedSpeech?:boolean;tenantId:string;close:()=>void;initialText?:string;mode?:"own"|"example";reviewHref?:(id:string)=>string;onCaptured?:(result:ReviewCaptureResult)=>void}) {
   const [reviewing,setReviewing]=useState(false),
     [textValue,setTextValue]=useState(initialText ?? (mode==="own"?"":referenceWalk)),
-    [dictation,setDictation]=useState<{raw:string}|null>(null),
+    [dictation,setDictation]=useState<{raw:string;method:"local"|"hosted"}|null>(null),
     [result,setResult]=useState<CaptureResult|null>(null),
     [message,setMessage]=useState(""),
     [busy,setBusy]=useState(false);
@@ -112,7 +112,8 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     const input={
       contractVersion:"job_capture_v1",
       requested_tenant_id:tenantId,
-      source:dictation?{
+      // Words from the hosted speech service are sent as checked text: the on-device record (no audio uploaded) would be untrue.
+      source:dictation&&dictation.method==="local"?{
         kind:"browser_local_transcript",text:textValue,
         acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,humanEdited:textValue!==dictation.raw}
       }:{kind:"text",text:textValue},
@@ -173,7 +174,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     <button type="button" className={designed?"btn ghost back":"back"} onClick={close}>← Back to jobs</button>
     <p className={designed?"kicker":"eyebrow"}>New job · safe demo</p><h1>Walk the job</h1>
     <p className="screen-intro">Say or type the job the way you'd tell the customer. JobGuard splits it into lines for you to check.</p>
-    <LocalDictation submitLabel="Make my draft" designed={designed} applyDisabled={busy} onUse={(text,raw)=>{if(submitting.current)return;setTextValue(text);setDictation({raw});sourceChanged();}}/>
+    <LocalDictation submitLabel="Make my draft" designed={designed} hostedSpeech={hostedSpeech} applyDisabled={busy} onUse={(text,raw,method="local")=>{if(submitting.current)return;setTextValue(text);setDictation({raw,method});sourceChanged();}}/>
     <div className="walk-grid"><div className={designed?"walk-input card card-body form":"walk-input"}>
       <label htmlFor="walk-source"><strong>Work details</strong><span>{mode==="own"?"Describe your own job. The example is a hint only.":"Example — replace this with your own words"}</span></label>
       <textarea id="walk-source" aria-describedby="walk-help" placeholder={mode==="own"?referenceWalk:undefined} value={textValue} disabled={busy} onChange={e=>{if(submitting.current)return;setTextValue(e.target.value);sourceChanged();}} rows={15}/>
