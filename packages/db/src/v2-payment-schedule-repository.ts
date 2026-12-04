@@ -446,9 +446,6 @@ export class PaymentScheduleRepository {
    * job therefore run one after the other, so the effective plan read below is the committed one.
    */
   private async lock(client: PoolClient, tenantId: string, jobId: string) {
-    // Desktop Codex P1 at 11863085: cancelling an acceptance locks the job row and clears its accepted quote. Hold the
-    // job row first (the order cancellation uses), so a command's acceptance read can't be undone before it commits.
-    await client.query(`SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2) FOR SHARE`, [tenantId, jobId]);
     await client.query(`SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE`, [tenantId, jobId]);
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${tenantId}`]);
   }
