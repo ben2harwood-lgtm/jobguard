@@ -79,6 +79,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2068_v2_rams_draft.sql", import.meta.url), "utf8"));
   // Q81 V2-AUTH-1: the linked builder's proof requirement read, and the firm lock on stage completions (2122).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2122_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
+  // V2-AUTH-1 review: the firm lock on the watchdog command tables the linked proof commands write (2123).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2123_v2_watchdog_command_firm_lock.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
   // V2-FL-1 firm lock on the V2 core tables (2047).
   await client.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));

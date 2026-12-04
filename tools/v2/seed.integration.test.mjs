@@ -4602,6 +4602,43 @@ test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't re
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE job_id = $1", [jobId])).rows[0].n, 1);
 });
 
+test("AUTH-1 2123: another firm can't read or write this job's proof command identities, results or responses", async () => {
+  // Desktop Codex review at e5ba6047: these 0096 tables had tenant-only policies, and the practice tenant holds several firms.
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  const outsider = await signIn("second-builder");
+  const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
+  const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const counts = async read => ({
+    identities: (await read("SELECT count(*)::int AS n FROM app.watchdog_command_identity WHERE job_id = $1", [jobId])).rows[0].n,
+    results: (await read(`SELECT count(*)::int AS n FROM app.watchdog_command_result r WHERE r.command_id = ANY($1::uuid[])`,
+      [(await admin.query("SELECT array_agg(command_id) AS ids FROM app.watchdog_command_identity WHERE job_id = $1", [jobId])).rows[0].ids])).rows[0].n,
+    responses: (await read("SELECT count(*)::int AS n FROM app.proof_application_response WHERE job_id = $1", [jobId])).rows[0].n,
+  });
+  const stored = await counts((sql, params) => admin.query(sql, params));
+  assert.ok(stored.identities >= 3 && stored.responses >= 3, `the proof commands left rows: ${JSON.stringify(stored)}`);
+  // Positive control: the owning firm's runtime session sees every row.
+  assert.deepEqual(await counts((sql, params) => withTenant(runtime, own, db => db.$client.query(sql, params))), stored);
+  const asOther = (sql, params) => withTenant(runtime, other, db => db.$client.query(sql, params));
+  assert.deepEqual(await counts(asOther), { identities: 0, results: 0, responses: 0 });
+  // A write naming this job from the other firm is refused and adds nothing.
+  await assert.rejects(asOther(`INSERT INTO app.watchdog_command_identity (tenant_id, command_id, job_id, command_type, request_hash)
+    VALUES ($1, gen_random_uuid(), $2, 'proof.complete', repeat('0', 64))`, [other.tenantId, jobId]));
+  assert.deepEqual(await counts((sql, params) => admin.query(sql, params)), stored);
+  // 2123 reruns without change.
+  const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation, polpermissive,
+      pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c FROM pg_policy WHERE polname = 'v2_practice_firm'
+    AND polrelid = ANY('{app.watchdog_command_identity,app.watchdog_command_result,app.proof_application_response}'::regclass[]) ORDER BY 1`)).rows;
+  const before = await policies();
+  assert.deepEqual(before.map(row => [row.relation, row.polpermissive]), [["app.proof_application_response", false],
+    ["app.watchdog_command_identity", false], ["app.watchdog_command_result", false]]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2123_v2_watchdog_command_firm_lock.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policies(), before);
+});
+
 test("AUTH-1 the 2122 migration is safe to run twice", async () => {
   const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation FROM pg_policy WHERE polname = 'v2_practice_firm'
     AND polrelid = ANY('{app.stage_completion,app.stage_review_event}'::regclass[]) ORDER BY 1`)).rows;
