@@ -12,12 +12,24 @@ export function DateStageLine({ label, amount, date }: { label: string; amount: 
   return <span>{label} — £{amount} ex-VAT · due from {date}; amount fixed once it is due</span>;
 }
 
+/**
+ * Desktop Codex P1 at f38d5de8: the stages being typed belong to the accepted quote the form opened on. When a poll
+ * shows another accepted quote (one cancelled, another accepted), the form is cleared so the old stages are never
+ * saved against the new quote's revision without the builder seeing the new total first.
+ */
+export function formForRevision(shownRevision: string | null, loadedRevision: string, stages: StageDraft[]) {
+  const changed = shownRevision !== null && shownRevision !== loadedRevision;
+  return { changed, stages: changed ? [blank(0), blank(1), blank(2)] : stages };
+}
+export const QUOTE_CHANGED_MESSAGE = "The accepted quote changed, so the form was cleared. Check the new total and enter the stages again.";
+
 export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const [view, setView] = useState<PaymentScheduleView | null>(null);
   const [stages, setStages] = useState(() => [blank(0), blank(1), blank(2)]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef<{ fingerprint: string; commandId: string } | null>(null);
+  const formRevision = useRef<string | null>(null);
   const path = `/api/jobs/${jobId}/payment-schedule`;
   useEffect(() => {
     let active = true;
@@ -27,7 +39,10 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         const data = await response.json();
         if (!active) return;
         if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : "Payment schedule unavailable. Try again."); return; }
-        setView(data); setError("");
+        const form = formForRevision(formRevision.current, data.quoteRevisionId, []);
+        formRevision.current = data.quoteRevisionId;
+        if (form.changed) { setStages(form.stages); pending.current = null; }
+        setView(data); setError(form.changed ? QUOTE_CHANGED_MESSAGE : "");
       } catch { if (active) setError("Payment schedule unavailable. Try again."); }
     };
     void load();
@@ -44,7 +59,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
         version: "payment-schedule-set.v1", commandId, jobId,
-        quoteRevisionId: view.quoteRevisionId, expectedVersion: 0,
+        quoteRevisionId: formRevision.current ?? view.quoteRevisionId, expectedVersion: 0,
         stages: stages.map(stage => ({ label: stage.label, split: { kind: stage.kind, value: stage.value },
           trigger: stage.trigger === "acceptance" ? { kind: "acceptance" } : stage.trigger === "date" ?
             { kind: "date", date: stage.date } : { kind: "task", scopeItemId: stage.task.split("/")[0], taskKey: stage.task.split("/")[1] } })),
