@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ExtraApprovalRepository, SiteExtraRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, demoSorItems, type AuthenticatedMembership } from "../src/index.js";
+import { ExtraApprovalRepository, SiteExtraRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, demoSorItems, northsideExtras, type AuthenticatedMembership } from "../src/index.js";
 import { approveInput, chainWorld, cluster, command, demoRules, emailOf, newToken, raiseOn, reviseRules, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 import { ContractorRepository } from "../src/index.js";
 import { decideV1, latestDecisionOf, orderRevisionOf, priceV2 } from "./extra-price-v2-fixtures.js";
@@ -109,7 +109,11 @@ describe("correcting a held pending price (#1158)", () => {
 
   it("prices a pending held request again against the current order, supersedes it, and the new request is decided and approved on its own", async () => {
     const s = await heldGutter("10", "6");
+    // #1186: the surveyor's practice list row carries the hold, which is what shows the correction control.
+    const row = async () => (await northsideExtras(c.runtime, surveyor(), "surveyor", await as(surveyor()))).find(x => x.extraId === s.extraId);
+    expect(await row()).toMatchObject({ requestId: s.requestId, needsReprice: true });
     const r = await correct(await correction(s));
+    expect(await row()).toMatchObject({ requestId: String(r.requestId), needsReprice: false });
     expect(r).toMatchObject({ supersededRequestId: s.requestId, closedLinkIds: [], basis: { coverage: "excess", instructedQuantity: "6", claimedQuantity: "10", pricedQuantity: "4", reason: "quantity_corrected", answersRequestId: s.requestId } });
     expect(Number(r.netPence)).toBeLessThan(s.net);
     const n = next(s, r);

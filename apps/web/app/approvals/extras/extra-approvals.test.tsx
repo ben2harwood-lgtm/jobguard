@@ -224,8 +224,14 @@ describe("correcting a held price", () => {
     const change = (id: string, value: string) => nodes(render()).find(n => n.props.id === `${id}-extra-a`)!.props.onChange!({ target: { value } });
     return { posts, button, change };
   }
-  it("a pending held price starts from the claim, needs a reason, and sends the request and order revision on screen", async () => {
+  it("a pending held price starts from the claimed code, needs a fresh quantity and a reason, and sends the request and order revision on screen", async () => {
     const f = await open(held(null));
+    // Desktop review P1: the quantity is never copied from the earlier claim, whose unit may have changed.
+    expect(nodes(render()).find(n => n.props.id === "correct-rate-extra-a")!.props).toMatchObject({ value: "FICTIONAL-B" });
+    expect(nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props).toMatchObject({ value: "" });
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-earlier-claim"))).toContain("FICTIONAL-B × 2");
+    expect(f.button()!.props.disabled).toBe(true);
+    f.change("correct-qty", "2");
     expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-price-preview"))).toBe("2 × £12.34 per fitting");
     expect(text(render())).toContain("The request waiting for approval is replaced");
     expect(f.button()!.props.disabled).toBe(true);
@@ -236,10 +242,14 @@ describe("correcting a held price", () => {
       sorCode: "FICTIONAL-B", quantityText: "2", requestId: "extra-a-request", workOrderRevisionId: "order-revision-2", reason: "quantity_corrected" } }]);
     expect(text(render())).toContain("Price corrected against the current order.");
   });
-  it("a rejected held price answers the rejection, and the dead-end revise control is not offered", async () => {
+  it("a rejected held price answers the rejection, shows the current order, and the dead-end revise control is not offered", async () => {
     const f = await open(held("rejected"));
     expect(text(render())).not.toContain("Revise this extra");
     expect(text(render())).not.toContain("The request waiting for approval is replaced");
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-order"))).toContain("FICTIONAL-B × 1");
+    // One click on the preset reason cannot send the old quantity in a possibly new unit.
+    expect(f.button()!.props.disabled).toBe(true);
+    f.change("correct-qty", "2");
     f.button()!.props.onClick!(); await settle();
     expect(f.posts[0]).toMatchObject({ url: "/api/northside/extras/extra-a/correct", body: { reason: "response_to_rejection", requestId: "extra-a-request" } });
   });
@@ -252,6 +262,7 @@ describe("correcting a held price", () => {
   });
   it("corrects a decimal claim as decimal text, without rounding (pre-review P1-1)", async () => {
     const f = await open(held("rejected", { claim: { sorCode: "FICTIONAL-B", claimedQuantity: "10.5" } }));
+    f.change("correct-qty", "10.5");
     expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-price-preview"))).toBe("10.5 × £12.34 per fitting");
     for (const bad of ["0", "0.0", "1.1234567", "-1", "abc", ""]) { f.change("correct-qty", bad); expect(f.button()!.props.disabled).toBe(true); }
     f.change("correct-qty", "10.5");
@@ -271,8 +282,9 @@ describe("correcting a held price", () => {
     f.button()!.props.onClick!(); await settle(); expect(f.posts).toHaveLength(1);
     nodes(render()).find(n => n.type === "button" && text(n) === "Start again" && nodes(render()).some(m => m.props["data-testid"] === "correct-changed"))!.props.onClick!();
     expect(nodes(render()).some(n => n.props["data-testid"] === "correct-changed")).toBe(false);
+    f.change("correct-qty", "4");
     f.button()!.props.onClick!(); await settle();
-    expect(f.posts[1]!.body).toMatchObject({ workOrderRevisionId: "order-revision-3", quantityText: "2" });
+    expect(f.posts[1]!.body).toMatchObject({ workOrderRevisionId: "order-revision-3", quantityText: "4" });
   });
   it("starts with no rate item chosen when the claimed code is not on the rate list (pre-review P2-3)", async () => {
     const f = await open(held("rejected", { claim: { sorCode: "NOT-LISTED", claimedQuantity: "2" } }));
@@ -281,6 +293,20 @@ describe("correcting a held price", () => {
     f.change("correct-rate", "FICTIONAL-A"); f.change("correct-qty", "1");
     expect(f.button()!.props.disabled).toBe(false);
   });
+  it("a cleared hold (INVALID_TRANSITION) reloads, and the obsolete control goes away (desktop review P2-4)", async () => {
+    let needs = true;
+    const f = await open(() => held("rejected", { needsReprice: needs }), "surveyor", [{ ok: false, status: 409, code: "INVALID_TRANSITION" }]);
+    f.change("correct-qty", "2");
+    needs = false;
+    f.button()!.props.onClick!(); await settle();
+    expect(f.button()).toBeUndefined();
+    expect(text(render())).toContain("Revise this extra");
+  });
+  it("a rejected extra since marked a duplicate offers neither correction nor revision (desktop review P2-6)", async () => {
+    const f = await open(held("rejected", { state: "duplicate" }));
+    expect(f.button()).toBeUndefined();
+    expect(text(render())).not.toContain("Revise this extra");
+  });
   it("an approved held price keeps the revise control (pre-review P2-2)", async () => {
     const f = await open(held(null, { state: "approved", outcome: "approved" }));
     expect(f.button()).toBeUndefined();
@@ -288,6 +314,7 @@ describe("correcting a held price", () => {
   });
   it("retries with the same command after an uncertain answer, and a new one after a refusal or an edit", async () => {
     const f = await open(held("rejected"), "surveyor", [{ ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }, { ok: false, status: 409, code: "STALE_REVISION" }]);
+    f.change("correct-qty", "2");
     f.button()!.props.onClick!(); await settle();
     f.button()!.props.onClick!(); await settle();
     expect(text(render())).toContain("correct the price again (STALE_REVISION)");
