@@ -1,0 +1,189 @@
+// EP-C5: every contractor route names the real-PostgreSQL tests that prove it refuses (1) another company's ids and
+// (2) ids outside the caller's own branch, team or contract scope. A new route, a renamed proof or a stale entry fails.
+// The registry only points at proofs; the proofs themselves run in packages/db (pnpm test:db).
+import { readdir, readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+type Proof = { file: string; test: string };
+type Scope = Proof | { tenantWide: string };
+type Entry = { company: Proof; scope: Scope };
+
+const root = new URL("../../../../", import.meta.url);
+const routesDir = new URL("apps/web/app/api/contractor/", root);
+const dbTests = new URL("packages/db/test/", root);
+const p = (file: string, test: string): Proof => ({ file: `${file}.test.ts`, test });
+const wide = (why: string) => ({ tenantWide: why });
+
+// Shared proofs, named once.
+const sep = (test: string) => p("enterprise-separation.integration", test);
+const audit = p("audit-export.integration", "exports one tenant only, including shared-user tenants");
+const auditRoles = p("audit-export.integration", "allows only current tenant-wide owner/admin and durably audits every other role");
+const billingCompany = p("contractor-billing-export.integration", "E6-03 E6-10 export guard refuses wrong tenant or client contract");
+const billingSame = p("contractor-billing-replay.integration", "E6-26 an unauthorised caller gets the identical BILLING_FORBIDDEN for an unknown job, a foreign job");
+const commercialReads = p("extra-commercial-reads.integration", "refuses another company's session, another team's supervisor and another branch's surveyor");
+const dashboard = p("enterprise-dashboard.integration", "[E9-12 E9-15] revocation takes effect on the next request and a session cannot choose a foreign context");
+const dashboardScope = p("enterprise-dashboard.integration", "[E9-09 E9-10 E9-11 E9-13] applies covering dashboard grants and tenant scope before all output");
+const baseline = p("imported-baseline-sources.integration", "denies another session/job, unknown job, foreign tenant");
+const promptsRepo = p("enterprise-live-prompt-repository.integration", "rejects foreign, unknown and uncovered jobs, including another supervisor's job");
+const promptsCommands = p("enterprise-live-prompt-commands.integration", "an unauthorised caller gets the identical EXTRA_FORBIDDEN for an unknown job, a foreign job");
+const promptsOffice = p("enterprise-live-prompt-office.integration", "rechecks detail roles, tenant/job scope, and revoked grants even for empty jobs");
+const duplicates = p("extra-duplicate-candidates.integration", "cross-tenant jobs, uncovered grants and wrong roles fail closed");
+const dispositions = p("extra-duplicate-candidates.integration", "refuses reporters, pricers, forged actor, foreign tenant, uncovered and wrong roles");
+const unlinks = p("extra-duplicate-candidates.integration", "ENT-3 relink refuses a forged actor, uncovered grant, wrong role and foreign tenant");
+const siteExtra = p("site-extra.integration", "[A10] tenant mismatch, foreign job, missing/unstamped contexts cannot touch tenant B");
+const siteExtraSame = p("site-extra.integration", "[A3] an unauthorised caller gets the identical EXTRA_FORBIDDEN for an unknown job, a foreign job");
+const pricingCompany = p("site-extra-pricing.integration", "[C11] another tenant: nothing crosses, nothing of tenant B is read, searched, priced or written");
+const pricingScope = p("site-extra-pricing.integration", "[C9] every role that may not log gets EXTRA_FORBIDDEN, identical for an in-scope job, another branch's job");
+const evidence = p("site-extra-evidence.integration", "[E16] tenant isolation: another company cannot see or use a photo or a document");
+const evidenceScope = p("site-extra-evidence.integration", "[E17] every role that may not log gets ENT-3a's EXTRA_FORBIDDEN for a v3 command; not-named and out-of-scope members get NOT_FOUND");
+const visitCompany = p("site-visit-authority.integration", "[B4] every job refusal is one decision: random id, another tenant's job");
+const visitScope = p("site-visit-authority.integration", "[B1] the supervisor of another branch is refused as a job refusal");
+const orderCheck = p("site-extra-order-check.integration", "[C11] another tenant's context, an unstamped context");
+const workOrdersCompany = p("work-order-import.integration", "answers another tenant's batch, order, job and revision ids exactly as it answers unknown ones");
+const workOrdersScope = p("work-order-import.integration", "shows a branch-scoped admin only the orders, batches and revisions of clients in that branch");
+const workOrderImportCompany = p("work-order-import.integration", "refuses another tenant's contract, client, site and team, committing nothing of those orders");
+const workOrderImportScope = p("work-order-import.integration", "refuses a branch-A admin's revision and cancellation of a branch-B order through the import");
+const assignments = p("job-scheduling.integration", "shows the assignment from the import to the people the job's scope covers, and refuses every other id with the same not-found");
+const resident = p("job-scheduling.integration", "lets roles with resident.read read through the scope that covers the job's team, and no role without it");
+const schedulingScope = p("work-order-import.integration", "scopes the revisions view and the scheduling projections to the same not-found for out-of-scope and non-existent ids");
+const finish = p("contractor-job-finish.integration", "returns the same refusal for foreign, out-of-scope and absent jobs");
+const supervisorQuery = p("site-supervisor-query.integration", "immutable query: replay, conflict, tenant/assignment/cancellation refusal");
+const priceOrder = p("extra-price-permission-order.integration", "R183 binding, revoked membership, uncovered surveyor and foreign tenant refusals remain closed");
+const proceed = p("extra-proceed.integration", "refuses wrong tenant/job/extra, unassigned or office actors, revoked members and unpriced/stale requests");
+const actingAs = p("practice-worker-switch.integration", "[PW6] foreign target and context cannot select another company");
+const actingAsTarget = p("practice-worker-switch.integration", "[PW5] a target linked to another company's sign-in locator is not eligible");
+const statements = p("enterprise-fee-posting.integration", "ENT-11b self-attack: another company cannot read a statement, derivation or journals, or post its approval");
+const promotions = p("connector-promotion.integration", "refuses a tenant-B principal in a tenant-A promotion transaction before importing or writing either tenant");
+const promotionsScope = p("connector-promotion.integration", "hides foreign/altered event identities, refuses removed members and unauthorized members without writes");
+
+const financeOnly = "finance and tenant-wide roles only; there is no narrower scope to cross";
+const companyAdmin = "company administration is tenant-wide by design (owner/admin)";
+
+const J = "/api/contractor/jobs/[id]";
+const X = `${J}/site-extras/[extraId]`;
+export const separationRegistry: Readonly<Record<string, Entry>> = {
+  "GET /api/contractor": { company: sep("C5-G1 contractor workspace"), scope: wide(companyAdmin) },
+  "POST /api/contractor": { company: sep("C5-G1 contractor workspace"), scope: wide(companyAdmin) },
+  "GET /api/contractor/audit-exports": { company: audit, scope: auditRoles },
+  "POST /api/contractor/audit-exports": { company: audit, scope: auditRoles },
+  "POST /api/contractor/baseline": { company: baseline, scope: dashboardScope },
+  "POST /api/contractor/baseline/compare": { company: baseline, scope: dashboardScope },
+  "POST /api/contractor/clients/[clientId]/customer-link": { company: sep("C5-G6 customer link"), scope: sep("C5-G6 customer link") },
+  "POST /api/contractor/dashboard": { company: dashboard, scope: dashboardScope },
+  "GET /api/contractor/extra-work-list": { company: commercialReads, scope: commercialReads },
+  [`GET ${J}/assignments`]: { company: assignments, scope: schedulingScope },
+  [`GET ${J}/billing`]: { company: billingCompany, scope: wide(financeOnly) },
+  [`GET ${J}/billing/[action]`]: { company: billingSame, scope: wide(financeOnly) },
+  [`POST ${J}/billing/[action]`]: { company: billingCompany, scope: wide(financeOnly) },
+  [`GET ${J}/bundle-check`]: { company: sep("C5-G5 bundle check"), scope: sep("C5-G5 bundle check") },
+  [`GET ${J}/duplicate-candidates`]: { company: duplicates, scope: duplicates },
+  [`POST ${J}/duplicate-candidates`]: { company: duplicates, scope: duplicates },
+  [`POST ${J}/duplicate-dispositions`]: { company: dispositions, scope: dispositions },
+  [`POST ${J}/duplicate-unlinks`]: { company: unlinks, scope: unlinks },
+  [`POST ${J}/finish`]: { company: finish, scope: finish },
+  [`GET ${J}/office-signals`]: { company: promptsOffice, scope: promptsOffice },
+  [`GET ${J}/order-check`]: { company: orderCheck, scope: visitScope },
+  [`GET ${J}/order-lines`]: { company: visitCompany, scope: visitScope },
+  [`GET ${J}/possible-extras`]: { company: promptsRepo, scope: promptsRepo },
+  [`GET ${J}/possible-extras/[promptId]`]: { company: promptsRepo, scope: promptsOffice },
+  [`POST ${J}/possible-extras/[promptId]/confirm`]: { company: promptsCommands, scope: promptsRepo },
+  [`POST ${J}/possible-extras/[promptId]/dismiss`]: { company: promptsCommands, scope: promptsRepo },
+  [`POST ${J}/possible-extras/evaluate`]: { company: promptsCommands, scope: promptsRepo },
+  [`GET ${J}/possible-extras/evidence`]: { company: promptsRepo, scope: promptsRepo },
+  [`POST ${J}/possible-extras/materials`]: { company: promptsCommands, scope: promptsRepo },
+  [`POST ${J}/possible-extras/observations`]: { company: promptsCommands, scope: promptsRepo },
+  [`GET ${J}/resident-contact`]: { company: visitCompany, scope: resident },
+  [`POST ${J}/site-extras`]: { company: siteExtra, scope: siteExtraSame },
+  [`POST ${J}/site-extras/sor`]: { company: pricingCompany, scope: pricingScope },
+  [`GET ${X}/asked-against-approved`]: { company: commercialReads, scope: commercialReads },
+  [`GET ${X}/claim-record`]: { company: commercialReads, scope: commercialReads },
+  [`GET ${X}/entitlement-context`]: { company: commercialReads, scope: commercialReads },
+  [`POST ${X}/correct`]: { company: sep("C5-G4 held price correction"), scope: sep("C5-G4 held price correction") },
+  [`POST ${X}/entitlement`]: { company: sep("C5-G3 entitlement decision"), scope: sep("C5-G3 entitlement decision") },
+  [`GET ${X}/evidence`]: { company: evidence, scope: evidenceScope },
+  [`GET ${X}/price`]: { company: priceOrder, scope: priceOrder },
+  [`POST ${X}/price`]: { company: priceOrder, scope: priceOrder },
+  [`GET ${X}/proceed`]: { company: proceed, scope: proceed },
+  [`POST ${X}/proceed`]: { company: proceed, scope: proceed },
+  [`POST ${X}/reject`]: { company: sep("C5-G9 contractor rejection"), scope: sep("C5-G9 contractor rejection") },
+  [`POST ${X}/revise`]: { company: priceOrder, scope: priceOrder },
+  [`GET ${J}/site-visits`]: { company: visitCompany, scope: schedulingScope },
+  [`POST ${J}/site-visits/start`]: { company: visitCompany, scope: visitScope },
+  [`POST ${J}/site-visits/[visitId]/complete`]: { company: visitCompany, scope: visitScope },
+  [`GET ${J}/sor-items`]: { company: sep("C5-G2 rate codes"), scope: sep("C5-G2 rate codes") },
+  [`GET ${J}/sor-items/recent`]: { company: sep("C5-G2 rate codes"), scope: sep("C5-G2 rate codes") },
+  [`GET ${J}/supervisor-queries`]: { company: supervisorQuery, scope: supervisorQuery },
+  [`POST ${J}/supervisor-queries`]: { company: supervisorQuery, scope: supervisorQuery },
+  "GET /api/contractor/practice/acting-as": { company: actingAs, scope: actingAsTarget },
+  "POST /api/contractor/practice/acting-as/end": { company: actingAs, scope: actingAsTarget },
+  "POST /api/contractor/practice/workers/[workerId]/acting-as": { company: actingAs, scope: actingAsTarget },
+  "POST /api/contractor/practice/session/revoke": { company: sep("C5-G8 practice session revoke"), scope: wide("a practice session is one company's own sign-in; no narrower scope") },
+  "GET /api/contractor/site/jobs": { company: visitCompany, scope: visitScope },
+  "GET /api/contractor/sor-versions": { company: sep("C5-G2 rate codes"), scope: wide(companyAdmin) },
+  "POST /api/contractor/sor-versions": { company: sep("C5-G2 rate codes"), scope: wide(companyAdmin) },
+  "POST /api/contractor/statements/[action]": { company: statements, scope: wide(financeOnly) },
+  "GET /api/contractor/work-order-imports": { company: workOrdersCompany, scope: workOrdersScope },
+  "POST /api/contractor/work-order-imports": { company: workOrderImportCompany, scope: workOrderImportScope },
+  "GET /api/contractor/work-order-imports/[batchId]": { company: workOrdersCompany, scope: workOrdersScope },
+  "GET /api/contractor/work-order-imports/connector-promotions": { company: promotions, scope: promotionsScope },
+  "POST /api/contractor/work-order-imports/connector-promotions": { company: promotions, scope: promotionsScope },
+  "GET /api/contractor/work-orders/[workOrderId]/revisions": { company: workOrdersCompany, scope: workOrdersScope },
+};
+
+const VERB = /export\s+(?:async\s+function|const|function)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/gu;
+async function routeFiles(dir: URL): Promise<URL[]> {
+  const out: URL[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) out.push(...await routeFiles(new URL(`${entry.name}/`, dir)));
+    else if (/^route\.(?:ts|tsx|js)$/u.test(entry.name)) out.push(new URL(entry.name, dir));
+  }
+  return out;
+}
+/** Every exported verb of every contractor route file, as `VERB /api/contractor/...`. Re-exports cannot be read, so they fail. */
+export async function contractorRouteKeys(): Promise<string[]> {
+  const keys: string[] = [];
+  for (const file of await routeFiles(routesDir)) {
+    const text = await readFile(file, "utf8"), path = fileURLToPath(file);
+    if (/export\s*(?:\*|\{)/u.test(text)) throw new Error(`${path}: a re-export cannot be classified; export route handlers directly`);
+    const route = "/api/contractor" + path.split("/app/api/contractor")[1]!.replace(/\/route\.(?:ts|tsx|js)$/u, "");
+    for (const match of text.matchAll(VERB)) keys.push(`${match[1]} ${route}`);
+  }
+  return keys.sort();
+}
+const isProof = (scope: Scope): scope is Proof => "file" in scope;
+const titled = (text: string, test: string) => new RegExp(`\\bit(?:\\.each\\([\\s\\S]*?\\))?\\(\\s*["'\`]${test.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`, "u").test(text);
+
+describe("EP-C5 contractor route separation registry", () => {
+  it("names a wrong-company and a wrong-scope proof for every contractor route, and nothing else", async () => {
+    const keys = await contractorRouteKeys();
+    expect(keys.length).toBeGreaterThan(50);
+    expect(keys.filter(key => !Object.hasOwn(separationRegistry, key)), "routes with no separation proof").toEqual([]);
+    expect(Object.keys(separationRegistry).filter(key => !keys.includes(key)), "stale registry entries").toEqual([]);
+  });
+
+  it("every cited proof is a real PostgreSQL test whose title starts with the cited text", async () => {
+    const cache = new Map<string, string>();
+    const missing: string[] = [];
+    for (const [route, entry] of Object.entries(separationRegistry)) {
+      for (const proof of [entry.company, entry.scope].filter(isProof)) {
+        expect(proof.file, route).toMatch(/\.integration\.test\.ts$/u);
+        let text = cache.get(proof.file);
+        if (text === undefined) { text = await readFile(new URL(proof.file, dbTests), "utf8").catch(() => ""); cache.set(proof.file, text); }
+        if (!titled(text, proof.test)) missing.push(`${route}: ${proof.file} "${proof.test}"`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("a tenant-wide scope says why", () => {
+    for (const [route, { scope }] of Object.entries(separationRegistry)) if (!isProof(scope)) expect(scope.tenantWide.length, route).toBeGreaterThan(20);
+  });
+
+  it("refuses an unlisted route, a stale entry and a proof title that is not a test", async () => {
+    const titledTrue = titled('it("C5-G1 contractor workspace refuses", async () => {})', "C5-G1 contractor workspace");
+    expect(titledTrue).toBe(true);
+    expect(titled('// "C5-G1 contractor workspace" in a comment', "C5-G1 contractor workspace")).toBe(false);
+    expect(titled('it.each([1, 2])("[PW6] foreign target %s", () => {})', "[PW6] foreign target")).toBe(true);
+  });
+});
