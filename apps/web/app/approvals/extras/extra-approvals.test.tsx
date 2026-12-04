@@ -293,6 +293,40 @@ describe("correcting a held price", () => {
     f.change("correct-rate", "FICTIONAL-A"); f.change("correct-qty", "1");
     expect(f.button()!.props.disabled).toBe(false);
   });
+  it("changing the rate item clears the quantity, so a measure in one unit is never sent in another (desktop review round 2 P1)", async () => {
+    const f = await open(held("rejected"));
+    f.change("correct-qty", "3");
+    expect(f.button()!.props.disabled).toBe(false);
+    f.change("correct-rate", "FICTIONAL-A");
+    expect(nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props).toMatchObject({ value: "" });
+    expect(f.button()!.props.disabled).toBe(true);
+    f.button()!.props.onClick!(); await settle(); expect(f.posts).toEqual([]);
+    f.change("correct-qty", "1");
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[0]!.body).toMatchObject({ sorCode: "FICTIONAL-A", quantityText: "1" });
+  });
+  it("an exported extra with an approved outcome offers no revision (desktop review round 2)", async () => {
+    const f = await open(held(null, { state: "exported", outcome: "approved", needsReprice: false }));
+    expect(f.button()).toBeUndefined();
+    expect(text(render())).not.toContain("Revise this extra");
+  });
+  it("a pending hold's order notice points to the correction instead of withdrawal (desktop review round 2)", async () => {
+    await open(held(null));
+    const notice = text(nodes(render()).find(n => n.props["data-testid"] === "entitlement-order-revised"));
+    expect(notice).toContain("use Correct the price below");
+    expect(notice).not.toContain("withdraw it");
+  });
+  it("a successful correction reloads the replacement request, and the correction control goes away (desktop review round 2)", async () => {
+    let after = false;
+    const f = await open(() => after ? held(null, { requestId: "extra-a-request-2", netPence: 900, needsReprice: false, orderChangedSincePrice: false }) : held(null));
+    f.change("correct-qty", "2"); f.change("correct-reason", "quantity_corrected");
+    after = true;
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts).toHaveLength(1);
+    expect(f.button()).toBeUndefined();
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "extra-amount"))).toBe("£9.00");
+    expect(text(render())).toContain("Price corrected against the current order.");
+  });
   it("a cleared hold (INVALID_TRANSITION) reloads, and the obsolete control goes away (desktop review P2-4)", async () => {
     let needs = true;
     const f = await open(() => held("rejected", { needsReprice: needs }), "surveyor", [{ ok: false, status: 409, code: "INVALID_TRANSITION" }]);
