@@ -64,6 +64,9 @@ export async function GET(request: NextRequest) {
 }
 export async function POST(request: Request) {
   if (!await authenticated()) return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401 });
+  // A designed page's dismissal must come from the session it was loaded under: refused before anything is changed.
+  const switched = pageSessionRefusal(request, (await cookies()).get("jg_session")?.value);
+  if (switched) return switched;
   try {
     let body;
     try {

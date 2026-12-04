@@ -18,7 +18,8 @@
         "apps/web/app/api/session/route.ts",
         "apps/web/app/lib/contracts.ts",
         "apps/web/app/lib/page-session.ts",
-        "apps/web/app/lib/route-error-code.test.ts"
+        "apps/web/app/lib/route-error-code.test.ts",
+        "apps/web/app/ui/decision-inbox.tsx"
       ]
     }
   }

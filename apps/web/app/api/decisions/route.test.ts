@@ -218,3 +218,11 @@ it("refuses a page bound to another session before reading the inbox, and lists 
   expect(own.status).toBe(200);
   expect(await own.json()).toEqual(ownInbox);
 });
+
+it("refuses a dismissal from a page bound to another session before changing anything", async () => {
+  const body = JSON.stringify({ version: "decision-resolution-command.v1" });
+  const response = await POST(new Request("http://localhost/api/decisions", { method: "POST", headers: { "content-type": "application/json", "x-jobguard-page-session": pageSessionBinding("old-session") }, body }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ code: "SESSION_CHANGED" });
+  expect(stub.workspace).not.toHaveBeenCalled(); expect(stub.dismiss).not.toHaveBeenCalled(); expect(stub.evaluate).not.toHaveBeenCalled();
+});
