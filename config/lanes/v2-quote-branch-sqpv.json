@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-quote-branch-sqpv": {
+      "branches": [
+        "claude/project-thread-qck5xb-sqpv-land"
+      ],
+      "note": "Lands the reviewed pieces left on the spoken-quote hardening branch (claude/project-thread-trp08u-sqpv at 0504e299c) into v2/main after the #1132 train merged: #1146 (RT-FIX-23B Jobs link), #1155 (V2-SQ-P hosted speech with shared usage limit), #1170 and #1175 (V2-SQ-Q voice screen). #1168 lands separately as #1181. Exact branch only; the pieces' own lane files stay on their branches. Coordinator asked 2 Dec 2026 under Ben's merge-faster rule.",
+      "allow": [
+        "apps/**",
+        "packages/**",
+        "docs/fixtures/ai/**",
+        "docs/testing/spoken-quote-hardening/**"
+      ]
+    }
+  }
+}
