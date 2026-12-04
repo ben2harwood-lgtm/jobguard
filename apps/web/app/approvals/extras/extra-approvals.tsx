@@ -68,10 +68,17 @@ export function ExtraApprovals() {
     setEntBasis(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== x.extraId)));
   };
   const entitlementChanged = (x: Extra) => { const b = entBasis[x.extraId]; return !!b && (b.bindingId !== x.bindingId || b.workOrderRevisionId !== x.workOrderRevisionId || b.expectedDecisionNumber !== (x.decisionNumber ?? 0)); };
+  // Only the newest load may publish: an older one finishing late must not put back rates measured in a superseded unit.
+  const [loads] = useState({ seq: 0 });
+  // A correction whose answer was lost (5xx or no answer) may have replaced the request: the card offers only the same command again, or a refresh.
+  const [uncertain, setUncertain] = useState<Record<string, { requestId: string; body: Record<string, unknown> }>>({});
   const load = useCallback(async () => {
+    const seq = ++loads.seq, current = () => seq === loads.seq;
     const r = await fetch("/api/northside/extras", { cache: "no-store" });
+    if (!current()) return;
     if (r.status === 401) { setError("Sign in to the practice first (open the practice hub)."); setExtras([]); setQueue([]); return; }
     const body = await r.json();
+    if (!current()) return;
     if (!r.ok) throw new Error(`Extras unavailable (${body.code}).`);
     // The list and queue show at once; a failed rate lookup only holds back the controls that need that job's rates.
     setRole(body.role); setExtras(body.extras); setRates(body.rates ?? {}); setQueue(body.queue ?? []); setLinks(Object.fromEntries((body.localLinks ?? []).map((link: { extraId: string; path: string; recipient: string }) => [link.extraId, link])));
@@ -79,9 +86,13 @@ export function ExtraApprovals() {
     const found: Record<string, Rate[]> = { ...(body.rates ?? {}) }, failed: string[] = [];
     for (const extra of body.extras as Extra[]) {
       if (!(["approved", "rejected"].includes(extra.outcome ?? extra.state) || extra.needsReprice === true) || found[extra.jobId]) continue;
-      const response = await fetch(`/api/northside/extras/${extra.extraId}/revise`, { cache: "no-store" });
-      const revision = await response.json().catch(() => ({}));
-      if (response.ok) found[extra.jobId] = revision.rates; else failed.push(`${extra.orderReference} (${revision.code ?? "UNAVAILABLE"})`);
+      // Each job's lookup stands alone: a dropped one is reported and the others still load.
+      try {
+        const response = await fetch(`/api/northside/extras/${extra.extraId}/revise`, { cache: "no-store" });
+        const revision = await response.json().catch(() => ({}));
+        if (response.ok) found[extra.jobId] = revision.rates; else failed.push(`${extra.orderReference} (${revision.code ?? "UNAVAILABLE"})`);
+      } catch { failed.push(`${extra.orderReference} (NETWORK)`); }
+      if (!current()) return;
     }
     setRates(found);
     if (failed.length) throw new Error(`Rates could not be loaded for ${failed.join(", ")}, so those extras cannot be corrected or revised yet. Refresh to try again.`);
@@ -90,7 +101,13 @@ export function ExtraApprovals() {
   async function run(extra: Extra, action: string, body: Record<string, unknown> = {}) {
     setBusy(true); setError(""); setOutcome("");
     try {
-      const r = await act(extra, action, body);
+      let r: Awaited<ReturnType<typeof act>>;
+      try { r = await act(extra, action, body); }
+      catch (e) { if (action !== "correct") throw e; r = { ok: false, status: 0, body: { code: "NO_ANSWER" } }; }
+      if (action === "correct") setUncertain(previous => {
+        const { [extra.extraId]: _, ...rest } = previous;
+        return !r.ok && (r.status === 0 || r.status >= 500) && extra.requestId ? { ...rest, [extra.extraId]: { requestId: extra.requestId, body } } : rest;
+      });
       // A stale entitlement draft: reload so the screen shows the current order and the draft's change notice.
       // A correction refused as stale, or because the hold has cleared meanwhile (another import restored the price), reloads so the control follows the row.
       if (!r.ok && (((action === "entitlement" || action === "correct") && r.body.code === "STALE_REVISION") || (action === "correct" && r.body.code === "INVALID_TRANSITION"))) await load();
@@ -100,7 +117,7 @@ export function ExtraApprovals() {
       if (!r.ok && action === "correct" && r.status >= 400 && r.status < 500) newCorrection(extra.extraId);
       if (!r.ok) throw new Error(r.body.code === "ENTITLEMENT_UNDECIDED" ? "That step was refused: the surveyor must first record that this extra is additional work (ENTITLEMENT_UNDECIDED)."
         : action === "entitlement" && r.body.code === "STALE_REVISION" ? "The order or price changed since you started this decision. Check what is shown now, then start again (STALE_REVISION)."
-        : action === "correct" && r.body.code === "STALE_REVISION" ? "The order or the approval request changed since this screen loaded. Check what is shown now, then correct the price again (STALE_REVISION)." : action === "correct" && r.status >= 500 ? `The correction may already have been saved: the answer did not arrive. Press Correct the price again without changing anything, and it is safe to send twice (${r.body.code}).` : `That step was refused (${r.body.code}).`);
+        : action === "correct" && r.body.code === "STALE_REVISION" ? "The order or the approval request changed since this screen loaded. Check what is shown now, then correct the price again (STALE_REVISION)." : action === "correct" && (r.status === 0 || r.status >= 500) ? `The correction may already have been saved: the answer did not arrive. Send the same correction again, or refresh to see whether it was saved (${r.body.code}).` : `That step was refused (${r.body.code}).`);
       if (action === "entitlement") clearEntitlement(extra);
       if (action === "correct") { clearCorrection(extra.extraId); setCorrected(previous => ({ ...previous, [extra.extraId]: extra.requestId ?? "" }));
         setOutcome("Price corrected against the current order. A new approval request was created and starts at the first step."); }
@@ -110,8 +127,9 @@ export function ExtraApprovals() {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   // A held price whose request is pending or rejected is corrected in place; the database refuses an approved one, which is revised instead.
-  const correctable = (x: Extra) => role === "surveyor" && x.needsReprice === true && x.requestId !== null && !!x.workOrderRevisionId
-    && ((x.state === "awaiting_approval" && !x.outcome) || (x.outcome === "rejected" && x.state === "rejected")) && !!rates[x.jobId] && corrected[x.extraId] !== x.requestId;
+  const heldForCorrection = (x: Extra) => role === "surveyor" && x.needsReprice === true && x.requestId !== null && !!x.workOrderRevisionId
+    && ((x.state === "awaiting_approval" && !x.outcome) || (x.outcome === "rejected" && x.state === "rejected")) && corrected[x.extraId] !== x.requestId;
+  const correctable = (x: Extra) => heldForCorrection(x) && !!rates[x.jobId];
   return <main className={styles.page}>
     <NorthsidePractice />
     <Link href="/northside">Practice hub</Link>
@@ -127,9 +145,15 @@ export function ExtraApprovals() {
     {extras === null ? <p role="status">Loading…</p> : extras.length === 0 ? <p data-testid="no-extras">No extras to show.</p> : extras.map(x => {
       const link = links[x.extraId];
       // A correction committed but the list could not reload: this card shows the superseded request, so it offers no action on it.
+      const refresh = <button disabled={busy} onClick={() => { setError(""); void load().catch(e => setError((e as Error).message)); }}>Refresh</button>;
       if (role === "surveyor" && x.requestId !== null && corrected[x.extraId] === x.requestId) return <section key={x.extraId} id={`extra-${x.extraId}`} tabIndex={-1} className={styles.card} data-testid="extra-card" aria-label={`Extra on ${x.orderReference}`}>
         <h2>{x.orderReference}: {x.description}</h2>
-        <p role="status" data-testid="correction-superseded">This price was corrected and a new approval request replaced the one shown before. Refresh to see it before doing anything else with this extra. <button disabled={busy} onClick={() => { setError(""); void load().catch(e => setError((e as Error).message)); }}>Refresh</button></p>
+        <p role="status" data-testid="correction-superseded">This price was corrected and a new approval request replaced the one shown before. Refresh to see it before doing anything else with this extra. {refresh}</p>
+      </section>;
+      const lost = uncertain[x.extraId];
+      if (role === "surveyor" && lost && lost.requestId === x.requestId) return <section key={x.extraId} id={`extra-${x.extraId}`} tabIndex={-1} className={styles.card} data-testid="extra-card" aria-label={`Extra on ${x.orderReference}`}>
+        <h2>{x.orderReference}: {x.description}</h2>
+        <p role="status" data-testid="correction-uncertain">A correction was sent but its answer did not arrive, so it may already have replaced this request. Send the same correction again (it is safe to send twice), or refresh. Nothing else can be done with this extra until then. <button disabled={busy} onClick={() => void run(x, "correct", lost.body)}>Send the same correction again</button> {refresh}</p>
       </section>;
       const card = pick[x.extraId] ?? { code: rates[x.jobId]?.[0]?.code ?? "", quantity: "1" };
       const rate = rates[x.jobId]?.find(r => r.code === card.code), qty = Number(card.quantity);
@@ -151,7 +175,7 @@ export function ExtraApprovals() {
           <div data-testid="entitlement-order">
             <p>Claimed: <strong data-testid="entitlement-claim">{x.claim?.sorCode ? `${x.claim.sorCode} × ${x.claim.claimedQuantity ?? "?"}` : "free text, no rate code"}</strong>. Order {x.orderReference}{x.orderRevision ? `, revision ${x.orderRevision}` : ""} now instructs:</p>
             {x.orderLines?.length ? <ul data-testid="entitlement-order-lines">{x.orderLines.map((l, i) => <li key={i} data-match={x.claim?.sorCode === l.code ? "claimed-code" : undefined}>{l.code} × {l.quantity}{x.claim?.sorCode === l.code && <strong> (same code as the claim)</strong>}</li>)}</ul> : <p>No order lines.</p>}
-            {x.orderChangedSincePrice && <p role="alert" data-testid="entitlement-order-revised">The order has changed since this extra was priced. Check whether the order above now covers this work before you record a decision. {correctable(x) ? "This price must be made again against the current order: use Correct the price below." : "If the amount would now be different, or the rate list now measures this code in another unit, this price cannot be approved as it stands: withdraw it, or reject it and price it again against the current order."}</p>}
+            {x.orderChangedSincePrice && <p role="alert" data-testid="entitlement-order-revised">The order has changed since this extra was priced. Check whether the order above now covers this work before you record a decision. {heldForCorrection(x) ? "This price must be made again against the current order: use Correct the price below." : "If the amount would now be different, or the rate list now measures this code in another unit, this price cannot be approved as it stands: withdraw it, or reject it and price it again against the current order."}</p>}
           </div>
           {entitlementChanged(x) && <p role="alert" data-testid="entitlement-changed">The order, the price or another decision changed since you started this decision. Check what is shown now, then start again. <button onClick={() => clearEntitlement(x)}>Start again</button></p>}
           <div className={styles.row}><label htmlFor={`ent-outcome-${x.extraId}`}>Decision</label><select id={`ent-outcome-${x.extraId}`} value={reason[`ent-outcome-${x.extraId}`] ?? ""} onChange={e => editEntitlement(x, `ent-outcome-${x.extraId}`, e.target.value)}><option value="">Choose a decision</option>{Object.entries(entitlementWords).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
@@ -170,6 +194,7 @@ export function ExtraApprovals() {
           <div className={styles.row}><label htmlFor={`withdraw-${x.extraId}`}>Reason for withdrawal</label><select id={`withdraw-${x.extraId}`} required value={reason[`withdraw-${x.extraId}`] ?? ""} onChange={e => setReason({ ...reason, [`withdraw-${x.extraId}`]: e.target.value })}><option value="">Choose a reason</option><option value="not_done">Not done</option><option value="raised_in_error">Raised in error</option><option value="resident_cancelled">Resident cancelled</option><option value="already_on_order">Already on order</option><option value="included_in_rate">Included in the rate</option></select></div>
           <button disabled={busy || !reason[`withdraw-${x.extraId}`]} onClick={() => void run(x, "withdraw", { reasonCode: reason[`withdraw-${x.extraId}`] })}>Withdraw this extra</button>
         </div>}
+        {heldForCorrection(x) && !rates[x.jobId] && <p role="status" data-testid="correct-rates-missing">This price must be corrected against the current order, but the rate list for this job has not loaded yet. {refresh}</p>}
         {correctable(x) && (() => {
           // The claimed code starts the draft when the rate list still has it; otherwise nothing is chosen until the surveyor picks. The quantity is
           // always measured again: the order may now measure the code in another unit (three doors are not three packs of ten).

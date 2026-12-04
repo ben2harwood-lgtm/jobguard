@@ -380,14 +380,55 @@ describe("correcting a held price", () => {
     expect(nodes(render()).some(n => n.props["data-testid"] === "correction-superseded")).toBe(false);
     expect(text(render())).toContain("Withdraw this extra");
   });
-  it("an uncertain answer to a correction (503) says it may be saved and keeps the command for an unchanged retry (desktop review round 4 P2)", async () => {
-    const f = await open(held("rejected"), "surveyor", [{ ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }]);
-    f.change("correct-qty", "2");
-    f.button()!.props.onClick!(); await settle();
+  for (const failure of ["503", "no answer"] as const) it(`an uncertain correction of a pending request (${failure}) offers only the same command again or Refresh, never Withdraw (desktop review rounds 4 P2, 5 P1)`, async () => {
+    let replaced = false;
+    const posts: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === "POST") { posts.push(JSON.parse(options.body as string)); replaced = true;
+        if (posts.length === 1) { if (failure === "503") return { ok: false, status: 503, json: async () => ({ code: "DATABASE_UNAVAILABLE" }) }; throw new TypeError("Failed to fetch"); }
+        return { ok: true, status: 201, json: async () => ({}) }; }
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      return { ok: true, json: async () => ({ role: "surveyor", extras: [replaced ? held(null, { requestId: "extra-a-request-2", needsReprice: false }) : held(null)], rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props.onChange!({ target: { value: "2" } });
+    nodes(render()).find(n => n.props.id === "correct-reason-extra-a")!.props.onChange!({ target: { value: "quantity_corrected" } });
+    replaced = false;
+    nodes(render()).find(n => n.type === "button" && text(n) === "Correct the price")!.props.onClick!(); await settle();
+    replaced = false;
     expect(text(render())).toContain("The correction may already have been saved");
-    expect(text(render())).not.toContain("That step was refused");
-    f.button()!.props.onClick!(); await settle();
-    expect(f.posts[1]!.body.commandId).toBe(f.posts[0]!.body.commandId);
+    expect(nodes(render()).filter(n => n.type === "button").map(text)).toEqual(["Send the same correction again", "Refresh"]);
+    nodes(render()).find(n => n.type === "button" && text(n) === "Send the same correction again")!.props.onClick!(); await settle();
+    expect(posts[1]).toEqual(posts[0]);
+    expect(nodes(render()).some(n => n.props["data-testid"] === "correction-uncertain")).toBe(false);
+    expect(text(render())).toContain("Price corrected against the current order.");
+  });
+  it("a slower, older load cannot put back rates in a superseded unit over a newer load (desktop review round 5 P1)", async () => {
+    const packs = [{ ...rates[1]!, unit: "pack of 10" }];
+    const gates: Array<() => void> = [];
+    let lookups = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/revise")) { const n = ++lookups; if (n === 1) await new Promise<void>(resolve => gates.push(resolve)); return { ok: true, json: async () => ({ rates: n === 1 ? rates : packs }) }; }
+      return { ok: true, json: async () => ({ role: "surveyor", extras: [held("rejected")], rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    const refresh = nodes(render()).find(n => n.type === "button" && text(n) === "Refresh")!;
+    refresh.props.onClick!(); await settle();
+    gates.splice(0).forEach(open => open()); await settle();
+    nodes(render()).find(n => n.props.id === "correct-qty-extra-a")!.props.onChange!({ target: { value: "2" } });
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-price-preview"))).toContain("per pack of 10");
+  });
+  it("one dropped rate lookup keeps the others: three jobs, the middle lookup rejects (desktop review round 5 P2)", async () => {
+    const three = ["a", "b", "c"].map(k => held("rejected", { extraId: `extra-${k}`, jobId: `job-${k}`, orderReference: `FICTIONAL-${k}` }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("extra-b/revise")) throw new TypeError("Failed to fetch");
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      return { ok: true, json: async () => ({ role: "surveyor", extras: three, rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    expect(nodes(render()).filter(n => n.type === "button" && text(n) === "Correct the price")).toHaveLength(2);
+    expect(text(render())).toContain("Rates could not be loaded for FICTIONAL-b (NETWORK)");
+    expect(nodes(render()).filter(n => n.props["data-testid"] === "correct-rates-missing")).toHaveLength(1);
   });
   it("a failed rate lookup still shows the list and says which extra's rates are missing (desktop review round 4 P2)", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
@@ -398,6 +439,9 @@ describe("correcting a held price", () => {
     expect(nodes(render()).filter(n => n.props["data-testid"] === "extra-card")).toHaveLength(1);
     expect(text(render())).toContain("Rates could not be loaded for FICTIONAL-169 (DATABASE_UNAVAILABLE)");
     expect(nodes(render()).some(n => n.type === "button" && text(n) === "Correct the price")).toBe(false);
+    // Round 5 P2: the advice still points to correction, with a refresh, never to withdrawal.
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-rates-missing"))).toContain("has not loaded yet");
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "entitlement-order-revised") ?? { props: {} } as never)).not.toContain("withdraw it");
   });
   it("a cleared hold (INVALID_TRANSITION) reloads, and the obsolete control goes away (desktop review P2-4)", async () => {
     let needs = true;
@@ -418,19 +462,19 @@ describe("correcting a held price", () => {
     expect(f.button()).toBeUndefined();
     expect(text(render())).toContain("Revise this extra");
   });
-  it("retries with the same command after an uncertain answer, and a new one after a refusal or an edit", async () => {
+  it("retries with the same command after an uncertain answer, and a new one after a refusal", async () => {
     const f = await open(held("rejected"), "surveyor", [{ ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }, { ok: false, status: 422, code: "INVALID_COMMAND" }, { ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }]);
+    const again = () => nodes(render()).find(n => n.type === "button" && text(n) === "Send the same correction again")!;
     f.change("correct-qty", "2");
     f.button()!.props.onClick!(); await settle();
-    f.button()!.props.onClick!(); await settle();
+    again().props.onClick!(); await settle();
     expect(text(render())).toContain("That step was refused (INVALID_COMMAND).");
     f.button()!.props.onClick!(); await settle();
-    f.change("correct-qty", "3");
-    f.button()!.props.onClick!(); await settle();
+    again().props.onClick!(); await settle();
     const ids = f.posts.map(p => p.body.commandId);
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[1]);
-    expect(ids[3]).not.toBe(ids[2]);
-    expect(f.posts[3]!.body).toMatchObject({ quantityText: "3" });
+    expect(ids[3]).toBe(ids[2]);
+    expect(f.posts[1]!.body).toEqual(f.posts[0]!.body);
   });
 });
