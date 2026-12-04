@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { exactPence, exactPenceV1, parseExactPence, serializeExactPence, sumExactPence } from "./cumulative-fee.js";
+import { exactPence, exactPenceV1, MAX_EXACT_PENCE_DIGITS, parseExactPence, serializeExactPence, sumExactPence } from "./cumulative-fee.js";
 import { divideRounded } from "./rational.js";
 import { moneyFromBigInt } from "./money.js";
 import { sha256 } from "./evidence-pack.js";
@@ -80,14 +80,16 @@ export function projectStoredDashboardBilling(rawFacts: unknown, rawQuery: unkno
   return dashboardFreeze({ ...result, outputHash: sha256(dashboardCanonical(result)) });
 }
 
-const billingTotalV1 = z.object({ count: z.number().int().nonnegative(), numerator: z.string().regex(/^\d+$/u).max(400) }).strict();
+/** One part per reduced denominator; parts are summed exactly here, under the reference projection's digit limits. */
+const billingTotalV1 = z.object({ count: z.number().int().nonnegative(),
+  parts: z.array(z.object({ numerator: z.string().regex(/^[1-9]\d*$/u).max(MAX_EXACT_PENCE_DIGITS), denominator: z.string().regex(/^[1-9]\d*$/u).max(MAX_EXACT_PENCE_DIGITS) }).strict()).min(1).max(100000) }).strict();
 const billingTotalsV1 = z.partialRecord(z.enum(["billed", "paid"]), billingTotalV1);
 const billingRowV1 = z.object({ stage: z.enum(["billed", "paid"]), jobId: uuid, extraId: uuid, group: z.string().max(200).nullable(),
   exportLineId: uuid, revisionId: uuid, runId: uuid, factId: uuid, inputHash: z.string().regex(/^[a-f0-9]{64}$/u),
   allocationIds: z.array(uuid).max(100000), exactPence: fraction }).strict();
 /** Database-grouped stored billing (EP-F6): exact totals over every selected row; only pages of rows are carried. */
 export const storedBillingAggregateV1 = z.object({ version: z.literal("enterprise-dashboard-billing-aggregate.v1"),
-  sourceHash: z.string().regex(/^[a-f0-9]{64}$/u), scale: z.string().regex(/^[1-9]\d*$/u).max(400), totals: billingTotalsV1,
+  sourceHash: z.string().regex(/^[a-f0-9]{64}$/u), totals: billingTotalsV1,
   groupCount: z.number().int().nonnegative(),
   groups: z.array(z.object({ id: z.string().max(200).nullable(), totals: billingTotalsV1,
     contributions: z.array(billingRowV1).max(2 * dashboardPageLimits.groupContributions) }).strict()).max(200),
@@ -98,12 +100,15 @@ export const storedBillingAggregateV1 = z.object({ version: z.literal("enterpris
 type BillingTotals = z.infer<typeof billingTotalsV1>;
 /** Pure assembly of the bounded database read; numbers equal `projectStoredDashboardBilling` over the same rows. */
 export function assembleStoredDashboardBilling(raw: unknown, rawQuery: unknown) {
-  const agg = dashboardParse(storedBillingAggregateV1, raw), query = dashboardParse(dashboardQueryV1, rawQuery), scale = BigInt(agg.scale);
+  const agg = dashboardParse(storedBillingAggregateV1, raw), query = dashboardParse(dashboardQueryV1, rawQuery);
   if (agg.held === null) throw new EnterpriseDashboardError("DASHBOARD_SELECTION_TOO_LARGE");
   const d = query.drilldown;
   if ((d === undefined) !== (agg.drilldown === null) || agg.held.length !== agg.heldCount) throw new EnterpriseDashboardError("DASHBOARD_INVALID");
   const stageTotal = (t: BillingTotals, stage: "billed" | "paid") => {
-    const exact = sumExactPence([exactPence(BigInt(t[stage]?.numerator ?? "0"), scale)]);
+    let exact;
+    // Beyond the exact-sum limits the reference projection also fails: refuse as too large rather than as a server error.
+    try { exact = sumExactPence((t[stage]?.parts ?? []).map(x => exactPence(BigInt(x.numerator), BigInt(x.denominator)))); }
+    catch { throw new EnterpriseDashboardError("DASHBOARD_SELECTION_TOO_LARGE"); }
     return { count: t[stage]?.count ?? 0, exactPence: serializeExactPence(exact), known: moneyFromBigInt(divideRounded(exact.numerator, exact.denominator, "half_even")) };
   };
   const sums = (t: BillingTotals) => ({ billed: stageTotal(t, "billed"), paid: stageTotal(t, "paid") });

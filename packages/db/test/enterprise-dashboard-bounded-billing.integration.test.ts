@@ -23,12 +23,14 @@ async function session(member: { tenantId: string; membershipId: string; identit
   return value;
 }
 /** Five billed extras on five jobs of one tenant: operative- and supervisor-raised, partial receipts, one credit. */
-async function billedWorld() {
+type Plan = { net: number; raiser: "operative" | "supervisor"; paid: number; credit?: number };
+const defaultPlans: readonly Plan[] = [
+  { net: 10000, raiser: "operative", paid: 3100 }, { net: 7000, raiser: "supervisor", paid: 0 },
+  { net: 3300, raiser: "operative", paid: 1000, credit: 300 }, { net: 12000, raiser: "supervisor", paid: 14400 }];
+async function billedWorld(plans: readonly Plan[] = defaultPlans) {
   const f = await world(c);
   await f.repo.import(f.ctx, f.session, f.s.jobId, f.importInput([await f.invoice()]));
-  const approvals = new ExtraApprovalRepository(c.runtime), plans = [
-    { net: 10000, raiser: "operative", paid: 3100 }, { net: 7000, raiser: "supervisor", paid: 0 },
-    { net: 3300, raiser: "operative", paid: 1000, credit: 300 }, { net: 12000, raiser: "supervisor", paid: 14400 }] as const;
+  const approvals = new ExtraApprovalRepository(c.runtime);
   for (const plan of plans) {
     const s = await submitted(c, f.w, plan.net, plan.raiser);
     // A supervisor never approves their own capture: the team's second supervisor approves those.
@@ -44,7 +46,7 @@ async function billedWorld() {
     const events: unknown[] = [invoice];
     if (plan.paid) events.push(f.event("paid", { invoiceNumber, effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: `fictional-${s.extraId}`,
       amount: { netPence: plan.paid, vatPence: plan.paid / 5, grossPence: plan.paid * 1.2 } }));
-    if ("credit" in plan) events.push(f.event("credited", { invoiceNumber, effectiveAt: "2026-10-04T12:00:00Z", originalEventId: invoice.sourceEventId,
+    if (plan.credit) events.push(f.event("credited", { invoiceNumber, effectiveAt: "2026-10-04T12:00:00Z", originalEventId: invoice.sourceEventId,
       amount: { netPence: plan.credit, vatPence: plan.credit / 5, grossPence: plan.credit * 1.2 },
       lineAdjustments: [{ externalInvoiceLineId: "extra", netPence: plan.credit, vatPence: plan.credit / 5, grossPence: plan.credit * 1.2 }] }));
     for (const event of events) await f.repo.import(f.ctx, f.session, s.jobId, f.importInput([event]));
@@ -97,3 +99,16 @@ it("EP-F6 paging a billed or paid drill-down past its first page returns every r
     expect(new Set(seen.map(r => JSON.stringify(r))).size).toBe(seen.length);
   }
 });
+
+it("EP-F6 160 paid invoices with different gross totals sum exactly, with no single common denominator built in SQL", async () => {
+  // Paid shares carry their invoice gross as the denominator, so 160 distinct gross totals have a common denominator of
+  // several hundred digits. The bounded read sums one part per reduced denominator and must equal the reference exactly.
+  const plans: Plan[] = Array.from({ length: 160 }, (_, i) => ({ net: 1005 + 10 * i, raiser: "operative", paid: 500 + 5 * (i % 7) }));
+  const { viewer } = await billedWorld(plans);
+  const all = await reference(viewer, q("operative"));
+  expect(all.totals.paid.count).toBe(160);
+  expect(all.totals.paid.exactPence.denominator.length).toBeGreaterThan(400);
+  for (const query of [q("operative"), q("period"), q("operative", { drilldown: { stage: "paid", offset: 150, limit: 20 } })]) {
+    expect(withoutHashes(await bounded(viewer, query))).toEqual(withoutHashes(await reference(viewer, query)));
+  }
+}, 900_000);

@@ -184,10 +184,14 @@ const resourceIs = (resource: "activity" | "billing") => `(SELECT sel.p->>'resou
 const fraction = (json: string, part: "numerator" | "denominator") => `(${json}->>'${part}')::numeric`;
 const billingRowJson = (c: string) => `jsonb_build_object('stage',${c}.stage,'jobId',${c}.content->'jobId','extraId',${c}.content->'extraId','group',${c}.grp,
   'exportLineId',${c}.content->'exportLineId','revisionId',${c}.content->'revisionId','runId',${c}.content->'runId','factId',${c}.content->'factId',
-  'inputHash',${c}.content->'inputHash','allocationIds',${c}.content->'allocations','exactPence',jsonb_build_object('numerator',${c}.num::text,'denominator',${c}.den::text))`;
-/** Exact fraction sums: every numerator is scaled to one common denominator (the lcm in billing_scale). */
-const billingTotalsJson = (where: string) => `coalesce((SELECT jsonb_object_agg(t.stage,jsonb_build_object('count',t.n,'numerator',t.total::text))
-  FROM (SELECT c.stage,count(*) n,sum(c.num*div(s.l,c.den)) total FROM billing_contributions c CROSS JOIN billing_scale s WHERE ${where} GROUP BY c.stage) t),'{}'::jsonb)`;
+  'inputHash',${c}.content->'inputHash','allocationIds',${c}.content->'allocations','exactPence',CASE WHEN ${c}.stage='billed' THEN jsonb_build_object('numerator',${c}.rn::text,'denominator',${c}.rd::text)
+   ELSE jsonb_build_object('numerator',${c}.num::text,'denominator',${c}.den::text) END)`;
+/** Exact fraction sums, one part per reduced denominator: numerators that share a denominator are summed here, and
+ * core adds the parts with sumExactPence under the same digit limits as the reference projection. No single common
+ * denominator is built in SQL (its size grows with every distinct invoice gross). */
+const billingTotalsJson = (where: string) => `coalesce((SELECT jsonb_object_agg(t.stage,jsonb_build_object('count',t.n,'parts',t.parts))
+  FROM (SELECT p.stage,sum(p.n)::bigint n,jsonb_agg(jsonb_build_object('numerator',p.total::text,'denominator',p.rd::text) ORDER BY p.rd) parts
+   FROM (SELECT c.stage,c.rd,count(*) n,sum(c.rn) total FROM billing_contributions c WHERE ${where} GROUP BY c.stage,c.rd) p GROUP BY p.stage) t),'{}'::jsonb)`;
 const totalsJson = (where: string) => `coalesce((SELECT jsonb_object_agg(t.stage,jsonb_build_object('count',t.n,'known',t.known::text,'unknownCount',t.unknown))
   FROM (SELECT c.stage,count(*) n,coalesce(sum(c.value),0) known,count(*) FILTER(WHERE c.value IS NULL) unknown FROM contributions c WHERE ${where} GROUP BY c.stage) t),'{}'::jsonb)`;
 /**
@@ -286,7 +290,7 @@ ${dashboardOrderLineSelect}
  -- EP-F6: stored ENT-6 balances for the selected canonical extras only; grouped and paged below, never collected whole.
  SELECT e.region_id,e.team_id,e.operative_id,e.client_id,e.contract_id,e.variation_id extra_id,l.id::text export_line_id,${dashboardBillingRowObject} content
  ${dashboardBillingRowsFrom("selected")}
-), billing_contributions AS MATERIALIZED (
+), billing_unreduced AS MATERIALIZED (
  SELECT x.*,${groupOf("x")} grp FROM sel CROSS JOIN (
   SELECT 'billed'::text stage,b.*,${fraction("b.content->'billedNet'", "numerator")}*${fraction("b.content->'creditedNet'", "denominator")}
    -${fraction("b.content->'creditedNet'", "numerator")}*${fraction("b.content->'billedNet'", "denominator")} num,
@@ -296,10 +300,9 @@ ${dashboardOrderLineSelect}
   SELECT 'paid',b.*,${fraction("b.content->'paidNet'", "numerator")},${fraction("b.content->'paidNet'", "denominator")}
   FROM billing_rows b WHERE NOT (b.content->>'rejected')::boolean
  ) x WHERE x.num>0 AND x.den>0
-), billing_scale AS MATERIALIZED (
- WITH RECURSIVE d AS (SELECT u.den,row_number() OVER(ORDER BY u.den) n FROM (SELECT DISTINCT den FROM billing_contributions) u),
-  f(n,l) AS (SELECT 0::bigint,1::numeric UNION ALL SELECT f.n+1,lcm(f.l,d.den) FROM f JOIN d ON d.n=f.n+1)
- SELECT l FROM f ORDER BY n DESC LIMIT 1
+), billing_contributions AS MATERIALIZED (
+ -- Each fraction reduced once (rn/rd); totals group by rd.
+ SELECT u.*,div(u.num,gcd(u.num,u.den)) rn,div(u.den,gcd(u.num,u.den)) rd FROM billing_unreduced u
 ), billing_ranked AS MATERIALIZED (
  SELECT c.*,row_number() OVER(PARTITION BY c.stage ORDER BY c.export_line_id COLLATE "C") stage_rank,
   row_number() OVER(PARTITION BY c.grp,c.stage ORDER BY c.export_line_id COLLATE "C") group_rank
@@ -345,7 +348,6 @@ SELECT EXISTS(SELECT 1 FROM grants) authorized,
  CASE WHEN ${resourceIs("billing")} THEN jsonb_build_object('version','enterprise-dashboard-billing-aggregate.v1',
   'sourceHash',encode(sha256(coalesce((SELECT string_agg(sha256(convert_to(concat_ws('|',b.content::text,coalesce(b.region_id::text,'-'),b.team_id,coalesce(b.operative_id::text,'-'),
     b.client_id,b.contract_id),'UTF8')),'' ORDER BY b.export_line_id COLLATE "C") FROM billing_rows b),''::bytea)),'hex'),
-  'scale',(SELECT l::text FROM billing_scale),
   'totals',${billingTotalsJson("true")},
   'groupCount',(SELECT count(*) FROM (SELECT DISTINCT grp FROM billing_contributions) d),
   'groups',coalesce((SELECT jsonb_agg(jsonb_build_object('id',g.grp,'totals',${billingTotalsJson("c.grp IS NOT DISTINCT FROM g.grp")},
