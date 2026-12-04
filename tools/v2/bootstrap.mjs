@@ -66,20 +66,46 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2003_v2_work_plan_edits.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2004_v2_plan_disposition.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2020_v2_plan_variation_scope.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2028_v2_measurement.sql", import.meta.url), "utf8"));
+  // V2-K2A: reserved calendar link migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2091_v2_calendar_feed.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2076_v2_measurement.sql", import.meta.url), "utf8"));
   // V2-PX photo lock (2025): evidence and photo rows follow the firm's job visibility.
   await client.query(readFileSync(new URL("./migrations/2025_v2_evidence_firm_lock.sql", import.meta.url), "utf8"));
   // V2-C3C crew records (2027).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2027_v2_crew_contact.sql", import.meta.url), "utf8"));
+  // V2-F8 who was on site today (2061), after the crew records it checks. Rule 30: stays above FL-6's 2054 line.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2061_v2_site_attendance.sql", import.meta.url), "utf8"));
+  // Q06 V2-K9: after the work-plan, photo lock, crew and site attendance migrations.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2068_v2_rams_draft.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
   // V2-FL-1 firm lock on the V2 core tables (2047).
   await client.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
   // V2-D1 measurement firm lock (2059).
   await client.query(readFileSync(new URL("./migrations/2059_v2_measurement_firm_lock.sql", import.meta.url), "utf8"));
-  // V2-E1 open facts (2029) and their firm lock (2064).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2029_v2_open_fact.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("./migrations/2064_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
+  // V2-D4 crew brief firm lock (2060).
+  await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-Q92 the firm's price book (2095), after the firm lock.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2095_v2_price_book.sql", import.meta.url), "utf8"));
+  // V2-Q93 a quote line can say its rate came from the price book (2117), after the book.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2117_v2_price_book_provenance.sql", import.meta.url), "utf8"));
+  // Q99 V2-CUST-LINK (2103): main's six customer-link routines, with only their database-name predicate widened.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2103_v2_customer_link.sql", import.meta.url), "utf8"));
+  // V2-K4: local-only chasing tables, after the checked V2 boundary.
+  await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
+  // Q89 V2-FL-JOB: app.job's firm lock closes imported jobs to other firms (2106), after every lock that reaches it.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  // V2-SQ-E quote laid out by room (2113).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2113_v2_quote_section.sql", import.meta.url), "utf8"));
+  // V2-EXTRAS-GUARD (2116): Extras' price, approve and withdraw refuse a closed job, and a re-price of an extra a choice withdrew.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
+  // V2-E1 open facts (2124) and their firm lock (2125).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2124_v2_open_fact.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("./migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
+  // V2-K4: discover the local reminders view from the rehearsal launcher.
+  console.log(`Practice reminders: ${settings.AUTH_ALLOWED_ORIGIN}/jobs/${jobId}/chasing`);
   console.log(`V2 PostgreSQL ready (${migrations} schema migrations)`);
 } finally {
   client.release();

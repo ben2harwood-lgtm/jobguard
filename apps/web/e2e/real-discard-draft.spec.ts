@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { openFullJobIfFocused } from "./helpers/focused-review";
 import { expect, test } from "@playwright/test";
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
@@ -37,6 +38,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
     const quoteTitle = "Fictional blue room";
     const quoteId = await makeDraft(quoteTitle);
     await click("Check and edit my draft");
+    await openFullJobIfFocused(page);
     await click("Save customer and site");
     await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
     await expect(page.getByRole("form", { name: "Customer and site details" }).locator("fieldset")).toBeEnabled();

@@ -8,7 +8,7 @@ import { expect, test, type APIResponse, type BrowserContext, type Page } from "
 test.skip(!process.env.V2_TEST_ORIGIN, "Requires the embedded V2 HTTPS launcher.");
 
 const widths = [360, 1280] as const;
-const taskTitle = "Protect and prepare the hall";
+const taskTitle = "Protect and prepare";
 const shots = fileURLToPath(new URL("./artifacts/v2-c4", import.meta.url));
 
 async function json<T>(response: APIResponse): Promise<T> {
@@ -88,6 +88,8 @@ test("seeded plan edits persist at both widths and existing Switch live works ov
   const path = planPath(job!.id);
   const quotePath = `/api/jobs/${job!.id}/quotes`;
   const card = planCard(page);
+  // V2-C9: reading no longer makes the plan. Make it (idempotent) so a retry finds the same plan.
+  expect((await page.request.post(`${path}/make`, { data: { version: "work-plan-make-command.v1" } })).ok()).toBe(true);
   await page.goto(work);
   await expect(card.getByText("Accepted plan", { exact: true })).toBeVisible();
   await expect(card.getByRole("article")).toHaveCount(4);
@@ -236,6 +238,8 @@ test("empty, changed draft and problem states match the checked mock-up at both 
   } }).then(json);
   await saveQuote(0, lines);
   await page.reload();
+  // V2-C9: this job's plan is not made yet; the card offers to make it.
+  await card.getByRole("button", { name: "Make the plan" }).click();
   await expect(card.getByText("Draft plan")).toBeVisible();
   await expect(card.getByRole("heading", { name: "Unplanned" })).toBeVisible();
   await saveQuote(1, lines.map(line => line.category === "Tiling" ? { ...line, description: "Tile to the end of the worktop" } : line));
