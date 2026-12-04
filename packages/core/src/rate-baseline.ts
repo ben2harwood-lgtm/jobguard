@@ -17,7 +17,7 @@ const rateObservationV1 = z.object({
   sourceScopeRevisionId: id, effectiveAt: instant,
   unit: label, ratePrincipalPence: z.number().int().min(-MAX_MONEY_PENCE).max(MAX_MONEY_PENCE),
   currency: z.literal("GBP"), taxBasis: label, category: label.nullable(), region: label.nullable(),
-  provenance: z.enum(["entered", "suggestion_accepted"]), kind: z.enum(["rate", "credit"]),
+  provenance: z.enum(["entered", "suggestion_accepted", "price_book"]), kind: z.enum(["rate", "credit"]),
   // A pack without an explicit base unit and quantity is never guessed.
   pack: z.object({ baseUnit: label, size: z.string().max(30).regex(/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/u) }).strict().optional(),
 }).strict();
@@ -39,7 +39,7 @@ export type ExclusionReason = "duplicate" | "credit" | "unknown_unit" | "unknown
 export type Exclusion = Readonly<{ observationId: string; reason: ExclusionReason }>;
 export type RateSource = Readonly<{
   observationId: string; jobId: string; scopeItemId: string; sourceScopeRevisionId: string;
-  effectiveAt: string; originalUnit: string; packSize: string | null; provenance: "entered" | "suggestion_accepted";
+  effectiveAt: string; originalUnit: string; packSize: string | null; provenance: "entered" | "suggestion_accepted" | "price_book";
 }>;
 type NormalizedRate = Readonly<{ tenantId: string; unit: string; taxBasis: string; category: string; region: string; rate: Money; source: RateSource }>;
 type Normalization = { status: "excluded"; reason: ExclusionReason } | { status: "normalized"; value: NormalizedRate };
