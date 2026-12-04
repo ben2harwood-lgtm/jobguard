@@ -62,7 +62,7 @@ describe("V2-E5A plan clash warning", () => {
 
   it("is mounted on every task of the Plan card, from the card's own clash read", () => {
     const card = readFileSync(join(__dirname, "work-plan.tsx"), "utf8");
-    expect(card).toContain("const clashView = usePlanClashes(jobId, plan, refresh);");
+    expect(card).toContain("const clashView = usePlanClashes(jobId, plan, refreshOnReturn);");
     expect(card).toMatch(/<h3>\{task\.position\}\. \{task\.title\}<\/h3>[\s\S]*<PlanClashWarning clashes=\{clashesFor\(clashView, task\)\}\/>[\s\S]*\{taskEditor\(task\)\}/u);
   });
 

@@ -54,10 +54,11 @@ export function gatherReturns(onReturn: () => void, wait = 50) {
 /**
  * The Plan card owns one clash read. It reads the check again after every plan read, so a save, a
  * lifecycle change on this tab (such as a cancelled acceptance) or a refreshed plan all re-check. When the
- * page comes back into view it re-reads the plan itself, so the days shown and the check agree. Only the
- * newest read is kept.
+ * page comes back into view it re-reads the plan itself, so the days shown and the check agree. If that
+ * re-read fails (refreshPlan resolves false), the last answer is dropped, and so is any read still in flight,
+ * because the days it was for may have changed. Only the newest read is kept.
  */
-export function usePlanClashes(jobId: string, plan: object | null | undefined, refreshPlan: () => void) {
+export function usePlanClashes(jobId: string, plan: object | null | undefined, refreshPlan: () => Promise<boolean>) {
   const [view, setView] = useState<ClashView | null>(null);
   const latest = useRef(0);
   useEffect(() => {
@@ -67,7 +68,9 @@ export function usePlanClashes(jobId: string, plan: object | null | undefined, r
     return () => { latest.current++; };
   }, [jobId, plan]);
   useEffect(() => {
-    const returns = gatherReturns(refreshPlan);
+    const returns = gatherReturns(() => void refreshPlan().then(fresh => {
+      if (!fresh) { latest.current++; setView(null); }
+    }));
     const page = typeof document === "undefined" ? null : document;
     const recheck = () => { if (!page || page.visibilityState === "visible") returns.returned(); };
     window.addEventListener("focus", recheck);
