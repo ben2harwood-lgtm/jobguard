@@ -212,12 +212,12 @@ describe("correcting a held price", () => {
     state: outcome ? "rejected" : "awaiting_approval", outcome, quotedPence: 700, netPence: 700, requestId: "extra-a-request", revisionHash: null, steps: [], nextStepIndex: outcome ? null : 0, nextStepRole: outcome ? null : "supervisor",
     clientRequired: false, linkIssued: false, linkClosed: null, hasPhoto: false, residentConfirmed: false, bindingId: "extra-a-binding", workOrderRevisionId: "order-revision-2", entitlement: null, decisionNumber: 0,
     orderRevision: 2, orderLines: [{ code: "FICTIONAL-B", quantity: "1" }], claim: { sorCode: "FICTIONAL-B", claimedQuantity: "2" }, orderChangedSincePrice: true, needsReprice: true, ...extra });
-  async function open(card: ReturnType<typeof held>, role = "surveyor", answers: Array<{ ok: boolean; status: number; code?: string }> = []) {
+  async function open(card: ReturnType<typeof held> | (() => ReturnType<typeof held>), role = "surveyor", answers: Array<{ ok: boolean; status: number; code?: string }> = []) {
     const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
       if (options?.method === "POST") { posts.push({ url, body: JSON.parse(options.body as string) as Record<string, unknown> }); const a = answers.shift() ?? { ok: true, status: 201 }; return { ok: a.ok, status: a.status, json: async () => a.ok ? {} : { code: a.code } }; }
       if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
-      return { ok: true, json: async () => ({ role, extras: [card], rates: {} }) };
+      return { ok: true, json: async () => ({ role, extras: [typeof card === "function" ? card() : card], rates: {} }) };
     }));
     render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
     const button = () => nodes(render()).find(n => n.type === "button" && text(n) === "Correct the price");
@@ -233,7 +233,7 @@ describe("correcting a held price", () => {
     f.change("correct-reason", "quantity_corrected");
     f.button()!.props.onClick!(); await settle();
     expect(f.posts).toEqual([{ url: "/api/northside/extras/extra-a/correct", body: { version: "northside-command.v1", jobId: "fictional-job", commandId: expect.any(String),
-      sorCode: "FICTIONAL-B", quantity: 2, requestId: "extra-a-request", workOrderRevisionId: "order-revision-2", reason: "quantity_corrected" } }]);
+      sorCode: "FICTIONAL-B", quantityText: "2", requestId: "extra-a-request", workOrderRevisionId: "order-revision-2", reason: "quantity_corrected" } }]);
     expect(text(render())).toContain("Price corrected against the current order.");
   });
   it("a rejected held price answers the rejection, and the dead-end revise control is not offered", async () => {
@@ -250,6 +250,42 @@ describe("correcting a held price", () => {
       expect((await open(held(null), role)).button()).toBeUndefined();
     }
   });
+  it("corrects a decimal claim as decimal text, without rounding (pre-review P1-1)", async () => {
+    const f = await open(held("rejected", { claim: { sorCode: "FICTIONAL-B", claimedQuantity: "10.5" } }));
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-price-preview"))).toBe("10.5 × £12.34 per fitting");
+    for (const bad of ["0", "0.0", "1.1234567", "-1", "abc", ""]) { f.change("correct-qty", bad); expect(f.button()!.props.disabled).toBe(true); }
+    f.change("correct-qty", "10.5");
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[0]!.body).toMatchObject({ quantityText: "10.5" });
+    expect(f.posts[0]!.body).not.toHaveProperty("quantity");
+  });
+  it("a STALE answer reloads the list, holds the draft with a notice, and Start again binds a fresh draft to the new revision (pre-review P1-2, P2-1)", async () => {
+    let revision = "order-revision-2";
+    const f = await open(() => held("rejected", { workOrderRevisionId: revision }), "surveyor", [{ ok: false, status: 409, code: "STALE_REVISION" }]);
+    f.change("correct-qty", "3");
+    revision = "order-revision-3";
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[0]!.body).toMatchObject({ workOrderRevisionId: "order-revision-2" });
+    expect(nodes(render()).some(n => n.props["data-testid"] === "correct-changed")).toBe(true);
+    expect(f.button()!.props.disabled).toBe(true);
+    f.button()!.props.onClick!(); await settle(); expect(f.posts).toHaveLength(1);
+    nodes(render()).find(n => n.type === "button" && text(n) === "Start again" && nodes(render()).some(m => m.props["data-testid"] === "correct-changed"))!.props.onClick!();
+    expect(nodes(render()).some(n => n.props["data-testid"] === "correct-changed")).toBe(false);
+    f.button()!.props.onClick!(); await settle();
+    expect(f.posts[1]!.body).toMatchObject({ workOrderRevisionId: "order-revision-3", quantityText: "2" });
+  });
+  it("starts with no rate item chosen when the claimed code is not on the rate list (pre-review P2-3)", async () => {
+    const f = await open(held("rejected", { claim: { sorCode: "NOT-LISTED", claimedQuantity: "2" } }));
+    expect(nodes(render()).find(n => n.props.id === "correct-rate-extra-a")!.props).toMatchObject({ value: "" });
+    expect(f.button()!.props.disabled).toBe(true);
+    f.change("correct-rate", "FICTIONAL-A"); f.change("correct-qty", "1");
+    expect(f.button()!.props.disabled).toBe(false);
+  });
+  it("an approved held price keeps the revise control (pre-review P2-2)", async () => {
+    const f = await open(held(null, { state: "approved", outcome: "approved" }));
+    expect(f.button()).toBeUndefined();
+    expect(text(render())).toContain("Revise this extra");
+  });
   it("retries with the same command after an uncertain answer, and a new one after a refusal or an edit", async () => {
     const f = await open(held("rejected"), "surveyor", [{ ok: false, status: 503, code: "DATABASE_UNAVAILABLE" }, { ok: false, status: 409, code: "STALE_REVISION" }]);
     f.button()!.props.onClick!(); await settle();
@@ -262,6 +298,6 @@ describe("correcting a held price", () => {
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[1]);
     expect(ids[3]).not.toBe(ids[2]);
-    expect(f.posts[3]!.body).toMatchObject({ quantity: 3 });
+    expect(f.posts[3]!.body).toMatchObject({ quantityText: "3" });
   });
 });

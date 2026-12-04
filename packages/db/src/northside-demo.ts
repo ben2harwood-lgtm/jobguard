@@ -193,8 +193,8 @@ export async function northsideExtras(pool: Pool, member: AuthenticatedMembershi
           LEFT JOIN app.extra_pricing_basis p ON(p.tenant_id,p.job_id,p.variation_id,p.binding_id)=(b.tenant_id,b.job_id,b.variation_id,b.id) AND p.basis_version='extra-pricing-basis.v2'
           LEFT JOIN app.extra_sor_revision s ON b.source_kind='server_sor' AND(s.tenant_id,s.job_id,s.id)=(b.tenant_id,b.job_id,b.sor_revision_id)
           WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id ORDER BY b.logical_revision DESC LIMIT 1) price_context,
-        (SELECT app.xa_entitlement_needs_reprice(b.tenant_id,b.job_id,b.variation_id,b.id) FROM app.extra_approval_revision_binding b
-          WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id ORDER BY b.logical_revision DESC LIMIT 1) needs_reprice,
+        ${role === "surveyor" ? `(SELECT app.xa_entitlement_needs_reprice(b.tenant_id,b.job_id,b.variation_id,b.id) FROM app.extra_approval_revision_binding b
+          WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id ORDER BY b.logical_revision DESC LIMIT 1)` : "NULL::boolean"} needs_reprice,
         (SELECT coalesce(max(d.decision_number),0) FROM app.extra_entitlement_decision d WHERE(d.tenant_id,d.job_id,d.variation_id)=(o.tenant_id,o.job_id,o.variation_id)) decision_number,
         (SELECT d.outcome FROM app.extra_approval_revision_binding b
           JOIN app.extra_entitlement_decision d ON(d.tenant_id,d.job_id,d.variation_id,d.binding_id)=(b.tenant_id,b.job_id,b.variation_id,b.id)

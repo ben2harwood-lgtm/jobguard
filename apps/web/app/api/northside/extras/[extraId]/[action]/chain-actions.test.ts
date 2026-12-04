@@ -233,14 +233,14 @@ it("accepts included_in_rate as a withdrawal reason", async () => {
 
 // #1158: a held price is corrected against the request and order revision on screen; the database decides whether it is held.
 describe("correct", () => {
-  const body = { sorCode: "CLEAR-VOID", quantity: 2, requestId: extra.requestId, workOrderRevisionId: id(10), reason: "response_to_rejection" };
+  const body = { sorCode: "CLEAR-VOID", quantityText: "10.5", requestId: extra.requestId, workOrderRevisionId: id(10), reason: "response_to_rejection" };
   it("sends the correction command for a covered surveyor; the database prices it", async () => {
     h.actor.mockResolvedValue({ pool: {}, member, role: "surveyor" });
     h.correct.mockResolvedValue({ requestId: id(8), basis: { netPence: 1930 } });
     const response = await call("correct", body);
     expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ version: "northside-corrected.v1", netPence: 1930 });
     expect(h.correct).toHaveBeenCalledWith(tenant, member, { version: "correct-held-extra.v1", commandId: common.commandId, jobId: extra.jobId, extraId: extra.extraId,
-      answersRequestId: extra.requestId, workOrderRevisionId: id(10), basis: { kind: "server_sor", sorCode: "CLEAR-VOID", claimedQuantity: "2" }, reason: "response_to_rejection" });
+      answersRequestId: extra.requestId, workOrderRevisionId: id(10), basis: { kind: "server_sor", sorCode: "CLEAR-VOID", claimedQuantity: "10.5" }, reason: "response_to_rejection" });
   });
   it.each(["supervisor", "commercial_manager", "operative", "client_approver"])("refuses %s", async role => {
     h.actor.mockResolvedValue({ pool: {}, member, role });
@@ -248,7 +248,7 @@ describe("correct", () => {
   });
   it("refuses an uncovered surveyor, a missing command id, an unknown reason and client supplied money or identity", async () => {
     h.actor.mockResolvedValue({ pool: {}, member, role: "surveyor" });
-    for (const bad of [{ reason: "order_revised" }, { workOrderRevisionId: "x" }, { requestId: undefined }, { netPence: 1 }, { tenantId: id(1) }, { answersRequestId: id(5) }])
+    for (const bad of [{ quantityText: "0" }, { quantityText: "0.000" }, { quantityText: "1.1234567" }, { quantityText: 2 }, { quantity: 2 }, { reason: "order_revised" }, { workOrderRevisionId: "x" }, { requestId: undefined }, { netPence: 1 }, { tenantId: id(1) }, { answersRequestId: id(5) }])
       expect((await call("correct", { ...body, ...bad })).status).toBe(422);
     const { commandId: _omit, ...noCommand } = common;
     const bare = await POST(new Request(`http://localhost:3000/api/northside/extras/${extra.extraId}/correct`, { method: "POST", headers: { origin: "http://localhost:3000", "content-type": "application/json" }, body: JSON.stringify({ ...noCommand, ...body }) }), params("correct"));
