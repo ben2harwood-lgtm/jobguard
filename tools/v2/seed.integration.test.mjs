@@ -4659,9 +4659,10 @@ test("an open fact can name a custom task or an approved extra's task on the eff
   assert.notEqual(nextPlan.quoteRevisionId, draftPlan.quoteRevisionId, "the save made a new revision");
   await assert.rejects(draftFacts.command(draftJob, logFact({ ...base, ...plannedTask(shelf.scopeItemId, draftPlan) })),
     { code: "OPEN_FACT_REFERENCE_INVALID" }, "a superseded revision's task is refused");
-  const [templateTask] = nextPlan.tasks.filter(task => task.scopeItemId === rail.scopeItemId);
-  await draftFacts.command(draftJob, logFact({ ...base, scopeItemId: rail.scopeItemId,
-    planTask: { quoteRevisionId: nextPlan.quoteRevisionId, taskKey: templateTask.key } }));
+  const [current] = nextPlan.tasks;
+  assert.ok(current, "the new revision's plan has tasks");
+  await draftFacts.command(draftJob, logFact({ ...base, scopeItemId: current.scopeItemId,
+    planTask: { quoteRevisionId: nextPlan.quoteRevisionId, taskKey: current.key } }));
 
   // An approved extra's task comes from approvedScope(), not from v2_work_plan_task. On a live job, an
   // extra under the tiling line takes the tiling category, so the template gives it its own tasks.
