@@ -7219,8 +7219,12 @@ test("K5B-1 refusals: a stage not due, the database without a frozen row or with
   await assert.rejects(app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1)), { code: "STAGE_DRAFT_NOT_FOUND" });
   // Desktop Codex P1: a tab still showing another accepted quote's schedule can neither draft nor withdraw here.
   const elsewhere = { quoteRevisionId: randomUUID() };
+  // The acceptance stage froze when the schedule was set, so a stale draft must leave that row as it was and add no draft.
+  const frozenBefore = await k5bFrozen(draftJob, 0);
   await assert.rejects(app.paymentSchedule.set(draftJob, { ...await k5bDraft(draftJob, 0), ...elsewhere }), { code: "SCHEDULE_STALE" });
-  assert.equal((await k5bFrozen(draftJob, 0)).length, 0, "a stale draft freezes nothing");
+  assert.deepEqual(await k5bFrozen(draftJob, 0), frozenBefore, "a stale draft freezes nothing new");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n, 0,
+    "a stale draft makes no draft");
   const command = await k5bDraft(draftJob, 0);
   const made = await app.paymentSchedule.set(draftJob, command);
   await assert.rejects(app.paymentSchedule.set(draftJob, { ...await k5bWithdraw(draftJob, 0, made.draftNo), ...elsewhere }),
