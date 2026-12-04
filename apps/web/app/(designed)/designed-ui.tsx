@@ -128,7 +128,7 @@ export const decisionsV1 = z.object({
 export type Decisions = z.infer<typeof decisionsV1>;
 
 export type Workspace = { session: SessionView; tenantId: string; pending: number; decisions: Decisions | null };
-export type Load = { state: "loading" } | { state: "signed-out" } | { state: "error" } | { state: "ready"; workspace: Workspace };
+export type Load = { state: "loading" } | { state: "signed-out" } | { state: "changed" } | { state: "error" } | { state: "ready"; workspace: Workspace };
 
 function chosenTenant(session: SessionView) {
   let saved = "";
@@ -146,10 +146,13 @@ export function useWorkspace(): [Load, () => void] {
         const session = sessionResponseV1.parse(await readJson("/api/session"));
         const tenantId = chosenTenant(session);
         if (!tenantId) throw new Error("UNAVAILABLE");
-        const decisions = await readJson(`/api/decisions?tenantId=${encodeURIComponent(tenantId)}`, undefined, session.pageSession).then(raw => decisionsV1.parse(raw)).catch(() => null);
+        // A switch in another tab between these two reads is refused (409): never mount this page for the old session.
+        const decisions = await readJson(`/api/decisions?tenantId=${encodeURIComponent(tenantId)}`, undefined, session.pageSession).then(raw => decisionsV1.parse(raw))
+          .catch((error: unknown) => { if (error instanceof Error && error.message === "SESSION_CHANGED") throw error; return null; });
         if (current) setLoad({ state: "ready", workspace: { session, tenantId, pending: decisions?.counts.pending ?? 0, decisions } });
       } catch (error) {
-        if (current) setLoad({ state: error instanceof Error && error.message === "UNAUTHENTICATED" ? "signed-out" : "error" });
+        const code = error instanceof Error ? error.message : "";
+        if (current) setLoad({ state: code === "UNAUTHENTICATED" ? "signed-out" : code === "SESSION_CHANGED" ? "changed" : "error" });
       }
     })();
     return () => { current = false; };
@@ -162,7 +165,7 @@ export function useWorkspace(): [Load, () => void] {
  * after another tab signs in as someone else the list fails closed instead of showing that session's jobs.
  */
 export function useJobs(tenantId: string, pageSession?: string) {
-  const [saved, setSaved] = useState<{ tenantId: string; jobs: JobSummary[] | null; failed: boolean } | null>(null);
+  const [saved, setSaved] = useState<{ tenantId: string; jobs: JobSummary[] | null; failed: boolean; changed?: boolean } | null>(null);
   useEffect(() => {
     let current = true, generation = 0;
     let controller: AbortController | undefined;
@@ -175,7 +178,7 @@ export function useJobs(tenantId: string, pageSession?: string) {
         const parsed = jobsResponseV1.parse(raw);
         if (parsed.tenantId !== tenantId || parsed.jobs.some(job => job.tenantId !== tenantId)) throw new Error("WRONG_WORKSPACE_RESPONSE");
         if (current && run === generation) { ids = parsed.jobs.map(job => job.id); setSaved({ tenantId, jobs: parsed.jobs, failed: false }); }
-      }).catch(() => { if (current && run === generation) setSaved({ tenantId, jobs: null, failed: true }); });
+      }).catch((error: unknown) => { if (current && run === generation) setSaved({ tenantId, jobs: null, failed: true, changed: error instanceof Error && error.message === "SESSION_CHANGED" }); });
     };
     load();
     const changed = (event: Event) => {
@@ -187,7 +190,7 @@ export function useJobs(tenantId: string, pageSession?: string) {
     for (const event of JOB_EVENTS) window.addEventListener(event, changed);
     return () => { current = false; controller?.abort(); window.removeEventListener("focus", load); for (const event of JOB_EVENTS) window.removeEventListener(event, changed); };
   }, [tenantId, pageSession]);
-  return saved?.tenantId === tenantId ? saved : { jobs: null, failed: false };
+  return saved?.tenantId === tenantId ? saved : { jobs: null, failed: false, changed: false };
 }
 
 const penceV1 = z.number().int().safe().min(0).max(1_000_000_000_000);
@@ -413,12 +416,12 @@ function MessagesPanel({ focus, close }: { focus: string | null; close: () => vo
 
 function SearchPanel({ tenantId, pageSession, close }: { tenantId: string; pageSession: string | undefined; close: () => void }) {
   const router = useRouter();
-  const { jobs } = useJobs(tenantId, pageSession);
+  const { jobs, failed, changed } = useJobs(tenantId, pageSession);
   const [term, setTerm] = useState("");
   const found = useMemo(() => (jobs ?? []).filter(job => `${job.title} ${job.siteLabel} ${job.customerLabel}`.toLowerCase().includes(term.toLowerCase())), [jobs, term]);
   return <Panel title="Find it in JobGuard" text="Search the practice jobs in this workspace." close={close}>
     <label className="rr-search-field">Search jobs<input type="search" placeholder="Try kitchen…" autoFocus value={term} onChange={event => setTerm(event.target.value)}/></label>
-    <div className="rr-search-results">{jobs === null ? <p>Loading…</p> : found.length ? found.map(job => <button key={job.id} type="button" onClick={() => { close(); router.push(`/jobs/${job.id}/overview`); }}><strong>{job.title}</strong><small>{known(job.siteLabel) || jobStatusLabels[job.status]}</small><RailIcon name="arrow"/></button>) : <p>No matching practice jobs.</p>}</div>
+    <div className="rr-search-results">{failed ? <p role="alert">{changed ? "Your practice session changed. Reload this page to search its jobs." : "Your jobs could not be loaded. Nothing was changed."} <button type="button" className="btn small" onClick={() => window.location.reload()}>Reload</button></p> : jobs === null ? <p>Loading…</p> : found.length ? found.map(job => <button key={job.id} type="button" onClick={() => { close(); router.push(`/jobs/${job.id}/overview`); }}><strong>{job.title}</strong><small>{known(job.siteLabel) || jobStatusLabels[job.status]}</small><RailIcon name="arrow"/></button>) : <p>No matching practice jobs.</p>}</div>
   </Panel>;
 }
 
@@ -483,6 +486,7 @@ export function StateScreen({ load, retry, title, active = "jobs" }: { load: Loa
         <p style={{ marginTop: 18 }}>Made-up jobs only. Nothing is sent or charged.</p>
       </div>
     </Card>
+    : load.state === "changed" ? <Card title="Your practice session changed"><div className="card-body"><p role="alert">Another tab signed in to a different practice session. Nothing was saved here. Reload to continue in that session.</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={retry}>Reload</button></div></div></Card>
     : <Card title="Your jobs did not load"><div className="card-body"><p role="alert">Nothing changed. Please try again.</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={retry}>Try again</button></div></div></Card>;
   return <Shell workspace={null} title={title} subtitle="One place to manage the job, spot problems early and know what comes next." active={active}><div className="rr-state">{body}</div></Shell>;
 }
