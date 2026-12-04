@@ -3,7 +3,13 @@ export * from "./work-plan.application.js";
 export * from "./measurement.application.js";
 export * from "./materials.application.js";
 export * from "./crew-contact.application.js";
+export * from "./crew-brief.application.js";
+export * from "./price-book.application.js";
 export * from "./site-attendance.application.js";
+// V2-C6
+export * from "./quote-add-line.application.js";
+// V2-E5A
+export * from "./plan-clashes.application.js";
 export * from "./contracts.js";
 export * from "./workspace.service.js";
 export * from "./workspace-session.js";
@@ -140,3 +146,5 @@ export { ConnectorPromotionApplication } from "../connectors/promotion.applicati
 
 // Q06 V2-K9 RAMS draft (separate registration block).
 export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.js";
+// V2-K2A: builder-only calendar link application.
+export { CalendarFeedApplication, type CalendarFeed } from "./calendar-feed.application.js";

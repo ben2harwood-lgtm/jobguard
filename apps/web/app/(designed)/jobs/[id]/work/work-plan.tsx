@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
+import { PlanClashWarning } from "./plan-clash-warning";
+
+// Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
+export const PLAN_SAVED_EVENT = "v2-plan-saved";
 
 // The work-plan route's JSON, as this card reads it. Client code keeps server packages out.
 type Task = {
@@ -178,6 +182,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       editReplay.current = null;
       setEditing(null);
       setNotice("Task saved.");
+      window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
       try {
         const { view, current } = await readPlan();
         if (current) show(view);
@@ -227,6 +232,8 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       const view = await requestPlan<PlanView>(`${path}/make`, { version: "work-plan-make-command.v1" });
       reads.current++;
       show(view);
+      // The crew briefs offer trades only once the plan exists, so tell them it now does.
+      window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
     } catch {
       setProblem({ message: "The plan could not be made. Your job is unchanged. Try again." });
     } finally {
@@ -273,6 +280,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
           {changed && <Tag tone="amber">Changed since last quote revision</Tag>}
           {task.needsReview && <Tag tone="amber">Review previous edits</Tag>}
         </div>
+        <PlanClashWarning jobId={jobId} task={task} version={plan.version}/>{/* E5A mount: warning only */}
         {taskEditor(task)}
       </article>;
     })}

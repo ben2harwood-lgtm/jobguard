@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Empty } from "../../../designed-ui";
 import { jobPageFetch } from "../../../../ui/job-page-fetch";
 import { renderToStaticMarkup } from "react-dom/server";
-import { editCommand, editFields, notPlannedReason, WorkPlan } from "./work-plan";
+import { editCommand, editFields, notPlannedReason, PLAN_SAVED_EVENT, WorkPlan } from "./work-plan";
 
 // Exercise the Plan card's real read handlers with persistent hook slots.
 const hooks = vi.hoisted(() => ({ values: [] as unknown[], slot: 0, effects: [] as Array<() => void | (() => void)>, collecting: true }));
@@ -123,6 +123,9 @@ describe("Plan card after changes in the job workspace", () => {
 
   it("V2-C9: a plan that is not made yet shows Make the plan; pressing it makes the plan once and shows its tasks", async () => {
     const makeButton = () => shown().find(node => node.type === "button" && node.props.children === "Make the plan");
+    const heard: unknown[] = [];
+    const listen = (event: Event) => heard.push((event as CustomEvent).detail);
+    window.addEventListener(PLAN_SAVED_EVENT, listen);
     request.mockResolvedValueOnce(Response.json({ planMade: false }));
     await mount();
     await vi.waitFor(() => expect(makeButton()).toBeDefined());
@@ -136,6 +139,8 @@ describe("Plan card after changes in the job workspace", () => {
     expect(JSON.parse(String(init!.body))).toEqual({ version: "work-plan-make-command.v1" });
     expect(makeButton()).toBeUndefined();
     expect(empty()).toBe(false);
+    window.removeEventListener(PLAN_SAVED_EVENT, listen);
+    expect(heard).toEqual([{ jobId }]); // the crew briefs re-read once the plan exists
   });
 
   it("stops listening once the card is gone", async () => {
@@ -198,6 +203,32 @@ describe("Plan task edits", () => {
     await vi.waitFor(() => expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true));
     const [, init] = request.mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(JSON.parse(String(init!.body)).variationRevisionId).toBe(approved);
+  });
+
+  it("tells the crew briefs only after a task edit is saved", async () => {
+    const heard: unknown[] = [];
+    window.addEventListener(PLAN_SAVED_EVENT, event => heard.push((event as CustomEvent).detail));
+    request.mockResolvedValueOnce(Response.json(view("rev-1", "draft", [task("fit", "Fit doors")])));
+    await mount();
+    await vi.waitFor(() => expect(taskKeys()).toEqual([`${scopeItemId}/fit`]));
+    const edit = () => (shown().find(node => node.props["aria-label"] === "Edit task Fit doors")!.props.onClick as () => void)();
+    const save = () => (shown().find(node => typeof node.props.save === "function")!.props.save as (changes: object) => void)({ trade: "Tiling" });
+    edit();
+    request.mockResolvedValueOnce(Response.json({ code: "WORK_PLAN_VERSION_CONFLICT" }, { status: 409 }));
+    save();
+    await vi.waitFor(() => expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(heard).toEqual([]);
+    hooks.values = []; hooks.effects = []; hooks.collecting = true; request.mockReset();
+    cleanups.forEach(cleanup => cleanup()); cleanups = [];
+    request.mockResolvedValueOnce(Response.json(view("rev-1", "draft", [task("fit", "Fit doors")])));
+    await mount();
+    await vi.waitFor(() => expect(taskKeys()).toEqual([`${scopeItemId}/fit`]));
+    edit();
+    request.mockResolvedValueOnce(Response.json({ saved: true }))
+      .mockResolvedValueOnce(Response.json({ ...view("rev-1", "draft", [{ ...task("fit", "Fit doors"), trade: "Tiling" }]), version: 2 }));
+    save();
+    await vi.waitFor(() => expect(heard).toEqual([{ jobId }]));
   });
 
   it("keeps a linked crew member unless the assignee is changed", () => {
