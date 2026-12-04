@@ -1449,5 +1449,9 @@ owned by `jobguard_migration`, EXECUTE for `jobguard_runtime` only; command type
 `withdraw-extra.v1` with `requestId`). It is `app.xa_withdraw` (latest body 0787) plus one check: the request
 named, or none for a logged extra, must still be the extra's latest under the job's command lock, otherwise
 `STALE_REVISION`. Since 0790 a correction replaces a pending request, so a tab still showing the old one could
-otherwise withdraw a replacement its user never saw. `app.xa_withdraw` is unchanged for running instances.
+otherwise withdraw a replacement its user never saw. The request is checked before the state, so a request since replaced
+and decided is also `STALE_REVISION`. `app.lp5b_contractor_result` gains one condition: withdrawing a logged extra (no request),
+which writes only its withdrawn event, completes on that event (this command, job, actor, extra and reason, written in this
+transaction); before, such a withdrawal was rolled back. For that check `jobguard_command_writer` gains SELECT on `app.extra_event`
+under one LP-11 bound policy (`lp5b_command_read`, the 0787 pattern). `app.xa_withdraw` is unchanged for running instances.
 Forward fix only: a corrective migration can revoke the writer's grant.

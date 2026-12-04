@@ -147,10 +147,24 @@ describe("correcting a held pending price (#1158)", () => {
     expect(await outcome(r2)).toMatchObject({ kind: "withdrawn" });
     // A screen that saw no request yet (a logged extra) names none; once the extra is submitted, naming none is stale too.
     const a = await job();
-    const other = await raiseOn(c, w, a.jobId);
+    const logged = await raiseOn(c, w, a.jobId), other = await raiseOn(c, w, a.jobId);
     await repo.priceExtra(await as(surveyor()), surveyor(), { version: "price-extra.v2", commandId: randomUUID(), jobId: a.jobId, extraId: other, basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "3" } });
     await submit(a.jobId, other);
     expect(await code(withdraw(other, a.jobId, null))).toBe("STALE_REVISION");
+    // Desktop review P1-1: a logged extra (no request) is withdrawn on its own event, and the command replays.
+    const lc = randomUUID(), gone = await withdraw(logged, a.jobId, null, lc);
+    expect(gone).toMatchObject({ state: "withdrawn", requestId: null });
+    expect(await withdraw(logged, a.jobId, null, lc)).toEqual(gone);
+    expect(await q("SELECT kind,reason_code FROM app.extra_event WHERE variation_id=$1 AND kind='withdrawn'", [logged])).toEqual([{ kind: "withdrawn", reason_code: "not_done" }]);
+  });
+
+  it("a tab showing a request since replaced and approved is STALE_REVISION, not ALREADY_DECIDED, so the screen reloads (desktop review P2-4, 0791)", async () => {
+    const s = await heldGutter("10", "6");
+    const n = next(s, await correct(await correction(s)));
+    await decide(n, "additional", surveyor(), "quantity_exceeds_order");
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(n, 0));
+    expect(await code(repo.withdrawExtra(await as(sup()), sup(), { version: "withdraw-extra.v1", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, reasonCode: "not_done", requestId: s.requestId }))).toBe("STALE_REVISION");
+    expect(await code(repo.withdrawExtra(await as(sup()), sup(), { version: "withdraw-extra.v1", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, reasonCode: "not_done", requestId: n.requestId }))).toBe("ALREADY_DECIDED");
   });
 
   it("replays its receipt and conflicts on a reused command id with another body", async () => {
