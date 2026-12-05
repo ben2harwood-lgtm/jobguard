@@ -3,7 +3,7 @@ import { fixturePrice, fixtureRevise } from "./extra-price-v2-fixtures.js";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ExtraApprovalRepository, ExtraCommercialReadRepository, ExtraRepository, SiteExtraRepository, verifiedTenantContextFromMembership, type AuthenticatedMembership } from "../src/index.js";
+import { canonicalJson, sha256Hex, ExtraApprovalRepository, ExtraCommercialReadRepository, ExtraRepository, SiteExtraRepository, verifiedTenantContextFromMembership, type AuthenticatedMembership } from "../src/index.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { digestOf } from "./contractor-practice-session-fixtures.js";
 import { world as billingWorld } from "./contractor-billing-fixtures.js";
@@ -33,6 +33,7 @@ const all = (s: S, jobId: string, extraId: string, options: { clientContractId?:
   entitlement: () => reads().entitlementContext(s.ctx, s.id, jobId, extraId, options),
   asked: () => reads().askedAgainstApproved(s.ctx, s.id, jobId, extraId, options),
   claim: () => reads().claimRecord(s.ctx, s.id, jobId, extraId, options),
+  export: () => reads().claimExport(s.ctx, s.id, jobId, extraId, options),
   list: (q: Record<string, unknown> = {}) => reads().workList(s.ctx, s.id, { version: "extra-work-list-query.v1", ...q }),
 });
 const itemOf = async (s: S, extraId: string, q: Record<string, unknown> = {}) => (await all(s, "", "").list(q)).items.find(i => i.extraId === extraId);
@@ -206,6 +207,20 @@ describe("credits, reversals and part payments", () => {
     // Fees: the retained fee reader sees the (empty) stored contributions; no other role sees fees at all.
     expect(claim.fees).toEqual({ contributions: [] });
     for (const s of [sup, cm]) expect((await all(s, b.s.jobId, b.s.extraId).claim()).fees).toEqual({ status: "not_disclosed_to_role" });
+    // CC-X1: the export is exactly the claim record with a digest of it, including credits and reversals; one audit event per export.
+    const exported = await all(fin, b.s.jobId, b.s.extraId).export(), fresh = await all(fin, b.s.jobId, b.s.extraId).claim();
+    expect(exported.record).toEqual(fresh);
+    expect(exported).toMatchObject({ version: "extra-claim-export.v1", environment: "synthetic_demo", exportedByMembershipId: b.w.members.finance.member.membershipId });
+    expect(exported.sha256).toBe(sha256Hex(canonicalJson(fresh)));
+    expect(exported.record.history.filter(h => h.kind === "billing_fact").map(h => h.detail.factType)).toEqual(expect.arrayContaining(["credited", "payment_reversed"]));
+    expect(exported.record.billing.realConnection).toEqual({ status: "not_recorded", source: "D5" });
+    const again = await all(fin, b.s.jobId, b.s.extraId).export();
+    expect(again.sha256).toBe(exported.sha256);
+    const events = (await c.admin.query("SELECT actor_ref,payload FROM app.audit_event WHERE event_type='contractor.extra.claim_exported' AND subject_ref=$1 ORDER BY sequence", [b.s.extraId])).rows;
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ actor_ref: `membership:${b.w.members.finance.member.membershipId}`, payload: { hashes: { record: exported.sha256 } } });
+    expect(JSON.stringify(events)).not.toContain(exported.record.origin.description);
+    for (const s of [sup, cm]) expect((await all(s, b.s.jobId, b.s.extraId).export()).record.fees).toEqual({ status: "not_disclosed_to_role" });
     // Finance never gets the entitlement context (it neither prices nor approves).
     expect(await code(all(fin, b.s.jobId, b.s.extraId).entitlement())).toBe("PERMISSION_DENIED");
   }, 240_000);
@@ -264,35 +279,37 @@ describe("wrong company, contract or team is refused on every read", () => {
     const outsiders = await Promise.all([other.members.supervisor.member, other.members.surveyor.member, w.otherSupervisor.member, w.otherSurveyor.member].map(session));
     for (const o of outsiders) {
       const r = all(o, s.jobId, s.extraId);
-      for (const read of [r.entitlement, r.asked, r.claim]) expect(await code(read())).toBe("NOT_FOUND");
+      for (const read of [r.entitlement, r.asked, r.claim, r.export]) expect(await code(read())).toBe("NOT_FOUND");
       expect((await r.list()).items.some(i => i.extraId === s.extraId)).toBe(false);
     }
     // The wrong-team supervisor still reads its own team's job (the scope is per grant, not a blanket refusal).
     const own = await session(w.members.supervisor.member);
     expect(await code(all(own, s.jobId, s.extraId).claim())).toBe("ok");
+    // CC-X1: refused exports are not stored.
+    expect((await c.admin.query("SELECT count(*)::int n FROM app.audit_event WHERE event_type='contractor.extra.claim_exported' AND subject_ref=$1", [s.extraId])).rows[0].n).toBe(0);
   });
 
   it("refuses a mismatched client contract and an extra that is not on the named job", async () => {
     const sup = await session(w.members.supervisor.member), r = all(sup, s.jobId, s.extraId, { clientContractId: randomUUID() });
-    for (const read of [r.entitlement, r.asked, r.claim]) expect(await code(read())).toBe("NOT_FOUND");
+    for (const read of [r.entitlement, r.asked, r.claim, r.export]) expect(await code(read())).toBe("NOT_FOUND");
     expect((await r.list({ clientContractId: randomUUID() })).items).toEqual([]);
     expect((await r.list({ clientContractId: w.demo.contractId })).items.some(i => i.extraId === s.extraId)).toBe(true);
     const right = all(sup, s.jobId, s.extraId, { clientContractId: w.demo.contractId });
     expect(await code(right.asked())).toBe("ok");
     const t = await submitted(c, w, 41000), wrong = all(sup, s.jobId, t.extraId);
-    for (const read of [wrong.entitlement, wrong.asked, wrong.claim]) expect(await code(read())).toBe("NOT_FOUND");
+    for (const read of [wrong.entitlement, wrong.asked, wrong.claim, wrong.export]) expect(await code(read())).toBe("NOT_FOUND");
   });
 
   it("refuses the operative, read-only, owner and the client approver on every read, and a revoked grant", async () => {
     for (const m of [w.members.operative.member, w.members.read_only.member, w.members.client_approver.member, w.members.owner.member]) {
       const r = all(await session(m), s.jobId, s.extraId);
-      for (const read of [r.entitlement, r.asked, r.claim, () => r.list()]) expect(await code(read()), m.membershipId).toBe("PERMISSION_DENIED");
+      for (const read of [r.entitlement, r.asked, r.claim, r.export, () => r.list()]) expect(await code(read()), m.membershipId).toBe("PERMISSION_DENIED");
     }
     const sur = await session(w.members.surveyor.member);
     expect(await code(all(sur, s.jobId, s.extraId).asked())).toBe("ok");
     await command(c, w, { kind: "grant.revoke", grantId: w.members.surveyor.grant });
     const r = all(sur, s.jobId, s.extraId);
-    for (const read of [r.entitlement, r.asked, r.claim]) expect(await code(read())).toBe("NOT_FOUND");
+    for (const read of [r.entitlement, r.asked, r.claim, r.export]) expect(await code(read())).toBe("NOT_FOUND");
     expect((await r.list()).items).toEqual([]);
   });
 
@@ -305,7 +322,7 @@ describe("wrong company, contract or team is refused on every read", () => {
 
   it("never returns resident contact, capture text or a client recipient", async () => {
     const sup = await session(w.members.supervisor.member), r = all(sup, s.jobId, s.extraId);
-    const text = JSON.stringify([await r.entitlement(), await r.asked(), await r.claim(), await r.list()]);
+    const text = JSON.stringify([await r.entitlement(), await r.asked(), await r.claim(), await r.export(), await r.list()]);
     const resident = (await c.admin.query("SELECT capture_text FROM app.variation WHERE id=$1", [s.extraId])).rows[0].capture_text as string;
     expect(text).not.toContain(resident);
     expect(text).not.toMatch(/@[^"]*\.invalid/u);

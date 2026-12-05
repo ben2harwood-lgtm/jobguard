@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-cc-x1": {
+      "branches": [
+        "claude/ep-cc-x1-s2upkz"
+      ],
+      "note": "EP-CC-X1 (Enterprise R1 F5, permission-scoped export): the contractor claim export under the A3 ruling (docs/contracts/extra-claim-export-v1.md section 2). The caller's claim record as one JSON attachment with a SHA-256 of the record, same callers and refusals as the claim-record read, one audit event per export, refusals not stored, clients refused. No migration. Made-up data only.",
+      "allow": [
+        "packages/core/src/extra-commercial-reads.ts",
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts",
+        "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/claim-export/route.ts",
+        "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/claim-export/route.test.ts",
+        "docs/contracts/extra-commercial-reads-v1.md"
+      ]
+    }
+  }
+}
