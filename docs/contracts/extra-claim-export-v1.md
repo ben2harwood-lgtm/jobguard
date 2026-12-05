@@ -38,7 +38,7 @@ The export is the record, not a new projection. It cannot show anything the scre
 
 - **Missing history** is exported as missing: `not_recorded(...)` and `not_disclosed_to_role` markers stay as they are. Nothing is inferred or back-filled.
 - **Evidence** is by reference only: evidence ids, roles and SHA-256 digests as the record already holds them. No photo, file or evidence-pack bytes are included. (Evidence packs keep their own contract.)
-- **Resident data**: the record carries only the resident confirmation's evidence id, never a name, address or contact. The export adds none. Free-text descriptions are the contractor's own text and are exported as stored.
+- **Resident data**: no structured resident field is exported. The record carries only the resident confirmation's evidence id, never a resident name, address or contact field, and the export adds none. **Free text is different**: descriptions, basis notes, rejection notes and entitlement rationale are text the contractor's own staff typed. They are exported exactly as stored, because the export must match the screen, and may therefore contain whatever was typed, including a name or address. Redacting free text would need its own projection and is not in v1.
 - **Money**: amounts are the record's exact pence and exact rationals. No totals, VAT or rounding are added.
 - **Fees**: the fee trail appears only for the finance reader, as in the read. For every other role it stays `not_disclosed_to_role`.
 
@@ -46,7 +46,7 @@ The export is the record, not a new projection. It cannot show anything the scre
 
 The same callers as the claim-record read, checked at export time: a contractor surveyor, supervisor or commercial manager whose current grant covers the job (`job.read`), plus the retained fee reader for the fee trail. Owner and admin get no more than the read gives them.
 
-- **No current authority means refused.** A revoked membership, a lapsed grant, another team or branch, or another company is refused with the read's answer (`PERMISSION_DENIED` before any lookup; an absent job or extra answers the same). Earlier exported copies are outside the service and are not recalled.
+- **No current authority means refused.** A revoked membership, a lapsed grant, another team or branch, or another company is refused with exactly the claim-record read's answer, as `extra-commercial-reads-v1.md` defines it (today `PERMISSION_DENIED` for a caller with no valid authority and `NOT_FOUND` for a missing or uncovered job or extra, so an uncovered job answers the same as an absent one). The export never adds its own refusal codes. Earlier exported copies are outside the service and are not recalled.
 - **Clients never.** No client route, link or session reaches the export.
 
 ### 2.3 Audit and refusals
@@ -62,8 +62,8 @@ The R1-F plan's CC-X1 tests, made concrete:
 1. An exported claim parses outside the service with only its published JSON schema, and its `sha256` matches a fresh read.
 2. Revisions, amounts, credits and reversals in the export equal the screen's claim record for the same caller and moment, including a credited and a reversed billing fact.
 3. Missing optional history appears as `not_recorded` or `not_disclosed_to_role`, never as zero or empty.
-4. A revoked member, a same-company caller outside the job, another company and a client are each refused. An absent job answers the same as a real one outside scope. No audit event is written for a refusal.
-5. No resident name, address or contact, and no evidence bytes, appear anywhere in the document.
+4. A revoked member, a same-company caller outside the job, another company and a client are each refused with the claim-record read's own answer. An absent job answers the same as an uncovered one. No audit event is written for a refusal.
+5. No structured resident field (name, address, contact) and no evidence bytes appear in the document. A description that itself contains a name and address (for example "Replace door for Jane Smith at 12 Example Street") is exported unchanged, as on screen.
 6. The client history export is still refused `CUSTOMER_REFUSED`.
 
 ## 3. Q15 for R1: no live scheduler
