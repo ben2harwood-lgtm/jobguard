@@ -5,7 +5,7 @@
       "branches": [
         "claude/ep-c2-plan-41auxy"
       ],
-      "note": "Docs only: Enterprise R1 C2 access removal plan (rev 1) for the plan check. No code.",
+      "note": "Docs only: Enterprise R1 C2 access removal plan (rev 2) for the plan check. No code.",
       "allow": [
         "docs/planning/enterprise-r1-c2-access-removal-plan.md"
       ]
