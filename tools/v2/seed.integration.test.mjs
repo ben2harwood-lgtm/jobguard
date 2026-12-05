@@ -5345,6 +5345,14 @@ test("E5A: one crew record booked on the same day on two jobs reports the clash 
   assert.doesNotMatch(JSON.stringify(forFirst), new RegExp(`${second.draftJob}|${tiler.crewId}|Tia`, "u"),
     "the other job is named by title and date only");
 
+  // A valid mixed-case id names the same job, and gets the same answer under the id it asked with.
+  const shouted = first.draftJob.toUpperCase();
+  assert.deepEqual(await clashes.read(shouted), { ...forFirst, jobId: shouted });
+  const { cookies } = await signIn("builder");
+  const overHttp = await request(`/api/v2-backend/jobs/${shouted}/plan-clashes`, { cookies });
+  assert.equal(overHttp.status, 200);
+  assert.deepEqual((await overHttp.json()).tasks, forFirst.tasks);
+
   await second.edit(planEdit(await second.read(), second.task, { scheduledDate: "2027-03-02" }));
   assert.deepEqual((await clashes.read(first.draftJob)).tasks, []);
   assert.deepEqual((await clashes.read(second.draftJob)).tasks, []);

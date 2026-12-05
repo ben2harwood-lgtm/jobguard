@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
-import { PlanClashWarning } from "./plan-clash-warning";
+import { PlanClashWarning, clashesFor, usePlanClashes } from "./plan-clash-warning";
 
 // Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
 export const PLAN_SAVED_EVENT = "v2-plan-saved";
@@ -39,12 +39,17 @@ export function notPlannedReason(item: Pick<NotPlannedExtra, "reason" | "plannin
 type TaskChanges = Partial<Pick<Task, "position" | "durationMinutes" | "trade" | "scheduledDate" | "assignee">>;
 type EditableTask = Pick<Task, "title" | "key" | "scopeItemId"> &
   Partial<Pick<Task, "trade" | "position" | "durationMinutes" | "scheduledDate" | "assignee" | "assigneeRef">>;
-type Problem = { message: string; reload?: boolean };
+// `read` marks a failed plan read, which the next good read clears; a save's problem stays until the user acts.
+type Problem = { message: string; reload?: boolean; read?: true };
 // V2-C9: the read never makes the plan; until "Make the plan" is pressed it answers planMade: false.
 type PlanRead = PlanView | { planMade: false };
 const made = (view: PlanRead): view is PlanView => !("planMade" in view) || view.planMade !== false;
 
-class PlanRequestError extends Error {}
+class PlanRequestError extends Error {
+  constructor(code: string, readonly status: number) { super(code); }
+}
+// A refusal (signed out, another firm, no such job) is not a passing outage: the card must not keep showing the plan.
+const refused = (error: unknown) => error instanceof PlanRequestError && error.status < 500;
 
 async function requestPlan<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -54,7 +59,7 @@ async function requestPlan<T>(path: string, body?: unknown): Promise<T> {
     }),
   });
   const data = await response.json();
-  if (!response.ok) throw new PlanRequestError(data.code);
+  if (!response.ok) throw new PlanRequestError(data.code, response.status);
   return data;
 }
 
@@ -114,6 +119,9 @@ export function WorkPlan({ jobId }: { jobId: string }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [unmade, setUnmade] = useState(false);
+  // E5A: a failed re-read on return keeps the card (and any open task form) as it was, marked out of date.
+  const [outOfDate, setOutOfDate] = useState(false);
+  const loaded = useRef(false);
   const inFlight = useRef(false);
   const editReplay = useRef<{ payload: string; commandId: string }>(null);
   const activationId = useRef<string>(null);
@@ -123,6 +131,9 @@ export function WorkPlan({ jobId }: { jobId: string }) {
   // Each read takes a number; only the newest read may replace the card.
   const reads = useRef(0);
   const show = useCallback((view: PlanRead) => {
+    loaded.current = true;
+    setOutOfDate(false);
+    setProblem(current => current?.read ? null : current);
     setUnmade(!made(view));
     setPlan(made(view) ? view : null);
   }, []);
@@ -131,28 +142,38 @@ export function WorkPlan({ jobId }: { jobId: string }) {
     const view = await requestPlan<PlanRead>(path);
     return { view, current: read === reads.current };
   }, [path]);
-  const refresh = useCallback(() => {
+  // Resolves false only when this read failed and no newer read has started.
+  const refresh = useCallback((onReturn = false) => {
     const read = reads.current + 1;
-    readPlan().then(({ view, current }) => {
+    return readPlan().then(({ view, current }) => {
       if (current) show(view);
+      return true;
     }).catch(error => {
-      if (read !== reads.current) return;
-      if (error instanceof PlanRequestError && error.message === "QUOTE_REVISION_NOT_FOUND") { setUnmade(false); setPlan(null); }
-      else setProblem({ message: "The plan could not open. Your job is unchanged.", reload: true });
+      if (read !== reads.current) return true;
+      if (error instanceof PlanRequestError && error.message === "QUOTE_REVISION_NOT_FOUND") { loaded.current = true; setUnmade(false); setPlan(null); return true; }
+      // E5A: an outage on return keeps the card and any open form; a refusal clears them.
+      if (onReturn && loaded.current && !refused(error)) setOutOfDate(true);
+      else {
+        if (refused(error)) { loaded.current = false; setEditing(null); setPlan(undefined); setOutOfDate(false); }
+        setProblem({ message: "The plan could not open. Your job is unchanged.", reload: true, read: true });
+      }
+      return false;
     });
-  }, [readPlan]);
+  }, [readPlan, show]);
 
   useEffect(() => {
-    refresh();
+    void refresh();
     return () => { reads.current++; };
   }, [refresh]);
+  const refreshOnReturn = useCallback(() => refresh(true), [refresh]);
+  const clashView = usePlanClashes(jobId, plan, refreshOnReturn); // E5A: one clash read per plan read
 
   // Quote saves and lifecycle changes in the workspace below change the plan's source.
   useEffect(() => {
     const changed = (event: Event) => {
       const detail: unknown = (event as CustomEvent).detail;
       const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
-      if (id === jobId) refresh();
+      if (id === jobId) void refresh();
     };
     const names = [JOB_SAVED_EVENT, "job-lifecycle-changed"];
     names.forEach(name => window.addEventListener(name, changed));
@@ -187,7 +208,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         const { view, current } = await readPlan();
         if (current) show(view);
       } catch {
-        setProblem({ message: "The task was saved, but the updated plan could not open.", reload: true });
+        setProblem({ message: "The task was saved, but the updated plan could not open.", reload: true, read: true });
       }
     } catch (error) {
       const stale = error instanceof PlanRequestError && error.message === "WORK_PLAN_VERSION_CONFLICT";
@@ -257,6 +278,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       {problem.reload && <div className="form-actions"><button type="button" className="btn small" onClick={reload}>Reload plan</button></div>}
     </Note></div>}
     {notice && <p className="card-body" role="status">{notice}</p>}
+    {outOfDate && <p className="card-body" role="status">The plan could not be refreshed and may be out of date.</p>}
     {plan === undefined && !problem && <p className="card-body" role="status">Loading plan…</p>}
     {plan && <div className="card-body form">
       <div role="status"><Note><strong>{stages[plan.state]}</strong>{plan.acceptanceCancelled && " · Acceptance cancelled"}</Note></div>
@@ -280,7 +302,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
           {changed && <Tag tone="amber">Changed since last quote revision</Tag>}
           {task.needsReview && <Tag tone="amber">Review previous edits</Tag>}
         </div>
-        <PlanClashWarning jobId={jobId} task={task} version={plan.version}/>{/* E5A mount: warning only */}
+        <PlanClashWarning clashes={clashesFor(clashView, task)}/>{/* E5A mount: warning only */}
         {taskEditor(task)}
       </article>;
     })}
