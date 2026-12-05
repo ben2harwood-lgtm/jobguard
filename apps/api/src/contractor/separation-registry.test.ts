@@ -6,14 +6,18 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 type Proof = { file: string; test: string };
-type Scope = Proof | { tenantWide: string };
-type Entry = { company: Proof; scope: Scope };
+/** A known, recorded hole: the route is NOT proven on this side. Each gap names its LATER file so it cannot go unseen. */
+type Gap = { gap: string };
+type Scope = Proof | Gap | { tenantWide: string };
+type Entry = { company: Proof | Gap; scope: Scope };
 
 const root = new URL("../../../../", import.meta.url);
 const routesDir = new URL("apps/web/app/api/contractor/", root);
 const dbTests = new URL("packages/db/test/", root);
 const p = (file: string, test: string): Proof => ({ file: `${file}.test.ts`, test });
 const wide = (why: string) => ({ tenantWide: why });
+const LATER = "follow-ups/jobguard-1196-later-2026-12-04.md";
+const gap = (why: string): Gap => ({ gap: `${why} (LATER: ${LATER})` });
 
 // Shared proofs, named once.
 const sep = (test: string) => p("enterprise-separation.integration", test);
@@ -54,6 +58,8 @@ const actingAs = p("practice-worker-switch.integration", "[PW6] foreign target a
 const actingAsTarget = p("practice-worker-switch.integration", "[PW5] a target linked to another company's sign-in locator is not eligible");
 const statements = p("enterprise-fee-posting.integration", "ENT-11b self-attack: another company cannot read a statement, derivation or journals, or post its approval");
 const promotions = p("connector-promotion.integration", "refuses a tenant-B principal in a tenant-A promotion transaction before importing or writing either tenant");
+// GET lists staged imports: the list() proof, with a foreign session and unauthorised members.
+const promotionsList = p("connector-promotion.integration", "does not restore materials visibility for supervisors, unauthorized/revoked members, foreign sessions or mismatched requests");
 const promotionsScope = p("connector-promotion.integration", "hides foreign/altered event identities, refuses removed members and unauthorized members without writes");
 
 // Scoped administrators and branch surveyors use the workspace: the conformance matrix runs own/other team, branch and region.
@@ -63,8 +69,7 @@ const bundle = p("evidence-bundle-screen.integration", "checks actual approvals 
 const sorSearch = p("site-extra-order-check.integration", "[C11] another tenant's context, an unstamped context");
 const sorSearchScope = orderCheckScope; // same templated [C10] test
 const sorRecent = p("site-extra-recent-items.integration", "empty history is successful; search and recents have identical target refusals");
-const customerLink = p("contractor-parties.integration", "denies foreign tenant/job, revoked membership, unlinked client and wrong payer without effects");
-const customerLinkScope = p("contractor-parties.integration", "DW3 denies unresolved job scopes, all excluded roles and unknown IDs identically");
+const customerLink = p("contractor-parties.integration", "DW2 refuses another client's or tenant's contract through the composite FK");
 const practiceRevoke = p("contractor-practice-session.integration", "[PH11] all revoke refusals are indistinguishable and write nothing");
 const financeOnly = "finance and tenant-wide roles only; there is no narrower scope to cross";
 const rateSchedules = "rate schedules are company-level (no client, branch or team column): any member with contract.read lists them, and import is company administration";
@@ -78,7 +83,7 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   "POST /api/contractor/audit-exports": { company: audit, scope: auditRoles },
   "POST /api/contractor/baseline": { company: baseline, scope: baseline },
   "POST /api/contractor/baseline/compare": { company: baseline, scope: baseline },
-  "POST /api/contractor/clients/[clientId]/customer-link": { company: customerLink, scope: customerLinkScope },
+  "POST /api/contractor/clients/[clientId]/customer-link": { company: customerLink, scope: gap("linkCustomer has no wrong-scope proof yet; DW3 challenges bind and readResident, not linkCustomer") },
   "POST /api/contractor/dashboard": { company: dashboard, scope: dashboardScope },
   "GET /api/contractor/extra-work-list": { company: commercialReads, scope: commercialReads },
   [`GET ${J}/assignments`]: { company: assignments, scope: schedulingScope },
@@ -116,7 +121,7 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   [`POST ${X}/price`]: { company: priceOrder, scope: priceOrder },
   [`GET ${X}/proceed`]: { company: proceed, scope: proceed },
   [`POST ${X}/proceed`]: { company: proceed, scope: proceed },
-  [`POST ${X}/reject`]: { company: sep("C5-G9 contractor rejection"), scope: sep("C5-G9 contractor rejection") },
+  [`POST ${X}/reject`]: { company: sep("C5-G9 contractor rejection"), scope: gap("another team's supervisor can tell a real request from an unknown one (403 vs 404); the commercial-controls builder is fixing rejectExtra, entitlement and held correction together") },
   [`POST ${X}/revise`]: { company: priceOrder, scope: priceOrder },
   [`GET ${J}/site-visits`]: { company: visitCompany, scope: schedulingScope },
   [`POST ${J}/site-visits/start`]: { company: visitCompany, scope: visitScope },
@@ -132,11 +137,11 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   "GET /api/contractor/site/jobs": { company: visitCompany, scope: visitScope },
   "GET /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(rateSchedules) },
   "POST /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(rateSchedules) },
-  "POST /api/contractor/statements/[action]": { company: statements, scope: wide(financeOnly) },
+  "POST /api/contractor/statements/[action]": { company: gap("ENT-11b proves read and post only; approve, dispute, derive, prepare and simulated invoicing have no cross-company proof yet"), scope: wide(financeOnly) },
   "GET /api/contractor/work-order-imports": { company: workOrdersCompany, scope: workOrdersScope },
   "POST /api/contractor/work-order-imports": { company: workOrderImportCompany, scope: workOrderImportScope },
   "GET /api/contractor/work-order-imports/[batchId]": { company: workOrdersCompany, scope: workOrdersScope },
-  "GET /api/contractor/work-order-imports/connector-promotions": { company: promotions, scope: promotionsScope },
+  "GET /api/contractor/work-order-imports/connector-promotions": { company: promotionsList, scope: promotionsList },
   "POST /api/contractor/work-order-imports/connector-promotions": { company: promotions, scope: promotionsScope },
   "GET /api/contractor/work-orders/[workOrderId]/revisions": { company: workOrdersCompany, scope: workOrdersScope },
 };
@@ -161,7 +166,8 @@ export async function contractorRouteKeys(): Promise<string[]> {
   }
   return keys.sort();
 }
-const isProof = (scope: Scope): scope is Proof => "file" in scope;
+const isProof = (scope: Scope | Gap): scope is Proof => "file" in scope;
+const isGap = (scope: Scope | Gap): scope is Gap => "gap" in scope;
 const titled = (text: string, test: string) => new RegExp(`\\bit(?:\\.each\\([\\s\\S]*?\\))?\\(\\s*["'\`]${test.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`, "u").test(text);
 
 describe("EP-C5 contractor route separation registry", () => {
@@ -187,7 +193,18 @@ describe("EP-C5 contractor route separation registry", () => {
   });
 
   it("a tenant-wide scope says why", () => {
-    for (const [route, { scope }] of Object.entries(separationRegistry)) if (!isProof(scope)) expect(scope.tenantWide.length, route).toBeGreaterThan(20);
+    for (const [route, { scope }] of Object.entries(separationRegistry)) if ("tenantWide" in scope) expect(scope.tenantWide.length, route).toBeGreaterThan(20);
+  });
+
+  it("lists every known gap, each with its reason and LATER file; the list only shrinks", () => {
+    const gaps = Object.entries(separationRegistry).flatMap(([route, e]) => [["company", e.company], ["scope", e.scope]].filter(([, s]) => isGap(s as Gap)).map(([side]) => `${side} ${route}`));
+    for (const [route, e] of Object.entries(separationRegistry)) for (const side of [e.company, e.scope]) if (isGap(side)) expect(side.gap, route).toContain(LATER);
+    // Adding a gap is a review decision: update this list in the same change, and remove a line when its proof lands.
+    expect(gaps.sort()).toEqual([
+      "company POST /api/contractor/statements/[action]",
+      "scope POST /api/contractor/clients/[clientId]/customer-link",
+      "scope POST /api/contractor/jobs/[id]/site-extras/[extraId]/reject",
+    ]);
   });
 
   it("refuses an unlisted route, a stale entry and a proof title that is not a test", async () => {
