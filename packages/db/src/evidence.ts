@@ -33,11 +33,13 @@ export class EvidenceError extends Error {
 }
 
 /** Rejects signatures/header-only files and structurally corrupt synthetic images. */
+/** A crafted PNG can inflate about 1000:1, so decompression is capped (a 12 MP RGBA photo is about 48 MB). */
+const pngMaxInflatedBytes = 64 * 1024 * 1024;
 export function hasCompleteImage(bytes: Uint8Array, contentType: string): boolean {
   if (contentType === "image/png") {
     const b=Buffer.from(bytes); if(b.length<57||!b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return false;
     let offset=8,ihdr=false,iend=false;const compressed:Buffer[]=[];
-    try{while(offset+12<=b.length){const length=b.readUInt32BE(offset);const type=b.toString("ascii",offset+4,offset+8);const end=offset+12+length;if(end>b.length)return false;const data=b.subarray(offset+8,offset+8+length);if(type==="IHDR")ihdr=length===13&&data.readUInt32BE(0)>0&&data.readUInt32BE(4)>0;if(type==="IDAT")compressed.push(data);if(type==="IEND"){iend=length===0&&end===b.length;break;}offset=end;}if(!ihdr||!iend||!compressed.length)return false;inflateSync(Buffer.concat(compressed));return true;}catch{return false;}
+    try{while(offset+12<=b.length){const length=b.readUInt32BE(offset);const type=b.toString("ascii",offset+4,offset+8);const end=offset+12+length;if(end>b.length)return false;const data=b.subarray(offset+8,offset+8+length);if(type==="IHDR")ihdr=length===13&&data.readUInt32BE(0)>0&&data.readUInt32BE(4)>0;if(type==="IDAT")compressed.push(data);if(type==="IEND"){iend=length===0&&end===b.length;break;}offset=end;}if(!ihdr||!iend||!compressed.length)return false;inflateSync(Buffer.concat(compressed),{maxOutputLength:pngMaxInflatedBytes});return true;}catch{return false;}
   }
   if(contentType==="image/jpeg")return bytes.length>4&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes.at(-2)===0xff&&bytes.at(-1)===0xd9;
   if(contentType==="image/webp")return bytes.length>12&&Buffer.from(bytes).toString("ascii",0,4)==="RIFF"&&Buffer.from(bytes).toString("ascii",8,12)==="WEBP";

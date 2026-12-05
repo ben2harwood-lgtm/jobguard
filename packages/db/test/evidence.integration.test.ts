@@ -21,6 +21,7 @@ import { NativeCaptureUpload } from "../../../apps/mobile/src/capture-upload.js"
 import { WorkspaceDocument } from "../../../apps/mobile/src/workspace-document.js";
 import { EncryptedMediaStore, OfflineCaptureLease, webCryptoMediaCipher, type MediaFilePort } from "../../../apps/mobile/src/encrypted-media.js";
 import { MEDIA_MAX_BYTES } from "../../../apps/mobile/src/lifecycle-contracts.js";
+import { hasCompleteImage } from "../src/evidence.js";
 import { EvidenceError, EvidenceService, ProofCommandService, ResumableEvidenceService, IdentityRepository, generatePracticePng, migrate, withTenant } from "../src/index.js";
 
 const TENANT="71000000-0000-4000-8000-000000000001", OTHER="71000000-0000-4000-8000-000000000002";
@@ -477,6 +478,7 @@ describe("M3-5 native synthetic transfers on PostgreSQL", () => {
    clientSha256: "0".repeat(64), expiresAtMs: Date.now() + 60_000 };
   await expect(send({ ...begin, uploadId: randomUUID(), byteLength: 98_305, contentType: "audio/wav" })).rejects.toThrow();
   await expect(send({ ...begin, uploadId: randomUUID(), byteLength: MEDIA_MAX_BYTES + 1, contentType: "image/jpeg" })).rejects.toThrow();
+  await expect(send({ ...begin, uploadId: randomUUID(), byteLength: 98_305, contentType: "image/png" })).rejects.toThrow();
  });
 
  it("refuses disabled, spoofed, foreign and revoked requests at the authenticated seam", async () => {
@@ -496,4 +498,14 @@ describe("M3-5 native synthetic transfers on PostgreSQL", () => {
    [identity.provider.digest(`session:${credentials.sessionToken}`)]);
   await expect(app.transfer(credentials, status)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
  });
+});
+
+it("F5 B2B pre-review P1: a PNG that inflates past the cap is refused, not decompressed", () => {
+ const chunk = (type: string, data: Buffer) => { const out = Buffer.alloc(data.length + 12); out.writeUInt32BE(data.length); out.write(type, 4); data.copy(out, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, -4)), out.length - 4); return out; };
+ const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 6;
+ const png = (inflated: number) => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr),
+  chunk("IDAT", deflateSync(Buffer.alloc(inflated))), chunk("IEND", Buffer.alloc(0))]);
+ expect(hasCompleteImage(png(1024), "image/png")).toBe(true);
+ expect(hasCompleteImage(png(65 * 1024 * 1024), "image/png")).toBe(false);
 });

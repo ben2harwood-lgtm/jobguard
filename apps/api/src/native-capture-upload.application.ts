@@ -8,7 +8,7 @@ import { resolveVerifiedTenantContext, type TenantRequestCredentials } from "./a
 
 const maxInlineBytes = 98_304; // The existing 131072-character base64 attachment limit.
 // F5 B2B: an encrypted on-device photo (MEDIA_MAX_BYTES on the phone) may be up to 20 MiB, still sent in bounded appends.
-// Audio keeps the inline limit; only the labelled synthetic WAV fixture is accepted for it.
+// Audio and PNG keep the inline limit; only the labelled synthetic WAV fixture is accepted for audio.
 const maxPhotoBytes = 20 * 1024 * 1024;
 const identity = { version: z.literal("native-capture-upload.v1"), uploadId: z.guid(), jobId: z.guid() };
 const time = z.number().int().nonnegative().max(8_640_000_000_000_000);
@@ -16,7 +16,8 @@ const request = z.discriminatedUnion("action", [
  z.object({ ...identity, action: z.literal("begin"), scopeItemId: z.guid().nullable(), capturedAtMs: time,
   clientSha256: z.string().regex(/^[0-9a-f]{64}$/u), expiresAtMs: time, byteLength: z.number().int().min(1).max(maxPhotoBytes),
   contentType: z.enum(["image/png", "image/jpeg", "image/webp", "audio/wav"]) }).strict()
-  .refine(value => value.contentType !== "audio/wav" || value.byteLength <= maxInlineBytes),
+  // PNG is checked by inflating it, so it keeps the inline limit too; the phone's encrypted photos are JPEG.
+  .refine(value => !["audio/wav", "image/png"].includes(value.contentType) || value.byteLength <= maxInlineBytes),
  z.object({ ...identity, action: z.literal("status") }).strict(),
  z.object({ ...identity, action: z.literal("append"), offset: z.number().int().min(0).max(maxPhotoBytes - 1),
   bytes: z.instanceof(Uint8Array).refine(bytes => bytes.length > 0 && bytes.length <= maxInlineBytes)
