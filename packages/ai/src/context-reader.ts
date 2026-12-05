@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, allPricesGross, hasNetVat, vatPoints, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
 import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -303,7 +303,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       const pence = spokenNumbers.money(rate[1]!);
       // A second rate or a correction after this one ("60 a metre, or 80 a metre") leaves the rate open.
       const tail = value.slice(rate.index + rate[0].length);
-      const vat = vatOnly.test(tail);
+      const vat = vatOnly.test(tail) || grossVat.test(tail);
       const at = rate.index + rate[0].indexOf(rate[1]!);
       // RT-FIX-21 item 10: "30 square metres at 25 a linear metre": the rate is for a different unit, so it stays open.
       const mismatch = /square|sq|m2|m²/iu.test(m[3]!) ? /\blinear\s|\bper\s+met(?:re|er)\b/iu.test(rate[0]) : /^linear/iu.test(m[3]!) && /\bsquare\s/iu.test(rate[0]);
@@ -338,7 +338,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       const whole = perAfter.exec(after), counted = countedBefore.exec(value.slice(0, found.at));
       const per = whole ?? perAnyAfter.exec(after);
       const each = eachAfter.test(after) || !!per && !!counted && sameUnit(counted[1]!, per[1]!);
-      const vat = vatOnly.test(after);
+      const vat = vatOnly.test(after) || grossVat.test(after);
       if (after.trim() && !each && !vat && !includedTail.test(after) && !plainCommaTail.test(tail)) questions.push(`Confirm price: ${value.slice(0, 450)}`);
       else {
         price = { value: found.pence!, provenance: cite(found.at, found.text.length) };
@@ -426,7 +426,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     if (priceBasis === "each" && quantity.value === null) questions.push(`Confirm how many: “${label()}” is priced each.`);
   }
   // RT-FIX-21 P1-2: a price said including VAT is a gross figure, never stored as a net rate; it stays open.
-  const grossSaid = vatSaid && price.value !== null ? grossVat.exec(value.slice(descriptionEnd)) : null;
+  const grossSaid = price.value !== null ? grossVat.exec(value.slice(descriptionEnd)) : null;
   // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
   const grossBefore = !grossSaid && price.value !== null && grossVatBefore.test(value.slice(0, descriptionEnd));
   if (grossSaid || grossBefore) {
@@ -477,11 +477,12 @@ const besideAfter = /^[\s,]*(?:(?:all in|in total|altogether|for|for the|the)[\s
 function totals(text: string): TotalPrice[] {
   const found: TotalPrice[] = [];
   const points = amountPoints(text);
+  const vatDots = vatPoints(text);
   const recognition = plainRecognition(text);
   const nextWork = (next: string) => isWork(next, true);
   // A clause ends at punctuation, never at the point or comma inside a number ("4.5k", "1,200").
   // RT-FIX-21 repair 2 (P1-5): "inc. VAT" is one phrase, so a total's VAT words reach its gross-price check.
-  const boundary = (at: number) => /[.!?;\n,]/u.test(text[at] ?? "") && !points.has(at)
+  const boundary = (at: number) => /[.!?;\n,]/u.test(text[at] ?? "") && !points.has(at) && !vatDots.has(at)
     && !(text[at] === "," && /\d/u.test(text[at - 1] ?? "") && /\d/u.test(text[at + 1] ?? ""))
     && !(text[at] === "." && /\b(?:inc|incl|ex|excl)$/iu.test(text.slice(Math.max(0, at - 5), at)) && /^\s{0,3}vat\b/iu.test(text.slice(at + 1, at + 8)));
   let previousEnd = -1;
@@ -609,6 +610,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     return "whole-job";
   };
   const lines: JobUnderstanding["lines"] = [];
+  const netVatLines = new Set<number>();
   const questions: JobUnderstanding["questions"] = [];
   let current: { key: string; name: string } | null = null;
   // "Loft conversion.", "Kitchen job for the Hendersons.": a room in the job's title is where the work starts.
@@ -698,6 +700,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const built = readLine(sourceId, chunk, areaKey, current?.name ?? null, inTotal);
     lines.push(chunk.correction ? openNumbers(built.line) : built.line);
     const lineIndex = lines.length - 1;
+    if (hasNetVat(chunk.value)) netVatLines.add(lineIndex);
     questions.push(...built.questions.filter(question => !chunk.correction || !/^Confirm price:/u.test(question))
       .map(question => ({ text: question.slice(0, 500), lineIndex })));
     if (chunk.correction) questions.push({ text: correctionQuestion(chunk.correction), lineIndex });
@@ -736,7 +739,8 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     const tail = price.tail;
     // RT-FIX-21 repair 1 (P1-4): a room or whole-job price said including VAT is gross: never offered as a net price.
     // #1156 review 7309804065 P2: the gross figure still competes, so no other total for that room (or job) is offered.
-    if (grossVat.test(tail.slice(0, 40))) {
+    // #1168 desktop review 7330838065: the window counts words, not spaces, so a long gap cannot push the VAT words out.
+    if (grossVat.test(tail.replace(/\s+/gu, " ").slice(0, 40))) {
       questions.push({ text: `You said “${price.text.slice(0, 300)}”. That price includes VAT; confirm the price before VAT.` });
       if (price.room) grossRooms.push(keyOf(price.room)); else wholeJobConflict = true;
       continue;
@@ -780,7 +784,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   // RT-FIX-21 repair 4 (#1132 P1-3, 7303228521): "All prices include VAT" makes every said price gross: no line, room or
   // whole-job price is kept as net; each is asked about.
   if (allPricesGross.test(text) && (lines.some(line => line.unitPricePence.value !== null) || areaPrices.length || wholeJobPrice)) {
-    for (const [index, line] of lines.entries()) if (line.unitPricePence.value !== null)
+    for (const [index, line] of lines.entries()) if (line.unitPricePence.value !== null && !netVatLines.has(index))
       lines[index] = { ...line, unitPricePence: { value: null, provenance: { kind: "defaulted", note: "All prices were said to include VAT" } } };
     areaPrices.length = 0; wholeJobPrice = null;
     questions.push({ text: "You said every price includes VAT, so none is kept as a price before VAT. Confirm each price before VAT." });
