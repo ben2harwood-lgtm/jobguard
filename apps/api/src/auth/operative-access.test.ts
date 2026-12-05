@@ -12,14 +12,16 @@ const key = "operative-access-test-key-0123456789abcdef";
 const origin = "https://jobguard.fictional.invalid";
 
 /** A pool that records every statement and answers the two redeem steps. */
-function fakeProvider(answer: (sql: string, values: unknown[]) => unknown[] = () => []) {
+function fakeProvider(answer: (sql: string, values: unknown[]) => unknown[] = () => [], environment = "synthetic_demo",
+  live: Record<string, { csrfToken: string }> = {}) {
   const statements: { sql: string; values: unknown[] }[] = [];
   const client = {
     query: vi.fn(async (sql: string, values: unknown[] = []) => { statements.push({ sql, values }); return { rows: answer(sql, values) }; }),
     release: vi.fn(),
   };
   const provider = {
-    environment: "synthetic_demo",
+    environment,
+    authenticate: async (token: string) => live[token],
     digest: (value: string) => createHmac("sha256", key).update(value).digest("hex"),
     repository: { pool: { connect: async () => client } },
   } as unknown as PersistedAuthProvider;
@@ -65,7 +67,7 @@ describe("OperativeAccessApplication", () => {
 
   it("redeem: an unknown selector compares against a dummy and reports the same INVALID_CODE, never the code", async () => {
     const { provider, statements } = fakeProvider(sql => sql.includes("redeem_begin")
-      ? [{ code_id: null, digest: "0".repeat(64), key_version: 1, rate_limited: false }]
+      ? [{ code_id: null, key_version: 1, rate_limited: false }]
       : sql.includes("redeem_finish") ? [{ outcome: "refused" }] : []);
     const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]) });
     const error = await app.redeem({ version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" }, "198.51.100.7", origin).catch(e => e);
@@ -74,7 +76,8 @@ describe("OperativeAccessApplication", () => {
     expect(JSON.stringify({ message: error.message, stack: error.stack })).not.toContain("JKMNPQRSTVWX");
     const finish = statements.find(s => s.sql.includes("redeem_finish"))!;
     expect(finish.values[1]).toBe("ABCDEFGH"); // finish requires the selector, not just the code id
-    expect(finish.values[2]).toBe(false);
+    // The candidate is derived from the typed secret; no stored digest came back from the database.
+    expect(finish.values[2]).toMatch(/^[0-9a-f]{64}$/);
     // The client address reaches SQL only as a keyed digest, and the code never does.
     expect(JSON.stringify(statements)).not.toContain("198.51.100.7");
     expect(JSON.stringify(statements)).not.toContain("JKMNPQRSTVWX");
@@ -82,19 +85,45 @@ describe("OperativeAccessApplication", () => {
   });
 
   it("redeem: a rate-limited address is RATE_LIMITED and still commits its window", async () => {
-    const { provider, statements } = fakeProvider(sql => sql.includes("redeem_begin") ? [{ code_id: null, digest: "0".repeat(64), key_version: 1, rate_limited: true }] : []);
+    const { provider, statements } = fakeProvider(sql => sql.includes("redeem_begin") ? [{ code_id: null, key_version: 1, rate_limited: true }] : []);
     const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]) });
     await expect(app.redeem({ version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" }, "198.51.100.7", origin)).rejects.toMatchObject({ code: "RATE_LIMITED" });
     expect(statements.at(-1)!.sql).toBe("COMMIT");
   });
 
   it("redeem: the shared no-address bucket gets its own, higher limit", async () => {
-    const { provider, statements } = fakeProvider(sql => sql.includes("redeem_begin") ? [{ code_id: null, digest: "0".repeat(64), key_version: 1, rate_limited: true }] : []);
+    const { provider, statements } = fakeProvider(sql => sql.includes("redeem_begin") ? [{ code_id: null, key_version: 1, rate_limited: true }] : []);
     const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]), ipLimit: 10 });
     const code = { version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" };
     await app.redeem(code, "198.51.100.7", origin).catch(() => undefined);
     await app.redeem(code, "web-bootstrap", origin).catch(() => undefined);
     expect(statements.filter(s => s.sql.includes("redeem_begin")).map(s => s.values[2])).toEqual([10, 100]);
+  });
+
+  it("redeem: a live session on the device is replaced only with its own CSRF token", async () => {
+    const answer = (sql: string) => sql.includes("redeem_begin") ? [{ code_id: null, key_version: 1, rate_limited: false }]
+      : sql.includes("redeem_finish") ? [{ outcome: "refused" }] : [];
+    const { provider, statements } = fakeProvider(answer, "synthetic_demo", { "live-token": { csrfToken: "c".repeat(32) } });
+    const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]) });
+    const code = { version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" };
+    await expect(app.redeem(code, "198.51.100.7", origin, { sessionToken: "live-token" })).rejects.toMatchObject({ code: "ORIGIN_FORBIDDEN" });
+    await expect(app.redeem(code, "198.51.100.7", origin, { sessionToken: "live-token", csrfToken: "wrong".padEnd(32, "x") })).rejects.toMatchObject({ code: "ORIGIN_FORBIDDEN" });
+    expect(statements).toEqual([]); // neither the prior session nor the code was touched
+    await app.redeem(code, "198.51.100.7", origin, { sessionToken: "live-token", csrfToken: "c".repeat(32) }).catch(() => undefined);
+    expect(statements.find(s => s.sql.includes("redeem_finish"))!.values[6]).toMatch(/^[0-9a-f]{64}$/);
+    // A stale or foreign cookie is not a live session: it is neither checked nor revoked.
+    await app.redeem(code, "198.51.100.7", origin, { sessionToken: "stale" }).catch(() => undefined);
+    expect(statements.filter(s => s.sql.includes("redeem_finish")).at(-1)!.values[6]).toBeNull();
+  });
+
+  it("is refused in the pilot until the pilot entitlement path exists", async () => {
+    const { provider, statements } = fakeProvider(() => [], "pilot_no_charge");
+    const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]) });
+    await expect(app.redeem({ version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" }, "198.51.100.7", origin))
+      .rejects.toMatchObject({ code: "OPERATIVE_PILOT_UNAVAILABLE" });
+    await expect(app.add({ version: "operative-add.v1", requested_tenant_id: "00000000-0000-4000-8000-000000000001", displayName: "Kofi" },
+      { origin, sessionToken: "s", csrfToken: "c" })).rejects.toMatchObject({ code: "OPERATIVE_PILOT_UNAVAILABLE" });
+    expect(statements).toEqual([]);
   });
 
   it("maps refusals to stable HTTP codes", () => {

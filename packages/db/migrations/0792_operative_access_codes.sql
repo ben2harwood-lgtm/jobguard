@@ -1,4 +1,7 @@
 BEGIN;
+-- Deployed migrations run as jobguard_migration; giving routines to jobguard_session_lookup needs
+-- CREATE on the schema for the new owner (0765 revoked it). Granted here, revoked before COMMIT.
+GRANT CREATE ON SCHEMA identity TO jobguard_session_lookup;
 -- C4 (Enterprise R1): controlled sign-in for operatives with no company email.
 -- Plan: docs/planning/enterprise-r1-c4-operative-signin-plan.md (rev 3, PR #1202).
 -- An owner adds an email-less operative and reads them a one-time, 30-minute code.
@@ -47,6 +50,7 @@ CREATE TABLE identity.operative_redeem_window (
  transaction_id xid8 NOT NULL, code_id uuid
 );
 CREATE INDEX operative_redeem_window_lookup ON identity.operative_redeem_window(ip_digest,requested_at);
+CREATE INDEX operative_redeem_window_attempt ON identity.operative_redeem_window(transaction_id,code_id);
 
 -- How a session was made, for code sessions only (a side table: identity.session is unchanged).
 -- One session per code; the session authorises only its bound membership.
@@ -71,6 +75,22 @@ DO $$ DECLARE n text; BEGIN
 END $$;
 -- The roster read (identity.operative_roster) is the only way the identity role sees these rows.
 
+-- Every session of a code-only user must have redeem provenance. identity.session is directly
+-- insertable by the identity login, so the check runs at commit (finish inserts both rows).
+CREATE FUNCTION identity.code_only_session_guard() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM identity.code_only_user c WHERE c.user_id=NEW.user_id)
+  AND NOT EXISTS(SELECT 1 FROM identity.operative_session o WHERE o.session_id=NEW.id AND o.user_id=NEW.user_id) THEN
+  RAISE EXCEPTION 'OPERATIVE_CODE_ONLY' USING ERRCODE='42501';
+ END IF;
+ RETURN NULL;
+END $$;
+ALTER FUNCTION identity.code_only_session_guard() OWNER TO jobguard_migration;
+REVOKE ALL ON FUNCTION identity.code_only_session_guard() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER code_only_session_provenance AFTER INSERT ON identity.session
+ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.code_only_session_guard();
+
 -- Fail safe and sticky: once a tenant turns on SSO-required (or an SSO emergency window) or
 -- enables SCIM, operative codes stay blocked. Lifting the block is an ops decision (LATER).
 -- Kept in its own table because the SSO/SCIM tables are tenant-RLS'd and anonymous redeem has
@@ -81,13 +101,19 @@ CREATE TABLE identity.operative_code_block (
 );
 ALTER TABLE identity.operative_code_block OWNER TO jobguard_migration;
 REVOKE ALL ON identity.operative_code_block FROM PUBLIC,jobguard_runtime,jobguard_infrastructure,jobguard_identity;
--- Migrations run as the bootstrap superuser, so this backfill sees every tenant.
+-- C4_BACKFILL_BEGIN. Both sources have forced RLS and the deployed migration role has no tenant
+-- scope, so a backfill-only read policy is created and dropped inside this transaction.
+CREATE POLICY c4_operative_block_backfill ON identity.sso_required_event FOR SELECT TO jobguard_migration USING (true);
+CREATE POLICY c4_operative_block_backfill ON identity.scim2_binding FOR SELECT TO jobguard_migration USING (true);
 INSERT INTO identity.operative_code_block(tenant_id,reason)
  SELECT DISTINCT e.tenant_id,'sso' FROM identity.sso_required_event e WHERE e.required OR e.actor_kind='emergency'
  ON CONFLICT DO NOTHING;
 INSERT INTO identity.operative_code_block(tenant_id,reason)
  SELECT DISTINCT b.tenant_id,'scim' FROM identity.scim2_binding b WHERE b.enabled
  ON CONFLICT DO NOTHING;
+DROP POLICY c4_operative_block_backfill ON identity.sso_required_event;
+DROP POLICY c4_operative_block_backfill ON identity.scim2_binding;
+-- C4_BACKFILL_END
 
 CREATE FUNCTION identity.operative_codes_blocked(t uuid) RETURNS boolean
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -322,6 +348,10 @@ BEGIN
  INSERT INTO identity.identity_user(id) VALUES(person);
  INSERT INTO app.membership(tenant_id,id,account_id,identity_user_id,role) VALUES(p_tenant,member,owner_row.account_id,person,'operative');
  INSERT INTO identity.membership_locator VALUES(person,p_tenant,member);
+ -- The contractor organisation row every operative needs (team assignment, grants, revocation).
+ -- Its address column is a non-deliverable .invalid label, not an identity email.
+ INSERT INTO app.contractor_member(tenant_id,membership_id,client_id,email)
+  VALUES(p_tenant,member,NULL,'operative-'||member::text||'@code-only.invalid');
  INSERT INTO identity.code_only_user(user_id,tenant_id,account_id,membership_id,display_name,created_by)
   VALUES(person,p_tenant,owner_row.account_id,member,p_display_name,owner_row.id) RETURNING * INTO marker;
  INSERT INTO identity.security_event VALUES(gen_random_uuid(),'operative.added',member,clock_timestamp());
@@ -393,42 +423,41 @@ BEGIN
 END $$;
 
 -- Redeem, step 1 (anonymous). Charges the per-IP window first (unknown selectors are charged
--- too), then takes the shared lock order: tenant key 54, membership row, code row. Returns the
--- stored digest (or a dummy) so the application compares with timingSafeEqual (R3-9).
+-- too), then takes tenant key 54 and the code row. Returns only the code id and key version: the
+-- application derives a candidate digest from the typed secret and finish compares it in the database.
 CREATE FUNCTION identity.operative_redeem_begin(p_selector text,p_ip_digest char(64),p_ip_limit integer)
- RETURNS TABLE(code_id uuid,digest char(64),key_version smallint,rate_limited boolean)
+ RETURNS TABLE(code_id uuid,key_version smallint,rate_limited boolean)
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE probe identity.operative_access_code; c identity.operative_access_code; usable boolean;
- dummy constant char(64):=repeat('0',64);
+DECLARE probe identity.operative_access_code; c identity.operative_access_code;
 BEGIN
  IF current_setting('transaction_isolation')<>'read committed' OR p_ip_digest IS NULL OR p_ip_limit NOT BETWEEN 1 AND 1000 THEN
   RAISE EXCEPTION 'OPERATIVE_REDEEM_REFUSED' USING ERRCODE='42501';
  END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('operative-redeem-ip:'||p_ip_digest,0));
+ -- Spent window rows are pruned per address; only the last 10 minutes are ever counted.
+ DELETE FROM identity.operative_redeem_window w WHERE w.ip_digest=p_ip_digest AND w.requested_at<clock_timestamp()-interval '1 day';
  IF (SELECT count(*) FROM identity.operative_redeem_window w WHERE w.ip_digest=p_ip_digest
   AND w.requested_at>clock_timestamp()-interval '10 minutes')>=p_ip_limit THEN
-  RETURN QUERY SELECT NULL::uuid,dummy,1::smallint,true; RETURN;
+  RETURN QUERY SELECT NULL::uuid,1::smallint,true; RETURN;
  END IF;
  SELECT * INTO probe FROM identity.operative_access_code a WHERE a.selector=p_selector;
  IF NOT FOUND THEN
   INSERT INTO identity.operative_redeem_window(ip_digest,requested_at,transaction_id) VALUES(p_ip_digest,clock_timestamp(),pg_current_xact_id());
-  RETURN QUERY SELECT NULL::uuid,dummy,1::smallint,false; RETURN;
+  RETURN QUERY SELECT NULL::uuid,1::smallint,false; RETURN;
  END IF;
  -- Tenant key 54 is taken by every membership revocation path (member_remove, contractor
  -- revocation, the owner actions here) before they touch the membership, so holding it
  -- serialises redeem against removal without a membership row lock (unbound, RLS-hidden).
  PERFORM pg_advisory_xact_lock(hashtextextended(probe.tenant_id::text,54));
  SELECT * INTO c FROM identity.operative_access_code a WHERE a.id=probe.id FOR UPDATE;
- usable:=FOUND AND c.tenant_id=probe.tenant_id AND c.membership_id=probe.membership_id
-  AND c.consumed_at IS NULL AND c.revoked_at IS NULL AND c.attempts<5 AND c.expires_at>clock_timestamp();
- -- Unusable codes still compare (and are charged) against the stored digest; finish refuses them.
+ -- Eligibility is decided once, in finish. The stored digest never leaves the database.
  INSERT INTO identity.operative_redeem_window(ip_digest,requested_at,transaction_id,code_id)
   VALUES(p_ip_digest,clock_timestamp(),pg_current_xact_id(),c.id);
- RETURN QUERY SELECT c.id,c.digest,c.key_version,false;
+ RETURN QUERY SELECT c.id,c.key_version,false;
 END $$;
 
 -- Redeem, step 2, same transaction. A wrong guess is RETURNED (not raised) so the count commits.
-CREATE FUNCTION identity.operative_redeem_finish(p_code uuid,p_selector text,p_matched boolean,p_session uuid,p_token_digest char(64),
+CREATE FUNCTION identity.operative_redeem_finish(p_code uuid,p_selector text,p_candidate char(64),p_session uuid,p_token_digest char(64),
  p_csrf text,p_prior_session_digest char(64))
  RETURNS TABLE(outcome text,membership_id uuid,tenant_id uuid)
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -444,7 +473,7 @@ BEGIN
  SELECT w.id INTO attempt FROM identity.operative_redeem_window w
   WHERE w.transaction_id=pg_current_xact_id() AND w.code_id=p_code ORDER BY w.requested_at DESC LIMIT 1;
  SELECT * INTO c FROM identity.operative_access_code a WHERE a.id=p_code;
- IF attempt IS NULL OR NOT FOUND OR p_selector IS NULL OR c.selector<>p_selector THEN
+ IF attempt IS NULL OR NOT FOUND OR p_selector IS NULL OR c.selector<>p_selector OR p_candidate IS NULL THEN
   RAISE EXCEPTION 'OPERATIVE_REDEEM_REFUSED' USING ERRCODE='42501';
  END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(c.tenant_id::text,54));
@@ -452,7 +481,9 @@ BEGIN
  IF c.consumed_at IS NOT NULL OR c.revoked_at IS NOT NULL OR c.attempts>=5 OR c.expires_at<=clock_timestamp() THEN
   RETURN QUERY SELECT 'refused'::text,NULL::uuid,NULL::uuid; RETURN;
  END IF;
- IF NOT p_matched THEN
+ -- The caller proves the secret only by a candidate digest derived from it (HMAC under the code's key
+ -- version); the database compares it to the stored digest, which it never returns.
+ IF c.digest<>p_candidate THEN
   UPDATE identity.operative_access_code SET attempts=attempts+1 WHERE id=c.id;
   IF c.attempts+1>=5 THEN
    INSERT INTO identity.security_event VALUES(gen_random_uuid(),'operative_code.exhausted',c.id,clock_timestamp());
@@ -507,7 +538,7 @@ DO $$ DECLARE f text; BEGIN
   'identity.operative_sign_out_everywhere(char,uuid,uuid)',
   'identity.operative_roster(char,uuid)',
   'identity.operative_redeem_begin(text,char,integer)',
-  'identity.operative_redeem_finish(uuid,text,boolean,uuid,char,text,char)',
+  'identity.operative_redeem_finish(uuid,text,char,uuid,char,text,char)',
   'identity.operative_codes_invalidate_all()'] LOOP
   EXECUTE format('ALTER FUNCTION %s OWNER TO jobguard_migration',f);
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,jobguard_runtime,jobguard_identity,jobguard_infrastructure',f);
@@ -566,4 +597,5 @@ END $$;
 ALTER FUNCTION identity.lp11_sso_session_memberships(uuid,uuid) OWNER TO jobguard_session_lookup;
 GRANT EXECUTE ON FUNCTION identity.operative_codes_blocked(uuid) TO jobguard_session_lookup;
 
+REVOKE CREATE ON SCHEMA identity FROM jobguard_session_lookup;
 COMMIT;

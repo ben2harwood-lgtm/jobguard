@@ -1,4 +1,4 @@
-import { createHmac, hkdfSync, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { AuthError } from "./auth-provider.js";
@@ -33,7 +33,7 @@ export const operativeRosterV1 = z.object({ version: z.literal("operative-roster
   operatives: z.array(z.object({ membershipId: tenant, displayName: z.string(), addedAt: z.string(),
     openCodeExpiresAt: z.string().nullable(), lastSignInAt: z.string().nullable() }).strict()) }).strict();
 
-export type OperativeCodeRefusal = "OPERATIVE_ADMIN_REFUSED" | "OPERATIVE_SSO_REQUIRED" | "OPERATIVE_REISSUE_LIMIT";
+export type OperativeCodeRefusal = "OPERATIVE_ADMIN_REFUSED" | "OPERATIVE_SSO_REQUIRED" | "OPERATIVE_REISSUE_LIMIT" | "OPERATIVE_PILOT_UNAVAILABLE";
 export class OperativeAccessError extends Error {
   constructor(readonly code: OperativeCodeRefusal) { super(code); this.name = "OperativeAccessError"; }
 }
@@ -75,7 +75,13 @@ export class OperativeAccessApplication {
     if (provider.environment === "pilot_no_charge" && !allowedOrigin.startsWith("https://")) throw new Error("Operative codes need an https origin");
   }
 
-  private requireOrigin(origin: string | undefined): void { if (origin !== this.allowedOrigin) throw new AuthError("ORIGIN_FORBIDDEN"); }
+  private requireOrigin(origin: string | undefined): void {
+    // C4 rides the contractor organisation model, which is synthetic-only today (its plan feature
+    // and operative membership guard require the synthetic database). Pilot is refused until the
+    // approved pilot entitlement path exists.
+    if (this.provider.environment === "pilot_no_charge") throw new OperativeAccessError("OPERATIVE_PILOT_UNAVAILABLE");
+    if (origin !== this.allowedOrigin) throw new AuthError("ORIGIN_FORBIDDEN");
+  }
   private digest(version: number, selector: string, secret: string): string {
     const key = this.derived.get(version);
     if (!key) throw new AuthError("INVALID_CODE");
@@ -154,31 +160,37 @@ export class OperativeAccessApplication {
 
   /**
    * Anonymous. Every refusal (unknown selector, wrong secret, expired, used, cancelled, locked,
-   * blocked tenant, removed operative) is the same INVALID_CODE after the same HMAC and
-   * constant-time comparison. A wrong guess is counted inside the committed transaction.
+   * blocked tenant, removed operative) is the same INVALID_CODE after the same HMAC; the database
+   * compares the candidate digest. A wrong guess is counted inside the committed transaction.
    */
-  async redeem(raw: unknown, clientAddress: string, origin: string | undefined, previousSessionToken?: string) {
+  async redeem(raw: unknown, clientAddress: string, origin: string | undefined,
+    previous: { sessionToken?: string | undefined; csrfToken?: string | undefined } = {}) {
     this.requireOrigin(origin);
     const parsed = operativeRedeemV1.safeParse(raw);
     if (!parsed.success) throw new AuthError("INVALID_CODE");
+    // A live session on this device is replaced only with its own CSRF token (as verify and sign-out
+    // require); otherwise neither that session nor the code is touched.
+    const prior = previous.sessionToken ? await this.provider.authenticate(previous.sessionToken) : undefined;
+    if (prior && (!previous.csrfToken || previous.csrfToken !== prior.csrfToken)) throw new AuthError("ORIGIN_FORBIDDEN");
     const selector = parsed.data.code.slice(0, SELECTOR_LENGTH), secret = parsed.data.code.slice(SELECTOR_LENGTH);
     const sessionToken = randomBytes(32).toString("base64url"), csrfToken = randomBytes(24).toString("base64url"), sessionId = randomUUID();
     const outcome = await this.inTransaction(async client => {
-      const begin = (await client.query<{ code_id: string | null; digest: string; key_version: number; rate_limited: boolean }>(
+      const begin = (await client.query<{ code_id: string | null; key_version: number; rate_limited: boolean }>(
         "SELECT * FROM identity.operative_redeem_begin($1,$2,$3)", [selector, this.provider.digest(`ip:${clientAddress}`), this.limitFor(clientAddress)])).rows[0];
       if (!begin || begin.rate_limited) return "rate_limited" as const;
+      // The candidate is derived from the typed secret; the stored digest never leaves the database.
       const version = this.derived.has(begin.key_version) ? begin.key_version : this.issueVersion;
-      const matched = timingSafeEqual(Buffer.from(begin.digest, "hex"), Buffer.from(this.digest(version, selector, secret), "hex"))
-        && begin.code_id !== null && this.derived.has(begin.key_version);
+      const candidate = this.digest(version, selector, secret);
       const finish = (await client.query<{ outcome: string }>("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6,$7)",
-        [begin.code_id, selector, matched, sessionId, this.provider.digest(`session:${sessionToken}`), csrfToken,
-          previousSessionToken ? this.provider.digest(`session:${previousSessionToken}`) : null])).rows[0];
+        [begin.code_id, selector, candidate, sessionId, this.provider.digest(`session:${sessionToken}`), csrfToken,
+          prior && previous.sessionToken ? this.provider.digest(`session:${previous.sessionToken}`) : null])).rows[0];
       return finish?.outcome === "session" ? "session" as const : "refused" as const;
     });
     if (outcome === "rate_limited") throw new AuthError("RATE_LIMITED");
     if (outcome !== "session") throw new AuthError("INVALID_CODE");
     return { sessionToken, csrfToken };
   }
+
 }
 
 function refusal(error: unknown): unknown {

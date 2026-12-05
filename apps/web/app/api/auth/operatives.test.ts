@@ -67,10 +67,10 @@ it("maps owner refusals to stable status codes", async () => {
   }
 });
 
-it("redeems anonymously, sets only the host-scoped cookie and passes the prior session for revocation", async () => {
+it("redeems anonymously, sets only the host-scoped cookie and passes the prior session and its CSRF token for revocation", async () => {
   const body = { version: "operative-redeem.v1", code: "abcd-efgh-jkmn-pqrs-tvwx" };
-  const response = await redeem(http("operative-redeem", body, { cookie: `${pilotSessionCookie}=prior` }));
-  expect(state.redeem).toHaveBeenCalledWith(body, "web-bootstrap", origin, "prior");
+  const response = await redeem(http("operative-redeem", body, { cookie: `${pilotSessionCookie}=prior`, "x-csrf-token": csrfToken }));
+  expect(state.redeem).toHaveBeenCalledWith(body, "web-bootstrap", origin, { sessionToken: "prior", csrfToken });
   expect(await response.json()).toEqual({ version: "operative-signed-in.v1", environment: "pilot_no_charge", csrfToken });
   const cookie = response.headers.get("set-cookie")!;
   for (const value of [`${pilotSessionCookie}=${token}`, "Secure", "HttpOnly", "SameSite=strict"]) expect(cookie).toContain(value);
@@ -81,7 +81,7 @@ it("charges the Cloudflare client address only, refuses other origins and keeps 
   const body = { version: "operative-redeem.v1", code: "ABCDEFGHJKMNPQRSTVWX" };
   vi.stubEnv("JOBGUARD_HOSTING", "cloudflare");
   await redeem(http("operative-redeem", body, { "cf-connecting-ip": "192.0.2.7", "x-forwarded-for": "198.51.100.1" }));
-  expect(state.redeem).toHaveBeenLastCalledWith(body, "192.0.2.7", origin, undefined);
+  expect(state.redeem).toHaveBeenLastCalledWith(body, "192.0.2.7", origin, { sessionToken: undefined, csrfToken: undefined });
   expect(state.end).toHaveBeenCalledTimes(1);
   expect((await redeem(http("operative-redeem", body, { origin: "https://untrusted.invalid" }))).status).toBe(403);
   const { AuthError } = await import("@jobguard/api/identity");

@@ -66,9 +66,9 @@ const ip = () => randomBytes(32).toString("hex");
 async function redeemIn(c: PoolClient, selector: string, secret: string, from = ip(), limit = 10, prior: string | null = null) {
   const begin = (await c.query("SELECT * FROM identity.operative_redeem_begin($1,$2,$3)", [selector,from,limit])).rows[0];
   if (begin.rate_limited) return { outcome: "rate_limited" as const };
-  const matched = begin.digest === digestOf(selector, secret);
+  const candidate = digestOf(selector, secret);
   const session = randomUUID(), token = randomBytes(32).toString("hex");
-  const finish = (await c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6,$7)", [begin.code_id,selector,matched,session,token,"csrf-fictional-token-0000",prior])).rows[0];
+  const finish = (await c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6,$7)", [begin.code_id,selector,candidate,session,token,"csrf-fictional-token-0000",prior])).rows[0];
   return { outcome: finish.outcome as string, session, token, membership: finish.membership_id as string | null };
 }
 const redeem = (selector: string, secret: string, from?: string, limit?: number, prior?: string | null) => tx(c => redeemIn(c, selector, secret, from, limit, prior ?? null));
@@ -158,8 +158,8 @@ it("charges unknown selectors to the per-IP window, which is separate from email
 
 it("finish cannot run without begin in the same transaction, a forged setting, or the selector", async () => {
   const o = await member(), k = await add(o);
-  const finish = (c: PoolClient, selector: string | null) => c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,true,$3,$4,'csrf-fictional-token-0000',NULL)",
-    [k.code.id,selector,randomUUID(),randomBytes(32).toString("hex")]);
+  const finish = (c: PoolClient, selector: string | null) => c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,'csrf-fictional-token-0000',NULL)",
+    [k.code.id,selector,k.code.digest,randomUUID(),randomBytes(32).toString("hex")]);
   await expect(tx(c => finish(c, k.code.selector))).rejects.toMatchObject({ message: "OPERATIVE_REDEEM_REFUSED" });
   // The old step-1 marker was a custom setting any role could set; it is no longer trusted.
   await expect(tx(async c => { await c.query("SELECT set_config('identity.operative_redeem',$1,true)", [k.code.id]); return finish(c, k.code.selector); }))
@@ -172,6 +172,14 @@ it("finish cannot run without begin in the same transaction, a forged setting, o
     .rejects.toMatchObject({ message: "OPERATIVE_REDEEM_REFUSED" });
   await expect(tx(async c => { await c.query("SELECT * FROM identity.operative_redeem_begin($1,$2,10)", [k.code.selector, ip()]); return finish(c, null); }))
     .rejects.toMatchObject({ message: "OPERATIVE_REDEEM_REFUSED" });
+  // A valid selector with a candidate that is not derived from the secret is a counted wrong guess.
+  const wrong = await tx(async c => {
+    await c.query("SELECT * FROM identity.operative_redeem_begin($1,$2,10)", [k.code.selector, ip()]);
+    return (await c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,'csrf-fictional-token-0000',NULL)",
+      [k.code.id,k.code.selector,"0".repeat(64),randomUUID(),randomBytes(32).toString("hex")])).rows[0];
+  });
+  expect(wrong.outcome).toBe("refused");
+  expect((await db.owner.query("SELECT attempts FROM identity.operative_access_code WHERE id=$1", [k.code.id])).rows[0].attempts).toBe(1);
   const used = await db.owner.query("SELECT consumed_at FROM identity.operative_access_code WHERE id=$1", [k.code.id]);
   expect(used.rows[0].consumed_at).toBeNull();
 });
@@ -197,7 +205,6 @@ it("removal, contractor revocation and sign-out-everywhere kill code sessions an
   expect((await codeRow(nextA.code.id)).revoke_reason).toBe("signed_out");
   await tx(cl => cl.query("SELECT identity.member_remove($1,$2,$3)", [o.digest,o.tenant,b.result.membershipId]));
   expect((await db.owner.query("SELECT revoked_at IS NOT NULL r FROM identity.session WHERE token_digest=$1", [rb.token])).rows[0].r).toBe(true);
-  await db.owner.query("INSERT INTO app.contractor_member(tenant_id,membership_id,email) VALUES($1,$2,'fictional@builder.invalid')", [o.tenant,c.result.membershipId]).catch(() => undefined);
   await db.owner.query("INSERT INTO app.contractor_membership_revocation(tenant_id,id,membership_id) VALUES($1,$2,$3)", [o.tenant,randomUUID(),c.result.membershipId]);
   expect((await codeRow(c.code.id)).revoke_reason).toBe("member_removed");
   expect((await redeem(c.code.selector, c.code.secret)).outcome).toBe("refused");
@@ -304,4 +311,56 @@ it("emergency invalidation revokes every open code and code session", async () =
   expect((await db.owner.query("SELECT revoked_at IS NOT NULL r FROM identity.session WHERE token_digest=$1", [ra.token])).rows[0].r).toBe(true);
   expect((await codeRow(b.code.id)).revoke_reason).toBe("emergency");
   await expect(db.identity.query("SELECT identity.operative_codes_invalidate_all()")).rejects.toMatchObject({ code: "42501" });
+});
+
+it("a code-only user cannot get a session except by redeeming (no unmarked identity.session rows)", async () => {
+  const o = await member(), k = await add(o);
+  const person = (await db.owner.query("SELECT user_id FROM identity.code_only_user WHERE membership_id=$1", [k.result.membershipId])).rows[0].user_id;
+  await expect(tx(c => c.query("INSERT INTO identity.session(id,user_id,token_digest,csrf_token,environment,expires_at) VALUES($1,$2,$3,'fictional-csrf-token-000000','synthetic_demo',clock_timestamp()+interval '1 hour')",
+    [randomUUID(),person,randomBytes(32).toString("hex")]))).rejects.toMatchObject({ message: "OPERATIVE_CODE_ONLY" });
+  // Ordinary users are unaffected, and a redeemed session commits.
+  expect((await redeem(k.code.selector, k.code.secret)).outcome).toBe("session");
+});
+
+it("adding an operative creates the contractor member row, so team status and revocation work on the returned id", async () => {
+  const o = await member(), k = await add(o);
+  const row = (await db.owner.query("SELECT email,client_id FROM app.contractor_member WHERE tenant_id=$1 AND membership_id=$2", [o.tenant,k.result.membershipId])).rows[0];
+  expect(row).toEqual({ email: `operative-${k.result.membershipId}@code-only.invalid`, client_id: null });
+  expect((await db.owner.query("SELECT count(*)::int n FROM identity.user_email e JOIN identity.code_only_user c ON c.user_id=e.user_id WHERE c.membership_id=$1", [k.result.membershipId])).rows[0].n).toBe(0);
+  const active = await db.owner.connect();
+  try {
+    await active.query("BEGIN");
+    await active.query("SELECT set_config('app.tenant_id',$1,true)", [o.tenant]);
+    expect((await active.query("SELECT app.contractor_member_active($1) a", [k.result.membershipId])).rows[0].a).toBe(true);
+    await active.query("COMMIT");
+  } finally { await active.query("ROLLBACK").catch(() => undefined); active.release(); }
+  await db.owner.query("INSERT INTO app.contractor_membership_revocation(tenant_id,id,membership_id) VALUES($1,$2,$3)", [o.tenant,randomUUID(),k.result.membershipId]);
+  expect((await codeRow(k.code.id)).revoke_reason).toBe("member_removed");
+});
+
+it("the SSO/SCIM block backfill sees every tenant when run as the deployed migration role", async () => {
+  const sso = await member(), scim = await member(), plain = await member();
+  for (const t of [sso.tenant, scim.tenant]) {
+    const connection = randomUUID();
+    await db.owner.query("INSERT INTO identity.sso_connection(tenant_id,id,metadata) VALUES($1,$2,$3)",
+      [t,connection,{version:"sso-metadata.v1",protocol:"saml2",provider:"in-process-test-idp",id:connection,tenantId:t}]);
+    if (t === sso.tenant) await db.owner.query("INSERT INTO identity.sso_required_event(tenant_id,id,revision,required,connection_id,actor_membership_id,actor_kind,reason) VALUES($1,$2,1,true,$3,$4,'admin','Fictional tenant now requires SSO sign-in')",
+      [t,randomUUID(),connection,sso.member]);
+    else await db.owner.query("INSERT INTO identity.scim2_binding(tenant_id,id,connection_id,enabled,token_hash,expires_at) VALUES($1,$2,$3,true,$4,clock_timestamp()+interval '1 day')",
+      [t,randomUUID(),connection,randomBytes(32).toString("hex")]);
+  }
+  const migration = (await import("node:fs/promises")).readFile(new URL("../migrations/0792_operative_access_codes.sql", import.meta.url), "utf8");
+  const sql = await migration, backfill = sql.slice(sql.indexOf("-- C4_BACKFILL_BEGIN"), sql.indexOf("-- C4_BACKFILL_END"));
+  const c = await db.owner.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("DELETE FROM identity.operative_code_block WHERE tenant_id = ANY($1)", [[sso.tenant, scim.tenant, plain.tenant]]);
+    await c.query("SET LOCAL ROLE jobguard_migration");
+    await c.query(backfill);
+    await c.query("RESET ROLE");
+    const blocked = (await c.query("SELECT tenant_id,reason FROM identity.operative_code_block WHERE tenant_id = ANY($1) ORDER BY reason", [[sso.tenant, scim.tenant, plain.tenant]])).rows;
+    expect(blocked).toEqual([{ tenant_id: scim.tenant, reason: "scim" }, { tenant_id: sso.tenant, reason: "sso" }]);
+    // The backfill-only policies are gone afterwards.
+    expect((await c.query("SELECT count(*)::int n FROM pg_policies WHERE policyname='c4_operative_block_backfill'")).rows[0].n).toBe(0);
+  } finally { await c.query("ROLLBACK").catch(() => undefined); c.release(); }
 });
