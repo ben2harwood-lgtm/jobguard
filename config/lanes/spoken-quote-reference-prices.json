@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "lanes": {
+    "spoken-quote-reference-prices": {
+      "branches": [
+        "codex/sandbox/spoken-quote-reference-prices"
+      ],
+      "note": "Practice quote capture. Reproduce source row, room and reference-price mistakes on the quote integration branch; run the existing saved-total oracle on new synthetic dictations.",
+      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/detached-comparison.test.ts src/redteam/spoken-direct-offer.test.ts src/redteam/spoken-named-recap.test.ts src/redteam/spoken-noun-prices.test.ts src/redteam/spoken-quote-reference-prices.test.ts src/redteam/spoken-withdrawn-work.test.ts src/redteam/conversation-correction.test.ts src/redteam/conversation-field-prices.test.ts src/redteam/conversation-offers.test.ts src/redteam/conversation-open-work.test.ts src/redteam/conversation-rates.test.ts src/redteam/conversation-reference.test.ts src/redteam/conversation-room-move.test.ts",
+      "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "docs/testing/spoken-quote-hardening/voice-attribution-check/**",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/conversation-open-work.ts",
+        "packages/ai/src/field-price-recap.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "packages/ai/src/named-price-recap.ts",
+        "packages/ai/src/redteam/conversation-correction.test.ts",
+        "packages/ai/src/redteam/conversation-field-prices.test.ts",
+        "packages/ai/src/redteam/conversation-offers.test.ts",
+        "packages/ai/src/redteam/conversation-open-work.test.ts",
+        "packages/ai/src/redteam/conversation-rates.test.ts",
+        "packages/ai/src/redteam/conversation-reference.test.ts",
+        "packages/ai/src/redteam/conversation-room-move.test.ts",
+        "packages/ai/src/redteam/detached-comparison.test.ts",
+        "packages/ai/src/redteam/no-punctuation-findings.v1.json",
+        "packages/ai/src/redteam/no-punctuation.test.ts",
+        "packages/ai/src/redteam/spoken-direct-offer.test.ts",
+        "packages/ai/src/redteam/spoken-named-recap.test.ts",
+        "packages/ai/src/redteam/spoken-noun-prices.test.ts",
+        "packages/ai/src/redteam/spoken-quote-reference-prices.test.ts",
+        "packages/ai/src/redteam/spoken-withdrawn-work.test.ts",
+        "packages/core/src/job-understanding.ts"
+      ]
+    }
+  }
+}
