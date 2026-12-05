@@ -188,16 +188,19 @@ describe("Plan task edits", () => {
 
   it("V2-WP-FIX: saves against the approved revision the form opened on, so a newer approval is refused as stale", async () => {
     const newer = "00000000-0000-4000-8000-000000000031";
-    const extra = (revision: string) => ({ ...view("rev-1", "accepted", [task("fit", "Fit doors")]), variationRevisions: { [scopeItemId]: revision } });
+    const extra = (revision: string, title = "Fit doors") =>
+      ({ ...view("rev-1", "accepted", [task("fit", title)]), variationRevisions: { [scopeItemId]: revision } });
     request.mockResolvedValueOnce(Response.json(extra(approved)));
     await mount();
     await vi.waitFor(() => expect(taskKeys()).toEqual([`${scopeItemId}/fit`]));
     (shown().find(node => node.props["aria-label"] === "Edit task Fit doors")!.props.onClick as () => void)();
     // A newer approval of the same extra lands while the form is open; the plan's edit version does not move.
-    request.mockResolvedValueOnce(Response.json(extra(newer)));
+    // The refreshed plan carries a distinct title, so the test waits until the refresh is really shown.
+    request.mockResolvedValueOnce(Response.json(extra(newer, "Fit doors (revised)")));
     window.dispatchEvent(new CustomEvent("job-saved", { detail: { jobId } }));
     await vi.waitFor(() => expect(planReads()).toBe(2));
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await vi.waitFor(() => expect(shown().some(node => node.type === "h3" &&
+      ([] as unknown[]).concat(node.props.children).includes("Fit doors (revised)"))).toBe(true));
     request.mockResolvedValueOnce(Response.json({ code: "WORK_PLAN_VERSION_CONFLICT" }, { status: 409 }));
     (shown().find(node => typeof node.props.save === "function")!.props.save as (changes: object) => void)({ trade: "Tiling" });
     await vi.waitFor(() => expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true));
@@ -243,8 +246,8 @@ describe("Plan task edits", () => {
 
 describe("V2-WP-FIX extras the plan can't place", () => {
   it.each([
-    [{ reason: "direction_unknown", planningDropped: false }, "Approved extra with no direction yet: say whether it adds work or removes it"],
-    [{ reason: "direction_unknown", planningDropped: true }, "Approved extra with no direction yet, so it was taken out of the plan: say whether it adds work or removes it"],
+    [{ reason: "direction_unknown", planningDropped: false }, "Approved at £0, so the plan cannot tell if it adds or removes work: approve a priced revision to plan it"],
+    [{ reason: "direction_unknown", planningDropped: true }, "Approved at £0, so it was taken out of the plan: approve a priced revision to plan it"],
     [{ reason: "omission", planningDropped: true }, "Became an omission, so it was taken out of the plan"],
     [{ reason: "omission", planningDropped: false }, "Approved omission: it removes work, so there is nothing to plan"],
   ] as const)("gives a plain reason for %o", (item, text) => {

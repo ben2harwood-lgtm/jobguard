@@ -1142,6 +1142,15 @@ test("existing Switch live activates a plan once and only approved variation rev
     { scopeItemId, title: "Trim no longer needed", reason: "omission", planningDropped: true });
   assert.equal(flipped.agreement.approvedVariations.find(item => item.scopeItemId === scopeItemId).signedDeltaPence, -12500);
   assert.equal(flipped.version, replanned.version, "removal by approval records no plan edit");
+  // A form still open on the extra's earlier approved revision is stale, so the builder is told to reload;
+  // naming the omission revision itself is still an invalid edit.
+  const flippedEdit = planEdit(flipped, { scopeItemId, key: customTaskKey }, { durationMinutes: 50 });
+  await assert.rejects(workPlan.edit(jobId, { ...flippedEdit, variationRevisionId: pendingId }), { code: "WORK_PLAN_VERSION_CONFLICT" },
+    "an edit from a form opened before the extra became an omission asks for a reload");
+  await assert.rejects(workPlan.edit(jobId, { ...flippedEdit, variationRevisionId: flipId }), { code: "WORK_PLAN_INVALID_EDIT" });
+  await assert.rejects(workPlan.edit(jobId, { ...flippedEdit, variationRevisionId: omissionRevision }), { code: "WORK_PLAN_INVALID_EDIT" },
+    "another scope item's revision is not a stale form");
+  assert.equal((await workPlan.read(jobId, planQuery)).version, flipped.version, "refused edits record nothing");
   // Omitted and no-charge extras are not crew work either.
   await assert.rejects(previewBrief(sessionId, "joiner"), { code: "CREW_BRIEF_TRADE_NOT_FOUND" });
   assert.deepEqual((await previewBrief(sessionId, "tiler")).content.tasks.map(task => task.scopeItemId),
