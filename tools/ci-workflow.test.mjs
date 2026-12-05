@@ -81,7 +81,8 @@ for (const [gate, dependencies] of Object.entries({
     assert.ok(body.includes(`${envName}: \${{ needs.${job}.result }}`));
   }
   const script = runScript(body);
-  const success = Object.fromEntries(Object.keys(dependencies).map((name) => [name, "success"]));
+  const success = { ...Object.fromEntries(Object.keys(dependencies).map((name) => [name, "success"])), FULL_CI: "true" };
+  assert.ok(body.includes("FULL_CI: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}"));
   function execute(env) {
     const result = spawnSync("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", script], { env, encoding: "utf8" });
     assert.ifError(result.error);
@@ -102,6 +103,17 @@ for (const [gate, dependencies] of Object.entries({
     assert.equal(execute(missing).status, 1, `${name} absent`);
   }
   assert.equal(execute({}).status, 1, "all results absent");
+  // A pull request without the full-ci label (FULL_CI=false): only the heavy jobs may be skipped, and only the checks gate stays red.
+  for (const value of ["false", "False", "", "1"]) {
+    const env = { ...success, FULL_CI: value };
+    for (const name of Object.keys(dependencies)) if (name === "CORE_DB" || name === "WEB_SHARDS") env[name] = "skipped";
+    const expectOk = value === "false" && gate !== "checks";
+    const result = execute(env);
+    assert.equal(result.status, expectOk ? 0 : 1, `${gate} FULL_CI=${JSON.stringify(value)}: ${result.stderr}`);
+    if (gate === "checks" && value === "false") assert.ok(result.stdout.includes("add the full-ci label"));
+  }
+  // The label is present but a heavy job failed: the normal result message, not the label message.
+  if (gate === "checks") assert.ok(!execute({ ...success, CORE: "failure" }).stdout.includes("add the full-ci label"));
 });
 
 test("only superseded PR runs cancel; main never cancels in progress", () => {
