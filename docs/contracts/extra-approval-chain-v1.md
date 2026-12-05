@@ -162,3 +162,7 @@ or breach. Held T/Y composition stays uncertain; no new requirement is inferred.
 Synthetic data only. Migration 0905 adds a side table without changing predecessor
 row shapes. Forward-fix only: preserve statements; disable the route if needed.
 No provider call, new alert or production release is introduced.
+
+## A3 amendment (Enterprise R1, 5 December 2026)
+
+For made-up data, Q01 and Q03 are settled by the pricing contracts, and Q14 (contractor claim export) and Q15 (no live scheduler in R1) are ruled in [extra-claim-export-v1.md](extra-claim-export-v1.md). Where this file says they remain held, that contract wins. The client still has no history export.
