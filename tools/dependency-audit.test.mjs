@@ -112,11 +112,11 @@ test("allowlist contains exactly the approved, dated exceptions", () => {
   }, {
     advisory: "GHSA-3924-r96c-gp9w", module: "minimatch", severity: "low", patched: ">=11.0.10",
     pathPrefix: "apps__api>@nestjs/cli>",
-    reason: "fix 11.0.10 is inside the 14-day release-age rule until 14 Dec; Nest CLI build tooling only (the only path is apps/api's @nestjs/cli); bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
+    reason: "fix 11.0.10 is inside the 14-day release-age rule until 14 Dec; build/dev tooling only: the audit reports the apps/api @nestjs/cli path, and the same minimatch 11.0.9 copy is also reached through glob under react-native and OpenNext, which are dev/build tooling too and never shipped at runtime; any other path reported fails the scan; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
     expires: "2026-12-16",
   }, ...TAR_IDS.map(([advisory, severity, patched]) => ({
-    advisory, module: "tar", severity, patched, pathPrefix: "apps__mobile>expo>",
-    reason: "fix is inside the 14-day release-age rule until 14 Dec; Expo mobile dev tooling only; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
+    advisory, module: "tar", severity, patched, pathPrefix: "apps__mobile>expo>@expo/cli>",
+    reason: "fix is inside the 14-day release-age rule until 14 Dec; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
     expires: "2026-12-14",
   }))]);
   assert.ok(Object.isFrozen(AUDIT_EXCEPTIONS) && AUDIT_EXCEPTIONS.every((e) => Object.isFrozen(e)));
@@ -296,6 +296,17 @@ const tarAll = () => TAR_IDS.map(([id, severity, patched]) => ({
   github_advisory_id: id, module_name: "tar", severity, patched_versions: patched,
   findings: [{ version: "7.5.22", paths: ["apps__mobile>expo>@expo/cli>tar"] }],
 }));
+test("a second minimatch path, or a tar path outside @expo/cli, is not waived", () => {
+  const minimatch = { github_advisory_id: "GHSA-3924-r96c-gp9w", module_name: "minimatch", severity: "low", patched_versions: ">=11.0.10",
+    findings: [{ version: "11.0.9", paths: ["apps__api>@nestjs/cli>glob>minimatch"] }] };
+  assert.equal(assessFindings([minimatch], crossSpawnDate()).code, 0);
+  const mixed = { ...minimatch, findings: [{ version: "11.0.9", paths: ["apps__api>@nestjs/cli>glob>minimatch", "apps__mobile>expo>@expo/cli>glob>minimatch"] }] };
+  assert.equal(assessFindings([mixed], crossSpawnDate()).code, 1);
+  const sibling = { ...tarAll()[0], findings: [{ version: "7.5.22", paths: ["apps__mobile>expo>@expo/cli>tar"] }] };
+  assert.equal(assessFindings([sibling], crossSpawnDate()).code, 0);
+  const elsewhere = { ...tarAll()[0], findings: [{ version: "7.5.22", paths: ["apps__mobile>expo>other-expo-package>tar"] }] };
+  assert.equal(assessFindings([elsewhere], crossSpawnDate()).code, 1);
+});
 test("all twenty-one tar advisories apply together with the others, and an unlisted tar advisory still fails", () => {
   const crossSpawn2 = { ...crossSpawn(), github_advisory_id: "GHSA-m6qr-m48x-3xhh", severity: "high" };
   const crossSpawn3 = { ...crossSpawn(), github_advisory_id: "GHSA-w3gc-668g-rf8f", severity: "high", patched_versions: ">=7.1.1" };
