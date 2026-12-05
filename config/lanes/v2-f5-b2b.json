@@ -9,6 +9,7 @@
       "allow": [
         "apps/api/src/native-capture-upload.application.ts",
         "packages/db/src/evidence.ts",
+        "packages/db/src/resumable-evidence.test.ts",
         "packages/db/src/resumable-evidence.ts",
         "packages/db/test/evidence.integration.test.ts"
       ]

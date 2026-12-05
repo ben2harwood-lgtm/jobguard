@@ -46,6 +46,8 @@ function fixture() {
     }
     if (sql.includes("FROM app.evidence_upload WHERE")) return { rows: values[1]===input.uploadId && values[2]===input.jobId ? [row] : [] };
     if (sql.includes("SELECT byte_offset,bytes")) return { rows: parts };
+    if (sql.includes("sum(octet_length(bytes))")) return { rows: [{ received: String(parts.reduce((total, part) => total + part.bytes.length, 0)) }] };
+    if (sql.includes("SELECT bytes FROM app.synthetic_evidence_chunk")) return { rows: parts.filter(part => part.byte_offset === values[2]) };
     if (sql.includes("INSERT INTO app.synthetic_evidence_chunk")) parts.push({ byte_offset: values[2] as number, bytes: values[3] as Buffer });
     return { rows: [] };
   });
