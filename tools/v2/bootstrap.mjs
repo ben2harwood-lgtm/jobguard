@@ -80,6 +80,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
   // V2-FL-1 firm lock on the V2 core tables (2047).
   await client.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
+  // V2-FL-2 money and extras firm lock (2048).
+  await client.query(readFileSync(new URL("./migrations/2048_v2_firm_lock_money.sql", import.meta.url), "utf8"));
   // V2-D1 measurement firm lock (2059).
   await client.query(readFileSync(new URL("./migrations/2059_v2_measurement_firm_lock.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
