@@ -36,7 +36,7 @@ async function phoneWire() {
  // The local routes: assigned jobs, a contractor note, and a small-builder queued upload.
  const localRequests: unknown[] = [];
  const request = async (url: string, init?: RequestInit) => {
-  localRequests.push({ url, method: init?.method ?? "GET", headers: init?.headers ?? null, body: init?.body ? JSON.parse(String(init.body)) : null });
+  localRequests.push({ url, method: init?.method ?? "GET", redirect: init?.redirect ?? null, cache: init?.cache ?? null, headers: init?.headers ?? null, body: init?.body ? JSON.parse(String(init.body)) : null });
   return { ok: true, status: 503, json: async () => ({}) };
  };
  const body = { version: "log-site-extra.v1", commandId: id(9), note: "Fictional extra skirting", description: "Skirting" };

@@ -13,7 +13,9 @@
         "packages/core/src/phone-command-freeze-v1.json",
         "apps/mobile/src/capture-upload.ts",
         "apps/mobile/src/phone-wire-freeze.test.ts",
-        "apps/mobile/src/phone-wire-freeze-v1.json"
+        "apps/mobile/src/phone-wire-freeze-v1.json",
+        "apps/api/src/native-capture-upload.application.ts",
+        "apps/api/src/native-capture-wire-freeze.test.ts"
       ]
     }
   }
