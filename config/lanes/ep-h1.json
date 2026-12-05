@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h1": {
+      "branches": [
+        "claude/ep-h1-41auxy"
+      ],
+      "note": "EP-H1: the shared Enterprise R1 scenario from capture to payment reconciliation. Documentation only.",
+      "allow": [
+        "docs/planning/enterprise-r1-shared-scenario-v1.md"
+      ]
+    }
+  }
+}
