@@ -2,7 +2,7 @@
 
 Status: FROZEN on 5 December 2026 for JobGuard Enterprise R1 mobile work (E1 native build and the phone pieces that follow it).
 Mobile builders can build against everything listed here without waiting for further interface changes.
-The freeze changes no behaviour. It records the interface already on main and adds tests that fail if any part of it changes. The only code change exports the existing evidence-wire schemas from `apps/mobile/src/capture-upload.ts` as `nativeCaptureWireV1`.
+The freeze changes no behaviour. It records the interface already on main and adds tests that fail if any part of it changes. The only code changes export the existing evidence-wire schemas from `apps/mobile/src/capture-upload.ts` as `nativeCaptureWireV1`, and the server's existing request schema from `apps/api/src/native-capture-upload.application.ts` as `nativeCaptureRequestV1`.
 
 ## What is frozen
 
@@ -18,7 +18,8 @@ The freeze changes no behaviour. It records the interface already on main and ad
 | Local routes | `localApi`, `localSmallBuilderQueue` (`apps/mobile/src/local-api.ts`) | `GET contractor/site/jobs`; `POST contractor/jobs/<jobId>/site-extras` with the bare `log-site-extra.v1` body; `POST offline/uploads` with the whole `offline-upload.v1` envelope (small-builder only). Both POSTs send `Content-Type: application/json` and `Origin: http://localhost:3000`. |
 
 The core shapes are stored in `packages/core/src/phone-command-freeze-v1.json` and checked by `packages/core/src/phone-command-freeze.test.ts`. That test also runs a known-good command and reply through the live schemas.
-The phone wire is stored in `apps/mobile/src/phone-wire-freeze-v1.json` and checked by `apps/mobile/src/phone-wire-freeze.test.ts`. That test runs a full upload and each local route through recording doubles and compares every request with the fixture.
+The phone wire is stored in `apps/mobile/src/phone-wire-freeze-v1.json` and checked by `apps/mobile/src/phone-wire-freeze.test.ts`. That test runs a full upload and each local route through recording doubles and compares every request (including `redirect: "error"` and `cache: "no-store"`) with the fixture.
+`apps/api/src/native-capture-wire-freeze.test.ts` parses the frozen upload requests through the server's own request schema (`nativeCaptureRequestV1`), so a server-side change that would break phones fails too.
 
 ## Change rule
 

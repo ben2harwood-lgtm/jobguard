@@ -23,7 +23,10 @@ async function phoneWire() {
  const uploadId = id(5), jobId = id(6), scopeItemId = id(7), captureRequests: unknown[] = [];
  const transport = { transfer: async (raw: unknown) => {
   const request = raw as { action: string; bytes?: Uint8Array };
-  captureRequests.push(request.bytes ? { ...request, bytes: Array.from(request.bytes) } : request);
+  // The begin digest is checked here and recorded by name, so the fixture holds no long hex value (gitleaks reads one as a key).
+  const recorded: Record<string, unknown> = request.bytes ? { ...request, bytes: Array.from(request.bytes) } : { ...request };
+  if ("clientSha256" in recorded) { expect(recorded.clientSha256).toBe(await digest(Uint8Array.of(1, 2, 3))); recorded.clientSha256 = "sha256(bytes)"; }
+  captureRequests.push(recorded);
   if (request.action === "begin") { const { version: _v, action: _a, ...fields } = request as Record<string, unknown>; return fields; }
   if (request.action === "status") return { status: { version: "resumable-evidence.v1", state: "pending", nextOffset: 0 }, checkedAtMs: 2 };
   if (request.action === "append") return { nextOffset: 3 };
@@ -36,7 +39,7 @@ async function phoneWire() {
  // The local routes: assigned jobs, a contractor note, and a small-builder queued upload.
  const localRequests: unknown[] = [];
  const request = async (url: string, init?: RequestInit) => {
-  localRequests.push({ url, method: init?.method ?? "GET", headers: init?.headers ?? null, body: init?.body ? JSON.parse(String(init.body)) : null });
+  localRequests.push({ url, method: init?.method ?? "GET", redirect: init?.redirect ?? null, cache: init?.cache ?? null, headers: init?.headers ?? null, body: init?.body ? JSON.parse(String(init.body)) : null });
   return { ok: true, status: 503, json: async () => ({}) };
  };
  const body = { version: "log-site-extra.v1", commandId: id(9), note: "Fictional extra skirting", description: "Skirting" };
