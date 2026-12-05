@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import {
-  ExtraCommercialReadError, askedAgainstApprovedSummary, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
+  ExtraCommercialReadError, askedAgainstApprovedSummary, claimExportCanonicalJson, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
   extraEntitlementContextV1, extraWorkListQueryV1, extraWorkListV1, notDisclosed, notRecorded, addExactPence, compareExactPence, exactPence, parseExactPence,
   serializeExactPence, type ExactPence, type ExtraCommercialRead, type ExtraWorkInput,
 } from "@jobguard/core";
@@ -27,13 +27,6 @@ const iso = (value: unknown) => (value as Date).toISOString();
 const lc = (value: string) => value.toLowerCase();
 const num = (value: unknown) => value === null || value === undefined ? null : Number(value);
 const maxDate = (dates: (Date | null | undefined)[]) => dates.filter((d): d is Date => d instanceof Date).reduce((a, b) => (b > a ? b : a), new Date(0));
-
-/** CC-X1 digest form (docs/contracts/extra-claim-export-v1.md section 2.1): JSON with no whitespace, object keys sorted by UTF-16 code unit
- * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`. */
-export const claimExportCanonicalJson = (value: unknown): string => value === null || typeof value !== "object" ? JSON.stringify(value)
-  : Array.isArray(value) ? `[${value.map(claimExportCanonicalJson).join(",")}]`
-  : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([key, child]) => `${JSON.stringify(key)}:${claimExportCanonicalJson(child)}`).join(",")}}`;
 
 function failure(error: unknown): never {
   if (error instanceof ExtraCommercialReadError || error instanceof InvalidTenantContextError) throw error;

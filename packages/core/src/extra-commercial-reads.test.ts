@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1,
-  ExtraCommercialReadError, clientEntitlementInputV1, extraWorkActionsV1, type ExtraWorkAction, type ExtraWorkInput,
+  ExtraCommercialReadError, claimExportCanonicalJson, clientEntitlementInputV1, extraWorkActionsV1, type ExtraWorkAction, type ExtraWorkInput,
 } from "./extra-commercial-reads.js";
 import { contractorPermissionMatrix, type ContractorPermission, type ContractorRole } from "./contractor.js";
 
@@ -309,5 +309,20 @@ describe("read roles and queries", () => {
     const ok = { version: "extra-customer.v1", action: "entitlement", jobId: member, requestId: pricer };
     expect(clientEntitlementInputV1.safeParse(ok).success).toBe(true);
     for (const key of ["netPence", "actorMembershipId", "tenantId", "clientId", "extraId"]) expect(clientEntitlementInputV1.safeParse({ ...ok, [key]: member }).success).toBe(false);
+  });
+});
+
+describe("CC-X1 claim export digest form (extra-claim-export-v1 section 2.1)", () => {
+  it("sorts keys by UTF-16 code unit, never locale order, drops undefined members and keeps arrays in order", () => {
+    expect(claimExportCanonicalJson({ a: 1, Z: [2, { b: null, B: "x" }] })).toBe('{"Z":[2,{"B":"x","b":null}],"a":1}');
+    // Locale order would put "é" before "z"; code-unit order puts it after (U+00E9 > U+007A).
+    expect(claimExportCanonicalJson({ "é": 1, z: 2, gone: undefined })).toBe('{"z":2,"é":1}');
+    expect(claimExportCanonicalJson([3, "two", null, true])).toBe('[3,"two",null,true]');
+    expect(claimExportCanonicalJson("plain")).toBe('"plain"');
+  });
+  it("gives the same text for the same record whatever order its keys were built in", () => {
+    const a = { record: { extraId: "x", events: [{ at: "2026-12-05", kind: "logged" }] }, version: 1 };
+    const b = { version: 1, record: { events: [{ kind: "logged", at: "2026-12-05" }], extraId: "x" } };
+    expect(claimExportCanonicalJson(a)).toBe(claimExportCanonicalJson(b));
   });
 });
