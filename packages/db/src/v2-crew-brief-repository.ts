@@ -10,7 +10,8 @@ import { applyWorkPlanEdits, type WorkPlanEditRow, type WorkPlanScopeRow, type W
 import type { WorkPlanTemplate } from "./v2-work-plan-repository.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
-const trade = z.string().trim().min(1).max(100).refine(text => !text.includes("\0"));
+export const crewBriefTrade = z.string().trim().min(1).max(100).refine(text => !text.includes("\0"));
+const trade = crewBriefTrade;
 
 // The brief carries structured fields only: the template's own task names, the trade, a quantity with a known unit,
 // dates, an access window in a fixed form, crew names and picked photos. No quote-line or scope wording reaches it,

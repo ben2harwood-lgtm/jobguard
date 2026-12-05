@@ -21,10 +21,18 @@ BEGIN
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     actor_membership_id uuid NOT NULL,
     PRIMARY KEY (tenant_id, job_id, trade, expected_version, lang),
-    UNIQUE (tenant_id, job_id, command_id),
+    -- A command id is spent once per tenant, whatever job it names (desktop Codex P1 at a6ad57f).
+    CONSTRAINT v2_crew_brief_translation_command_once UNIQUE (tenant_id, command_id),
     FOREIGN KEY (tenant_id, job_id, trade, expected_version)
       REFERENCES app.v2_crew_brief (tenant_id, job_id, trade, expected_version)
   );
+  -- A database made from an earlier draft of this file kept the command per job; move it to per tenant.
+  ALTER TABLE app.v2_crew_brief_translation DROP CONSTRAINT IF EXISTS v2_crew_brief_translation_tenant_id_job_id_command_id_key;
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'app.v2_crew_brief_translation'::regclass
+    AND conname = 'v2_crew_brief_translation_command_once') THEN
+    ALTER TABLE app.v2_crew_brief_translation
+      ADD CONSTRAINT v2_crew_brief_translation_command_once UNIQUE (tenant_id, command_id);
+  END IF;
   ALTER TABLE app.v2_crew_brief_translation ENABLE ROW LEVEL SECURITY;
   ALTER TABLE app.v2_crew_brief_translation FORCE ROW LEVEL SECURITY;
   DROP POLICY IF EXISTS v2_crew_brief_translation_runtime ON app.v2_crew_brief_translation;

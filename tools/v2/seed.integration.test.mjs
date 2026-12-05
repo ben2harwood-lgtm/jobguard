@@ -3029,6 +3029,61 @@ test("D4B: concurrent translations at the pool limit all settle", async () => {
   assert.equal(outcome.find(result => result.status === "fulfilled").value.briefVersion, brief.version);
 });
 
+// Desktop Codex P1 at a6ad57f: a translation command id is spent once per tenant. Reused on another job, one after
+// the other or at the same moment, it makes exactly one translation and one audit event, and the other is refused.
+test("D4B: a translation command id reused on another job conflicts, in turn or at once", async () => {
+  const live = async () => {
+    const { jobId: job, sessionId } = await pxLiveJob(["Tiling"], ["Tile the command reuse porch"]);
+    const app = createWorkspaceApplication({ pool: runtime, sessionId });
+    await app.workPlan.read(job, planQuery);
+    const brief = await app.crewBriefs.generate(job, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+      trade: "tiler", expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] });
+    return { job, translations: app.crewBriefTranslations, version: brief.version };
+  };
+  const [first, second] = [await live(), await live()];
+  const command = (target, commandId) => target.translations.translate(target.job, {
+    version: "v2-crew-brief-translation-command.v1", commandId, trade: "tiler", expectedVersion: target.version, lang: "pl" });
+  const counts = async commandId => {
+    const { rows: [row] } = await admin.query(`SELECT
+      (SELECT count(*)::int FROM app.v2_crew_brief_translation WHERE command_id = $1) AS rows,
+      (SELECT count(*)::int FROM app.audit_event WHERE event_type = 'v2.crew_brief.translated'
+        AND payload->'references'->>'commandId' = $1::text) AS events`, [commandId]);
+    return row;
+  };
+  const conflict = { code: "CREW_BRIEF_TRANSLATION_COMMAND_CONFLICT" };
+  const inTurn = randomUUID();
+  const saved = await command(first, inTurn);
+  await assert.rejects(command(second, inTurn), conflict, "the second job can't reuse the first job's command id");
+  assert.deepEqual(await command(first, inTurn), saved, "positive control: the first job's exact replay still answers");
+  assert.deepEqual(await counts(inTurn), { rows: 1, events: 1 });
+  const [third, fourth] = [await live(), await live()];
+  const atOnce = randomUUID();
+  const outcome = await Promise.allSettled([command(third, atOnce), command(fourth, atOnce)]);
+  assert.equal(outcome.filter(result => result.status === "fulfilled").length, 1, "one of the two is made");
+  assert.equal(outcome.find(result => result.status === "rejected").reason.code, conflict.code);
+  assert.deepEqual(await counts(atOnce), { rows: 1, events: 1 });
+});
+
+// Desktop Codex P3 at a6ad57f: a trade Postgres can't store is a typed refusal, and an uppercase job id is audited
+// under the job's own lowercase id.
+test("D4B: a NUL in the trade is an invalid request, and the audit subject is the job's lowercase id", async () => {
+  const { jobId: job, sessionId } = await pxLiveJob(["Tiling"], ["Tile the audit subject porch"]);
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  await app.workPlan.read(job, planQuery);
+  const brief = await app.crewBriefs.generate(job, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+    trade: "tiler", expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] });
+  const base = { version: "v2-crew-brief-translation-command.v1", trade: "tiler", expectedVersion: brief.version, lang: "pl" };
+  await assert.rejects(app.crewBriefTranslations.translate(job, { ...base, commandId: randomUUID(), trade: "til\0er" }),
+    { code: "CREW_BRIEF_TRANSLATION_INVALID_COMMAND" });
+  await assert.rejects(app.crewBriefTranslations.read(job, { version: "v2-crew-brief-translation-query.v1",
+    trade: "til\0er", expectedVersion: brief.version, lang: "pl" }), { code: "CREW_BRIEF_TRANSLATION_INVALID_QUERY" });
+  const commandId = randomUUID();
+  await app.crewBriefTranslations.translate(job.toUpperCase(), { ...base, commandId });
+  const { rows } = await admin.query(`SELECT subject_ref FROM app.audit_event WHERE event_type = 'v2.crew_brief.translated'
+    AND payload->'references'->>'commandId' = $1`, [commandId]);
+  assert.deepEqual(rows.map(row => row.subject_ref), [job.toLowerCase()]);
+});
+
 // Rule 29 for D5B-B's crew-briefs GET. It reads the plan (and opens it on first read), so it runs here, after the
 // plan tests, not in SX's early fixed list; joining sxRoutes puts it in the final signed-out case (c) too.
 test("D5B-B rule 29: the crew-briefs GET has a working positive control, then refuses cases a, b and d", async t => {

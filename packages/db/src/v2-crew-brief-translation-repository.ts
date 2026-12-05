@@ -4,7 +4,7 @@ import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
-import { briefMeetsContract, CREW_BRIEF_CONTENT_VERSION, CrewBriefRepository, type CrewBriefContent } from "./v2-crew-brief-repository.js";
+import { briefMeetsContract, CREW_BRIEF_CONTENT_VERSION, CrewBriefRepository, crewBriefTrade, type CrewBriefContent } from "./v2-crew-brief-repository.js";
 import { briefLanguages, briefTextsForTranslation, FakeTranslator, translatedBriefContent, type Lang } from "./v2-brief-translator.js";
 
 // D4 (#1139): a brief made under older brief rules is kept but not handed back; it has to be made again. Its words
@@ -12,7 +12,8 @@ import { briefLanguages, briefTextsForTranslation, FakeTranslator, translatedBri
 const CURRENT_BRIEF = CREW_BRIEF_CONTENT_VERSION;
 
 const fields = {
-  trade: z.string().trim().min(1).max(100),
+  // The source brief's own rule, so text Postgres refuses (a NUL) is a typed 400, not a 503 (desktop Codex P3).
+  trade: crewBriefTrade,
   expectedVersion: z.number().int().min(1).max(2_147_483_647),
   lang: z.enum(briefLanguages.map(language => language.code)),
 };
@@ -79,17 +80,19 @@ export class CrewBriefTranslationRepository {
       // Same first business lock as brief generation, so a new brief cannot race this insert.
       await $client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1,$2) FOR UPDATE",
         [context.tenantId, jobId]);
-      const { rows: [prior] } = await $client.query<CrewBriefTranslation>(`SELECT ${columns}
-        FROM app.v2_crew_brief_translation WHERE (tenant_id, job_id, command_id) = ($1,$2,$3)`,
-      [context.tenantId, jobId, command.commandId]);
+      // A command id is spent once per tenant (desktop Codex P1 at a6ad57f): reused on another job, it conflicts.
+      const { rows: [prior] } = await $client.query<CrewBriefTranslation & { jobId: string }>(`SELECT ${columns},
+        job_id AS "jobId" FROM app.v2_crew_brief_translation WHERE (tenant_id, command_id) = ($1,$2)`,
+      [context.tenantId, command.commandId]);
       if (prior) {
-        if (prior.trade !== command.trade || prior.briefVersion !== command.expectedVersion ||
+        const { jobId: priorJob, ...replay } = prior;
+        if (priorJob !== jobId.toLowerCase() || prior.trade !== command.trade || prior.briefVersion !== command.expectedVersion ||
           prior.lang !== command.lang || prior.actorMembershipId !== actor) {
           throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_COMMAND_CONFLICT");
         }
         if (prior.content?.version !== CURRENT_BRIEF) throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_VERSION_CONFLICT");
         await this.requireCurrent($client, context.tenantId, jobId, command.trade, command.expectedVersion);
-        return prior;
+        return replay;
       }
       const { rows: [brief] } = await $client.query<{ content: CrewBriefContent; briefVersion: number }>(`
         SELECT content, expected_version + 1 AS "briefVersion" FROM app.v2_crew_brief
@@ -110,9 +113,16 @@ export class CrewBriefTranslationRepository {
       const { rows: [saved] } = await $client.query<CrewBriefTranslation>(`INSERT INTO app.v2_crew_brief_translation
         (tenant_id, job_id, trade, expected_version, lang, provider, command_id, content, source_text_hash, actor_membership_id)
         VALUES ($1,$2,$3,$4,$5,'fake',$6,$7,$8,$9) RETURNING ${columns}`,
-      [...key, command.commandId, JSON.stringify(content), sha(JSON.stringify(texts)), actor]);
+      [...key, command.commandId, JSON.stringify(content), sha(JSON.stringify(texts)), actor])
+        .catch((error: { code?: string; constraint?: string }) => {
+          // The same command id used at the same moment on another job waits here, then conflicts and rolls back.
+          if (error.code === "23505" && error.constraint === "v2_crew_brief_translation_command_once") {
+            throw new CrewBriefTranslationError("CREW_BRIEF_TRANSLATION_COMMAND_CONFLICT");
+          }
+          throw error;
+        });
       await appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
-        eventType: "v2.crew_brief.translated", subjectType: "job", subjectRef: jobId,
+        eventType: "v2.crew_brief.translated", subjectType: "job", subjectRef: jobId.toLowerCase(),
         payload: { references: { commandId: command.commandId, briefVersion: String(command.expectedVersion),
           lang: command.lang, provider: "fake" }, hashes: { trade: sha(command.trade), sourceText: saved!.sourceTextHash },
         classifications: { action: "operational" } } }]);
