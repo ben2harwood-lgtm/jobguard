@@ -69,7 +69,7 @@ export type ExtraWorkAction = typeof extraWorkActionsV1[number];
  * step's own roles (xa_reject_v2 calls xa_approve); `role_grant` = the writer reads the role and its grant directly (finance through
  * app.cb_authority, the client approver in app.xa_client_decide, which xa_client_decide_v2 calls); `application` = checked in the repository, not one SQL call.
  * The core F4 test proves each action's owner roles hold `permission`; the db catalogue test proves the live writers make these checks. */
-export const extraWorkActionWritersV1: Record<ExtraWorkAction, { writer: string; check: "xa_covers" | "step_roles" | "role_grant" | "application"; roles: readonly ContractorRole[]; permission: ContractorPermission }> = {
+export const extraWorkActionWritersV1: Readonly<Record<ExtraWorkAction, Readonly<{ writer: string; check: "xa_covers" | "step_roles" | "role_grant" | "application"; roles: readonly ContractorRole[]; permission: ContractorPermission }>>> = Object.freeze({
   // The database feed sends no evidence rules (evidence is null), so add_evidence is offered only by the pure rules: the extra's loggers.
   add_evidence: { writer: "ExtraRepository.raiseExtra", check: "application", roles: ["operative", "supervisor"], permission: "extra.log" },
   price: { writer: "app.xa_price_v2", check: "xa_covers", roles: ["surveyor"], permission: "extra.price" },
@@ -86,7 +86,7 @@ export const extraWorkActionWritersV1: Record<ExtraWorkAction, { writer: string;
   chase_billing: { writer: "app.cb_authority", check: "role_grant", roles: ["finance"], permission: "data.import" },
   chase_payment: { writer: "app.cb_authority", check: "role_grant", roles: ["finance"], permission: "data.import" },
   chase_balance: { writer: "app.cb_authority", check: "role_grant", roles: ["finance"], permission: "data.import" },
-};
+});
 export const extraClosedReasonsV1 = ["withdrawn", "duplicate", "paid", "credited_in_full", "billing_rejected"] as const;
 
 export const entitlementFlagsV1 = ["no_rate_code", "manual_price", "excess_over_order", "ancillary_rule", "order_revised"] as const;
