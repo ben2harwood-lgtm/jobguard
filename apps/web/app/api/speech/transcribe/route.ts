@@ -20,7 +20,31 @@ async function bindings(): Promise<Bindings> {
       ai: env.AI && typeof env.AI.run === "function" ? env.AI : null,
       quota: env.SPEECH_QUOTA && typeof env.SPEECH_QUOTA.fetch === "function" ? remoteQuota(env.SPEECH_QUOTA) : null,
     };
-  } catch { return { ai: null, quota: null }; }
+  } catch { return localRelay(); }
+}
+
+// PREVIEW ONLY (Tommy preview, never merged): the local V2 stack has no Workers bindings, so it reaches Workers AI and
+// the shared quota through a loopback relay (tools/tommy-preview/relay.mjs), which forwards to the preview's front Worker.
+function localRelay(): Bindings {
+  const port = process.env.JOBGUARD_LOCAL_V2 === "1" ? process.env.JOBGUARD_SPEECH_RELAY_PORT : undefined;
+  if (!port || !/^\d{4,5}$/u.test(port)) return { ai: null, quota: null };
+  const base = `http://127.0.0.1:${port}`;
+  const ai: AiBinding = {
+    async run(model, input) {
+      const { audio, ...params } = input as { audio?: unknown } & Record<string, unknown>;
+      let body: Record<string, unknown> = { model, input: input };
+      if (audio && typeof audio === "object" && "body" in audio) {
+        const clip = audio as { body: ReadableStream<Uint8Array>; contentType?: string };
+        const bytes = new Uint8Array(await new Response(clip.body).arrayBuffer());
+        body = { model, input: params, audio: { b64: Buffer.from(bytes).toString("base64"), contentType: clip.contentType } };
+      }
+      const response = await fetch(`${base}/ai`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`relay ${response.status}`);
+      return response.json();
+    },
+  };
+  const quota = remoteQuota({ fetch: (_input, init) => fetch(`${base}/quota`, init) });
+  return { ai, quota };
 }
 
 /** The persisted practice session (and linked pairing) must be valid; its server digest is the hourly quota key. */

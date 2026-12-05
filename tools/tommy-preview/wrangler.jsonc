@@ -1,0 +1,9 @@
+{
+  // PREVIEW ONLY: the stable front for the Tommy preview. ORIGIN and RELAY_KEY are passed at deploy time (--var).
+  "name": "jobguard-v2-preview",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "services": [{ "binding": "SPEECH_QUOTA", "service": "jobguard-speech-quota" }]
+}
