@@ -130,6 +130,43 @@ describe("correcting a held pending price (#1158)", () => {
       .toEqual([{ command_version: "revise-extra.v2", revision_reason: "quantity_corrected", answers_request_id: s.requestId }]);
   });
 
+  it("withdraws only the request on screen: a stale tab naming the superseded request withdraws nothing, and the replacement stays pending (#1186 round 6 P1, 0791)", async () => {
+    const s = await heldGutter("10", "6");
+    const r2 = String((await correct(await correction(s))).requestId);
+    const withdraw = async (extraId: string, jobId: string, requestId: string | null, commandId = randomUUID(), by = sup()) =>
+      repo.withdrawExtra(await as(by), by, { version: "withdraw-extra.v1", commandId, jobId, extraId, reasonCode: "not_done", requestId });
+    // Tab two still shows the first request.
+    expect(await code(withdraw(s.extraId, s.jobId, s.requestId))).toBe("STALE_REVISION");
+    expect(await outcome(r2)).toBeNull();
+    expect(await q("SELECT kind FROM app.extra_approval_outcome WHERE request_id=$1", [s.requestId])).toEqual([]);
+    // Naming the replacement withdraws it; a replay returns the same result, and the same command with another request conflicts.
+    const cmd = randomUUID(), done = await withdraw(s.extraId, s.jobId, r2, cmd);
+    expect(done).toMatchObject({ state: "withdrawn", requestId: r2 });
+    expect(await withdraw(s.extraId, s.jobId, r2, cmd)).toEqual(done);
+    expect(await code(withdraw(s.extraId, s.jobId, s.requestId, cmd))).toBe("COMMAND_CONFLICT");
+    expect(await outcome(r2)).toMatchObject({ kind: "withdrawn" });
+    // A screen that saw no request yet (a logged extra) names none; once the extra is submitted, naming none is stale too.
+    const a = await job();
+    const logged = await raiseOn(c, w, a.jobId), other = await raiseOn(c, w, a.jobId);
+    await repo.priceExtra(await as(surveyor()), surveyor(), { version: "price-extra.v2", commandId: randomUUID(), jobId: a.jobId, extraId: other, basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "3" } });
+    await submit(a.jobId, other);
+    expect(await code(withdraw(other, a.jobId, null))).toBe("STALE_REVISION");
+    // Desktop review P1-1: a logged extra (no request) is withdrawn on its own event, and the command replays.
+    const lc = randomUUID(), gone = await withdraw(logged, a.jobId, null, lc);
+    expect(gone).toMatchObject({ state: "withdrawn", requestId: null });
+    expect(await withdraw(logged, a.jobId, null, lc)).toEqual(gone);
+    expect(await q("SELECT kind,reason_code FROM app.extra_event WHERE variation_id=$1 AND kind='withdrawn'", [logged])).toEqual([{ kind: "withdrawn", reason_code: "not_done" }]);
+  });
+
+  it("a tab showing a request since replaced and approved is STALE_REVISION, not ALREADY_DECIDED, so the screen reloads (desktop review P2-4, 0791)", async () => {
+    const s = await heldGutter("10", "6");
+    const n = next(s, await correct(await correction(s)));
+    await decide(n, "additional", surveyor(), "quantity_exceeds_order");
+    await repo.approveExtraStep(await as(sup()), sup(), approveInput(n, 0));
+    expect(await code(repo.withdrawExtra(await as(sup()), sup(), { version: "withdraw-extra.v1", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, reasonCode: "not_done", requestId: s.requestId }))).toBe("STALE_REVISION");
+    expect(await code(repo.withdrawExtra(await as(sup()), sup(), { version: "withdraw-extra.v1", commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, reasonCode: "not_done", requestId: n.requestId }))).toBe("ALREADY_DECIDED");
+  });
+
   it("replays its receipt and conflicts on a reused command id with another body", async () => {
     const s = await heldGutter("10", "6"), input = await correction(s);
     const first = await correct(input);
