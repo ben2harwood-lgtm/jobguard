@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1,
-  ExtraCommercialReadError, clientEntitlementInputV1, type ExtraWorkInput,
+  ExtraCommercialReadError, clientEntitlementInputV1, extraWorkActionsV1, type ExtraWorkAction, type ExtraWorkInput,
 } from "./extra-commercial-reads.js";
+import { contractorPermissionMatrix, type ContractorPermission, type ContractorRole } from "./contractor.js";
 
 const member = "11111111-1111-4111-8111-111111111111", pricer = "22222222-2222-4222-8222-222222222222";
 const p = (n: number | bigint, d: number | bigint = 1) => ({ numerator: String(n), denominator: String(d) });
@@ -49,6 +50,43 @@ describe("work list: one state per open extra", () => {
   });
   it("covers every state in the precedence table", () => {
     expect(new Set(cases.map(c => c[2]))).toEqual(new Set(extraWorkStatesV1));
+  });
+  // F4 release test (ENTERPRISE-R1-F section 4.4): every action offered is one its owner role can already perform. Each entry is the
+  // check its database writer makes: xa_covers(actor, roles, job, permission), or app.cb_authority (finance, tenant grant) for billing.
+  const writers: Record<ExtraWorkAction, { writer: string; roles: readonly ContractorRole[]; permission: ContractorPermission }> = {
+    // The database feed sends no evidence rules (evidence is null), so add_evidence is offered only by the pure rules: the extra's loggers.
+    add_evidence: { writer: "raiseExtra", roles: ["operative", "supervisor"], permission: "extra.log" },
+    price: { writer: "xa_price_v2", roles: ["surveyor"], permission: "extra.price" },
+    revise: { writer: "xa_price_v2 (revise)", roles: ["surveyor"], permission: "extra.price" },
+    correct_price: { writer: "xa_correct_held_price", roles: ["surveyor"], permission: "extra.price" },
+    decide_entitlement: { writer: "xa_decide_entitlement", roles: ["surveyor"], permission: "extra.price" },
+    obtain_instruction: { writer: "xa_decide_entitlement", roles: ["surveyor"], permission: "extra.price" },
+    submit: { writer: "xa_submit", roles: ["supervisor", "surveyor"], permission: "job.read" },
+    withdraw: { writer: "xa_withdraw", roles: ["supervisor", "surveyor", "commercial_manager"], permission: "job.read" },
+    resolve_duplicate: { writer: "xa_mark_duplicate", roles: ["supervisor", "surveyor", "commercial_manager"], permission: "job.read" },
+    approve_or_reject: { writer: "xa_approve (step roles)", roles: ["supervisor", "surveyor", "commercial_manager"], permission: "extra.approve" },
+    client_approve_or_reject: { writer: "xa_client_decide_v2", roles: ["client_approver"], permission: "extra.approve" },
+    export: { writer: "cb_authority", roles: ["finance"], permission: "data.export" },
+    chase_billing: { writer: "cb_authority", roles: ["finance"], permission: "data.import" },
+    chase_payment: { writer: "cb_authority", roles: ["finance"], permission: "data.import" },
+    chase_balance: { writer: "cb_authority", roles: ["finance"], permission: "data.import" },
+  };
+  it("F4 release: every open extra has an owner and a next action that each owner role can already perform", () => {
+  const correct = base({ entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } });
+    const offered = [...cases.map(c => c[1]), correct, base({ lifecycle: "rejected", entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } })];
+    const seen = new Set<string>();
+    for (const input of offered) {
+      const r = classifyExtraWork(input);
+      if (!r.open) throw new Error("expected an open extra");
+      expect(r.ownerRoles.length, r.state).toBeGreaterThan(0);
+      seen.add(r.nextAction);
+      const w = writers[r.nextAction];
+      for (const role of r.ownerRoles) {
+        expect(w.roles, `${r.state}: ${w.writer} does not accept ${role}`).toContain(role);
+        expect(contractorPermissionMatrix[role as ContractorRole], `${r.state}: ${role} lacks ${w.permission} for ${w.writer}`).toContain(w.permission);
+      }
+    }
+    expect(seen).toEqual(new Set(extraWorkActionsV1));
   });
   it("closes withdrawn, duplicate, paid, credited-in-full and billing-rejected extras", () => {
     expect(state(base({ lifecycle: "withdrawn" }))).toBe("closed:withdrawn");
