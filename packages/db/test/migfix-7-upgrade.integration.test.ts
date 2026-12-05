@@ -460,6 +460,10 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const withdrawRequestSql = await readFile(new URL("../migrations/0796_extra_withdraw_request.sql", import.meta.url), "utf8");
   for (const match of withdrawRequestSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // EP-C2 (0794) supersedes app.claim_worker_action (removal checks before the backoff); catalogue metadata is in the 0794 proof.
+  const accessRemovalSql = await readFile(new URL("../migrations/0794_access_removal_claim.sql", import.meta.url), "utf8");
+  for (const match of accessRemovalSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.
   const variationPhotoSql = await readFile(new URL("../migrations/0781_variation_revision_photo.sql", import.meta.url), "utf8");
   lp6dBodies.set("identity.customer_variation(t,j,c,digest,command)", variationPhotoSql.split("CREATE OR REPLACE FUNCTION identity.customer_variation(")[1]!.split("AS $$")[1]!.split("$$;")[0]!);

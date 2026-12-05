@@ -1,0 +1,70 @@
+{
+  "migration": "0794_access_removal_claim.sql",
+  "lp0": [
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.claim_worker_action(uuid,text[])",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_worker"
+        ],
+        "definitionSha256": "099aa8e5671a3c4832c74d4065aa2084f53f9732deae548f8eb13f9cc0d05a7b",
+        "staticWrites": [
+          "app.action_attempt",
+          "app.action_outbox"
+        ],
+        "staticCalls": [
+          "app.bind_worker_action",
+          "app.lp10_action_author",
+          "app.lp10_lock_action",
+          "app.lp10_order_current",
+          "app.lp10_worker_audit",
+          "app.lp6d_mon8_feature_decision",
+          "app.lp6d_outbox_issuer_authority",
+          "app.xc_cancel_authority_loss",
+          "outbound_control.claims_enabled"
+        ]
+      },
+      "after": {
+        "identity": "function:app.claim_worker_action(uuid,text[])",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_worker"
+        ],
+        "definitionSha256": "973d15988b2d923659ff1161af3e6cd350f24f226de0d4b46203f5b6fbedf1a1",
+        "staticWrites": [
+          "app.action_attempt",
+          "app.action_outbox"
+        ],
+        "staticCalls": [
+          "app.bind_worker_action",
+          "app.lp10_action_author",
+          "app.lp10_lock_action",
+          "app.lp10_order_current",
+          "app.lp10_worker_audit",
+          "app.lp6d_mon8_feature_decision",
+          "app.lp6d_outbox_issuer_authority",
+          "app.xc_cancel_authority_loss",
+          "outbound_control.claims_enabled"
+        ]
+      }
+    }
+  ],
+  "upgrade": [],
+  "tenancy": []
+}

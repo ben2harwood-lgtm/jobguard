@@ -94,7 +94,7 @@ This is the first product code to set `app.membership.revoked_at`; previously te
 
 Real provider and SCIM 2.0 `/Users`, `/Groups`, PATCH, filters, paging, provider configuration and error format, provisioning, updates, group push, stored/rotatable credentials and issuing screens/commands, and rate limits: HELD for founder/D04/G5. Reactivation and clearing revocations: HELD. Owner deactivation/transfer: not built under adopted protection. Blocking emailed-code re-admission or first sign-in of unknown subjects needs a separate merged-gate change. Re-link (ENT-10a LATER 13), OIDC, native paths and founder evidence stay held/later. Every screen is parked; the existing event list may display plain event types. No notification is sent. Database-enforced audit is not built.
 
-Card list: Ben to confirm/change owner protection; synthetic JSON and one-way behavior to revisit with live provider; emailed-code re-admission to close after ENT-10e. FIX-LATER: contractor `membership.revoke` writes only `app.contractor_membership_revocation`, which current_memberships does not read; address before any commercial module opens to real sign-ins. UI display of deactivation records remains parked.
+Card list: Ben to confirm/change owner protection; synthetic JSON and one-way behavior to revisit with live provider; emailed-code re-admission to close after ENT-10e. Closed (was FIX-LATER): contractor `membership.revoke` writes `app.contractor_membership_revocation`, which `identity.current_memberships` has read since 0150, `app.contractor_member_active` since 0054 and the worker author check since 0761. Pinned by EP-C2 (`docs/contracts/access-removal-v1.md`). UI display of deactivation records remains parked.
 
 ## ENT-10-rest dark machine profile hold
 
