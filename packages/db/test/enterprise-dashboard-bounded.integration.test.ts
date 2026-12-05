@@ -182,3 +182,37 @@ it("EP-F6 paging through a drill-down returns every row exactly once, in the ref
   for (let offset = 0; offset < groupCount + 3; offset += 3) groups.push(...(await read(w.finance, q("all", "operative", {}, { offset, limit: 3 }))).report.groups.map(g => g.id));
   expect(groups).toEqual(projectEnterpriseDashboard(ref.facts, q("all", "operative")).groups.map(g => g.id));
 });
+
+it("EP-F6 each drill page carries a digest of the figure's whole ordered source list: a change behind the reader that keeps the total and first page changes it (desktop round 3 P1)", async () => {
+  const ref = await reference(w.finance), size = 3;
+  const captured = (period: keyof typeof periods) => projectEnterpriseDashboard(ref.facts, q(period, "period")).contributions.filter(r => r.stage === "captured");
+  const all = captured("all").map(r => r.extraIds[0]!), august = captured("august"), september = captured("september");
+  expect(august.length).toBeGreaterThan(size + 1);
+  const drillPage = async (offset: number) => (await read(w.finance, { ...q("august", "period"), drilldown: { stage: "captured", offset, limit: size } })).report.drilldown!;
+  const [first, second] = [await drillPage(0), await drillPage(size)];
+  expect(first.digest).toMatch(/^[a-f0-9]{64}$/u);
+  expect(second.digest).toBe(first.digest); // one figure, one list: the same digest on every page
+  // Swap capture times: the last August capture leaves, a September capture ordered after the first page joins. Total and first page are unchanged.
+  const leaves = august.at(-1)!.extraIds[0]!, edge = all.indexOf(august[size - 1]!.extraIds[0]!);
+  const joins = september.map(r => r.extraIds[0]!).find(id => all.indexOf(id) > edge)!;
+  expect([leaves, joins].every(id => w.raised.includes(id))).toBe(true);
+  const retime = async (moves: [string, string][]) => {
+    const admin = await c.admin.connect();
+    try {
+      await admin.query("BEGIN");
+      await admin.query("ALTER TABLE app.extra_origin DISABLE TRIGGER USER");
+      for (const [id, at] of moves) await admin.query("UPDATE app.extra_origin SET server_recorded_at=$2 WHERE tenant_id=$1 AND variation_id=$3", [w.tenantId, at, id]);
+      await admin.query("ALTER TABLE app.extra_origin ENABLE TRIGGER USER");
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; } finally { admin.release(); }
+  };
+  await retime([[leaves, "2026-09-15T10:00:00Z"], [joins, "2026-08-15T10:00:00Z"]]);
+  try {
+    const [after, afterSecond] = [await drillPage(0), await drillPage(size)];
+    expect(after.total).toBe(first.total);
+    expect(after.contributions).toEqual(first.contributions);
+    expect(after.digest).not.toBe(first.digest);
+    expect(afterSecond.digest).toBe(after.digest);
+  } finally { await retime([[leaves, "2026-08-15T10:00:00Z"], [joins, "2026-09-15T10:00:00Z"]]); }
+  expect((await drillPage(0)).digest).toBe(first.digest);
+});
