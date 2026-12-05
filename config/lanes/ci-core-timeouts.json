@@ -5,9 +5,11 @@
       "branches": [
         "claude/project-thread-h334d4-main"
       ],
-      "note": "Dependency-review fix for v2/main: glob override 14.0.6 (GHSA-qxr8-q827-836c), minimatch override 11.0.9, ws override 8.23.0 (GHSA-37g9-w4hg-h9qr) and a time-boxed cross-spawn audit exception to 12 Dec (GHSA-ghv9-86vm-4v8m; fix 7.1.0 is inside the 14-day release-age rule). Reuses this lane file because the earlier CI-timeout work on this branch already merged. Follow-up due 12 Dec 2026 (after 18:48 UTC): bump cross-spawn to 7.1.x and delete the exception in tools/dependency-audit.mjs.",
-      "test": "node --test tools/dependency-audit.test.mjs && pnpm install --frozen-lockfile",
+      "note": "CI memory fix: NODE_OPTIONS=--max-old-space-size=4096 on the typecheck and build steps (apps/web tsc needs about 2.4 GB of heap; core-checks and web-shard builds randomly hit 'JavaScript heap out of memory'). Earlier dependency-review work on this branch already merged.",
+      "test": "node --test tools/dependency-audit.test.mjs",
       "allow": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/cloudflare-build.yml",
         "package.json",
         "pnpm-lock.yaml",
         "tools/dependency-audit.mjs",
