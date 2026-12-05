@@ -1,8 +1,14 @@
-# Enterprise R1 D6: connector exceptions screen (plan, rev 4)
+# Enterprise R1 D6: connector exceptions screen (plan, rev 5)
 
 **Piece:** D6 in `ENTERPRISE-R1-PLAN.md` workstream D. **Build needs:** A4c (frozen intake, landed in #1197). **Full pass needs:** D4 or D5 (named adapters), so this build uses made-up data only.
 **Done when (plan text):** an operator can explain and clear every rejected record.
 **Classification:** RED (firm isolation on connector identities, new definers, one migration). Synthetic only; no gate opens.
+
+**Rev 5 changes (Neon @ c6e89509):**
+- The ack checks command replay (and `ALREADY_CLEARED`) **before** the target, so a reused command id with any other payload is `COMMAND_CONFLICT` even when that payload's target is missing (§4).
+- A delivery target must be an exception **now**, using the same predicate as the deliveries list, and the ack is **bound to the state it cleared** (problem + outbox `updated_at`). A healthy delivery can never be acknowledged ahead of time, and a later failure of the same delivery brings it back (§4).
+- The page is a set of company-wide lists, not one section per binding. Binding lists (owner/admin) and billing lists (finance) are separate, so billing exceptions show with zero bindings and no binding row reaches a finance-only caller (§1).
+- Both definers take the shared tenant grant lock (key 54) before the role checks. Trimming rules for the reason, the role gate on "Cleared", and rejected inbound delivery events (D6b) are now spelled out.
 
 **Rev 4 changes (Neon @ f147774e):**
 - The ack has its own tenant-wide `finance` grant check (the same as §5), made **before** any target lookup, with no job-live check.
@@ -20,7 +26,7 @@
 
 ## 1. What an operator sees
 
-One page, `/contractor/connector-exceptions`, has one section per `connector.binding` in the actor's company. Each list appears only to a caller who holds its role (§5). A caller who holds none of the roles gets NOT_FOUND.
+One page, `/contractor/connector-exceptions`, shows **company-wide lists**, not one section per binding. The two binding lists (last good sync, staged) are for owner/admin. The billing lists (billing held, quarantine, deliveries, cleared) are for finance. `app.billing_quarantine` and `app.billing_export_delivery` have no binding, so they are never grouped under one. A company with no bindings still sees its billing exceptions, and a finance-only caller never receives a `connector.binding` row. Each list appears only to a caller who holds its role (§5). A caller who holds none of the roles gets NOT_FOUND.
 
 | List | Source (always `tenant_id = t`) | Role (tenant-wide grant, checked in the database) |
 |---|---|---|
@@ -28,6 +34,7 @@ One page, `/contractor/connector-exceptions`, has one section per `connector.bin
 | Staged, not promoted | `connector.input_event` of kind `work_order` or `materials_issue` (the kinds promotion handles), with no `app.connector_promotion` row. `billing_status` (its own list) and delivery acknowledgement kinds (no promotion path) are excluded. | `owner`, or tenant-wide `admin` |
 | Billing held | `connector.input_event` of kind `billing_status` **not yet linked** in `app.connector_promotion`, whose promotion would hold with `BILLING_COMPOSITION_REQUIRED` | tenant-wide `finance` |
 | Billing quarantine | `app.billing_quarantine`, **every reason** written today: `INVALID_COMPOSITION_OR_MATCH`, `EXPORT_LINE_ALREADY_MATCHED` and the derivation-hold reasons from 0243:517 / `contractor-billing.ts:353`. Each is shown as stored with a plain-words label, and an unknown reason is shown raw rather than hidden. | tenant-wide `finance` |
+| Cleared | `app.connector_exception_ack`, newest first, 20 rows with an exact count | tenant-wide `finance` (`null` for owner/admin) |
 | Refused or uncertain deliveries | `app.billing_export_delivery` joined to `app.action_outbox` with status `dead_letter`, `cancelled`, `outcome_unknown`, or `executing` past its 5-minute claim lease (as in 0765), or `pending`/`retryable` whose `action_authorization` has expired or been revoked | tenant-wide `finance` |
 
 The event id is shown in plain text from `connector.input_event` (namespace, kind, event id), and rows are keyed by `(namespace, event_id)`, never by event id alone.
@@ -36,7 +43,7 @@ The event id is shown in plain text from `connector.input_event` (namespace, kin
 - reconcile, then re-deliver, for `outcome_unknown` and stuck deliveries (existing billing commands, linked rather than re-implemented). `cb_delivery_step` refuses an expired or revoked authorization, or a different finance actor, with `BILLING_FORBIDDEN`, so for those rows the next step shown is "approve the delivery again" (the existing approve-delivery command);
 - acknowledge with a reason (§4, new) for quarantine and deliveries.
 
-Staged and billing-held events are cleared by promotion. **D6 does not wire a promotion route.** `ConnectorPromotionRepository` has no Nest controller on main, so the list shows "Promotion is not available in this build yet". Nothing is deleted.
+Staged and billing-held events are cleared by promotion. D6 adds no promotion route: the staged list links to the existing synthetic page `/contractor/connector-promotions`. Nothing is deleted.
 
 ## 2. Dry-run imports (moved to D6c)
 
@@ -70,21 +77,27 @@ app.connector_exception_ack(
 Its constraints:
 - Exactly one target column is set, matching `kind`.
 - Tenant-qualified foreign keys: `(tenant_id, quarantine_id) → app.billing_quarantine` and `(tenant_id, delivery_id) → app.billing_export_delivery`.
-- `UNIQUE (tenant_id, quarantine_id)`, `UNIQUE (tenant_id, delivery_id)` and `UNIQUE (tenant_id, command_id)`.
-- The table is immutable: update and delete are rejected by trigger.
+- `UNIQUE (tenant_id, quarantine_id)`, `UNIQUE (tenant_id, delivery_id, cleared_problem, cleared_outbox_updated_at)` and `UNIQUE (tenant_id, command_id)`. A delivery ack records the problem and the outbox row's `updated_at` it cleared (both null for quarantine).
+- The table is immutable: update and delete are rejected by trigger, and a `BEFORE TRUNCATE` trigger refuses truncation.
+- `FOREIGN KEY (tenant_id, actor_membership_id)` references the actor's membership.
 
 The definer is `app.connector_exception_ack(p_session uuid, p_command uuid, p_kind text, p_target uuid, p_reason text)`. It runs in this order:
+0. Synthetic only (`current_database() = 'jobguard_synthetic_demo'`, else `MODE_FORBIDDEN`). The tenant is `current_setting('app.tenant_id')` as set by the verified session. The definer takes the shared tenant grant lock `pg_advisory_xact_lock_shared(hashtextextended(t::text, 54))`, as 0549 and 0786 do, before it reads grants, so a concurrent revocation cannot race the check.
 1. **Authority first, before any target lookup.**
    - The actor comes from `app.contractor_session(p_session)` for the tenant: an active, unrevoked member with an unrevoked **tenant-wide `finance` role grant**. This is the same grant test as the §5 billing lists.
    - It does not test `membership.role`, so a member whose base role differs (SSO, dual role) but who holds the grant is treated as in §5.
    - It runs no job-live check, so held rows on invoiced, paid or closed jobs can still be cleared.
    - No grant gives `NOT_FOUND` whatever the target, so an unauthorised caller cannot tell which targets exist.
-2. The target must exist in the tenant; otherwise `NOT_FOUND`, the same code as for another company's id.
-3. **Idempotency (AGENTS.md §5.4):**
-   - The same `p_command` with the same kind, target and reason hash replays the stored ack.
-   - The same `p_command` with any other payload is `COMMAND_CONFLICT`.
-   - A new command on a target that is already acked is `ALREADY_CLEARED`, and the first ack stands.
-4. The reason is 1 to 500 characters. Free text is never stored (AGENTS.md §5.7):
+   - Input is then validated (`INVALID_COMMAND`), and a per-tenant ack advisory lock is taken.
+2. **Idempotency, before the target (AGENTS.md §5.4):**
+   - The same `p_command` with the same kind, target, reason hash and actor replays the stored ack.
+   - The same `p_command` with any other payload is `COMMAND_CONFLICT`, even when that payload's target does not exist or is of another kind.
+3. **The target must be an exception now**, in this tenant; otherwise `NOT_FOUND`, the same code as for another company's id.
+   - A quarantine target must be an `app.billing_quarantine` row.
+   - A delivery target must match **the same predicate as the deliveries list** (§1): `dead_letter`, `cancelled`, `outcome_unknown`, `executing` past the 5-minute lease, or `pending`/`retryable` with an expired or revoked authorization. A healthy `pending`, `retryable`, freshly `executing` or `succeeded` delivery is `NOT_FOUND`. Because the ack is immutable and unique per delivery, this stops a delivery from being acknowledged ahead of time and then hidden when it later goes wrong. The code keeps the two predicates side by side, with a comment.
+   - A delivery ack is bound to the state it cleared: the current `problem` and the outbox row's `updated_at`. The list hides a delivery only while an ack matches its current state. If the same delivery later fails in another way, or its outbox row changes (a retry, a new claim, an expiry), it comes back and can be acknowledged again.
+   - A new command on a target whose current state is already acked is `ALREADY_CLEARED`, and the first ack stands.
+4. The reason is 1 to 500 characters, counted as typed. A reason that is empty or only whitespace is refused, and nothing is trimmed before hashing. Free text is never stored (AGENTS.md §5.7):
    - The ack row keeps `reason_hash` and `reason_length`.
    - The audit event is written in the same transaction by calling `app.lp4_seal_audit(..., 'checked_operation')` directly, as 0754 does. Its event type is `connector.exception_acknowledged`.
    - Its references are `{ commandId, kind, target, reasonLength }`, every value a string, because 0758 rejects references that are not strings. Its hashes are `{ reason }`.
