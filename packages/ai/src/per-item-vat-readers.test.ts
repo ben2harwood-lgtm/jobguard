@@ -16,11 +16,17 @@ const readers = {
 };
 
 describe.each(Object.entries(readers))("per-item and VAT words, %s", (_name, read) => {
-  it.each(["fit six doors at fifty pounds a door plus VAT", "fit six doors at fifty pounds per door inc VAT", "fit six doors at fifty pounds each plus VAT"])(
+  it.each(["fit six doors at fifty pounds a door plus VAT", "fit six doors at fifty pounds each plus VAT"])(
     "keeps a per-item price for the counted thing and asks about VAT: %s", text => {
       expect(read(text)).toMatchObject({ pence: [5000] });
       expect(read(text).questions).toContain(vat(text));
     });
+  // RT-FIX-21 P1-2 (coordinator ruling, 30 Nov): a price said including VAT is gross and is never stored as a net rate.
+  it("leaves a per-item price said inc VAT open and asks for the price before VAT", () => {
+    const text = "fit six doors at fifty pounds per door inc VAT";
+    expect(read(text)).toMatchObject({ pence: [null] });
+    expect(read(text).questions).toContain("You said “fifty pounds per door” including VAT. Confirm the price before VAT.");
+  });
   it.each(["fit six doors at fifty pounds a day plus VAT", "fit six doors at fifty pounds a day including materials"])(
     "leaves it open when the word is not the counted thing, whatever follows: %s", text => {
       expect(read(text).pence).toEqual([null]);

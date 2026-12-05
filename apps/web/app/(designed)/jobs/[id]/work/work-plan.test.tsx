@@ -2,7 +2,8 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Empty } from "../../../designed-ui";
 import { jobPageFetch } from "../../../../ui/job-page-fetch";
-import { editCommand, editFields, WorkPlan } from "./work-plan";
+import { renderToStaticMarkup } from "react-dom/server";
+import { editCommand, editFields, notPlannedReason, PLAN_SAVED_EVENT, WorkPlan } from "./work-plan";
 
 // Exercise the Plan card's real read handlers with persistent hook slots.
 const hooks = vi.hoisted(() => ({ values: [] as unknown[], slot: 0, effects: [] as Array<() => void | (() => void)>, collecting: true }));
@@ -120,6 +121,28 @@ describe("Plan card after changes in the job workspace", () => {
     expect(taskKeys()).toEqual([`${scopeItemId}/hang`]);
   });
 
+  it("V2-C9: a plan that is not made yet shows Make the plan; pressing it makes the plan once and shows its tasks", async () => {
+    const makeButton = () => shown().find(node => node.type === "button" && node.props.children === "Make the plan");
+    const heard: unknown[] = [];
+    const listen = (event: Event) => heard.push((event as CustomEvent).detail);
+    window.addEventListener(PLAN_SAVED_EVENT, listen);
+    request.mockResolvedValueOnce(Response.json({ planMade: false }));
+    await mount();
+    await vi.waitFor(() => expect(makeButton()).toBeDefined());
+    expect(empty()).toBe(true);
+    request.mockResolvedValueOnce(Response.json({ planMade: true, ...view("rev-1", "draft", [task("fit", "Fit doors")]) }));
+    (makeButton()!.props.onClick as () => void)();
+    await vi.waitFor(() => expect(taskKeys()).toEqual([`${scopeItemId}/fit`]));
+    const [url, init] = request.mock.calls.at(-1)!;
+    expect(url).toBe(`${planPath}/make`);
+    expect(init).toMatchObject({ method: "POST" });
+    expect(JSON.parse(String(init!.body))).toEqual({ version: "work-plan-make-command.v1" });
+    expect(makeButton()).toBeUndefined();
+    expect(empty()).toBe(false);
+    window.removeEventListener(PLAN_SAVED_EVENT, listen);
+    expect(heard).toEqual([{ jobId }]); // the crew briefs re-read once the plan exists
+  });
+
   it("stops listening once the card is gone", async () => {
     request.mockResolvedValueOnce(noQuote());
     await mount();
@@ -163,6 +186,51 @@ describe("Plan task edits", () => {
     expect(JSON.parse(String(init!.body)).expectedVersion).toBe(1);
   });
 
+  it("V2-WP-FIX: saves against the approved revision the form opened on, so a newer approval is refused as stale", async () => {
+    const newer = "00000000-0000-4000-8000-000000000031";
+    const extra = (revision: string) => ({ ...view("rev-1", "accepted", [task("fit", "Fit doors")]), variationRevisions: { [scopeItemId]: revision } });
+    request.mockResolvedValueOnce(Response.json(extra(approved)));
+    await mount();
+    await vi.waitFor(() => expect(taskKeys()).toEqual([`${scopeItemId}/fit`]));
+    (shown().find(node => node.props["aria-label"] === "Edit task Fit doors")!.props.onClick as () => void)();
+    // A newer approval of the same extra lands while the form is open; the plan's edit version does not move.
+    request.mockResolvedValueOnce(Response.json(extra(newer)));
+    window.dispatchEvent(new CustomEvent("job-saved", { detail: { jobId } }));
+    await vi.waitFor(() => expect(planReads()).toBe(2));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    request.mockResolvedValueOnce(Response.json({ code: "WORK_PLAN_VERSION_CONFLICT" }, { status: 409 }));
+    (shown().find(node => typeof node.props.save === "function")!.props.save as (changes: object) => void)({ trade: "Tiling" });
+    await vi.waitFor(() => expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true));
+    const [, init] = request.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(JSON.parse(String(init!.body)).variationRevisionId).toBe(approved);
+  });
+
+  it("tells the crew briefs only after a task edit is saved", async () => {
+    const heard: unknown[] = [];
+    window.addEventListener(PLAN_SAVED_EVENT, event => heard.push((event as CustomEvent).detail));
+    request.mockResolvedValueOnce(Response.json(view("rev-1", "draft", [task("fit", "Fit doors")])));
+    await mount();
+    await vi.waitFor(() => expect(taskKeys()).toEqual([`${scopeItemId}/fit`]));
+    const edit = () => (shown().find(node => node.props["aria-label"] === "Edit task Fit doors")!.props.onClick as () => void)();
+    const save = () => (shown().find(node => typeof node.props.save === "function")!.props.save as (changes: object) => void)({ trade: "Tiling" });
+    edit();
+    request.mockResolvedValueOnce(Response.json({ code: "WORK_PLAN_VERSION_CONFLICT" }, { status: 409 }));
+    save();
+    await vi.waitFor(() => expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(heard).toEqual([]);
+    hooks.values = []; hooks.effects = []; hooks.collecting = true; request.mockReset();
+    cleanups.forEach(cleanup => cleanup()); cleanups = [];
+    request.mockResolvedValueOnce(Response.json(view("rev-1", "draft", [task("fit", "Fit doors")])));
+    await mount();
+    await vi.waitFor(() => expect(taskKeys()).toEqual([`${scopeItemId}/fit`]));
+    edit();
+    request.mockResolvedValueOnce(Response.json({ saved: true }))
+      .mockResolvedValueOnce(Response.json({ ...view("rev-1", "draft", [{ ...task("fit", "Fit doors"), trade: "Tiling" }]), version: 2 }));
+    save();
+    await vi.waitFor(() => expect(heard).toEqual([{ jobId }]));
+  });
+
   it("keeps a linked crew member unless the assignee is changed", () => {
     const linked = { ...task("fit", "Fit doors"), assigneeRef: crew };
     const untouched = editFields(form(""), linked);
@@ -170,5 +238,26 @@ describe("Plan task edits", () => {
     expect("assigneeRef" in untouched).toBe(false);
     expect(editFields(form("Sam"), linked).assignee).toBe("Sam");
     expect(editFields(form(""), { ...task("fit", "Fit doors"), assignee: "Sam" }).assignee).toBeNull();
+  });
+});
+
+describe("V2-WP-FIX extras the plan can't place", () => {
+  it.each([
+    [{ reason: "direction_unknown", planningDropped: false }, "Approved extra with no direction yet: say whether it adds work or removes it"],
+    [{ reason: "direction_unknown", planningDropped: true }, "Approved extra with no direction yet, so it was taken out of the plan: say whether it adds work or removes it"],
+    [{ reason: "omission", planningDropped: true }, "Became an omission, so it was taken out of the plan"],
+    [{ reason: "omission", planningDropped: false }, "Approved omission: it removes work, so there is nothing to plan"],
+  ] as const)("gives a plain reason for %o", (item, text) => {
+    expect(renderToStaticMarkup(<p>{notPlannedReason(item)}</p>)).toBe(`<p>${text}</p>`);
+  });
+
+  it("lists each one under Not planned yet, and the card is not empty", async () => {
+    request.mockResolvedValueOnce(Response.json({ ...view("rev-1", "accepted", []), extrasNotPlanned: [
+      { scopeItemId, title: "Leave the old shed", reason: "direction_unknown", planningDropped: false }] }));
+    await mount();
+    await vi.waitFor(() => expect(shown().some(node => node.type === "h3" && node.props.children === "Not planned yet")).toBe(true));
+    expect(shown().some(node => node.type === "h4" && node.props.children === "Leave the old shed")).toBe(true);
+    expect(shown().some(node => node.type === "p" && node.props.children === notPlannedReason({ reason: "direction_unknown", planningDropped: false }))).toBe(true);
+    expect(empty()).toBe(false);
   });
 });

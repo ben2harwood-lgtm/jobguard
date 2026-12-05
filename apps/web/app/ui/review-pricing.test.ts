@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { MAX_MONEY_PENCE } from "@jobguard/core";
 // The parser is not a package export; the test reads its source so the four examples run end to end.
 import { parseCaptureFixture } from "../../../../packages/ai/src/capture-fixture-parser";
-import { combinedPrice, combineLabel, countsTowardTotal, lineTotalPence, mergeableRows, moveToRoom, onePriceDescription, onePriceForRoom, onePriceNote, originNote, priceFromText,
-  renameRoom, roomName, roomsOf, roomTotal, roomTotalLabel, runningTotal, splitBeforeLabel, totalLabel, wholeJobLabel, wholeJobWords } from "./review-pricing";
+import { absorbedText, combinedPrice, combineLabel, countsTowardTotal, lineTotalPence, mergeableRows, moveToRoom, onePriceBlocked, onePriceDescription, onePricePricedWording, onePriceForRoom, onePriceNote, originNote, priceFromText,
+  renameRoom, roomName, roomsOf, roomTotal, roomTotalLabel, runningTotal, splitBeforeLabel, splitChildQuantity, totalLabel, wholeJobLabel, wholeJobWords } from "./review-pricing";
 
 type Row = { scopeItemId: string; quantity: string | null; unit: string | null; unitPricePence: number | null; disposition: string; parentScopeItemIds: string[] };
 // As review-proposal's fresh(): each parser line becomes a proposed review row.
@@ -51,6 +51,16 @@ describe("combine and split never invent a figure", () => {
     expect(combinedPrice([row("a", "some", 20000), row("b", "1", 6000)]).unitPricePence).toBeNull();
     expect(combineLabel(2, combinedPrice([row("a", "1", 20000), row("b", "1", 6000)]))).toBe("Combined from 2 rows · £260.00");
     expect(combinedPrice([row("a", "1", MAX_MONEY_PENCE), row("b", "1", 1)]).unitPricePence).toBeNull();
+  });
+  it("second desktop review P2-7: splitting six doors leaves each part's quantity open and shows the six to share", () => {
+    expect(splitChildQuantity("6")).toBeNull();
+    expect(splitChildQuantity("1")).toBe("1");
+    expect(splitChildQuantity(null)).toBe("1");
+    const parent = { ...row("p", "6", 5000, "split"), unit: "door" };
+    const parts = [row("a", null, null, "proposed", ["p"]), row("b", null, null, "proposed", ["p"])];
+    expect(originNote(parts[0]!, [parent, ...parts])).toBe("Before the split: £300.00 for the whole row · 6 door to share between the parts");
+    // With no quantity, a part has no total, so priced parts never add up to twelve doors.
+    expect(runningTotal([parent, { ...parts[0]!, unitPricePence: 5000 }, { ...parts[1]!, unitPricePence: 7000 }]).complete).toBe(false);
   });
   it("split parts start blank, show the figure before the split, and the total is incomplete until both are priced", () => {
     const parent = row("p", "1", 26000, "split");
@@ -148,15 +158,20 @@ describe("V2-SQ-D rooms", () => {
       const after = onePriceForRoom(lines, room, pence, () => `new${ids++}`);
       const counted = after.filter(line => line.room === room && countsTowardTotal(line));
       if (!before.length) { expect(after).toEqual(lines); continue; }
+      // #1132: a room whose rows can't all be named in one 500-character row is never turned into one price.
+      const combined = before.length > 1;
+      if (onePriceBlocked(room, before)) { expect(after).toEqual(lines); continue; }
+      // #1132 review: one row keeps its identity and its measure in its own words.
+      if (!combined) expect(counted[0]).toMatchObject({ id: before[0]!.id, scopeItemId: before[0]!.scopeItemId, description: absorbedText(before[0]!) });
       expect(counted).toHaveLength(1);
       expect(counted[0]).toMatchObject({ quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted" });
       expect(roomTotal(after, room)).toMatchObject({ pence, unpriced: 0, complete: true });
-      if (before.length > 1) {
+      if (combined) {
         expect(counted[0]!.parentScopeItemIds).toEqual(before.map(line => line.scopeItemId));
         expect(before.every(row => after.find(line => line.id === row.id)!.disposition === "merged")).toBe(true);
         // The quote still names each task: the absorbed rows' own words, in order.
-        expect(counted[0]!.description).toBe(onePriceDescription(room, before.map(line => line.description)));
-        expect(counted[0]!.description).toBe(`${room}: ${before.map(line => line.description).join("; ")}`);
+        expect(counted[0]!.description).toBe(onePriceDescription(room, before));
+        expect(counted[0]!.description).toBe(`${room}: ${before.map(absorbedText).join("; ")}`);
         // Every other row is unchanged apart from being marked merged, so undo (the saved rows) restores them exactly.
         for (const row of before) expect({ ...after.find(line => line.id === row.id)!, disposition: row.disposition }).toEqual(row);
       }
@@ -192,15 +207,65 @@ describe("V2-SQ-D rooms", () => {
 });
 
 describe("V2-SQ-D one-price scope text", () => {
-  it("lists the absorbed rows' own words in order, and says how many more never fitted the 500-character description", () => {
-    expect(onePriceDescription("Bathroom", ["tile the floor", " fit two sockets "])).toBe("Bathroom: tile the floor; fit two sockets");
-    const many = Array.from({ length: 40 }, (_, i) => `task number ${i + 1} with some words`);
-    const text = onePriceDescription("Bathroom", many);
-    expect(text.length).toBeLessThanOrEqual(500);
-    const shown = text.replace(/^Bathroom: /u, "").replace(/; and \d+ more items$/u, "").split("; ");
-    expect(shown).toEqual(many.slice(0, shown.length));
-    expect(text).toBe(`Bathroom: ${many.slice(0, shown.length).join("; ")}; and ${many.length - shown.length} more items`);
-    expect(onePriceDescription("Bathroom", ["x".repeat(470), "tile the floor and walls"])).toBe(`Bathroom: ${"x".repeat(470)}; and 1 more item`);
-    expect(onePriceDescription("Bathroom", ["x".repeat(600), "tile"])).toBe("Bathroom: 2 items");
+  const r = (description: string, quantity: string | null = "1", unit: string | null = "item") => ({ description, quantity, unit });
+  it("names every absorbed row with its own words, quantity and unit, in order (#1132)", () => {
+    expect(onePriceDescription("Bathroom", [r("tile the floor"), r(" fit two sockets ")])).toBe("Bathroom: tile the floor; fit two sockets");
+    expect(onePriceDescription("Kitchen", [r("fit doors", "6", "door"), r("fit handles", "6", "handle"), r("skim", "12.5", "m2")]))
+      .toBe("Kitchen: fit doors (6 door); fit handles (6 handle); skim (12.5 m2)");
+    expect(absorbedText(r("paint", "2", null))).toBe("paint (× 2)");
+    expect(absorbedText(r("move sockets", "2", "item"))).toBe("move sockets (× 2)");
+    expect(absorbedText(r("paint", null, null))).toBe("paint");
+  });
+  it("#1132 review 3/4: one price on a single measured row keeps the 20 m² and the row's own identity", () => {
+    const floor = { id: "a", scopeItemId: "sa", room: "Bathroom", description: "Lay flooring", parentScopeItemIds: [], quantity: "20", unit: "m²",
+      unitPricePence: 4500, disposition: "accepted", origin: "proposal" as const, category: "Flooring", dismissalReason: null, sourceExcerpt: null };
+    expect(onePriceForRoom([floor], "Bathroom", 60000, () => "new")).toEqual([{ ...floor, description: "Lay flooring (20 m²)", quantity: "1", unit: "item", unitPricePence: 60000, priceBasis: "room_total" }]);
+    const plain = { ...floor, quantity: "1", unit: "item" };
+    expect(onePriceForRoom([plain], "Bathroom", 60000, () => "new")).toEqual([{ ...plain, unitPricePence: 60000, priceBasis: "room_total" }]);
+    // Too long to keep its measure: nothing changes, and one price is not offered.
+    const long = { ...floor, description: "x".repeat(495) };
+    expect(onePriceBlocked("Bathroom", [long])).toBe(true);
+    expect(onePriceForRoom([long], "Bathroom", 60000, () => "new")).toEqual([long]);
+  });
+  it("#1132 review: a row whose wording says a price is never folded into one room price", () => {
+    const floor = { id: "a", scopeItemId: "sa", room: "Bathroom", description: "tile the floor", parentScopeItemIds: [], quantity: "1", unit: "item",
+      unitPricePence: 50000, disposition: "accepted", origin: "proposal" as const, category: "Tiling", dismissalReason: null, sourceExcerpt: null };
+    const sockets = { ...floor, id: "b", scopeItemId: "sb", description: "move two sockets ninety pounds and in the hallway", unitPricePence: 9000 };
+    expect(onePricePricedWording([floor, sockets])).toEqual([sockets]);
+    expect(onePriceBlocked("Bathroom", [floor, sockets])).toBe(true);
+    expect(onePriceBlocked("Bathroom", [sockets])).toBe(true);
+    expect(onePriceForRoom([floor, sockets], "Bathroom", 90000, () => "new")).toEqual([floor, sockets]);
+    const reworded = { ...sockets, description: "move two sockets" };
+    expect(onePriceBlocked("Bathroom", [floor, reworded])).toBe(false);
+    expect(onePriceForRoom([floor, reworded], "Bathroom", 90000, () => "new").filter(row => countsTowardTotal(row)).map(row => row.description)).toEqual(["Bathroom: tile the floor; move two sockets"]);
+  });
+  it("#1132 review 4: renaming a room renames a one-price row's room prefix and keeps the builder's other words", () => {
+    const rows = [{ room: "Bathroom", description: "Bathroom: Tile the floor; Fit taps", parentScopeItemIds: ["a", "b"] },
+      { room: "Bathroom", description: "Bathroom: fan as agreed", parentScopeItemIds: [] }, { room: "Hall", description: "Hall: paint", parentScopeItemIds: ["c", "d"] }];
+    expect(renameRoom(rows, "Bathroom", "En-suite").map(r => [r.room, r.description])).toEqual([
+      ["En-suite", "En-suite: Tile the floor; Fit taps"], ["En-suite", "Bathroom: fan as agreed"], ["Hall", "Hall: paint"]]);
+  });
+  it("second desktop review P2-9: moving a one-price row to another room moves its room prefix with it", () => {
+    const rows = [{ id: "x", room: "Bathroom", description: "Bathroom: tile floor; fit basin", parentScopeItemIds: ["a", "b"] },
+      { id: "y", room: "Bathroom", description: "Bathroom: fan as agreed", parentScopeItemIds: [] }];
+    expect(moveToRoom(rows, "x", "Kitchen").map(r => [r.room, r.description])).toEqual([["Kitchen", "Kitchen: tile floor; fit basin"], ["Bathroom", "Bathroom: fan as agreed"]]);
+    expect(moveToRoom(rows, "y", "Kitchen")[1]).toEqual({ ...rows[1], room: "Kitchen" });
+    const long = [{ id: "x", room: "Bathroom", description: `Bathroom: ${"t".repeat(488)}`, parentScopeItemIds: ["a", "b"] }];
+    expect(moveToRoom(long, "x", "Upstairs kitchen")[0]).toEqual({ ...long[0], room: "Upstairs kitchen", description: "t".repeat(488) });
+  });
+  it("fourth desktop review P2-7: one room price is refused while a row's unit states a rate", () => {
+    const labour = { description: "Labour", unit: "day (£180/day)", quantity: "2" };
+    expect(onePricePricedWording([labour])).toEqual([labour]);
+    expect(onePricePricedWording([{ ...labour, unit: "day" }])).toEqual([]);
+    expect(onePriceBlocked("Bathroom", [labour])).toBe(true);
+  });
+  it("never cuts work: too much to name in 500 characters returns null, so the room stays itemised", () => {
+    expect(onePriceDescription("Bathroom", Array.from({ length: 40 }, (_, i) => r(`task number ${i + 1} with some words`)))).toBeNull();
+    expect(onePriceDescription("Bathroom", [r("x".repeat(470)), r("tile the floor and walls")])).toBeNull();
+    const rows = [{ id: "a", scopeItemId: "sa", room: "Bathroom", description: "x".repeat(300), parentScopeItemIds: [], quantity: "1", unit: "item",
+      unitPricePence: 100, disposition: "proposed", origin: "proposal" as const, category: "Other", dismissalReason: null, sourceExcerpt: null },
+    { id: "b", scopeItemId: "sb", room: "Bathroom", description: "y".repeat(300), parentScopeItemIds: [], quantity: "1", unit: "item",
+      unitPricePence: 100, disposition: "proposed", origin: "proposal" as const, category: "Other", dismissalReason: null, sourceExcerpt: null }];
+    expect(onePriceForRoom(rows, "Bathroom", 90000, () => "new")).toEqual(rows);
   });
 });

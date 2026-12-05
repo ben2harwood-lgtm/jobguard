@@ -7,7 +7,7 @@ import { openCapture } from "./helpers/capture-journey";
 // and the total, and sees the one-price room as its single combined row.
 test.setTimeout(120_000);
 const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds and in the hallway paint the walls six hundred pounds";
-const sockets = "move two sockets ninety pounds and in the hallway";
+const sockets = "move two sockets"; // RT-FIX-21: the reader keeps "ninety pounds" out of the row's words.
 
 test("rooms: headings, a move and back, one price for the bathroom, and the same after a reload", async ({ page }) => {
   await openCapture(page);
@@ -52,7 +52,8 @@ test("rooms: headings, a move and back, one price for the bathroom, and the same
     await expect(headings).toHaveText(["Kitchen", "Bathroom", "Hallway"]);
     await expect(subtotals).toHaveText(["£2,000.00", "£900.00", "£600.00"]);
     await expect(total).toHaveText("Total so far £3,500.00 · complete");
-    await expect(page.getByLabel(`Description Bathroom: tile the floor; ${sockets}`)).toBeVisible();
+    // #1132: each absorbed row keeps its own words and, unless it is one item, its quantity.
+    await expect(page.getByLabel(new RegExp(`^Description Bathroom: tile the floor; ${sockets}( \\(× \\d+\\))?$`, "u"))).toBeVisible();
     await expect(page.getByTestId("row-origin")).toContainText(["Itemised came to £590.00 · room price £900.00"]);
   };
   const url = page.url();

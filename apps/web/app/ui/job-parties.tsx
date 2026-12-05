@@ -82,7 +82,8 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
       const parsed = captureWorkspaceResponseV1.safeParse(await response.json());
       if (!parsed.success || parsed.data.jobId !== jobId) return;
       const suggestion = suggestCapturePartyClause(parsed.data.source.text);
-      if (!active || !suggestion || touched.current || baseline.current?.current || draftRefs.current.customerId) return;
+      // A suggestion that lands while the builder is already in the form never overwrites (or doubles) what they are typing.
+      if (!active || !suggestion || touched.current || baseline.current?.current || draftRefs.current.customerId || formRef.current?.contains(document.activeElement)) return;
       setName(suggestion.customer.text); setAddress(suggestion.site.text); setMore(""); setTown(""); setPostcode(""); setEmail(""); setPhone(""); setCompanyNumber(""); setUnit(""); setUprn(""); setSuggested(true);
     })().catch(() => { /* A missing source leaves the labelled practice example editable. */ });
     return () => { active = false; };
