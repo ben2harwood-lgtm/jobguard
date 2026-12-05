@@ -359,6 +359,13 @@ export const extraClaimExportV1 = z.object({
 }).strict();
 export type ExtraClaimExportV1 = z.infer<typeof extraClaimExportV1>;
 
+/** CC-X1 digest form (docs/contracts/extra-claim-export-v1.md section 2.1): JSON with no whitespace, object keys sorted by UTF-16 code unit
+ * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`. */
+export const claimExportCanonicalJson = (value: unknown): string => value === null || typeof value !== "object" ? JSON.stringify(value)
+  : Array.isArray(value) ? `[${value.map(claimExportCanonicalJson).join(",")}]`
+  : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, child]) => `${JSON.stringify(key)}:${claimExportCanonicalJson(child)}`).join(",")}}`;
+
 // ---------------------------------------------------------------------------------------------------------------
 // The client's narrow projection (through the existing customer-portal extra route only).
 export const clientEntitlementInputV1 = z.object({ version: z.literal("extra-customer.v1"), action: z.literal("entitlement"), jobId: uuid, requestId: uuid }).strict();
