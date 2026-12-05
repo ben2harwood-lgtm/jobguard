@@ -58,6 +58,8 @@ async function reference(s: string, query: ReturnType<typeof q>) {
   const context = await contractorSessionContext(c.runtime, s);
   const row = await withTenant(c.runtime, context, async db => {
     await db.$client.query(enterpriseDashboardScopeLockSql, [context.tenantId]);
+    // The unbounded reference statement is the slow path this piece replaces; give it room on slow runners.
+    await db.$client.query("SET LOCAL statement_timeout = '120s'");
     return (await db.$client.query(enterpriseDashboardSourceSql, [s, context.tenantId])).rows[0];
   });
   return projectStoredDashboardBilling(dashboardFactsV1.parse(row.facts), query, row.billing);
