@@ -7,7 +7,7 @@ type Quote = Awaited<ReturnType<typeof workspaceApplication>>["quote"];
 
 // The Plan card's JSON for a made plan, shared by the read (GET) and "Make the plan" (POST make).
 export async function planResponse(jobId: string, plan: WorkPlan, quote: Quote) {
-  const { state, tasks, unplanned, quoteRevisionId, version, changes, scopeItems, templateKey } = plan;
+  const { state, tasks, unplanned, quoteRevisionId, version, changes, scopeItems, templateKey, extrasNotPlanned } = plan;
   // An edit to an approved extra must name the approved revision this plan was read from.
   const variationRevisions = Object.fromEntries(scopeItems.flatMap(item =>
     item.variationRevisionId ? [[item.scopeItemId, item.variationRevisionId]] : []));
@@ -18,7 +18,9 @@ export async function planResponse(jobId: string, plan: WorkPlan, quote: Quote) 
     acceptanceCancelled = !acceptance.activeAcceptance && lastAcceptance?.kind === "acceptance_cancelled";
   }
   return { planMade: true, state, tasks, unplanned: unplanned.map(item => ({ ...item, key: customWorkPlanTaskKey })),
-    quoteRevisionId, version, changes, acceptanceCancelled, variationRevisions, templateKey };
+    quoteRevisionId, version, changes, acceptanceCancelled, variationRevisions, templateKey,
+    // Approved extras the plan can't place (a zero-value extra, or one that became an omission), so the card can say why.
+    extrasNotPlanned };
 }
 
 export function failure(code: string, status: number) {
