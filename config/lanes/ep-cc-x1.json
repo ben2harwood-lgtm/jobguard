@@ -13,7 +13,8 @@
         "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/claim-export/route.ts",
         "apps/web/app/api/contractor/jobs/[id]/site-extras/[extraId]/claim-export/route.test.ts",
         "docs/contracts/extra-commercial-reads-v1.md",
-        "docs/contracts/extra-claim-export-v1.md"
+        "docs/contracts/extra-claim-export-v1.md",
+        "packages/core/src/watchdog.ts"
       ]
     }
   }
