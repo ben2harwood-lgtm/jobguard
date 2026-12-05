@@ -69,7 +69,6 @@ const bundle = p("evidence-bundle-screen.integration", "checks actual approvals 
 const sorSearch = p("site-extra-order-check.integration", "[C11] another tenant's context, an unstamped context");
 const sorSearchScope = orderCheckScope; // same templated [C10] test
 const sorRecent = p("site-extra-recent-items.integration", "empty history is successful; search and recents have identical target refusals");
-const customerLink = p("contractor-parties.integration", "DW2 refuses another client's or tenant's contract through the composite FK");
 const practiceRevoke = p("contractor-practice-session.integration", "[PH11] all revoke refusals are indistinguishable and write nothing");
 const financeOnly = "finance and tenant-wide roles only; there is no narrower scope to cross";
 const rateSchedules = "rate schedules are company-level (no client, branch or team column): any member with contract.read lists them, and import is company administration";
@@ -83,7 +82,7 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   "POST /api/contractor/audit-exports": { company: audit, scope: auditRoles },
   "POST /api/contractor/baseline": { company: baseline, scope: baseline },
   "POST /api/contractor/baseline/compare": { company: baseline, scope: baseline },
-  "POST /api/contractor/clients/[clientId]/customer-link": { company: customerLink, scope: gap("linkCustomer has no wrong-scope proof yet; DW3 challenges bind and readResident, not linkCustomer") },
+  "POST /api/contractor/clients/[clientId]/customer-link": { company: gap("no test has another company name this company's clientId to linkCustomer; DW2 proves the contract FK, not the route answer"), scope: gap("linkCustomer has no wrong-scope proof yet; DW3 challenges bind and readResident, not linkCustomer") },
   "POST /api/contractor/dashboard": { company: dashboard, scope: dashboardScope },
   "GET /api/contractor/extra-work-list": { company: commercialReads, scope: commercialReads },
   [`GET ${J}/assignments`]: { company: assignments, scope: schedulingScope },
@@ -114,8 +113,8 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   [`GET ${X}/asked-against-approved`]: { company: commercialReads, scope: commercialReads },
   [`GET ${X}/claim-record`]: { company: commercialReads, scope: commercialReads },
   [`GET ${X}/entitlement-context`]: { company: commercialReads, scope: commercialReads },
-  [`POST ${X}/correct`]: { company: sep("C5-G4 held price correction"), scope: sep("C5-G4 held price correction") },
-  [`POST ${X}/entitlement`]: { company: sep("C5-G3 entitlement decision"), scope: sep("C5-G3 entitlement decision") },
+  [`POST ${X}/correct`]: { company: sep("C5-G4 held price correction"), scope: gap("same-company oracle: another team's caller gets PERMISSION_DENIED for a real job and NOT_FOUND for an absent one; the commercial-controls fix to rejectExtra, entitlement and held correction covers it") },
+  [`POST ${X}/entitlement`]: { company: sep("C5-G3 entitlement decision"), scope: gap("same-company oracle: another team's caller gets PERMISSION_DENIED for a real job and NOT_FOUND for an absent one; the commercial-controls fix to rejectExtra, entitlement and held correction covers it") },
   [`GET ${X}/evidence`]: { company: sep("C5-G7 request evidence and pricing basis reads"), scope: sep("C5-G7 request evidence and pricing basis reads") },
   [`GET ${X}/price`]: { company: sep("C5-G7 request evidence and pricing basis reads"), scope: sep("C5-G7 request evidence and pricing basis reads") },
   [`POST ${X}/price`]: { company: priceOrder, scope: priceOrder },
@@ -123,7 +122,7 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   [`POST ${X}/proceed`]: { company: proceed, scope: proceed },
   [`POST ${X}/reject`]: { company: sep("C5-G9 contractor rejection"), scope: gap("another team's supervisor can tell a real request from an unknown one (403 vs 404); the commercial-controls builder is fixing rejectExtra, entitlement and held correction together") },
   [`POST ${X}/revise`]: { company: priceOrder, scope: priceOrder },
-  [`GET ${J}/site-visits`]: { company: visitCompany, scope: schedulingScope },
+  [`GET ${J}/site-visits`]: { company: workOrdersCompany, scope: schedulingScope },
   [`POST ${J}/site-visits/start`]: { company: visitCompany, scope: visitScope },
   [`POST ${J}/site-visits/[visitId]/complete`]: { company: visitCompany, scope: visitScope },
   [`GET ${J}/sor-items`]: { company: sorSearch, scope: sorSearchScope },
@@ -171,7 +170,7 @@ const isGap = (scope: Scope | Gap): scope is Gap => "gap" in scope;
 const titled = (text: string, test: string) => new RegExp(`\\bit(?:\\.each\\([\\s\\S]*?\\))?\\(\\s*["'\`]${test.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`, "u").test(text);
 
 describe("EP-C5 contractor route separation registry", () => {
-  it("names a wrong-company and a wrong-scope proof for every contractor route, and nothing else", async () => {
+  it("names a wrong-company and a wrong-scope proof for every Next.js contractor route, and nothing else", async () => {
     const keys = await contractorRouteKeys();
     expect(keys.length).toBeGreaterThan(50);
     expect(keys.filter(key => !Object.hasOwn(separationRegistry, key)), "routes with no separation proof").toEqual([]);
@@ -201,8 +200,11 @@ describe("EP-C5 contractor route separation registry", () => {
     for (const [route, e] of Object.entries(separationRegistry)) for (const side of [e.company, e.scope]) if (isGap(side)) expect(side.gap, route).toContain(LATER);
     // Adding a gap is a review decision: update this list in the same change, and remove a line when its proof lands.
     expect(gaps.sort()).toEqual([
+      "company POST /api/contractor/clients/[clientId]/customer-link",
       "company POST /api/contractor/statements/[action]",
       "scope POST /api/contractor/clients/[clientId]/customer-link",
+      "scope POST /api/contractor/jobs/[id]/site-extras/[extraId]/correct",
+      "scope POST /api/contractor/jobs/[id]/site-extras/[extraId]/entitlement",
       "scope POST /api/contractor/jobs/[id]/site-extras/[extraId]/reject",
     ]);
   });
