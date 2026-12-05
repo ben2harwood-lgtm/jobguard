@@ -154,11 +154,12 @@ const aggregateRate = (t: AggregateTotals) => {
 };
 /** Says, per drill-down, whether the returned page holds every contribution behind its figure. */
 function pageState(rows: readonly { stage: string }[], t: AggregateTotals, limit: number) {
-  const complete = stages.every(stage => {
+  // map, then every: every stage is validated even after an earlier stage is legitimately partial.
+  const complete = stages.map(stage => {
     const returned = rows.filter(r => r.stage === stage).length, count = t[stage]?.count ?? 0;
     if (returned > count || returned > limit || (returned < count && returned < limit)) throw new EnterpriseDashboardError("DASHBOARD_INVALID");
     return returned === count;
-  });
+  }).every(Boolean);
   return { limit, complete };
 }
 /** Pure assembly of the bounded database read into the report shape. It is not an authentication boundary. */

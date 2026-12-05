@@ -38,3 +38,13 @@ it("builds the database selection only from the parsed query", () => {
   for (const extra of [{ sql: "x" }, { drilldown: { stage: "captured", offset: 0, limit: 201 } }, { drilldown: { stage: "fee", offset: 0, limit: 1 } }])
     expect(dashboardQueryV1.safeParse({ ...query, ...extra }).success).toBe(false);
 });
+
+it("validates every stage's page even after an earlier stage is legitimately partial (desktop review P2)", () => {
+  // 201 captured sources with a full first page of 200, then an approved figure of 1 whose source row is missing.
+  const partial = aggregate(201, dashboardPageLimits.contributions);
+  const withApproved = { ...partial, totals: { ...partial.totals, approved: { count: 1, known: "100", unknownCount: 0 } } };
+  expect(() => assembleEnterpriseDashboardReport(withApproved, query)).toThrow("DASHBOARD_INVALID");
+  // The same reply with the approved row present is accepted and labelled partial.
+  const complete = { ...withApproved, contributions: [...withApproved.contributions, { ...row(5000), stage: "approved" }] };
+  expect(assembleEnterpriseDashboardReport(complete, query).contributionPage.complete).toBe(false);
+});

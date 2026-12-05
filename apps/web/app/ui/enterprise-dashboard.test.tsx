@@ -2,7 +2,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { assembleEnterpriseDashboardReport, deriveBaseline, enterpriseSignals, projectStoredDashboardBilling } from "@jobguard/core";
-import { BaselineView, DashboardView, EnterpriseDashboard, practiceTeamBindings } from "./enterprise-dashboard";
+import { BaselineView, DashboardView, EnterpriseDashboard, figurePageRequests, figurePageState, practiceTeamBindings } from "./enterprise-dashboard";
 vi.stubGlobal("React", React);
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const query = { version: "enterprise-dashboard-query.v1", from: "2026-01-01T00:00:00Z", until: "2027-01-01T00:00:00Z", dimension: "team", filters: {}, offset: 0, limit: 20 };
@@ -78,4 +78,26 @@ it("gives each figure its own source pages: a partial group figure offers Next, 
   expect(paged).toMatch(/<button type="button">Previous sources<\/button> <button type="button" disabled="">Next sources<\/button>/u);
   // The total's own list is unchanged by the group's page.
   expect(paged.split(`extras ${id(119)}`).length).toBe(2);
+});
+
+it("a page click re-reads both resources and replaces both reports, so a revoked team's figures leave the screen and the export (desktop review P1)", () => {
+  // Every page click sends a full activity read and a full billing read; only the paged figure's resource carries the drill-down.
+  const requests = figurePageRequests(query as never, { resource: "billing", stage: "paid" }, 200);
+  expect(requests.map(r => r.resource)).toEqual(["activity", "billing"]);
+  expect("drilldown" in requests[0]!.query).toBe(false);
+  expect(requests[1]!.query).toMatchObject({ drilldown: { stage: "paid", offset: 200, limit: 200 } });
+  // Before: two teams on screen. The supervisor then loses team 44 and pages a figure: the fresh reads hold team 4 only.
+  const teamB = { ...captured, extraIds: [id(42)], sourceIds: [id(43)], group: id(44) }, twoTotals = { captured: { count: 2, known: "0", unknownCount: 2 } };
+  const before = assembleEnterpriseDashboardReport({ version: "enterprise-dashboard-aggregate.v1", cutoff: facts.cutoff, sourceHash: "b".repeat(64), totals: twoTotals, groupCount: 2,
+    groups: [{ id: id(4), totals: capturedTotals, contributions: [captured] }, { id: id(44), totals: capturedTotals, contributions: [teamB] }], contributions: [captured, teamB], drilldown: null }, query);
+  const billing = projectStoredDashboardBilling(facts, query, [row]), onPage = () => undefined;
+  expect(renderToStaticMarkup(<DashboardView activity={{ report: before, signals }} billing={billing} onPage={onPage}/>)).toContain(id(44));
+  const after = assembleEnterpriseDashboardReport({ version: "enterprise-dashboard-aggregate.v1", cutoff: facts.cutoff, sourceHash: "d".repeat(64), totals: capturedTotals, groupCount: 1,
+    groups: [{ id: id(4), totals: capturedTotals, contributions: [captured] }], contributions: [captured], drilldown: { total: 1, contributions: [captured] } },
+    { ...query, drilldown: { stage: "captured", offset: 0, limit: 200 } });
+  const state = figurePageState({ report: after, signals } as never, billing as never, { resource: "activity", stage: "captured" }, 0);
+  expect(state.activity.report).toBe(after);
+  const html = renderToStaticMarkup(<DashboardView activity={state.activity} billing={state.billing} drill={state.drill} onPage={onPage}/>);
+  expect(html).not.toContain(id(44));
+  expect(html).not.toContain(id(42));
 });

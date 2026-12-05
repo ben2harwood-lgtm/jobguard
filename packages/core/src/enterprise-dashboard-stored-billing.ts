@@ -116,11 +116,12 @@ export function assembleStoredDashboardBilling(raw: unknown, rawQuery: unknown) 
   const row = (r: z.infer<typeof billingRowV1>): Contribution => ({ ...r, allocationIds: [...r.allocationIds].sort(dashboardCompareText),
     exactPence: r.stage === "billed" ? serializeExactPence(exactPence(BigInt(r.exactPence.numerator), BigInt(r.exactPence.denominator))) : r.exactPence });
   const page = (rows: { stage: string }[], t: BillingTotals, limit: number) => {
-    const complete = (["billed", "paid"] as const).every(stage => {
+    // map, then every: every stage is validated even after an earlier stage is legitimately partial.
+    const complete = (["billed", "paid"] as const).map(stage => {
       const returned = rows.filter(r => r.stage === stage).length, count = t[stage]?.count ?? 0;
       if (returned > count || returned > limit || (returned < count && returned < limit)) throw new EnterpriseDashboardError("DASHBOARD_INVALID");
       return returned === count;
-    });
+    }).every(Boolean);
     return { limit, complete };
   };
   const result = { version: "enterprise-dashboard-stored-billing.v2", method, complete: agg.heldCount === 0, held: agg.held,

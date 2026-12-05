@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { BASELINE_METHOD_V1, dashboardDimensions, type dashboardQueryV1 } from "@jobguard/core";
 import { z } from "zod";
 import type { EnterpriseDashboardApplication, EnterpriseBaselineApplication } from "@jobguard/api/workspace";
@@ -30,6 +30,16 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 type Figure = { resource: "activity" | "billing"; stage: string; group?: string | null };
 type Drill = { key: string; offset: number; total: number; rows: unknown[] };
 const drillPage = 200;
+/** The two requests one page click sends: both resources are read again, and only the paged one carries the drill-down. */
+export function figurePageRequests(lastQuery: Query, figure: Figure, offset: number) {
+  const drilled = { ...lastQuery, drilldown: { stage: figure.stage, ...(figure.group === undefined ? {} : { group: figure.group }), offset, limit: drillPage } } as Query;
+  return (["activity", "billing"] as const).map(resource => ({ version: "enterprise-dashboard-request.v1", resource, query: resource === figure.resource ? drilled : lastQuery }));
+}
+/** A page replaces BOTH displayed reports with the fresh, re-authorised reads, so revoked or changed figures never stay on screen or in the export. */
+export function figurePageState(activity: Activity, billing: Billing, figure: Figure, offset: number) {
+  const page = figure.resource === "activity" ? activity.report.drilldown : billing.drilldown;
+  return { activity, billing, drill: page ? { key: figureKey(figure), offset, total: page.total, rows: page.contributions } as Drill : null };
+}
 const figureKey = (f: Figure) => `${f.resource}|${f.stage}|${f.group === undefined ? "*" : f.group ?? "~"}`;
 /** A figure's sources: its first page from the report, or the page last requested for it, with its own page controls. */
 function Sources<T>({ figure, first, total, drill, onPage, render }: { figure: Figure; first: T[]; total: number; drill?: Drill | null | undefined;
@@ -111,7 +121,9 @@ export function EnterpriseDashboard() {
   const [activity, setActivity] = useState<Activity | null>(null), [billing, setBilling] = useState<Billing | null>(null), [baseline, setBaseline] = useState<Baseline | null>(null);
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [batchId, setBatchId] = useState("");
   const [lastQuery, setLastQuery] = useState<Query | null>(null), [drill, setDrill] = useState<Drill | null>(null);
+  const requestSeq = useRef(0);
   async function run(work: () => Promise<void>) {
+    ++requestSeq.current;
     setBusy(true); setMessage("");
     // Clear previously authorized data even if the next request fails after a membership change.
     setActivity(null); setBilling(null); setBaseline(null); setDrill(null);
@@ -129,17 +141,20 @@ export function EnterpriseDashboard() {
   }
   /** Pages one figure through its own drill-down; every request rechecks the session and scope on the server. */
   function pageFigure(figure: Figure, offset: number) {
-    if (!lastQuery) return;
-    const query = { ...lastQuery, drilldown: { stage: figure.stage, ...(figure.group === undefined ? {} : { group: figure.group }), offset, limit: drillPage } } as Query;
+    if (!lastQuery || busy) return;
+    const mine = ++requestSeq.current;
     setBusy(true); setMessage("");
-    void post<Activity | Billing>("dashboard", { version: "enterprise-dashboard-request.v1", resource: figure.resource, query }).then(result => {
-      const page = figure.resource === "activity" ? (result as Activity).report.drilldown : (result as Billing).drilldown;
-      setDrill(page ? { key: figureKey(figure), offset, total: page.total, rows: page.contributions } : null);
+    const [a, b] = figurePageRequests(lastQuery, figure, offset);
+    void Promise.all([post<Activity>("dashboard", a), post<Billing>("dashboard", b)]).then(([activityResult, billingResult]) => {
+      if (mine !== requestSeq.current) return; // a newer load or page owns the screen
+      const next = figurePageState(activityResult, billingResult, figure, offset);
+      setActivity(next.activity); setBilling(next.billing); setDrill(next.drill);
     }).catch((e: unknown) => {
+      if (mine !== requestSeq.current) return;
       // As for a full reload, a refused page clears every previously authorized figure.
       setActivity(null); setBilling(null); setDrill(null);
       setMessage(`Request refused (${e instanceof Error ? e.message : "DASHBOARD_UNAVAILABLE"}). Reload after checking your company session and scope.`);
-    }).finally(() => setBusy(false));
+    }).finally(() => { if (mine === requestSeq.current) setBusy(false); });
   }
   function importHistory(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const data = new FormData(e.currentTarget);

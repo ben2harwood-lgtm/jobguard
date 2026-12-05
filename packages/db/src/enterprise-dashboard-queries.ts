@@ -359,8 +359,10 @@ SELECT EXISTS(SELECT 1 FROM grants) authorized,
    'contributions',coalesce((SELECT jsonb_agg(${billingRowJson("d")} ORDER BY d.drill_rank) FROM billing_drill d
     WHERE d.drill_rank>(sel.p->'drill'->>'offset')::bigint AND d.drill_rank<=(sel.p->'drill'->>'offset')::bigint+(sel.p->'drill'->>'limit')::bigint),'[]'::jsonb)) END FROM sel),
   'heldCount',(SELECT count(*) FROM billing_rows b WHERE NOT (b.content->>'complete')::boolean),
-  'held',(SELECT CASE WHEN count(*)<=${dashboardInputBound} THEN coalesce(jsonb_agg(jsonb_build_object('extraId',b.extra_id,'runId',b.content->'runId') ORDER BY b.export_line_id COLLATE "C"),'[]'::jsonb) END
-   FROM billing_rows b WHERE NOT (b.content->>'complete')::boolean)
+  -- Count first; the held list is aggregated only at or under the bound (above it the caller refuses as too large).
+  'held',CASE WHEN (SELECT count(*) FROM billing_rows b WHERE NOT (b.content->>'complete')::boolean)<=${dashboardInputBound}
+   THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('extraId',b.extra_id,'runId',b.content->'runId') ORDER BY b.export_line_id COLLATE "C"),'[]'::jsonb)
+    FROM billing_rows b WHERE NOT (b.content->>'complete')::boolean) END
  ) END billing_report,
  CASE WHEN ${resourceIs("activity")} AND k.members<=${dashboardInputBound} AND k.visits<=${dashboardInputBound} THEN jsonb_build_object('version','enterprise-dashboard-facts.v1',
   'cutoff',to_char((SELECT cutoff FROM sel) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
