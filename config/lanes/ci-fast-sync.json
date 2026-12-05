@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ci-fast-sync": {
+      "branches": [
+        "claude/project-thread-h334d4-ci"
+      ],
+      "note": "CI cost fix: pull requests run only quick checks on each push; core-db and web-shards run on main and on a pull request with the full-ci label. checks fails until the heavy suites have run.",
+      "test": "node --test tools/dependency-audit.test.mjs",
+      "allow": [
+        ".github/workflows/ci.yml"
+      ]
+    }
+  }
+}

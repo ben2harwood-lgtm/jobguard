@@ -1,7 +1,7 @@
 name: CI
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   push:
     branches: [main]
 permissions:
@@ -10,6 +10,10 @@ permissions:
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# Cost rule (5 Dec 2026): a pull request runs only the quick checks (core-checks, secrets, dependency-review) on every push.
+# The heavy jobs (core-db, web-shards: about 3,300 hosted minutes per full run) run on main, and on a pull request only once it carries the "full-ci" label.
+# Until then the final `checks` job fails with a clear message, so auto-merge cannot land a pull request that skipped them.
+# Adding the label starts a full run; a later push re-runs everything while the label stays, so remove the label after each push you do not want a full run for.
 # CI_MAC_RUNNER (repo variable, e.g. "mac-vm") sends the short jobs (gates, bundle) to Ben's self-hosted Linux runners.
 # Empty or unset, or a pull request from a fork: everything stays on GitHub-hosted runners.
 jobs:
@@ -45,6 +49,7 @@ jobs:
       - run: node --test tools/*.test.mjs
       - run: pnpm exec turbo run test --filter='!@jobguard/db'
   core-db:
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
     strategy:
       fail-fast: false
       matrix:
@@ -86,10 +91,11 @@ jobs:
         run: |
           printf 'core-checks: %s\ncore-db: %s\n' "${CORE_CHECKS:-}" "${CORE_DB:-}"
           if [ "${CORE_CHECKS:-}" != "success" ] ||
-             [ "${CORE_DB:-}" != "success" ]; then
+             { [ "${CORE_DB:-}" != "success" ] && [ "${CORE_DB:-}" != "skipped" ]; }; then
             exit 1
           fi
   web-shards:
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
     strategy:
       fail-fast: false
       matrix:
@@ -146,7 +152,7 @@ jobs:
           WEB_SHARDS: ${{ needs.web-shards.result }}
         run: |
           printf 'web-shards: %s\n' "${WEB_SHARDS:-}"
-          if [ "${WEB_SHARDS:-}" != "success" ]; then
+          if [ "${WEB_SHARDS:-}" != "success" ] && [ "${WEB_SHARDS:-}" != "skipped" ]; then
             exit 1
           fi
   checks:
@@ -161,7 +167,12 @@ jobs:
           WEB: ${{ needs.web.result }}
           SECRETS: ${{ needs.secrets.result }}
           DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
+          HEAVY_RAN: ${{ needs.web.result == 'success' && contains(needs.core.result, 'success') && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
         run: |
+          if [ "${HEAVY_RAN:-}" != "true" ]; then
+            echo "Quick checks only: add the full-ci label to run the database and browser suites before merge."
+            exit 1
+          fi
           printf 'core: %s\nweb: %s\nsecrets: %s\ndependency-review: %s\n' "${CORE:-}" "${WEB:-}" "${SECRETS:-}" "${DEPENDENCY_REVIEW:-}"
           if [ "${CORE:-}" != "success" ] ||
              [ "${WEB:-}" != "success" ] ||
