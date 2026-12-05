@@ -1,4 +1,4 @@
-# Enterprise R1 D6: connector exceptions screen (plan, rev 1)
+# Enterprise R1 D6: connector exceptions screen (plan, rev 2)
 
 **Piece:** D6 in `ENTERPRISE-R1-PLAN.md` workstream D. **Build needs:** A4c (frozen intake, landed in #1197). **Full pass needs:** D4 or D5 (named adapters), so this build is made-up data only.
 **Done when (plan text):** an operator can explain and clear every rejected record.
@@ -60,8 +60,8 @@ One definer read, `app.connector_exceptions(p_session uuid)`, in the same style 
 
 Named-system adapters (D4, D5), real endpoints, alerts or emails about exceptions, editing or deleting staged facts, and resending refused intake.
 
-## 8. Questions for the plan check
+## 8. Decisions (builder, rev 2; Ben wants builders to decide)
 
-1. Is a second token-verifying definer (`note_refusal`) acceptable, or should refusals be recorded only for the machine path, where the request is already authenticated before staging?
-2. Is a rollback-based dry run acceptable given the promotion's advisory locks? The proposal takes the same tenant lock, so a dry run waits behind a real promotion and never runs beside it.
-3. Should "acknowledge" for quarantine be finance-only?
+1. **Refused intake is recorded on both the push path and the machine path, through `note_refusal`.** It re-verifies the binding token exactly as `intake` does and writes nothing for an unverified token, so only an authenticated binding can add to its own company's list. The machine path already authenticates before staging and calls the same routine. Recording only machine refusals would leave webhook and SFTP refusals invisible, which defeats the screen.
+2. **The dry run is rollback-based.** It takes the same tenant advisory lock as promotion, so it waits behind a real promotion and never runs beside one. Totals come from the promotion code itself, so they cannot drift. A test proves that no row survives in any affected table.
+3. **Acknowledging a quarantine row is finance-only.** It concerns billed money facts. Acknowledging a refused intake row is office manager or connector admin. Both are checked in the database.
