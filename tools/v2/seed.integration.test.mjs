@@ -2570,6 +2570,196 @@ test("a copy of a generate command that loses the receipt race to an unchanged-i
   await verifyTenantChain(context.tenantId);
 });
 
+// V2-D4B · appended packet proofs. Uses the suite's cached builder and second-firm sessions.
+import { CREW_BRIEF_CONTENT_VERSION, CrewBriefTranslationRepository, briefTextsForTranslation } from "../../packages/db/dist/index.js";
+
+// D4 (#1139) takes the access window only as days and times; a counter keeps each rehearsal a new brief version.
+let rehearsals = 0;
+const rehearsalWindow = () => { const n = rehearsals++; return `Sundays 05:${String(n).padStart(2, "0")} to 06:00`; };
+async function translationSetup() {
+  const setup = await briefSetup();
+  const [previous] = await setup.crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" });
+  const brief = await setup.crewBriefs.generate(jobId, setup.command("tiler", {
+    expectedVersion: previous?.version ?? 0, accessWindow: rehearsalWindow(),
+  }));
+  const { crewBriefTranslations } = createWorkspaceApplication({ pool: runtime, sessionId: setup.owner.sessionId });
+  const command = { version: "v2-crew-brief-translation-command.v1", commandId: randomUUID(),
+    trade: brief.trade, expectedVersion: brief.version, lang: "pl" };
+  const query = { version: "v2-crew-brief-translation-query.v1", trade: brief.trade,
+    expectedVersion: brief.version, lang: "pl" };
+  return { ...setup, brief, translations: crewBriefTranslations, translationCommand: command, translationQuery: query };
+}
+const translationEvents = async commandId => (await admin.query(`SELECT actor_ref, payload FROM app.audit_event
+  WHERE event_type = 'v2.crew_brief.translated' AND subject_ref = $1 AND payload->'references'->>'commandId' = $2`,
+[jobId, commandId])).rows;
+const translationCount = async commandId => (await admin.query(`SELECT count(*)::int AS count
+  FROM app.v2_crew_brief_translation WHERE job_id = $1 AND command_id = $2`, [jobId, commandId])).rows[0].count;
+
+test("D4B translates and reloads offline, audits once, replays without writes and refuses changed commands and versions", async () => {
+  const { owner, brief, crewBriefs, translations, translationCommand: command, translationQuery: query } = await translationSetup();
+  await assert.rejects(translations.read(jobId, query), { code: "NOT_FOUND" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = () => { throw new Error("Translation must never use the network"); };
+  try {
+    const [saved, replay] = await Promise.all([translations.translate(jobId, command), translations.translate(jobId, command)]);
+    assert.deepEqual(saved, replay);
+    assert.equal(saved.provider, "fake"); assert.equal(saved.briefVersion, brief.version);
+    assert.equal(saved.actorMembershipId, owner.membershipId);
+    assert.deepEqual(briefTextsForTranslation(saved.content), briefTextsForTranslation(brief.content).map(text => `[pl] ${text}`));
+    assert.equal(saved.sourceTextHash, createHash("sha256").update(JSON.stringify(briefTextsForTranslation(brief.content))).digest("hex"));
+    assert.deepEqual(saved.content.photos, brief.content.photos);
+    assert.deepEqual(saved.content.tasks.map(task => [task.owner, task.scope.quantity, task.scope.unit, task.scopeItemId, task.taskKey]),
+      brief.content.tasks.map(task => [task.owner, task.scope.quantity, task.scope.unit, task.scopeItemId, task.taskKey]));
+    assert.equal(await translationCount(command.commandId), 1);
+    const events = await translationEvents(command.commandId);
+    assert.equal(events.length, 1); assert.equal(events[0].actor_ref, `membership:${owner.membershipId}`);
+    assert.equal(events[0].payload.references.commandId, command.commandId);
+    assert.equal(events[0].payload.references.briefVersion, String(brief.version));
+    assert.equal("version" in events[0].payload.references, false);
+    // The hex hashes can contain letter runs such as "fee", so check them by shape and the text regex on the rest.
+    assert.match(events[0].payload.hashes.trade, /^[0-9a-f]{64}$/u);
+    assert.equal(events[0].payload.hashes.sourceText, saved.sourceTextHash);
+    assert.doesNotMatch(JSON.stringify({ ...events[0].payload, hashes: undefined }), /\b(?:tiler|Translation rehearsal|owner|splashback|price|fee)\b/iu);
+    const reopened = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId }).crewBriefTranslations;
+    assert.deepEqual(await reopened.read(jobId, query), saved);
+    assert.deepEqual(await reopened.translate(jobId, command), saved);
+    assert.deepEqual(await translationEvents(command.commandId), events);
+    assert.equal(await translationCount(command.commandId), 1);
+    for (const patch of [{ lang: "ro" }, { expectedVersion: brief.version + 1 }, { trade: "decorator" }]) {
+      await assert.rejects(translations.translate(jobId, { ...command, ...patch }), { code: "CREW_BRIEF_TRANSLATION_COMMAND_CONFLICT" });
+    }
+    await assert.rejects(translations.translate(jobId, { ...command, commandId: randomUUID() }), { code: "CREW_BRIEF_TRANSLATION_EXISTS_CONFLICT" });
+    await assert.rejects(translations.translate(jobId, { ...command, lang: "xx" }), { code: "CREW_BRIEF_TRANSLATION_INVALID_COMMAND" });
+    const [english] = await crewBriefs.read(jobId, { ...briefQuery, trade: brief.trade });
+    assert.deepEqual(english.content, brief.content, "English remains the unchanged source of record");
+    const next = await crewBriefs.generate(jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+      trade: brief.trade, expectedVersion: brief.version, accessWindow: "Saturdays 09:00 to 12:00", photoIds: [] });
+    await assert.rejects(translations.translate(jobId, { ...command, commandId: randomUUID(), lang: "ro" }),
+      { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" });
+    // Codex P2 on 1f3b8cf: an exact replay writes nothing and, once a newer brief exists, hands back no old content.
+    await assert.rejects(translations.translate(jobId, command), { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
+      "old exact replay is refused after a new brief");
+    assert.equal(await translationCount(command.commandId), 1);
+    assert.deepEqual(await translationEvents(command.commandId), events, "the refused replay appends nothing");
+    await assert.rejects(translations.read(jobId, { ...query, expectedVersion: next.version }), { code: "NOT_FOUND" });
+    const updated = await translations.translate(jobId, { ...command, commandId: randomUUID(), expectedVersion: next.version });
+    assert.notEqual(updated.sourceTextHash, saved.sourceTextHash);
+    assert.equal(updated.content.accessWindow, "[pl] Saturdays 09:00 to 12:00");
+  } finally { globalThis.fetch = originalFetch; }
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await verifyTenantChain(context.tenantId);
+});
+
+// D4 (#1139): a brief made under older rules comes back with no content; its words must not be translated or shown.
+test("D4B neither translates nor shows a brief made under older brief rules", async () => {
+  const { brief, translations, translationCommand: command, translationQuery: query } = await translationSetup();
+  const saved = await translations.translate(jobId, command);
+  // A test administrator skips triggers to stand in for a brief and translation stored under the v2 contract.
+  const older = async (table, column) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      const { rowCount } = await admin.query(`UPDATE app.${table} SET ${column} = jsonb_set(${column}, '{version}', '"v2-crew-brief.v2"')
+        WHERE (tenant_id, job_id, trade, expected_version) = ($1, $2, $3, $4)`, [DEMO_TENANT_ID, jobId, brief.trade, brief.version - 1]);
+      assert.ok(rowCount >= 1);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await older("v2_crew_brief_translation", "content");
+  await assert.rejects(translations.read(jobId, query), { code: "NOT_FOUND" }, "a translation of older brief content is not shown");
+  await assert.rejects(translations.translate(jobId, command), { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
+    "an exact replay does not hand back older brief content");
+  await older("v2_crew_brief", "content");
+  await assert.rejects(translations.translate(jobId, { ...command, commandId: randomUUID(), lang: "ro" }),
+    { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" }, "older brief content does not cross the translation port");
+  assert.equal(saved.content.version, CREW_BRIEF_CONTENT_VERSION);
+});
+
+test("D4B rolls back the translation AND the appended event on a forced failure after audit", async () => {
+  const { owner, translationCommand: command } = await translationSetup();
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const failing = { async connect() {
+    const client = await runtime.connect();
+    const query = client.query.bind(client);
+    client.query = async (sql, ...rest) => {
+      const result = await query(sql, ...rest);
+      if (typeof sql === "string" && sql.includes("app.append_audit(")) throw Object.assign(new Error("forced after audit"), { code: "FORCED" });
+      return result;
+    };
+    const release = client.release.bind(client);
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  await assert.rejects(new CrewBriefTranslationRepository(failing).translate(context, jobId, owner.sessionId, command), { code: "FORCED" });
+  assert.equal(await translationCount(command.commandId), 0);
+  assert.deepEqual(await translationEvents(command.commandId), []);
+  await verifyTenantChain(context.tenantId);
+});
+
+test("D4B is immutable, fake-only, forced-RLS and invisible to the second firm for SELECT/INSERT/UPDATE/DELETE", async () => {
+  const { owner, translations, translationCommand: command, translationQuery: readQuery } = await translationSetup();
+  await translations.translate(jobId, command);
+  const other = await signIn("second-builder");
+  const outsider = createWorkspaceApplication({ pool: runtime, sessionId: other.sessionId }).crewBriefTranslations;
+  await assert.rejects(outsider.read(jobId, readQuery), { code: "NOT_FOUND" });
+  await assert.rejects(outsider.translate(jobId, command), { code: "NOT_FOUND" });
+  const { context: ownerContext } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { context: otherContext } = await authenticatePracticeSession(runtime, other.sessionId);
+  const sql = (context, statement, params) => withTenant(runtime, context, db => db.$client.query(statement, params));
+  const table = "app.v2_crew_brief_translation";
+  const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced,
+    relowner::regrole::text AS owner, has_table_privilege('jobguard_runtime', oid, 'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime', oid, 'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime', oid, 'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_identity', oid, 'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+    has_table_privilege('jobguard_worker', oid, 'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_infrastructure', oid, 'SELECT,INSERT,UPDATE,DELETE') AS infra_access
+    FROM pg_class WHERE oid = $1::regclass`, [table]);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+    identity_access: false, worker_access: false, infra_access: false });
+  const firmLock = await admin.query(`SELECT permissive, cmd, roles::text[] AS roles FROM pg_policies
+    WHERE schemaname = 'app' AND tablename = 'v2_crew_brief_translation' AND policyname = 'v2_practice_firm'`);
+  assert.deepEqual(firmLock.rows, [{ permissive: "RESTRICTIVE", cmd: "ALL", roles: ["jobguard_runtime"] }]);
+  const select = `SELECT * FROM ${table} WHERE job_id = $1`;
+  assert.ok((await sql(ownerContext, select, [jobId])).rowCount > 0);
+  assert.equal((await runtime.query(select, [jobId])).rowCount, 0);
+  for (const context of [otherContext, other.realContext]) {
+    assert.equal((await sql(context, select, [jobId])).rowCount, 0);
+    await assert.rejects(sql(context, `INSERT INTO ${table}
+      (tenant_id,job_id,trade,expected_version,lang,provider,command_id,content,source_text_hash,actor_membership_id)
+      VALUES ($1,$2,$3,$4,'ro','fake',$5,'{}',$6,$7)`,
+    [DEMO_TENANT_ID, jobId, command.trade, command.expectedVersion - 1, randomUUID(), "a".repeat(64), owner.membershipId]),
+    { code: "42501", message: /row-level security policy/u });
+  }
+  for (const context of [ownerContext, otherContext, other.realContext]) {
+    await assert.rejects(sql(context, `UPDATE ${table} SET provider = 'fake' WHERE job_id = $1`, [jobId]), { code: "42501" });
+    await assert.rejects(sql(context, `DELETE FROM ${table} WHERE job_id = $1`, [jobId]), { code: "42501" });
+  }
+  await assert.rejects(sql(ownerContext, `INSERT INTO ${table}
+    (tenant_id,job_id,trade,expected_version,lang,provider,command_id,content,source_text_hash,actor_membership_id)
+    SELECT tenant_id,job_id,trade,expected_version,'ro','live',$2,content,source_text_hash,actor_membership_id
+    FROM ${table} WHERE command_id = $1`, [command.commandId, randomUUID()]), { code: "23514" });
+});
+
+test("D4B route has a builder positive control and refuses absent, invalid, unissued and second-firm sessions", async () => {
+  const { owner, translationCommand: command, translationQuery: query } = await translationSetup();
+  const path = `/api/v2-backend/jobs/${jobId}/crew-briefs/translation`;
+  const search = `?${new URLSearchParams({ trade: query.trade, version: String(query.expectedVersion), lang: query.lang })}`;
+  const saved = await json(await request(path, { cookies: owner.cookies, body: command }));
+  assert.equal(saved.provider, "fake");
+  assert.deepEqual(await json(await request(path + search, { cookies: owner.cookies })), saved);
+  assert.deepEqual(await json(await request(path, { cookies: owner.cookies, body: command })), saved);
+  const other = await signIn("second-builder");
+  for (const cookies of [undefined, "jg_session=made-up", `jg_session=${randomUUID()}`, other.cookies]) {
+    for (const options of [{}, { body: { ...command, commandId: randomUUID() } }]) {
+      const response = await request(path + (options.body ? "" : search), { ...options, cookies });
+      assert.ok([401, 403, 404].includes(response.status));
+      assert.ok(["UNAUTHENTICATED", "TENANT_FORBIDDEN", "FORBIDDEN", "NOT_FOUND"].includes((await response.json()).code));
+    }
+  }
+  // Rule 29 (cases a, b, c, d) for this GET is the "D4B rule 29" test below. Never sign out the shared session here.
+});
+
 // V2-C3C (Q28, migration 2027): firm-owned crew records and assigneeRef on work-plan-edit.v1.
 const crewTable = "app.v2_crew_contact";
 const crewCommand = (changes = {}) => ({ version: "crew-contact.v1", commandId: randomUUID(), crewId: randomUUID(),
@@ -2755,11 +2945,168 @@ test("D5B-B with C3C: a brief names the assigned crew record only by id, and goe
   assert.doesNotMatch(JSON.stringify((await latest()).content), /Alex/u);
 });
 
+// D4B, desktop Codex P2 on 9cc23c0: a translation is only for the trade's current brief. A plan change in another tab,
+// or a newer brief, outdates it on the server, so neither a saved translation nor a new one is handed out for it.
+test("D4B: a brief outdated by a plan change or a newer brief is neither shown translated nor translated", async () => {
+  const { brief, crewBriefs, workPlan, translations, translationCommand: command, translationQuery: query } = await translationSetup();
+  const stale = { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" };
+  const saved = await translations.translate(jobId, command);
+  assert.deepEqual(await translations.read(jobId, query), saved, "positive control: the current brief's translation opens");
+  const crew = crewApp((await signIn("builder")).sessionId);
+  const someone = await crew.record(crewCommand({ displayName: "Translation Fictional", phone: "07700900791" }));
+  const plan = await workPlan.read(jobId, planQuery);
+  await workPlan.edit(jobId, planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { assigneeRef: someone.crewId }));
+  assert.equal((await crewBriefs.read(jobId, { ...briefQuery, trade: brief.trade }))[0].current, false);
+  await assert.rejects(translations.read(jobId, query), stale, "a plan change hides the old translation");
+  const before = await translationEvents(command.commandId);
+  await assert.rejects(translations.translate(jobId, command), stale, "an exact replay hands back no outdated translation");
+  assert.deepEqual(await translationEvents(command.commandId), before, "and writes nothing");
+  // Desktop Codex P1 at e73d5b9: a refused translation of an outdated brief leaves no row and no audit event.
+  const refused = randomUUID();
+  await assert.rejects(translations.translate(jobId, { ...command, commandId: refused, lang: "ro" }), stale);
+  assert.equal(await translationCount(refused), 0, "the refused translation is not saved");
+  assert.deepEqual(await translationEvents(refused), [], "and is not audited");
+  const next = await crewBriefs.generate(jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+    trade: brief.trade, expectedVersion: brief.version, accessWindow: rehearsalWindow(), photoIds: [] });
+  const fresh = await translations.translate(jobId, { ...command, commandId: randomUUID(), expectedVersion: next.version });
+  const freshQuery = { ...query, expectedVersion: next.version };
+  assert.deepEqual(await translations.read(jobId, freshQuery), fresh);
+  await crewBriefs.generate(jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+    trade: brief.trade, expectedVersion: next.version, accessWindow: rehearsalWindow(), photoIds: [] });
+  await assert.rejects(translations.read(jobId, freshQuery), stale, "a newer brief hides the older brief's translation");
+});
+
+// D4B, desktop Codex P2 on f79341c: the freshness check runs under the job lock, so a plan edit queued ahead of a
+// translation is seen by it. An administrator holds the lock, the edit queues first, then the translation.
+test("D4B: a plan edit that lands just before a translation's lock outdates that translation", async () => {
+  const { brief, workPlan, translations, translationCommand: command } = await translationSetup();
+  const crew = crewApp((await signIn("builder")).sessionId);
+  const someone = await crew.record(crewCommand({ displayName: "Race Fictional", phone: "07700900792" }));
+  const plan = await workPlan.read(jobId, planQuery);
+  const waiting = async count => {
+    for (let waited = 0; ; waited += 25) {
+      const { rows: [{ n }] } = await admin.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query LIKE '%quote_draft%FOR UPDATE%'`);
+      if (n >= count) return;
+      assert.ok(waited < 10000, `${count} sessions wait on the job lock`);
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  };
+  const lockPool = new Pool({ connectionString: migrationUrl, max: 1 });
+  const holder = await lockPool.connect();
+  let edit, translate;
+  const raced = randomUUID();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [DEMO_TENANT_ID, jobId]);
+    edit = workPlan.edit(jobId, planEdit(plan, plan.tasks.find(task => task.key === "tiling-tile"), { assigneeRef: someone.crewId }));
+    await waiting(1);
+    translate = translations.translate(jobId, { ...command, commandId: raced, lang: "ro" });
+    await waiting(2);
+  } finally { await holder.query("COMMIT"); holder.release(); await lockPool.end(); }
+  await edit;
+  await assert.rejects(translate, { code: "CREW_BRIEF_TRANSLATION_VERSION_CONFLICT" },
+    "the translation sees the edit that took the lock first");
+  assert.equal(await translationCount(raced), 0, "the refused translation is not saved");
+  assert.deepEqual(await translationEvents(raced), [], "and is not audited");
+  await assert.rejects(translations.read(jobId, { version: "v2-crew-brief-translation-query.v1", trade: brief.trade,
+    expectedVersion: brief.version, lang: "ro" }), { code: "NOT_FOUND" },
+  "no copy of the outdated version was made, so none is shown");
+});
+
+// Codex P1 on 1f3b8cf: the freshness check never waits for a second pooled connection while holding the first.
+// Four requests on the three-connection runtime pool, one holding the job lock and the rest waiting on it, all settle.
+test("D4B: concurrent translations at the pool limit all settle", async () => {
+  const { brief, translations, translationCommand: command } = await translationSetup();
+  const requests = Array.from({ length: 4 }, () => translations.translate(jobId, { ...command, commandId: randomUUID() }));
+  const outcome = await Promise.race([Promise.allSettled(requests),
+    new Promise(resolve => setTimeout(() => resolve("stalled"), 20000).unref())]);
+  assert.notEqual(outcome, "stalled", "no request waits forever for a pooled connection");
+  assert.equal(outcome.filter(result => result.status === "fulfilled").length, 1, "one translation is made");
+  for (const result of outcome.filter(result => result.status === "rejected")) {
+    assert.equal(result.reason.code, "CREW_BRIEF_TRANSLATION_EXISTS_CONFLICT");
+  }
+  assert.equal(outcome.find(result => result.status === "fulfilled").value.briefVersion, brief.version);
+});
+
+// Desktop Codex P1 at a6ad57f: a translation command id is spent once per tenant. Reused on another job, one after
+// the other or at the same moment, it makes exactly one translation and one audit event, and the other is refused.
+test("D4B: a translation command id reused on another job conflicts, in turn or at once", async () => {
+  const live = async () => {
+    const { jobId: job, sessionId } = await pxLiveJob(["Tiling"], ["Tile the command reuse porch"]);
+    const app = createWorkspaceApplication({ pool: runtime, sessionId });
+    await app.workPlan.read(job, planQuery);
+    const brief = await app.crewBriefs.generate(job, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+      trade: "tiler", expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] });
+    return { job, translations: app.crewBriefTranslations, version: brief.version };
+  };
+  const [first, second] = [await live(), await live()];
+  const command = (target, commandId) => target.translations.translate(target.job, {
+    version: "v2-crew-brief-translation-command.v1", commandId, trade: "tiler", expectedVersion: target.version, lang: "pl" });
+  const counts = async commandId => {
+    const { rows: [row] } = await admin.query(`SELECT
+      (SELECT count(*)::int FROM app.v2_crew_brief_translation WHERE command_id = $1) AS rows,
+      (SELECT count(*)::int FROM app.audit_event WHERE event_type = 'v2.crew_brief.translated'
+        AND payload->'references'->>'commandId' = $1::text) AS events`, [commandId]);
+    return row;
+  };
+  const conflict = { code: "CREW_BRIEF_TRANSLATION_COMMAND_CONFLICT" };
+  const inTurn = randomUUID();
+  const saved = await command(first, inTurn);
+  await assert.rejects(command(second, inTurn), conflict, "the second job can't reuse the first job's command id");
+  assert.deepEqual(await command(first, inTurn), saved, "positive control: the first job's exact replay still answers");
+  assert.deepEqual(await counts(inTurn), { rows: 1, events: 1 });
+  const [third, fourth] = [await live(), await live()];
+  const atOnce = randomUUID();
+  const outcome = await Promise.allSettled([command(third, atOnce), command(fourth, atOnce)]);
+  assert.equal(outcome.filter(result => result.status === "fulfilled").length, 1, "one of the two is made");
+  assert.equal(outcome.find(result => result.status === "rejected").reason.code, conflict.code);
+  assert.deepEqual(await counts(atOnce), { rows: 1, events: 1 });
+});
+
+// Desktop Codex P3 at a6ad57f: a trade Postgres can't store is a typed refusal, and an uppercase job id is audited
+// under the job's own lowercase id.
+test("D4B: a NUL in the trade is an invalid request, and the audit subject is the job's lowercase id", async () => {
+  const { jobId: job, sessionId } = await pxLiveJob(["Tiling"], ["Tile the audit subject porch"]);
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  await app.workPlan.read(job, planQuery);
+  const brief = await app.crewBriefs.generate(job, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+    trade: "tiler", expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] });
+  const base = { version: "v2-crew-brief-translation-command.v1", trade: "tiler", expectedVersion: brief.version, lang: "pl" };
+  await assert.rejects(app.crewBriefTranslations.translate(job, { ...base, commandId: randomUUID(), trade: "til\0er" }),
+    { code: "CREW_BRIEF_TRANSLATION_INVALID_COMMAND" });
+  await assert.rejects(app.crewBriefTranslations.read(job, { version: "v2-crew-brief-translation-query.v1",
+    trade: "til\0er", expectedVersion: brief.version, lang: "pl" }), { code: "CREW_BRIEF_TRANSLATION_INVALID_QUERY" });
+  const commandId = randomUUID();
+  await app.crewBriefTranslations.translate(job.toUpperCase(), { ...base, commandId });
+  const { rows } = await admin.query(`SELECT subject_ref FROM app.audit_event WHERE event_type = 'v2.crew_brief.translated'
+    AND payload->'references'->>'commandId' = $1`, [commandId]);
+  assert.deepEqual(rows.map(row => row.subject_ref), [job.toLowerCase()]);
+});
+
 // Rule 29 for D5B-B's crew-briefs GET. It reads the plan (and opens it on first read), so it runs here, after the
 // plan tests, not in SX's early fixed list; joining sxRoutes puts it in the final signed-out case (c) too.
 test("D5B-B rule 29: the crew-briefs GET has a working positive control, then refuses cases a, b and d", async t => {
   const route = { path: `/api/v2-backend/jobs/${jobId}/crew-briefs`, tenantId: DEMO_TENANT_ID,
     expect: body => { assert.ok(Array.isArray(body.trades) && body.trades.length); assert.ok(Array.isArray(body.briefs)); } };
+  const observed = await assertBuilderRouteRefuses({ request: sxRequest, signIn, route });
+  for (const result of observed) t.diagnostic(`SX web ${route.path} ${result.case}: ${result.status} ${result.code}`);
+  sxRoutes.push(route);
+});
+
+// Rule 29 for D4B's translation GET (desktop Codex P1 on 904fc87). It uses a live job of its own, so no later plan
+// edit or brief on the shared job can outdate the saved translation before SX's final signed-out case (c).
+test("D4B rule 29: the translation GET has a working positive control, then refuses cases a, b and d", async t => {
+  const { jobId: ownJob, sessionId } = await pxLiveJob(["Tiling"], ["Tile the translation rehearsal porch"]);
+  const { workPlan, crewBriefs, crewBriefTranslations } = createWorkspaceApplication({ pool: runtime, sessionId });
+  await workPlan.read(ownJob, planQuery);
+  const brief = await crewBriefs.generate(ownJob, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+    trade: "tiler", expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] });
+  const saved = await crewBriefTranslations.translate(ownJob, { version: "v2-crew-brief-translation-command.v1",
+    commandId: randomUUID(), trade: "tiler", expectedVersion: brief.version, lang: "pl" });
+  const search = new URLSearchParams({ trade: "tiler", version: String(brief.version), lang: "pl" });
+  const route = { path: `/api/v2-backend/jobs/${ownJob}/crew-briefs/translation?${search}`, tenantId: DEMO_TENANT_ID,
+    expect: body => { assert.equal(body.commandId, saved.commandId); assert.equal(body.lang, "pl"); } };
   const observed = await assertBuilderRouteRefuses({ request: sxRequest, signIn, route });
   for (const result of observed) t.diagnostic(`SX web ${route.path} ${result.case}: ${result.status} ${result.code}`);
   sxRoutes.push(route);

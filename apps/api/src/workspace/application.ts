@@ -1,3 +1,4 @@
+import { CrewBriefTranslationApplication } from "./crew-brief-translation.application.js";
 // V2-K2A
 import { CalendarFeedApplication } from "./calendar-feed.application.js";
 import { CommercialIntegrityV3Application } from "../commercial-integrity-v3.application.js";
@@ -129,7 +130,10 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const siteAttendance = new SiteAttendanceApplication(dependencies.pool, dependencies.sessionId);
   // V2-C6 add a line to a quote before it is sent.
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
-  return Object.freeze({ crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), planClashes,
+  return Object.freeze({
+    // V2-D4B: request-scoped practice translation.
+    crewBriefTranslations: new CrewBriefTranslationApplication(dependencies.pool, dependencies.sessionId),
+    crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), planClashes,
     // V2-K2A: builder calendar link; no outbound actions.
     calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
