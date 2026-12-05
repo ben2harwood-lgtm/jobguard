@@ -1,6 +1,6 @@
 // EP-D2: hand-worked expected outcomes (docs/contracts/connector-expected-outcomes-v1.md) fed through the existing
 // made-up-data paths. Expected values come from the fixture, never from the code under test. Cases whose stored result
-// is only reachable through PostgreSQL are listed as skipped "not run here" so the D3 groundwork can judge them.
+// is only reachable through PostgreSQL run in the D3 PostgreSQL suites; this file checks each is named there.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
@@ -16,7 +16,13 @@ import { createSyntheticBillingAdapter } from "./billing.adapters.js";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const fx: any = JSON.parse(readFileSync(new URL("../../../../docs/fixtures/connector-expected-outcomes-v1.json", import.meta.url), "utf8"));
 const caseOf = (id: string) => fx.cases.find((c: any) => c.id === id);
-const pgOnly = (id: string, what: string) => it.skip(`${id} NOT RUN HERE (PostgreSQL path, for D3): ${what}`, () => undefined);
+// EP-D3: each stored-path answer runs on real PostgreSQL in packages/db/test/connector-expected-outcomes*.integration.test.ts.
+// This file only checks that every case it hands over is named there, so no stored answer goes unjudged.
+const storedSuites = ["connector-expected-outcomes.integration.test.ts", "connector-expected-outcomes-billing.integration.test.ts"]
+  .map(name => readFileSync(new URL(`../../../../packages/db/test/${name}`, import.meta.url), "utf8")).join("\n");
+const pgOnly = (id: string, what: string) => it(`${id} stored path runs in the D3 PostgreSQL suite: ${what}`, () => {
+  expect(storedSuites).toMatch(new RegExp(`(it|describe)\\(\\s*"${id} `, "u"));
+});
 
 // --- exact fractions, only to compare and to apply the plan's Q formula (BUILD_PLAN §9.1.9) ---
 type F = { n: bigint; d: bigint };

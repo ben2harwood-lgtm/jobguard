@@ -1,11 +1,5 @@
 {
   "version": "connector-intake-freeze.v1",
-  "kinds": [
-    "billing_status",
-    "export_delivery",
-    "materials_issue",
-    "work_order"
-  ],
   "refusalCode": "CONNECTOR_INPUT_REFUSED",
   "profile": {
     "maxBytes": 16384,
