@@ -84,10 +84,10 @@ export class OperativeAccessApplication {
   private sessionDigest(credentials: TenantRequestCredentials): string {
     return this.provider.digest(`session:${credentials.sessionToken}`);
   }
-  private async owner(credentials: TenantRequestCredentials, requestedTenantId: string): Promise<void> {
+  private owner(credentials: TenantRequestCredentials, requestedTenantId: string) {
     this.requireOrigin(credentials.origin);
     // Verified session, CSRF and membership first; SQL re-derives the owner under the tenant lock.
-    await resolveVerifiedTenantContext(this.provider, { ...credentials, requestedTenantId }, this.allowedOrigin);
+    return resolveVerifiedTenantContext(this.provider, { ...credentials, requestedTenantId }, this.allowedOrigin);
   }
   private async inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.provider.repository.pool.connect();
