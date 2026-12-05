@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-d3": {
+      "branches": [
+        "claude/ep-d3-41auxy"
+      ],
+      "note": "EP-D3: generic connector groundwork. Runs D2's stored-path answers (EO-01..EO-04, EO-06, EO-07, EO-11, EO-13) on real PostgreSQL, replaces the text SQL freeze with a live catalog check, and pins the adapter seam (A4c LATER items). Tests and docs only; no behaviour change, no migration.",
+      "allow": [
+        "packages/db/test/connector-expected-outcomes.integration.test.ts",
+        "packages/db/test/connector-expected-outcomes-billing.integration.test.ts",
+        "packages/db/test/connector-intake-freeze.integration.test.ts",
+        "packages/db/test/connector-intake-freeze.test.ts",
+        "apps/api/src/contractor/connector-expected-outcomes.test.ts",
+        "apps/api/src/connectors/intake-freeze.test.ts",
+        "apps/api/src/connectors/connector-intake-freeze-v1.json",
+        "docs/contracts/connector-expected-outcomes-v1.md",
+        "docs/contracts/connector-intake-freeze-v1.md"
+      ]
+    }
+  }
+}
