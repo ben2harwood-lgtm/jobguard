@@ -8,7 +8,7 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
 .jgd .jgd-legacy.jgd-legacy{display:block;padding:4px 20px 20px;background:#fff;color:var(--ink,#17201c);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}
 .jgd .jgd-legacy.jgd-legacy .workspace-page{width:100%;padding:12px 0}
 /* The hosted job workspace's own "← Jobs" link: the design's rail and tabs replace it. */
-.jgd .jgd-legacy.jgd-legacy .workspace-page>a[href="/classic"]:first-child{display:none}
+.jgd .jgd-legacy.jgd-legacy .workspace-page>a.workspace-back{display:none}
 @media (max-width:760px){.jgd .jgd-legacy.jgd-legacy{padding:4px 12px 16px}}
 /* Hosted tools that print their own copy of the sandbox banner: the page already shows it once. */
 .jgd .jgd-legacy.jgd-legacy .sandbox-banner{display:none}
@@ -21,3 +21,37 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
    The outer paint leaves its text position and the workspace layout unchanged. */
 .jgd .work-heading>.page-head{background:var(--white);border-radius:10px;box-shadow:0 0 0 12px var(--white)}
 .jgd .work-heading .kicker{color:var(--teal2)}
+
+/* V2-SQ-A: the Sent view inside Messages. */
+.jgd .rr-sent-tabs.rr-sent-tabs{display:flex;gap:8px;margin:0 0 14px}
+.jgd .rr-sent-tabs.rr-sent-tabs button{min-height:44px;min-width:44px;padding:0 16px;border-radius:22px;border:1px solid #c6dadc;background:#f8ffff;color:#064454;font-size:14px}
+.jgd .rr-sent-tabs.rr-sent-tabs button[aria-selected="true"]{background:#0d3a4d;color:#fff;border-color:#0d3a4d}
+.jgd .rr-sent-list.rr-sent-list{list-style:none;margin:0;padding:0;max-height:60vh;overflow:auto}
+.jgd .rr-sent-list.rr-sent-list li{display:flex;flex-direction:column;gap:4px;padding:13px 4px;border-bottom:1px solid #dce6e9;color:#0d2a3a;overflow-wrap:anywhere}
+.jgd .rr-sent-list.rr-sent-list li[data-focused="true"]{background:#eef8f6;border-radius:10px;padding:13px 10px}
+.jgd .rr-sent-list.rr-sent-list strong{font-size:15px}
+.jgd .rr-sent-list.rr-sent-list small{font-size:12px;color:#436775}
+.jgd .rr-sent-list .rr-sent-practice.rr-sent-practice{align-self:flex-start;font-size:12px;font-weight:600;color:#7a4b00;background:#fff3d6;border-radius:6px;padding:2px 8px}
+.jgd .rr-sent-list .rr-sent-open.rr-sent-open{display:inline-flex;align-items:center;min-height:44px;font-size:14px;color:#064454;text-decoration:underline}
+/* V2-SQ1 (from DUI-1a #890): the New job walk uses the reference form and card classes. */
+.jgd .designed-capture{max-width:none;min-width:0;overflow-wrap:anywhere}
+.jgd .designed-capture h1{margin:6px 0;font:500 clamp(25px,4vw,36px)/1.2 Georgia,serif;color:var(--ink)}
+.jgd .designed-capture .back{padding-inline:0;margin-bottom:8px}
+/* Every capture button meets the 44 px phone touch target, the back link included. */
+.jgd .designed-capture .btn:not(.jgd-legacy *){min-height:44px}
+.jgd .designed-capture .btn:focus-visible,.jgd .designed-capture :is(input,select,textarea,summary,a):focus-visible{outline:3px solid #078592;outline-offset:2px}
+.jgd .designed-capture .btn:disabled{opacity:.62;cursor:not-allowed}
+.jgd .designed-capture .dictation{align-items:start;gap:8px;margin:18px 0 0}
+.jgd .designed-capture .btn{min-height:44px}
+.jgd .designed-capture .dictation button{margin:0}
+.jgd .designed-capture .walk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;margin-top:16px}
+.jgd .designed-capture .walk-grid > .card{margin-top:0}
+.jgd .designed-capture .walk-input{gap:10px}
+.jgd .designed-capture .walk-input label{margin:0}
+.jgd .designed-capture .walk-input textarea{margin:0;height:205px;min-height:150px}
+.jgd .designed-capture .result-message:empty{display:none}
+.jgd .capture-proposal li{padding:8px 0;border-bottom:1px solid var(--line)}
+.jgd .capture-proposal li span{margin-inline-start:8px;white-space:nowrap}
+.jgd .capture-proposal details{margin-bottom:12px}
+.jgd .capture-proposal pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:760px){.jgd .designed-capture .walk-grid{grid-template-columns:minmax(0,1fr)}}

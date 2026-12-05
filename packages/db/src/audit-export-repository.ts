@@ -4,7 +4,7 @@ import { utcDatetimeV1 } from "@jobguard/core";
 import { createHash, generateKeyPairSync, randomUUID, sign, verify, createPublicKey } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { appendAuditBatch, auditActorAttribution, auditEventTrust, auditStoredInputSchema, verifyAuditChain, type AuditCheckpoint, type AuditEvent } from "./audit.js";
+import { appendAuditBatch, auditActorAttribution, auditEventTrust, auditStoredInputSchema, isAuditEventStub, verifyAuditChain, type AuditCheckpoint, type AuditEvent, type AuditEventStub } from "./audit.js";
 import type { TenantTransaction, VerifiedTenantContext } from "./tenant-context.js";
 
 export const AUDIT_EXPORT_NOTICE = "The signature proves export integrity only";
@@ -14,9 +14,12 @@ const sequence = z.number().int().positive().safe();
 const timestamp = utcDatetimeV1;
 export const auditExportRequestV1 = z.object({ version: z.literal("audit-export-request.v1"), commandId: uuid }).strict();
 const storedFields = { tenantId: uuid, sequence, occurredAt: timestamp, payloadHash: digest, previousHash: digest.nullable(), eventHash: digest };
+// Q100: in the shared practice tenant another firm's event is exported as a stub, its place and hashes only.
+const stubV1 = z.object({ redacted: z.literal(true), tenantId: uuid, sequence, previousHash: digest.nullable(), eventHash: digest }).strict();
 const eventV1 = z.union([
   auditStoredInputSchema.options[0].extend(storedFields).strict(),
   auditStoredInputSchema.options[1].extend(storedFields).strict(),
+  stubV1,
 ]);
 const checkpointV1 = z.object({ tenantId: uuid, sequence, eventHash: digest, recordedAt: timestamp }).strict();
 export const auditExportPayloadV1 = z.object({
@@ -58,9 +61,11 @@ export function verifySignedAuditExport(raw: unknown, trustedPublicKeyPem?: stri
     const fingerprint = auditExportFingerprint(file.publicKeyPem);
     if (fingerprint !== payload.signerFingerprint || (trustedPublicKeyPem !== undefined && fingerprint !== auditExportFingerprint(trustedPublicKeyPem))) throw new Error();
     if (payload.entries.length !== payload.entryCount || payload.entries.some(e => e.tenantId !== payload.tenantId) || payload.checkpoints.some(c => c.tenantId !== payload.tenantId)) throw new Error();
-    const events = payload.entries.map(e => ({ ...e, occurredAt: new Date(e.occurredAt) }));
-    for (const checkpoint of payload.checkpoints) verifyAuditChain(events, { ...checkpoint, recordedAt: new Date(checkpoint.recordedAt) });
-    const tail = events.at(-1)!;
+    const chain: (AuditEvent | AuditEventStub)[] = payload.entries.map(e => "redacted" in e ? e : { ...e, occurredAt: new Date(e.occurredAt) });
+    for (const checkpoint of payload.checkpoints) verifyAuditChain(chain, { ...checkpoint, recordedAt: new Date(checkpoint.recordedAt) });
+    const events = chain.filter((event): event is AuditEvent => !isAuditEventStub(event));
+    const tail = chain.at(-1)!;
+    if (isAuditEventStub(tail)) throw new Error();
     if (tail.eventHash !== payload.headHash || tail.id !== payload.exportId || tail.eventType !== "audit.export.created" || tail.subjectRef !== payload.exportId || tail.occurredAt.toISOString() !== payload.createdAt) throw new Error();
     return { version: "audit-export-verification.v1" as const, integrityValid: true, complete: trustedPublicKeyPem !== undefined, signerTrusted: trustedPublicKeyPem !== undefined, checkpointTrust: "signer attests restricted handoff; no external timestamp" as const, actorAttribution: events.map(event => ({ id: event.id, actorRef: event.version === "audit.v3" ? event.payload.references?.auditActorRef : event.actorRef, kind: auditActorAttribution(event) })), notice: AUDIT_EXPORT_NOTICE, evidenceTrust: events.map(event => ({ id: event.id, trust: auditEventTrust(event) })), payload };
   } catch { throw new AuditExportError("AUDIT_EXPORT_INVALID"); }
@@ -84,6 +89,18 @@ export async function handoffAuditExportCheckpoint(assurancePool: Pick<Pool | Po
 }
 const actorV1 = z.object({ membershipId: uuid, identityUserId: uuid }).strict();
 const eventColumns = `id,version,actor_ref AS "actorRef",event_type AS "eventType",subject_type AS "subjectType",subject_ref AS "subjectRef",payload,tenant_id AS "tenantId",sequence::int,occurred_at AS "occurredAt",payload_hash AS "payloadHash",previous_hash AS "previousHash",event_hash AS "eventHash"`;
+const sharedPracticeTenant = "11111111-1111-4111-8111-111111111111";
+/** The tenant's whole chain. In the shared practice tenant runtime can't read other firms' events (V2 2106), so the
+ * chain comes from app.v2_audit_chain, with those events as stubs; the function exists only where 2106 ran. */
+async function chainOf(db: TenantTransaction, tenantId: string): Promise<(AuditEvent | AuditEventStub)[]> {
+  const gated = tenantId === sharedPracticeTenant && (await db.$client.query<{ gated: boolean }>(
+    "SELECT to_regprocedure('app.v2_audit_chain(uuid)') IS NOT NULL AS gated")).rows[0]!.gated;
+  if (!gated) return (await db.$client.query<AuditEvent>(`SELECT ${eventColumns} FROM app.audit_event WHERE tenant_id=$1 ORDER BY sequence`, [tenantId])).rows;
+  const rows = (await db.$client.query<AuditEvent & { redacted: boolean }>(`SELECT ${eventColumns},redacted FROM app.v2_audit_chain($1)`, [tenantId])).rows;
+  return rows.map(({ redacted, ...event }) => redacted
+    ? { redacted: true as const, tenantId: event.tenantId, sequence: event.sequence, previousHash: event.previousHash, eventHash: event.eventHash }
+    : event);
+}
 export class AuditExportRepository {
   constructor(private readonly pool: Pool) {}
   /** Refusal only: the session identifies historical membership, not current export authority. */
@@ -131,9 +148,9 @@ export class AuditExportRepository {
       if (!checkpoints.length) throw new AuditExportError("AUDIT_EXPORT_CHECKPOINT_REQUIRED");
       // Head lock is final. Once held, all preceding committed entries and this export's event form one snapshot.
       const [exportEvent] = await appendAuditBatch(db, [{ id: request.commandId, version: "audit.v1", actorRef: `membership:${actor.membershipId}`, eventType: "audit.export.created", subjectType: "audit-export", subjectRef: request.commandId, payload: { references: { environment: "synthetic_demo", checkpointSequence: String(checkpoints.at(-1)!.sequence) }, classifications: { action: "security" } } }]);
-      const entries = (await db.$client.query<AuditEvent>(`SELECT ${eventColumns} FROM app.audit_event WHERE tenant_id=$1 ORDER BY sequence`, [context.tenantId])).rows;
+      const entries = await chainOf(db, context.tenantId);
       for (const checkpoint of checkpoints) verifyAuditChain(entries, checkpoint);
-      const file = signAuditExport({ version: "audit-export.v1", environment: "synthetic_demo", notice: AUDIT_EXPORT_NOTICE, sandbox: AUDIT_EXPORT_SANDBOX, tenantId: context.tenantId, exportId: request.commandId, createdAt: exportEvent!.occurredAt.toISOString(), entryCount: entries.length, headHash: exportEvent!.eventHash, checkpoints: checkpoints.map(c => ({ ...c, recordedAt: c.recordedAt.toISOString() })), entries: entries.map(e => ({ ...e, occurredAt: e.occurredAt.toISOString() })) });
+      const file = signAuditExport({ version: "audit-export.v1", environment: "synthetic_demo", notice: AUDIT_EXPORT_NOTICE, sandbox: AUDIT_EXPORT_SANDBOX, tenantId: context.tenantId, exportId: request.commandId, createdAt: exportEvent!.occurredAt.toISOString(), entryCount: entries.length, headHash: exportEvent!.eventHash, checkpoints: checkpoints.map(c => ({ ...c, recordedAt: c.recordedAt.toISOString() })), entries: entries.map(e => isAuditEventStub(e) ? e : { ...e, occurredAt: e.occurredAt.toISOString() }) });
       await db.$client.query(`INSERT INTO app.audit_export(tenant_id,id,actor_membership_id,created_at,entry_count,head_hash,file) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)`, [context.tenantId, request.commandId, actor.membershipId, exportEvent!.occurredAt, entries.length, exportEvent!.eventHash, JSON.stringify(file)]);
       return { id: request.commandId, createdAt: exportEvent!.occurredAt.toISOString(), entryCount: entries.length, headHash: exportEvent!.eventHash, file };
     }).catch(forbiddenBinding);
