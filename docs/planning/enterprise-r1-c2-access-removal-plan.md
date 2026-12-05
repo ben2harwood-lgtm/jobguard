@@ -1,8 +1,10 @@
-# Enterprise R1 C2: removing access with sessions and queued work open (plan, rev 3)
+# Enterprise R1 C2: removing access with sessions and queued work open (plan, rev 4)
 
 **Piece:** C2 in `ENTERPRISE-R1-PLAN.md` workstream C. **Build needs:** A4a (authority freeze, #1198). **Full pass needs:** E2 for the phone case.
 **Done when (plan text):** the enforcement point and maximum delay are defined and tested.
 **Classification:** RED (sign-in, sessions, privileges). Synthetic only; no gate opens. Mostly tests plus one worker-claim change.
+
+**Rev 4 changes (Neon @ e719df78):** the authorization checks in §3 step 2 (revoked `action_authorization`, passed `authorization_expires_at`) apply to **every** action type, client-approval sends included. Only the membership predicate excludes that type. Without this, a client-approval send with a revoked or expired authorization would stay stuck, because `lp6d_xc_link_current` checks neither.
 
 **Rev 3 changes (Neon @ 351e704c):**
 - The generic cancel in §3 keeps today's exclusion of `extra.client_approval_request.send`. That type instead runs its own `xc_cancel_authority_loss` first, before the backoff. This keeps its own audit, its `NULL` return and the sibling-link cancellation for any loss of authority, sender removal included.
@@ -18,7 +20,7 @@
 
 When a company removes a person's access, how long can that person keep acting, and through which door? R1 needs one table that answers this for every way a person can act, and a test for each row.
 
-There are three ways access is removed today:
+These are the ways access is removed today:
 - **SCIM deactivation** (`identity.scim_deactivate`, ENT-10a2). It sets `app.membership.revoked_at`, revokes that company's SSO-bound sessions, and adds `app.role_grant_revocation` rows, all at one time `T`.
 - **Member removal** by an owner (`identity.member_remove`, `POST /auth/members/commands`) and the dark-emergency `revoke_member` (`identity.dark_emergency`). Both set `app.membership.revoked_at`.
 - **Contractor membership revoke.** It writes `app.contractor_membership_revocation`. `app.contractor_member_active` has read it since 0054, `identity.current_memberships` since 0150 (MIGFIX-1), and the worker author check since 0761, and 0765 kept all three. So the old FIX-LATER in `scim-deactivation-v1.md` is already closed. The plan records this and a test pins it.
@@ -64,10 +66,11 @@ This is not a leak, but it breaks §2's "next claim" rule.
 
 **Fix (one migration, number claimed when building; replaces `app.claim_worker_action` only):** directly after the status step, and before the backoff and the author lookup:
 1. **`extra.client_approval_request.send` first, on its own path.** Run the existing `app.xc_cancel_authority_loss(item.id)`, which today runs after the backoff. It already covers loss of authority by the sender (membership revoked, expired, SCIM, contractor revoke), the approver and the link. It keeps all of its existing behaviour: its own audit `contractor.extra.client_authority_lost`, cancelling sibling links for the same `(job_id, approver_membership_id)`, and returning `NULL`. The generic branch below never runs for this type, which keeps 0761:214's exclusion.
-2. **Every other action type: one generic cancel**, with `AUTHORIZATION_REVOKED` and the existing `lp10_worker_audit(item,'authorization_revoked')`, when any of these holds:
-   - the authorizing membership is revoked, expired or contractor-revoked;
-   - the `action_authorization` is revoked;
-   - `authorization_expires_at` has passed.
+2. **Then one generic cancel**, with `AUTHORIZATION_REVOKED` and the existing `lp10_worker_audit(item,'authorization_revoked')`, when any of these holds:
+   - **any action type**, client-approval sends included (as 0761:234 already does for expiry): the `action_authorization` is revoked, or `authorization_expires_at` has passed;
+   - **every type except `extra.client_approval_request.send`** (keeping 0761:214's exclusion, because step 1 owns that type's member authority): the authorizing membership is revoked, expired or contractor-revoked.
+
+   If step 1 cancelled, the claim returns `NULL` as today, and step 2 does not run.
 
 Everything after that point is unchanged.
 
@@ -87,7 +90,7 @@ One file, `packages/db/test/access-removal.integration.test.ts`. Each removal ki
 - the session is still unexpired after the removal;
 - the next request refuses with the door's existing code, and nothing is written;
 - a read that started before the commit may finish. This is shown with two connections: one is held open after its checks, the removal commits, and the held request commits. The next request refuses.
-- a queued action is cancelled at the next claim with `authorization_revoked` (the §3 fix) when its author is SCIM-deactivated, member-removed, expired or contractor-revoked, when its authorization is revoked, or when it expires. A `retryable` action still in backoff is cancelled too. A client-approval send whose issuer or approver lost authority is cancelled during its backoff, with its own event;
+- a queued action is cancelled at the next claim with `authorization_revoked` (the §3 fix) when its author is SCIM-deactivated, member-removed, expired or contractor-revoked, when its authorization is revoked, or when it expires. A `retryable` action still in backoff is cancelled too. A client-approval send whose authorization is revoked or expired is cancelled with `AUTHORIZATION_REVOKED`, even while its link is still current. A client-approval send whose issuer or approver lost authority is cancelled during its backoff, with its own event;
 - an action in flight when its author is removed ends `outcome_unknown` at completion;
 - for an ordinary emailed-code session, the removed company disappears and another company keeps working on the same session;
 - client approver links stop working when the approver or the issuer is removed;
