@@ -210,6 +210,22 @@ CREATE TRIGGER code_only_user_membership_role_guard BEFORE UPDATE OF role ON app
 CREATE TRIGGER code_only_user_marker_guard BEFORE INSERT ON identity.code_only_user
  FOR EACH ROW EXECUTE FUNCTION identity.code_only_user_guard();
 
+-- A code-only operative can never hold a contractor grant other than operative (grant.create writes
+-- app.role_grant directly, and contractor authorisation reads those grants).
+CREATE FUNCTION identity.code_only_role_grant_guard() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF NEW.role<>'operative' AND EXISTS(SELECT 1 FROM identity.code_only_user c
+  WHERE (c.tenant_id,c.membership_id)=(NEW.tenant_id,NEW.membership_id)) THEN
+  RAISE EXCEPTION 'MEMBER_ADMIN_REFUSED' USING ERRCODE='42501';
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION identity.code_only_role_grant_guard() OWNER TO jobguard_migration;
+REVOKE ALL ON FUNCTION identity.code_only_role_grant_guard() FROM PUBLIC;
+CREATE TRIGGER code_only_role_grant_guard BEFORE INSERT OR UPDATE ON app.role_grant
+ FOR EACH ROW EXECUTE FUNCTION identity.code_only_role_grant_guard();
+
 -- Removal by any path (member_remove, SCIM, expiry set, contractor revocation) kills codes and sessions.
 CREATE FUNCTION identity.code_only_user_on_revocation() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -257,11 +273,10 @@ CREATE TRIGGER operative_codes_scim_enabled AFTER INSERT OR UPDATE OF enabled ON
 CREATE FUNCTION identity.operative_owner(p_session_digest char(64),p_tenant uuid,p_allow_blocked boolean)
  RETURNS app.membership LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s identity.session; actor uuid; owner_row app.membership;
- identity_mode constant text := CASE
-  WHEN current_database() ~ '^jobguard_pilot(_[a-z0-9]+)*$'
-   AND current_database() !~ '^jobguard_pilot_(queue|restore)(_|$)' THEN 'pilot_no_charge'
-  ELSE 'synthetic_demo' END;
+ -- C4 is synthetic-only (the contractor model it rides is); every entry point refuses elsewhere.
+ identity_mode constant text := 'synthetic_demo';
 BEGIN
+ IF current_database()<>'jobguard_synthetic_demo' THEN RAISE EXCEPTION 'OPERATIVE_SYNTHETIC_ONLY' USING ERRCODE='42501'; END IF;
  IF current_setting('transaction_isolation')<>'read committed' OR p_tenant IS NULL OR p_session_digest IS NULL THEN
   RAISE EXCEPTION 'OPERATIVE_ADMIN_REFUSED' USING ERRCODE='42501';
  END IF;
@@ -430,12 +445,16 @@ CREATE FUNCTION identity.operative_redeem_begin(p_selector text,p_ip_digest char
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE probe identity.operative_access_code; c identity.operative_access_code;
 BEGIN
+ IF current_database()<>'jobguard_synthetic_demo' THEN RAISE EXCEPTION 'OPERATIVE_SYNTHETIC_ONLY' USING ERRCODE='42501'; END IF;
  IF current_setting('transaction_isolation')<>'read committed' OR p_ip_digest IS NULL OR p_ip_limit NOT BETWEEN 1 AND 1000 THEN
   RAISE EXCEPTION 'OPERATIVE_REDEEM_REFUSED' USING ERRCODE='42501';
  END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('operative-redeem-ip:'||p_ip_digest,0));
- -- Spent window rows are pruned per address; only the last 10 minutes are ever counted.
+ -- Only the last 10 minutes are ever counted. Spent rows older than a day are pruned for this
+ -- address and, in a bounded batch, for every other address too.
  DELETE FROM identity.operative_redeem_window w WHERE w.ip_digest=p_ip_digest AND w.requested_at<clock_timestamp()-interval '1 day';
+ DELETE FROM identity.operative_redeem_window w WHERE w.id IN (SELECT o.id FROM identity.operative_redeem_window o
+  WHERE o.requested_at<clock_timestamp()-interval '1 day' ORDER BY o.requested_at LIMIT 50 FOR UPDATE SKIP LOCKED);
  IF (SELECT count(*) FROM identity.operative_redeem_window w WHERE w.ip_digest=p_ip_digest
   AND w.requested_at>clock_timestamp()-interval '10 minutes')>=p_ip_limit THEN
   RETURN QUERY SELECT NULL::uuid,1::smallint,true; RETURN;
@@ -462,11 +481,10 @@ CREATE FUNCTION identity.operative_redeem_finish(p_code uuid,p_selector text,p_c
  RETURNS TABLE(outcome text,membership_id uuid,tenant_id uuid)
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE c identity.operative_access_code; marker identity.code_only_user; live boolean; attempt uuid; revoked uuid;
- identity_mode constant text := CASE
-  WHEN current_database() ~ '^jobguard_pilot(_[a-z0-9]+)*$'
-   AND current_database() !~ '^jobguard_pilot_(queue|restore)(_|$)' THEN 'pilot_no_charge'
-  ELSE 'synthetic_demo' END;
+ -- C4 is synthetic-only (the contractor model it rides is); every entry point refuses elsewhere.
+ identity_mode constant text := 'synthetic_demo';
 BEGIN
+ IF current_database()<>'jobguard_synthetic_demo' THEN RAISE EXCEPTION 'OPERATIVE_SYNTHETIC_ONLY' USING ERRCODE='42501'; END IF;
  IF p_code IS NULL THEN RETURN QUERY SELECT 'refused'::text,NULL::uuid,NULL::uuid; RETURN; END IF;
  -- Step 1 must have run in this transaction for this code (its window row is definer-written),
  -- and the caller must hold the selector: a code id alone (owner results, audit refs) is not enough.

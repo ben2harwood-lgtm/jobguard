@@ -364,3 +364,24 @@ it("the SSO/SCIM block backfill sees every tenant when run as the deployed migra
     expect((await c.query("SELECT count(*)::int n FROM pg_policies WHERE policyname='c4_operative_block_backfill'")).rows[0].n).toBe(0);
   } finally { await c.query("ROLLBACK").catch(() => undefined); c.release(); }
 });
+
+it("a code-only operative cannot be given any contractor grant except operative", async () => {
+  const o = await member(), k = await add(o);
+  const grant = (role: string) => db.owner.query("INSERT INTO app.role_grant(tenant_id,id,membership_id,role,scope_kind,scope_id) VALUES($1,$2,$3,$4,'tenant',$1)",
+    [o.tenant,randomUUID(),k.result.membershipId,role]);
+  for (const role of ["admin", "finance", "supervisor", "owner"]) await expect(grant(role)).rejects.toMatchObject({ message: "MEMBER_ADMIN_REFUSED" });
+  // An operative grant is not refused by the C4 guard: it reaches the existing contractor grant
+  // guards (feature and actor checks, which this unbound fixture does not satisfy).
+  const operative = await grant("operative").then(() => "inserted", (e: Error) => e.message);
+  expect(operative).not.toBe("MEMBER_ADMIN_REFUSED");
+});
+
+it("spent redeem window rows expire for every address, not just the one redeeming", async () => {
+  const stale = ip(), now = ip();
+  await db.owner.query("INSERT INTO identity.operative_redeem_window(ip_digest,requested_at,transaction_id) VALUES($1,clock_timestamp()-interval '2 days',pg_current_xact_id())", [stale]);
+  expect((await redeem(part(8), "WRONGWRONGWR", now, 3)).outcome).toBe("refused");
+  expect((await db.owner.query("SELECT count(*)::int n FROM identity.operative_redeem_window WHERE ip_digest=$1", [stale])).rows[0].n).toBe(0);
+  // Current limits still hold for the active address.
+  for (let i = 0; i < 2; i++) await redeem(part(8), "WRONGWRONGWR", now, 3);
+  expect((await redeem(part(8), "WRONGWRONGWR", now, 3)).outcome).toBe("rate_limited");
+});

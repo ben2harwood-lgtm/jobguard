@@ -116,14 +116,16 @@ describe("OperativeAccessApplication", () => {
     expect(statements.filter(s => s.sql.includes("redeem_finish")).at(-1)!.values[6]).toBeNull();
   });
 
-  it("is refused in the pilot until the pilot entitlement path exists", async () => {
-    const { provider, statements } = fakeProvider(() => [], "pilot_no_charge");
-    const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]) });
-    await expect(app.redeem({ version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" }, "198.51.100.7", origin))
-      .rejects.toMatchObject({ code: "OPERATIVE_PILOT_UNAVAILABLE" });
-    await expect(app.add({ version: "operative-add.v1", requested_tenant_id: "00000000-0000-4000-8000-000000000001", displayName: "Kofi" },
-      { origin, sessionToken: "s", csrfToken: "c" })).rejects.toMatchObject({ code: "OPERATIVE_PILOT_UNAVAILABLE" });
-    expect(statements).toEqual([]);
+  it("is refused outside the synthetic demo (pilot and production) before any database work", async () => {
+    for (const environment of ["pilot_no_charge", "production"]) {
+      const { provider, statements } = fakeProvider(() => [], environment);
+      const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]) });
+      await expect(app.redeem({ version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" }, "198.51.100.7", origin))
+        .rejects.toMatchObject({ code: "OPERATIVE_SYNTHETIC_ONLY" });
+      await expect(app.add({ version: "operative-add.v1", requested_tenant_id: "00000000-0000-4000-8000-000000000001", displayName: "Kofi" },
+        { origin, sessionToken: "s", csrfToken: "c" })).rejects.toMatchObject({ code: "OPERATIVE_SYNTHETIC_ONLY" });
+      expect(statements).toEqual([]);
+    }
   });
 
   it("maps refusals to stable HTTP codes", () => {

@@ -33,7 +33,7 @@ export const operativeRosterV1 = z.object({ version: z.literal("operative-roster
   operatives: z.array(z.object({ membershipId: tenant, displayName: z.string(), addedAt: z.string(),
     openCodeExpiresAt: z.string().nullable(), lastSignInAt: z.string().nullable() }).strict()) }).strict();
 
-export type OperativeCodeRefusal = "OPERATIVE_ADMIN_REFUSED" | "OPERATIVE_SSO_REQUIRED" | "OPERATIVE_REISSUE_LIMIT" | "OPERATIVE_PILOT_UNAVAILABLE";
+export type OperativeCodeRefusal = "OPERATIVE_ADMIN_REFUSED" | "OPERATIVE_SSO_REQUIRED" | "OPERATIVE_REISSUE_LIMIT" | "OPERATIVE_SYNTHETIC_ONLY";
 export class OperativeAccessError extends Error {
   constructor(readonly code: OperativeCodeRefusal) { super(code); this.name = "OperativeAccessError"; }
 }
@@ -77,9 +77,9 @@ export class OperativeAccessApplication {
 
   private requireOrigin(origin: string | undefined): void {
     // C4 rides the contractor organisation model, which is synthetic-only today (its plan feature
-    // and operative membership guard require the synthetic database). Pilot is refused until the
-    // approved pilot entitlement path exists.
-    if (this.provider.environment === "pilot_no_charge") throw new OperativeAccessError("OPERATIVE_PILOT_UNAVAILABLE");
+    // and operative membership guard require the synthetic database). Pilot and production are
+    // refused, before any database work, until the approved pilot entitlement path exists.
+    if (this.provider.environment !== "synthetic_demo") throw new OperativeAccessError("OPERATIVE_SYNTHETIC_ONLY");
     if (origin !== this.allowedOrigin) throw new AuthError("ORIGIN_FORBIDDEN");
   }
   private digest(version: number, selector: string, secret: string): string {
@@ -195,7 +195,7 @@ export class OperativeAccessApplication {
 
 function refusal(error: unknown): unknown {
   const message = (error as { code?: string; message?: string })?.code === "42501" ? (error as { message: string }).message : undefined;
-  if (message === "OPERATIVE_SSO_REQUIRED" || message === "OPERATIVE_REISSUE_LIMIT") return new OperativeAccessError(message);
+  if (message === "OPERATIVE_SSO_REQUIRED" || message === "OPERATIVE_REISSUE_LIMIT" || message === "OPERATIVE_SYNTHETIC_ONLY") return new OperativeAccessError(message);
   if (message === "OPERATIVE_ADMIN_REFUSED" || message === "MEMBER_ADMIN_REFUSED" || message === "FORBIDDEN"
     || message === "REQUEST_BINDING_REFUSED") return new OperativeAccessError("OPERATIVE_ADMIN_REFUSED");
   return error;

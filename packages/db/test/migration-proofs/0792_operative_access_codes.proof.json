@@ -14,7 +14,7 @@
           "note": "Coordinator capped the C4 plan checks on 5 December 2026 under Ben's full-autonomy rule; no landing or independent security review implied."
         },
         "path": "ap-c4-operative-access",
-        "downstream": "C4 operative sign-in without company email: owner-only add/issue/cancel/sign-out-everywhere (bound session, tenant key 54, same tenant and account), anonymous two-step redeem (per-IP window, constant-time compare in the API, committed attempt count) minting a 12-hour session bound to one membership; SSO/SCIM block; no business-runtime grants.",
+        "downstream": "C4 operative sign-in without company email: owner-only add/issue/cancel/sign-out-everywhere (bound session, tenant key 54, same tenant and account), anonymous two-step redeem (per-IP window; the API derives a candidate HMAC from the typed secret and the database compares it to the stored digest, which it never returns; committed attempt count; synthetic database only) minting a 12-hour session bound to one membership; SSO/SCIM block; no business-runtime grants.",
         "cards": [
           "LP-7",
           "LP-11",
@@ -44,7 +44,7 @@
       "after": {
         "id": "ap-c4-operative-access",
         "title": "C4 operative access codes",
-        "description": "C4 operative sign-in without company email: owner-only add/issue/cancel/sign-out-everywhere (bound session, tenant key 54, same tenant and account), anonymous two-step redeem (per-IP window, constant-time compare in the API, committed attempt count) minting a 12-hour session bound to one membership; SSO/SCIM block; no business-runtime grants.",
+        "description": "C4 operative sign-in without company email: owner-only add/issue/cancel/sign-out-everywhere (bound session, tenant key 54, same tenant and account), anonymous two-step redeem (per-IP window; the API derives a candidate HMAC from the typed secret and the database compares it to the stored digest, which it never returns; committed attempt count; synthetic database only) minting a 12-hour session bound to one membership; SSO/SCIM block; no business-runtime grants.",
         "cards": [
           "LP-7",
           "LP-11",
@@ -268,6 +268,25 @@
       "before": null,
       "after": {
         "identity": "function:identity.code_only_session_guard()",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:identity.code_only_role_grant_guard()",
         "owner": "jobguard_migration",
         "securityDefiner": true,
         "searchPath": "search_path=pg_catalog, pg_temp",
@@ -719,6 +738,21 @@
       "after": {
         "nspname": "identity",
         "proname": "code_only_session_guard",
+        "args": "",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog, pg_temp"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "identity",
+        "proname": "code_only_role_grant_guard",
         "args": "",
         "proowner": "jobguard_migration",
         "proacl": "{jobguard_migration=X/jobguard_migration}",
