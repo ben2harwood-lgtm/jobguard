@@ -5,7 +5,7 @@ import { StockApplication } from "../../../apps/api/src/workspace/stock.applicat
 
 const base = { version: "v2-stock-command.v1", action: "add_forecast", commandId: "00000000-0000-4000-8000-000000000001",
   deliveryId: "00000000-0000-4000-8000-000000000002", scopeItemId: "00000000-0000-4000-8000-000000000003",
-  lineKey: "tiles", supplier: "Fictional Merchant", expectedVersion: 0, forecastDate: "2026-12-07", packsExpected: "5" };
+  lineKey: "tiles", materialLineVersion: 1, supplier: "Fictional Merchant", expectedVersion: 0, forecastDate: "2026-12-07", packsExpected: "5" };
 
 describe("V2 stock position", () => {
   it("shows four of six available and two short from a partial receipt", () => {
@@ -22,7 +22,7 @@ describe("V2 stock position", () => {
   });
   it("accepts a versioned forecast", () => { expect(stockCommandV1.safeParse(base).success).toBe(true); });
   it.each([{ packsExpected: "0" }, { packsExpected: "1.5" }, { packsExpected: "-1" }, { packsExpected: "1000000000" },
-    { packsExpected: 5 }, { forecastDate: "2026-02-30" }, { expectedVersion: -1 }, { supplier: "\0" },
+    { packsExpected: 5 }, { forecastDate: "2026-02-30" }, { expectedVersion: -1 }, { supplier: "\0" }, { materialLineVersion: 0 }, { materialLineVersion: "1" },
     { tenantId: "00000000-0000-4000-8000-000000000009" }, { receivedByMembershipId: base.commandId }])(
     "refuses invalid or caller-owned authority fields %j", changes => {
       expect(stockCommandV1.safeParse({ ...base, ...changes }).success).toBe(false);

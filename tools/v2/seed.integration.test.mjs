@@ -2523,9 +2523,16 @@ async function stockSetup() {
   await setup.line(setup.tilingId, lineKey, { ...tilesLine, packSize: { quantity: "1", unit: "m²" },
     wastageMultiplier: "1", setAsidePacks: "1" });
   const { stock } = createWorkspaceApplication({ pool: runtime, sessionId: setup.owner.sessionId });
-  const forecast = () => ({ version: "v2-stock-command.v1", action: "add_forecast", commandId: randomUUID(),
-    deliveryId: randomUUID(), scopeItemId: setup.tilingId, lineKey, expectedVersion: 0,
-    supplier: "Fictional Stock Merchant", packsExpected: "5", forecastDate: "2026-12-07" });
+  // A forecast names the D3 line version the builder is looking at (1 when the line is unknown).
+  const forecast = async (changes = {}) => {
+    const key = changes.lineKey ?? lineKey;
+    const { lines } = await setup.materials.read(jobId, materialsQuery);
+    const shown = lines.find(item => item.scopeItemId === setup.tilingId && item.lineKey === key);
+    return { version: "v2-stock-command.v1", action: "add_forecast", commandId: randomUUID(),
+      deliveryId: randomUUID(), scopeItemId: setup.tilingId, lineKey, expectedVersion: 0,
+      supplier: "Fictional Stock Merchant", packsExpected: "5", forecastDate: "2026-12-07",
+      materialLineVersion: shown?.version ?? 1, ...changes };
+  };
   return { ...setup, stock, lineKey, forecast };
 }
 const stockEvents = async commandId => (await admin.query(`SELECT version,actor_ref AS "actorRef",event_type AS "eventType",payload
@@ -2552,7 +2559,7 @@ async function stockAuditProof(stock, command, owner, expectedType) {
 test("V2-E3 forecasts and confirmed dates add no stock; three of five received plus one set aside gives four of six", async () => {
   const { stock, owner, lineKey, forecast } = await stockSetup();
   const effects = await effectCounts();
-  const add = forecast();
+  const add = await forecast();
   const added = await stockAuditProof(stock, add, owner, "v2.stock.forecast_added");
   assert.equal(added.status, "forecast");
   assert.equal(added.packsReceived, "0");
@@ -2585,7 +2592,7 @@ test("V2-E3 forecasts and confirmed dates add no stock; three of five received p
   assert.deepEqual(pick(await position(), ["availablePacks", "shortPacks"]), { availablePacks: "6", shortPacks: "0" });
   // Even after subsequent receipts, replay returns the exact earlier partial receipt.
   assert.deepEqual(await stock.execute(jobId, receive), received);
-  const other = { ...forecast(), supplier: "Fictional Second Merchant", packsExpected: "2" };
+  const other = await forecast({ supplier: "Fictional Second Merchant", packsExpected: "2" });
   await stock.execute(jobId, other);
   assert.equal((await position()).availablePacks, "6", "another forecast does not inflate stock");
   await stock.execute(jobId, { ...receive, commandId: randomUUID(), deliveryId: other.deliveryId, expectedVersion: 1, packsReceived: "1" });
@@ -2596,7 +2603,7 @@ test("V2-E3 forecasts and confirmed dates add no stock; three of five received p
 
 test("V2-E3 refuses stale, changed replay, over-receipt and invalid transitions; races have one winner", async () => {
   const { stock, owner, forecast } = await stockSetup();
-  const add = forecast();
+  const add = await forecast();
   await stock.execute(jobId, add);
   await assert.rejects(stock.execute(jobId, { ...add, supplier: "Another" }), { code: "STOCK_COMMAND_CONFLICT" });
   await assert.rejects(stock.execute(jobId, { ...add, commandId: randomUUID() }), { code: "STOCK_VERSION_CONFLICT" });
@@ -2611,10 +2618,10 @@ test("V2-E3 refuses stale, changed replay, over-receipt and invalid transitions;
   assert.equal((await stockEvents(over.commandId)).length, 0);
   await assert.rejects(stock.execute(jobId, { version: add.version, action: "confirm_date", commandId: randomUUID(),
     deliveryId: add.deliveryId, expectedVersion: 2, confirmedDate: "2026-12-08" }), { code: "STOCK_INVALID_TRANSITION" });
-  await assert.rejects(stock.execute(jobId, { ...forecast(), lineKey: "not-a-material-line" }), { code: "NOT_FOUND" });
+  await assert.rejects(stock.execute(jobId, await forecast({ lineKey: "not-a-material-line" })), { code: "NOT_FOUND" });
   const anonymous = createWorkspaceApplication({ pool: runtime }).stock;
   await assert.rejects(anonymous.read(jobId, stockQuery), { code: "UNAUTHENTICATED" });
-  await assert.rejects(anonymous.execute(jobId, forecast()), { code: "UNAUTHENTICATED" });
+  await assert.rejects(anonymous.execute(jobId, await forecast()), { code: "UNAUTHENTICATED" });
   await assert.rejects(stock.read(jobId, { version: "wrong-query" }), { code: "STOCK_INVALID_QUERY" });
 
   await assert.rejects(stock.execute(jobId, { ...receipt, commandId: randomUUID(), expectedVersion: 2, packsReceived: "0" }),
@@ -2636,7 +2643,7 @@ test("V2-E3 each command rolls its inserted delivery back if audit append fails"
       return client;
     },
   };
-  const add = forecast();
+  const add = await forecast();
   const commands = [add,
     { version: add.version, action: "confirm_date", commandId: randomUUID(), deliveryId: add.deliveryId,
       expectedVersion: 1, confirmedDate: "2026-12-08" },
@@ -2658,14 +2665,14 @@ test("V2-E3 each command rolls its inserted delivery back if audit append fails"
 
 test("V2-E3 FORCE RLS and runtime privileges deny second-firm select, insert, update and delete", async () => {
   const { stock, owner, forecast } = await stockSetup();
-  const add = forecast();
+  const add = await forecast();
   await stock.execute(jobId, add);
   const outsider = await signIn("second-builder");
   const other = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).stock;
   await assert.rejects(other.read(jobId, stockQuery), { code: "NOT_FOUND" });
-  await assert.rejects(other.execute(jobId, forecast()), { code: "NOT_FOUND" });
+  await assert.rejects(other.execute(jobId, await forecast()), { code: "NOT_FOUND" });
   await json(await request(`/api/jobs/${jobId}/stock`, { cookies: outsider.cookies }), 404);
-  await json(await request(`/api/jobs/${jobId}/stock`, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: forecast() }), 404);
+  await json(await request(`/api/jobs/${jobId}/stock`, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: await forecast() }), 404);
   const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced,
     relowner::regrole::text AS owner, has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
     has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
@@ -2679,7 +2686,7 @@ test("V2-E3 FORCE RLS and runtime privileges deny second-firm select, insert, up
   const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
   const { context: own } = await authenticatePracticeSession(runtime, owner.sessionId);
   const { StockRepository } = await import("../../packages/db/dist/index.js");
-  await assert.rejects(new StockRepository(runtime).execute(own, jobId, outsider.sessionId, forecast()),
+  await assert.rejects(new StockRepository(runtime).execute(own, jobId, outsider.sessionId, await forecast()),
     { code: "STOCK_EDITOR_REQUIRED" });
   const query = (scope, sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
   const select = "SELECT * FROM app.v2_stock_delivery WHERE (tenant_id,job_id)=($1,$2)";
@@ -2699,10 +2706,10 @@ test("V2-E3 FORCE RLS and runtime privileges deny second-firm select, insert, up
   assert.equal((await runtime.query(select, [DEMO_TENANT_ID, jobId])).rowCount, 0);
 });
 
-test("V2-E3 retains actual receipts through note edits and never counts delivered tiles as replacement flooring", async () => {
+test("V2-E3 retains actual receipts through note edits, never counts delivered tiles as replacement flooring, and refuses forecasts made against a replaced product or pack", async () => {
   const { stock, owner, line, tilingId, lineKey, forecast } = await stockSetup();
   await line(tilingId, lineKey, { setAsidePacks: "0" });
-  const add = forecast();
+  const add = await forecast();
   await stock.execute(jobId, add);
   await stock.execute(jobId, { version: add.version, action: "record_receipt",
     commandId: randomUUID(), deliveryId: add.deliveryId, expectedVersion: 1, packsReceived: "4" });
@@ -2715,8 +2722,13 @@ test("V2-E3 retains actual receipts through note edits and never counts delivere
   assert.equal(position(await read()).availablePacks, "4", "equivalent packs still count");
   await line(tilingId, lineKey, { setAsidePacks: "2" });
   assert.equal(position(await read()).availablePacks, "6");
+  const tileView = await forecast();
   await line(tilingId, lineKey, { product: "Fictional engineered oak flooring", setAsidePacks: "2" });
+  // A screen still showing tiles cannot forecast against the oak line that replaced them.
+  await assert.rejects(stock.execute(jobId, tileView), { code: "STOCK_VERSION_CONFLICT" });
+  assert.equal((await stockEvents(tileView.commandId)).length, 0);
   const after = await read();
+  assert.equal(after.deliveries.some(item => item.deliveryId === tileView.deliveryId), false);
   assert.equal(after.deliveries.find(item => item.deliveryId === add.deliveryId).packsReceived, "4");
   assert.deepEqual(pick(position(after), ["product", "receivedPacks", "availablePacks", "shortPacks"]), {
     product: "Fictional engineered oak flooring", receivedPacks: "0", availablePacks: "0", shortPacks: "6" });
@@ -2724,13 +2736,17 @@ test("V2-E3 retains actual receipts through note edits and never counts delivere
   assert.equal(position(await read()).setAsidePacks, "0", "a full-form echo cannot reclaim tile stock");
   await line(tilingId, lineKey, { setAsidePacks: "2" });
   assert.equal(position(await read()).availablePacks, "2", "explicit fresh confirmation for oak");
-  const oak = forecast();
+  const oak = await forecast();
   await stock.execute(jobId, oak);
   await stock.execute(jobId, { version: oak.version, action: "record_receipt", commandId: randomUUID(),
     deliveryId: oak.deliveryId, expectedVersion: 1, packsReceived: "3" });
   assert.equal(position(await read()).availablePacks, "5", "only the oak receipt and confirmed oak packs count");
+  const onePackView = await forecast();
   await line(tilingId, lineKey, { packSize: { quantity: "2", unit: "m²" } });
+  await assert.rejects(stock.execute(jobId, onePackView), { code: "STOCK_VERSION_CONFLICT" }, "a replaced pack size refuses a stale forecast");
+  assert.equal((await stockEvents(onePackView.commandId)).length, 0);
   const newPack = await read();
+  assert.equal(newPack.deliveries.some(item => item.deliveryId === onePackView.deliveryId), false);
   assert.equal(newPack.deliveries.find(item => item.deliveryId === oak.deliveryId).packsReceived, "3");
   assert.deepEqual(pick(position(newPack), ["setAsidePacks", "receivedPacks", "requiredPacks", "shortPacks"]), {
     setAsidePacks: "0", receivedPacks: "0", requiredPacks: "3", shortPacks: "3" });
@@ -2754,7 +2770,7 @@ test("V2-E3 retains early receipts through first completion but never across a p
   const lineKey = "early-receipt-" + randomUUID();
   const edit = changes => line(tilingId, lineKey, changes);
   async function receive(count) {
-    const add = { ...forecast(), lineKey, packsExpected: count };
+    const add = await forecast({ lineKey, packsExpected: count });
     await stock.execute(jobId, add);
     await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(),
       deliveryId: add.deliveryId, expectedVersion: 1, packsReceived: count });

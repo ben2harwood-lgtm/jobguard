@@ -17,6 +17,8 @@ export const stockQueryV1 = z.strictObject({ version: z.literal("v2-stock-query.
 export const stockCommandV1 = z.discriminatedUnion("action", [
   z.strictObject({ ...envelope, action: z.literal("add_forecast"), scopeItemId: uuid,
     lineKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/u),
+    // The D3 material line version the caller reviewed; a forecast never binds to a newer product or pack.
+    materialLineVersion: z.number().int().min(1).max(2_147_483_647),
     supplier: z.string().trim().min(1).max(200).refine(value => !value.includes("\0")),
     packsExpected: packs, forecastDate: z.iso.date() }),
   z.strictObject({ ...envelope, action: z.literal("confirm_date"), confirmedDate: z.iso.date() }),
@@ -138,6 +140,7 @@ export class StockRepository {
             ORDER BY l.expected_version DESC) FILTER (WHERE l.changes ? 'removed'))[1],false) = false
         `, [context.tenantId, jobId, command.scopeItemId, command.lineKey]);
         if (!line) throw new PracticeAccessError("NOT_FOUND");
+        if (line.revision + 1 !== command.materialLineVersion) throw new StockError("STOCK_VERSION_CONFLICT");
         next = { scopeItemId: command.scopeItemId, lineKey: command.lineKey, materialLineRevision: line.revision,
           supplier: command.supplier, packsExpected: command.packsExpected, forecastDate: command.forecastDate,
           confirmedDate: null, status: "forecast", packsReceived: "0", receivedByMembershipId: null, receivedAt: null };
