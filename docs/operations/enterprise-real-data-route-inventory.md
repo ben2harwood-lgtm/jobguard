@@ -7,7 +7,7 @@ The contractor product has only ever run in `synthetic_demo`. This document list
 
 ## How this was built and what counts
 
-**5 December re-cut.** Every cited file that changed between `daaa927c` and `4c68b4ba` was re-read and its line numbers moved to the new pin. Each added line in that range matching the same search terms was read, and the new refusals are added as rows marked *(new since 28 Nov)*. They come from the Enterprise R1 commercial-controls pieces (migrations `0784`–`0790`). Three routines listed below were replaced in that range: `app.valid_client_contract` and `app.lp5b_contractor_permission` (both by `0787`) and `identity.extra_customer_approval` (by `0788`). Each keeps the same refusal, now cited at its new definition. No refusal was removed. The counts in the next paragraph are from the 28 November search and were not re-run.
+**5 December re-cut.** A second-opinion review of this re-cut also found older omissions, now added: the `.invalid` recipient and fake-adapter rows in `extra-approval-chain-repository.ts` and the two `0158` CHECK constraints. Every cited file that changed between `daaa927c` and `4c68b4ba` was re-read and its line numbers moved to the new pin. Each added line in that range matching the same search terms was read, and the new refusals are added as rows marked *(new since 28 Nov)*. They come from the Enterprise R1 commercial-controls pieces (migrations `0784`–`0790`). Three routines listed below were replaced in that range: `app.valid_client_contract` and `app.lp5b_contractor_permission` (both by `0787`) and `identity.extra_customer_approval` (by `0788`). Each keeps the same refusal, now cited at its new definition. No refusal was removed. The counts in the next paragraph are from the 28 November search and were not re-run.
 
 A repo-wide search of `apps/` and `packages/` (tests, fixtures and comments excluded) for `synthetic_demo`, `synthetic`, `fictional`, `pilot_no_charge` and `.invalid` gave about 1,170 files. Of these, 286 sit on contractor, enterprise, site, operative, sign-in (SSO/OIDC/SCIM), connector, mobile, work-order, baseline, entitlement or invitation paths. Each hit there was read in context. Small-builder-only screens and services (practice bank, practice company, Northside small-builder practice, quote, final check, recovery, supplier credit) are out of scope unless contractor routes share them.
 
@@ -69,7 +69,7 @@ For the database, a script also read every migration in filename order, kept the
 | `apps/web/app/ui/enterprise-dashboard.tsx:68,75,134` | `practiceTeamsV1` needs `seeded: z.literal(true)`; binds `fictional-pilot` / `fictional-rest` teams. | Real team bindings. | Incidental |
 | `apps/web/app/ui/enterprise-statement.tsx:60` | Fixed "Fictional practice only ... No real money is collected" statement text. | Real statement wording. | Incidental |
 | `apps/web/app/api/contractor/extra-work-list/transport.ts:12` | Mode check *(new since 28 Nov)*. | Extra work list, asked-against-approved, entitlement context and claim record reads (MODE_FORBIDDEN). | Gate |
-| `apps/web/app/api/northside/extras/[extraId]/[action]/route.ts:65,75,80,86` | Replies stamp `environment:"synthetic_demo"`, `realExternalActions:0` on revise, correct, entitlement and price *(new since 28 Nov)*. | Correct labelling of a real reply. | Incidental |
+| `apps/web/app/api/northside/extras/[extraId]/[action]/route.ts:65,75,80,86,107,118,120,139,168` | Every action reply stamps `environment:"synthetic_demo"`, `realExternalActions:0`: revise, correct and entitlement *(new since 28 Nov)*, and withdraw, reject, price, submit, approve and send. | Correct labelling of a real reply. | Incidental |
 
 ## 4. API: contractor services
 
@@ -101,7 +101,7 @@ For the database, a script also read every migration in filename order, kept the
 | `apps/api/src/plan-entitlements.authority.ts:15` | Mode → ENTITLEMENT_UNAVAILABLE. | Company entitlement decisions. | Gate |
 | `apps/api/src/plan-entitlements.application.ts:21,25` | Default enablement reader returns `synthetic_demo` with `enabled: []`. | Enabling any feature without an injected reader. | Gate |
 | `apps/api/src/production-settlement-guard.ts:57,71-73` | Only synthetic passes; otherwise `eligible: false`. | Settlement, accrual, collection in pilot or production. | Gate |
-| `apps/api/src/contractor/extra-pricing.application.ts:16` | Mode check *(new since 28 Nov)*. | Pricing contract v2 price, revise and held-price correction (MODE_FORBIDDEN). | Gate |
+| `apps/api/src/contractor/extra-pricing.application.ts:16,47` | `assertExtraPricingMode()` mode check, run by `session()` for every method *(new since 28 Nov)*. | Price, revise, correct, decide, reject, evidence and basis (lines 60–102) outside `synthetic_demo` (MODE_FORBIDDEN). | Gate |
 
 ## 5. API: sign-in, invitations and identity email
 
@@ -192,7 +192,8 @@ For the database, a script also read every migration in filename order, kept the
 | `packages/core/src/mobile-auth.ts:6,27,37`; `mobile-auth-state.ts:16` | Policy `fictional_mobile_auth_policy_v1`; policy, lease and state env literals. | Real mobile auth policy, leases and state. | Gate |
 | `packages/core/src/mobile-device-lifecycle.ts:6,37` | Typed env `"synthetic_demo"` (type level only). | Real device inputs at compile time. | Incidental |
 | `packages/core/src/extra-commercial-reads.ts:221,263,310,328` | Work list, asked-against-approved, entitlement context and claim record env literals *(new since 28 Nov)*. | Any non-synthetic read. | Incidental |
-| `packages/core/src/sor-pricing.ts:67,82,111,116,120` | SoR import v2, rate includes and result v2 env literals *(new since 28 Nov)*. | Real SoR imports with "includes" text. | Incidental |
+| `packages/core/src/sor-pricing.ts:67` | SoR import v2 env literal *(new since 28 Nov)*. | Real schedule-of-rates imports with "includes" text. | Gate |
+| `packages/core/src/sor-pricing.ts:82,116` | Rate includes v1 and SoR result v2 env literals *(new since 28 Nov)*; result v1 (line 111) and list v1 (line 120) stamp it too. | Correct labelling of real rate lists. | Incidental |
 
 ## 8. Database repositories (`packages/db/src`)
 
@@ -223,7 +224,10 @@ For the database, a script also read every migration in filename order, kept the
 | `packages/db/src/extra-commercial-reads-repository.ts:332` | Mode check *(new since 28 Nov)*. | Commercial reads outside `synthetic_demo`. | Gate |
 | `packages/db/src/extra-commercial-reads-repository.ts:368,390,425,459` | Read outputs stamp `synthetic_demo` *(new since 28 Nov)*. | Correct labelling of a real read. | Incidental |
 | `packages/db/src/sor-includes-repository.ts:22,48,55,57` | Rate-includes read and SoR v2 record, audit and result stamp `synthetic_demo` *(new since 28 Nov)*. | Correct labelling of real rate lists. | Incidental |
+| `packages/db/src/extra-approval-chain-repository.ts:94` | `issueClientApprovalV1` recipient must end in `.invalid`. | Every real client-approval send (INVALID_COMMAND). | Gate |
+| `packages/db/src/extra-approval-chain-repository.ts:415` | Client-approval invitation outbox action hard-wires `adapter: "fake_email"`. | Any real delivery of the invitation. | Incidental |
 | `packages/db/src/extra-approval-chain-repository.ts:101,106` | Client-approval input carries `fictionalRoleName` *(new since 28 Nov)*. | A real approver role name. | Incidental |
+| `packages/db/src/extra-approval-chain-repository.ts:114,296,460` | Audit payload, pricing-basis read *(new since 28 Nov)* and client-approval view stamp `synthetic_demo`. | Correct labelling of real approvals. | Incidental |
 
 ## 9. Database constraints and routines now in force (`packages/db/migrations`)
 
@@ -270,7 +274,7 @@ For the database, a script also read every migration in filename order, kept the
 | `0749_lp6d_remaining_routines.sql:1352,1377,1639` | `lp_authority` demo-DB check and synthetic track; `lp_visit_evaluate` demo-DB check. | Live prompts and visit evaluation; pilot jobs. | Gate |
 | `0749_lp6d_remaining_routines.sql:1483` | `lp_command` picks agreement `environment='synthetic_demo'`. | Real agreements (none matched). | Incidental |
 | `0749_lp6d_remaining_routines.sql:403,432,517,549` | `work_order_begin`, `work_order_commit`, `import_batch_record`, `import_sor_version` demo-DB and payload checks. | Work-order and SoR imports. | Gate |
-| `0749_lp6d_remaining_routines.sql:754,793,3370,2891` | `ent3b_start_visit`, `ent3b_complete_visit`, `ent3b_close_abandoned_visit` demo-DB checks. | Site visits. | Gate |
+| `0749_lp6d_remaining_routines.sql:754,793,3370` | `ent3b_start_visit`, `ent3b_complete_visit`, `ent3b_close_abandoned_visit` demo-DB checks. | Site visits. | Gate |
 | `0787_extra_entitlement_decision.sql:410` | `lp5b_contractor_permission` demo-DB check (replaces `0749_lp6d_remaining_routines.sql:2891`; 0787 adds the entitlement-decision command). | Contractor commands that go through it, including site visits. | Gate |
 | `0749_lp6d_remaining_routines.sql:3461` | `ent3a_extra_authority` needs synthetic track. | Site extras on pilot jobs. | Incidental |
 | `0749_lp6d_remaining_routines.sql:3534,3543` | `xa_begin` demo-DB check and synthetic track. | Site-extra commands. | Gate |
@@ -333,6 +337,9 @@ For the database, a script also read every migration in filename order, kept the
 | `0785_sor_item_includes.sql:45` | `import_sor_version_v2`: demo-DB check and `payload.environment = 'synthetic_demo'` *(new since 28 Nov)*. | SoR imports with "includes" text outside the demo. | Gate |
 | `0786_extra_commercial_reads.sql:34,67` | `cr_read_scope`, `cr_fee_trail` demo-DB checks *(new since 28 Nov)*. | Commercial reads and the fee trail outside the demo. | Gate |
 | `0786_extra_commercial_reads.sql:58,75` | `cr_read_scope`, `cr_fee_trail`: synthetic-track join (`c.environment='synthetic_demo'`) *(new since 28 Nov)*. | Pilot contractor jobs silently drop out of the read scope and fee trail. | Incidental |
+| `0158_extra_approval_chain.sql:60` | `app.extra_client_link.recipient` CHECK ends in `.invalid`. | Issuing a client-approval link to a real address (23514). | Gate |
+| `0158_extra_approval_chain.sql:41` | `app.extra_approval_step_fact`: a `client_approver` step needs `fictional_role_name` and `actual_tester_reference`. | Recording a real client's approval step without the fictional-tester fields (23514). | Gate |
+| `0787_extra_entitlement_decision.sql:585,592-593` | `identity.extra_customer_entitlement` (added in 0786) has no check of its own; like `identity.extra_customer_approval` it raises CUSTOMER_REFUSED unless `app.lp11_open_extra_customer` and `identity.extra_customer_use` succeed, and both refuse outside the demo DB *(new since 28 Nov)*. | The client's entitlement view on a real database. | Gate |
 
 ## 10. AI, storage and the native app
 
