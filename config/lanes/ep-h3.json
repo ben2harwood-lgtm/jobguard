@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3": {
+      "branches": [
+        "claude/ep-h3-s2upkz"
+      ],
+      "note": "Enterprise R1 piece H3 (first cut): acceptance-suite fixtures and expected outcomes on the H1 shared scenario (#1200), one entry per case with an honest covered/partial/pending status, cited evidence and named dependencies, and a core guard test. Docs, fixture and test only.",
+      "allow": [
+        "docs/planning/enterprise-r1-h3-acceptance-v1.md",
+        "docs/fixtures/enterprise-r1-acceptance-v1.json",
+        "packages/core/src/enterprise-r1-acceptance.test.ts"
+      ]
+    }
+  }
+}

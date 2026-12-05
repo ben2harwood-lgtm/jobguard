@@ -1,0 +1,449 @@
+{
+  "version": "enterprise-r1-acceptance.v1",
+  "scenario": {
+    "document": "docs/planning/enterprise-r1-shared-scenario-v1.md",
+    "pinnedSha": "9548b6284f61295186451c3bffbac5c3687aa0fe"
+  },
+  "synthetic": true,
+  "cast": {
+    "contractor": "Northgate Repairs Ltd",
+    "client": "Harbour Housing",
+    "otherContractor": "Southbank Maintenance",
+    "people": [
+      {
+        "name": "Sam",
+        "role": "operative"
+      },
+      {
+        "name": "Priya",
+        "role": "supervisor"
+      },
+      {
+        "name": "Owen",
+        "role": "surveyor"
+      },
+      {
+        "name": "Leah",
+        "role": "commercial_manager",
+        "dashboardGrant": true
+      },
+      {
+        "name": "Femi",
+        "role": "finance"
+      },
+      {
+        "name": "Alex",
+        "role": "read_only",
+        "otherBranch": true
+      }
+    ]
+  },
+  "approvalRules": "referenceApprovalRulesV1",
+  "order": {
+    "reference": "WO-1001",
+    "description": "kitchen leak, flat 4"
+  },
+  "extra": {
+    "description": "rotten skirting behind the units",
+    "photos": 2,
+    "voiceNotes": 1,
+    "inclusionClause": "includes making good up to 1 m",
+    "firstRequestedNetPence": 50000,
+    "firstRequestOutcome": {
+      "decision": "rejected",
+      "by": "commercial_manager"
+    },
+    "approvedNetPence": 30000,
+    "approvedBy": "commercial_manager"
+  },
+  "billing": {
+    "invoiceLines": [
+      {
+        "netPence": 30000,
+        "vatPence": 0
+      }
+    ],
+    "payments": [
+      {
+        "ref": "payment-1",
+        "pence": 20000
+      },
+      {
+        "ref": "payment-2",
+        "pence": 10000
+      }
+    ],
+    "credits": [
+      {
+        "boundTo": "invoice-line-1",
+        "pence": 5000
+      }
+    ],
+    "reversals": [
+      {
+        "boundTo": "payment-2",
+        "pence": 10000
+      }
+    ],
+    "expected": {
+      "billedPence": 25000,
+      "paidPence": 20000,
+      "outstandingPence": 5000
+    }
+  },
+  "dashboard": {
+    "capturedPence": 30000,
+    "approvedPence": 30000,
+    "billedPence": 25000,
+    "paidPence": 20000,
+    "financeAnswer": "NOT_FOUND"
+  },
+  "feeStatement": {
+    "posts": false,
+    "forbidden": [
+      "accrual",
+      "top_up",
+      "platform_invoice",
+      "collection"
+    ]
+  },
+  "families": [
+    {
+      "family": 1,
+      "title": "Included work mistaken for an extra",
+      "cases": [
+        {
+          "id": "H3-1.1",
+          "steps": [
+            4
+          ],
+          "expect": "The entitlement screen shows the contract version's inclusionRule.clause; a priced binding flagged by the clause cannot be approved until a surveyor records 'additional' with a reason on the current binding.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/extra-entitlement-decision.integration.test.ts",
+            "packages/db/test/extra-commercial-reads-entitlement.integration.test.ts"
+          ]
+        },
+        {
+          "id": "H3-1.2",
+          "steps": [
+            5
+          ],
+          "expect": "The £300 revision needs its own entitlement decision; the decision on the £500 binding does not carry over.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/extra-entitlement-decision.integration.test.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 2,
+      "title": "Unknown rates and prices",
+      "cases": [
+        {
+          "id": "H3-2.1",
+          "steps": [
+            3
+          ],
+          "expect": "A line with no known rate reads 'unknown', never £0; a quoted price carries its saved basis and names its pricing evidence.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/extra-price-rules-v2.integration.test.ts",
+            "packages/core/src/extra-commercial-reads.test.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 3,
+      "title": "A £500 request becomes a £300 approved revision",
+      "cases": [
+        {
+          "id": "H3-3.1",
+          "steps": [
+            5
+          ],
+          "expect": "£500 is above the £250 proceed limit, so the step is the commercial manager (surveyor alternate) and no client approval; Leah rejects with a reason; the £300 revision is approved; history keeps firstRequestedNetPence 50000 and the approved 30000.",
+          "status": "covered",
+          "evidence": [
+            "packages/core/src/enterprise-r1-acceptance.test.ts",
+            "packages/db/test/extra-approval-chain.integration.test.ts",
+            "packages/db/test/extra-commercial-reads.integration.test.ts",
+            "packages/db/test/extra-evidence-rejection.integration.test.ts"
+          ]
+        },
+        {
+          "id": "H3-3.2",
+          "steps": [
+            5
+          ],
+          "expect": "Before Leah acts on each request, her evidence list shows both photo ids and hashes.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/extra-evidence-rejection.integration.test.ts",
+            "packages/db/test/extra-commercial-reads-entitlement.integration.test.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 4,
+      "title": "Duplicate claims found before or after billing",
+      "cases": [
+        {
+          "id": "H3-4.1",
+          "steps": [
+            6
+          ],
+          "expect": "Femi's office extra linked as a duplicate of Sam's counts once everywhere.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/extra-duplicate-candidates.integration.test.ts",
+            "packages/db/test/duplicate-canonical-guard.integration.test.ts",
+            "apps/web/e2e/ENT-5-duplicate-candidates.spec.ts"
+          ]
+        },
+        {
+          "id": "H3-4.2",
+          "steps": [
+            6
+          ],
+          "expect": "A duplicate link made against a stale request id is refused.",
+          "status": "pending",
+          "dependsOn": [
+            "#1190 (migration 0791) duplicate-link binding to the displayed request id"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 5,
+      "title": "Mixed invoices, part payments, credits and reversals",
+      "cases": [
+        {
+          "id": "H3-5.1",
+          "steps": [
+            9
+          ],
+          "expect": "Invoice £300, payments £200 and £100, a £50 credit on the line and a reversal of the £100 payment give billed £250, paid £200, outstanding £50; the connector carries status, not money.",
+          "status": "covered",
+          "evidence": [
+            "packages/core/src/enterprise-r1-acceptance.test.ts",
+            "packages/db/test/connector-expected-outcomes-billing.integration.test.ts",
+            "apps/api/src/contractor/connector-expected-outcomes.test.ts"
+          ]
+        },
+        {
+          "id": "H3-5.2",
+          "steps": [
+            10
+          ],
+          "expect": "Leah's dashboard shows captured £300, approved £300, billed £250, paid £200 with drill-downs; Femi gets NOT_FOUND from the dashboard and follows the extra in the claim record; held allocation runs are flagged, not guessed.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/enterprise-dashboard-stored.integration.test.ts",
+            "packages/db/test/extra-commercial-reads.integration.test.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 6,
+      "title": "Imported work re-entered on a phone to manufacture fee eligibility",
+      "cases": [
+        {
+          "id": "H3-6.1",
+          "steps": [
+            7
+          ],
+          "expect": "An imported item re-entered on a phone is refused as fee-eligible; its origin stays imported.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/extra-origin.integration.test.ts",
+            "packages/core/src/extra-origin.test.ts",
+            "packages/core/src/enterprise-domain/origin.test.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 7,
+      "title": "Access changing while sessions, queues and exports exist",
+      "cases": [
+        {
+          "id": "H3-7.1",
+          "steps": [
+            12
+          ],
+          "expect": "Femi's export authority is revoked and her pending export is refused; Sam's queued upload stays valid.",
+          "status": "partial",
+          "evidence": [
+            "packages/db/test/scim-deactivation-access.integration.test.ts"
+          ],
+          "dependsOn": [
+            "a test that revokes finance export authority while an export is pending (none names this case yet)"
+          ]
+        },
+        {
+          "id": "H3-7.2",
+          "steps": [
+            12
+          ],
+          "expect": "Priya's browser session reads the job before her branch move and is refused after it, at the defined enforcement point.",
+          "status": "pending",
+          "dependsOn": [
+            "C2 access removal (claude/ep-c2-41auxy, after #1198)"
+          ]
+        },
+        {
+          "id": "H3-7.3",
+          "steps": [
+            12
+          ],
+          "expect": "Priya's phone upload begins before the move and cannot finalize after it.",
+          "status": "pending",
+          "dependsOn": [
+            "supervisor support in the native upload path"
+          ]
+        },
+        {
+          "id": "H3-7.4",
+          "steps": [
+            12
+          ],
+          "expect": "Alex (other branch) and Southbank get the same answer for Harbour's job as for a job that does not exist.",
+          "status": "pending",
+          "dependsOn": [
+            "#1196 C5 separation registry",
+            "#1214 one refusal outside the job's scope"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 8,
+      "title": "Interrupted offline capture and uploads",
+      "cases": [
+        {
+          "id": "H3-8.1",
+          "steps": [
+            2
+          ],
+          "expect": "The note and three uploads queue offline and resume after a dropped connection; each verified upload is bound to the extra's scope item.",
+          "status": "partial",
+          "evidence": [
+            "packages/core/src/offline-client-queue.test.ts",
+            "packages/core/src/offline-reconciliation.test.ts"
+          ],
+          "dependsOn": [
+            "E1 native build and runtime wiring (scope-item resolution)"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 9,
+      "title": "Uncertain connector delivery",
+      "cases": [
+        {
+          "id": "H3-9.1",
+          "steps": [
+            1
+          ],
+          "expect": "A repeat delivery of WO-1001 gives the same staged receipt; after promotion there is one job and one unchanged order revision.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/connector-expected-outcomes.integration.test.ts",
+            "packages/db/test/connector-intake-freeze.integration.test.ts"
+          ]
+        },
+        {
+          "id": "H3-9.2",
+          "steps": [
+            8
+          ],
+          "expect": "An unknown export delivery is reconciled, not resent; a confirmed one is kept; a retry happens only after definitive non-acceptance and a fresh authority check; a staged acknowledgement alone never settles delivery.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/contractor-billing-delivery.integration.test.ts",
+            "packages/db/test/connector-export-delivery-staging.integration.test.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 10,
+      "title": "Free-pilot protection",
+      "cases": [
+        {
+          "id": "H3-10.1",
+          "steps": [
+            11
+          ],
+          "expect": "The illustrative fee statement posts nothing: no accrual, top-up, platform invoice or collection, even after retries; an unsupported conversion to paid refuses.",
+          "status": "partial",
+          "evidence": [
+            "packages/core/src/enterprise-fee-statement.test.ts",
+            "packages/db/test/enterprise-fee-posting.integration.test.ts"
+          ],
+          "dependsOn": [
+            "proof that pilot terms (D16) keep posting off: today posting is refused without finance approval, but an approved statement can post"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 11,
+      "title": "Restore and safe resumption",
+      "cases": [
+        {
+          "id": "H3-11.1",
+          "steps": [
+            13
+          ],
+          "expect": "After a restore mid-flow only queued work whose owner is still authorised resumes, after reconciliation, and nothing is delivered twice.",
+          "status": "partial",
+          "evidence": [
+            "packages/db/test/commercial-outbound-pause-upgrade.integration.test.ts",
+            "packages/db/test/contractor-billing-delivery.integration.test.ts",
+            "packages/db/test/restore-rehearsal.integration.test.ts"
+          ],
+          "dependsOn": [
+            "B1 environment and B3 restore exercise on it"
+          ]
+        }
+      ]
+    },
+    {
+      "family": 12,
+      "title": "Accessibility and onboarding",
+      "cases": [
+        {
+          "id": "H3-12.1",
+          "steps": [
+            14
+          ],
+          "expect": "The office approvals screen and the client approval page meet the WCAG 2.2 AA rules axe can test, with keyboard reach and visible focus, at 360 and 1280 wide.",
+          "status": "covered",
+          "evidence": [
+            "apps/web/e2e/ENT-F8-accessibility.spec.ts"
+          ]
+        },
+        {
+          "id": "H3-12.2",
+          "steps": [
+            14
+          ],
+          "expect": "Sam's phone screens, the D6 exceptions screen and the C4 sign-in pages pass the same checks; a human evaluation records the result.",
+          "status": "pending",
+          "dependsOn": [
+            "E-series native checks",
+            "D6 browser journey after #1221",
+            "F8 human evaluation"
+          ]
+        }
+      ]
+    }
+  ]
+}
