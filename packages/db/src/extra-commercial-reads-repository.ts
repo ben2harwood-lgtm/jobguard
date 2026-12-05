@@ -8,7 +8,7 @@ import {
 } from "@jobguard/core";
 import { withTenant, InvalidTenantContextError, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { RequestBindingRefusedError } from "./request-binding-error.js";
-import { canonicalJson, sha256Hex } from "./work-order-repository.js";
+import { sha256Hex } from "./work-order-repository.js";
 import { appendAuditBatch } from "./audit.js";
 
 /**
@@ -27,6 +27,13 @@ const iso = (value: unknown) => (value as Date).toISOString();
 const lc = (value: string) => value.toLowerCase();
 const num = (value: unknown) => value === null || value === undefined ? null : Number(value);
 const maxDate = (dates: (Date | null | undefined)[]) => dates.filter((d): d is Date => d instanceof Date).reduce((a, b) => (b > a ? b : a), new Date(0));
+
+/** CC-X1 digest form (docs/contracts/extra-claim-export-v1.md section 2.1): JSON with no whitespace, object keys sorted by UTF-16 code unit
+ * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`. */
+export const claimExportCanonicalJson = (value: unknown): string => value === null || typeof value !== "object" ? JSON.stringify(value)
+  : Array.isArray(value) ? `[${value.map(claimExportCanonicalJson).join(",")}]`
+  : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, child]) => `${JSON.stringify(key)}:${claimExportCanonicalJson(child)}`).join(",")}}`;
 
 function failure(error: unknown): never {
   if (error instanceof ExtraCommercialReadError || error instanceof InvalidTenantContextError) throw error;
@@ -441,7 +448,7 @@ export class ExtraCommercialReadRepository {
     return this.read(context, session, "claim_record", jobId, extraId, async (db, scope, facts) => {
       const record = await this.claimRecordOf(db, session, scope, facts);
       const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
-      const digest = sha256Hex(canonicalJson(record));
+      const digest = sha256Hex(claimExportCanonicalJson(record));
       await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${scope.membershipId}`, eventType: "contractor.extra.claim_exported",
         subjectType: "extra", subjectRef: record.extraId, payload: { references: { job: record.jobId, extra: record.extraId, environment: "synthetic_demo" },
           hashes: { record: digest }, classifications: { action: "commercial" } } }]);

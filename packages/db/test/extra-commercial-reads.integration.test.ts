@@ -3,7 +3,7 @@ import { fixturePrice, fixtureRevise } from "./extra-price-v2-fixtures.js";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { canonicalJson, sha256Hex, ExtraApprovalRepository, ExtraCommercialReadRepository, ExtraRepository, SiteExtraRepository, verifiedTenantContextFromMembership, type AuthenticatedMembership } from "../src/index.js";
+import { claimExportCanonicalJson, sha256Hex, ExtraApprovalRepository, ExtraCommercialReadRepository, ExtraRepository, SiteExtraRepository, verifiedTenantContextFromMembership, type AuthenticatedMembership } from "../src/index.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { digestOf } from "./contractor-practice-session-fixtures.js";
 import { world as billingWorld } from "./contractor-billing-fixtures.js";
@@ -211,7 +211,9 @@ describe("credits, reversals and part payments", () => {
     const exported = await all(fin, b.s.jobId, b.s.extraId).export(), fresh = await all(fin, b.s.jobId, b.s.extraId).claim();
     expect(exported.record).toEqual(fresh);
     expect(exported).toMatchObject({ version: "extra-claim-export.v1", environment: "synthetic_demo", exportedByMembershipId: b.w.members.finance.member.membershipId });
-    expect(exported.sha256).toBe(sha256Hex(canonicalJson(fresh)));
+    expect(exported.sha256).toBe(sha256Hex(claimExportCanonicalJson(fresh)));
+    // The digest form sorts keys by code unit, not locale: "Z" before "a".
+    expect(claimExportCanonicalJson({ a: 1, Z: [2, { b: null, B: "x" }] })).toBe('{"Z":[2,{"B":"x","b":null}],"a":1}');
     expect(exported.record.history.filter(h => h.kind === "billing_fact").map(h => h.detail.factType)).toEqual(expect.arrayContaining(["credited", "payment_reversed"]));
     expect(exported.record.billing.realConnection).toEqual({ status: "not_recorded", source: "D5" });
     const again = await all(fin, b.s.jobId, b.s.extraId).export();
