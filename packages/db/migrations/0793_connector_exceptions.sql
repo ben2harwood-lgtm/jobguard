@@ -11,7 +11,8 @@ BEGIN;
 --
 -- Ack: app.connector_exception_ack(p_session, p_command, p_kind, p_target, p_reason). Authority FIRST (tenant-wide
 -- finance grant, never membership.role, no job-live check; no grant -> NOT_FOUND whatever the target), then idempotency: same command + same payload replays, same command + other payload COMMAND_CONFLICT, a new command
--- on an acked target ALREADY_CLEARED; only then the target, which must be an exception now. The reason (1-500 characters) is never stored: the row and the audit event keep
+-- then the target, which must be an exception now; a new command on an already-acked target (for a delivery: the same
+-- problem and outbox updated_at) is ALREADY_CLEARED. The reason (1-500 characters) is never stored: the row and the audit event keep
 -- its SHA-256 and length only (AGENTS.md 5.7). The audit event is sealed last, after every business lock.
 --
 -- Grants: runtime gets EXECUTE on the two definers only; no table privilege. Synthetic only (MODE_FORBIDDEN elsewhere).
@@ -24,6 +25,10 @@ CREATE TABLE app.connector_exception_ack (
  kind text NOT NULL CHECK(kind IN('quarantine','delivery')),
  quarantine_id uuid,
  delivery_id uuid,
+ -- A delivery ack is bound to the state it cleared: the problem and the outbox row's updated_at at the time. The list
+ -- hides a delivery only while an ack matches its current state, so a later failure brings it back.
+ cleared_problem text CHECK(cleared_problem IN('dead_letter','cancelled','outcome_unknown','executing_stuck','authorization_revoked','authorization_expired')),
+ cleared_outbox_updated_at timestamptz,
  actor_membership_id uuid NOT NULL,
  reason_sha256 text NOT NULL CHECK(reason_sha256 ~ '^[a-f0-9]{64}$'),
  reason_length integer NOT NULL CHECK(reason_length BETWEEN 1 AND 500),
@@ -31,9 +36,9 @@ CREATE TABLE app.connector_exception_ack (
  PRIMARY KEY(tenant_id,id),
  UNIQUE(tenant_id,command_id),
  UNIQUE(tenant_id,quarantine_id),
- UNIQUE(tenant_id,delivery_id),
- CHECK((kind='quarantine' AND quarantine_id IS NOT NULL AND delivery_id IS NULL)
-    OR (kind='delivery' AND delivery_id IS NOT NULL AND quarantine_id IS NULL)),
+ UNIQUE(tenant_id,delivery_id,cleared_problem,cleared_outbox_updated_at),
+ CHECK((kind='quarantine' AND quarantine_id IS NOT NULL AND delivery_id IS NULL AND cleared_problem IS NULL AND cleared_outbox_updated_at IS NULL)
+    OR (kind='delivery' AND delivery_id IS NOT NULL AND quarantine_id IS NULL AND cleared_problem IS NOT NULL AND cleared_outbox_updated_at IS NOT NULL)),
  FOREIGN KEY(tenant_id,quarantine_id) REFERENCES app.billing_quarantine(tenant_id,id),
  FOREIGN KEY(tenant_id,delivery_id) REFERENCES app.billing_export_delivery(tenant_id,id),
  FOREIGN KEY(tenant_id,actor_membership_id) REFERENCES app.membership(tenant_id,id)
@@ -111,7 +116,7 @@ BEGIN
   SELECT jsonb_build_object('count',(SELECT count(*) FROM open),'more',(SELECT count(*) FROM open)>20,'rows',coalesce((SELECT jsonb_agg(jsonb_build_object(
     'quarantineId',o.id,'jobId',o.job_id,'contractId',o.client_contract_id,'factId',o.fact_id,'reason',o.reason,'recordedAt',o.server_recorded_at)
     ORDER BY o.server_recorded_at,o.id) FROM (SELECT * FROM open ORDER BY server_recorded_at,id LIMIT 20) o),'[]'::jsonb)) INTO v_quarantine;
-  WITH open AS (SELECT d.id,d.job_id,d.batch_id,o.status,o.claimed_at,
+  WITH open AS (SELECT x.* FROM (SELECT d.id,d.job_id,d.batch_id,o.status,
      CASE WHEN o.status IN('outcome_unknown','executing') THEN 'reconcile' ELSE 'approve_again' END next_step,
      CASE WHEN o.status IN('dead_letter','cancelled','outcome_unknown') THEN o.status
       WHEN o.status='executing' THEN 'executing_stuck'
@@ -120,16 +125,18 @@ BEGIN
     FROM app.billing_export_delivery d
     JOIN app.action_outbox o ON (o.tenant_id,o.id)=(d.tenant_id,d.outbox_action_id)
     JOIN app.action_authorization z ON (z.tenant_id,z.id)=(o.tenant_id,o.authorization_id)
+    -- Keep this predicate in step with step 3 of app.connector_exception_ack.
     WHERE d.tenant_id=t AND (o.status IN('dead_letter','cancelled','outcome_unknown')
       OR (o.status='executing' AND o.claimed_at<clock_timestamp()-lease)
-      OR (o.status IN('pending','retryable') AND (z.revoked_at IS NOT NULL OR z.expires_at<=clock_timestamp() OR o.authorization_expires_at<=clock_timestamp())))
-     AND NOT EXISTS(SELECT 1 FROM app.connector_exception_ack k WHERE (k.tenant_id,k.delivery_id)=(t,d.id)))
+      OR (o.status IN('pending','retryable') AND (z.revoked_at IS NOT NULL OR z.expires_at<=clock_timestamp() OR o.authorization_expires_at<=clock_timestamp())))) x
+    WHERE NOT EXISTS(SELECT 1 FROM app.connector_exception_ack k WHERE k.tenant_id=t AND k.delivery_id=x.id
+      AND k.cleared_problem=x.problem AND k.cleared_outbox_updated_at=x.updated_at))
   SELECT jsonb_build_object('count',(SELECT count(*) FROM open),'more',(SELECT count(*) FROM open)>20,'rows',coalesce((SELECT jsonb_agg(jsonb_build_object(
     'deliveryId',o.id,'jobId',o.job_id,'batchId',o.batch_id,'status',o.status,'problem',o.problem,'nextStep',o.next_step,'updatedAt',o.updated_at)
     ORDER BY o.updated_at,o.id) FROM (SELECT * FROM open ORDER BY updated_at,id LIMIT 20) o),'[]'::jsonb)) INTO v_deliveries;
   SELECT jsonb_build_object('count',(SELECT count(*) FROM app.connector_exception_ack WHERE tenant_id=t),
    'more',(SELECT count(*) FROM app.connector_exception_ack WHERE tenant_id=t)>20,'rows',coalesce((SELECT jsonb_agg(jsonb_build_object(
-    'ackId',k.id,'kind',k.kind,'target',coalesce(k.quarantine_id,k.delivery_id),'actorMembershipId',k.actor_membership_id,'recordedAt',k.recorded_at)
+    'ackId',k.id,'kind',k.kind,'target',coalesce(k.quarantine_id,k.delivery_id),'clearedProblem',k.cleared_problem,'actorMembershipId',k.actor_membership_id,'recordedAt',k.recorded_at)
     ORDER BY k.recorded_at DESC,k.id) FROM (SELECT * FROM app.connector_exception_ack WHERE tenant_id=t ORDER BY recorded_at DESC,id LIMIT 20) k),'[]'::jsonb)) INTO v_cleared;
  END IF;
 
@@ -141,7 +148,7 @@ END $$;
 CREATE FUNCTION app.connector_exception_ack(p_session uuid, p_command uuid, p_kind text, p_target uuid, p_reason text) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE t uuid:=nullif(current_setting('app.tenant_id',true),'')::uuid; a uuid; h text; len integer;
- prior app.connector_exception_ack; ack_id uuid; recorded timestamptz;
+ prior app.connector_exception_ack; ack_id uuid; recorded timestamptz; v_problem text; v_updated timestamptz;
 BEGIN
  IF current_database()<>'jobguard_synthetic_demo' THEN RAISE EXCEPTION 'MODE_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF t IS NULL THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
@@ -163,28 +170,36 @@ BEGIN
   THEN RAISE EXCEPTION 'COMMAND_CONFLICT'; END IF;
   RETURN jsonb_build_object('version','connector-exception-ack.v1','ackId',prior.id,'kind',prior.kind,'target',p_target,'recordedAt',prior.recorded_at,'replayed',true);
  END IF;
- IF EXISTS(SELECT 1 FROM app.connector_exception_ack k WHERE k.tenant_id=t
-   AND ((p_kind='quarantine' AND k.quarantine_id=p_target) OR (p_kind='delivery' AND k.delivery_id=p_target)))
- THEN RAISE EXCEPTION 'ALREADY_CLEARED'; END IF;
  -- 3. The target, in this company only, and it must be an exception NOW. A delivery must match the same predicate as
  --    the deliveries list in app.connector_exceptions (keep the two in step), so a healthy pending, retrying, fresh
- --    executing or succeeded delivery can never be pre-acknowledged and hidden before it goes wrong.
- IF p_kind='quarantine' AND NOT EXISTS(SELECT 1 FROM app.billing_quarantine q WHERE q.tenant_id=t AND q.id=p_target)
-  OR p_kind='delivery' AND NOT EXISTS(SELECT 1 FROM app.billing_export_delivery d
-    JOIN app.action_outbox o ON (o.tenant_id,o.id)=(d.tenant_id,d.outbox_action_id)
-    JOIN app.action_authorization z ON (z.tenant_id,z.id)=(o.tenant_id,o.authorization_id)
-    WHERE d.tenant_id=t AND d.id=p_target AND (o.status IN('dead_letter','cancelled','outcome_unknown')
-      OR (o.status='executing' AND o.claimed_at<clock_timestamp()-interval '5 minutes')
-      OR (o.status IN('pending','retryable') AND (z.revoked_at IS NOT NULL OR z.expires_at<=clock_timestamp() OR o.authorization_expires_at<=clock_timestamp()))))
- THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
+ --    executing or succeeded delivery can never be pre-acknowledged. Its current problem and outbox updated_at are
+ --    recorded, so the ack clears only this state.
+ IF p_kind='quarantine' THEN
+  IF NOT EXISTS(SELECT 1 FROM app.billing_quarantine q WHERE q.tenant_id=t AND q.id=p_target) THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
+ ELSE
+  SELECT CASE WHEN o.status IN('dead_letter','cancelled','outcome_unknown') THEN o.status WHEN o.status='executing' THEN 'executing_stuck'
+    WHEN z.revoked_at IS NOT NULL THEN 'authorization_revoked' ELSE 'authorization_expired' END, o.updated_at
+   INTO v_problem, v_updated
+   FROM app.billing_export_delivery d
+   JOIN app.action_outbox o ON (o.tenant_id,o.id)=(d.tenant_id,d.outbox_action_id)
+   JOIN app.action_authorization z ON (z.tenant_id,z.id)=(o.tenant_id,o.authorization_id)
+   WHERE d.tenant_id=t AND d.id=p_target AND (o.status IN('dead_letter','cancelled','outcome_unknown')
+     OR (o.status='executing' AND o.claimed_at<clock_timestamp()-interval '5 minutes')
+     OR (o.status IN('pending','retryable') AND (z.revoked_at IS NOT NULL OR z.expires_at<=clock_timestamp() OR o.authorization_expires_at<=clock_timestamp())));
+  IF v_problem IS NULL THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
+ END IF;
+ IF EXISTS(SELECT 1 FROM app.connector_exception_ack k WHERE k.tenant_id=t
+   AND ((p_kind='quarantine' AND k.quarantine_id=p_target)
+     OR (p_kind='delivery' AND k.delivery_id=p_target AND k.cleared_problem=v_problem AND k.cleared_outbox_updated_at=v_updated)))
+ THEN RAISE EXCEPTION 'ALREADY_CLEARED'; END IF;
  ack_id:=gen_random_uuid();
- INSERT INTO app.connector_exception_ack(tenant_id,id,command_id,kind,quarantine_id,delivery_id,actor_membership_id,reason_sha256,reason_length)
-  VALUES(t,ack_id,p_command,p_kind,CASE WHEN p_kind='quarantine' THEN p_target END,CASE WHEN p_kind='delivery' THEN p_target END,a,h,len)
+ INSERT INTO app.connector_exception_ack(tenant_id,id,command_id,kind,quarantine_id,delivery_id,cleared_problem,cleared_outbox_updated_at,actor_membership_id,reason_sha256,reason_length)
+  VALUES(t,ack_id,p_command,p_kind,CASE WHEN p_kind='quarantine' THEN p_target END,CASE WHEN p_kind='delivery' THEN p_target END,v_problem,v_updated,a,h,len)
   RETURNING recorded_at INTO recorded;
  -- 4. Audit last: references are strings, the reason only a hash.
  PERFORM app.lp4_seal_audit(jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'version','audit.v1','actorRef','membership:'||a::text,
   'eventType','connector.exception_acknowledged','subjectType','connector-exception','subjectRef',ack_id::text,
-  'payload',jsonb_build_object('references',jsonb_build_object('commandId',p_command::text,'kind',p_kind,'target',p_target::text,'reasonLength',len::text),
+  'payload',jsonb_build_object('references',jsonb_build_object('commandId',p_command::text,'kind',p_kind,'target',p_target::text,'reasonLength',len::text,'clearedProblem',coalesce(v_problem,'none')),
    'hashes',jsonb_build_object('reason',h)))),'checked_operation');
  RETURN jsonb_build_object('version','connector-exception-ack.v1','ackId',ack_id,'kind',p_kind,'target',p_target,'recordedAt',recorded,'replayed',false);
 END $$;

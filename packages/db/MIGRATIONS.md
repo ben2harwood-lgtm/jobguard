@@ -1453,7 +1453,9 @@ executing past a 5-minute claim, expired or revoked authorization) and cleared a
 needs its unrevoked tenant-wide role grant (owner/admin for sync and staged, finance for the rest), else it
 is null; a caller with neither gets NOT_FOUND. `app.connector_exception_ack(p_session, p_command, p_kind,
 p_target, p_reason)` lets a tenant-wide finance grant acknowledge one quarantine row or delivery: authority
-before any target lookup, replay or COMMAND_CONFLICT by command id, ALREADY_CLEARED per target, and an
+before any target lookup, replay or COMMAND_CONFLICT by command id before the target, a delivery accepted only while it is an
+exception now and bound to the state it cleared (problem + outbox `updated_at`, so a later failure is listed
+again), ALREADY_CLEARED per target state, both definers under the shared tenant grant lock (key 54), and an
 audit event through `app.lp4_seal_audit`. `app.connector_exception_ack` (forced tenant RLS bound by
 `app.lp11_policy_tenant()`, no runtime table privilege) keeps only the reason's SHA-256 and length.
 Two private helpers (`app.connector_exception_actor`, `app.connector_exception_grant`) are owner-only.

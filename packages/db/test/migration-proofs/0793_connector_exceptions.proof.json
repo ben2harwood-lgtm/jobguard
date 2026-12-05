@@ -104,7 +104,7 @@
         "runtimeExecute": true,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "f5b32c7499dcd24bdea5add28eebdda88fb6061cfc8566225702324ecd88f7ec",
+        "definitionSha256": "bb4b4d02929dd3c6dfc56a4068a7f8480a3f4773fc4946ea2fa343b74a75ebba",
         "staticWrites": [
           "app.connector_exception_ack"
         ],
@@ -170,7 +170,7 @@
         "runtimeExecute": true,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "f3e96ba0c459a84d1a41f94e78c6bf37c1ad97d933a30c5d6c7c8fa07b3a01cd",
+        "definitionSha256": "6845f61f039615922c757494ecb560cf35b56c31bd3cf4422b4b021284d0e5b3",
         "staticWrites": [],
         "staticCalls": [
           "app.connector_exception_actor",
@@ -236,7 +236,7 @@
       "before": null,
       "after": {
         "nspname": "app",
-        "relname": "connector_exception_ack_tenant_id_delivery_id_key",
+        "relname": "connector_exception_ack_tenant_id_delivery_id_cleared_probl_key",
         "relowner": "jobguard_migration",
         "relacl": null,
         "relrowsecurity": false,

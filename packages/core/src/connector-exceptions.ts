@@ -36,7 +36,9 @@ export const connectorExceptionsV1 = z.object({
   deliveries: list(z.object({ deliveryId: uuid, jobId: uuid, batchId: uuid, status: ref,
     problem: z.enum(["dead_letter", "cancelled", "outcome_unknown", "executing_stuck", "authorization_revoked", "authorization_expired"]),
     nextStep: z.enum(["reconcile", "approve_again"]), updatedAt: z.string() }).strict()),
-  cleared: list(z.object({ ackId: uuid, kind: z.enum(["quarantine", "delivery"]), target: uuid, actorMembershipId: uuid, recordedAt: z.string() }).strict()),
+  cleared: list(z.object({ ackId: uuid, kind: z.enum(["quarantine", "delivery"]), target: uuid,
+    clearedProblem: z.enum(["dead_letter", "cancelled", "outcome_unknown", "executing_stuck", "authorization_revoked", "authorization_expired"]).nullable(),
+    actorMembershipId: uuid, recordedAt: z.string() }).strict()),
   refusedIntake: z.literal("not_recorded"),
 }).strict();
 export type ConnectorExceptionsV1 = z.infer<typeof connectorExceptionsV1>;

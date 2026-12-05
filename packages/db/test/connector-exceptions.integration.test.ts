@@ -73,6 +73,17 @@ describe("EP-D6 connector exceptions read", () => {
     for (const s of [branchAdmin, supervisor, randomUUID()]) expect(await code(repo.list(s))).toMatch(/^(NOT_FOUND|UNAUTHENTICATED)$/u);
   });
 
+  it("two connections in one company that share an event id stay two distinct rows, and promoting one leaves the other", async () => {
+    const a = await world(c), [b1, b2] = [await binding(a), await binding(a)];
+    await staged(a, b1, "work_order", "fixture:d6_shared"); await staged(a, b2, "work_order", "fixture:d6_shared");
+    const owner = await sessionFor(a, a.w.members.owner.member);
+    const rows = (await repo.list(owner)).staged!.rows;
+    expect(rows.map(r => [r.namespace, r.eventId]).sort()).toEqual([[b1.namespace, "fixture:d6_shared"], [b2.namespace, "fixture:d6_shared"]].sort());
+    await c.admin.query("INSERT INTO app.connector_promotion(tenant_id,namespace,event_id,command_id,actor_membership_id,result) VALUES($1,$2,$3,$4,$5,'{}')",
+      [a.w.p.tenantId, b1.namespace, "fixture:d6_shared", randomUUID(), a.w.members.owner.member.membershipId]);
+    expect((await repo.list(owner)).staged!.rows.map(r => r.namespace)).toEqual([b2.namespace]);
+  });
+
   it("a revoked grant sees nothing; a promoted or linked event leaves its list", async () => {
     const w = await world(c), b = await binding(w);
     await staged(w, b, "work_order", "fixture:d6_promoted");
@@ -136,18 +147,36 @@ describe("EP-D6 acknowledge with a reason", () => {
     // The acked row leaves the open list and stays under Cleared.
     const view = await repo.list(w.session);
     expect(view.quarantine!.rows).toEqual([]);
-    expect(view.cleared!.rows.map(r => [r.ackId, r.target])).toEqual([[first.ackId, q!.id]]);
+    expect(view.cleared!.rows.map(r => [r.ackId, r.target, r.clearedProblem])).toEqual([[first.ackId, q!.id, null]]);
     await expect(c.admin.query("UPDATE app.connector_exception_ack SET reason_length=1 WHERE id=$1", [first.ackId])).rejects.toBeDefined();
   });
 
-  it("a member whose base role is not finance but who holds the tenant-wide finance grant can ack a delivery on a closed job", async () => {
+  it("a member whose base role is not finance but who holds the tenant-wide finance grant can ack a delivery on a job that is no longer live", async () => {
     const w = await world(c), d = await delivery(w);
     await c.admin.query("UPDATE app.action_outbox SET status='dead_letter' WHERE id=$1", [d.outbox]);
     const reader = await invite(c, w.w, "read_only", { kind: "tenant", id: w.w.p.tenantId });
     await c.admin.query("INSERT INTO app.role_grant(tenant_id,id,membership_id,role,scope_kind,scope_id) VALUES($1,$2,$3,'finance','tenant',$1)", [w.w.p.tenantId, randomUUID(), reader.member.membershipId]);
-    await c.admin.query("UPDATE app.job SET status='closed' WHERE tenant_id=$1 AND id=$2", [w.w.p.tenantId, w.s.jobId]).catch(() => undefined);
+    const closed = await c.admin.query("UPDATE app.job SET status='invoiced' WHERE tenant_id=$1 AND id=$2", [w.w.p.tenantId, w.s.jobId]);
+    expect(closed.rowCount).toBe(1);
     const session = await sessionFor(w, reader.member);
     expect(await repo.acknowledge(session, ack(d.id, "delivery"))).toMatchObject({ kind: "delivery", target: d.id, replayed: false });
     expect((await repo.list(session)).deliveries!.rows).toEqual([]);
+  });
+  it("a delivery ack clears only the state it saw: a later failure of the same delivery comes back and can be acknowledged again", async () => {
+    const w = await world(c), d = await delivery(w);
+    const outbox = (sql: string) => c.admin.query(`UPDATE app.action_outbox SET ${sql} WHERE tenant_id=$1 AND id=$2`, [w.w.p.tenantId, d.outbox]);
+    await outbox("status='outcome_unknown',updated_at=clock_timestamp()");
+    const first = await repo.acknowledge(w.session, ack(d.id, "delivery"));
+    expect((await repo.list(w.session)).deliveries!.rows).toEqual([]);
+    expect(await code(repo.acknowledge(w.session, ack(d.id, "delivery")))).toBe("ALREADY_CLEARED");
+    // Reconciled into a retry that then dead-letters: a new state, listed again.
+    await outbox("status='dead_letter',updated_at=clock_timestamp()+interval '1 second'");
+    expect((await repo.list(w.session)).deliveries!.rows.map(r => [r.deliveryId, r.problem])).toEqual([[d.id, "dead_letter"]]);
+    const second = await repo.acknowledge(w.session, ack(d.id, "delivery"));
+    expect(second.ackId).not.toBe(first.ackId);
+    expect((await repo.list(w.session)).cleared!.rows.map(r => [r.target, r.clearedProblem])).toEqual([[d.id, "dead_letter"], [d.id, "outcome_unknown"]]);
+    // Same problem but the outbox row moved on (a new attempt): also a new state.
+    await outbox("updated_at=clock_timestamp()+interval '2 seconds'");
+    expect((await repo.list(w.session)).deliveries!.rows.map(r => r.deliveryId)).toEqual([d.id]);
   });
 });
