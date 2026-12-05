@@ -5,6 +5,8 @@
  *   secrets run. The aggregate gates fail on purpose, so a draft never shows a green `checks`.
  * - docs: a ready pull request that changes only plain documentation or lane files. The DB,
  *   browser and V2 seed suites are skipped; core-checks (which runs lane lint) still runs.
+ * - quick (no label): a ready pull request with code changes but without the full-ci label (cost rule, 5 Dec 2026).
+ *   The gates fail on purpose; add the label, as the last label, to run the full suites before merge.
  * - full: everything else, including pushes and any pull request whose state or diff is unknown.
  *
  * The DB suite reads web and mobile handlers, contracts and fixtures under docs/, and Markdown
@@ -22,7 +24,7 @@ export const isPlainDoc = (file) => file.startsWith("config/lanes/") ||
   (file.endsWith(".md") && !EXECUTABLE_PREFIXES.some((prefix) => file.startsWith(prefix)));
 
 /** @returns {{ mode: "quick" | "docs" | "full", runDb: boolean, runWeb: boolean, runSeed: boolean, reason: string }} */
-export function planCi({ event, draft, files }) {
+export function planCi({ event, draft, files, fullCi }) {
   const all = (reason) => ({ mode: "full", runDb: true, runWeb: true, runSeed: true, reason });
   const none = (mode, reason) => ({ mode, runDb: false, runWeb: false, runSeed: false, reason });
   if (event !== "pull_request") return all(`${event} event`);
@@ -30,7 +32,10 @@ export function planCi({ event, draft, files }) {
   if (draft !== false) return all("draft state unknown");
   if (!Array.isArray(files) || files.length === 0) return all("changed files unknown");
   const code = files.find((file) => !isPlainDoc(file));
-  return code === undefined ? none("docs", "documentation only") : all(`code or contract change: ${code}`);
+  if (code === undefined) return none("docs", "documentation only");
+  // Only an explicit "no label" skips the heavy suites; an unknown label state runs them.
+  if (fullCi === false) return none("quick", `code or contract change (${code}) waits for the full-ci label`);
+  return all(`code or contract change: ${code}`);
 }
 
 // pull_request runs check out the merge commit: its first parent is the base tip. Rename
@@ -47,7 +52,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let files;
   try { files = event === "pull_request" ? changedFiles() : []; } catch { files = undefined; }
   const draftText = process.env.PR_DRAFT;
-  const plan = planCi({ event, draft: draftText === "true" ? true : draftText === "false" ? false : undefined, files });
+  const labelText = process.env.PR_FULL_CI;
+  const plan = planCi({ event, draft: draftText === "true" ? true : draftText === "false" ? false : undefined, files,
+    fullCi: labelText === "true" ? true : labelText === "false" ? false : undefined });
   console.log(`CI plan: ${plan.mode} (${plan.reason}); db=${plan.runDb} web=${plan.runWeb} seed=${plan.runSeed}`);
   const output = process.env.GITHUB_OUTPUT;
   if (output) appendFileSync(output, `mode=${plan.mode}\nrun_db=${plan.runDb}\nrun_web=${plan.runWeb}\nrun_seed=${plan.runSeed}\n`);

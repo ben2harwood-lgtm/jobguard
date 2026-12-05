@@ -238,6 +238,7 @@ test("no job uses a self-hosted runner, and the plan job only reads event data t
   }
   assert.ok(jobs.plan.includes("        run: node tools/ci-plan.mjs\n"));
   assert.ok(jobs.plan.includes("PR_DRAFT: ${{ github.event.pull_request.draft }}"));
+  assert.ok(jobs.plan.includes("PR_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}"));
   assert.doesNotMatch(jobs.plan, /^      - run: .*\$\{\{/m);
 });
 
@@ -254,7 +255,7 @@ test("every gate fails a draft (quick) run and any unknown plan, even when every
     for (const mode of ["quick", "", "Full", "partial"]) {
       const result = execute({ ...base, MODE: mode });
       assert.equal(result.status, 1, `${gate} mode=${JSON.stringify(mode)}`);
-      if (mode === "quick") assert.match(result.stderr, /quick checks only/);
+      if (mode === "quick") assert.match(result.stderr, /quick checks only/i);
     }
   }
   // A planned DB or browser skip passes only when the shards really were skipped.
