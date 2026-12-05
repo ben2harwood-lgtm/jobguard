@@ -31,9 +31,18 @@ async function relay(request, env, path) {
   try { return json(200, await env.AI.run(model, input)); } catch { return json(502, { code: "AI_FAILED" }); }
 }
 
+const start = () => new Response(`<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Try JobGuard</title>
+<body style="font-family:system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.5"><h1>Try a spoken quote</h1>
+<ol><li>On the next page, type <b>builder@jobguard-v2.invalid</b> as the email.</li>
+<li>Pick <b>Sign in to my business</b> and press <b>Request code</b>. The code shows on the screen; type it in and press <b>Verify code</b>.</li>
+<li>Go to <b>Jobs</b>, start a new job and press <b>Talk through a quote</b>. Say the job room by room, with prices if you know them.</li></ol>
+<p>Everything here is practice data. Nothing is sent to anyone.</p><p><a href="/sign-in" style="font-size:1.2rem">Start &rarr;</a></p></body>`,
+  { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/try") return start();
     if (url.pathname.startsWith("/__relay/")) return relay(request, env, url.pathname);
     if (!env.ORIGIN) return offline();
     const origin = new URL(env.ORIGIN);
