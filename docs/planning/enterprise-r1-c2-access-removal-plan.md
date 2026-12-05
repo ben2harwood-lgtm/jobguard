@@ -1,12 +1,17 @@
-# Enterprise R1 C2: removing access with sessions and queued work open (plan, rev 2)
+# Enterprise R1 C2: removing access with sessions and queued work open (plan, rev 3)
 
 **Piece:** C2 in `ENTERPRISE-R1-PLAN.md` workstream C. **Build needs:** A4a (authority freeze, #1198). **Full pass needs:** E2 for the phone case.
 **Done when (plan text):** the enforcement point and maximum delay are defined and tested.
 **Classification:** RED (sign-in, sessions, privileges). Synthetic only; no gate opens. Mostly tests plus one worker-claim change.
 
+**Rev 3 changes (Neon @ 351e704c):**
+- The generic cancel in §3 keeps today's exclusion of `extra.client_approval_request.send`. That type instead runs its own `xc_cancel_authority_loss` first, before the backoff. This keeps its own audit, its `NULL` return and the sibling-link cancellation for any loss of authority, sender removal included.
+- `extra-approval-chain.integration.test.ts:401–407` (LATER-SAFETY-36) is named as a test that changes on purpose.
+- Proof note corrected: a same-signature replacement gives an lp0 routine diff and `upgrade: []`. The client-link issuer row is clarified, and customer portal and WORM are listed as outside this contract.
+
 **Rev 2 changes (Neon @ 772ecba2):**
 - §2 now includes the ordinary emailed-code session (left unrevoked by design, refused per company), client approver links and sessions, and the emergency doors. It also corrects the emailed-code sign-in row: sign-in succeeds, and the company is then absent from the memberships list.
-- §3 describes today's claim exactly. A removed author's or revoked/expired authorization's action stays `pending` **for ever**, not until expiry, because the author check returns before the expiry check. A `retryable` client-approval send loses authority only after its backoff. The fix runs every removal check before the backoff and before the author lookup. It names the existing tests that change on purpose and the migration proof.
+- §3 describes today's claim exactly. An action whose author was removed or expired, or whose `action_authorization` was revoked, stays `pending` **for ever**, not until expiry, because the author check returns before the expiry check. A plain expired authorization with an active author already cancels today. A `retryable` client-approval send loses authority only after its backoff. The fix runs every removal check before the backoff and before the author lookup. It names the existing tests that change on purpose and the migration proof.
 - §1 adds `identity.member_remove` and the dark-emergency `revoke_member`, and corrects which migrations first read the contractor revocation.
 
 ## 1. The question C2 answers
@@ -35,7 +40,7 @@ The rule is the one ENT-10a2 already states: **a check that starts after the rem
 | Emailed-code sign-in again | `sso_code_signin_allowed` returns allowed when the person has no active membership (0765:424), so sign-in **succeeds**. The removed company is then absent from `sso_session_memberships` → `current_memberships`. | next sign-in | sign-in succeeds and lists no membership for that company |
 | Provider sign-in again | `sso_complete` → `contractor_member_active` | next sign-in | `MEMBERSHIP_REVOKED` |
 | Emergency access | `identity.sso_emergency_use` → `current_memberships`; `identity.dark_emergency` | next use | a removed member cannot use emergency access |
-| Client approver link and session (`app.extra_client_link`, `app.extra_client_session`, `identity.extra_customer_use`, `identity.extra_customer_approval`) | `lp6d_xc_link_current` / `lp6d_client_view_authority`, which check both the client approver and the issuing member | next view or approval | remove the approver: the next view or approval refuses. Remove the issuer: the link stops working. |
+| Client approver link and session (`app.extra_client_link`, `app.extra_client_session`, `identity.extra_customer_use`, `identity.extra_customer_approval`) | `lp6d_xc_link_current` / `lp6d_client_view_authority`, which check both the client approver and the issuing member | next view or approval | remove the approver: the next view or approval refuses. Remove the issuer: an **undecided** link stops working, and decided links keep their history read (`lp6d_xc_link_current`). |
 | Operative access code (C4, #1213) | redeem and session checks read membership + revocation | next redeem / request | after #1213 lands: revoke, then redeem and session refuse |
 | Queued outbound action (outbox), not yet claimed | worker claim `app.claim_worker_action` (0761) | next claim, after §3 | see §3 |
 | Outbound action in flight (`executing`) | `app.complete_worker_action` (0761:271–286) moves it to `outcome_unknown` with `AUTHORIZATION_REVOKED` if the author was removed between claim and completion | completion of that attempt | removal between claim and completion → `outcome_unknown` |
@@ -57,19 +62,22 @@ So when the author's membership is revoked (SCIM, member removal, dark emergency
 
 This is not a leak, but it breaks §2's "next claim" rule.
 
-**Fix (one migration, number claimed when building; replaces `app.claim_worker_action` only):** directly after the status step, and before the backoff and the author lookup, cancel with `AUTHORIZATION_REVOKED` and the existing `lp10_worker_audit(item,'authorization_revoked')` when any of these holds:
-- the authorizing membership is revoked, expired or contractor-revoked;
-- the `action_authorization` is revoked;
-- `authorization_expires_at` has passed.
+**Fix (one migration, number claimed when building; replaces `app.claim_worker_action` only):** directly after the status step, and before the backoff and the author lookup:
+1. **`extra.client_approval_request.send` first, on its own path.** Run the existing `app.xc_cancel_authority_loss(item.id)`, which today runs after the backoff. It already covers loss of authority by the sender (membership revoked, expired, SCIM, contractor revoke), the approver and the link. It keeps all of its existing behaviour: its own audit `contractor.extra.client_authority_lost`, cancelling sibling links for the same `(job_id, approver_membership_id)`, and returning `NULL`. The generic branch below never runs for this type, which keeps 0761:214's exclusion.
+2. **Every other action type: one generic cancel**, with `AUTHORIZATION_REVOKED` and the existing `lp10_worker_audit(item,'authorization_revoked')`, when any of these holds:
+   - the authorizing membership is revoked, expired or contractor-revoked;
+   - the `action_authorization` is revoked;
+   - `authorization_expires_at` has passed.
 
-For `extra.client_approval_request.send`, the existing `xc_cancel_authority_loss` check moves to the same place, before the backoff. It keeps its own audit event (`contractor.extra.client_authority_lost`), because client-link authority is a different fact from the authorizing member. Everything after that point is unchanged.
+Everything after that point is unchanged.
 
 **Tests that change on purpose.** These pin today's "stays pending" behaviour. They are updated in the same PR to the new outcome (`cancelled`, `authorization_revoked` audit), and the PR names them:
 - `lp-10-worker-login.integration.test.ts:171–176`: `membership.revoked_at` → claim returns null, stays `pending`.
 - `scim-deactivation-access.integration.test.ts:86, 101`: `pending` after SCIM deactivation and worker execution.
+- `extra-approval-chain.integration.test.ts:401–407` (LATER-SAFETY-36): a `retryable` client-approval send stays `retryable` during its backoff after `grant.revoke`. It now cancels at the next claim through `xc_cancel_authority_loss`. Its 443–451 assertions (return `undefined`, `contractor.extra.client_authority_lost` audit) stay as they are.
 
 **Proof and upgrade lists.** The build adds:
-- a new `packages/db/test/migration-proofs/<NNNN>_*.proof.json` (lp0 routine entry for the replaced body, upgrade routine, tenancy: none);
+- a new `packages/db/test/migration-proofs/<NNNN>_*.proof.json`. A same-signature, same-owner, same-ACL replacement gives an lp0 `routines` diff only, with `upgrade: []` and no tenancy entry;
 - the replaced body in whichever upgrade tests pin `claim_worker_action`, found by grep at build time (not assumed);
 - the stem in purchase-order-audit's deferred list if it is LP-11-dependent.
 
@@ -97,7 +105,8 @@ The api and web route tests already cover each status mapping. C2 adds no new ro
 - shortening session lifetimes, or pushing a logout to open tabs (a later UI nicety; the next request already refuses);
 - reactivation (HELD in ENT-10a2);
 - phone and offline queues (E2/E4);
-- real provider SCIM (HELD).
+- real provider SCIM (HELD);
+- other repo-wide doors outside the contractor workspace: the customer portal (`identity.customer_portal_use`; `app.customer_portal_current` already checks issuer revocation) and WORM commands (`app.worm_claim` already cancels queued commands on author removal). The contract names them as outside it.
 
 ## 7. Decisions (builder; Ben wants builders to decide)
 
