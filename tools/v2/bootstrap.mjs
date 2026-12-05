@@ -83,6 +83,12 @@ try {
   // V2-D1 measurement firm lock (2059).
   await client.query(readFileSync(new URL("./migrations/2059_v2_measurement_firm_lock.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
+  // V2-E1 open facts (2029) and their firm lock (2064).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2029_v2_open_fact.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("./migrations/2064_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-E9 choices and allowances (2118) and their firm lock (2119).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2118_v2_choice_allowance.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("./migrations/2119_v2_choice_allowance_firm_lock.sql", import.meta.url), "utf8"));
   // V2-D4 crew brief firm lock (2060).
   await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
   // V2-Q92 the firm's price book (2095), after the firm lock.
