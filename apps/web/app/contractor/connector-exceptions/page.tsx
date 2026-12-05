@@ -71,7 +71,7 @@ export default function Page() {
       </article>)}</Section>
       <Section title="Finance deliveries needing attention" list={data.deliveries}>{data.deliveries?.rows.map(row => <article key={row.deliveryId} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
         <p>{problems[row.problem]}</p><p>{steps[row.nextStep]}</p><p>Job {row.jobId} · {row.status} · {row.updatedAt}</p>
-        {row.nextStep === "reconcile" && <Ack target={{ kind: "delivery", target: row.deliveryId }} onDone={after} />}
+        <Ack target={{ kind: "delivery", target: row.deliveryId }} onDone={after} />
       </article>)}</Section>
       <Section title="Acknowledged" list={data.cleared}>{data.cleared?.rows.map(row => <article key={row.ackId} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
         <p>{row.kind === "quarantine" ? "Quarantine row" : "Delivery"} {row.target} · {row.recordedAt}</p>

@@ -101,6 +101,9 @@ describe("EP-D6 connector exceptions read", () => {
       if (setup === "authorization_revoked") await c.admin.query("UPDATE app.action_authorization SET revoked_at=clock_timestamp() WHERE id=(SELECT authorization_id FROM app.action_outbox WHERE id=$1)", [d.outbox]);
       const rows = (await repo.list(w.session)).deliveries!.rows;
       expect(rows.map(r => [r.deliveryId, r.problem, r.nextStep]), setup).toEqual(problem ? [[d.id, problem, next]] : []);
+      // The ack accepts exactly the listed deliveries: a healthy or fresh one can never be pre-acknowledged and hidden.
+      if (problem) expect(await repo.acknowledge(w.session, ack(d.id, "delivery")), setup).toMatchObject({ target: d.id, replayed: false });
+      else expect(await code(repo.acknowledge(w.session, ack(d.id, "delivery"))), setup).toBe("NOT_FOUND");
     }
   });
 });
@@ -120,6 +123,9 @@ describe("EP-D6 acknowledge with a reason", () => {
     expect(first).toMatchObject({ kind: "quarantine", target: q!.id, replayed: false });
     expect(await repo.acknowledge(w.session, input)).toMatchObject({ ackId: first.ackId, replayed: true });
     expect(await code(repo.acknowledge(w.session, { ...input, reason: "Fictional: another reason" }))).toBe("COMMAND_CONFLICT");
+    // A reused command id is a conflict before any target lookup, even when the other payload's target is missing or of another kind.
+    expect(await code(repo.acknowledge(w.session, { ...input, target: randomUUID() }))).toBe("COMMAND_CONFLICT");
+    expect(await code(repo.acknowledge(w.session, { ...input, kind: "delivery" }))).toBe("COMMAND_CONFLICT");
     expect(await code(repo.acknowledge(w.session, ack(q!.id)))).toBe("ALREADY_CLEARED");
     const row = (await c.admin.query("SELECT actor_membership_id,reason_sha256,reason_length FROM app.connector_exception_ack WHERE id=$1", [first.ackId])).rows[0]!;
     expect(row).toEqual({ actor_membership_id: w.w.members.finance.member.membershipId, reason_sha256: createHash("sha256").update(input.reason).digest("hex"), reason_length: input.reason.length });

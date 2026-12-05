@@ -15,11 +15,13 @@ One read for the office. Each list is `{ count, more, rows (≤ 20) }`, or `null
 | `deliveries` | finance | unacknowledged export deliveries that are `dead_letter`, `cancelled`, `outcome_unknown`, executing for over 5 minutes, or whose authorization was revoked or expired. `nextStep` is `reconcile`, or `approve_again` for revoked/expired authorizations |
 | `cleared` | finance | acknowledgements, newest first |
 
-`refusedIntake` is always `"not_recorded"`: the refused-intake log is EP-D6b. The rollback dry run is EP-D6c.
+`refusedIntake` is always `"not_recorded"`: the refused-intake log is EP-D6b. Inbound `export_delivery` input events with `outcome = 'rejected'` are not listed here either; they go with D6b. The rollback dry run is EP-D6c.
 
 ## Write: `app.connector_exception_ack(p_session, p_command, p_kind, p_target, p_reason)` → `connector-exception-ack.v1`
 
-Finance only. The order of checks is: authority (else `NOT_FOUND`), input (`INVALID_COMMAND`), a per-tenant advisory lock, target exists in this tenant and is currently an exception (else `NOT_FOUND`), command replay (same payload returns `replayed: true`; different payload `COMMAND_CONFLICT`), already acknowledged (`ALREADY_CLEARED`), insert, audit.
+Finance only. The order of checks is: synthetic mode, the shared tenant grant lock (key 54, so a concurrent revocation cannot race the check), authority (else `NOT_FOUND`, whatever the target), input (`INVALID_COMMAND`), a per-tenant ack lock, command replay (same payload returns `replayed: true`; any other payload `COMMAND_CONFLICT`, even when its target is missing), already acknowledged (`ALREADY_CLEARED`), then the target: it must be in this company and be an exception now (else `NOT_FOUND`), insert, audit.
+
+A delivery target must match the same predicate as the `deliveries` list, so a healthy pending, retrying, freshly executing or succeeded delivery can never be acknowledged ahead of time and hidden. The reason is hashed exactly as typed; a reason that is empty or only spaces is refused, and the length is in characters.
 
 - `app.connector_exception_ack` stores the reason only as SHA-256 plus length (1–500 characters, not blank). Rows are immutable and cannot be truncated; the runtime has no table privileges.
 - Unique on `command_id`, on `quarantine_id` and on `delivery_id`; exactly one target is set; tenant foreign keys to the quarantine row, the delivery and the actor's membership.

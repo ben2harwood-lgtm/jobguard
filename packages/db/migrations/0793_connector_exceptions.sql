@@ -10,9 +10,8 @@ BEGIN;
 -- A caller with neither gets NOT_FOUND. 20 rows per list, exact counts and a `more` flag. No fixed client names.
 --
 -- Ack: app.connector_exception_ack(p_session, p_command, p_kind, p_target, p_reason). Authority FIRST (tenant-wide
--- finance grant, never membership.role, no job-live check; no grant -> NOT_FOUND whatever the target), then the target,
--- then idempotency: same command + same payload replays, same command + other payload COMMAND_CONFLICT, a new command
--- on an acked target ALREADY_CLEARED. The reason (1-500 characters) is never stored: the row and the audit event keep
+-- finance grant, never membership.role, no job-live check; no grant -> NOT_FOUND whatever the target), then idempotency: same command + same payload replays, same command + other payload COMMAND_CONFLICT, a new command
+-- on an acked target ALREADY_CLEARED; only then the target, which must be an exception now. The reason (1-500 characters) is never stored: the row and the audit event keep
 -- its SHA-256 and length only (AGENTS.md 5.7). The audit event is sealed last, after every business lock.
 --
 -- Grants: runtime gets EXECUTE on the two definers only; no table privilege. Synthetic only (MODE_FORBIDDEN elsewhere).
@@ -80,6 +79,8 @@ DECLARE t uuid:=nullif(current_setting('app.tenant_id',true),'')::uuid; a uuid; 
 BEGIN
  IF current_database()<>'jobguard_synthetic_demo' THEN RAISE EXCEPTION 'MODE_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF t IS NULL THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
+ -- Shared tenant grant lock (key 54, as 0549/0786) so a concurrent grant revocation cannot race the role checks.
+ PERFORM pg_advisory_xact_lock_shared(hashtextextended(t::text,54));
  a:=app.connector_exception_actor(p_session);
  ops:=app.connector_exception_grant(a,ARRAY['owner','admin']);
  fin:=app.connector_exception_grant(a,ARRAY['finance']);
@@ -145,6 +146,7 @@ BEGIN
  IF current_database()<>'jobguard_synthetic_demo' THEN RAISE EXCEPTION 'MODE_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF t IS NULL THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
  -- 1. Authority before any target lookup: no grant reads the same for every target.
+ PERFORM pg_advisory_xact_lock_shared(hashtextextended(t::text,54));
  a:=app.connector_exception_actor(p_session);
  IF NOT app.connector_exception_grant(a,ARRAY['finance']) THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
  IF p_command IS NULL OR p_target IS NULL OR p_kind IS NULL OR p_kind NOT IN('quarantine','delivery') OR p_reason IS NULL THEN RAISE EXCEPTION 'INVALID_COMMAND'; END IF;
@@ -153,11 +155,8 @@ BEGIN
  h:=encode(sha256(convert_to(p_reason,'UTF8')),'hex');
  -- One acknowledgement writer per company at a time; released at commit.
  PERFORM pg_advisory_xact_lock(hashtextextended(t::text||':connector_exception_ack',0));
- -- 2. The target, in this company only.
- IF p_kind='quarantine' AND NOT EXISTS(SELECT 1 FROM app.billing_quarantine q WHERE q.tenant_id=t AND q.id=p_target)
-  OR p_kind='delivery' AND NOT EXISTS(SELECT 1 FROM app.billing_export_delivery d WHERE d.tenant_id=t AND d.id=p_target)
- THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
- -- 3. Idempotency.
+ -- 2. Idempotency before the target: a reused command id with any other payload is COMMAND_CONFLICT, even when that
+ --    payload's target does not exist (AGENTS.md 5.4).
  SELECT * INTO prior FROM app.connector_exception_ack k WHERE k.tenant_id=t AND k.command_id=p_command;
  IF FOUND THEN
   IF prior.kind<>p_kind OR coalesce(prior.quarantine_id,prior.delivery_id)<>p_target OR prior.reason_sha256<>h OR prior.actor_membership_id<>a
@@ -167,6 +166,17 @@ BEGIN
  IF EXISTS(SELECT 1 FROM app.connector_exception_ack k WHERE k.tenant_id=t
    AND ((p_kind='quarantine' AND k.quarantine_id=p_target) OR (p_kind='delivery' AND k.delivery_id=p_target)))
  THEN RAISE EXCEPTION 'ALREADY_CLEARED'; END IF;
+ -- 3. The target, in this company only, and it must be an exception NOW. A delivery must match the same predicate as
+ --    the deliveries list in app.connector_exceptions (keep the two in step), so a healthy pending, retrying, fresh
+ --    executing or succeeded delivery can never be pre-acknowledged and hidden before it goes wrong.
+ IF p_kind='quarantine' AND NOT EXISTS(SELECT 1 FROM app.billing_quarantine q WHERE q.tenant_id=t AND q.id=p_target)
+  OR p_kind='delivery' AND NOT EXISTS(SELECT 1 FROM app.billing_export_delivery d
+    JOIN app.action_outbox o ON (o.tenant_id,o.id)=(d.tenant_id,d.outbox_action_id)
+    JOIN app.action_authorization z ON (z.tenant_id,z.id)=(o.tenant_id,o.authorization_id)
+    WHERE d.tenant_id=t AND d.id=p_target AND (o.status IN('dead_letter','cancelled','outcome_unknown')
+      OR (o.status='executing' AND o.claimed_at<clock_timestamp()-interval '5 minutes')
+      OR (o.status IN('pending','retryable') AND (z.revoked_at IS NOT NULL OR z.expires_at<=clock_timestamp() OR o.authorization_expires_at<=clock_timestamp()))))
+ THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
  ack_id:=gen_random_uuid();
  INSERT INTO app.connector_exception_ack(tenant_id,id,command_id,kind,quarantine_id,delivery_id,actor_membership_id,reason_sha256,reason_length)
   VALUES(t,ack_id,p_command,p_kind,CASE WHEN p_kind='quarantine' THEN p_target END,CASE WHEN p_kind='delivery' THEN p_target END,a,h,len)
