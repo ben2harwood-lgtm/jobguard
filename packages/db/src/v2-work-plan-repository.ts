@@ -119,6 +119,15 @@ export class WorkPlanRepository {
     });
   }
 
+  // V2-E1: whether a task is on a revision's effective plan (a template task, a custom task or an
+  // approved extra's task), read in the caller's transaction. It never creates or changes a plan.
+  async hasEffectiveTask(client: PoolClient, key: PlanKey, scopeItemId: string, taskKey: string) {
+    const head = await this.planHead(client, key[0], key[1]);
+    if (!head) return false;
+    const plan = await this.readPlan(client, key, head);
+    return plan?.tasks.some(task => task.scopeItemId === scopeItemId && task.key === taskKey) ?? false;
+  }
+
   // Same as open, inside a caller's transaction (it takes the draft lock again first). Lets a caller that
   // holds the draft lock read the work exactly as it stands under that lock.
   async openIn(database: TenantTransaction, tenantId: string, jobId: string) {
