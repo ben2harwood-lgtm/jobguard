@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-quote-train-1132": {
+      "branches": [
+        "claude/project-thread-k47n38"
+      ],
+      "note": "Hand-merged V2 quote-first train #1132 into v2/main: SQ-J..SQ-N, NUM, SQ-E, SQ-D and #1132 review rounds. Exact branch only; paths limited to what the train changes. The pieces' own lane files stay on their branches. Ben asked to fix CI, 30 Nov 2026. It also carries the spoken-quote hardening branch (RT-FIX-21 and the sqpv chain it is built on), merged whole on 30 Nov 2026, with that branch's preview build and hardening notes; their own lane files stay on their branches.",
+      "allow": [
+        "apps/**",
+        "packages/**",
+        "docs/fixtures/ai/**",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json",
+        ".github/workflows/cloudflare-build.yml",
+        "tools/worker-preview.mjs",
+        "tools/worker-preview.test.mjs",
+        "docs/testing/spoken-quote-hardening/**"
+      ]
+    }
+  }
+}

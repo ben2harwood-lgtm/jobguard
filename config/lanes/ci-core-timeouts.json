@@ -5,10 +5,15 @@
       "branches": [
         "claude/project-thread-h334d4"
       ],
-      "note": "CI-only: give two slow packages/core tests (small-builder-demo-scenarios r1 B parser, receipt-allocation working-size bound) a 20 s timeout instead of vitest's 5 s default; they time out on busy runners. Test-only, T1.",
+      "note": "CI memory fix: NODE_OPTIONS=--max-old-space-size=4096 on the core-checks, core-db, web-shards and bundle jobs (apps/web tsc needs about 2.4 GB of heap; they randomly hit 'JavaScript heap out of memory'). Earlier dependency-review work on this branch already merged.",
+      "test": "node --test tools/ci-workflow.test.mjs",
       "allow": [
-        "packages/core/src/receipt-allocation.test.ts",
-        "packages/core/src/small-builder-demo-scenarios.test.ts"
+        ".github/workflows/ci.yml",
+        ".github/workflows/cloudflare-build.yml",
+        "package.json",
+        "pnpm-lock.yaml",
+        "tools/dependency-audit.mjs",
+        "tools/dependency-audit.test.mjs"
       ]
     }
   }

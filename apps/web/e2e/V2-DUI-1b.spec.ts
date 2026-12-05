@@ -23,7 +23,9 @@ test("V2-DUI-1b: a typed job is priced, previewed and sent through the designed 
   await page.getByLabel("Work details").fill(capture);
   await click("Make my draft");
   await click("Check and edit my draft");
-  await expect(page).toHaveURL(/\/jobs\/[a-f0-9-]+\/work$/u);
+  // V2-SQ-N (#1132) opens the focused itemised review first; the designed quote editor lives on the job's work page.
+  await expect(page).toHaveURL(/\/jobs\/[a-f0-9-]+\/review$/u);
+  await page.goto(page.url().replace(/\/review$/u, "/work"));
   const jobId = new URL(page.url()).pathname.split("/")[2]!;
   const quotePath = `/api/jobs/${jobId}/quotes`;
   await page.getByLabel("Customer name", { exact: true }).fill("DUI Practice Customer");

@@ -53,6 +53,9 @@ export type AuditEvent = z.infer<typeof auditStoredInputSchema> & {
   previousHash: string | null; eventHash: string;
 }
 export interface AuditCheckpoint { tenantId: string; sequence: number; eventHash: string; recordedAt: Date; }
+/** Q100: another practice firm's event in a shared tenant's chain, cut to its place and hashes (app.v2_audit_chain). */
+export interface AuditEventStub { redacted: true; tenantId: string; sequence: number; previousHash: string | null; eventHash: string; }
+export const isAuditEventStub = (event: AuditEvent | AuditEventStub): event is AuditEventStub => "redacted" in event && event.redacted === true;
 
 export class AuditVerificationError extends Error {
   readonly code = "AUDIT_VERIFICATION_FAILED";
@@ -116,10 +119,21 @@ const legacyLowerTrustEventTypes = new Set([
   "worm.authorized",
 ]);
 
-export function verifyAuditChain(events: readonly AuditEvent[], checkpoint?: AuditCheckpoint): void {
+/** A stub is checked only for its place and its link: its content isn't there to hash. */
+export function verifyAuditChain(events: readonly (AuditEvent | AuditEventStub)[], checkpoint?: AuditCheckpoint): void {
   let previous: string | null = null;
   let expectedSequence = 1;
+  const hashPattern = /^[a-f0-9]{64}$/u;
   for (const event of events) {
+    if (isAuditEventStub(event)) {
+      if (event.sequence !== expectedSequence || event.previousHash !== previous || !hashPattern.test(event.eventHash) ||
+          event.tenantId !== events[0]?.tenantId) {
+        throw new AuditVerificationError(`Invalid audit chain at sequence ${event.sequence}`);
+      }
+      previous = event.eventHash;
+      expectedSequence += 1;
+      continue;
+    }
     if (!auditStoredInputSchema.safeParse(event).success || event.sequence !== expectedSequence ||
         event.previousHash !== previous || sha256(canonicalJson(event.payload, event.version)) !== event.payloadHash ||
         canonicalAuditHash(event) !== event.eventHash) {

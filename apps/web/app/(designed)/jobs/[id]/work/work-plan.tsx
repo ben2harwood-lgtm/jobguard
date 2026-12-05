@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
+import { PlanClashWarning } from "./plan-clash-warning";
+
+// Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
+export const PLAN_SAVED_EVENT = "v2-plan-saved";
 
 // The work-plan route's JSON, as this card reads it. Client code keeps server packages out.
 type Task = {
@@ -18,11 +22,27 @@ type PlanView = {
   variationRevisions?: Record<string, string>;
   // V2-SQ-F: trades.v1 durations are round defaults, labelled as typical times.
   templateKey?: string;
+  // Approved extras the plan can't place; each shows under "Not planned yet" with its reason.
+  extrasNotPlanned?: NotPlannedExtra[];
 };
+export type NotPlannedExtra = { scopeItemId: string; title: string; reason: "omission" | "direction_unknown"; planningDropped: boolean };
+
+/** Why an approved extra is not in the plan, in plain words. */
+export function notPlannedReason(item: Pick<NotPlannedExtra, "reason" | "planningDropped">): string {
+  if (item.reason === "omission") return item.planningDropped
+    ? "Became an omission, so it was taken out of the plan"
+    : "Approved omission: it removes work, so there is nothing to plan";
+  return item.planningDropped
+    ? "Approved extra with no direction yet, so it was taken out of the plan: say whether it adds work or removes it"
+    : "Approved extra with no direction yet: say whether it adds work or removes it";
+}
 type TaskChanges = Partial<Pick<Task, "position" | "durationMinutes" | "trade" | "scheduledDate" | "assignee">>;
 type EditableTask = Pick<Task, "title" | "key" | "scopeItemId"> &
   Partial<Pick<Task, "trade" | "position" | "durationMinutes" | "scheduledDate" | "assignee" | "assigneeRef">>;
 type Problem = { message: string; reload?: boolean };
+// V2-C9: the read never makes the plan; until "Make the plan" is pressed it answers planMade: false.
+type PlanRead = PlanView | { planMade: false };
+const made = (view: PlanRead): view is PlanView => !("planMade" in view) || view.planMade !== false;
 
 class PlanRequestError extends Error {}
 
@@ -52,8 +72,9 @@ export function editFields(fields: FormData, task: EditableTask): TaskChanges {
 
 // An approved extra's edit names the approved revision it was planned from.
 // The expected version is the one the form opened on, so a later re-read cannot hide another edit.
-export function editCommand(plan: PlanView, task: EditableTask, changes: TaskChanges, expectedVersion = plan.version) {
-  const variationRevisionId = plan.variationRevisions?.[task.scopeItemId];
+// The approved revision is the one the form opened on too, so an approval that lands while it is open is refused as stale.
+export function editCommand(plan: PlanView, task: EditableTask, changes: TaskChanges, expectedVersion = plan.version,
+  variationRevisionId = plan.variationRevisions?.[task.scopeItemId]) {
   return { version: "work-plan-edit.v1", quoteRevisionId: plan.quoteRevisionId,
     expectedVersion, taskKey: task.key, scopeItemId: task.scopeItemId, changes,
     ...(variationRevisionId && { variationRevisionId }) } as const;
@@ -92,25 +113,31 @@ export function WorkPlan({ jobId }: { jobId: string }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [unmade, setUnmade] = useState(false);
   const inFlight = useRef(false);
   const editReplay = useRef<{ payload: string; commandId: string }>(null);
   const activationId = useRef<string>(null);
   const openedVersion = useRef<number>(null);
+  const openedRevision = useRef<string | undefined>(undefined);
 
   // Each read takes a number; only the newest read may replace the card.
   const reads = useRef(0);
+  const show = useCallback((view: PlanRead) => {
+    setUnmade(!made(view));
+    setPlan(made(view) ? view : null);
+  }, []);
   const readPlan = useCallback(async () => {
     const read = ++reads.current;
-    const view = await requestPlan<PlanView>(path);
+    const view = await requestPlan<PlanRead>(path);
     return { view, current: read === reads.current };
   }, [path]);
   const refresh = useCallback(() => {
     const read = reads.current + 1;
     readPlan().then(({ view, current }) => {
-      if (current) setPlan(view);
+      if (current) show(view);
     }).catch(error => {
       if (read !== reads.current) return;
-      if (error instanceof PlanRequestError && error.message === "QUOTE_REVISION_NOT_FOUND") setPlan(null);
+      if (error instanceof PlanRequestError && error.message === "QUOTE_REVISION_NOT_FOUND") { setUnmade(false); setPlan(null); }
       else setProblem({ message: "The plan could not open. Your job is unchanged.", reload: true });
     });
   }, [readPlan]);
@@ -146,7 +173,8 @@ export function WorkPlan({ jobId }: { jobId: string }) {
     setBusy(true);
     setProblem(null);
     setNotice("");
-    const command = editCommand(plan, task, changes, openedVersion.current ?? plan.version);
+    const command = editCommand(plan, task, changes, openedVersion.current ?? plan.version,
+      openedVersion.current === null ? plan.variationRevisions?.[task.scopeItemId] : openedRevision.current);
     const payload = JSON.stringify(command);
     if (editReplay.current?.payload !== payload) editReplay.current = { payload, commandId: crypto.randomUUID() };
     try {
@@ -154,9 +182,10 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       editReplay.current = null;
       setEditing(null);
       setNotice("Task saved.");
+      window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
       try {
         const { view, current } = await readPlan();
-        if (current) setPlan(view);
+        if (current) show(view);
       } catch {
         setProblem({ message: "The task was saved, but the updated plan could not open.", reload: true });
       }
@@ -183,10 +212,30 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         version: "practice-activation-command.v1", commandId: activationId.current, scenario: "no_charge",
       });
       const { view, current } = await readPlan();
-      if (current) setPlan(view);
+      if (current) show(view);
       window.dispatchEvent(new CustomEvent("job-lifecycle-changed", { detail: jobId }));
     } catch {
       setProblem({ message: "Switch live could not be confirmed. Reload the plan to check its status.", reload: true });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function makePlan() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setProblem(null);
+    setNotice("");
+    try {
+      const view = await requestPlan<PlanView>(`${path}/make`, { version: "work-plan-make-command.v1" });
+      reads.current++;
+      show(view);
+      // The crew briefs offer trades only once the plan exists, so tell them it now does.
+      window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
+    } catch {
+      setProblem({ message: "The plan could not be made. Your job is unchanged. Try again." });
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -200,7 +249,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       ? <TaskForm task={task} positions={(plan?.tasks.length ?? 0) + Number(!existing)} busy={busy}
           save={changes => void save(task, changes)} cancel={() => { setEditing(null); setProblem(null); }}/>
       : <button type="button" className="btn small" aria-label={`${action} ${task.title}`} disabled={busy || problem?.reload}
-          onClick={() => { openedVersion.current = plan?.version ?? null; setEditing(taskId(task)); setNotice(""); setProblem(null); }}>{action}</button>;
+          onClick={() => { openedVersion.current = plan?.version ?? null; openedRevision.current = plan?.variationRevisions?.[task.scopeItemId]; setEditing(taskId(task)); setNotice(""); setProblem(null); }}>{action}</button>;
   }
 
   return <Card title="Plan" id="work-plan">
@@ -215,8 +264,11 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         <div className="form-actions"><button type="button" className="btn primary" disabled={busy || problem?.reload || editing !== null}
           onClick={() => void switchLive()}>Switch live</button></div>}
     </div>}
-    {(plan === null || (plan && !plan.tasks.length && !plan.unplanned.length)) &&
-      <Empty title="No planned tasks yet" text="Start with the scope from a quote revision."/>}
+    {(plan === null || (plan && !plan.tasks.length && !plan.unplanned.length && !plan.extrasNotPlanned?.length)) &&
+      <Empty title="No planned tasks yet" text={unmade ? "Make the plan from this quote's scope." : "Start with the scope from a quote revision."}/>}
+    {unmade && plan === null && <div className="card-body form-actions">
+      <button type="button" className="btn primary" disabled={busy} onClick={() => void makePlan()}>Make the plan</button>
+    </div>}
     {plan?.tasks.map(task => {
       const changed = plan.changes.added.some(row => taskId(row) === taskId(task)) ||
         plan.changes.changed.some(row => taskId(row.after) === taskId(task));
@@ -228,6 +280,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
           {changed && <Tag tone="amber">Changed since last quote revision</Tag>}
           {task.needsReview && <Tag tone="amber">Review previous edits</Tag>}
         </div>
+        <PlanClashWarning jobId={jobId} task={task} version={plan.version}/>{/* E5A mount: warning only */}
         {taskEditor(task)}
       </article>;
     })}
@@ -241,6 +294,13 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         <h4>{item.title}</h4>
         <p>Needs a trade, duration and place in the plan</p>
         {taskEditor(item)}
+      </article>)}
+    </div>}
+    {!!plan?.extrasNotPlanned?.length && <div className="card-body">
+      <h3>Not planned yet</h3>
+      {plan.extrasNotPlanned.map(item => <article key={item.scopeItemId}>
+        <h4>{item.title}</h4>
+        <p>{notPlannedReason(item)}</p>
       </article>)}
     </div>}
   </Card>;
