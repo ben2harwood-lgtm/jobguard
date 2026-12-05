@@ -168,10 +168,15 @@ describe("LP-10 real login authority", () => {
     expect(await complete(id, first.token)).toBe(false);
     expect((await admin.query("SELECT status FROM app.action_outbox WHERE id=$1", [id])).rows[0].status).toBe("outcome_unknown");
   });
-  it("directly revoked author cannot claim, retaining the existing pending classification", async () => {
+  it("directly revoked author cannot claim: the next claim cancels the action (C2, 0794)", async () => {
     const { id } = await enqueue();
     await admin.query("UPDATE app.membership SET revoked_at=clock_timestamp() WHERE id=$1", [actor]);
-    try { expect(await claim(id)).toBeNull(); }
+    try {
+      // Before 0794 this stayed pending for ever; now work that can never run is cancelled at the next claim.
+      expect(await claim(id)).toEqual({ refused: true, code: "AUTHORIZATION_REVOKED" });
+      expect((await admin.query("SELECT status FROM app.action_outbox WHERE id=$1", [id])).rows[0].status).toBe("cancelled");
+      expect((await admin.query("SELECT count(*)::int n FROM app.action_attempt WHERE action_id=$1", [id])).rows[0].n).toBe(0);
+    }
     finally { await admin.query("UPDATE app.membership SET revoked_at=NULL WHERE id=$1", [actor]); }
   });
   it("five retryable attempts end in dead letter, without a sixth claim", async () => {
@@ -192,6 +197,50 @@ describe("LP-10 real login authority", () => {
     await admin.query("UPDATE app.action_outbox SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE id=$1", [id]);
     const second = await claim(id); expect(second.attempt).toBe(2); expect(second.token).not.toBe(first.token);
     expect(await complete(id, first.token)).toBe(false); expect(await complete(id, second.token)).toBe(true);
+  });
+  describe("C2 (0794): queued work that can never run is cancelled at the next claim", () => {
+    const status = async (id: string) => (await admin.query("SELECT status FROM app.action_outbox WHERE id=$1", [id])).rows[0].status as string;
+    const revokedAudits = async (id: string) => (await admin.query("SELECT count(*)::int n FROM app.audit_event WHERE subject_ref=$1 AND event_type='outbox.authorization_revoked'", [id])).rows[0].n as number;
+    const attempts = async (id: string) => (await admin.query("SELECT count(*)::int n FROM app.action_attempt WHERE action_id=$1", [id])).rows[0].n as number;
+    async function expectCancelled(id: string) {
+      expect(await claim(id)).toEqual({ refused: true, code: "AUTHORIZATION_REVOKED" });
+      expect(await status(id)).toBe("cancelled");
+      expect(await revokedAudits(id)).toBe(1);
+      // Cancelled is final: a later claim does nothing.
+      expect(await claim(id)).toBeNull();
+    }
+    it("an expired author's action is cancelled, not left pending", async () => {
+      const { id } = await enqueue();
+      await admin.query("UPDATE app.membership SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1", [actor]);
+      try { await expectCancelled(id); expect(await attempts(id)).toBe(0); }
+      finally { await admin.query("UPDATE app.membership SET expires_at=NULL WHERE id=$1", [actor]); }
+    });
+    it("a revoked authorization with an active author is cancelled, not left pending", async () => {
+      const { id, auth } = await enqueue();
+      await admin.query("UPDATE app.action_authorization SET revoked_at=clock_timestamp() WHERE id=$1", [auth]);
+      await expectCancelled(id);
+    });
+    it("an expired authorization is cancelled as before", async () => {
+      const { id } = await enqueue();
+      await admin.query("UPDATE app.action_outbox SET authorization_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1", [id]);
+      await expectCancelled(id);
+    });
+    it("a retryable action still in backoff is cancelled when its author is removed, without waiting for the backoff", async () => {
+      const { id } = await enqueue();
+      const first = await claim(id);
+      expect(await worker.query("SELECT app.complete_worker_action($1,$2,'retryable',NULL,'synthetic_unavailable') AS value", [id, first.token]).then(r => r.rows[0].value)).toBe(true);
+      await admin.query("UPDATE app.action_outbox SET next_attempt_at=clock_timestamp()+interval '1 hour' WHERE id=$1", [id]);
+      expect(await status(id)).toBe("retryable");
+      await admin.query("UPDATE app.membership SET revoked_at=clock_timestamp() WHERE id=$1", [actor]);
+      try { await expectCancelled(id); expect(await attempts(id)).toBe(1); }
+      finally { await admin.query("UPDATE app.membership SET revoked_at=NULL WHERE id=$1", [actor]); }
+    });
+    it("an action from an active author with a live authorization still claims normally", async () => {
+      const { id } = await enqueue();
+      const value = await claim(id);
+      expect(value.attempt).toBe(1);
+      expect(await status(id)).toBe("executing");
+    });
   });
   // The pause stays in force until this isolated fixture shuts down.
   it("durable operator pause prevents claims, without giving the worker pause authority", async () => {
