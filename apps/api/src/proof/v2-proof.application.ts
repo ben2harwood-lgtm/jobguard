@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import {
   appendAuditBatch, DEMO_MEMBERSHIP_ID, DEMO_TENANT_ID, EvidenceError, EvidenceService, listConfirmedPracticeScopes,
-  ProofApplicationRecords, ProofCommandError, ProofCommandService, readV2JobProofStatement, requireActiveActor,
+  ProofApplicationRecords, ProofCommandError, ProofCommandService, readV2JobProofStatement, RequestBindingRefusedError, requireActiveActor,
   v2ProofEditor, WatchdogError, withTenant, type TenantTransaction,
 } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
@@ -28,7 +28,7 @@ type Spec = { commandId: string; jobId: string; action: WriteCommand["action"]; 
  * builder. Main's ProofApplication is unchanged; on the local V2 stack the proof route uses this
  * instead, because main's requirement read (0734) refuses a linked session by design.
  *
- * - The read is migration 2089's V2 mirror of 0734's job_proof_requirement.
+ * - The read is migration 2122's V2 mirror of 0734's job_proof_requirement.
  * - Each write has one command boundary here. The builder's real membership is resolved from their
  *   verified linked credential and bound firm (app.v2_work_plan_editor), and it is checked again inside
  *   the transaction that writes, so a revoked or expired session commits nothing. A replay re-checks
@@ -106,9 +106,11 @@ export class V2ProofApplication {
     return editor;
   }
 
-  /** The binding still holds, for the same member, inside this transaction. */
+  /** The binding still holds, for the same member, inside this transaction. A revoked or expired credential makes the
+   * database refuse with an authorization SQLSTATE (28000 or 42501); that is a refusal too, not an invalid proof. */
   private async bound(db: TenantTransaction, editor: string) {
-    if (await this.editor(db) !== editor) throw new ProofApplicationError("FORBIDDEN");
+    const current = await this.editor(db).catch((error: unknown) => { throw refusal(error) ?? error; });
+    if (current !== editor) throw new ProofApplicationError("FORBIDDEN");
   }
 
   /** The recorded first answer, read only after the binding is re-checked in the same transaction. */
@@ -187,8 +189,10 @@ export class V2ProofApplication {
       const current = await this.get(jobId);
       try {
         await this.evidence.finalize(practice.context, { commandId: command.commandId, uploadId: command.uploadId,
-          objectVersionId: command.objectVersionId, evidenceType: current.requiredEvidenceType ?? "electrical_certificate" }, completing);
-      } catch (error) { throw error instanceof ProofApplicationError ? error : finalizeFailure(error); }
+          objectVersionId: command.objectVersionId, evidenceType: current.requiredEvidenceType ?? "electrical_certificate" }, completing,
+          // Desktop Codex P1: every transaction that changes the upload re-checks the binding, not only the registering one.
+          db => this.bound(db, editor));
+      } catch (error) { throw error instanceof ProofApplicationError ? error : refusal(error) ?? finalizeFailure(error); }
       return this.get(jobId);
     }
     const current = await this.get(jobId);
@@ -208,6 +212,14 @@ export class V2ProofApplication {
     }
     return this.get(jobId);
   }
+}
+
+/** A credential revoked or expired mid-command: the request binding of a later transaction refuses it, or the database
+ * does with an authorization SQLSTATE. Either is a refusal, never an invalid proof. */
+function refusal(error: unknown) {
+  const code = (error as { code?: unknown })?.code;
+  return error instanceof RequestBindingRefusedError || code === "28000" || code === "42501"
+    ? new ProofApplicationError("FORBIDDEN") : undefined;
 }
 
 function asApplicationError(error: unknown) {

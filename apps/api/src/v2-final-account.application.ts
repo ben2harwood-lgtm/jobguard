@@ -8,7 +8,7 @@ import { PracticeAccess } from "./practice-access.js";
  * V2-AUTH-2 (Q90): build and read the final account for a linked V2 builder. Main's final-account build
  * reads the proof requirement through 0734's job_proof_requirement, which refuses a linked session by design
  * (lp6), so "Build final account" gave REQUEST_BINDING_REFUSED on V2 (H1 B9). This runs main's own
- * FinalAccountCommandService unchanged, with one difference: it reads the requirement through 2089's V2 reader.
+ * FinalAccountCommandService unchanged, with one difference: it reads the requirement through 2122's V2 reader.
  * That reader runs inside main's transaction, so every read and the build re-check the builder's verified
  * linked credential and bound firm there (app.v2_work_plan_editor); a revoked or expired link commits nothing.
  * Main's money code is given the shared practice membership, as everywhere else on the practice stack.

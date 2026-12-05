@@ -14,7 +14,7 @@ export class FinalAccountLockApplication {
  private readonly accounts:FinalAccountCommandService;
  private readonly variations:VariationRepository;
  private readonly invoices:PracticeInvoiceRepository;
- // V2-AUTH-2: the local V2 stack passes its final-account service (2089 proof reader); main passes nothing.
+ // V2-AUTH-2: the local V2 stack passes its final-account service (2122 proof reader); main passes nothing.
  constructor(private readonly pool:Pool,sessionId?:string,accounts?:FinalAccountCommandService){this.access=new PracticeAccess(pool,sessionId);this.repo=new FinalAccountLockRepository(pool);this.accounts=accounts??new FinalAccountCommandService(pool);this.variations=new VariationRepository(pool);this.invoices=new PracticeInvoiceRepository(pool);}
  async get(jobId:string){
   const auth=await this.access.job(jobId);

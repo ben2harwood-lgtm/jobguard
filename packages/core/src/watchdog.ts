@@ -74,6 +74,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/success-fees/collection/demo-settle": "post_live_billing",
   "/api/jobs/[id]/shadow-demo/source-hold": "post_live_billing",
   "/api/jobs/[id]/shadow-demo/customer-link": "post_live_billing",
+  // Q99 round 2: the V2 builder withdraws its customer links (same class as issuing them).
+  "DELETE /api/jobs/[id]/shadow-demo/customer-link": "post_live_billing",
   "/api/jobs/[id]/success-fee-attribution": "post_live_billing",
   "nest:/jobs/:id/success-fee-attribution": "post_live_billing",
   // Coordinator ruling 107: classification never grants command authority.
@@ -156,6 +158,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/parties/import-v3/preview": "pre_live_allowed",
   // M4-7-S: the synthetic practice feed is session-owned practice data that no watchdog table records, usable at any job stage.
   "/api/jobs/[id]/direct-debit-practice": "pre_live_allowed",
+  // V2 practice only: quote follow-ups can precede activation. Messages stay in the local catcher.
+  "/api/jobs/[id]/chasing": "pre_live_allowed",
   // Q06 V2-K9: the RAMS draft is a builder-only practice safety document, usable before the job goes live.
   "/api/jobs/[id]/rams": "pre_live_allowed",
   "nest:/jobs/:id/rams": "pre_live_allowed",
@@ -168,6 +172,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/purchase-orders/merchant-order": "watchdog_live_only",
   "/api/jobs/[id]/purchase-orders/placement": "watchdog_live_only",
   "/api/jobs/[id]/purchase-orders/revisions": "watchdog_live_only",
+  // V2-K2A: practice calendar link; the repository sends, books or charges nothing.
+  "/api/jobs/[id]/calendar-feeds": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance/disposition": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance": "pre_live_allowed",
   "/api/jobs/[id]/quotes/activation": "pre_live_allowed",

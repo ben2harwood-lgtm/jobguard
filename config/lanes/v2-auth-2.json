@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-trp08u-auth2"
       ],
-      "note": "RED. Q90 V2-AUTH-2, stacked on #1104 (Q81): a linked V2 builder builds and reads the final account (H1 B9). Main's FinalAccountCommandService runs unchanged except that its proof requirement reader is a constructor parameter, defaulting to 0734's; V2 passes 2089's reader with the linked-binding re-check inside main's transaction. Main's FinalAccountLockApplication takes the same service as an optional constructor argument, so the lock screen reads the account through it. Mounts: the final-account and lock routes picks the V2 path on the local V2 stack after the pairing check; workspace wiring. No migration, no table.",
+      "note": "RED. Q90 V2-AUTH-2, stacked on #1104 (Q81): a linked V2 builder builds and reads the final account (H1 B9). Main's FinalAccountCommandService runs unchanged except that its proof requirement reader is a constructor parameter, defaulting to 0734's; V2 passes 2122's reader with the linked-binding re-check inside main's transaction. Main's FinalAccountLockApplication takes the same service as an optional constructor argument, so the lock screen reads the account through it. Mounts: the final-account and lock routes picks the V2 path on the local V2 stack after the pairing check; workspace wiring. No migration, no table.",
       "allow": [
         "apps/api/src/final-account-lock.application.ts",
         "apps/api/src/v2-final-account.application.test.ts",

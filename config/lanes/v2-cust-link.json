@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cust-link": {
+      "branches": [
+        "claude/project-thread-bdk27x-q99"
+      ],
+      "note": "RED Q99 V2-CUST-LINK (migration 2103): the V2 rehearsal issues a practice customer link, and the customer reads and accepts the quote. 2103 redefines six of main's customer-link routines in jobguard_v2_local only; each body is main's with one predicate changed (parity tests). The customer-link route gains the V2-PAIR-1 pairing check. No main migration file changes. Round 1: V2 grants record and recheck the issuing builder (new V2 table, trigger, customer_portal_current with one appended conjunct); the issue repository passes the builder's credential digest.",
+      "allow": [
+        "apps/api/src/shadow-demo-guide.application.test.ts",
+        "apps/api/src/shadow-demo-guide.application.ts",
+        "apps/web/app/api/jobs/[id]/shadow-demo/customer-link/route.ts",
+        "apps/web/app/api/jobs/[id]/shadow-demo/source-hold/route.test.ts",
+        "packages/core/src/watchdog.ts",
+        "packages/db/migration-notes/2103_v2_customer_link.md",
+        "packages/db/migrations/2103_v2_customer_link.sql",
+        "packages/db/src/shadow-demo-guide-repository.ts",
+        "packages/db/test/migration-proofs/2103_v2_customer_link.proof.json",
+        "tools/v2-customer-link.test.mjs",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/customer-link.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/main-routines.mjs"
+      ],
+      "test": "tools/v2/customer-link.browser.test.mjs"
+    }
+  }
+}

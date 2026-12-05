@@ -1,6 +1,6 @@
 import { lockJobProofAssembly, readJobProofStatement, type JobProofStatementView } from "./job-proof-statement.js";
 import type { TenantTransaction } from "./tenant-context.js";
-/** Reads the job's proof requirement inside the caller's transaction. Main uses 0734's; V2-AUTH-2 passes 2089's. */
+/** Reads the job's proof requirement inside the caller's transaction. Main uses 0734's; V2-AUTH-2 passes 2122's. */
 export type FinalAccountProofReader = (db: TenantTransaction, jobId: string, revisionId?: string) => Promise<JobProofStatementView>;
 import{listConfirmedPracticeScopes}from"./practice-scope.js";
 import{createHash,randomUUID}from"node:crypto";import type{Pool}from"pg";import{FinalAccountLockError,assembleDraftFinalAccount,evaluateDraftQuote,finalAccountAssemblyCommandV1,type FinalAccountSourceLine}from"@jobguard/core";import{appendAuditBatch}from"./audit.js";import{withTenant,type VerifiedTenantContext}from"./tenant-context.js";

@@ -3,7 +3,7 @@ import { jobProofStatementViewSchema, JobProofStatementError, type JobProofState
 import type { TenantTransaction } from "./tenant-context.js";
 
 /**
- * V2-AUTH-1 (Q81, migration 2089): the proof requirement for a linked V2 builder. Main's
+ * V2-AUTH-1 (Q81, migration 2122): the proof requirement for a linked V2 builder. Main's
  * readJobProofStatement goes through 0734's job_proof_requirement, which refuses a linked session by
  * design (lp6). This reads the V2 mirror instead, which checks the linked credential, the bound
  * firm and the firm's ownership of the job, and then returns exactly what 0734 would. The result is
