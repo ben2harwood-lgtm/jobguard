@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-a4b": {
+      "branches": [
+        "claude/ep-a4b-41auxy"
+      ],
+      "note": "EP-A4b: freeze the phone command and evidence interface (contract doc, frozen-shape fixtures and tests). Exports the existing evidence-wire schemas; no behaviour change, no migration.",
+      "allow": [
+        "docs/contracts/phone-command-freeze-v1.md",
+        "packages/core/src/phone-command-freeze-shapes.ts",
+        "packages/core/src/phone-command-freeze.test.ts",
+        "packages/core/src/phone-command-freeze-v1.json",
+        "apps/mobile/src/capture-upload.ts",
+        "apps/mobile/src/phone-wire-freeze.test.ts",
+        "apps/mobile/src/phone-wire-freeze-v1.json"
+      ]
+    }
+  }
+}
