@@ -1,7 +1,7 @@
-# C4 — Controlled sign-in for operatives with no company email (packet rev 2, 5 Dec 2026)
+# C4 — Controlled sign-in for operatives with no company email (packet rev 3, 5 Dec 2026)
 
 Owner: second Enterprise builder ("Speed up JobGuard Enterprise pilot build"). Branch `claude/ep-c4-41auxy`, migration **0792** (reserved). RED: identity.
-Rev 2 answers the desktop Codex plan check (PLAN NEEDS CHANGES, 7 P1 / 3 P2; ~/Claude/Projects/review-scratch/plan-c4/result.md on the Mac).
+Rev 3 (below, section R3) answers the second plan check (result3.md; NEEDS CHANGES, P1-6 closed); where R3 and earlier sections differ, R3 wins. Rev 2 answered the first desktop Codex plan check (PLAN NEEDS CHANGES, 7 P1 / 3 P2; ~/Claude/Projects/review-scratch/plan-c4/result.md on the Mac).
 
 ## Done when (ENTERPRISE-R1-PLAN C4)
 Works under the contractor owner's control and can be revoked. Builds on A4a (#1198).
@@ -80,3 +80,29 @@ apps/api/src/auth: `operative-access.v1` contracts + application; Next server ro
 
 ## Tests (summary)
 db integration: invariants/triggers, every row of §1, race tests §4, SSO/SCIM kill §5, revocation §6, uniform refusals and committed counters, cross-tenant issue/redeem refused, every non-owner role (admin included) refused, 30-minute expiry enforced. api: contracts, redaction, no-store. web: roster + redeem screens.
+
+## R3. Second plan check (result3.md) — binding changes
+
+**R3-1 (new P1) Composite FK target.** `identity.code_only_user` gets `UNIQUE (tenant_id, membership_id, user_id)` (alongside PK user_id and a FK to `app.membership(tenant_id,id,identity_user_id)`), so `identity.operative_access_code`'s composite FK `(tenant_id, membership_id, user_id)` can be created. Migration test asserts both constraints exist.
+
+**R3-2 Same tenant and account.** Every owner action (add, issue, cancel, sign-out-everywhere) resolves the acting owner membership and the target membership under the tenant lock and refuses unless `actor.tenant_id = target.tenant_id AND actor.account_id = target.account_id`. Tests: owner of another account in the same tenant refused; owner of another tenant refused.
+
+**R3-3 Account binding, marker serialisation, own-membership sessions.** `code_only_user` and `operative_access_code` carry `account_id`; the FK to `app.membership` includes it (`UNIQUE(tenant_id,id,account_id,identity_user_id)` added on app.membership if needed). Creating the marker takes, in this order, the tenant key (54), then `pg_advisory_xact_lock(hashtextextended(user_id::text, 792))`; the user_email insert trigger, membership_locator trigger and membership role trigger take the same user key before checking the marker, so a competing email attach or second membership either commits first (marker creation then refuses) or waits and is refused. A code session carries `bound_membership_id`; session authority for an `operative_code` session returns only that membership (other memberships for the user cannot exist, and the check is explicit anyway). Test both commit orders.
+
+**R3-4 Contractor status under the lock.** Redeem, issue and every owner action re-read `app.contractor_membership_revocation` and membership `revoked_at/expires_at` after taking the tenant lock and membership row lock. Two-connection tests for redeem vs member_remove, redeem vs contractor revocation, redeem vs cancel/reissue, redeem vs SSO enable, run in **both commit orders**, each asserting final state (exactly zero or one live session; code consumed or revoked; audit rows present).
+
+**R3-5 SSO and session exchange.** A code session can never be exchanged: `mobile exchange` (apps/api/src/auth/mobile-auth.application.ts `exchange`) and any web-to-native or practice session exchange refuse a session whose `auth_method='operative_code'` (native tokens are deferred, §6). If the tenant is SSO-required or has SCIM, exchange is refused regardless, and enabling SSO revokes the code sessions first (§5).
+
+**R3-6 Email-less users across readers.**
+- Assignment keys: work and job assignment are keyed by membership id (no email-keyed assignment exists today; grep in PR). Code-only operatives are assignable by membership id only.
+- Invitations: the invite contract keeps `email` required; a blank or missing address is a 400 and never matches a code-only user. A code-only user never appears as an invitation target.
+- Providers: `PersistedAuthProvider` maps `email` as `string | null`; `MemoryAuthProvider` (tests/synthetic) and `SsoAuthProvider` keep string emails (SSO users always have email; code-only users never come through SSO) and the shared `ActiveMembership` type becomes nullable, with each reader listed in the PR with its decision (display falls back to display name; never an authority input).
+- Caches: no membership cache keyed by email exists in apps/api or apps/web today (checked); the PR adds a test that no reader keys by email.
+
+**R3-7 Code material.** Selector and secret come from `crypto.randomBytes` (rejection-sampled into Crockford base32), never `Math.random`. Routes are HTTPS-only (refuse plain HTTP outside localhost dev). The code, selector and secret never enter traces, analytics, audit payloads or security events (only the code row id); redaction test covers logger, error serialisation and audit seal payloads.
+
+**R3-8 Client IP and throttles.** Redeem's per-IP window uses the socket remote address, or a forwarded address only when it comes through the configured trusted proxy list (`IDENTITY_TRUSTED_PROXIES`); otherwise `unknown`, never a client-supplied header (today identity.controller uses socket address; keep that). Unknown selectors are charged to the IP window like wrong secrets. Reissue is throttled to 5 per operative per hour per owner. Shared-gateway justification: one site's operatives behind one NAT share 10 tries per 10 minutes; each valid redeem needs one try, a gang of 10 starting together fits, and the owner can reissue; the limit is a config value with a test.
+
+**R3-9 Constant-time compare and persisted counts.** The application loads the row's digest under lock via the redeem routine's first step and compares with `crypto.timingSafeEqual` (fixed 32-byte buffers; an unknown selector compares against a dummy digest). A real-API test fires concurrent wrong guesses at one code over separate connections and asserts attempts end at exactly the number of guesses (capped at 5) and the code locks.
+
+**R3-10 Keys, emergency invalidation, audit.** `key_version` selects `AUTH_CODE_SECRET` (v1) or `AUTH_CODE_SECRET_V2` (v2) via HKDF label `operative-code.v<n>`; rotation issues new codes under the new version while old ones expire within 30 minutes. Emergency: `identity.operative_codes_invalidate_all()` (migration role only, run by ops) revokes every open code and every `operative_code` session with reason `emergency`. Audit/security events added for `operative_code.exhausted` (5th wrong try), `operative_code.revoked` (cancel, superseded, sso_enabled, member_removed, emergency) and `operative.sessions_revoked`.
