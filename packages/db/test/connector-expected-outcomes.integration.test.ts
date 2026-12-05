@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { encodeWorkOrderCsv, referenceApprovalRulesV1 } from "@jobguard/core";
 import {
-  ContractorRepository, SorRepository, WorkOrderRepository, prepareWorkOrderDemo, requireContractorRequestContext,
+  ContractorRepository, SorRepository, WorkOrderRepository, prepareWorkOrderDemo,
   type AuthenticatedMembership, type WorkOrderDemo,
 } from "../src/index.js";
 import { seedActiveContractorAgreement } from "./contractor-agreement-test-fixture.js";
@@ -99,11 +99,13 @@ describe("D2 work orders on the stored path", () => {
     await expect(deliver(p, [row(demo, "rev3")], second.commandId)).rejects.toMatchObject({ code: e.stored.sameCommandDifferentFile });
   });
 
-  it("EO-03 a revision before the one it replaces: STALE_REVISION writes nothing; arrival order never rolls the order back", async () => {
-    const e = expected("EO-03"), { p, demo } = await d2Organisation(), outcomes: unknown[] = [], counts: number[] = [];
+  it("EO-03 a revision before the one it replaces: STALE_REVISION leaves the order alone but records a rejected receipt, the batch and its audit event; arrival order never rolls the order back", async () => {
+    const e = expected("EO-03"), { p, demo } = await d2Organisation(), outcomes: unknown[] = [], counts: number[] = [], stale: { batchId: string; before: unknown[] }[] = [];
     for (const name of ["rev1", "rev3", "rev2", "rev3", "rev2"]) {
       // Each delivery carries a filler so a file seen before is processed as rows, not replayed.
-      outcomes.push(outcomeOf(await deliver(p, [row(demo, name), filler(demo)])));
+      const before = (await stored(p.tenantId)).revisions, result = await deliver(p, [row(demo, name), filler(demo)]);
+      outcomes.push(outcomeOf(result));
+      if (outcomeOf(result) === "STALE_REVISION") stale.push({ batchId: result.batchId, before });
       counts.push((await stored(p.tenantId)).revisions.length);
     }
     expect(outcomes).toEqual(e.stored.outcomes);
@@ -111,6 +113,20 @@ describe("D2 work orders on the stored path", () => {
     const s = await stored(p.tenantId);
     expect(s.revisions.at(-1).net).toBe(e.stored.finalOrderNetPence);
     expect(s.linesOf(3).map(l => l.net)).toEqual(e.pure.rev3LineNetPence);
+    // Each refusal is kept, never discarded: a rejected row receipt in a recorded batch with its audit event.
+    const records = e.stored.staleRevisionRecords;
+    expect(stale).toHaveLength(2);
+    for (const { batchId, before } of stale) {
+      const receipt = (await f.admin.query("SELECT outcome,error_code FROM app.import_row_receipt WHERE tenant_id=$1 AND batch_id=$2 AND work_order_reference=$3",
+        [p.tenantId, batchId, fx.workOrderRowDefaults.workOrderReference])).rows;
+      expect(receipt).toEqual([{ outcome: records.rowReceipt.outcome, error_code: records.rowReceipt.errorCode }]);
+      expect((await f.admin.query("SELECT count(*)::int n FROM app.import_batch WHERE tenant_id=$1 AND id=$2", [p.tenantId, batchId])).rows[0].n === 1).toBe(records.batchRecorded);
+      expect((await f.admin.query("SELECT event_type FROM app.audit_event WHERE tenant_id=$1 AND subject_ref=$2 AND event_type=$3",
+        [p.tenantId, batchId, records.auditEvent])).rows).toHaveLength(1);
+      // The order itself did not move: the revisions after the refusal still include the ones before it, unchanged.
+      expect(records.orderRevisionUnchanged).toBe(true);
+      expect((await stored(p.tenantId)).revisions.slice(0, before.length)).toEqual(before);
+    }
   });
 
   it("EO-04 cancellation: revision 2 is cancelled and keeps revision 1's lines and identities; the job stays live; unknown order is ORDER_NOT_FOUND; a missing order is unchanged", async () => {

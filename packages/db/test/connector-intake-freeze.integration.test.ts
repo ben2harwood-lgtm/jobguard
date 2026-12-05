@@ -26,9 +26,12 @@ describe("EP-A4c connector intake SQL freeze v1, live catalog", () => {
       const allowed = (await f.admin.query(`SELECT r.rolname FROM pg_roles r CROSS JOIN pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
         WHERE n.nspname=$1 AND p.proname=$2 AND r.rolname=ANY($3::text[]) AND has_function_privilege(r.oid,p.oid,'EXECUTE') ORDER BY r.rolname`, [schema, proname, roles])).rows.map(r => r.rolname);
       expect(allowed).toEqual([want.caller]);
-      const publicAcl = (await f.admin.query(`SELECT coalesce(bool_or(a.grantee=0),false) public FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-        LEFT JOIN LATERAL aclexplode(p.proacl) a ON true WHERE n.nspname=$1 AND p.proname=$2`, [schema, proname])).rows[0].public;
-      expect(publicAcl).toBe(false);
+      // The exact ACL, with the default ACL when none is stored (a NULL proacl means PUBLIC may execute): beyond the owner,
+      // exactly one entry, for the frozen caller, EXECUTE only, with no grant option. No PUBLIC (grantee 0) and no other role.
+      const acl = (await f.admin.query(`SELECT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END grantee,a.privilege_type privilege,a.is_grantable grantable
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+        WHERE n.nspname=$1 AND p.proname=$2 AND a.grantee<>p.proowner ORDER BY 1,2`, [schema, proname])).rows;
+      expect(acl).toEqual([{ grantee: want.caller, privilege: "EXECUTE", grantable: false }]);
     });
   }
   it("the connector cannot stage as a machine, and the machine cannot use the connector's intake", async () => {

@@ -4,7 +4,7 @@ Made-up data only (`synthetic_demo`). This is the answer sheet every future conn
 
 Sources: `work-order-import-v1.md`, `contractor-billing-v1.md` (`billing-export.v1`, `billing-status.v1`), `contractor-billing-persistence-v1.md`, `connector-billing-status-v1.md`, `connector-export-delivery-v1.md`, `docs/operations/connector-*.md`, `BUILD_PLAN.md` §§9.1.3, 9.1.8, 9.1.9 and `AGENTS.md` §5.4.
 
-Where a stored result can only be reached through PostgreSQL (receipts, revision counts, replay, staged connector receipts), it runs on real PostgreSQL in the EP-D3 suites `packages/db/test/connector-expected-outcomes.integration.test.ts` (EO-01 to EO-04) and `packages/db/test/connector-expected-outcomes-billing.integration.test.ts` (EO-06, EO-07, EO-11, EO-13). The pure test checks that each of those cases is named there.
+Where a stored result can only be reached through PostgreSQL (receipts, revision counts, replay, staged connector receipts), it runs on real PostgreSQL in the EP-D3 suites `packages/db/test/connector-expected-outcomes.integration.test.ts` (EO-01 to EO-04) and `packages/db/test/connector-expected-outcomes-billing.integration.test.ts` (EO-06, EO-07, EO-11 with its credited control, EO-13, and EO-04's logged £240 extra, which needs the priced-extra world). The pure test checks that each of those cases is named there.
 
 ## Shared made-up facts
 

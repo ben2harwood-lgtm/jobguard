@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool, type PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { derivedUuid, withTenant } from "../src/index.js";
+import { WorkOrderRepository, demoFile, demoRow, derivedUuid, withTenant } from "../src/index.js";
 import { ContractorBillingDelivery } from "../src/contractor-billing-delivery.js";
 import type { OutboundAdapter } from "../src/outbox.js";
 import { cluster, code, world, type World } from "./contractor-billing-fixtures.js";
@@ -118,21 +118,57 @@ describe("EO-07 invoice status before the export is acknowledged", () => {
   }
 });
 
+describe("EO-04 cancellation after a site operative logged and priced an extra", () => {
+  it("EO-04 extra unchanged: the cancelled order keeps the job live and the same £240 site_user extra, nothing deleted", async () => {
+    const e = expected("EO-04").stored, w = await world(c);
+    const order = (await c.admin.query("SELECT reference FROM app.work_order WHERE tenant_id=$1 AND job_id=$2", [w.w.p.tenantId, w.s.jobId])).rows[0]!.reference as string;
+    const extra = async () => (await c.admin.query(`SELECT v.id,o.kind origin,(SELECT r.signed_delta_pence::int FROM app.variation_revision r WHERE (r.tenant_id,r.variation_id)=(v.tenant_id,v.id) ORDER BY r.revision DESC LIMIT 1) net,
+      (SELECT count(*)::int FROM app.variation_revision r WHERE (r.tenant_id,r.variation_id)=(v.tenant_id,v.id)) revisions
+      FROM app.variation v JOIN app.extra_origin o ON (o.tenant_id,o.variation_id)=(v.tenant_id,v.id) WHERE v.tenant_id=$1 AND v.id=$2`, [w.w.p.tenantId, w.s.extraId])).rows;
+    const before = await extra();
+    const imported = await new WorkOrderRepository(c.runtime).importCsv(w.w.p, { commandId: randomUUID(), name: "d2-cancel.csv", kind: "csv",
+      csv: demoFile([demoRow(w.w.demo, Number(order.slice("WO-DEMO-".length)), { ...fx.workOrderRows.cancel })]) });
+    expect(imported.rows.map(r => r.outcome)).toEqual([e.outcomes[1]]);
+    const revisions = (await c.admin.query(`SELECT r.status FROM app.work_order_revision r JOIN app.work_order o ON (o.tenant_id,o.id)=(r.tenant_id,r.work_order_id)
+      WHERE r.tenant_id=$1 AND o.reference=$2 ORDER BY r.revision`, [w.w.p.tenantId, order])).rows.map(r => r.status);
+    expect(revisions).toHaveLength(e.revisions);
+    expect(revisions.at(-1)).toBe(e.revision2Status);
+    expect((await c.admin.query("SELECT status FROM app.job WHERE tenant_id=$1 AND id=$2", [w.w.p.tenantId, w.s.jobId])).rows[0]!.status).toBe(e.jobState);
+    const after = await extra();
+    expect(after, "the extra is not deleted").toHaveLength(e.extraUnchanged.deleted ? 0 : 1);
+    expect(after).toEqual(before);
+    expect(after[0]!.id === w.s.extraId).toBe(e.extraUnchanged.sameExtraId);
+    expect(after[0]!.net).toBe(e.extraUnchanged.netPence);
+    expect(after[0]!.origin).toBe(e.extraUnchanged.origin);
+  });
+});
+
 describe("EO-11 a connector cannot link a rejected billing fact", () => {
-  it("every connector status refuses to link an ENT-6 import whose fact for that event is a rejection", async () => {
-    const e = expected("EO-11"), w = await world(c), invoice = await w.invoice();
+  /** INV-1 imported, a staged `billing_status` / `reversed` event, then an ENT-6 fact of `factType` under the same valid id. */
+  async function linkAttempt(factType: "rejected" | "credited") {
+    const e = expected("EO-11"), w = await world(c), invoice = await w.invoice(), reject = fx.events["reject-ext"];
     await w.repo.import(w.ctx, w.session, w.s.jobId, w.importInput([invoice]));
-    const b = await binding(w);
-    for (const status of ["billed", "paid", "reversed"]) {
-      const eventId = `fixture:rejected_${status}_${randomUUID().replaceAll("-", "")}`;
-      await intake(b.id, { version: "connector-input.v1", eventId, kind: "billing_status", subject: `fixture:invoice_${status}`, revision: 1, status });
-      const imported = await w.repo.import(w.ctx, w.session, w.s.jobId, w.importInput([w.event("rejected", { sourceEventId: eventId, effectiveAt: "2026-10-03T12:00:00Z",
-        amount: { netPence: 24000, vatPence: 4800, grossPence: 28800 } })]));
-      await expect(withTenant(c.runtime, w.ctx, db => db.$client.query("SELECT app.connector_promotion($1,$2,$3,$4,$5::jsonb) value",
-        [w.session, b.namespace, eventId, derivedUuid(`${w.w.p.tenantId}:${b.namespace}:${eventId}`), JSON.stringify({ version: "connector-billing-status-link.v1", billingImport: imported.importId })])),
-        status).rejects.toMatchObject({ message: e.stored.connectorCannotLinkRejection });
-    }
-    expect((await c.admin.query("SELECT count(*)::int n FROM app.connector_promotion WHERE tenant_id=$1", [w.w.p.tenantId])).rows[0]!.n).toBe(0);
+    const b = await binding(w), eventId = e.stored.stagedEvent.eventId as string;
+    await intake(b.id, { version: "connector-input.v1", eventId, kind: e.stored.stagedEvent.kind, subject: "fixture:invoice_inv1", revision: 1, status: e.stored.stagedEvent.status });
+    // The fixture's line rejection, with the world's own invoice as the original and its extra line ("extra") as EXT-1.
+    const imported = await w.repo.import(w.ctx, w.session, w.s.jobId, w.importInput([w.event(factType, { sourceEventId: e.stored.billingFactSourceEventId,
+      originalEventId: invoice.sourceEventId, effectiveAt: "2026-10-03T12:00:00Z", amount: reject.amount,
+      lineAdjustments: reject.lineAdjustments.map((l: any) => ({ ...l, externalInvoiceLineId: "extra" })) })]));
+    const link = withTenant(c.runtime, w.ctx, db => db.$client.query("SELECT app.connector_promotion($1,$2,$3,$4,$5::jsonb) value",
+      [w.session, b.namespace, eventId, derivedUuid(`${w.w.p.tenantId}:${b.namespace}:${eventId}`), JSON.stringify({ version: "connector-billing-status-link.v1", billingImport: imported.importId })]));
+    const promotions = async () => (await c.admin.query("SELECT count(*)::int n FROM app.connector_promotion WHERE tenant_id=$1", [w.w.p.tenantId])).rows[0]!.n as number;
+    return { e, link, promotions };
+  }
+  it("EO-11 the rejected fact and the staged event share fixture:reject-ext; linking is refused with BILLING_COMPOSITION_REQUIRED and nothing is linked", async () => {
+    const { e, link, promotions } = await linkAttempt("rejected");
+    await expect(link).rejects.toMatchObject({ message: e.stored.rejectedFactLink });
+    expect(await promotions()).toBe(0);
+  });
+  it("EO-11 control: the same id on a credited fact links, so the refusal is about the fact type, not the id", async () => {
+    const { e, link, promotions } = await linkAttempt("credited");
+    expect(e.stored.control).toMatchObject({ factType: "credited", stagedStatus: e.stored.stagedEvent.status, link: "promoted" });
+    await expect(link).resolves.toBeDefined();
+    expect(await promotions()).toBe(1);
   });
 });
 

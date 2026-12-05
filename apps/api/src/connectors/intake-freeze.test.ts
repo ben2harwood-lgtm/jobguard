@@ -85,5 +85,8 @@ describe("EP-A4c connector intake freeze v1", () => {
     expectTypeOf<ConnectorIntake["stage"]>().parameters.toEqualTypeOf<[bindingId: string, databaseToken: string, input: ConnectorInput]>();
     expectTypeOf<ConnectorIntake["stage"]>().returns.toEqualTypeOf<Promise<ConnectorReceipt>>();
     expectTypeOf<ConnectorSecretStore["read"]>().parameters.toEqualTypeOf<[ref: string]>();
+    expectTypeOf<ConnectorSecretStore["read"]>().returns.toEqualTypeOf<Promise<Readonly<{
+      bindingId: string; databaseToken: string; signingKeys: Readonly<Record<string, Uint8Array>>;
+    }>>>();
   });
 });
