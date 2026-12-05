@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-b2l-v2": {
+      "branches": [
+        "claude/ep-b2l-v2-41auxy"
+      ],
+      "note": "Docs only (EP-B2L re-cut, Enterprise R1 plan B2 first half): inventory of contractor made-up-data-only paths at main 4c68b4ba (replaces stale #1069 at daaa927c). No code, gate or decision changed.",
+      "allow": [
+        "docs/operations/enterprise-real-data-route-inventory.md"
+      ]
+    }
+  }
+}
