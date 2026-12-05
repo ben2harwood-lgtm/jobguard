@@ -4168,14 +4168,48 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   assert.deepEqual(grants.map(row => row.rolname), ["jobguard_runtime"]);
 });
 
+// Desktop Codex P1 at 25f7a553: the firm key also checks the bound session is still in date, so it must be checked per
+// row. A read that starts before the session expires returns nothing more once it has. (Expiry, not revocation: the
+// binding holds the session row FOR SHARE, so a revocation waits for the read's transaction to end.)
+test("2118 review: a firm's job read that outlives its session's expiry returns no more rows", async () => {
+  await draftForPlan(); await draftForPlan(); await draftForPlan();
+  const { sessionId } = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const digest = createHash("sha256").update(sessionId).digest("hex");
+  // No ORDER BY: a sort would read (and check) every row on the first fetch; a plain scan checks each row as it is fetched.
+  const jobs = "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL";
+  const visible = (await withTenant(runtime, context, db => db.$client.query(jobs))).rowCount;
+  assert.ok(visible >= 2, "the control: the builder's firm reads at least two of its jobs");
+  // Test administrator fixture: the session expires three seconds from now, while the read below is open.
+  const { rows: [{ expires }] } = await admin.query("SELECT expires_at AS expires FROM control_plane.practice_session WHERE token_digest = $1", [digest]);
+  await admin.query("UPDATE control_plane.practice_session SET expires_at = clock_timestamp() + interval '3 seconds' WHERE token_digest = $1", [digest]);
+  try {
+    const rest = await withTenant(runtime, context, async db => {
+      await db.$client.query(`DECLARE v2_expiry_read NO SCROLL CURSOR FOR ${jobs}`);
+      assert.equal((await db.$client.query("FETCH 1 FROM v2_expiry_read")).rowCount, 1, "the read starts while the session is in date");
+      await new Promise(resolve => setTimeout(resolve, 4000));
+      return db.$client.query("FETCH ALL FROM v2_expiry_read").then(result => result.rowCount,
+        error => { if (error.code === "42501") return 0; throw error; });
+    }).catch(error => { if (error.code === "42501" || error.code === "FORBIDDEN") return 0; throw error; });
+    assert.equal(rest, 0, "no job row is read after the session expires");
+  } finally {
+    await admin.query("UPDATE control_plane.practice_session SET expires_at = $2 WHERE token_digest = $1", [digest, expires]);
+  }
+});
+
 test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const policy = async () => (await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c
     FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`)).rows;
   const before = await policy();
   assert.equal(before.length, 1);
   assert.match(before[0].q, /v2_firm_owns_imported_job/u);
+  // The stack runs 2118 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2118_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policy(), before);
+  assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2118 review: the firm key is a live call per row, not cached");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2118_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policy(), before, "2118 reruns without change");
 });
 
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
