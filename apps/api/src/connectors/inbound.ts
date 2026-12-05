@@ -24,6 +24,8 @@ const receiptV1 = z.object({
   state: z.literal("staged"), domainEffects: z.literal(0),
 }).strict();
 export type ConnectorReceipt = z.infer<typeof receiptV1>;
+/** A4c frozen intake interface: see docs/contracts/connector-intake-freeze-v1.md. */
+export { receiptV1 as connectorReceiptV1 };
 export class ConnectorInputError extends Error {
   readonly code = "CONNECTOR_INPUT_REFUSED";
   constructor() { super("Connector input refused"); this.name = "ConnectorInputError"; }
