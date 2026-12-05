@@ -350,6 +350,15 @@ export const extraClaimRecordV1 = z.object({
   history: z.array(z.object({ at: instant, kind: z.enum(claimEventKindsV1), ref: z.string(), detail: z.record(z.string(), z.json()) }).strict()),
 }).strict();
 
+/** CC-X1 (docs/contracts/extra-claim-export-v1.md section 2): the caller's claim record as one document, with a digest of the record. */
+export const extraClaimExportV1 = z.object({
+  version: z.literal("extra-claim-export.v1"), environment: z.literal("synthetic_demo"), exportedAt: instant, exportedByMembershipId: uuid,
+  /** SHA-256 of the canonical JSON of `record`. */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  record: extraClaimRecordV1,
+}).strict();
+export type ExtraClaimExportV1 = z.infer<typeof extraClaimExportV1>;
+
 // ---------------------------------------------------------------------------------------------------------------
 // The client's narrow projection (through the existing customer-portal extra route only).
 export const clientEntitlementInputV1 = z.object({ version: z.literal("extra-customer.v1"), action: z.literal("entitlement"), jobId: uuid, requestId: uuid }).strict();

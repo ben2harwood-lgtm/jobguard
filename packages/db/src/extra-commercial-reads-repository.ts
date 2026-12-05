@@ -1,12 +1,15 @@
+import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import {
-  ExtraCommercialReadError, askedAgainstApprovedSummary, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
+  ExtraCommercialReadError, askedAgainstApprovedSummary, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
   extraEntitlementContextV1, extraWorkListQueryV1, extraWorkListV1, notDisclosed, notRecorded, addExactPence, compareExactPence, exactPence, parseExactPence,
   serializeExactPence, type ExactPence, type ExtraCommercialRead, type ExtraWorkInput,
 } from "@jobguard/core";
 import { withTenant, InvalidTenantContextError, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { RequestBindingRefusedError } from "./request-binding-error.js";
+import { sha256Hex } from "./work-order-repository.js";
+import { appendAuditBatch } from "./audit.js";
 
 /**
  * EP-CC-R1: four read-only commercial reads over contractor extras. Authority comes only from the persisted session through
@@ -24,6 +27,13 @@ const iso = (value: unknown) => (value as Date).toISOString();
 const lc = (value: string) => value.toLowerCase();
 const num = (value: unknown) => value === null || value === undefined ? null : Number(value);
 const maxDate = (dates: (Date | null | undefined)[]) => dates.filter((d): d is Date => d instanceof Date).reduce((a, b) => (b > a ? b : a), new Date(0));
+
+/** CC-X1 digest form (docs/contracts/extra-claim-export-v1.md section 2.1): JSON with no whitespace, object keys sorted by UTF-16 code unit
+ * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`. */
+export const claimExportCanonicalJson = (value: unknown): string => value === null || typeof value !== "object" ? JSON.stringify(value)
+  : Array.isArray(value) ? `[${value.map(claimExportCanonicalJson).join(",")}]`
+  : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, child]) => `${JSON.stringify(key)}:${claimExportCanonicalJson(child)}`).join(",")}}`;
 
 function failure(error: unknown): never {
   if (error instanceof ExtraCommercialReadError || error instanceof InvalidTenantContextError) throw error;
@@ -428,7 +438,27 @@ export class ExtraCommercialReadRepository {
 
   /** F5: the contractor-only per-extra history, assembled from existing rows in time order. Fees only for the retained fee reader. */
   async claimRecord(context: VerifiedTenantContext, session: string, jobId: string, extraId: string, options: { clientContractId?: string } = {}) {
+    return this.read(context, session, "claim_record", jobId, extraId, (db, scope, facts) => this.claimRecordOf(db, session, scope, facts), options.clientContractId);
+  }
+
+  /** CC-X1 (docs/contracts/extra-claim-export-v1.md section 2): exactly the caller's claim record, with the export time, the exporter and a
+   * SHA-256 of the record's canonical JSON. Same callers and refusals as the claim record. One audit event per export, in the same
+   * transaction; refusals are not stored and no command receipt is made. */
+  async claimExport(context: VerifiedTenantContext, session: string, jobId: string, extraId: string, options: { clientContractId?: string } = {}) {
     return this.read(context, session, "claim_record", jobId, extraId, async (db, scope, facts) => {
+      const record = await this.claimRecordOf(db, session, scope, facts);
+      const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
+      const digest = sha256Hex(claimExportCanonicalJson(record));
+      await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${scope.membershipId}`, eventType: "contractor.extra.claim_exported",
+        subjectType: "extra", subjectRef: record.extraId, payload: { references: { job: record.jobId, extra: record.extraId, environment: "synthetic_demo" },
+          hashes: { record: digest }, classifications: { action: "commercial" } } }]);
+      return extraClaimExportV1.parse({ version: "extra-claim-export.v1", environment: "synthetic_demo", exportedAt: now.toISOString(), exportedByMembershipId: scope.membershipId,
+        sha256: digest, record });
+    }, options.clientContractId);
+  }
+
+  private async claimRecordOf(db: TenantTransaction, session: string, scope: Scope, facts: Facts) {
+    {
       const e = facts.extras[0]!;
       const fees = scope.feeReader ? ((await db.$client.query<{ r: { contributions: Row[] } }>("SELECT app.cr_fee_trail($1,$2,$3) r", [session, e.jobId, e.id])).rows[0]!.r.contributions) : null;
       const history: { at: string; kind: string; ref: string; detail: Record<string, unknown> }[] = [];
@@ -482,6 +512,6 @@ export class ExtraCommercialReadRepository {
           qualifyingPrincipal: c.qualifyingPrincipal, statements: c.statements })) } : notDisclosed,
         history,
       });
-    }, options.clientContractId);
+    }
   }
 }

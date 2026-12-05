@@ -32,7 +32,7 @@ One extra's claim record, as one UTF-8 JSON document, version `extra-claim-expor
 | `exportedAt` | Server time of the read, ISO 8601 UTC. |
 | `exportedByMembershipId` | The caller's membership. |
 | `environment` | `synthetic_demo` until a gate opens. |
-| `sha256` | SHA-256 of the canonical JSON of `record`, so a copy can be checked later against a fresh read of the same record. |
+| `sha256` | SHA-256 (lowercase hex) of the canonical JSON of `record`, so a copy can be checked later against a fresh read of the same record. Canonical JSON here means: UTF-8, no whitespace, object keys sorted by UTF-16 code unit (not by locale), members with no value left out, arrays kept in order, strings and numbers as `JSON.stringify` writes them. |
 
 The export is the record, not a new projection. It cannot show anything the screen does not show to that caller, and it can never disagree with the screen at the same moment.
 
@@ -43,6 +43,9 @@ The export is the record, not a new projection. It cannot show anything the scre
 - **Fees**: the fee trail appears only for the finance reader, as in the read. For every other role it stays `not_disclosed_to_role`.
 
 ### 2.2 Who may export
+
+The export is a `POST` from the contractor's own browser session, with the same same-origin check as the other contractor commands, because each export writes an audit event: a link on another site must not be able to record an export under someone's name. It takes no body.
+
 
 The same callers as the claim-record read, checked at export time: a contractor surveyor, supervisor or commercial manager whose current grant covers the job (`job.read`), plus the retained fee reader for the fee trail. Owner and admin get no more than the read gives them.
 
