@@ -7,6 +7,7 @@ import { AuthError, type AuthPrincipal } from "./auth-provider.js";
 import { verifyCodeV1 } from "./auth-schemas.js";
 import { PersistedAuthProvider } from "./persisted-auth-provider.js";
 import { resolveVerifiedTenantContext, type TenantRequestCredentials } from "./principal-bridge.js";
+import { OperativeAccessApplication, operativeCodeKeys } from "./operative-access.js";
 
 export const identityRequestV1 = z.object({version:z.literal("identity-request.v1"),email:z.email({ error: "Invalid email" }).max(320),purpose:z.enum(["signup","signin","invitation"]),invitationId:z.guid({ error: "Invalid uuid" }).optional()}).strict();
 export const identityVerifyV1 = verifyCodeV1.extend({version:z.literal("identity-verify.v1")}).strict();
@@ -15,7 +16,10 @@ export const identitySessionV1 = z.object({version:z.literal("identity-session.v
 
 /** Same application service for Nest and the server-only Next adapter. */
 export class IdentityApplication {
+  /** C4 operative codes; absent only in narrow test compositions. */
+  operatives?: OperativeAccessApplication;
   constructor(readonly provider: PersistedAuthProvider, readonly allowedOrigin: string) {}
+  requireOperatives(): OperativeAccessApplication { if(!this.operatives)throw new AuthError("TENANT_FORBIDDEN"); return this.operatives; }
   get environment() { return this.provider.environment === "pilot_no_charge" ? "pilot_no_charge" : "synthetic_demo"; }
   requireOrigin(origin: string | undefined): void { if(origin!==this.allowedOrigin)throw new AuthError("ORIGIN_FORBIDDEN"); }
   async request(raw:unknown,ip:string,origin:string|undefined,credentials:TenantRequestCredentials = {}) {
@@ -95,5 +99,8 @@ export function createIdentityApplication(raw:unknown, poolOptions: Pick<PoolCon
   const pool = new Pool({connectionString:env.IDENTITY_DATABASE_URL,max:4,...poolOptions,application_name:"jobguard-identity"});
   const provider = new PersistedAuthProvider(new IdentityRepository(pool),env.AUTH_CODE_SECRET,undefined,env.JOBGUARD_ENV,
     undefined,undefined,new Set(env.PILOT_FIRST_OWNER_EMAILS));
-  return new IdentityApplication(provider,env.AUTH_ALLOWED_ORIGIN);
+  const application = new IdentityApplication(provider,env.AUTH_ALLOWED_ORIGIN);
+  application.operatives = new OperativeAccessApplication(provider,env.AUTH_ALLOWED_ORIGIN,{keys:operativeCodeKeys({
+    AUTH_CODE_SECRET:env.AUTH_CODE_SECRET,AUTH_CODE_SECRET_V2:deployment.AUTH_CODE_SECRET_V2})});
+  return application;
 }
