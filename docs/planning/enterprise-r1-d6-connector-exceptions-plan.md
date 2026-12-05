@@ -1,11 +1,16 @@
-# Enterprise R1 D6: connector exceptions screen (plan, rev 5)
+# Enterprise R1 D6: connector exceptions screen (plan, rev 6)
 
 **Piece:** D6 in `ENTERPRISE-R1-PLAN.md` workstream D. **Build needs:** A4c (frozen intake, landed in #1197). **Full pass needs:** D4 or D5 (named adapters), so this build uses made-up data only.
 **Done when (plan text):** an operator can explain and clear every rejected record.
 **Classification:** RED (firm isolation on connector identities, new definers, one migration). Synthetic only; no gate opens.
 
+**Rev 6 changes (Neon @ e0ace913):**
+- Rejected inbound `export_delivery` events (stored in `connector.input_event` with `payload->>'outcome' = 'rejected'`) are now owned by **D6b** in §7. D6 does not claim to cover them, and a text follow-up adds them to the page notice (§7).
+- The ack table definition lists `cleared_problem` (a fixed value set) and `cleared_outbox_updated_at`, with a CHECK tying both to `kind`, so a delivery ack can never have a null state and slip past uniqueness (§4).
+- Ordering is stated once: replay, then the target's live state, then `ALREADY_CLEARED`. §5 names the synthetic and tenant checks, and §6 lists the rev 5 tests.
+
 **Rev 5 changes (Neon @ c6e89509):**
-- The ack checks command replay (and `ALREADY_CLEARED`) **before** the target, so a reused command id with any other payload is `COMMAND_CONFLICT` even when that payload's target is missing (§4).
+- The ack checks command replay **before** the target (and `ALREADY_CLEARED` after the target's live state), so a reused command id with any other payload is `COMMAND_CONFLICT` even when that payload's target is missing (§4).
 - A delivery target must be an exception **now**, using the same predicate as the deliveries list, and the ack is **bound to the state it cleared** (problem + outbox `updated_at`). A healthy delivery can never be acknowledged ahead of time, and a later failure of the same delivery brings it back (§4).
 - The page is a set of company-wide lists, not one section per binding. Binding lists (owner/admin) and billing lists (finance) are separate, so billing exceptions show with zero bindings and no binding row reaches a finance-only caller (§1).
 - Both definers take the shared tenant grant lock (key 54) before the role checks. Trimming rules for the reason, the role gate on "Cleared", and rejected inbound delivery events (D6b) are now spelled out.
@@ -71,11 +76,14 @@ app.connector_exception_ack(
   tenant_id, id, command_id,
   kind text CHECK (kind IN ('quarantine', 'delivery')),
   quarantine_id uuid NULL, delivery_id uuid NULL,
+  cleared_problem text NULL CHECK (cleared_problem IN ('dead_letter', 'cancelled', 'outcome_unknown',
+    'executing_stuck', 'authorization_revoked', 'authorization_expired')),
+  cleared_outbox_updated_at timestamptz NULL,
   actor_membership_id, reason_hash, reason_length, recorded_at)
 ```
 
 Its constraints:
-- Exactly one target column is set, matching `kind`.
+- Exactly one target column is set, matching `kind`. A delivery ack has both `cleared_problem` and `cleared_outbox_updated_at` set, and a quarantine ack has neither (one CHECK covers the target and the state columns), so no delivery ack has a null state that PostgreSQL's `UNIQUE` would treat as distinct. The `cleared_problem` values are the same fixed set as the list's `problem`.
 - Tenant-qualified foreign keys: `(tenant_id, quarantine_id) → app.billing_quarantine` and `(tenant_id, delivery_id) → app.billing_export_delivery`.
 - `UNIQUE (tenant_id, quarantine_id)`, `UNIQUE (tenant_id, delivery_id, cleared_problem, cleared_outbox_updated_at)` and `UNIQUE (tenant_id, command_id)`. A delivery ack records the problem and the outbox row's `updated_at` it cleared (both null for quarantine).
 - The table is immutable: update and delete are rejected by trigger, and a `BEFORE TRUNCATE` trigger refuses truncation.
@@ -94,7 +102,7 @@ The definer is `app.connector_exception_ack(p_session uuid, p_command uuid, p_ki
    - The same `p_command` with any other payload is `COMMAND_CONFLICT`, even when that payload's target does not exist or is of another kind.
 3. **The target must be an exception now**, in this tenant; otherwise `NOT_FOUND`, the same code as for another company's id.
    - A quarantine target must be an `app.billing_quarantine` row.
-   - A delivery target must match **the same predicate as the deliveries list** (§1): `dead_letter`, `cancelled`, `outcome_unknown`, `executing` past the 5-minute lease, or `pending`/`retryable` with an expired or revoked authorization. A healthy `pending`, `retryable`, freshly `executing` or `succeeded` delivery is `NOT_FOUND`. Because the ack is immutable and unique per delivery, this stops a delivery from being acknowledged ahead of time and then hidden when it later goes wrong. The code keeps the two predicates side by side, with a comment.
+   - A delivery target must match **the same predicate as the deliveries list** (§1): `dead_letter`, `cancelled`, `outcome_unknown`, `executing` past the 5-minute lease, or `pending`/`retryable` with an expired or revoked authorization. A healthy `pending`, `retryable`, freshly `executing` or `succeeded` delivery is `NOT_FOUND`. Because the ack is immutable and unique per delivery state, this stops a delivery from being acknowledged ahead of time and then hidden when it later goes wrong. The code keeps the two predicates side by side, with a comment.
    - A delivery ack is bound to the state it cleared: the current `problem` and the outbox row's `updated_at`. The list hides a delivery only while an ack matches its current state. If the same delivery later fails in another way, or its outbox row changes (a retry, a new claim, an expiry), it comes back and can be acknowledged again.
    - A new command on a target whose current state is already acked is `ALREADY_CLEARED`, and the first ack stands.
 4. The reason is 1 to 500 characters, counted as typed. A reason that is empty or only whitespace is refused, and nothing is trimmed before hashing. Free text is never stored (AGENTS.md §5.7):
@@ -107,6 +115,7 @@ An acked row drops out of the open list and stays visible under "Cleared", showi
 ## 5. Read boundary
 
 There is one definer read, `app.connector_exceptions(p_session uuid)`:
+- Synthetic only: `current_database() = 'jobguard_synthetic_demo'`, else `MODE_FORBIDDEN`. The tenant `t` is `current_setting('app.tenant_id')` as set by the verified session (as `app.cr_read_scope` in 0786), and a missing setting is NOT_FOUND. The shared tenant grant lock (key 54) is taken before the role checks.
 - The tenant comes from the verified session (`app.contractor_session`). Every subquery filters `tenant_id = t` explicitly, because `connector.binding` has a `USING (true)` policy for `jobguard_migration` and RLS would not catch a missing filter.
 - There are no demo client names or other fixed client checks.
 - Each list in §1 is computed only if the actor holds that list's tenant-wide grant, unrevoked and active. Otherwise the list is `null`, not empty, so the page says "not shown for your role".
@@ -129,9 +138,13 @@ There is one definer read, `app.connector_exceptions(p_session uuid)`:
   - A row on a closed job can be acked.
   - A non-existent target gives NOT_FOUND.
   - The same command replays, the same command with another reason is COMMAND_CONFLICT, and a new command on an acked target is ALREADY_CLEARED.
+  - The same command with a missing target, or with the other kind, is COMMAND_CONFLICT (replay before target).
+  - A reason that is only spaces is INVALID_COMMAND; the stored hash is of the reason exactly as typed.
   - The audit event carries the hash and no free text.
   - Acked rows move to "Cleared" and stay there.
-- **Delivery states:** each of `dead_letter`, `cancelled`, `outcome_unknown`, stuck `executing`, expired authorization and revoked authorization appears in the list.
+- **Delivery states:** each of `dead_letter`, `cancelled`, `outcome_unknown`, stuck `executing`, expired authorization and revoked authorization appears in the list and can be acknowledged. A healthy or freshly executing delivery is not listed, and acknowledging it is NOT_FOUND.
+- **State-bound ack:** an acked delivery comes back when its problem changes or its outbox `updated_at` moves on, and can be acknowledged again. `cleared` carries `clearedProblem`.
+- **Zero bindings:** a company with no `connector.binding` still shows its billing lists to finance, and a finance-only caller gets `sync: null` and `staged: null`, with no binding row in the response. Owner and admin get `cleared: null`.
 - **Web:** the page renders each list at 360 px and on desktop, shows "not shown for your role" for a `null` list, and shows the banner "Practice sandbox — synthetic data; nothing is sent or charged".
 
 ## 7. Out of scope
@@ -142,12 +155,12 @@ These are left out of D6:
 - wiring the promotion route;
 - the dry run (**D6c**, own plan, after D4/D5 generalise promotion).
 
-**D6b (separate piece, own plan): refused intake log.** Today a refused intake rolls back and nothing records it. Recording it safely needs three things:
+**D6b (separate piece, own plan): refused intake log and rejected inbound deliveries.** Today a refused intake rolls back and nothing records it. D6b also owns rejected inbound `export_delivery` events: `connector.intake` stores them in `connector.input_event` with `payload->>'outcome' = 'rejected'` (0765), and D6 reads only the outbound `app.billing_export_delivery`, so D6 does not list them. Recording it safely needs three things:
 - capture before `stage()` in both `SyntheticConnectorInbound.receive` and `FictionalMachineConnection.receive`, for bad JSON, bad schema and unlisted capabilities;
 - separate authorities for the push path (`jobguard_connector`, token verify) and the machine path (`jobguard_machine`, `machine_authority`), because LATER-SAFETY-15 makes `connector.intake` reject machine bindings;
 - a per-day counter table for overflow above the row cap.
 
-Until D6b lands, the page says "Refused intake attempts are not recorded yet". The Done-when is therefore met for every rejected record that is stored today: quarantine, deliveries and holds.
+Until D6b lands, the page says "Refused intake attempts are not recorded yet". A one-line text follow-up (listed in #1221's LATER file) also names rejected inbound delivery reports. D6 therefore meets the Done-when for billing quarantine, outbound deliveries and billing holds. Rejected inbound delivery reports and refused intake attempts wait for D6b.
 
 ## 8. Decisions (builder, rev 4; Ben wants builders to decide)
 
