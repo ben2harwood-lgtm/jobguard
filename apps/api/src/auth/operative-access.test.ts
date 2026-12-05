@@ -73,7 +73,8 @@ describe("OperativeAccessApplication", () => {
     expect(error.code).toBe("INVALID_CODE");
     expect(JSON.stringify({ message: error.message, stack: error.stack })).not.toContain("JKMNPQRSTVWX");
     const finish = statements.find(s => s.sql.includes("redeem_finish"))!;
-    expect(finish.values[1]).toBe(false);
+    expect(finish.values[1]).toBe("ABCDEFGH"); // finish requires the selector, not just the code id
+    expect(finish.values[2]).toBe(false);
     // The client address reaches SQL only as a keyed digest, and the code never does.
     expect(JSON.stringify(statements)).not.toContain("198.51.100.7");
     expect(JSON.stringify(statements)).not.toContain("JKMNPQRSTVWX");
@@ -85,6 +86,15 @@ describe("OperativeAccessApplication", () => {
     const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]) });
     await expect(app.redeem({ version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" }, "198.51.100.7", origin)).rejects.toMatchObject({ code: "RATE_LIMITED" });
     expect(statements.at(-1)!.sql).toBe("COMMIT");
+  });
+
+  it("redeem: the shared no-address bucket gets its own, higher limit", async () => {
+    const { provider, statements } = fakeProvider(sql => sql.includes("redeem_begin") ? [{ code_id: null, digest: "0".repeat(64), key_version: 1, rate_limited: true }] : []);
+    const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]), ipLimit: 10 });
+    const code = { version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" };
+    await app.redeem(code, "198.51.100.7", origin).catch(() => undefined);
+    await app.redeem(code, "web-bootstrap", origin).catch(() => undefined);
+    expect(statements.filter(s => s.sql.includes("redeem_begin")).map(s => s.values[2])).toEqual([10, 100]);
   });
 
   it("maps refusals to stable HTTP codes", () => {

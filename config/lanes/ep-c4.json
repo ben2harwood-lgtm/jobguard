@@ -5,7 +5,7 @@
       "branches": [
         "claude/ep-c4-41auxy"
       ],
-      "note": "Enterprise R1 C4: operative sign-in without a company email. Owner-only add/issue/cancel/sign-out-everywhere, one-time 16-character codes (30 minutes, 5 guesses, per-IP window), refused in SSO-required and SCIM tenants. Migration 0792. Identity and RLS, RED.",
+      "note": "Enterprise R1 C4: operative sign-in without a company email. Owner-only add/issue/cancel/sign-out-everywhere, one-time 20-character codes (30 minutes, 5 guesses, per-IP window), refused in SSO-required and SCIM tenants. Migration 0792. Identity and RLS, RED.",
       "allow": [
         "packages/db/migrations/0792_operative_access_codes.sql",
         "packages/db/test/c4-operative-access.integration.test.ts",
@@ -23,7 +23,8 @@
         "apps/api/src/auth/index.ts",
         "apps/web/app/api/auth/operatives/route.ts",
         "apps/web/app/api/auth/operative-redeem/route.ts",
-        "apps/web/app/api/auth/operatives.test.ts"
+        "apps/web/app/api/auth/operatives.test.ts",
+        "packages/config/src/identity-environment.ts"
       ]
     }
   }

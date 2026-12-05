@@ -101,6 +101,6 @@ export function createIdentityApplication(raw:unknown, poolOptions: Pick<PoolCon
     undefined,undefined,new Set(env.PILOT_FIRST_OWNER_EMAILS));
   const application = new IdentityApplication(provider,env.AUTH_ALLOWED_ORIGIN);
   application.operatives = new OperativeAccessApplication(provider,env.AUTH_ALLOWED_ORIGIN,{keys:operativeCodeKeys({
-    AUTH_CODE_SECRET:env.AUTH_CODE_SECRET,AUTH_CODE_SECRET_V2:deployment.AUTH_CODE_SECRET_V2})});
+    AUTH_CODE_SECRET:env.AUTH_CODE_SECRET,AUTH_CODE_SECRET_V2:env.AUTH_CODE_SECRET_V2})});
   return application;
 }

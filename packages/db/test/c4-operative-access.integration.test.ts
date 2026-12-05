@@ -68,7 +68,7 @@ async function redeemIn(c: PoolClient, selector: string, secret: string, from = 
   if (begin.rate_limited) return { outcome: "rate_limited" as const };
   const matched = begin.digest === digestOf(selector, secret);
   const session = randomUUID(), token = randomBytes(32).toString("hex");
-  const finish = (await c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6)", [begin.code_id,matched,session,token,"csrf-fictional-token-0000",prior])).rows[0];
+  const finish = (await c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6,$7)", [begin.code_id,selector,matched,session,token,"csrf-fictional-token-0000",prior])).rows[0];
   return { outcome: finish.outcome as string, session, token, membership: finish.membership_id as string | null };
 }
 const redeem = (selector: string, secret: string, from?: string, limit?: number, prior?: string | null) => tx(c => redeemIn(c, selector, secret, from, limit, prior ?? null));
@@ -156,9 +156,35 @@ it("charges unknown selectors to the per-IP window, which is separate from email
   expect((await db.owner.query("SELECT count(*)::int n FROM identity.request_window")).rows[0].n).toBe(0);
 });
 
-it("finish cannot run without begin in the same transaction", async () => {
+it("finish cannot run without begin in the same transaction, a forged setting, or the selector", async () => {
   const o = await member(), k = await add(o);
-  await expect(tx(c => c.query("SELECT * FROM identity.operative_redeem_finish($1,true,$2,$3,'csrf-fictional-token-0000',NULL)", [k.code.id,randomUUID(),randomBytes(32).toString("hex")]))).rejects.toMatchObject({ message: "OPERATIVE_REDEEM_REFUSED" });
+  const finish = (c: PoolClient, selector: string | null) => c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,true,$3,$4,'csrf-fictional-token-0000',NULL)",
+    [k.code.id,selector,randomUUID(),randomBytes(32).toString("hex")]);
+  await expect(tx(c => finish(c, k.code.selector))).rejects.toMatchObject({ message: "OPERATIVE_REDEEM_REFUSED" });
+  // The old step-1 marker was a custom setting any role could set; it is no longer trusted.
+  await expect(tx(async c => { await c.query("SELECT set_config('identity.operative_redeem',$1,true)", [k.code.id]); return finish(c, k.code.selector); }))
+    .rejects.toMatchObject({ message: "OPERATIVE_REDEEM_REFUSED" });
+  // Begin for another code in this transaction does not authorise this one; nor does a wrong or missing selector.
+  const other = await add(o);
+  await expect(tx(async c => { await c.query("SELECT * FROM identity.operative_redeem_begin($1,$2,10)", [other.code.selector, ip()]); return finish(c, k.code.selector); }))
+    .rejects.toMatchObject({ message: "OPERATIVE_REDEEM_REFUSED" });
+  await expect(tx(async c => { await c.query("SELECT * FROM identity.operative_redeem_begin($1,$2,10)", [k.code.selector, ip()]); return finish(c, other.code.selector); }))
+    .rejects.toMatchObject({ message: "OPERATIVE_REDEEM_REFUSED" });
+  await expect(tx(async c => { await c.query("SELECT * FROM identity.operative_redeem_begin($1,$2,10)", [k.code.selector, ip()]); return finish(c, null); }))
+    .rejects.toMatchObject({ message: "OPERATIVE_REDEEM_REFUSED" });
+  const used = await db.owner.query("SELECT consumed_at FROM identity.operative_access_code WHERE id=$1", [k.code.id]);
+  expect(used.rows[0].consumed_at).toBeNull();
+});
+
+it("charges refusals to the address window but not successful redeems", async () => {
+  const o = await member(), from = ip();
+  for (let i = 0; i < 4; i++) {
+    const k = await add(o);
+    expect((await redeem(k.code.selector, k.code.secret, from, 2)).outcome).toBe("session");
+  }
+  expect((await redeem(part(8), "WRONGWRONGWR", from, 2)).outcome).toBe("refused");
+  expect((await redeem(part(8), "WRONGWRONGWR", from, 2)).outcome).toBe("refused");
+  expect((await redeem(part(8), "WRONGWRONGWR", from, 2)).outcome).toBe("rate_limited");
 });
 
 it("removal, contractor revocation and sign-out-everywhere kill code sessions and open codes", async () => {

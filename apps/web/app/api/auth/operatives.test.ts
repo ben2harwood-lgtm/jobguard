@@ -34,7 +34,7 @@ beforeEach(() => {
   state.application.mockReturnValue({
     environment: "pilot_no_charge", provider: { repository: { pool: { end: state.end } } }, requireOperatives: () => operativesApp,
   });
-  state.add.mockResolvedValue({ version: "operative-access-result.v1", code: "ABCD EFGH JKMN PQRS" });
+  state.add.mockResolvedValue({ version: "operative-access-result.v1", code: "ABCD EFGH JKMN PQRS TVWX" });
   state.command.mockResolvedValue({ version: "operative-access-result.v1" });
   state.roster.mockResolvedValue({ version: "operative-roster.v1", operatives: [] });
   state.redeem.mockResolvedValue({ sessionToken: token, csrfToken });
@@ -48,7 +48,7 @@ it("dispatches owner calls by contract version with the pilot session credential
   const roster = { version: "operative-roster-query.v1", requested_tenant_id: tenant };
   const added = await operatives(http("operatives", add, headers));
   expect(added.headers.get("cache-control")).toBe("no-store");
-  expect(await added.json()).toEqual({ version: "operative-access-result.v1", code: "ABCD EFGH JKMN PQRS" });
+  expect(await added.json()).toEqual({ version: "operative-access-result.v1", code: "ABCD EFGH JKMN PQRS TVWX" });
   expect(state.add).toHaveBeenCalledWith(add, expect.objectContaining({ sessionToken: token, csrfToken, origin, tenantHeader: tenant }));
   await operatives(http("operatives", issue, headers));
   expect(state.command).toHaveBeenCalledWith(issue, expect.objectContaining({ sessionToken: token }));
@@ -68,7 +68,7 @@ it("maps owner refusals to stable status codes", async () => {
 });
 
 it("redeems anonymously, sets only the host-scoped cookie and passes the prior session for revocation", async () => {
-  const body = { version: "operative-redeem.v1", code: "abcd-efgh-jkmn-pqrs" };
+  const body = { version: "operative-redeem.v1", code: "abcd-efgh-jkmn-pqrs-tvwx" };
   const response = await redeem(http("operative-redeem", body, { cookie: `${pilotSessionCookie}=prior` }));
   expect(state.redeem).toHaveBeenCalledWith(body, "web-bootstrap", origin, "prior");
   expect(await response.json()).toEqual({ version: "operative-signed-in.v1", environment: "pilot_no_charge", csrfToken });
@@ -78,7 +78,7 @@ it("redeems anonymously, sets only the host-scoped cookie and passes the prior s
 });
 
 it("charges the Cloudflare client address only, refuses other origins and keeps refusals uniform", async () => {
-  const body = { version: "operative-redeem.v1", code: "ABCDEFGHJKMNPQRS" };
+  const body = { version: "operative-redeem.v1", code: "ABCDEFGHJKMNPQRSTVWX" };
   vi.stubEnv("JOBGUARD_HOSTING", "cloudflare");
   await redeem(http("operative-redeem", body, { "cf-connecting-ip": "192.0.2.7", "x-forwarded-for": "198.51.100.1" }));
   expect(state.redeem).toHaveBeenLastCalledWith(body, "192.0.2.7", origin, undefined);

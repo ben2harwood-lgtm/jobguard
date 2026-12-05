@@ -39,9 +39,12 @@ CREATE UNIQUE INDEX operative_access_code_one_open ON identity.operative_access_
  WHERE consumed_at IS NULL AND revoked_at IS NULL;
 CREATE INDEX operative_access_code_issued ON identity.operative_access_code(membership_id,issued_at DESC);
 -- Separate from identity.request_window: redeem throttling must never starve email sign-in.
+-- A row is one redeem attempt. Step 1 writes it (definer-only: no role can insert or forge it) with
+-- its transaction and code; step 2 requires that row, and deletes it on success so only refusals count.
 CREATE TABLE identity.operative_redeem_window (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
- ip_digest char(64) NOT NULL CHECK(ip_digest ~ '^[0-9a-f]{64}$'), requested_at timestamptz NOT NULL
+ ip_digest char(64) NOT NULL CHECK(ip_digest ~ '^[0-9a-f]{64}$'), requested_at timestamptz NOT NULL,
+ transaction_id xid8 NOT NULL, code_id uuid
 );
 CREATE INDEX operative_redeem_window_lookup ON identity.operative_redeem_window(ip_digest,requested_at);
 
@@ -401,15 +404,16 @@ BEGIN
  IF current_setting('transaction_isolation')<>'read committed' OR p_ip_digest IS NULL OR p_ip_limit NOT BETWEEN 1 AND 1000 THEN
   RAISE EXCEPTION 'OPERATIVE_REDEEM_REFUSED' USING ERRCODE='42501';
  END IF;
- PERFORM set_config('identity.operative_redeem','',true);
  PERFORM pg_advisory_xact_lock(hashtextextended('operative-redeem-ip:'||p_ip_digest,0));
  IF (SELECT count(*) FROM identity.operative_redeem_window w WHERE w.ip_digest=p_ip_digest
   AND w.requested_at>clock_timestamp()-interval '10 minutes')>=p_ip_limit THEN
   RETURN QUERY SELECT NULL::uuid,dummy,1::smallint,true; RETURN;
  END IF;
- INSERT INTO identity.operative_redeem_window(ip_digest,requested_at) VALUES(p_ip_digest,clock_timestamp());
  SELECT * INTO probe FROM identity.operative_access_code a WHERE a.selector=p_selector;
- IF NOT FOUND THEN RETURN QUERY SELECT NULL::uuid,dummy,1::smallint,false; RETURN; END IF;
+ IF NOT FOUND THEN
+  INSERT INTO identity.operative_redeem_window(ip_digest,requested_at,transaction_id) VALUES(p_ip_digest,clock_timestamp(),pg_current_xact_id());
+  RETURN QUERY SELECT NULL::uuid,dummy,1::smallint,false; RETURN;
+ END IF;
  -- Tenant key 54 is taken by every membership revocation path (member_remove, contractor
  -- revocation, the owner actions here) before they touch the membership, so holding it
  -- serialises redeem against removal without a membership row lock (unbound, RLS-hidden).
@@ -418,26 +422,32 @@ BEGIN
  usable:=FOUND AND c.tenant_id=probe.tenant_id AND c.membership_id=probe.membership_id
   AND c.consumed_at IS NULL AND c.revoked_at IS NULL AND c.attempts<5 AND c.expires_at>clock_timestamp();
  -- Unusable codes still compare (and are charged) against the stored digest; finish refuses them.
- PERFORM set_config('identity.operative_redeem',c.id::text,true);
+ INSERT INTO identity.operative_redeem_window(ip_digest,requested_at,transaction_id,code_id)
+  VALUES(p_ip_digest,clock_timestamp(),pg_current_xact_id(),c.id);
  RETURN QUERY SELECT c.id,c.digest,c.key_version,false;
 END $$;
 
 -- Redeem, step 2, same transaction. A wrong guess is RETURNED (not raised) so the count commits.
-CREATE FUNCTION identity.operative_redeem_finish(p_code uuid,p_matched boolean,p_session uuid,p_token_digest char(64),
+CREATE FUNCTION identity.operative_redeem_finish(p_code uuid,p_selector text,p_matched boolean,p_session uuid,p_token_digest char(64),
  p_csrf text,p_prior_session_digest char(64))
  RETURNS TABLE(outcome text,membership_id uuid,tenant_id uuid)
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE c identity.operative_access_code; marker identity.code_only_user; live boolean;
+DECLARE c identity.operative_access_code; marker identity.code_only_user; live boolean; attempt uuid; revoked uuid;
  identity_mode constant text := CASE
   WHEN current_database() ~ '^jobguard_pilot(_[a-z0-9]+)*$'
    AND current_database() !~ '^jobguard_pilot_(queue|restore)(_|$)' THEN 'pilot_no_charge'
   ELSE 'synthetic_demo' END;
 BEGIN
  IF p_code IS NULL THEN RETURN QUERY SELECT 'refused'::text,NULL::uuid,NULL::uuid; RETURN; END IF;
- IF coalesce(current_setting('identity.operative_redeem',true),'')<>p_code::text THEN
+ -- Step 1 must have run in this transaction for this code (its window row is definer-written),
+ -- and the caller must hold the selector: a code id alone (owner results, audit refs) is not enough.
+ SELECT w.id INTO attempt FROM identity.operative_redeem_window w
+  WHERE w.transaction_id=pg_current_xact_id() AND w.code_id=p_code ORDER BY w.requested_at DESC LIMIT 1;
+ SELECT * INTO c FROM identity.operative_access_code a WHERE a.id=p_code;
+ IF attempt IS NULL OR NOT FOUND OR p_selector IS NULL OR c.selector<>p_selector THEN
   RAISE EXCEPTION 'OPERATIVE_REDEEM_REFUSED' USING ERRCODE='42501';
  END IF;
- PERFORM set_config('identity.operative_redeem','',true);
+ PERFORM pg_advisory_xact_lock(hashtextextended(c.tenant_id::text,54));
  SELECT * INTO c FROM identity.operative_access_code a WHERE a.id=p_code FOR UPDATE;
  IF c.consumed_at IS NOT NULL OR c.revoked_at IS NOT NULL OR c.attempts>=5 OR c.expires_at<=clock_timestamp() THEN
   RETURN QUERY SELECT 'refused'::text,NULL::uuid,NULL::uuid; RETURN;
@@ -456,9 +466,12 @@ BEGIN
   AND NOT identity.operative_codes_blocked(c.tenant_id);
  IF NOT coalesce(live,false) THEN RETURN QUERY SELECT 'refused'::text,NULL::uuid,NULL::uuid; RETURN; END IF;
  UPDATE identity.operative_access_code SET consumed_at=clock_timestamp() WHERE id=c.id;
+ -- A successful redeem is not charged to the address window.
+ DELETE FROM identity.operative_redeem_window WHERE id=attempt;
  IF p_prior_session_digest IS NOT NULL THEN
-  UPDATE identity.session SET revoked_at=clock_timestamp() WHERE token_digest=p_prior_session_digest AND revoked_at IS NULL;
-  IF FOUND THEN INSERT INTO identity.security_event VALUES(gen_random_uuid(),'session.revoked',c.id,clock_timestamp()); END IF;
+  UPDATE identity.session SET revoked_at=clock_timestamp() WHERE token_digest=p_prior_session_digest AND revoked_at IS NULL
+   RETURNING id INTO revoked;
+  IF revoked IS NOT NULL THEN INSERT INTO identity.security_event VALUES(gen_random_uuid(),'session.revoked',revoked,clock_timestamp()); END IF;
  END IF;
  INSERT INTO identity.session(id,user_id,token_digest,csrf_token,expires_at,environment)
   VALUES(p_session,c.user_id,p_token_digest,p_csrf,clock_timestamp()+interval '12 hours',identity_mode);
@@ -494,7 +507,7 @@ DO $$ DECLARE f text; BEGIN
   'identity.operative_sign_out_everywhere(char,uuid,uuid)',
   'identity.operative_roster(char,uuid)',
   'identity.operative_redeem_begin(text,char,integer)',
-  'identity.operative_redeem_finish(uuid,boolean,uuid,char,text,char)',
+  'identity.operative_redeem_finish(uuid,text,boolean,uuid,char,text,char)',
   'identity.operative_codes_invalidate_all()'] LOOP
   EXECUTE format('ALTER FUNCTION %s OWNER TO jobguard_migration',f);
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,jobguard_runtime,jobguard_identity,jobguard_infrastructure',f);

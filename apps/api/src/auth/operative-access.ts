@@ -81,6 +81,10 @@ export class OperativeAccessApplication {
     if (!key) throw new AuthError("INVALID_CODE");
     return createHmac("sha256", key).update(`operative-code.v${version}:${selector}:${secret}`).digest("hex");
   }
+  /** No trusted client address (off the Cloudflare ingress) means one shared bucket: give it its own, higher limit. */
+  private limitFor(clientAddress: string): number {
+    return clientAddress === "web-bootstrap" || clientAddress === "unknown" ? Math.min(1000, this.ipLimit * 10) : this.ipLimit;
+  }
   private sessionDigest(credentials: TenantRequestCredentials): string {
     return this.provider.digest(`session:${credentials.sessionToken}`);
   }
@@ -161,13 +165,13 @@ export class OperativeAccessApplication {
     const sessionToken = randomBytes(32).toString("base64url"), csrfToken = randomBytes(24).toString("base64url"), sessionId = randomUUID();
     const outcome = await this.inTransaction(async client => {
       const begin = (await client.query<{ code_id: string | null; digest: string; key_version: number; rate_limited: boolean }>(
-        "SELECT * FROM identity.operative_redeem_begin($1,$2,$3)", [selector, this.provider.digest(`ip:${clientAddress}`), this.ipLimit])).rows[0];
+        "SELECT * FROM identity.operative_redeem_begin($1,$2,$3)", [selector, this.provider.digest(`ip:${clientAddress}`), this.limitFor(clientAddress)])).rows[0];
       if (!begin || begin.rate_limited) return "rate_limited" as const;
       const version = this.derived.has(begin.key_version) ? begin.key_version : this.issueVersion;
       const matched = timingSafeEqual(Buffer.from(begin.digest, "hex"), Buffer.from(this.digest(version, selector, secret), "hex"))
         && begin.code_id !== null && this.derived.has(begin.key_version);
-      const finish = (await client.query<{ outcome: string }>("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6)",
-        [begin.code_id, matched, sessionId, this.provider.digest(`session:${sessionToken}`), csrfToken,
+      const finish = (await client.query<{ outcome: string }>("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6,$7)",
+        [begin.code_id, selector, matched, sessionId, this.provider.digest(`session:${sessionToken}`), csrfToken,
           previousSessionToken ? this.provider.digest(`session:${previousSessionToken}`) : null])).rows[0];
       return finish?.outcome === "session" ? "session" as const : "refused" as const;
     });

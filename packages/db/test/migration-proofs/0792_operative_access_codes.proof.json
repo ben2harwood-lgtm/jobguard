@@ -120,7 +120,7 @@
       "section": "entries",
       "before": null,
       "after": {
-        "key": "owner|routine|function:identity.operative_redeem_finish(uuid,boolean,uuid,character,text,character)|jobguard_migration",
+        "key": "owner|routine|function:identity.operative_redeem_finish(uuid,text,boolean,uuid,character,text,character)|jobguard_migration",
         "group": "a-c4-operative-access"
       }
     },
@@ -200,7 +200,7 @@
       "section": "entries",
       "before": null,
       "after": {
-        "key": "acl|routine|function:identity.operative_redeem_finish(uuid,boolean,uuid,character,text,character)|jobguard_identity|EXECUTE|-",
+        "key": "acl|routine|function:identity.operative_redeem_finish(uuid,text,boolean,uuid,character,text,character)|jobguard_identity|EXECUTE|-",
         "group": "a-c4-operative-access"
       }
     },
@@ -535,7 +535,7 @@
       "section": "routines",
       "before": null,
       "after": {
-        "identity": "function:identity.operative_redeem_finish(uuid,boolean,uuid,character,text,character)",
+        "identity": "function:identity.operative_redeem_finish(uuid,text,boolean,uuid,character,text,character)",
         "owner": "jobguard_migration",
         "securityDefiner": true,
         "searchPath": "search_path=pg_catalog, pg_temp",
@@ -550,6 +550,7 @@
         "definitionSha256": null,
         "staticWrites": [
           "identity.operative_access_code",
+          "identity.operative_redeem_window",
           "identity.operative_session",
           "identity.security_event",
           "identity.session"
@@ -863,7 +864,7 @@
       "after": {
         "nspname": "identity",
         "proname": "operative_redeem_finish",
-        "args": "p_code uuid, p_matched boolean, p_session uuid, p_token_digest character, p_csrf text, p_prior_session_digest character",
+        "args": "p_code uuid, p_selector text, p_matched boolean, p_session uuid, p_token_digest character, p_csrf text, p_prior_session_digest character",
         "proowner": "jobguard_migration",
         "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_identity=X/jobguard_migration}",
         "prosecdef": true,
