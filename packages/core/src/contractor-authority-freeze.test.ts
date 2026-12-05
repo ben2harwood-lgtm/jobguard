@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { contractorPermissionMatrix, contractorPermissions, contractorRoles, contractorScopeV1 } from "./contractor.js";
-import { authorityDecisionGrid } from "./contractor-authority-grid.js";
+import { authorityDecisionGrid, grantListViolations } from "./contractor-authority-grid.js";
 import { sha256 } from "./evidence-pack.js";
 
 // Core has no Node types; load node:fs the way the other core file tests do.
@@ -35,5 +35,8 @@ describe("EP-A4a contractor authority freeze v1", () => {
   });
   it("the fixture's own hash matches its allowed list, so a hand edit is caught", () => {
     expect(sha(frozen.decisions.allowed)).toBe(frozen.decisions.allowedSha256);
+  });
+  it("grant lists: none allows nothing, an unrelated grant in either position changes nothing, and two grants never combine permission and scope", () => {
+    expect(grantListViolations()).toEqual([]);
   });
 });
