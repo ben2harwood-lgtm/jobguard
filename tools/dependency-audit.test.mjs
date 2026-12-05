@@ -95,6 +95,11 @@ test("allowlist contains exactly the approved, dated exceptions", () => {
     reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
     expires: "2026-12-12",
   }, {
+    advisory: "GHSA-w3gc-668g-rf8f", module: "cross-spawn", severity: "high", patched: ">=7.1.1",
+    pathPrefix: "apps__mobile>expo>",
+    reason: "fix 7.1.1 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 13 Dec 2026; Ben full-autonomy 30 Nov 2026",
+    expires: "2026-12-14",
+  }, {
     advisory: "GHSA-6jpm-p5cq-9q44", module: "terser", severity: "moderate", patched: ">=5.51.3", pathPrefix: undefined,
     reason: "fix 5.51.3 is inside the 14-day release-age rule until 4 Dec; build tooling only (sourcemap leak); bump due 4 Dec 2026; Ben full-autonomy 30 Nov 2026",
     expires: "2026-12-06",
@@ -287,10 +292,11 @@ const tarAll = () => TAR_IDS.map(([id, severity, patched]) => ({
 }));
 test("all twenty tar advisories apply together with the others, and an unlisted tar advisory still fails", () => {
   const crossSpawn2 = { ...crossSpawn(), github_advisory_id: "GHSA-m6qr-m48x-3xhh", severity: "high" };
-  const all = [crossSpawn(), crossSpawn2, terser(), nodeForge(), ...tarAll()];
+  const crossSpawn3 = { ...crossSpawn(), github_advisory_id: "GHSA-w3gc-668g-rf8f", severity: "high", patched_versions: ">=7.1.1" };
+  const all = [crossSpawn(), crossSpawn2, crossSpawn3, terser(), nodeForge(), ...tarAll()];
   const result = assessFindings(all, crossSpawnDate());
   assert.equal(result.code, 0);
-  assert.match(result.message, /24 named exceptions applied/u);
+  assert.match(result.message, /25 named exceptions applied/u);
   const extra = { ...tarAll()[0], github_advisory_id: "GHSA-new-new-new1" };
   assert.equal(assessFindings([...all, extra], crossSpawnDate()).code, 1);
   assert.equal(assessFindings(all, new Date("2026-12-15T00:00:00Z")).code, 1);
