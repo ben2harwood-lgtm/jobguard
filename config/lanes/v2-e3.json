@@ -23,7 +23,8 @@
         "tools/v2/seed.integration.test.mjs",
         "packages/db/src/v2-stock-material-basis.ts",
         "packages/db/test/v2-stock-material-basis.test.ts",
-        "tools/v2/firm-lock/FL-E3.checks.mjs"
+        "tools/v2/firm-lock/FL-E3.checks.mjs",
+        "packages/core/src/watchdog.ts"
       ]
     }
   }

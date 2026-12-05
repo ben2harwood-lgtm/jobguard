@@ -37,10 +37,12 @@ export async function POST(request: Request, { params }: Context) {
     const session = await identity.session(credentials.sessionToken);
     if (session.memberships.length !== 1) throw new AuthError("TENANT_FORBIDDEN");
     if (!credentials.csrfToken) throw new AuthError("ORIGIN_FORBIDDEN");
-    await resolveVerifiedTenantContext(identity.provider, {
-      sessionToken: credentials.sessionToken, requestedTenantId: session.memberships[0]!.tenantId,
+    const tenantId = session.memberships[0]!.tenantId;
+    const verified = await resolveVerifiedTenantContext(identity.provider, {
+      sessionToken: credentials.sessionToken, requestedTenantId: tenantId,
       csrfToken: credentials.csrfToken, origin: request.headers.get("origin") ?? undefined,
     }, identity.allowedOrigin);
+    if (verified.tenantId !== tenantId) throw new AuthError("TENANT_FORBIDDEN");
     const application = await workspaceApplication();
     const command = stockCommandV1.safeParse(await request.json());
     if (!command.success) throw new StockError("STOCK_INVALID_COMMAND");
