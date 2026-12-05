@@ -19,7 +19,7 @@ The exact shapes and decisions are stored in `packages/core/src/contractor-autho
 `packages/core/src/contractor-authority-freeze.test.ts` rebuilds the grid with `authorityDecisionGrid()` (`packages/core/src/contractor-authority-grid.ts`, not exported from the package) and compares it with that file. It also checks that the stored hash matches the stored allowed list, so a hand edit of the fixture is caught.
 The grid covers every grant shape, including shapes the database refuses: the `role_grant` CHECK constraints forbid, for example, a finance grant below tenant level, a client scope for any role except `client_approver`, and some contract bindings. About 38% of the cases (5,768 of 15,120) are such shapes. They are kept so that the TypeScript answer for them is frozen too.
 Parity between `contractorPermits` and the SQL `app.contractor_allowed` (migration 0054) is not proven here. The ENT-2 conformance test in `packages/db/test/contractor.integration.test.ts` proves it.
-The matrix freezes today's choices as they are, including that `owner` and `admin` hold no `job.read`. Changing that is a v2.
+Deliberate v1 choice: `owner` and `admin` hold no `job.read`, `data.export`, `statement.read` or `dashboard.read`. They are organisation administrators, and their reads go through their own routines (for example audit exports and work-order imports). This matches the SQL and ENT-1. The Enterprise R1 plans set no requirement for contractor owners or admins to see jobs. Giving them job access would be a v2 of this model.
 Denials caused by a missing target field are not part of this freeze.
 `apps/api/src/contractor/authority-principal-freeze.test.ts` pins the principal types with `expectTypeOf`, so `tsc` holds them.
 
