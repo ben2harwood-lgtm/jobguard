@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-a4c": {
+      "branches": [
+        "claude/ep-a4c-41auxy"
+      ],
+      "note": "EP-A4c: freeze the connector intake interface (contract doc, frozen-shape fixture and tests). Exports two existing schemas; no behaviour change, no migration.",
+      "allow": [
+        "docs/contracts/connector-intake-freeze-v1.md",
+        "apps/api/src/connectors/inbound.ts",
+        "apps/api/src/connectors/sftp.stage.ts",
+        "apps/api/src/connectors/intake-freeze.test.ts",
+        "apps/api/src/connectors/connector-intake-freeze-v1.json",
+        "packages/db/test/connector-intake-freeze.test.ts"
+      ]
+    }
+  }
+}
