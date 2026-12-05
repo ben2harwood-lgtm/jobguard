@@ -35,10 +35,24 @@ export function figurePageRequests(lastQuery: Query, figure: Figure, offset: num
   const drilled = { ...lastQuery, drilldown: { stage: figure.stage, ...(figure.group === undefined ? {} : { group: figure.group }), offset, limit: drillPage } } as Query;
   return (["activity", "billing"] as const).map(resource => ({ version: "enterprise-dashboard-request.v1", resource, query: resource === figure.resource ? drilled : lastQuery }));
 }
-/** A page replaces BOTH displayed reports with the fresh, re-authorised reads, so revoked or changed figures never stay on screen or in the export. */
-export function figurePageState(activity: Activity, billing: Billing, figure: Figure, offset: number) {
+/** What the reviewer sees of one figure: its total and its first page of sources. */
+export function figureDigest(activity: Activity, billing: Billing, figure: Figure): string {
+  if (figure.resource === "activity") {
+    const { report } = activity, src = figure.group === undefined ? report : report.groups.find(g => g.id === figure.group);
+    return src ? JSON.stringify([src.totals[figure.stage as keyof typeof src.totals] ?? null, src.contributions.filter(c => c.stage === figure.stage)]) : "absent";
+  }
+  const src = figure.group === undefined ? billing : billing.groups.find(g => g.id === figure.group);
+  return src ? JSON.stringify([src.totals[figure.stage as "billed" | "paid"] ?? null, src.contributions.filter(c => c.stage === figure.stage)]) : "absent";
+}
+/**
+ * A page replaces BOTH displayed reports with the fresh, re-authorised reads, so revoked or changed figures never stay on screen or in the export.
+ * If the figure changed since the page on screen (for example a payment was reversed), a later offset could skip a source, so the list restarts
+ * at the first source and says so.
+ */
+export function figurePageState(activity: Activity, billing: Billing, figure: Figure, offset: number, shown?: string) {
+  const changed = offset > 0 && shown !== undefined && figureDigest(activity, billing, figure) !== shown;
   const page = figure.resource === "activity" ? activity.report.drilldown : billing.drilldown;
-  return { activity, billing, drill: page ? { key: figureKey(figure), offset, total: page.total, rows: page.contributions } as Drill : null };
+  return { activity, billing, changed, drill: page && !changed ? { key: figureKey(figure), offset, total: page.total, rows: page.contributions } as Drill : null };
 }
 const figureKey = (f: Figure) => `${f.resource}|${f.stage}|${f.group === undefined ? "*" : f.group ?? "~"}`;
 /** A figure's sources: its first page from the report, or the page last requested for it, with its own page controls. */
@@ -144,11 +158,12 @@ export function EnterpriseDashboard() {
     if (!lastQuery || busy) return;
     const mine = ++requestSeq.current;
     setBusy(true); setMessage("");
-    const [a, b] = figurePageRequests(lastQuery, figure, offset);
+    const [a, b] = figurePageRequests(lastQuery, figure, offset), shown = activity && billing ? figureDigest(activity, billing, figure) : undefined;
     void Promise.all([post<Activity>("dashboard", a), post<Billing>("dashboard", b)]).then(([activityResult, billingResult]) => {
       if (mine !== requestSeq.current) return; // a newer load or page owns the screen
-      const next = figurePageState(activityResult, billingResult, figure, offset);
+      const next = figurePageState(activityResult, billingResult, figure, offset, shown);
       setActivity(next.activity); setBilling(next.billing); setDrill(next.drill);
+      if (next.changed) setMessage("These sources changed since the page you were reading, so the list restarted at the first source. Page through again.");
     }).catch((e: unknown) => {
       if (mine !== requestSeq.current) return;
       // As for a full reload, a refused page clears every previously authorized figure.

@@ -2,7 +2,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { assembleEnterpriseDashboardReport, deriveBaseline, enterpriseSignals, projectStoredDashboardBilling } from "@jobguard/core";
-import { BaselineView, DashboardView, EnterpriseDashboard, figurePageRequests, figurePageState, practiceTeamBindings } from "./enterprise-dashboard";
+import { BaselineView, DashboardView, EnterpriseDashboard, figureDigest, figurePageRequests, figurePageState, practiceTeamBindings } from "./enterprise-dashboard";
 vi.stubGlobal("React", React);
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const query = { version: "enterprise-dashboard-query.v1", from: "2026-01-01T00:00:00Z", until: "2027-01-01T00:00:00Z", dimension: "team", filters: {}, offset: 0, limit: 20 };
@@ -100,4 +100,28 @@ it("a page click re-reads both resources and replaces both reports, so a revoked
   const html = renderToStaticMarkup(<DashboardView activity={state.activity} billing={state.billing} drill={state.drill} onPage={onPage}/>);
   expect(html).not.toContain(id(44));
   expect(html).not.toContain(id(42));
+});
+
+it("restarts a figure's sources at the first page when the figure changed between pages, so no source is skipped (desktop review round 2 P1)", () => {
+  const rows = Array.from({ length: 22 }, (_, i) => ({ ...captured, extraIds: [id(100 + i)], sourceIds: [id(200 + i)] }));
+  const make = (list: typeof rows, hash: string, drill: { total: number; contributions: typeof rows } | null, offset = 0) => assembleEnterpriseDashboardReport({ version: "enterprise-dashboard-aggregate.v1",
+    cutoff: facts.cutoff, sourceHash: hash.repeat(64), totals: { captured: { count: list.length, known: "0", unknownCount: list.length } }, groupCount: 1,
+    groups: [{ id: id(4), totals: { captured: { count: list.length, known: "0", unknownCount: list.length } }, contributions: list.slice(0, 20) }], contributions: list, drilldown: drill },
+    drill ? { ...query, drilldown: { stage: "captured", group: id(4), offset, limit: 200 } } : query);
+  const billing = projectStoredDashboardBilling(facts, query, [row]), figure = { resource: "activity" as const, stage: "captured", group: id(4) };
+  const shown = figureDigest({ report: make(rows, "b", null), signals } as never, billing as never, figure);
+  // Unchanged figure: the requested page is shown.
+  const same = figurePageState({ report: make(rows, "b", { total: 22, contributions: rows.slice(20) }, 20), signals } as never, billing as never, figure, 20, shown);
+  expect(same.changed).toBe(false);
+  expect(same.drill).toMatchObject({ offset: 20, total: 22 });
+  // Source 1 was removed (a reversal) before Next: offset 20 of the remaining 21 would skip source 21, so the list restarts.
+  const rest = rows.slice(1);
+  const moved = figurePageState({ report: make(rest, "c", { total: 21, contributions: rest.slice(20) }, 20), signals } as never, billing as never, figure, 20, shown);
+  expect(moved.changed).toBe(true);
+  expect(moved.drill).toBeNull();
+  const html = renderToStaticMarkup(<DashboardView activity={moved.activity} billing={moved.billing} drill={moved.drill} onPage={() => undefined}/>);
+  expect(html).toContain("Sources 1–20 of 21");
+  expect(html).toContain(`extras ${id(120)}`); // the source a stale offset would have skipped is on the first page again
+  // Paging back to the first page never restarts.
+  expect(figurePageState({ report: make(rest, "c", { total: 21, contributions: rest.slice(0, 20) }, 0), signals } as never, billing as never, figure, 0, shown).changed).toBe(false);
 });
