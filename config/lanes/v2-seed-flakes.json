@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-seed-flakes": {
+      "branches": [
+        "claude/project-thread-trp08u-seedflakes"
+      ],
+      "note": "Test-only: three V2 seed flakes in tools/v2/seed.integration.test.mjs. Q96 settle renumbers a revision that would collide on the target draft; the #1132 bathroom check masks ids before looking for 2400; Q99 pay-now counts only non-cron, non-worker enqueues like effectCounts. No product code, migration, money or server-check change.",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
