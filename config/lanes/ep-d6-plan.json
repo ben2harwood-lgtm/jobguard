@@ -5,7 +5,7 @@
       "branches": [
         "claude/ep-d6-plan-41auxy"
       ],
-      "note": "Docs only: Enterprise R1 D6 connector exceptions screen plan (rev 1) for the plan check. No code.",
+      "note": "Docs only: Enterprise R1 D6 connector exceptions screen plan (rev 3) for the plan check. No code.",
       "allow": [
         "docs/planning/enterprise-r1-d6-connector-exceptions-plan.md"
       ]
