@@ -1,0 +1,33 @@
+# Connector exceptions screen v1 (EP-D6)
+
+Status: synthetic demo only (`MODE_FORBIDDEN` elsewhere). Plan: `docs/planning/enterprise-r1-d6-connector-exceptions-plan.md` (PR #1215, rev 4). Migration `0793_connector_exceptions.sql`.
+
+## Read: `app.connector_exceptions(p_session uuid)` → `connector-exceptions.v1`
+
+One read for the office. Each list is `{ count, more, rows (≤ 20) }`, or `null` when the caller's role may not see it. Every list filters `tenant_id` explicitly as well as through RLS. A caller with no qualifying tenant-wide grant gets `NOT_FOUND`.
+
+| List | Who sees it (unrevoked, tenant-wide `role_grant`) | Rows |
+|---|---|---|
+| `sync` | owner, admin | connector bindings: expiry, revocation, last event |
+| `staged` | owner, admin | work-order and materials-issue events not yet promoted (promote at `/contractor/connector-promotions`) |
+| `billingHeld` | finance | billing-status events held for `BILLING_COMPOSITION_REQUIRED` |
+| `quarantine` | finance | unacknowledged `billing_quarantine` rows; reason shown in plain words by `connectorQuarantineLabel` (unknown reasons shown as stored) |
+| `deliveries` | finance | unacknowledged export deliveries that are `dead_letter`, `cancelled`, `outcome_unknown`, executing for over 5 minutes, or whose authorization was revoked or expired. `nextStep` is `reconcile`, or `approve_again` for revoked/expired authorizations |
+| `cleared` | finance | acknowledgements, newest first |
+
+`refusedIntake` is always `"not_recorded"`: the refused-intake log is EP-D6b. The rollback dry run is EP-D6c.
+
+## Write: `app.connector_exception_ack(p_session, p_command, p_kind, p_target, p_reason)` → `connector-exception-ack.v1`
+
+Finance only. The order of checks is: authority (else `NOT_FOUND`), input (`INVALID_COMMAND`), a per-tenant advisory lock, target exists in this tenant and is currently an exception (else `NOT_FOUND`), command replay (same payload returns `replayed: true`; different payload `COMMAND_CONFLICT`), already acknowledged (`ALREADY_CLEARED`), insert, audit.
+
+- `app.connector_exception_ack` stores the reason only as SHA-256 plus length (1–500 characters, not blank). Rows are immutable and cannot be truncated; the runtime has no table privileges.
+- Unique on `command_id`, on `quarantine_id` and on `delivery_id`; exactly one target is set; tenant foreign keys to the quarantine row, the delivery and the actor's membership.
+- Audit: `connector.exception_acknowledged` through `lp4_seal_audit`, subject type `connector-exception`, references `commandId`, `kind`, `target`, `reasonLength`, plus the reason hash. No free text.
+- Acknowledging records that a person has looked; it does not change the quarantine, the delivery or any money.
+
+## HTTP
+
+`GET /api/contractor/connector-exceptions` lists; `POST` acknowledges. Cookie `jg_session`; POST requires a trusted browser origin. Errors use `connector-exception-error.v1`: 401 `UNAUTHENTICATED`, 403 `MODE_FORBIDDEN`, 404 `NOT_FOUND`, 409 `COMMAND_CONFLICT` / `ALREADY_CLEARED`, 422 `INVALID_COMMAND`, 503 `DATABASE_UNAVAILABLE`. Responses are `no-store`.
+
+Screen: `/contractor/connector-exceptions`.

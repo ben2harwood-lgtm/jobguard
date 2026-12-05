@@ -1,0 +1,345 @@
+{
+  "migration": "0793_connector_exceptions.sql",
+  "lp0": [
+    {
+      "section": "authorityPaths",
+      "before": null,
+      "after": {
+        "id": "ap-connector-exceptions",
+        "title": "Connector exceptions screen",
+        "description": "EP-D6 connector exceptions: app.connector_exceptions(p_session) is a SECURITY DEFINER read of the operator's connector exceptions (binding sync, staged work_order/materials_issue events not promoted, unlinked billing_status events, billing quarantine, refused or uncertain export deliveries, cleared acknowledgements). The tenant comes from the verified session and every subquery filters tenant_id explicitly; each list is computed only for an unrevoked tenant-wide role grant (owner/admin for sync and staged, finance for the billing lists), otherwise null, and a caller with neither gets NOT_FOUND. app.connector_exception_ack(p_session, p_command, p_kind, p_target, p_reason) lets a tenant-wide finance grant acknowledge one quarantine row or one delivery with a reason: authority is checked before any target lookup, replay and COMMAND_CONFLICT by command id, ALREADY_CLEARED per target. app.connector_exception_ack rows are immutable, under forced tenant RLS, with no runtime table privilege; only the reason's SHA-256 and length are stored, and the audit event (lp4_seal_audit, checked_operation) carries the same hash. Synthetic only (MODE_FORBIDDEN elsewhere). A forward migration can drop the routines while keeping the rows.",
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep both definers bound to the verified session's tenant with explicit tenant filters, and the ack table under forced tenant RLS.",
+          "LP-12": "Keep acknowledgements immutable and written only by the checked ack routine with its audit event; never store the reason text."
+        },
+        "sources": [
+          "packages/db/migrations/0793_connector_exceptions.sql",
+          "packages/db/src/connector-exceptions-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/connector-exceptions.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "groups",
+      "before": null,
+      "after": {
+        "id": "a-connector-exceptions",
+        "title": "Connector exceptions screen",
+        "kind": "evidence",
+        "status": "approved_current",
+        "target": {
+          "state": "review_at_card",
+          "note": "Keep the read and the acknowledgement inside their checked definers; no runtime table privilege."
+        },
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep both definers bound to the verified session's tenant with explicit tenant filters, and the ack table under forced tenant RLS.",
+          "LP-12": "Keep acknowledgements immutable and written only by the checked ack routine with its audit event; never store the reason text."
+        },
+        "downstream": "EP-D6 connector exceptions: app.connector_exceptions(p_session) is a SECURITY DEFINER read of the operator's connector exceptions (binding sync, staged work_order/materials_issue events not promoted, unlinked billing_status events, billing quarantine, refused or uncertain export deliveries, cleared acknowledgements). The tenant comes from the verified session and every subquery filters tenant_id explicitly; each list is computed only for an unrevoked tenant-wide role grant (owner/admin for sync and staged, finance for the billing lists), otherwise null, and a caller with neither gets NOT_FOUND. app.connector_exception_ack(p_session, p_command, p_kind, p_target, p_reason) lets a tenant-wide finance grant acknowledge one quarantine row or one delivery with a reason: authority is checked before any target lookup, replay and COMMAND_CONFLICT by command id, ALREADY_CLEARED per target. app.connector_exception_ack rows are immutable, under forced tenant RLS, with no runtime table privilege; only the reason's SHA-256 and length are stored, and the audit event (lp4_seal_audit, checked_operation) carries the same hash. Synthetic only (MODE_FORBIDDEN elsewhere). A forward migration can drop the routines while keeping the rows.",
+        "path": "ap-connector-exceptions",
+        "sources": [
+          "packages/db/migrations/0793_connector_exceptions.sql",
+          "packages/db/src/connector-exceptions-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/connector-exceptions.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.connector_exception_ack(uuid,uuid,text,uuid,text)|jobguard_runtime|EXECUTE|-",
+        "group": "a-connector-exceptions"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.connector_exception_ack(uuid,uuid,text,uuid,text)|jobguard_migration",
+        "group": "a-connector-exceptions"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.connector_exceptions(uuid)|jobguard_runtime|EXECUTE|-",
+        "group": "a-connector-exceptions"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.connector_exceptions(uuid)|jobguard_migration",
+        "group": "a-connector-exceptions"
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.connector_exception_ack(uuid,uuid,text,uuid,text)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "afe78829171a00ea473f1ebdcc3355ea2160e3fc6a6303ea387bd423d76b444d",
+        "staticWrites": [
+          "app.connector_exception_ack"
+        ],
+        "staticCalls": [
+          "app.connector_exception_actor",
+          "app.connector_exception_grant",
+          "app.lp4_seal_audit"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.connector_exception_actor(uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "1dc12f7599f091f40b280d9e31ede31545eaf306b999cb45188f878b2d4dac13",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.contractor_member_active",
+          "app.contractor_session"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.connector_exception_grant(uuid,text[])",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "696104c6314f8f1d79ca69638f43b02263cb9966a3f2c9b04bd792ec3b139418",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.connector_exceptions(uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "cfc04c02dd11b7634a4ca04533f1d7491e2c90acdb9168ffab4fde8304cfe699",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.connector_exception_actor",
+          "app.connector_exception_grant"
+        ]
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.connector_exception_ack|tenant_isolation|PERMISSIVE|ALL|jobguard_migration,jobguard_runtime|1dee645b6478adf6"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "app.connector_exception_ack|connector_exception_ack_immutable|app.reject_immutable_commercial_mutation|BEFORE DELETE/UPDATE|O"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "app.connector_exception_ack|connector_exception_ack_no_truncate|app.reject_immutable_commercial_mutation|BEFORE TRUNCATE|O"
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "connector_exception_ack",
+        "relowner": "jobguard_migration",
+        "relacl": "{jobguard_migration=arwdDxt/jobguard_migration}",
+        "relrowsecurity": true,
+        "relforcerowsecurity": true
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "connector_exception_ack_pkey",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "connector_exception_ack_tenant_id_command_id_key",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "connector_exception_ack_tenant_id_delivery_id_key",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "connector_exception_ack_tenant_id_quarantine_id_key",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "connector_exception_ack",
+        "policyname": "tenant_isolation",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration,jobguard_runtime}",
+        "cmd": "ALL",
+        "qual": "(tenant_id = (NULLIF((( SELECT app.lp11_policy_tenant() AS lp11_policy_tenant))::text, ''::text))::uuid)",
+        "with_check": "(tenant_id = (NULLIF((( SELECT app.lp11_policy_tenant() AS lp11_policy_tenant))::text, ''::text))::uuid)"
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "connector_exception_ack",
+        "args": "p_session uuid, p_command uuid, p_kind text, p_target uuid, p_reason text",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "connector_exception_actor",
+        "args": "p_session uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "connector_exception_grant",
+        "args": "p_actor uuid, p_roles text[]",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "connector_exceptions",
+        "args": "p_session uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    }
+  ],
+  "tenancy": [
+    {
+      "relname": "connector_exception_ack",
+      "before": null,
+      "after": {
+        "relrowsecurity": true,
+        "relforcerowsecurity": true,
+        "guarded": true,
+        "owner": "jobguard_migration"
+      }
+    }
+  ]
+}

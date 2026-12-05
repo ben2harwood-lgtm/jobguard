@@ -1441,3 +1441,21 @@ measured against that line again and recorded in the table. `app.ent3c_pricing_b
 row; every price before 0790 has none and reads as before. `app.xa_price_v2` is unchanged. Contract:
 `docs/contracts/extra-entitlement-v1.md` section 10. Forward fix only: a corrective migration can revoke
 the writer's grant while keeping the rows.
+
+### 0793 — EP-D6 connector exceptions screen (Enterprise R1 D, RED firm isolation)
+
+`0793_connector_exceptions.sql` adds two SECURITY DEFINER routines (owned by `jobguard_migration`, EXECUTE
+for `jobguard_runtime` only) and one immutable table. `app.connector_exceptions(p_session)` reads, for the
+verified session's company only (every subquery filters `tenant_id` explicitly), the connector exceptions:
+binding sync, staged `work_order`/`materials_issue` events not promoted, unlinked `billing_status` events,
+billing quarantine, refused or uncertain export deliveries (dead letter, cancelled, outcome unknown,
+executing past a 5-minute claim, expired or revoked authorization) and cleared acknowledgements. Each list
+needs its unrevoked tenant-wide role grant (owner/admin for sync and staged, finance for the rest), else it
+is null; a caller with neither gets NOT_FOUND. `app.connector_exception_ack(p_session, p_command, p_kind,
+p_target, p_reason)` lets a tenant-wide finance grant acknowledge one quarantine row or delivery: authority
+before any target lookup, replay or COMMAND_CONFLICT by command id, ALREADY_CLEARED per target, and an
+audit event through `app.lp4_seal_audit`. `app.connector_exception_ack` (forced tenant RLS bound by
+`app.lp11_policy_tenant()`, no runtime table privilege) keeps only the reason's SHA-256 and length.
+Two private helpers (`app.connector_exception_actor`, `app.connector_exception_grant`) are owner-only.
+Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke
+the two grants while keeping the rows.
