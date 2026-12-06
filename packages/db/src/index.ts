@@ -253,6 +253,9 @@ export { RamsRepository } from "./v2-rams-repository.js";
 export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
+// QW-4 snag list and the V2-G1 snag register.
+export * from "./snag-repository.js";
+export * from "./v2-snag-register-repository.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
 export * from "./v2-work-plan-templates.js";

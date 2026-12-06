@@ -57,7 +57,9 @@ beforeAll(async () => {
         // V2-E1 open facts.
         "_v2_open_fact.sql",
         // V2-K3 Friday update, provisioned by the V2 bootstrap.
-        "_v2_friday_update.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_friday_update.sql",
+        // V2-G1 snag list and register, provisioned by the V2 bootstrap.
+        "_v2_snag_list.sql", "_v2_snag_register.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
       (String(values?.[0]).endsWith("_v2_payment_schedule.sql") || String(values?.[0]).endsWith("_v2_payment_stage_due.sql") ||
@@ -82,6 +84,8 @@ beforeAll(async () => {
   await migrate(admin);
   expect((await admin.query("SELECT to_regprocedure('app.v2_work_plan_edit_scope_check()') AS scope_check")).rows[0].scope_check).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_stock_delivery') AS stock")).rows[0].stock).toBeNull();
+  // V2-G1: the snag list and register stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.snag') AS snag, to_regclass('app.v2_snag_owner') AS owner")).rows[0]).toEqual({ snag: null, owner: null });
   expect((await admin.query("SELECT to_regclass('app.v2_measurement') AS measurement")).rows[0].measurement).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
