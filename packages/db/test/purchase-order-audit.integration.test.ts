@@ -64,6 +64,8 @@ beforeAll(async () => {
         "_extra_reads_entitlement.sql", "_extra_held_price_correction.sql",
         // 0796 (C4 operative access codes, was 0792) replaces LP-11 identity readers, so it is deferred with LP-11.
         "_operative_access_codes.sql",
+        // 0791 uses the LP-11 bound-tenant policy and replaces a 0787 routine, so it is deferred with them.
+        "_extra_withdraw_request.sql",
         // 0793 (EP-D6 connector exceptions) puts its table under the LP-11 tenant policy, so it is deferred with LP-11.
         "_connector_exceptions.sql",
         // 0795 (EP-D6b refusal log) replaces the 0793 read and uses the LP-11 policy tenant, so it is deferred with 0793.
