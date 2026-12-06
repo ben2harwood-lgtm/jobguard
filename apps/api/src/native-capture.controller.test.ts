@@ -1,7 +1,7 @@
 // E-b (plan #1271 G1/G3): the dark contractor-phone evidence route. No socket or PostgreSQL: the application is spied.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
-import { ResumableEvidenceError } from "@jobguard/db";
+import { RequestBindingRefusedError, ResumableEvidenceError } from "@jobguard/db";
 import { NATIVE_CAPTURE_CHUNK_BYTES, NativeCaptureController, decodeNativeCaptureBody, nativeCaptureEnabled } from "./native-capture.controller.js";
 import { NativeCaptureUploadApplication } from "./native-capture-upload.application.js";
 
@@ -57,7 +57,7 @@ describe("E-b native capture route", () => {
     expect(run).toHaveBeenCalledWith(session, expect.objectContaining({ action: "append", bytes: new Uint8Array([0, 0, 0]) }));
     for (const [error, status, code] of [
       [new ResumableEvidenceError("NOT_FOUND"), 404, "NOT_FOUND"], [new ResumableEvidenceError("DISABLED"), 403, "MODE_FORBIDDEN"],
-      [{ code: "UNAUTHENTICATED" }, 401, "UNAUTHENTICATED"], [new Error("PostgreSQL detail"), 503, "UNAVAILABLE"],
+      [{ code: "UNAUTHENTICATED" }, 401, "UNAUTHENTICATED"], [new RequestBindingRefusedError(), 401, "UNAUTHENTICATED"], [new Error("PostgreSQL detail"), 503, "UNAVAILABLE"],
     ] as const) {
       run.mockRejectedValueOnce(error);
       await expect(controller.transfer(append("AAAA"), `jg_session=${session}`, origin)).rejects.toMatchObject({ status, response: { code } });
@@ -70,5 +70,16 @@ describe("E-b native capture route", () => {
     const app = new NativeCaptureUploadApplication(pool, undefined, true);
     for (const session of [undefined, "", "not-a-uuid"]) await expect(app.transferAsContractor(session, { version: "native-capture-upload.v1", uploadId: id(), jobId: id(), action: "status" })).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
     expect(connect).not.toHaveBeenCalled(); expect(query).not.toHaveBeenCalled(); await pool.end();
+  });
+  it("the contractor path asks for contractor jobs only; the identity path keeps small-builder jobs", async () => {
+    on(); const pool = new Pool(), app = new NativeCaptureUploadApplication(pool, undefined, true), session = id(), m = { tenantId: id(), membershipId: id(), identityUserId: id() };
+    const { ContractorRepository } = await import("@jobguard/db");
+    vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(m as never);
+    const db = await import("@jobguard/db");
+    vi.spyOn(db, "contractorSessionContext").mockResolvedValue({ tenantId: m.tenantId } as never);
+    const run = vi.spyOn(app as never as { run: (...a: unknown[]) => Promise<unknown> }, "run").mockResolvedValue({});
+    await app.transferAsContractor(session, { version: "native-capture-upload.v1", uploadId: id(), jobId: id(), action: "status" });
+    expect(run).toHaveBeenCalledWith({ tenantId: m.tenantId }, { membershipId: m.membershipId, identityUserId: m.identityUserId }, expect.objectContaining({ action: "status" }), true);
+    await pool.end();
   });
 });

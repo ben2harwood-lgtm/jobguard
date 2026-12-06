@@ -49,16 +49,17 @@ export class NativeCaptureUploadApplication {
   const member = await new ContractorRepository(this.pool).resolveSession(session.data);
   const context: VerifiedTenantContext = await contractorSessionContext(this.pool, session.data);
   if (context.tenantId.toLowerCase() !== member.tenantId.toLowerCase()) throw new AuthError("UNAUTHENTICATED");
-  return this.run(context, { membershipId: member.membershipId, identityUserId: member.identityUserId }, input);
+  // Contractor jobs only: a small-builder job needs the identity path's job:update role (pre-review P2-3).
+  return this.run(context, { membershipId: member.membershipId, identityUserId: member.identityUserId }, input, true);
  }
 
- private async run(context: VerifiedTenantContext, actor: { membershipId: string; identityUserId: string }, input: z.infer<typeof request>) {
+ private async run(context: VerifiedTenantContext, actor: { membershipId: string; identityUserId: string }, input: z.infer<typeof request>, contractorOnly = false) {
   const access = { version: "resumable-evidence.v1" as const, actorMembershipId: actor.membershipId,
    jobId: input.jobId, uploadId: input.uploadId };
   const permitted = await withTenant(this.pool, context, async db => (await db.$client.query(`
    SELECT 1 FROM app.job_commercial_track WHERE tenant_id=$1 AND job_id=$2 AND environment='synthetic_demo'
-   AND (job_track='small_builder' OR app.contractor_job_allowed($3,'extra.log',job_id))`,
-  [context.tenantId, input.jobId, actor.membershipId])).rowCount);
+   AND ((job_track='small_builder' AND NOT $4) OR (job_track<>'small_builder' AND app.contractor_job_allowed($3,'extra.log',job_id)))`,
+  [context.tenantId, input.jobId, actor.membershipId, contractorOnly])).rowCount);
   if (!permitted) throw new ResumableEvidenceError("NOT_FOUND");
   try {
    switch (input.action) {

@@ -2,7 +2,7 @@ import { Body, Controller, Header, Headers, HttpCode, HttpException, Post } from
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { Pool } from "pg";
 import { ZodError } from "zod";
-import { ResumableEvidenceError } from "@jobguard/db";
+import { RequestBindingRefusedError, ResumableEvidenceError } from "@jobguard/db";
 import { AuthError } from "./auth/auth-provider.js";
 import { NativeCaptureUploadApplication } from "./native-capture-upload.application.js";
 
@@ -48,7 +48,8 @@ export class NativeCaptureController {
     catch (error) {
       if (error instanceof HttpException) throw error;
       if (error instanceof ZodError) throw new HttpException({ code: "INVALID" }, 400);
-      if (error instanceof AuthError || (error as { code?: string } | null)?.code === "UNAUTHENTICATED") throw new HttpException({ code: "UNAUTHENTICATED" }, 401);
+      // A revoked member whose session row still exists is refused by the request binding: say so, never "repeat" (pre-review P2-2).
+      if (error instanceof AuthError || error instanceof RequestBindingRefusedError || (error as { code?: string } | null)?.code === "UNAUTHENTICATED") throw new HttpException({ code: "UNAUTHENTICATED" }, 401);
       if (error instanceof ResumableEvidenceError && error.code === "DISABLED") throw new HttpException({ code: "MODE_FORBIDDEN" }, 403);
       if (error instanceof ResumableEvidenceError && error.code === "NOT_FOUND") throw new HttpException({ code: "NOT_FOUND" }, 404);
       if ((error as { code?: string } | null)?.code === "JOB_NOT_FOUND") throw new HttpException({ code: "NOT_FOUND" }, 404);
