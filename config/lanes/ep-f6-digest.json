@@ -3,7 +3,7 @@
   "lanes": {
     "ep-f6-digest": {
       "branches": [
-        "claude/ep-f6-digest-41auxy"
+        "claude/ep-f6-digest-v2-41auxy"
       ],
       "note": "EP-F6 follow-up (desktop round 3 P1 on #1195): server digest of each drilled figure's whole ordered source list; the screen restarts when consecutive drill digests differ. Synthetic only. No migration.",
       "allow": [
