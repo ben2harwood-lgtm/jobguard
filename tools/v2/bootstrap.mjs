@@ -116,6 +116,8 @@ try {
   // V2-E1 open facts (2124) and their firm lock (2125).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2124_v2_open_fact.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-K3: append-only weekly snapshots and local inbox.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2142_v2_friday_update.sql", import.meta.url), "utf8"));
 
   // V2-K6A inbound fixture routing (2143), after FL-1; app.v2_inbound_item locks its firm_key (FL-K6).
   await client.query(readFileSync(new URL("./migrations/2143_v2_inbound_mail.sql", import.meta.url), "utf8"));

@@ -6491,6 +6491,129 @@ test("E5A: the second firm's same-named crew on the same day gives no clash and 
     [{ jobTitle: await jobTitle(again.draftJob), scheduledDate: "2027-03-10" }]);
 });
 
+// V2-E4: the afternoon check. Fixed at 3pm London on Thursday 10 Dec 2026, so tomorrow is Friday 11 Dec.
+const e4Now = new Date("2026-12-10T15:00:00Z");
+async function e4Fixture(localPart = "builder") {
+  const { sessionId, cookies, csrfToken } = await signIn(localPart);
+  const apps = createWorkspaceApplication({ pool: runtime, sessionId });
+  const tiler = await apps.crewContacts.record(crewCommand({ displayName: "Tia Fictional E4" }));
+  const draft = await draftForPlan(undefined, undefined, localPart);
+  const [tile, hall, shelf] = draft.lines;
+  const plan0 = await draft.read();
+  const prepare = plan0.tasks.find(task => task.key === "tiling-prepare");
+  const decorate = plan0.tasks.find(task => task.key === "decorating-prepare");
+  const edit = async (task, changes) => draft.edit(planEdit(await draft.read(), task, changes));
+  // A later, ready task for the same crew: a custom joinery task with no predecessor.
+  await edit({ scopeItemId: shelf.scopeItemId, key: customTaskKey }, { position: 5, trade: "joiner", durationMinutes: 120 });
+  const shelfTask = (await draft.read()).tasks.find(task => task.scopeItemId === shelf.scopeItemId);
+  for (const task of [prepare, decorate, shelfTask]) await edit(task, { assigneeRef: tiler.crewId });
+  await edit(prepare, { scheduledDate: "2026-12-11" });
+  await edit(decorate, { scheduledDate: "2026-12-11" });
+  await edit(shelfTask, { scheduledDate: "2026-12-14" });
+  // Tiling needs 6 packs and has none: a known shortfall.
+  const [{ version }] = await apps.measurements.read(draft.draftJob, { ...measurementQuery, scopeItemId: tile.scopeItemId });
+  await apps.measurements.save(draft.draftJob, { version: "v2-measurement-command.v1", scopeItemId: tile.scopeItemId,
+    commandId: randomUUID(), expectedVersion: version, quantity: "6", unit: "m²", confirmed: true });
+  await apps.materialsEnquiry.saveLine(draft.draftJob, { version: "v2-material-line-command.v1", commandId: randomUUID(),
+    scopeItemId: tile.scopeItemId, lineKey: "e4-tiles", expectedVersion: 0,
+    changes: { ...tilesLine, packSize: { quantity: "1", unit: "m²" }, wastageMultiplier: "1" } });
+  // The hall's preparation waits on a delivery date nobody has answered yet.
+  const delivery = await apps.openFacts.command(draft.draftJob, logFact({ scopeItemId: hall.scopeItemId,
+    planTask: { quoteRevisionId: plan0.quoteRevisionId, taskKey: "decorating-prepare" },
+    owner: { kind: "merchant", name: "Fictional Paint Merchant" }, neededBy: "2026-12-10",
+    detail: { kind: "merchant_delivery_date", item: "Fictional hall paint" } }));
+  return { ...draft, apps, sessionId, cookies, csrfToken, tiler, tile, hall, shelf, prepare, decorate, shelfTask, delivery };
+}
+
+test("E4: tomorrow shows blocked, waiting and a same-crew swap; the swap moves both dates once and a stale replay is refused", async () => {
+  const fixture = await e4Fixture();
+  const { apps, draftJob, prepare, decorate, shelfTask } = fixture;
+  const before = await writeCounts();
+  const check = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(await writeCounts(), before, "the check writes nothing and appends no audit event");
+  const plan = await fixture.read();
+  const swap = { withScopeItemId: shelfTask.scopeItemId, withTaskKey: customTaskKey, withTitle: shelfTask.title,
+    fromDate: "2026-12-14", toDate: "2026-12-11", planVersion: plan.version };
+  assert.deepEqual(check, { version: "v2-afternoon-check.v1", jobId: draftJob, planVersion: plan.version, planMade: true,
+    quoteRevisionId: plan.quoteRevisionId,
+    workday: "2026-12-11", calendar: "known", calendarName: "England and Wales calendar", tasks: [
+      { scopeItemId: prepare.scopeItemId, taskKey: "tiling-prepare", title: prepare.title, state: "blocked",
+        reasons: ["6 packs of Fictional white metro tile still needed"], swap },
+      { scopeItemId: decorate.scopeItemId, taskKey: "decorating-prepare", title: decorate.title, state: "waiting",
+        reasons: ["Materials not listed yet: Dust sheets, Filler", "Waiting for a delivery date: Fictional hall paint"], swap },
+    ] });
+  assert.doesNotMatch(JSON.stringify(check), new RegExp(`${fixture.tiler.crewId}|Tia Fictional`, "u"), "no crew names or ids");
+
+  const command = { version: "v2-afternoon-check-swap.v1", scopeItemId: prepare.scopeItemId, taskKey: "tiling-prepare",
+    withScopeItemId: shelfTask.scopeItemId, withTaskKey: customTaskKey, quoteRevisionId: plan.quoteRevisionId, planVersion: plan.version };
+  const receipts = await apps.afternoonCheck.applySwap(draftJob, command, e4Now);
+  assert.deepEqual(receipts.map(receipt => receipt.version), [plan.version + 1, plan.version + 2]);
+  const moved = await fixture.read();
+  const dateOf = (task, view = moved) => view.tasks.find(item => item.scopeItemId === task.scopeItemId && item.key === task.key).scheduledDate;
+  assert.equal(dateOf(shelfTask), "2026-12-11");
+  assert.equal(dateOf(prepare), "2026-12-14");
+  assert.equal(dateOf(decorate), "2026-12-11");
+  const { rows: [{ edits }] } = await admin.query(`SELECT count(*)::int AS edits FROM app.v2_work_plan_edit
+    WHERE job_id = $1 AND changes ? 'scheduledDate' AND expected_version >= $2`, [draftJob, plan.version]);
+  assert.equal(edits, 2, "one edit per moved task");
+  // Replaying with the old plan version is the existing conflict, and moves nothing.
+  const writes = await writeCounts();
+  await assert.rejects(apps.afternoonCheck.applySwap(draftJob, command, e4Now), { code: "WORK_PLAN_VERSION_CONFLICT" });
+  assert.deepEqual(await writeCounts(), writes);
+  const after = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(after.tasks.map(row => [row.taskKey, row.state]), [["decorating-prepare", "waiting"], [customTaskKey, "ready"]]);
+
+  // Over HTTP: the route reads the same check, and a swap needs a trusted origin and a fresh version.
+  const http = await json(await request(`/api/v2-backend/jobs/${draftJob}/afternoon-check`, { cookies: fixture.cookies }));
+  assert.equal(http.version, "v2-afternoon-check.v1");
+  assert.equal(http.jobId, draftJob);
+  await json(await request(`/api/v2-backend/jobs/${draftJob}/afternoon-check`, { cookies: fixture.cookies, csrf: fixture.csrfToken,
+    body: command }), 409);
+});
+
+test("E4: answering the open delivery fact clears its reason; the task still waits on materials nobody has listed", async () => {
+  const { apps, draftJob, delivery } = await e4Fixture();
+  const state = async () => (await apps.afternoonCheck.read(draftJob, e4Now)).tasks
+    .find(row => row.taskKey === "decorating-prepare");
+  assert.equal((await state()).state, "waiting");
+  await apps.openFacts.command(draftJob, factCommand({ action: "answer", factId: delivery.factId, expectedVersion: 1,
+    answer: { kind: "merchant_delivery_date", deliveryDate: "2026-12-11" } }));
+  const answered = await state();
+  assert.deepEqual({ state: answered.state, reasons: answered.reasons }, { state: "waiting",
+    reasons: ["Materials not listed yet: Dust sheets, Filler"] });
+  // A job-wide access question (no scope item) holds every task on the workday, and the shelf stops being a swap partner.
+  await apps.openFacts.command(draftJob, logFact({ owner: { kind: "customer" }, neededBy: "2026-12-10",
+    detail: { kind: "access", need: "Who lets the crew in on Friday?" } }));
+  const held = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(held.tasks.map(row => [row.taskKey, row.state, row.reasons.at(-1), Boolean(row.swap)]), [
+    ["tiling-prepare", "blocked", "Waiting to confirm access: Who lets the crew in on Friday?", false],
+    ["decorating-prepare", "waiting", "Waiting to confirm access: Who lets the crew in on Friday?", false],
+  ]);
+});
+
+test("E4: the second firm sees none of the first firm's tasks, facts, stock or crew, and is never offered its crew", async () => {
+  const ours = await e4Fixture();
+  const outsider = await signIn("second-builder");
+  const theirApps = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(theirApps.afternoonCheck.read(ours.draftJob, e4Now), { code: "NOT_FOUND" });
+  await assert.rejects(theirApps.afternoonCheck.applySwap(ours.draftJob, { version: "v2-afternoon-check-swap.v1",
+    scopeItemId: ours.prepare.scopeItemId, taskKey: "tiling-prepare", withScopeItemId: ours.shelfTask.scopeItemId,
+    withTaskKey: customTaskKey, quoteRevisionId: (await ours.read()).quoteRevisionId, planVersion: (await ours.read()).version }, e4Now),
+    { code: "NOT_FOUND" });
+  // The second firm's own job, planned with its own crew: its check never names or proposes the first firm's crew.
+  const theirs = await e4Fixture("second-builder");
+  const check = await theirs.apps.afternoonCheck.read(theirs.draftJob, e4Now);
+  assert.equal(check.tasks.length, 2);
+  assert.deepEqual(check.tasks.map(row => row.swap?.withScopeItemId), [theirs.shelfTask.scopeItemId, theirs.shelfTask.scopeItemId]);
+  assert.doesNotMatch(JSON.stringify(check), new RegExp(`${ours.draftJob}|${ours.tiler.crewId}|${ours.shelfTask.scopeItemId}|Fictional hall paint.*${ours.delivery.factId}`, "u"));
+  // A crew ref to the first firm's record is not crew at all in the second firm's check.
+  const plan = await theirs.read();
+  const shelf = plan.tasks.find(task => task.scopeItemId === theirs.shelfTask.scopeItemId);
+  await assert.rejects(theirs.edit(planEdit(plan, shelf, { assigneeRef: ours.tiler.crewId })), { code: "WORK_PLAN_INVALID_EDIT" });
+  // The first firm's check is unchanged by the second firm's activity.
+  assert.equal((await ours.apps.afternoonCheck.read(ours.draftJob, e4Now)).tasks.length, 2);
+});
+
 // Issues a booked draft's quote through the app's own commands, as the acceptance test does.
 async function issuedBooking(booked) {
   const { sessionId, cookies, csrfToken } = await signIn("builder");
@@ -8989,6 +9112,186 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
   assert.equal((await http.json()).address,address);
 });
 
+// V2-K3 · Friday customer update. Uses the suite's shared sessions; never requests another OTP.
+const fridayWeek = "2026-11-23";
+const fridayEvents = async commandId => (await admin.query(`SELECT actor_ref,payload,event_type FROM app.audit_event
+  WHERE event_type LIKE 'v2.friday_update.%' AND payload->'references'->>'commandId'=$1`, [commandId])).rows;
+const fridayCommand = (action, expectedVersion, extra = {}) => ({ schema: "friday-command.v1", action,
+  commandId: randomUUID(), week: fridayWeek, expectedVersion, clientCreatedAt: new Date().toISOString(), ...extra });
+
+test("K3 prepares from scheduled plan work, edits persisted text and sends one exact safe snapshot to the catcher", async () => {
+  const { cookies, sessionId, csrfToken } = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const { FridayUpdateRepository } = await import("../../packages/db/dist/index.js");
+  const updates = new FridayUpdateRepository(runtime);
+  const plans = createWorkspaceApplication({ pool: runtime, sessionId }).workPlan;
+  let plan = await plans.read(jobId, planQuery);
+  const thisTask = plan.tasks[0], nextTask = plan.tasks[1];
+  await plans.edit(jobId, planEdit(plan, thisTask, { scheduledDate: fridayWeek }));
+  plan = await plans.read(jobId, planQuery);
+  await plans.edit(jobId, planEdit(plan, nextTask, { scheduledDate: "2026-11-30" }));
+  const path = `/api/jobs/${jobId}/friday-update`;
+  const post = body => request(path, { cookies, csrf: csrfToken, body }).then(response => json(response));
+  const before = await planCounts(plan.quoteRevisionId);
+  const prepare = fridayCommand("prepare", 0);
+  const prepared = (await post(prepare)).snapshot;
+  assert.ok(prepared.content.thisWeek.includes(thisTask.title));
+  assert.ok(prepared.content.nextWeek.includes(nextTask.title));
+  assert.deepEqual(prepared.content.photos, []);
+  assert.deepEqual(await planCounts(plan.quoteRevisionId), before, "K3 reads the plan without creating rows");
+  assert.equal((await fridayEvents(prepare.commandId)).length, 1);
+  assert.deepEqual((await post(prepare)).snapshot, prepared);
+  assert.equal((await fridayEvents(prepare.commandId)).length, 1);
+  const edit = fridayCommand("edit", prepared.sequence, { content: {
+    schema: "friday-content.v1", thisWeek: ["Splashback prepared and tiled."], nextWeek: ["Grout the splashback."], photos: [],
+  } });
+  const edited = (await post(edit)).snapshot;
+  assert.equal(edited.contentVersion, prepared.contentVersion + 1);
+  const preview = await json(await request(path + `?week=${fridayWeek}`, { cookies }));
+  assert.deepEqual(preview.snapshot, edited);
+  assert.deepEqual(await updates.read(context, jobId, fridayWeek), edited);
+  const send = fridayCommand("send", edited.sequence, { contentHash: edited.contentHash });
+  const [first, duplicate] = await Promise.all([post(send), post(send)]);
+  assert.deepEqual(first.snapshot, duplicate.snapshot);
+  assert.ok(first.snapshot.sentAt); assert.ok(first.snapshot.sentBy);
+  assert.deepEqual(first.snapshot.content, edited.content);
+  assert.equal(first.snapshot.contentVersion, edited.contentVersion);
+  await json(await request(path, { cookies, csrf: csrfToken, body: { ...send, commandId: randomUUID() } }), 409);
+  const { rows: inbox } = await admin.query(`SELECT content,catcher_message,recipient FROM app.v2_friday_update
+    WHERE job_id=$1 AND week=$2 AND action='send'`, [jobId, fridayWeek]);
+  assert.equal(inbox.length, 1);
+  assert.equal(preview.message, inbox[0].catcher_message, "Customer preview equals the stored sent message");
+  assert.equal(first.message, inbox[0].catcher_message);
+  assert.match(preview.message, /week of Monday 23 November 2026/u);
+  assert.deepEqual(inbox[0].content, edit.content);
+  assert.equal(inbox[0].recipient, "customer@jobguard-v2.invalid");
+  assert.match(inbox[0].catcher_message, /Splashback prepared and tiled\./u);
+  assert.match(inbox[0].catcher_message, /Grout the splashback\./u);
+  assert.match(inbox[0].catcher_message, /No photos this week\./u);
+  assert.doesNotMatch(inbox[0].catcher_message, /£|GBP|pence|private|hidden|assignee|Fictional Tiler/u);
+  for (const [command, eventType] of [[prepare, "prepared"], [edit, "edited"], [send, "sent_to_catcher"]]) {
+    const events = await fridayEvents(command.commandId);
+    assert.equal(events.length, 1); assert.equal(events[0].event_type, `v2.friday_update.${eventType}`);
+    assert.match(events[0].actor_ref, /^membership:/u);
+    assert.equal("version" in events[0].payload.references, false);
+    assert.doesNotMatch(JSON.stringify(events[0].payload), /Splashback|Grout|customer@|Fictional|photos/u);
+    await post(command);
+    assert.equal((await fridayEvents(command.commandId)).length, 1);
+  }
+  await json(await request(path, { cookies, csrf: csrfToken, body: { ...edit, content: { ...edit.content, thisWeek: ["Changed replay"] } } }), 409);
+  await json(await request(path, { cookies, csrf: csrfToken, body: fridayCommand("edit", 0, { content: edit.content }) }), 409);
+  await json(await request(path, { cookies, csrf: csrfToken, body: fridayCommand("send", first.snapshot.sequence, { contentHash: "0".repeat(64) }) }), 409);
+  const editAgain = (await post(fridayCommand("edit", first.snapshot.sequence, { content: edit.content }))).snapshot;
+  assert.equal(editAgain.sentAt, null); assert.equal(editAgain.contentVersion, edited.contentVersion + 1);
+  await verifyTenantChain(context.tenantId);
+});
+
+test("K3 all three commands roll back their row when audit append fails after insertion", async () => {
+  const { FridayUpdateRepository } = await import("../../packages/db/dist/index.js");
+  const { sessionId } = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const updates = new FridayUpdateRepository(runtime);
+  const failing = { async connect() {
+    const client = await runtime.connect(); const query = client.query.bind(client);
+    client.query = (sql, ...rest) => typeof sql === "string" && sql.includes("app.append_audit(")
+      ? Promise.reject(Object.assign(new Error("forced audit failure after snapshot insert"), { code: "FORCED" })) : query(sql, ...rest);
+    const release = client.release.bind(client);
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  let snapshot = null;
+  for (const action of ["prepare", "edit", "send"]) {
+    const command = fridayCommand(action, snapshot?.sequence ?? 0, { week: "2026-12-14",
+      ...(action === "edit" ? { content: { ...snapshot.content, thisWeek: ["Reviewed customer wording"] } } : {}),
+      ...(action === "send" ? { contentHash: snapshot.contentHash } : {}) });
+    await assert.rejects(new FridayUpdateRepository(failing).command(context, jobId, sessionId, command), { code: "FORCED" });
+    assert.equal((await admin.query("SELECT 1 FROM app.v2_friday_update WHERE command_id=$1", [command.commandId])).rowCount, 0);
+    assert.equal((await fridayEvents(command.commandId)).length, 0);
+    assert.deepEqual(await updates.read(context, jobId, command.week), snapshot);
+    snapshot = await updates.command(context, jobId, sessionId, command);
+    assert.equal((await fridayEvents(command.commandId)).length, 1);
+    assert.deepEqual(await updates.command(context, jobId, sessionId, command), snapshot);
+    assert.equal((await fridayEvents(command.commandId)).length, 1);
+  }
+});
+
+test("K3 forced RLS and immutable inbox refuse second-firm reads, inserts, updates and deletes", async () => {
+  // Positive control first: firm A reads the rows the first K3 test left, so firm B's zero counts prove the firm lock.
+  const firmA = (await authenticatePracticeSession(runtime, (await signIn("builder")).sessionId)).context;
+  assert.ok((await withTenant(runtime, firmA, db => db.$client.query(
+    "SELECT 1 FROM app.v2_friday_update WHERE job_id=$1", [jobId]))).rowCount > 0, "firm A reads its own Friday updates");
+  const { cookies, sessionId, csrfToken, realContext } = await signIn("second-builder");
+  const path = `/api/jobs/${jobId}/friday-update`;
+  await json(await request(path + `?week=${fridayWeek}`, { cookies }), 404);
+  await json(await request(path, { cookies, csrf: csrfToken, body: fridayCommand("prepare", 0) }), 404);
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const { rows: [catalog] } = await admin.query(`SELECT c.relrowsecurity,c.relforcerowsecurity,r.rolname
+    FROM pg_class c JOIN pg_roles r ON r.oid=c.relowner WHERE c.oid='app.v2_friday_update'::regclass`);
+  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true, rolname: "jobguard_migration" });
+  for (const scope of [realContext, context]) {
+    await withTenant(runtime, scope, async db => {
+      assert.equal((await db.$client.query("SELECT 1 FROM app.v2_friday_update WHERE job_id=$1", [jobId])).rowCount, 0);
+      const { rows: [grants] } = await db.$client.query(`SELECT
+        has_table_privilege(current_user,'app.v2_friday_update','UPDATE') AS update,
+        has_table_privilege(current_user,'app.v2_friday_update','DELETE') AS delete,
+        has_table_privilege(current_user,'app.v2_friday_update','TRUNCATE') AS truncate`);
+      assert.deepEqual(grants, { update: false, delete: false, truncate: false });
+    });
+    for (const sql of ["UPDATE app.v2_friday_update SET content=content WHERE job_id=$1", "DELETE FROM app.v2_friday_update WHERE job_id=$1"])
+      await assert.rejects(withTenant(runtime, scope, db => db.$client.query(sql, [jobId])), { code: "42501" });
+    // Valid row shape, forbidden job: INSERT fails the same job-visibility policy as SELECT.
+    await assert.rejects(withTenant(runtime, scope, db => db.$client.query(`INSERT INTO app.v2_friday_update
+      (tenant_id,job_id,command_id,week,sequence,content_version,action,content,content_hash,recipient,
+       actor_membership_id,request_hash,client_created_at)
+      VALUES ($1,$2,$3,'2027-01-04',1,1,'prepare',$4,$5,'customer@jobguard-v2.invalid',$3,$5,clock_timestamp())`,
+    [DEMO_TENANT_ID, jobId, randomUUID(), JSON.stringify({ schema: "friday-content.v1", thisWeek: [], nextWeek: [], photos: [] }), "a".repeat(64)])), { code: "42501" });
+  }
+  const owner = await signIn("builder");
+  const ownerContext = (await authenticatePracticeSession(runtime, owner.sessionId)).context;
+  for (const sql of ["UPDATE app.v2_friday_update SET content=content WHERE job_id=$1", "DELETE FROM app.v2_friday_update WHERE job_id=$1"])
+    await assert.rejects(withTenant(runtime, ownerContext, db => db.$client.query(sql, [jobId])), { code: "42501" });
+});
+
+test("K3 leak pair: a hidden finding changes neither the saved content nor the sent message", async () => {
+  const { FridayUpdateApplication } = await import("../../apps/api/dist/workspace/index.js");
+  const pair = [await draftForPlan(), await draftForPlan()];
+  const snapshots = [];
+  const messages = [];
+  for (const [index, fixture] of pair.entries()) {
+    const { draftJob, sessionId, read, edit } = fixture;
+    const app = createWorkspaceApplication({ pool: runtime, sessionId });
+    const principal = { sessionId };
+    const partyView = await app.parties.view(principal, draftJob);
+    await app.parties.command(principal, draftJob, {
+      version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+      expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+      customer: { version: "customer.v1", type: "person", name: "Fictional Pippa Patchwork", email: "customer@jobguard-v2.invalid", phone: "+447700900042" },
+      customerRef: null, site: { version: "site.v1", addressLines: ["42 Make-Believe Mews"], town: "Sampleford", postcode: "ZY1 0AA" },
+      savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+      payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+    });
+    const plan = await read();
+    await edit(planEdit(plan, plan.tasks[0], { scheduledDate: fridayWeek }));
+    if (index === 1) {
+      // Privileged synthetic fixture only: never grant builder access to hidden storage.
+      await admin.query(`INSERT INTO app.job_commercial_track(tenant_id,job_id,job_track,environment,provenance)
+        VALUES ($1,$2,'small_builder','synthetic_demo','backfilled_synthetic_fixture') ON CONFLICT DO NOTHING`, [DEMO_TENANT_ID, draftJob]);
+      await admin.query(`INSERT INTO app.shadow_commercial_signal
+        (tenant_id,job_id,id,work_id,signal_type,detector_kind,detector_version,evidence_cutoff_at,description,estimated_value_pence,confidence_band)
+        VALUES ($1,$2,$3,$4,'missed_work','deterministic','fixture.v1',clock_timestamp(),'hidden marker',9876500,'low')`,
+      [DEMO_TENANT_ID, draftJob, randomUUID(), randomUUID()]);
+    }
+    const updates = new FridayUpdateApplication(runtime, sessionId);
+    const snapshot = await updates.command(draftJob, fridayCommand("prepare", 0));
+    snapshots.push(snapshot.content);
+    await updates.command(draftJob, fridayCommand("send", snapshot.sequence, { contentHash: snapshot.contentHash }));
+    messages.push((await admin.query("SELECT catcher_message FROM app.v2_friday_update WHERE job_id=$1 AND action='send'", [draftJob])).rows[0].catcher_message);
+  }
+  assert.deepEqual(snapshots[1], snapshots[0]);
+  assert.equal(messages[1], messages[0]);
+  assert.doesNotMatch(messages[1], /hidden marker|98765|£|GBP/u);
+});
+
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
@@ -9034,4 +9337,3 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
   assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
 });
-
