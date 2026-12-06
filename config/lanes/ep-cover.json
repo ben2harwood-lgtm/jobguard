@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-cover": {
+      "branches": [
+        "claude/ep-cover-s2upkz"
+      ],
+      "note": "#1214 desktop LATER: pricingBasis and requestEvidence reuse requireJobCover instead of their own copies of the job-cover query. Same query, same PERMISSION_DENIED, same order (cover before any extra lookup). Commercial-integrity baselines take the call helper's new fingerprint; the helper is unchanged.",
+      "allow": [
+        "packages/db/src/extra-approval-chain-repository.ts",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json"
+      ]
+    }
+  }
+}
