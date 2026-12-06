@@ -52,6 +52,8 @@ export default function Page() {
     setData(await response.json() as ConnectorExceptionsV2); setMessage("Connector exceptions loaded");
   }
   useEffect(() => { void load().catch(error => setMessage((error as Error).message)); }, []);
+  /** A refusal names its connection by namespace where the caller can see it, else by its id (#1252 Codex P2). */
+  const connection = (bindingId: string) => data?.sync?.rows.find(row => row.bindingId === bindingId)?.namespace ?? bindingId;
   async function after(text: string) { await load().catch(() => undefined); setMessage(text); }
   return <main style={{ maxWidth: 760, margin: "auto", padding: 16, overflowWrap: "anywhere" }}>
     <h1>Connector exceptions</h1>
@@ -77,13 +79,13 @@ export default function Page() {
         <Ack target={{ kind: "delivery", target: row.deliveryId }} onDone={after} />
       </article>)}</Section>
       <Section title="Rejected by the finance system" list={data.inboundRejected}>{data.inboundRejected?.rows.map(row => <article key={`${row.namespace}/${row.eventId}`} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
-        <p>The finance system reported export {row.subject} (revision {row.revision}) as rejected at {row.receivedAt}.</p><p>Check the export in the finance system, then acknowledge.</p>
+        <p>The finance system reported export {row.subject} (revision {row.revision}) as rejected at {row.receivedAt}.</p><p>Connection {row.namespace} · report {row.eventId}</p><p>Check the export in the finance system, then acknowledge.</p>
         <Ack target={{ kind: "inbound_rejection", namespace: row.namespace, eventId: row.eventId }} onDone={after} />
       </article>)}</Section>
       <Section title="Refused connector attempts (last 7 days)" list={data.refusedIntake}>{data.refusedIntake?.rows.map((row, index) => <article key={`${row.bindingId}/${row.receivedAt}/${index}`} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
-        <p>{connectorRefusalLabel(row.reason)}</p><p>{transports[row.transport]}{row.eventId ? ` · event ${row.eventId}` : ""} · {row.receivedAt}</p>
+        <p>{connectorRefusalLabel(row.reason)}</p><p>Connection {connection(row.bindingId)} · {transports[row.transport]}{row.eventId ? ` · event ${row.eventId}` : ""} · {row.receivedAt}</p>
       </article>)}{data.refusedIntake?.overflow.map(row => <p key={`${row.bindingId}/${row.day}/${row.reason}`}>
-        {row.day}: {row.count} more not listed ({connectorRefusalLabel(row.reason)})</p>)}</Section>
+        {row.day}: {row.count} more not listed from connection {connection(row.bindingId)} ({connectorRefusalLabel(row.reason)})</p>)}</Section>
       <Section title="Acknowledged" list={data.cleared}>{data.cleared?.rows.map(row => <article key={row.ackId} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
         <p>{row.kind === "quarantine" ? `Quarantine row ${row.target}` : row.kind === "delivery" ? `Delivery ${row.target}` : `Rejected export report ${row.eventId}`} · {row.recordedAt}</p>{row.clearedProblem && <p>Cleared: {problems[row.clearedProblem]}</p>}
       </article>)}</Section>
