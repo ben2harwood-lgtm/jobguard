@@ -4219,22 +4219,6 @@
     ]
   },
   {
-    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-010/reader",
-    "finding": "NOPUNC-N260",
-    "issues": [
-      "line-count",
-      "open-work"
-    ]
-  },
-  {
-    "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-010/checked",
-    "finding": "NOPUNC-N260",
-    "issues": [
-      "line-count",
-      "open-work"
-    ]
-  },
-  {
     "id": "corpus/RT-13-fuzz-metamorphic.v1.json/RT-13-011/capture",
     "finding": "NOPUNC-N261",
     "issues": [

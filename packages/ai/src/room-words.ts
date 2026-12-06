@@ -7,10 +7,10 @@ export const roomPart = `(?:(?:${QUALIFIER})\\s+)?(?:bedroom\\s+${ORDINAL}|${ROO
 /** "In the kitchen rip out …", "Upstairs bathroom strip out", "then the hallway paint …": the room words before the work. */
 /** "Now the hall", "back in the kitchen", "moving on to the landing": words that walk the builder into a room. */
 const MOVE = "(?:now|next|back|(?:(?:we|i)['’]?(?:re|m)\\s+)?(?:moving|going|heading|popping|walking|stepping)(?:\\s+(?:on|back|over|through|up|down))?|move\\s+on)";
-const moveLead = `(?:(?:${MOVE}\\s+)+(?:(?:in(?:to)?|to|on\\s+to|onto)\\s+)?(?:the\\s+)?)`;
+const moveLead = `(?:(?:${MOVE}[\\s,]+)+(?:(?:in(?:to)?|to|on\\s+to|onto)\\s+)?(?:the\\s+)?)`;
 export const roomLead = `(?:(?:right|ok|okay|so|um|er|well)[\\s,]+)*(?:(?:and\\s+)?(?:then\\s+)?${moveLead}?(?:(?:in|on|up on|at)\\s+)?(?:the\\s+)?|out the\\s+)`;
 /** A clause that only names a room ("In the kitchen", "Upstairs bathroom", "Out the back"): it opens the room for what follows. */
-export const roomOnly = new RegExp(`^${roomLead}(${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?|back|front)[\\s,:-]*$`, "iu");
+export const roomOnly = new RegExp(`^${roomLead}(${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?|back|front)(?:[\\s,]+(?:now|then|next))?[\\s,:-]*$`, "iu");
 /**
  * "Bedroom two £500", "bedroom 2 500 pounds": the ordinal names the room, so the amount reader and its guards must not
  * see it as a number beside the amount. Hidden only when a stated amount (£ or digits) follows; "bedroom two five

@@ -22,6 +22,9 @@ describe("a spoken walk that leaves a room and comes back", () => {
     ["punctuated", "Kitchen. Fit four new door handles at thirty pounds each. Now the hall. Skim the ceiling for two hundred pounds. Back in the kitchen. Seal the worktop for sixty pounds."],
     ["digits", "In the kitchen fit 4 new door handles at £30 each. Now the hall, skim the ceiling for £200. Back in the kitchen, seal the worktop for £60."],
     ["on-device words, no punctuation", "kitchen fit four new door handles at thirty pounds each now the hall skim the ceiling for two hundred pounds back in the kitchen seal the worktop for sixty pounds"],
+    // Hosted speech (Cloudflare) adds punctuation and digits; commas can cut a room-change word off ("Now, the hall").
+    ["hosted, commas", "Kitchen, fit 4 new door handles at 30 pounds each. Now, the hall, skim the ceiling for 200 pounds. Back in the kitchen, seal the worktop for 60 pounds."],
+    ["hosted, room said after the cue", "In the kitchen, fit four new door handles at £30 each. Walking into the hall now. Skim the ceiling for £200. Back in the kitchen, seal the worktop for £60."],
     ["moving on", "in the kitchen fit four new door handles at thirty pounds each moving on to the hall skim the ceiling for two hundred pounds back into the kitchen seal the worktop for sixty pounds"],
   ] as const)("keeps three rows in the right rooms with their prices (%s)", async (_name, text) => {
     for (const { lines } of await read(text)) {

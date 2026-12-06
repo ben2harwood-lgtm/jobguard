@@ -713,6 +713,8 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     }
     // "And downstairs": a place word on its own, not work.
     if (!chunk.inferred && /^(?:and\s+|then\s+)?(?:upstairs|downstairs|outside|inside)[\s,.]*$/iu.test(visibleWorkText(chunk.value))) continue;
+    // #1260: "Now, the hall": a room-change word cut off by a comma is not work either.
+    if (!chunk.inferred && /^(?:and\s+)?(?:now|next|then|right|okay|ok|so)[\s,.]*$/iu.test(visibleWorkText(chunk.value))) continue;
     if (chunk.areaHeading) {
       pendingRoom = { name: roomName(chunk.areaHeading.value), start: chunk.areaHeading.start, length: chunk.areaHeading.value.length };
       continue;
