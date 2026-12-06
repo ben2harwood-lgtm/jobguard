@@ -142,6 +142,22 @@ describe("acceptance families 1-3 on stored rows", () => {
     expect(ctx.claimed).toEqual({ status: "not_recorded", source: "CC-S1" });
   });
 
+  it("claimed: an SOR capture re-priced by a v2 rate-code revision reads the revision's figures, not the capture's", async () => {
+    const jobId = await newJob(c, w), sv = w.members.supervisor.member;
+    const x = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await act(w, sv), sv, { commandId: randomUUID(), jobId, sorCode: "CLEAR-GUTTER", quantity: "4", note: "Fictional R1 SoR" });
+    const r = await approvals().submitExtra(await act(w, sv), sv, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: x.variationId });
+    const s = { jobId, extraId: x.variationId, requestId: String(r.requestId), hash: String(r.revisionHash), net: Number(r.netPence) };
+    await approvals().rejectExtra(await act(w, w.supervisor2.member), w.supervisor2.member, { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_too_high" });
+    await approvals().reviseExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member, { version: "revise-extra.v2", commandId: randomUUID(), jobId, extraId: x.variationId,
+      basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "3" }, reason: "response_to_rejection", answersRequestId: s.requestId });
+    const ctx = await all(sur, jobId, x.variationId).entitlement();
+    const basis = (await c.admin.query(`SELECT coverage,unit,instructed_quantity,claimed_quantity,priced_quantity,adjustment_numerator::text n,adjustment_denominator::text d,net_pence
+      FROM app.extra_pricing_basis WHERE tenant_id=$1 AND binding_id=$2 AND basis_version='extra-pricing-basis.v2'`, [w.p.tenantId, ctx.currentBinding!.bindingId])).rows[0]!;
+    expect(ctx.claimed).toEqual({ coverage: basis.coverage, rateCode: "CLEAR-GUTTER", unit: basis.unit, instructedQuantity: basis.instructed_quantity ?? null,
+      claimedQuantity: "3", pricedQuantity: basis.priced_quantity, adjustment: { numerator: basis.n, denominator: basis.d }, netPence: Number(basis.net_pence) });
+    expect(Number(basis.net_pence)).toBe(ctx.currentBinding!.netPence);
+  });
+
   it("CC-R1b: a free-text extra priced against a selected rate code reads that code's rate item and includes text (v2 basis)", async () => {
     const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
     await c.admin.query(`INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256)
