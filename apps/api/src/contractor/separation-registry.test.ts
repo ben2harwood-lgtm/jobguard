@@ -17,14 +17,15 @@ const dbTests = new URL("packages/db/test/", root);
 const p = (file: string, test: string): Proof => ({ file: `${file}.test.ts`, test });
 const wide = (why: string) => ({ tenantWide: why });
 const LATER = "follow-ups/jobguard-1196-later-2026-12-04.md";
-const gap = (why: string): Gap => ({ gap: `${why} (LATER: ${LATER})` });
+/** Kept for the next recorded hole: adding one is a review decision that also updates the gap list below. */
+export const gap = (why: string): Gap => ({ gap: `${why} (LATER: ${LATER})` });
 
 // Shared proofs, named once.
 const sep = (test: string) => p("enterprise-separation.integration", test);
 const audit = p("audit-export.integration", "exports one tenant only, including shared-user tenants");
 const auditRoles = p("audit-export.integration", "allows only current tenant-wide owner/admin and durably audits every other role");
 const connectorLists = p("connector-exceptions.integration", "shows each list only to its tenant-wide role, never another company's rows, and refuses a caller with neither role");
-const customerLink = p("contractor-parties.integration", "C5 customer link: another company and every role but the tenant-wide admin get the unknown-client answer and write nothing");
+const customerLink = p("contractor-parties.integration", "C5 customer link: another company, every role without organisation.manage and an admin scoped away from the client's branch get the unknown-client answer and write nothing");
 const commercialReads = p("extra-commercial-reads.integration", "refuses another company's session, another team's supervisor and another branch's surveyor");
 const dashboard = p("enterprise-dashboard.integration", "[E9-12 E9-15] revocation takes effect on the next request and a session cannot choose a foreign context");
 const dashboardScope = p("enterprise-dashboard.integration", "[E9-09 E9-10 E9-11 E9-13] applies covering dashboard grants and tenant scope before all output");
