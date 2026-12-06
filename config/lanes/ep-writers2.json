@@ -8,7 +8,8 @@
       "note": "#1228 Neon LATER items: the command gate app.lp5b_contractor_permission agrees with the F4 owner table; owner table frozen deeply; the four check-kind lists cover every action; role-list match tolerates whitespace. Test plus a freeze helper, no migration.",
       "allow": [
         "packages/core/src/extra-commercial-reads.ts",
-        "packages/db/test/extra-work-writers.integration.test.ts"
+        "packages/db/test/extra-work-writers.integration.test.ts",
+        "packages/core/src/extra-commercial-reads.test.ts"
       ]
     }
   }

@@ -53,7 +53,7 @@ describe("F4 owner table matches the live extra writers", () => {
     expect(coversCalls(await body(w.writer))).toEqual([["v_roles", w.permission]]);
     // The step roles come from rules validated by app.valid_approval_rules: every role list it accepts is exactly the table's roles.
     const rules = await body("app.valid_approval_rules");
-    expect(rules).toContain(`step->>'role'=ANY(${literal(w.roles)})`);
+    expect(rules.replace(/\s+/g, "")).toContain(`step->>'role'=ANY(${literal(w.roles)})`);
     const roleLists = [...rules.matchAll(/ARRAY\[\s*('[a-z_]+'(?:\s*,\s*'[a-z_]+')*)\s*\]/g)].map(m => `ARRAY[${m[1]!.replace(/\s+/g, "")}]`).filter(list => !list.includes("'pence'"));
     expect(new Set(roleLists)).toEqual(new Set([literal(w.roles)]));
     const reject = await body("app.xa_reject_v2");
@@ -89,32 +89,51 @@ describe("F4 owner table matches the live extra writers", () => {
 // #1228 Neon r1 LATER: app.lp5b_contractor_permission runs before the extra writers on the command path. If it were narrower than the
 // owner table, the work list would offer an action the gate always refuses; if a role list drifted, the two checks would disagree.
 describe("the command gate app.lp5b_contractor_permission agrees with the owner table", () => {
-  const commandActions: Array<[string, ExtraWorkAction]> = [["PriceExtra", "price"], ["ReviseExtra", "revise"], ["DecideExtraEntitlement", "decide_entitlement"],
-    ["SubmitExtra", "submit"], ["WithdrawExtra", "withdraw"], ["MarkDuplicate", "resolve_duplicate"]];
-  it("each command's cover check uses the table's roles and permission, and the gate makes no other literal cover check", async () => {
-    const gate = await body("app.lp5b_contractor_permission");
-    const arms = new Map<string, string[]>(), armCalls: string[] = [];
-    for (const m of gate.matchAll(/WHEN\s+((?:'\w+'\s*,\s*)*'\w+')\s+THEN\s+allowed\s*:=\s*(app\.xa_covers\([^)]*\))/g)) {
-      const call = coversCalls(m[2]!);
-      armCalls.push(call[0]!.join(" "));
-      for (const type of m[1]!.split(",").map(t => t.trim().replace(/'/g, ""))) arms.set(type, call[0]!);
+  // Each command type with a literal cover arm, and every work-list action that reaches its writer through that command
+  // (correctHeldExtra sends ReviseExtra; obtaining an instruction is an entitlement decision).
+  const commandActions: Record<string, ExtraWorkAction[]> = { PriceExtra: ["price"], ReviseExtra: ["revise", "correct_price"],
+    DecideExtraEntitlement: ["decide_entitlement", "obtain_instruction"], SubmitExtra: ["submit"], WithdrawExtra: ["withdraw"], MarkDuplicate: ["resolve_duplicate"] };
+  const cover = (action: ExtraWorkAction) => `app.xa_covers(p_actor,${literal(extraWorkActionWritersV1[action].roles)},p_job,'${extraWorkActionWritersV1[action].permission}')`;
+  // Whitespace collapsed, so formatting changes do not matter but every token of each arm does.
+  const gateArms = async () => {
+    const gate = (await body("app.lp5b_contractor_permission")).replace(/\s+/g, " ");
+    const arms = new Map<string, string>(), expressions: string[] = [];
+    for (const m of gate.matchAll(/WHEN ((?:'\w+',\s?)*'\w+') THEN allowed:=([^;]*);/g)) {
+      expressions.push(m[2]!.trim());
+      for (const type of m[1]!.split(",").map(t => t.trim().replace(/'/g, ""))) {
+        expect(arms.has(type), `${type} has one arm`).toBe(false);
+        arms.set(type, m[2]!.trim());
+      }
     }
-    // The commands whose arm is a literal cover check are exactly these six.
-    expect([...arms.keys()].sort()).toEqual(commandActions.map(([type]) => type).sort());
-    for (const [type, action] of commandActions) {
-      const w = extraWorkActionWritersV1[action];
-      expect([type, arms.get(type)]).toEqual([type, [literal(w.roles), w.permission]]);
-    }
-    // Every cover check in the gate is one of those arms or the approval step's own roles.
-    const literalCalls = coversCalls(gate).filter(([roles]) => roles !== "roles").map(c => c.join(" ")).sort();
-    expect(literalCalls).toEqual(armCalls.sort());
+    return { gate, arms, expressions };
+  };
+  it("every xa_covers action in the table reaches the gate through exactly one listed command", () => {
+    expect(Object.values(commandActions).flat().sort()).toEqual(actionsWith(w => w.check === "xa_covers"));
   });
-  it("approve and reject use the step's roles for extra.approve and never admit the client approver; submit's only other route is the extra's own operative", async () => {
-    const gate = await body("app.lp5b_contractor_permission");
+  it("each pure cover arm is exactly the table's cover check IS NOT NULL, for every action routed through it", async () => {
+    const { arms } = await gateArms();
+    // The direct assignment arms are exactly these six commands plus RevokeClientApproval, which is the owner alone and no work-list
+    // action (the approval and client arms assign after a lookup).
+    expect([...arms.keys()].sort()).toEqual([...Object.keys(commandActions), "RevokeClientApproval"].sort());
+    expect(arms.get("RevokeClientApproval")).toBe("role_name='owner'");
+    for (const [type, actions] of Object.entries(commandActions).filter(([type]) => type !== "SubmitExtra")) {
+      for (const action of actions) expect([type, action, arms.get(type)]).toEqual([type, action, `${cover(action)} IS NOT NULL`]);
+    }
+  });
+  it("SubmitExtra is the table's cover check or the extra's own operative on a server-priced capture, and nothing else", async () => {
+    const { arms } = await gateArms();
+    // app.xa_submit carries the same operative route (0158); the gate admits nothing wider.
+    expect(arms.get("SubmitExtra")).toBe(`${cover("submit")} IS NOT NULL OR (role_name='operative' AND EXISTS(SELECT 1 FROM app.extra_origin o JOIN app.extra_sor_revision s `
+      + "ON(s.tenant_id,s.job_id,s.variation_id)=(o.tenant_id,o.job_id,o.variation_id) WHERE o.tenant_id=t AND o.job_id=p_job AND o.variation_id=(v->>'extraId')::uuid "
+      + "AND o.raising_membership_id=p_actor) AND coalesce(app.contractor_job_allowed(p_actor,'extra.log',p_job),false))");
+  });
+  it("approve and reject use the step's roles for extra.approve and never admit the client approver, and the gate makes no other cover check", async () => {
+    const { gate, expressions } = await gateArms();
+    expect(gate).toContain("WHEN 'ApproveExtraStep','RejectExtra' THEN");
+    expect(gate).toContain("allowed:=(step->>'kind')='human' AND (step->>'role')<>'client_approver' AND app.xa_covers(p_actor,roles,p_job,'extra.approve') IS NOT NULL;");
+    // Every cover check in the gate is one of the six arms or that approval check.
+    const literalCalls = coversCalls(gate).filter(([roles]) => roles !== "roles").map(c => c.join(" ")).sort();
+    expect(literalCalls).toEqual(expressions.flatMap(expression => coversCalls(expression).map(c => c.join(" "))).sort());
     expect(coversCalls(gate).filter(([roles]) => roles === "roles")).toEqual([["roles", extraWorkActionWritersV1.approve_or_reject.permission]]);
-    expect(gate).toMatch(/WHEN 'ApproveExtraStep','RejectExtra' THEN/);
-    expect(gate).toContain("(step->>'role')<>'client_approver'");
-    // The operative who raised the extra may pass the gate with extra.log; app.xa_submit itself still requires the table's roles.
-    expect(gate).toMatch(/OR \(role_name='operative' AND EXISTS\(SELECT 1 FROM app\.extra_origin o[\s\S]*?o\.raising_membership_id=p_actor\)\s*AND coalesce\(app\.contractor_job_allowed\(p_actor,'extra\.log',p_job\),false\)\);/);
   });
 });
