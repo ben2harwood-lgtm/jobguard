@@ -76,7 +76,8 @@ export default function Page() {
       <Section title="Acknowledged" list={data.cleared}>{data.cleared?.rows.map(row => <article key={row.ackId} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
         <p>{row.kind === "quarantine" ? "Quarantine row" : "Delivery"} {row.target} · {row.recordedAt}</p>{row.clearedProblem && <p>Cleared: {problems[row.clearedProblem]}</p>}
       </article>)}</Section>
-      <section><h2>Refused connector attempts</h2><p>Refused intake attempts are not recorded yet.</p></section>
+      <section><h2>Refused connector attempts</h2><p>Refused intake attempts are not recorded yet.</p>
+        <p>Delivery reports your finance system sent back as rejected are not shown here yet.</p></section>
     </>}
   </main>;
 }

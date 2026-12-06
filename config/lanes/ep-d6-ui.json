@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-d6-ui": {
+      "branches": [
+        "claude/ep-d6-ui-41auxy"
+      ],
+      "note": "EP-D6 follow-up (LATER items from #1221): web route answers 403 MODE_FORBIDDEN outside synthetic_demo before building a pool; page notice for rejected inbound delivery reports; browser journey with WCAG 2.2 AA axe + keyboard checks. No migration, no database change.",
+      "allow": [
+        "apps/web/app/api/contractor/connector-exceptions/route.test.ts",
+        "apps/web/app/api/contractor/connector-exceptions/route.ts",
+        "apps/web/app/contractor/connector-exceptions/page.tsx",
+        "apps/web/e2e/ENT-D6-connector-exceptions.spec.ts"
+      ]
+    }
+  }
+}
