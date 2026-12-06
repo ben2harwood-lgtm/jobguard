@@ -21,7 +21,7 @@ Built on the H1 shared scenario, `docs/planning/enterprise-r1-shared-scenario-v1
 - **partial**: tests prove part of it, and the named dependency is needed for the rest.
 - **pending**: not yet testable. The dependency is named, and nothing is claimed as passed.
 
-Today: 13 covered, 3 partial, 5 pending.
+Today: 14 covered, 2 partial, 5 pending.
 
 ## Cases
 
@@ -37,7 +37,7 @@ Today: 13 covered, 3 partial, 5 pending.
 | H3-5.1 | 5. Mixed invoices, part payments, credits and reversals | 9 | Invoice £300, payments £200 and £100, a £50 credit on the line and a reversal of the £100 payment give billed £250, paid £200, outstanding £50; the connector carries status, not money. | covered | `packages/core/src/enterprise-r1-acceptance.test.ts`<br>`packages/db/test/connector-expected-outcomes-billing.integration.test.ts`<br>`apps/api/src/contractor/connector-expected-outcomes.test.ts` | - |
 | H3-5.2 | 5. Mixed invoices, part payments, credits and reversals | 10 | Leah's dashboard shows captured £300, approved £300, billed £250, paid £200 with drill-downs; Femi gets NOT_FOUND from the dashboard and follows the extra in the claim record; held allocation runs are flagged, not guessed. | covered | `packages/db/test/enterprise-dashboard-stored.integration.test.ts`<br>`packages/db/test/extra-commercial-reads.integration.test.ts` | - |
 | H3-6.1 | 6. Imported work re-entered on a phone to manufacture fee eligibility | 7 | An imported item re-entered on a phone is refused as fee-eligible; its origin stays imported. | covered | `packages/db/test/extra-origin.integration.test.ts`<br>`packages/core/src/extra-origin.test.ts`<br>`packages/core/src/enterprise-domain/origin.test.ts` | - |
-| H3-7.1 | 7. Access changing while sessions, queues and exports exist | 12 | Femi's export authority is revoked and her pending export is refused; Sam's queued upload stays valid. | partial | `packages/db/test/scim-deactivation-access.integration.test.ts` | a test that revokes finance export authority while an export is pending (none names this case yet) |
+| H3-7.1 | 7. Access changing while sessions, queues and exports exist | 12 | Femi's export authority is revoked and her pending export is refused; Sam's queued upload stays valid. | covered | `packages/db/test/contractor-billing-delivery.integration.test.ts`, `packages/db/test/scim-deactivation-access.integration.test.ts` | - |
 | H3-7.2 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's browser session reads the job before her branch move and is refused after it, at the defined enforcement point. | pending | - | C2 access removal (claude/ep-c2-41auxy, after #1198) |
 | H3-7.3 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's phone upload begins before the move and cannot finalize after it. | pending | - | supervisor support in the native upload path |
 | H3-7.4 | 7. Access changing while sessions, queues and exports exist | 12 | Alex (other branch) and Southbank get the same answer for Harbour's job as for a job that does not exist. | pending | - | #1196 C5 separation registry; #1214 one refusal outside the job's scope |

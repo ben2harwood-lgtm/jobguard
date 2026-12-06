@@ -277,12 +277,10 @@
             12
           ],
           "expect": "Femi's export authority is revoked and her pending export is refused; Sam's queued upload stays valid.",
-          "status": "partial",
+          "status": "covered",
           "evidence": [
+            "packages/db/test/contractor-billing-delivery.integration.test.ts",
             "packages/db/test/scim-deactivation-access.integration.test.ts"
-          ],
-          "dependsOn": [
-            "a test that revokes finance export authority while an export is pending (none names this case yet)"
           ]
         },
         {
