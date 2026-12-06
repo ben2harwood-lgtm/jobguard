@@ -248,7 +248,8 @@ export class ChoiceAllowanceRepository {
         // must match too; otherwise the replay is refused as a conflict and the version could never finish.
         plan = { withdraw: null, draftKind: unpriced ? "new" : "carried", ...draft };
       } else {
-        const proposalId = excess > 0 ? choiceUuid(context.tenantId, `${command.factId}:${version}:excess`) : null;
+        // E1 lets two jobs share a fact id, and variation ids are firm-wide, so the job is part of the name.
+        const proposalId = excess > 0 ? choiceUuid(context.tenantId, `${jobId}:${command.factId}:${version}:excess`) : null;
         plan = { withdraw: draft?.proposalId ?? null, draftKind: proposalId ? "new" : null, proposalId,
           revisionId: proposalId ? choiceUuid(proposalId, "price") : null };
       }

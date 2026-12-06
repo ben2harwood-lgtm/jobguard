@@ -6844,7 +6844,7 @@ test("e9: tiles at £31/m² for 6 m² against £25/m² draft one unapproved £36
   assert.equal(atAllowance.choices[0].draft, null);
   assert.deepEqual(await e9Drafts(jobId), [], "a choice at the allowance drafts nothing");
   const { choices: [view] } = await choices.command(jobId, command(1, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
-  const proposalId = choiceUuid(DEMO_TENANT_ID, `${factId}:2:excess`);
+  const proposalId = choiceUuid(DEMO_TENANT_ID, `${jobId}:${factId}:2:excess`);
   assert.deepEqual(view.draft, { variationId: proposalId, revisionId: choiceUuid(proposalId, "price"), state: "awaiting_approval", amount: "36.00" });
   assert.deepEqual(view.allowance, { version: 2, basis: "per_unit", amount: "25.00", quantity: "6", unit: "m2", decideBy: "2099-01-05" });
   assert.deepEqual(view.chosen, { item: "Fictional metro tile", amount: "31.00" });
@@ -6937,7 +6937,7 @@ for (const seam of ["before:propose", "after:propose", "before:revise", "step:pr
     const set = command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } });
     await assert.rejects(broken.command(jobId, set), { code: "SEAM" });
     const [view] = await real.resume(jobId);
-    const proposalId = choiceUuid(DEMO_TENANT_ID, `${factId}:1:excess`);
+    const proposalId = choiceUuid(DEMO_TENANT_ID, `${jobId}:${factId}:1:excess`);
     assert.deepEqual(view.draft, { variationId: proposalId, revisionId: choiceUuid(proposalId, "price"), state: "awaiting_approval", amount: "36.00" });
     assert.equal(view.unfinished, null);
     assert.deepEqual(await e9Drafts(jobId), [{ id: proposalId, state: "priced", revisionId: choiceUuid(proposalId, "price"), revisions: 1, approvals: 0 }]);
@@ -7411,6 +7411,24 @@ test("e9: a quoting job's choices load and save before switch-live; an over-allo
     { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
   assert.deepEqual(await e9Rows(draftJob), before);
   assert.equal((await app.choiceAllowances.read(draftJob))[0].latestVersion, 2);
+});
+
+test("e9: two jobs whose choice facts share an id each draft their own extra", async () => {
+  const first = await e9Setup();
+  const second = await e9LiveJob();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: second.sessionId });
+  // E1 lets another job log a fact under the same command id, so both jobs hold fact id first.factId.
+  const logged = await app.openFacts.command(second.draftJob, { version: "v2-open-fact-command.v1", action: "log", commandId: first.factId,
+    scopeItemId: null, planTask: null, owner: { kind: "customer" }, neededBy: "2099-01-10",
+    detail: { kind: "customer_choice", question: "Which wall tiles for the kitchen?", mayChangePrice: true } });
+  assert.equal(logged.factId, first.factId);
+  const over = { chosen: { item: "Fictional metro tile", amount: "31.00" } };
+  const { choices: [a] } = await first.choices.command(first.jobId, first.command(0, over));
+  const { choices: [b] } = await app.choiceAllowances.command(second.draftJob, { ...first.command(0, over), commandId: randomUUID() });
+  assert.deepEqual([a.unfinished, b.unfinished], [null, null], "neither job is left with an unfinished change");
+  assert.notEqual(a.draft.variationId, b.draft.variationId);
+  assert.deepEqual([a.draft.amount, b.draft.amount], ["36.00", "36.00"]);
+  assert.equal((await e9Drafts(second.draftJob)).length, 1);
 });
 
 test("e9: the same choice version sent twice at once gives one variation", async () => {
