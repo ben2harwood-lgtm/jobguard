@@ -1,0 +1,6 @@
+{
+  "migration": "2152_v2_hire.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
