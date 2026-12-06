@@ -1,0 +1,54 @@
+{
+  "migration": "0799_extra_client_rate_basis.sql",
+  "lp0": [
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.extra_customer_entitlement(uuid,uuid,uuid,text,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "a1e400a0daa67e88027fdbf70bdf6a0bc431727d8bb6cac530876673394089e4",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.lp11_close_extra_customer",
+          "app.lp11_open_extra_customer",
+          "app.lp6d_client_view_authority",
+          "identity.extra_customer_use"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.extra_customer_entitlement(uuid,uuid,uuid,text,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "a8f4722ea6348486ecf70ae3bc756bbe4b632aad9d785b9c713db9509965c0c3",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.lp11_close_extra_customer",
+          "app.lp11_open_extra_customer",
+          "app.lp6d_client_view_authority",
+          "identity.extra_customer_use"
+        ]
+      }
+    }
+  ],
+  "upgrade": [],
+  "tenancy": []
+}
