@@ -48,7 +48,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # B6 (5 Dec 2026): DB tests run one worker per runner, so test time is the whole job; queue wait
+        # measured under a minute. Eight shards halve the longest shard (was 32-45 min at four).
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # apps/web tsc and next build need about 2.4 GB of heap; the default cap sometimes runs out on hosted runners.
@@ -72,7 +74,7 @@ jobs:
       # DB tests also import built API/AI output outside the DB dependency graph.
       # This closure matches every build task in the original root test graph.
       - run: pnpm exec turbo run build --filter=@jobguard/api...
-      - run: pnpm --filter @jobguard/db test --shard=${{ matrix.shard }}/4
+      - run: pnpm --filter @jobguard/db test --shard=${{ matrix.shard }}/8
   core:
     needs: [core-checks, core-db]
     if: ${{ always() }}
