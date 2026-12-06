@@ -220,7 +220,8 @@ jobs:
     # Keep the scope part identical to V2_SEED_REQUIRED in the checks gate.
     needs: [plan]
     if: ${{ needs.plan.outputs.run_seed == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main') }}
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4.2.2
@@ -237,7 +238,11 @@ jobs:
       - uses: actions/setup-node@v4.0.3
         with: { node-version: 24.15.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - name: Run the V2 seed suite against the embedded local stack
+      - name: Drop the hosted runner's Microsoft apt source (it returns 403 and fails apt update)
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+      - name: Install the browser used by the V2 browser journeys
+        run: pnpm --filter @jobguard/web exec playwright install --with-deps chromium
+      - name: Run the V2 seed suite and browser journeys against the embedded local stack
         # The launcher refuses inherited endpoints and proxies, so it and the suite get a
         # cleared environment. If its local-only checks refuse to start, this step fails.
         run: |
@@ -262,6 +267,10 @@ jobs:
           tail -n 20 "$log"
           status=0
           "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
+          # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).
+          if [ "$status" -eq 0 ]; then
+            "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
+          fi
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
           exit "$status"
   checks:
