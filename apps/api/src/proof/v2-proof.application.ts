@@ -28,7 +28,7 @@ type Spec = { commandId: string; jobId: string; action: WriteCommand["action"]; 
  * builder. Main's ProofApplication is unchanged; on the local V2 stack the proof route uses this
  * instead, because main's requirement read (0734) refuses a linked session by design.
  *
- * - The read is migration 2122's V2 mirror of 0734's job_proof_requirement.
+ * - The read is migration 2136's V2 mirror of 0734's job_proof_requirement.
  * - Each write has one command boundary here. The builder's real membership is resolved from their
  *   verified linked credential and bound firm (app.v2_work_plan_editor), and it is checked again inside
  *   the transaction that writes, so a revoked or expired session commits nothing. A replay re-checks
