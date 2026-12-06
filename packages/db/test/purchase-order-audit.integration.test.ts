@@ -42,6 +42,9 @@ beforeAll(async () => {
   // Install current main first, retain a real synthetic PO, then apply this branch's
   // migration through the normal runner. Fresh install is covered by tenancy's runner.
   await migrate({ query: async (sql: string, values?: unknown[]) => {
+    // V2-E3: defer 2014 to the upgrade pass, keeping the predecessor fixture intact.
+    if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
+      && String(values?.[0]).endsWith("_v2_stock.sql")) return { rows: [{}], rowCount: 1 };
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
       && [
         // V2-D4B: dedicated V2 bootstrap only, deferred in the upgrade fixture.
@@ -56,6 +59,10 @@ beforeAll(async () => {
         "_v2_calendar_feed.sql",
         // V2-E1 open facts.
         "_v2_open_fact.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+    // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
+    if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
+      (String(values?.[0]).endsWith("_v2_payment_schedule.sql") || String(values?.[0]).endsWith("_v2_payment_stage_due.sql") ||
+        String(values?.[0]).endsWith("_v2_stage_invoice_draft.sql"))) return { rows: [{}], rowCount: 1 };
     // Q06 V2-K9: V2-only migration is exercised by the dedicated seed suite.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
       && String(values?.[0]).endsWith("_v2_rams_draft.sql")) return { rows: [{}], rowCount: 1 };
@@ -72,8 +79,10 @@ beforeAll(async () => {
   runtime = new Pool({ ...connection, user: "jobguard_runtime", password: "synthetic", max: 5 });
   const legacy = await fixture();
   upgradeRevisionId = (await legacy.orders.revise(legacy.job, legacy.input)).id;
+  // V2-E3: the V2-only migration must also be harmless on the ordinary database.
   await migrate(admin);
   expect((await admin.query("SELECT to_regprocedure('app.v2_work_plan_edit_scope_check()') AS scope_check")).rows[0].scope_check).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_stock_delivery') AS stock")).rows[0].stock).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_measurement') AS measurement")).rows[0].measurement).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
   // V2-D4B must not provision tables in the shared synthetic database.

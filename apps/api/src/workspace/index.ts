@@ -151,3 +151,5 @@ export * from "./crew-brief-translation.application.js";
 export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.js";
 // V2-K2A: builder-only calendar link application.
 export { CalendarFeedApplication, type CalendarFeed } from "./calendar-feed.application.js";
+// V2-E3: stock position.
+export * from "./stock.application.js";
