@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-cbauth2": {
+      "branches": [
+        "claude/ep-cbauth2-s2upkz"
+      ],
+      "note": "#1234 Neon r2 LATER: single-pass comment stripper (strings, dollar quotes, nested block comments), write forms MERGE INTO ONLY, multi-table TRUNCATE and space around the schema dot, BEGIN ATOMIC and nesting/string cases in the negative control. Test only.",
+      "allow": [
+        "packages/db/test/billing-writers-authority.integration.test.ts"
+      ]
+    }
+  }
+}

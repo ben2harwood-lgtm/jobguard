@@ -7,7 +7,7 @@ import type { createInMemorySftpServer } from "./sftp.synthetic.js";
 type Client = ReturnType<ReturnType<typeof createInMemorySftpServer>["connect"]>;
 type Pull = Awaited<ReturnType<Client["pull"]>>;
 const label = z.string().max(120).regex(/^fixture:[a-z0-9_-]+$(?![\s\S])/u);
-const descriptorV1 = z.object({ version: z.literal("sftp-stage-descriptor.v1"), subject: label,
+export const sftpStageDescriptorV1 = z.object({ version: z.literal("sftp-stage-descriptor.v1"), subject: label,
   revision: z.number().int().min(1).max(2_147_483_647), document: label }).strict();
 
 /** Internal synthetic seam: pass a result of the scope-checked fake client's pull, never
@@ -17,7 +17,7 @@ const descriptorV1 = z.object({ version: z.literal("sftp-stage-descriptor.v1"), 
 export async function stageSftpFixturePull(pull: Pull, descriptor: unknown,
   binding: Readonly<{ bindingId: string; databaseToken: string }>, intake: ConnectorIntake): Promise<ConnectorReceipt> {
   try {
-    const d = descriptorV1.parse(descriptor);
+    const d = sftpStageDescriptorV1.parse(descriptor);
     if (pull.version !== "sftp-fixture-pull.v1") throw new ConnectorInputError();
     const base = { version: "connector-input.v1", eventId: pull.eventId, subject: d.subject, revision: d.revision };
     let input;

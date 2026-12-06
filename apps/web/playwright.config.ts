@@ -5,6 +5,8 @@ const shutdownToken = "sbox-e2e-local-pool-drain";
 
 export default defineConfig({
   testDir: "./e2e", globalSetup: "./e2e/global-setup.ts", fullyParallel: true, retries: 0, expect: { timeout: 10_000 },
+  // Hosted runners are slow: the M4-5-S, real-fc and similar journey tests take 20 to 35 s, so Playwright's 30 s default timed them out (main and v2/main, 4 Dec 2026).
+  timeout: 120_000,
   ...(process.env.CI ? { workers: 1, reporter: [["list"], ["html", { open: "never" }]] } : {}),
   use: { baseURL: "http://127.0.0.1:3000", trace: "retain-on-failure" },
   webServer: {

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-f8": {
+      "branches": [
+        "claude/ep-f8-s2upkz"
+      ],
+      "note": "Test only (Enterprise R1 piece F8, automated half): WCAG 2.2 AA axe rules, keyboard reach and visible focus on the office approvals screen (surveyor and supervisor, error and recovery states) and the client approval page. Mocked browser fixture; the human evaluation is separate. No product change.",
+      "allow": [
+        "apps/web/e2e/ENT-F8-accessibility.spec.ts"
+      ]
+    }
+  }
+}
