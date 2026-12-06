@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-a3": {
+      "branches": [
+        "claude/ep-a3-s2upkz"
+      ],
+      "note": "Docs only (Enterprise R1 piece A3, finish ENT-5): the pricing wording reconciled (Q01, Q03), the Q14 ruling for the contractor claim export that CC-X1 builds, and the Q15 ruling that R1 runs with no live scheduler. Pointer amendments in the two older approval contracts. No code, migration or gate change. Made-up data only.",
+      "allow": [
+        "docs/contracts/extra-claim-export-v1.md",
+        "docs/contracts/extra-approval-chain-v1.md",
+        "docs/contracts/extra-approval-v1.md"
+      ]
+    }
+  }
+}

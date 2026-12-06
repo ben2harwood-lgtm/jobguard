@@ -21,18 +21,20 @@ async function boot(enabled: boolean) {
   const id = randomUUID(), tenantId = randomUUID();
   const authority: MachineAuthority = { tenantId, environment: "synthetic_demo", clientContract: "fixture:client", machineActor: randomUUID(), capabilityVersion: 1, capabilities: ["work_order"], keyRefs: ["fixture:key", "fixture:unknown"] };
   const query = vi.fn(async (sql: string) => ({ rows: [{ value: sql.includes("machine_authority") ? authority : { state: "staged", domainEffects: 0 } }] }));
+  const refusalQuery = vi.fn(async () => ({ rows: [] }));
   const builder = Test.createTestingModule({ imports: [AppModule] });
   if (enabled) builder.overrideModule(Reflect.getMetadata("imports", AppModule)[0]).useModule(MachineModule.register(process.env, { tokens: new Map([[id, "fictional-db-token"]]), keys: new Map([["fixture:key", key]]) }));
   const module = await builder.overrideProvider(Pool).useValue({})
     .overrideProvider("CONNECTOR_MACHINE_POOL").useValue({ query, end: vi.fn() })
     .overrideProvider("CONNECTOR_MACHINE_MANAGEMENT_POOL").useValue({ end: vi.fn() })
+    .overrideProvider("CONNECTOR_MACHINE_REFUSAL_POOL").useValue({ query: refusalQuery, end: vi.fn() })
     .overrideProvider(FictionalMachineManagement).useValue({}).compile();
   const app = module.createNestApplication();
   const adapter = app.getHttpAdapter(), post = vi.spyOn(adapter, "post"), notFound = vi.spyOn(adapter, "setNotFoundHandler");
   await app.init();
   const h: MachineRequest = { version: "connector-machine-signature.v1", connectionId: id, tenantId, environment: "synthetic_demo", clientContract: "fixture:client", keyRef: "fixture:key", timestamp: String(Math.floor(Date.now() / 1000)), nonce: "fictional_nonce_0001", signature: "" };
   const sign = () => { h.signature = createHmac("sha256", key).update(machineSigningBytes(h, body)).digest("hex"); return JSON.stringify(h); };
-  return { app, adapter, post, notFound, query, h, sign };
+  return { app, adapter, post, notFound, query, refusalQuery, h, sign };
 }
 function response() { return { status: vi.fn().mockReturnThis(), json: vi.fn(), set: vi.fn(), getHeader: vi.fn() }; }
 function request(header?: string, cookie?: string) {
@@ -77,6 +79,19 @@ describe("ENT-13A registered Nest pipeline (no socket or PostgreSQL proof)", () 
     } finally { await f.app.close(); }
     expect(f.app.get("CONNECTOR_MACHINE_POOL").end).toHaveBeenCalledOnce();
     expect(f.app.get("CONNECTOR_MACHINE_MANAGEMENT_POOL").end).toHaveBeenCalledOnce();
+    expect(f.app.get("CONNECTOR_MACHINE_REFUSAL_POOL").end).toHaveBeenCalledOnce();
+    expect(f.refusalQuery).not.toHaveBeenCalled();
+  });
+  it("EP-D6b: a refused signed request is noted in the refusal log on its own pool, never on the staging pool", async () => {
+    const f = await boot(true);
+    try {
+      f.h.keyRef = "fixture:unknown";
+      const res = await invoke(f, request(f.sign()));
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(f.refusalQuery).toHaveBeenCalledOnce();
+      expect(f.refusalQuery).toHaveBeenCalledWith(expect.stringContaining("connector.machine_note_refusal("), expect.arrayContaining([f.h.connectionId, "fictional-db-token"]));
+      expect(f.query.mock.calls.some(([sql]) => sql.includes("note_refusal") || sql.includes("machine_stage"))).toBe(false);
+    } finally { await f.app.close(); }
   });
   it.each(["fixture:unknown", "env:SECRET"])("refuses key %s before staging", async label => {
     const f = await boot(true);

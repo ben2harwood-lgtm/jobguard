@@ -229,6 +229,7 @@ export { deriveVisitApprovalTiming, type VisitTimingSource, type TimingRequest, 
 export { PlatformInvoiceReadRepository } from "./platform-invoice-read-repository.js";
 export { WormCommandRepository, WormCommandError, type WormReceipt } from "./worm-command-repository.js";
 export * from "./connector-promotion-repository.js";
+export * from "./connector-exceptions-repository.js";
 
 export * from "./recurring-extras-repository.js";
 export * from "./extra-proceed.js";

@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-f4pin": {
+      "branches": [
+        "claude/ep-f4pin-s2upkz"
+      ],
+      "note": "F4 follow-up (#1225 pre-review P3-1): the F4 owner table (extraWorkActionWritersV1) moves from the core test into core, and a db catalogue test proves the live extra writers make exactly those role and permission checks. No behaviour change.",
+      "allow": [
+        "packages/core/src/extra-commercial-reads.ts",
+        "packages/core/src/extra-commercial-reads.test.ts",
+        "packages/db/test/extra-work-writers.integration.test.ts"
+      ]
+    }
+  }
+}
