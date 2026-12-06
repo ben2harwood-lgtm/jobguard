@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-cbauth": {
+      "branches": [
+        "claude/ep-cbauth-s2upkz"
+      ],
+      "note": "#1228 Neon LATER / #1225 P3-2: catalogue test pinning that every routine writing a billing table is a pinned writer, and each writer and billing command step calls app.cb_authority for write authority before its first write. Test only.",
+      "allow": [
+        "packages/db/test/billing-writers-authority.integration.test.ts"
+      ]
+    }
+  }
+}
