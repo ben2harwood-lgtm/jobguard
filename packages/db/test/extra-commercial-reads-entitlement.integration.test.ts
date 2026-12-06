@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ContractorRepository, ExtraApprovalRepository, ExtraCommercialReadRepository, SiteExtraRepository, WorkOrderRepository, demoFile, demoRow, verifiedTenantContextFromMembership,
-  type AuthenticatedMembership } from "../src/index.js";
+  withTenant, type AuthenticatedMembership } from "../src/index.js";
 import { chainWorld, cluster, command, demoRules, raiseOn, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 import { digestOf } from "./contractor-practice-session-fixtures.js";
 import { decideV1, latestDecisionOf, orderRevisionOf, priceV2 } from "./extra-price-v2-fixtures.js";
@@ -171,5 +171,22 @@ describe("grants (0789)", () => {
     expect(rows).toEqual(["xa_entitlement_blocked", "xa_entitlement_flags", "xa_entitlement_guard", "xa_entitlement_inherited_outcome", "xa_entitlement_needs_reprice",
       "xa_entitlement_valid_outcome"].map(proname => ({ proname, prosecdef: false, owner: "jobguard_migration",
       runtime: !["xa_entitlement_blocked", "xa_entitlement_guard"].includes(proname), identity: false, infrastructure: false, public: false })));
+  });
+
+  it("called by the runtime for another company's extra, the four routines read nothing: the same answer as for ids that do not exist (#1166 LATER 3)", async () => {
+    const s = await quoted(23000), other = await chainWorld(c), outsider = other.members.surveyor.member;
+    const call = (ctx: Parameters<typeof withTenant>[1], i: { tenant: string; jobId: string; extraId: string; bindingId: string }) => withTenant(c.runtime, ctx, async db =>
+      (await db.$client.query(`SELECT app.xa_entitlement_flags($1,$2,$3,$4) flags,app.xa_entitlement_valid_outcome($1,$2,$3,$4) valid,
+        app.xa_entitlement_needs_reprice($1,$2,$3,$4) reprice,app.xa_entitlement_inherited_outcome($1,$2,$3,$4) inherited`, [i.tenant, i.jobId, i.extraId, i.bindingId])).rows[0]);
+    const ids = { tenant: w.p.tenantId, jobId: s.jobId, extraId: s.extraId, bindingId: s.bindingId };
+    // Control: the owning company's runtime call sees the flags.
+    const own = await call(await as(surveyor()), ids);
+    expect(own.flags).toEqual(expect.arrayContaining(["no_rate_code", "manual_price"]));
+    const outside = await testActorContext(c.admin, await other.ctx, outsider);
+    const missing = await call(outside, { tenant: w.p.tenantId, jobId: randomUUID(), extraId: randomUUID(), bindingId: randomUUID() });
+    for (const target of [ids, { ...ids, tenant: other.p.tenantId }]) expect(await call(outside, target), JSON.stringify(target)).toEqual(missing);
+    expect(missing.flags ?? []).toEqual([]);
+    expect(missing.valid).toBeNull();
+    expect(missing.inherited).toBeNull();
   });
 });

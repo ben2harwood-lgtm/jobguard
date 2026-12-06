@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-xtenant": {
+      "branches": [
+        "claude/ep-xtenant-s2upkz"
+      ],
+      "note": "#1166 LATER 3: test-only. The four 0789 entitlement read routines, called by the runtime from another company's session for this company's extra, read nothing (same answer as ids that do not exist); the owning company's call is the control.",
+      "allow": [
+        "packages/db/test/extra-commercial-reads-entitlement.integration.test.ts"
+      ]
+    }
+  }
+}
