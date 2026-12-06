@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-ea-phone": {
+      "branches": [
+        "claude/ep-ea-phone-41auxy"
+      ],
+      "note": "Enterprise R1 E-a phone half (E1-E3 plan G1 transport + G2 phone step): a capture kept with a site note's command id binds its scope item once from the by-command read, never begins with a guessed scope item, and the local HTTP transports for /native/captures (bytesBase64) and the by-command read. No frozen schema changes.",
+      "allow": [
+        "apps/mobile/src/capture-upload.ts",
+        "apps/mobile/src/lifecycle-contracts.ts",
+        "apps/mobile/src/local-api.ts",
+        "apps/mobile/src/capture-scope-binding.test.ts",
+        "apps/mobile/src/local-native-captures.test.ts"
+      ]
+    }
+  }
+}

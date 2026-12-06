@@ -1,11 +1,15 @@
 import { z } from "zod";
-import { offlineCaptureItemV1, planOfflineCaptureUploadV1, transitionOfflineCaptureV1 } from "@jobguard/core";
+import { offlineCaptureItemV1, planOfflineCaptureUploadV1, siteExtraResolvedV1, transitionOfflineCaptureV1 } from "@jobguard/core";
 import { inlineAttachmentV1, MobileClientError, type LocalData } from "./lifecycle-contracts";
 import type { NativeAuthority, WorkspaceDocument } from "./workspace-document";
 
 export interface NativeCaptureTransport {
  // The injected transport owns credentials. No tenant or actor is accepted in a capture request.
  transfer(request: unknown): Promise<unknown>;
+}
+/** EP-E-a: the injected read of a logged site note's extra (GET .../site-extras/by-command/:commandId). It owns credentials. */
+export interface SiteExtraLookup {
+ resolve(jobId: string, commandId: string): Promise<unknown>;
 }
 export type FictionalAttachment = { base64: string; contentType: "image/png" | "image/jpeg" | "image/webp" | "audio/wav" };
 export type CaptureView = ReturnType<typeof captureViews>[number];
@@ -60,23 +64,34 @@ export class NativeCaptureUpload {
  constructor(private readonly document: WorkspaceDocument, private readonly authority: NativeAuthority,
   private readonly transport: NativeCaptureTransport, private readonly sha256: DigestBytes) {}
 
- async keep(raw: unknown) {
+ /**
+  * Keep a capture on the phone. With `noteCommandId` the capture belongs to a site note whose extra (and so
+  * scope item) the server has not resolved yet: the scope item must be null and is bound later by bindScope.
+  */
+ async keep(raw: unknown, link?: { noteCommandId: string }) {
   const value = input.parse(raw);
+  const noteCommandId = link === undefined ? undefined : guid.parse(link.noteCommandId);
   const bytes = decode(value.attachment.base64);
   if (!bytes.length || value.finalizeCommandId === value.attachment.id) throw new MobileClientError("MOBILE_DENIED");
+  if (noteCommandId !== undefined && (value.scopeItemId !== null || noteCommandId === value.finalizeCommandId ||
+    noteCommandId === value.attachment.id)) throw new MobileClientError("MOBILE_DENIED");
   const item = offlineCaptureItemV1.parse({ version: "offline-capture-item.v1", environment: value.environment,
    uploadId: value.attachment.id, jobId: value.jobId, scopeItemId: value.scopeItemId,
    kind: value.contentType === "audio/wav" ? "voice" : "photo", contentType: value.contentType,
    clientSha256: await this.sha256(bytes), clientMetadata: { deviceCapturedAtMs: value.capturedAtMs },
    byteLength: bytes.length, status: "local_only", serverVerification: null });
-  const intent = { finalizeCommandId: value.finalizeCommandId, requestedExpiresAtMs: value.expiresAtMs, serverExpiresAtMs: null, nextOffset: 0 };
+  const intent = { finalizeCommandId: value.finalizeCommandId, requestedExpiresAtMs: value.expiresAtMs, serverExpiresAtMs: null, nextOffset: 0,
+   ...(noteCommandId === undefined ? {} : { noteCommandId }) };
   await this.document.transaction(async data => {
    const previous = data.captures.find(c => c.item.uploadId === item.uploadId);
    const file = data.files.find(f => f.id === item.uploadId);
    if (previous) {
-    const original = { ...previous.item, status: "local_only", serverVerification: null };
+    // A bound scope item came from the server, not from this request: compare the capture as it was kept.
+    const keptScope = previous.upload?.noteCommandId === undefined ? previous.item.scopeItemId : null;
+    const original = { ...previous.item, scopeItemId: keptScope, status: "local_only", serverVerification: null };
     if (JSON.stringify(original) !== JSON.stringify(item) || file?.base64 !== value.attachment.base64 ||
-      previous.upload?.finalizeCommandId !== intent.finalizeCommandId || previous.upload.requestedExpiresAtMs !== intent.requestedExpiresAtMs) {
+      previous.upload?.finalizeCommandId !== intent.finalizeCommandId || previous.upload.requestedExpiresAtMs !== intent.requestedExpiresAtMs ||
+      previous.upload.noteCommandId !== noteCommandId) {
      throw new MobileClientError("MOBILE_DENIED");
     }
     return { data, result: undefined };
@@ -85,6 +100,43 @@ export class NativeCaptureUpload {
    return { data: { ...data, unsyncedWork: "present", files: [...data.files, value.attachment],
     captures: [...data.captures, { item, upload: intent }] }, result: undefined };
   });
+ }
+
+ /**
+  * EP-E-a: bind the scope item of the note's extra to a capture kept with `noteCommandId`. Allowed once, only
+  * while the capture is still local_only and unbound; anything else is MOBILE_DENIED, as keep() is.
+  */
+ async bindScope(rawUploadId: string, rawScopeItemId: string) {
+  const uploadId = guid.parse(rawUploadId), scopeItemId = guid.parse(rawScopeItemId);
+  await this.authority.assertCurrent(this.document.partition);
+  await this.document.transaction(async data => {
+   const index = data.captures.findIndex(c => c.item.uploadId === uploadId);
+   const capture = data.captures[index];
+   if (!capture?.upload || capture.upload.noteCommandId === undefined || capture.item.status !== "local_only" ||
+     capture.item.scopeItemId !== null) throw new MobileClientError("MOBILE_DENIED");
+   const item = offlineCaptureItemV1.parse({ ...capture.item, scopeItemId });
+   return { data: { ...data, captures: data.captures.map((saved, i) => i === index ? { ...saved, item } : saved) }, result: undefined };
+  });
+ }
+
+ /**
+  * EP-E-a: ask the server which extra the capture's note created and bind its scope item. Returns false and
+  * changes nothing while the note is not resolvable yet (not synced, refused, or an unexpected reply).
+  */
+ async resolveScope(rawUploadId: string, lookup: SiteExtraLookup) {
+  const uploadId = guid.parse(rawUploadId);
+  await this.authority.assertCurrent(this.document.partition);
+  const capture = await this.document.transaction(async data => ({ data, result: data.captures.find(c => c.item.uploadId === uploadId) }));
+  const noteCommandId = capture?.upload?.noteCommandId;
+  if (!capture || noteCommandId === undefined) throw new MobileClientError("MOBILE_DENIED");
+  if (capture.item.scopeItemId !== null) return true;
+  if (capture.item.status !== "local_only") throw new MobileClientError("MOBILE_DENIED");
+  let reply: unknown;
+  try { reply = await lookup.resolve(capture.item.jobId, noteCommandId); } catch { return false; }
+  const resolved = siteExtraResolvedV1.safeParse(reply);
+  if (!resolved.success || resolved.data.jobId !== capture.item.jobId || resolved.data.commandId !== noteCommandId) return false;
+  await this.bindScope(uploadId, resolved.data.scopeItemId);
+  return true;
  }
 
  async transfer(rawUploadId: string, onProgress?: (rows: CaptureView[]) => void) {
@@ -99,6 +151,8 @@ export class NativeCaptureUpload {
    const updated = () => ({ ...data, captures: data.captures.map((saved, i) => i === index ? { item, upload } : saved) });
    const finish = () => ({ data: updated(), result: captureViews(updated()) });
    if (item.status !== "local_only" && item.status !== "uploading") return finish();
+   // EP-E-a: never begin with a guessed scope item. Refused before local_only -> uploading, so bindScope stays possible.
+   if (upload.noteCommandId !== undefined && item.scopeItemId === null) throw new MobileClientError("MOBILE_DENIED");
    const bytes = decode(data.files.find(f => f.id === uploadId)!.base64);
    const currentClientSha256 = await this.sha256(bytes);
    let status: z.infer<typeof statusReply> | null = null;
