@@ -11,6 +11,8 @@ export type AfternoonCheckTask = Readonly<{
   dependsOn: readonly Readonly<{ scopeItemId: string; taskKey: string }>[];
   /** The firm crew record (assigneeRef) if set; free text counts as named crew but never matches for a swap. */
   crewRef: string | null; crewNamed: boolean;
+  /** What the plan's template says the task uses (such as primer). With no material lines for its scope item, stock is unknown. */
+  materialNeeds: readonly string[];
 }>;
 export type AfternoonCheckMaterial = Readonly<{ scopeItemId: string; product: string | null;
   requiredPacks: string | null; availablePacks: string }>;
@@ -74,7 +76,10 @@ function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: s
   });
   // Materials for this scope item: a known shortfall blocks; a pack count not worked out yet is unknown.
   let required = 0, landed = 0;
-  for (const line of input.materials.filter(item => item.scopeItemId === task.scopeItemId)) {
+  const lines = input.materials.filter(item => item.scopeItemId === task.scopeItemId);
+  // A task that uses materials, on a scope item with no material lines at all, has stock nobody has worked out.
+  if (lines.length === 0 && task.materialNeeds.length > 0) waiting.push(`Materials not listed yet: ${task.materialNeeds.join(", ")}`);
+  for (const line of lines) {
     const name = line.product ?? "a material";
     if (line.requiredPacks === null) { waiting.push(`Pack count not worked out yet for ${name}`); continue; }
     const need = packs(line.requiredPacks), have = packs(line.availablePacks);
@@ -84,13 +89,15 @@ function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: s
   const crew: Truth = task.crewRef || task.crewNamed ? true : false;
   if (crew === false) blocked.push("No crew assigned");
   // Facts tied to this task, its scope item, or the whole job (no scope item, such as who lets the crew in).
-  // Answered facts are known: only an answered "no" blocks.
+  // Answered facts are known: only an answered "no" blocks. A fact marked out of date can still be answered, so it is
+  // unresolved and holds the task like an open one.
   let access: Truth = true;
+  const unresolved = (fact: AfternoonCheckFact) => fact.status === "open" || fact.status === "out_of_date";
   const related = input.facts.filter(fact => (fact.scopeItemId === null || fact.scopeItemId === task.scopeItemId)
     && (fact.taskKey === null || fact.taskKey === task.taskKey));
   for (const fact of related) {
-    if (fact.status === "open") {
-      waiting.push(`${FACT_WORDS[fact.kind]}: ${fact.label}`);
+    if (unresolved(fact)) {
+      waiting.push(`${FACT_WORDS[fact.kind]}: ${fact.label}${fact.status === "out_of_date" ? " (marked out of date)" : ""}`);
       if (fact.kind === "access") access = "unknown";
     } else if (fact.status === "answered") {
       if (fact.kind === "crew_availability" && fact.answer?.available === false) blocked.push(`Crew not available: ${fact.label}`);
@@ -99,7 +106,7 @@ function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: s
       }
     }
   }
-  const openCrew = related.some(fact => fact.status === "open" && fact.kind === "crew_availability");
+  const openCrew = related.some(fact => unresolved(fact) && fact.kind === "crew_availability");
   const readiness = evaluateReadiness({ version: "readiness-input.v1", taskId: idOf(task.scopeItemId, task.taskKey),
     taskRevision: Math.max(1, input.planVersion), ruleRevision: READINESS_RULE_REVISION, predecessors,
     material: { requiredUnits: required, landedUnits: landed }, access, crew: openCrew ? "unknown" : crew,

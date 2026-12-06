@@ -101,7 +101,7 @@ export class AfternoonCheckApplication {
         scheduledDate: task.scheduledDate ?? null,
         dependsOn: task.dependsOn.map(dep => ({ scopeItemId: dep.scopeItemId, taskKey: dep.templateTaskKey })),
         crewRef: task.assigneeRef && firmCrew.has(task.assigneeRef) ? task.assigneeRef : null,
-        crewNamed: !task.assigneeRef && Boolean(task.assignee?.trim()) })),
+        crewNamed: !task.assigneeRef && Boolean(task.assignee?.trim()), materialNeeds: task.materialNeeds })),
       completed, facts: facts.map(factOf),
       materials: (stock?.lines ?? []).map(line => ({ scopeItemId: line.scopeItemId, product: line.product ?? null,
         requiredPacks: line.requiredPacks, availablePacks: line.availablePacks })) });

@@ -5,7 +5,7 @@ const A = "00000000-0000-4000-8000-00000000000a", B = "00000000-0000-4000-8000-0
 const C = "00000000-0000-4000-8000-00000000000c";
 const crew = "00000000-0000-4000-8000-0000000000c1", other = "00000000-0000-4000-8000-0000000000c2";
 const task = (scopeItemId: string, taskKey: string, scheduledDate: string | null, changes: Partial<AfternoonCheckTask> = {}): AfternoonCheckTask => ({
-  scopeItemId, taskKey, title: `${taskKey} title`, scheduledDate, dependsOn: [], crewRef: crew, crewNamed: false, ...changes });
+  scopeItemId, taskKey, title: `${taskKey} title`, scheduledDate, dependsOn: [], crewRef: crew, crewNamed: false, materialNeeds: [], ...changes });
 const fact = (changes: Partial<AfternoonCheckFact>): AfternoonCheckFact => ({
   kind: "merchant_delivery_date", status: "open", scopeItemId: A, taskKey: "tile", label: "Fictional tiles", answer: null, ...changes });
 // Thursday 10 Dec 2026, so the next workday is Friday 11 Dec.
@@ -75,10 +75,25 @@ describe("V2-E4 afternoon check", () => {
     expect(only(view).swap).toBeUndefined();
     expect(only(afternoonCheck(input({ facts: [{ ...access, status: "answered", answer: {} }] }))).state).toBe("ready");
   });
-  it("ignores answered yes, cancelled and out_of_date facts", () => {
-    for (const status of ["cancelled", "out_of_date"] as const) {
-      expect(only(afternoonCheck(input({ facts: [fact({ status })] }))).state).toBe("ready");
-    }
+  it("waits on a material-using task whose scope item has no material lines, and never offers it as a partner", () => {
+    expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { materialNeeds: ["Primer"] })] }))))
+      .toMatchObject({ state: "waiting", reasons: ["Materials not listed yet: Primer"] });
+    expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { materialNeeds: ["Primer"] })],
+      materials: [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "6" }] }))).state).toBe("ready");
+    const view = afternoonCheck(input({ materials: [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }],
+      tasks: [task(A, "tile", "2026-12-11"), task(C, "skirting", "2026-12-14", { materialNeeds: ["Skirting board"] })] }));
+    expect(only(view).swap).toBeUndefined();
+  });
+  it("holds a task on a fact marked out of date, which can still be answered, and stops it being a partner", () => {
+    expect(only(afternoonCheck(input({ facts: [fact({ kind: "access", status: "out_of_date" })] }))))
+      .toMatchObject({ state: "waiting", reasons: ["Waiting to confirm access: Fictional tiles (marked out of date)"] });
+    const view = afternoonCheck(input({ materials: [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }],
+      tasks: [task(A, "tile", "2026-12-11"), task(C, "skirting", "2026-12-14")],
+      facts: [fact({ kind: "crew_availability", status: "out_of_date", scopeItemId: C, taskKey: "skirting" })] }));
+    expect(only(view).swap).toBeUndefined();
+  });
+  it("ignores answered yes and cancelled facts", () => {
+    expect(only(afternoonCheck(input({ facts: [fact({ status: "cancelled" })] }))).state).toBe("ready");
     expect(only(afternoonCheck(input({ facts: [fact({ status: "answered", answer: { deliveryDate: "2026-12-11" } }),
       fact({ kind: "crew_availability", status: "answered", answer: { available: true } })] }))).state).toBe("ready");
   });

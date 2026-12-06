@@ -6153,7 +6153,7 @@ test("E4: tomorrow shows blocked, waiting and a same-crew swap; the swap moves b
       { scopeItemId: prepare.scopeItemId, taskKey: "tiling-prepare", title: prepare.title, state: "blocked",
         reasons: ["6 packs of Fictional white metro tile still needed"], swap },
       { scopeItemId: decorate.scopeItemId, taskKey: "decorating-prepare", title: decorate.title, state: "waiting",
-        reasons: ["Waiting for a delivery date: Fictional hall paint"], swap },
+        reasons: ["Materials not listed yet: Dust sheets, Filler", "Waiting for a delivery date: Fictional hall paint"], swap },
     ] });
   assert.doesNotMatch(JSON.stringify(check), new RegExp(`${fixture.tiler.crewId}|Tia Fictional`, "u"), "no crew names or ids");
 
@@ -6184,7 +6184,7 @@ test("E4: tomorrow shows blocked, waiting and a same-crew swap; the swap moves b
     body: command }), 409);
 });
 
-test("E4: answering the open delivery fact flips the task from waiting to ready", async () => {
+test("E4: answering the open delivery fact clears its reason; the task still waits on materials nobody has listed", async () => {
   const { apps, draftJob, delivery } = await e4Fixture();
   const state = async () => (await apps.afternoonCheck.read(draftJob, e4Now)).tasks
     .find(row => row.taskKey === "decorating-prepare");
@@ -6192,7 +6192,7 @@ test("E4: answering the open delivery fact flips the task from waiting to ready"
   await apps.openFacts.command(draftJob, factCommand({ action: "answer", factId: delivery.factId, expectedVersion: 1,
     answer: { kind: "merchant_delivery_date", deliveryDate: "2026-12-11" } }));
   assert.deepEqual(await state(), { scopeItemId: (await state()).scopeItemId, taskKey: "decorating-prepare",
-    title: (await state()).title, state: "ready", reasons: [] });
+    title: (await state()).title, state: "waiting", reasons: ["Materials not listed yet: Dust sheets, Filler"] });
   // A job-wide access question (no scope item) holds every task on the workday, and the shelf stops being a swap partner.
   await apps.openFacts.command(draftJob, logFact({ owner: { kind: "customer" }, neededBy: "2026-12-10",
     detail: { kind: "access", need: "Who lets the crew in on Friday?" } }));
