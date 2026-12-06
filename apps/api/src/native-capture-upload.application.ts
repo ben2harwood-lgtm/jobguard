@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { z } from "zod";
-import { EvidenceError, ResumableEvidenceError, ResumableEvidenceService, WatchdogError, withTenant } from "@jobguard/db";
+import { ContractorRepository, EvidenceError, ResumableEvidenceError, ResumableEvidenceService, WatchdogError, contractorSessionContext, withTenant, type VerifiedTenantContext } from "@jobguard/db";
 import { JobWorkStateError } from "@jobguard/core";
 import { AuthError, rolePermits } from "./auth/auth-provider.js";
 import type { IdentityApplication } from "./auth/identity.application.js";
@@ -20,22 +20,39 @@ const request = z.discriminatedUnion("action", [
  z.object({ ...identity, action: z.literal("finalize"), commandId: z.guid() }).strict(),
 ]);
 
-/** Dark, in-process synthetic transport seam. The server caller owns request credentials. */
+/** Dark synthetic transport. The identity path stays in-process; the contractor path is served by NativeCaptureController. */
 export class NativeCaptureUploadApplication {
  private readonly service: ResumableEvidenceService;
- constructor(private readonly pool: Pool, private readonly identity: IdentityApplication, private readonly enabled = false) {
+ constructor(private readonly pool: Pool, private readonly identity: IdentityApplication | undefined, private readonly enabled = false) {
   this.service = new ResumableEvidenceService(pool, enabled);
  }
 
  async transfer(rawCredentials: TenantRequestCredentials, raw: unknown) {
   if (!this.enabled || process.env.JOBGUARD_ENV !== "synthetic_demo") throw new ResumableEvidenceError("DISABLED");
+  const identity = this.identity; if (!identity) throw new ResumableEvidenceError("DISABLED");
   const credentials = { ...rawCredentials };
   const input = request.parse(raw);
-  const context = await resolveVerifiedTenantContext(this.identity.provider, credentials, this.identity.allowedOrigin);
-  const principal = await this.identity.principal(credentials.sessionToken);
-  const member = await this.identity.provider.findMembership(principal, context.tenantId);
+  const context = await resolveVerifiedTenantContext(identity.provider, credentials, identity.allowedOrigin);
+  const principal = await identity.principal(credentials.sessionToken);
+  const member = await identity.provider.findMembership(principal, context.tenantId);
   if (!member || !rolePermits(member.role, "job:update")) throw new AuthError("TENANT_FORBIDDEN");
-  const actor = { membershipId: member.id, identityUserId: principal.identityUserId };
+  return this.run(context, { membershipId: member.id, identityUserId: principal.identityUserId }, input);
+ }
+
+ /** E-b (plan #1271 G3): the contractor phone's path. The persisted contractor practice session (the same `jg_session` the
+  * contractor note route takes, including code-signed operatives) names the member; its own verified context is used whole. */
+ async transferAsContractor(sessionId: string | undefined, raw: unknown) {
+  if (!this.enabled || process.env.JOBGUARD_ENV !== "synthetic_demo") throw new ResumableEvidenceError("DISABLED");
+  const session = z.guid().safeParse(sessionId);
+  if (!session.success) throw new AuthError("UNAUTHENTICATED");
+  const input = request.parse(raw);
+  const member = await new ContractorRepository(this.pool).resolveSession(session.data);
+  const context: VerifiedTenantContext = await contractorSessionContext(this.pool, session.data);
+  if (context.tenantId.toLowerCase() !== member.tenantId.toLowerCase()) throw new AuthError("UNAUTHENTICATED");
+  return this.run(context, { membershipId: member.membershipId, identityUserId: member.identityUserId }, input);
+ }
+
+ private async run(context: VerifiedTenantContext, actor: { membershipId: string; identityUserId: string }, input: z.infer<typeof request>) {
   const access = { version: "resumable-evidence.v1" as const, actorMembershipId: actor.membershipId,
    jobId: input.jobId, uploadId: input.uploadId };
   const permitted = await withTenant(this.pool, context, async db => (await db.$client.query(`

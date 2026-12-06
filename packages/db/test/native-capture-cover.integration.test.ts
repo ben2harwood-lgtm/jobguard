@@ -1,0 +1,60 @@
+// E-b (Enterprise R1 E1–E3 plan #1271 G3): resumable evidence on a contractor job re-checks the caller's cover to log extras
+// on every action, so a grant lost mid-upload stops the next step. Real PostgreSQL. Made-up data only.
+import { createHash, randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ResumableEvidenceService, SiteExtraRepository, type AuthenticatedMembership } from "../src/index.js";
+import { testActorContext } from "./tenant-context-test-utils.js";
+import { cluster, siteFixture, input, command, type SiteFixture } from "./site-extra-fixtures.js";
+import type { Cluster } from "./extra-fixtures.js";
+
+// Minimal synthetic PCM WAV, as in native-server-chaos.integration.test.ts.
+const bytes = Buffer.from("524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000", "hex");
+const sha = createHash("sha256").update(bytes).digest("hex");
+let c: Cluster;
+beforeAll(async () => { vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); c = await cluster(); }, 60_000);
+afterAll(async () => { await c?.close(); vi.unstubAllEnvs(); });
+
+async function start(f: SiteFixture, member: AuthenticatedMembership) {
+  const ctx = await testActorContext(c.admin, f.ctx, member), raw = input(f);
+  const { variationId } = await new SiteExtraRepository(c.runtime).logSiteExtra(ctx, member, raw);
+  const scopeItemId = (await c.admin.query("SELECT scope_item_id FROM app.variation WHERE tenant_id=$1 AND id=$2", [f.p.tenantId, variationId])).rows[0]!.scope_item_id as string;
+  const service = new ResumableEvidenceService(c.runtime, true), uploadId = randomUUID();
+  const actor = { membershipId: member.membershipId, identityUserId: member.identityUserId };
+  const access = { version: "resumable-evidence.v1" as const, uploadId, jobId: f.jobId, actorMembershipId: member.membershipId };
+  const begin = { version: access.version, id: uploadId, jobId: f.jobId, actorMembershipId: member.membershipId, scopeItemId,
+    expectedSha256: sha, contentType: "audio/wav", maximumBytes: bytes.length, deviceCapturedAt: new Date("2099-01-01T00:00:00Z"),
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) };
+  return { ctx, service, actor, access, begin, scopeItemId };
+}
+
+describe("E-b resumable evidence re-checks contractor job cover on every action", () => {
+  it("an operative with cover finishes an interrupted upload bound to its extra's scope item, with a matching checksum", async () => {
+    const f = await siteFixture(c), s = await start(f, f.members.operative.member);
+    const { upload } = await s.service.begin(s.ctx, s.actor, s.begin);
+    expect(upload.scopeItemId).toBe(s.scopeItemId);
+    await s.service.append(s.ctx, s.actor, { ...s.access, offset: 0, bytes: new Uint8Array(bytes.subarray(0, 10)) });
+    expect((await s.service.status(s.ctx, s.actor, s.access)).nextOffset).toBe(10); // resumes from the server's offset
+    await s.service.append(s.ctx, s.actor, { ...s.access, offset: 10, bytes: new Uint8Array(bytes.subarray(10)) });
+    const row = await s.service.finalize(s.ctx, s.actor, { ...s.access, commandId: randomUUID(), evidenceType: "site_voice" });
+    expect({ scope: row.scope_item_id, sha: String(row.sha256).trim(), bytes: Number(row.byte_length) }).toEqual({ scope: s.scopeItemId, sha, bytes: bytes.length });
+  });
+
+  it("after the operative moves to another team, status, append and finalize are each NOT_FOUND and nothing is finalized", async () => {
+    const f = await siteFixture(c), operative = f.members.operative.member, s = await start(f, operative);
+    await s.service.begin(s.ctx, s.actor, s.begin);
+    await s.service.append(s.ctx, s.actor, { ...s.access, offset: 0, bytes: new Uint8Array(bytes.subarray(0, 10)) });
+    await command(c, f, { kind: "team.move", membershipId: operative.membershipId, fromTeamId: f.demo.teamId, toTeamId: f.otherDemo.teamId });
+    await expect(s.service.status(s.ctx, s.actor, s.access)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(s.service.append(s.ctx, s.actor, { ...s.access, offset: 10, bytes: new Uint8Array(bytes.subarray(10)) })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(s.service.finalize(s.ctx, s.actor, { ...s.access, commandId: randomUUID(), evidenceType: "site_voice" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await c.admin.query("SELECT count(*)::int n FROM app.evidence_object WHERE tenant_id=$1 AND job_id=$2", [f.p.tenantId, f.jobId])).rows[0]!.n).toBe(0);
+  });
+
+  it("a member without cover (another team's supervisor, a role that cannot log extras) cannot begin", async () => {
+    const f = await siteFixture(c), s = await start(f, f.members.operative.member);
+    for (const member of [f.otherSupervisor.member, f.members.finance.member]) {
+      const ctx = await testActorContext(c.admin, f.ctx, member), actor = { membershipId: member.membershipId, identityUserId: member.identityUserId };
+      await expect(s.service.begin(ctx, actor, { ...s.begin, id: randomUUID(), actorMembershipId: member.membershipId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+  });
+});

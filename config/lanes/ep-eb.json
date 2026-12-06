@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-eb": {
+      "branches": [
+        "claude/ep-eb-41auxy"
+      ],
+      "note": "Enterprise R1 E-b (E1-E3 plan #1271 G1/G3): dark POST /native/captures for the contractor phone (contractor practice session, base64 append chunk <=32 KiB, synthetic only behind JOBGUARD_NATIVE_CAPTURE_ENABLED) and resumable evidence re-checks contractor job cover on every action. RED (session/evidence authority). No migration.",
+      "allow": [
+        "apps/api/src/native-capture.controller.ts",
+        "apps/api/src/native-capture.controller.test.ts",
+        "apps/api/src/native-capture-upload.application.ts",
+        "apps/api/src/app.module.ts",
+        "apps/api/openapi.json",
+        "packages/db/src/resumable-evidence.ts",
+        "packages/db/test/native-capture-cover.integration.test.ts"
+      ]
+    }
+  }
+}

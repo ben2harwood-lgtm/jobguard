@@ -43,13 +43,16 @@ export class ResumableEvidenceService {
     return parsed.data;
   }
 
+  /** Every action (begin, status, append, finalize) re-checks, in its own transaction: the membership, and for a contractor job the
+   * caller's current cover to log extras on it (E-b, plan #1271 G3), so a grant revoked mid-upload stops the next step. */
   private async authorize(db: TenantTransaction, context: VerifiedTenantContext, actor: Actor, input: Access) {
     if (actor.membershipId !== input.actorMembershipId)
       throw new ResumableEvidenceError("NOT_FOUND");
     const allowed = await db.$client.query(`SELECT 1 FROM app.job_commercial_track t
       JOIN app.membership m ON m.tenant_id=t.tenant_id
       WHERE t.tenant_id=$1 AND t.job_id=$2 AND t.environment='synthetic_demo'
-      AND m.id=$3 AND m.identity_user_id=$4 AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())`,
+      AND m.id=$3 AND m.identity_user_id=$4 AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
+      AND (t.job_track='small_builder' OR app.contractor_job_allowed(m.id,'extra.log',t.job_id))`,
     [context.tenantId, input.jobId, actor.membershipId, actor.identityUserId]);
     if (!allowed.rows[0]) throw new ResumableEvidenceError("NOT_FOUND");
     await requireLiveJob(db, input.jobId);

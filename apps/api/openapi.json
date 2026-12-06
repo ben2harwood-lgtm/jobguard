@@ -2580,6 +2580,81 @@
         ]
       }
     },
+    "/native/captures": {
+      "post": {
+        "operationId": "NativeCaptureController_transfer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version",
+                  "uploadId",
+                  "jobId",
+                  "action"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "enum": [
+                      "native-capture-upload.v1"
+                    ]
+                  },
+                  "uploadId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "jobId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "begin",
+                      "status",
+                      "append",
+                      "finalize"
+                    ]
+                  },
+                  "bytesBase64": {
+                    "type": "string",
+                    "description": "append only: canonical base64, 1 to 32768 bytes"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The step's answer, or { outcome: conflict | rejected | retry }"
+          },
+          "400": {
+            "description": "INVALID: malformed request or chunk"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "ORIGIN_FORBIDDEN or MODE_FORBIDDEN (route disabled), before any database work"
+          },
+          "404": {
+            "description": "NOT_FOUND: the same answer for an unknown upload or job, another company and lost cover"
+          },
+          "503": {
+            "description": "UNAVAILABLE: unknown outcome; repeat the same step"
+          }
+        },
+        "summary": "DARK E-b synthetic resumable evidence for the contractor phone: begin, status, append (base64 chunk of at most 32 KiB) or finalize, under the contractor practice session; job cover is re-checked on every action",
+        "tags": [
+          "native-captures"
+        ]
+      }
+    },
     "/contractor/jobs/{id}/site-extras/sor": {
       "post": {
         "operationId": "SiteExtraPricingController_logSor",
