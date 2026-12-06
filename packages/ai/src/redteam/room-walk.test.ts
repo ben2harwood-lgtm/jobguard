@@ -96,7 +96,7 @@ describe("a spoken walk that leaves a room and comes back", () => {
     }
   });
   it("leaves a \"for £X\" price open when a later sentence takes that work out of the job, and asks", async () => {
-    for (const said of ["The mirror is not included.", "The mirror is out of scope.", "The mirror's being done separately.", "The mirror isn't included.", "The mirror won't be included.", "Mirror not included."]) {
+    for (const said of ["The mirror is not included.", "The mirror is out of scope.", "The mirror's being done separately.", "The mirror isn't included.", "The mirror won't be included.", "Mirror not included.", "The mirror and the shelf are not included.", "The mirror in the hall is not included."]) {
       for (const { lines, questions } of await read(`Hang the mirror for £112. ${said}`)) {
         expect(lines[0]).toMatchObject({ description: "Hang the mirror", price: null });
         expect(questions.some(question => /is in the job before pricing it/u.test(question))).toBe(true);

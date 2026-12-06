@@ -2073,11 +2073,13 @@ export function excludedWorkLines(text: string, descriptions: readonly (string |
     const subject = excludedSubject.exec(words)?.[1] ?? excludedLead.exec(words)?.[1];
     if (!subject) continue;
     // Match the excluded object (the subject's last word, "gate" in "the front gate"), never a shared modifier ("front").
-    const object = subject.toLowerCase().match(/\p{L}+/gu)?.at(-1)?.replace(/s$/u, "");
-    if (!object || object.length < 3) continue;
+    // Each listed object counts ("the mirror and the shelf", "the mirror in the hall").
+    const objects = subject.toLowerCase().split(/\s*,\s*|\s+(?:and|or|plus|in|on|of|for|from|with|at|by|upstairs|downstairs)\s+/u)
+      .map(part => part.match(/\p{L}+/gu)?.at(-1)?.replace(/s$/u, "")).filter((word): word is string => !!word && word.length >= 3 && !/^(?:the|a|an)$/u.test(word));
+    if (!objects.length) continue;
     for (const [index, description] of descriptions.entries()) {
       if (description === null || found.some(item => item.index === index)) continue;
-      if ((description.toLowerCase().match(/\p{L}+/gu) ?? []).some(word => word.replace(/s$/u, "") === object)) found.push({ index, said: words });
+      if ((description.toLowerCase().match(/\p{L}+/gu) ?? []).some(word => objects.includes(word.replace(/s$/u, "")))) found.push({ index, said: words });
     }
   }
   return found;
