@@ -36,6 +36,7 @@
         "packages/ai/src/redteam/no-punctuation-findings.v1.json",
         "packages/ai/src/redteam/no-punctuation.test.ts",
         "packages/ai/src/redteam/room-walk.test.ts",
+        "packages/ai/src/redteam/rt-fix-21-speed.test.ts",
         "packages/ai/src/redteam/rt-fix-21.test.ts",
         "packages/ai/src/redteam/spoken-direct-offer.test.ts",
         "packages/ai/src/redteam/spoken-named-recap.test.ts",
