@@ -85,7 +85,7 @@ describe("OperativeAccessApplication", () => {
     expect(statements.some(s => s.sql.includes("operative_site_session"))).toBe(false);
   });
 
-  it("redeem: a session also links a practice session in the same transaction (C4b, 0796); a refusal never does", async () => {
+  it("redeem: a session also links a practice session in the same transaction (C4b, 0798); a refusal never does", async () => {
     const { provider, statements } = fakeProvider(sql => sql.includes("redeem_begin")
       ? [{ code_id: "01960000-0000-4000-8000-000000000001", key_version: 1, rate_limited: false }]
       : sql.includes("redeem_finish") ? [{ outcome: "session" }] : []);

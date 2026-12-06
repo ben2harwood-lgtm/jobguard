@@ -387,7 +387,7 @@ it("spent redeem window rows expire for every address, not just the one redeemin
   expect((await redeem(part(8), "WRONGWRONGWR", now, 3)).outcome).toBe("rate_limited");
 });
 
-// ---- C4b (0796): the redeem transaction also mints a linked contractor practice session ----
+// ---- C4b (0798): the redeem transaction also mints a linked contractor practice session ----
 async function redeemLinked(selector: string, secret: string, prior: string | null = null) {
   return tx(async c => {
     const r = await redeemIn(c, selector, secret, ip(), 10, prior);

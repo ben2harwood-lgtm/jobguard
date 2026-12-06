@@ -1500,9 +1500,9 @@ tenant-wide admin, last 7 days; `inboundRejected` for finance). `app.connector_e
 Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke the
 grants while keeping the rows.
 
-### 0796 — C4b operative site session (Enterprise R1 C, RED identity)
+### 0798 — C4b operative site session (Enterprise R1 C, RED identity)
 
-`0796_operative_site_session.sql` lets a phone that redeemed an operative access code (0792) use the contractor
+`0798_operative_site_session.sql` lets a phone that redeemed an operative access code (0792) use the contractor
 site screens. `identity.operative_site_session(p_identity_session, p_practice)` is a SECURITY DEFINER owned by
 `jobguard_migration` with EXECUTE for `jobguard_identity` only. On a synthetic database, for a live operative
 session made in the same transaction (the redeem), it inserts one `control_plane.contractor_practice_session`

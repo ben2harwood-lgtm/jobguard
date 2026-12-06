@@ -1,5 +1,5 @@
 {
-  "migration": "0796_operative_site_session.sql",
+  "migration": "0798_operative_site_session.sql",
   "lp0": [
     {
       "section": "groups",
@@ -26,7 +26,7 @@
           "LP-12": "Identity-to-practice bridge definer and trigger custody reviewed; the link table has no runtime privilege."
         },
         "sources": [
-          "packages/db/migrations/0796_operative_site_session.sql",
+          "packages/db/migrations/0798_operative_site_session.sql",
           "apps/api/src/auth/operative-access.ts"
         ],
         "tests": [
@@ -56,7 +56,7 @@
           "LP-12": "Identity-to-practice bridge definer and trigger custody reviewed; the link table has no runtime privilege."
         },
         "sources": [
-          "packages/db/migrations/0796_operative_site_session.sql",
+          "packages/db/migrations/0798_operative_site_session.sql",
           "apps/api/src/auth/operative-access.ts"
         ],
         "tests": [

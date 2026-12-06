@@ -70,7 +70,7 @@ beforeAll(async () => {
         "_connector_exceptions.sql",
         // 0795 (EP-D6b refusal log) replaces the 0793 read and uses the LP-11 policy tenant, so it is deferred with 0793.
         "_connector_refusal_log.sql",
-        // 0796 (C4b operative site session) links 0792 operative sessions and uses LP-11 audit scopes, so it is deferred with 0792.
+        // 0798 (C4b operative site session) links 0797 operative sessions and uses LP-11 audit scopes, so it is deferred with 0792.
         "_operative_site_session.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);

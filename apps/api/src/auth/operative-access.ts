@@ -187,7 +187,7 @@ export class OperativeAccessApplication {
         [begin.code_id, selector, candidate, sessionId, this.provider.digest(`session:${sessionToken}`), csrfToken,
           prior && previous.sessionToken ? this.provider.digest(`session:${previous.sessionToken}`) : null])).rows[0];
       if (finish?.outcome !== "session") return "refused" as const;
-      // C4b (0796): in the same transaction, a practice session bound to the same membership, so the
+      // C4b (0798): in the same transaction, a practice session bound to the same membership, so the
       // contractor site screens (which authenticate jg_session) work for this operative. Same expiry;
       // revoking the identity session revokes it.
       await client.query("SELECT identity.operative_site_session($1,$2)", [sessionId, siteToken]);
