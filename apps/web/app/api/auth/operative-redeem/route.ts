@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import { identityCookieOptions, identitySessionCookieName, identityStatus } from "@jobguard/api/identity";
 import { identityApplication, identityClientAddress } from "../../../lib/identity-server";
 import { pilotIdentityRequest } from "../../../lib/pilot-identity-server";
+import { practiceCookieOptions } from "../../../lib/linked-practice-entry";
+const operativeSessionSeconds = 12 * 60 * 60;
 
 // C4: anonymous one-time code redeem from the operative's phone. Origin-checked, charged to the
 // Cloudflare client address window, and a uniform INVALID_CODE for every refusal. A live prior session
@@ -21,7 +23,9 @@ export async function POST(request: Request) {
       { sessionToken: previous, csrfToken: request.headers.get("x-csrf-token") ?? undefined });
     const response = NextResponse.json({ version: "operative-signed-in.v1", environment: application.environment, csrfToken: session.csrfToken },
       { headers: { "Cache-Control": "no-store" } });
-    response.cookies.set(identitySessionCookieName(), session.sessionToken, { ...identityCookieOptions, maxAge: identityCookieOptions.maxAge / 1000 });
+    // Both credentials live 12 hours, like the database sessions (C4b; the identity cookie was 24 h).
+    response.cookies.set(identitySessionCookieName(), session.sessionToken, { ...identityCookieOptions, maxAge: operativeSessionSeconds });
+    response.cookies.set("jg_session", session.siteToken, { ...practiceCookieOptions(new URL(request.url).protocol === "https:"), maxAge: operativeSessionSeconds });
     return response;
   } catch (error) { const { code, status } = identityStatus(error); return NextResponse.json({ code }, { status, headers: { "Cache-Control": "no-store" } }); }
 }
