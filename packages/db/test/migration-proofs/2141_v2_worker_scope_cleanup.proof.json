@@ -1,6 +1,0 @@
-{
-  "migration": "2141_v2_worker_scope_cleanup.sql",
-  "lp0": [],
-  "upgrade": [],
-  "tenancy": []
-}

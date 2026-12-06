@@ -8850,9 +8850,9 @@ test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async 
   assert.deepEqual(fn, { prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false });
 });
 
-// LP11-SCOPE-DEADLOCK (migration 2141): the worker-scope cleanup skips expired rows another transaction holds,
+// LP11-SCOPE-DEADLOCK (migration 2145): the worker-scope cleanup skips expired rows another transaction holds,
 // so opening a scope never waits on one, and two workers can't deadlock through it (the 40P01 seed flake).
-const scopeSql = readFileSync(new URL("../../packages/db/migrations/2141_v2_worker_scope_cleanup.sql", import.meta.url), "utf8");
+const scopeSql = readFileSync(new URL("../../packages/db/migrations/2145_v2_worker_scope_cleanup.sql", import.meta.url), "utf8");
 const scopeRoutine = "app.lp11_open_worker_scope";
 const scopeCleanup = {
   main: " DELETE FROM control_plane.lp11_worker_scope WHERE expires_at<=clock_timestamp();\n",
@@ -8864,7 +8864,7 @@ test("LP11-SCOPE-DEADLOCK parity: the live routine is main's body with only the 
   const main = mainDefinition(scopeRoutine);
   assert.equal(main.body.split(scopeCleanup.main).length, 2, "main's cleanup line appears exactly once");
   const expected = main.body.replace(scopeCleanup.main, scopeCleanup.v2);
-  assert.equal(v2Definition(scopeRoutine, "2141_v2_worker_scope_cleanup.sql").body, expected, "2141 carries main's body with one change");
+  assert.equal(v2Definition(scopeRoutine, "2145_v2_worker_scope_cleanup.sql").body, expected, "2145 carries main's body with one change");
   const live = await q99Catalog(scopeRoutine);
   assert.equal(live.prosrc, expected);
   assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl],
@@ -8907,7 +8907,7 @@ test("LP11-SCOPE-DEADLOCK: a worker holding an advisory lock opens a scope past 
     [expiredXid])).rows[0].n, 0, "the expired row is gone once its holder commits");
 });
 
-test("LP11-SCOPE-DEADLOCK: an expired row nobody holds goes on the next scope open, and 2141 is safe to run twice", async () => {
+test("LP11-SCOPE-DEADLOCK: an expired row nobody holds goes on the next scope open, and 2145 is safe to run twice", async () => {
   const { rows: [signal] } = await admin.query("SELECT action_id, tenant_id FROM infrastructure.outbox_signal ORDER BY action_id LIMIT 1");
   await admin.query(`INSERT INTO control_plane.lp11_worker_scope VALUES ('2'::xid8, $1, $2, 'jobguard_v2_actions',
     clock_timestamp() - interval '1 minute') ON CONFLICT (transaction_id) DO NOTHING`, [signal.action_id, signal.tenant_id]);

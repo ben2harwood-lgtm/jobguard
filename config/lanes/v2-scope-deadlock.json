@@ -5,11 +5,11 @@
       "branches": [
         "claude/project-thread-trp08u-scopelock"
       ],
-      "note": "RED (definer path). LP11-SCOPE-DEADLOCK, migration 2141: V2-gated redefine of main's app.lp11_open_worker_scope so its expired-row cleanup skips rows another worker holds (FOR UPDATE SKIP LOCKED). Fixes the 40P01 seed flake. Main's migrations unchanged; signature, owner, security and grants unchanged.",
+      "note": "RED (definer path). LP11-SCOPE-DEADLOCK, migration 2145: V2-gated redefine of main's app.lp11_open_worker_scope so its expired-row cleanup skips rows another worker holds (FOR UPDATE SKIP LOCKED). Fixes the 40P01 seed flake. Main's migrations unchanged; signature, owner, security and grants unchanged.",
       "allow": [
-        "packages/db/migration-notes/2141_v2_worker_scope_cleanup.md",
-        "packages/db/migrations/2141_v2_worker_scope_cleanup.sql",
-        "packages/db/test/migration-proofs/2141_v2_worker_scope_cleanup.proof.json",
+        "packages/db/migration-notes/2145_v2_worker_scope_cleanup.md",
+        "packages/db/migrations/2145_v2_worker_scope_cleanup.sql",
+        "packages/db/test/migration-proofs/2145_v2_worker_scope_cleanup.proof.json",
         "packages/db/test/purchase-order-audit.integration.test.ts",
         "tools/v2/bootstrap.mjs",
         "tools/v2/seed.integration.test.mjs"
