@@ -20,6 +20,7 @@
         "apps/web/next.config.mjs",
         "apps/web/playwright.v2-k3.config.ts",
         "apps/web/v2-browser/friday-update.browser.ts",
+        "packages/core/src/watchdog.ts",
         "packages/db/migration-notes/2130_v2_friday_update.md",
         "packages/db/migrations/2130_v2_friday_update.sql",
         "packages/db/src/index.ts",

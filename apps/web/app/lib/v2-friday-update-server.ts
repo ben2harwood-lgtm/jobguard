@@ -17,11 +17,14 @@ export async function fridayUpdateRequest(request: Request, jobId: string) {
     const credentials = await identityCredentials(request);
     const session = await identity.session(credentials.sessionToken);
     if (session.memberships.length !== 1 || session.memberships[0]?.role !== "owner") throw new Error("NOT_FOUND");
-    try { await resolveVerifiedTenantContext(identity.provider, {
-      sessionToken: credentials.sessionToken, requestedTenantId: session.memberships[0].tenantId,
-      csrfToken: request.method === "GET" ? session.csrfToken : credentials.csrfToken,
-      origin: request.method === "GET" ? identity.allowedOrigin : request.headers.get("origin") ?? undefined,
-    }, identity.allowedOrigin); } catch { throw new Error("NOT_FOUND"); }
+    try {
+      const context = await resolveVerifiedTenantContext(identity.provider, {
+        sessionToken: credentials.sessionToken, requestedTenantId: session.memberships[0].tenantId,
+        csrfToken: request.method === "GET" ? session.csrfToken : credentials.csrfToken,
+        origin: request.method === "GET" ? identity.allowedOrigin : request.headers.get("origin") ?? undefined,
+      }, identity.allowedOrigin);
+      if (context.tenantId !== session.memberships[0].tenantId) throw new Error("NOT_FOUND");
+    } catch { throw new Error("NOT_FOUND"); }
     const application = new FridayUpdateApplication(syntheticPool(), (await cookies()).get("jg_session")?.value);
     if (request.method === "GET") {
       const query = fridayQueryV1.parse(Object.fromEntries(new URL(request.url).searchParams));
