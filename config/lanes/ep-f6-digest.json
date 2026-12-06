@@ -14,6 +14,7 @@
         "packages/core/src/enterprise-dashboard-stored-billing.ts",
         "packages/core/src/enterprise-dashboard.ts",
         "packages/db/src/enterprise-dashboard-queries.ts",
+        "packages/db/test/enterprise-dashboard-bounded-billing.integration.test.ts",
         "packages/db/test/enterprise-dashboard-bounded.integration.test.ts"
       ]
     }

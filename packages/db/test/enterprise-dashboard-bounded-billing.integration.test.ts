@@ -68,6 +68,13 @@ async function bounded(s: string, query: ReturnType<typeof q>) {
   return new EnterpriseDashboardRepository(c.runtime).readBilling(await contractorSessionContext(c.runtime, s), s, query);
 }
 const withoutHashes = <T extends { inputHash: string; outputHash: string }>({ inputHash: _i, outputHash: _o, ...rest }: T) => rest;
+/** The drill digest is SQL-only (the reference projection hashes different bytes by design); its own test is below. */
+const comparable = <T extends { inputHash: string; outputHash: string; drilldown: { digest?: string } | null }>(result: T) => {
+  const rest = withoutHashes(result);
+  if (!rest.drilldown) return rest;
+  const { digest: _d, ...drilldown } = rest.drilldown;
+  return { ...rest, drilldown };
+};
 
 it("EP-F6 billed and paid totals, groups and pages from the database equal the previous projection", async () => {
   const { viewer } = await billedWorld();
@@ -79,7 +86,7 @@ it("EP-F6 billed and paid totals, groups and pages from the database equal the p
   for (const query of [q("operative"), q("team"), q("period"), q("client"), q("operative", { offset: 1, limit: 1 }),
     q("operative", { from: "2099-01-01T00:00:00Z", until: "2099-02-01T00:00:00Z" })]) {
     const result = await bounded(viewer, query);
-    expect(withoutHashes(result)).toEqual(withoutHashes(await reference(viewer, query)));
+    expect(comparable(result)).toEqual(comparable(await reference(viewer, query)));
     expect(result.inputHash).toMatch(/^[a-f0-9]{64}$/u);
   }
 });
@@ -111,6 +118,26 @@ it("EP-F6 160 paid invoices with different gross totals sum exactly, with no sin
   expect(all.totals.paid.count).toBe(160);
   expect(all.totals.paid.exactPence.denominator.length).toBeGreaterThan(400);
   for (const query of [q("operative"), q("period"), q("operative", { drilldown: { stage: "paid", offset: 150, limit: 20 } })]) {
-    expect(withoutHashes(await bounded(viewer, query))).toEqual(withoutHashes(await reference(viewer, query)));
+    expect(comparable(await bounded(viewer, query))).toEqual(comparable(await reference(viewer, query)));
   }
 }, 900_000);
+
+it("EP-F6 a paid drill page carries a digest of the whole paid list: a receipt behind the reader that keeps the total and first page changes it (pre-review P2 on #1232)", async () => {
+  const { f, viewer } = await billedWorld();
+  const page = async (offset: number) => (await bounded(viewer, q("operative", { drilldown: { stage: "paid", offset, limit: 1 } }))).drilldown!;
+  const [first, second] = [await page(0), await page(1)];
+  expect(first.total).toBe(3);
+  expect(first.digest).toMatch(/^[a-f0-9]{64}$/u);
+  expect(second.digest).toBe(first.digest); // one figure, one list: the same digest on every page
+  // A second receipt on a paid extra that is NOT on the first page: same rows, same first page, a different later amount.
+  const later = second.contributions[0]! as { jobId: string; extraId: string; exactPence: unknown };
+  expect(later.extraId).not.toBe((first.contributions[0] as { extraId: string }).extraId);
+  await f.repo.import(f.ctx, f.session, later.jobId, f.importInput([f.event("paid", { invoiceNumber: `INV-${later.extraId}`, effectiveAt: "2026-10-05T12:00:00Z",
+    reconciliationId: `fictional-second-${later.extraId}`, amount: { netPence: 100, vatPence: 20, grossPence: 120 } })]));
+  const [after, afterSecond] = [await page(0), await page(1)];
+  expect(after.total).toBe(first.total);
+  expect(after.contributions).toEqual(first.contributions);
+  expect(afterSecond.contributions[0]).not.toEqual(later); // the change really is behind the first page
+  expect(after.digest).not.toBe(first.digest);
+  expect(afterSecond.digest).toBe(after.digest);
+});

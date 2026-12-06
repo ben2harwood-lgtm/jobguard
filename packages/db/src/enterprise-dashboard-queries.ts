@@ -344,7 +344,7 @@ SELECT EXISTS(SELECT 1 FROM grants) authorized,
   'contributions',coalesce((SELECT jsonb_agg(${contributionJson("r")} ORDER BY ${order("r")}) FROM ranked r CROSS JOIN sel
    WHERE r.stage_rank<=(sel.p->>'pageLimit')::bigint),'[]'::jsonb),
   'drilldown',(SELECT CASE WHEN jsonb_typeof(sel.p->'drill')='object' THEN jsonb_build_object('total',(SELECT count(*) FROM drill),
-   'digest',${drillDigest("drill", "concat_ws('|',d.stage,d.job_id,d.k1,d.k2,array_to_string(d.extra_ids,','),array_to_string(d.source_ids,','),coalesce(d.value::text,'-'),coalesce(d.grp,'-'))")},
+   'digest',${drillDigest("drill", "concat_ws('|',d.stage,coalesce(d.job_id::text,'-'),coalesce(d.k1::text,'-'),coalesce(d.k2::text,'-'),array_to_string(d.extra_ids,',','-'),array_to_string(d.source_ids,',','-'),coalesce(d.value::text,'-'),coalesce(d.grp,'-'))")},
    'contributions',coalesce((SELECT jsonb_agg(${contributionJson("d")} ORDER BY d.drill_rank) FROM drill d
     WHERE d.drill_rank>(sel.p->'drill'->>'offset')::bigint AND d.drill_rank<=(sel.p->'drill'->>'offset')::bigint+(sel.p->'drill'->>'limit')::bigint),'[]'::jsonb)) END FROM sel)
  ) END report,
