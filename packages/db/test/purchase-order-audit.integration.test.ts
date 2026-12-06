@@ -56,6 +56,8 @@ beforeAll(async () => {
         "_v2_calendar_feed.sql",
         // V2-E1 open facts.
         "_v2_open_fact.sql",
+        // V2-K3 Friday update, provisioned by the V2 bootstrap.
+        "_v2_friday_update.sql",
         // V2-E2 fact replies.
         "_v2_fact_reply.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
