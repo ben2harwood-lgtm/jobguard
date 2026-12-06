@@ -44,14 +44,16 @@ describe("RT-FIX-21 item 13: take out / take down are work, never timing", () =>
 });
 
 describe("RT-FIX-21 item 13 (recogniser variants): past-tense verbs are work", () => {
-  const firsts = ["remove the old kitchen", "removed the old kitchen"], thirds = ["tile the bathroom floor", "tiled the bathroom floor", "tile the bathroom fly"];
-  it.each(firsts.flatMap(first => thirds.map(third => [first, third] as const)))("SPOKEN-QUOTE-REAL accepted variant: %s / %s", (first, third) => {
-    const text = `${first} for four hundred pounds fit six new doors and ${third} for two hundred pounds`;
+  const firsts = ["remove the old kitchen", "removed the old kitchen"], seconds = ["fit six new doors", "fit six new board"];
+  const thirds = ["tile the bathroom floor", "tiled the bathroom floor", "tile the bathroom fly"];
+  it.each(firsts.flatMap(first => seconds.flatMap(second => thirds.map(third => [first, second, third] as const))))("SPOKEN-QUOTE-REAL accepted variant: %s / %s / %s", (first, second, third) => {
+    const text = `${first} for four hundred pounds ${second} and ${third} for two hundred pounds`;
     const lines = rows(text);
-    expect(lines.map(row => [row.description, row.price])).toEqual([[first, 40000], ["fit six new doors", null], [third, 20000]]);
+    expect(lines.map(row => [row.description, row.price])).toEqual([[first, 40000], [second, null], [third, 20000]]);
     // 7289182821: every row's quantity too; the doors row counts 6 with its price open, the £200 stays on the tiling.
     expect(lines.map(row => row.quantity)).toEqual(["1", "6", "1"]);
     expect(lines.map(row => row.total)).toEqual([40000, null, 20000]);
+    expect(capture(text).lines[1]!.unit.value).toBe(second.replace(/^fit six /u, ""));
     expect(capture(text).title.value).not.toMatch(/kitchen/iu);
   });
 });
