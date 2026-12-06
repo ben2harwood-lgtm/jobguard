@@ -1,4 +1,4 @@
-# 2118 · V2 firm policy speed
+# 2135 · V2 firm policy speed
 
 The checked V2 bootstrap applies this migration straight after 2106. The shared runner leaves any database that is
 not the V2 local database, or lacks 2106's policy and function, untouched.
@@ -6,7 +6,7 @@ not the V2 local database, or lacks 2106's policy and function, untouched.
 It changes no table, grant, row or answer. It redefines two things 2106 made:
 
 - `app.v2_firm_owns_imported_job(t, j)` gives the same answer from the other end. 2106 walked forward from every job
-  the bound firm owns, through every import, and then asked whether `j` was among them. 2118 walks back from `j`: an
+  the bound firm owns, through every import, and then asked whether `j` was among them. 2135 walks back from `j`: an
   imported job with no practice session of its own steps to the job it was imported from, using the same links as
   2106 (a v3 import row, or, when there is none, v1's frozen parties and its succeeded adopt receipt). It stops at a
   job that names a practice session, and `j` is the firm's when that session is the firm's. Each imported job has
@@ -23,10 +23,10 @@ had reached about 192 s against its 240 s limit.
 
 Rerunning is safe: both statements replace what is there.
 
-Recovery: if a firm's job visibility is ever wrong after 2118, do not hand-restore 2106's definitions, because the next
-bootstrap reapplies 2118. Ship a corrective V2 migration numbered after 2118 that restores 2106's
+Recovery: if a firm's job visibility is ever wrong after 2135, do not hand-restore 2106's definitions, because the next
+bootstrap reapplies 2135. Ship a corrective V2 migration numbered after 2135 that restores 2106's
 `app.v2_firm_owns_imported_job` body and `v2_practice_firm` policy (or the corrected rule), add it to
-`tools/v2/bootstrap.mjs` straight after 2118, and update `tools/v2/firm-lock/guard.mjs` and the Q89/Q96 seed cases to
+`tools/v2/bootstrap.mjs` straight after 2135, and update `tools/v2/firm-lock/guard.mjs` and the Q89/Q96 seed cases to
 pin the corrected rule.
 
-Renumbered from 2115 to 2118 on 4 Dec 2026 to sit above v2/main (2116, 2117); SQL unchanged.
+Renumbered from 2115 to 2118 on 4 Dec 2026, then to 2135 on 6 Dec 2026 to sit above v2/main (2124, 2125) and the register's claims; SQL unchanged.

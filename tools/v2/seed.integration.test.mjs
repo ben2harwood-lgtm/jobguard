@@ -4237,7 +4237,7 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
 // Desktop Codex P1 at 25f7a553: the firm key also checks the bound session is still in date, so it must be checked per
 // row. A read that starts before the session expires returns nothing more once it has. (Expiry, not revocation: the
 // binding holds the session row FOR SHARE, so a revocation waits for the read's transaction to end.)
-test("2118 review: a firm's job read that outlives its session's expiry returns no more rows", async () => {
+test("2135 review: a firm's job read that outlives its session's expiry returns no more rows", async () => {
   await draftForPlan(); await draftForPlan(); await draftForPlan();
   const { sessionId } = await signIn("builder");
   const { context } = await authenticatePracticeSession(runtime, sessionId);
@@ -4269,13 +4269,13 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const before = await policy();
   assert.equal(before.length, 1);
   assert.match(before[0].q, /v2_firm_owns_imported_job/u);
-  // The stack runs 2118 straight after 2106, so a rerun of both leaves the policy as it was.
+  // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2118_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policy(), before);
-  assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2118 review: the firm key is a live call per row, not cached");
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2118_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
-  assert.deepEqual(await policy(), before, "2118 reruns without change");
+  assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policy(), before, "2135 reruns without change");
 });
 
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
