@@ -152,8 +152,9 @@ BEGIN
  firm:=app.current_firm_profile_key();
  IF firm IS NULL OR left(firm,9)<>'practice:' THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  SELECT * INTO job FROM app.job WHERE tenant_id=t AND id=j;
- IF job.id IS NULL OR NOT CASE WHEN job.practice_session_digest IS NOT NULL THEN firm='practice:'||job.practice_session_digest
-   WHEN job.provenance='imported' THEN app.v2_firm_owns_imported_job(t,j) ELSE false END
+ -- (No CASE here: a CASE inside a routine made in this DO block breaks the outer block's statement scan.)
+ IF job.id IS NULL OR NOT coalesce((job.practice_session_digest IS NOT NULL AND firm='practice:'||job.practice_session_digest)
+   OR (job.practice_session_digest IS NULL AND job.provenance='imported' AND app.v2_firm_owns_imported_job(t,j)),false)
  THEN RAISE EXCEPTION 'SNAG_NOT_FOUND' USING ERRCODE='42501'; END IF;
  RETURN actor;
 END $fn$;
