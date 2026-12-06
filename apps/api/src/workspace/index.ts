@@ -153,3 +153,5 @@ export { CalendarFeedApplication, type CalendarFeed } from "./calendar-feed.appl
 export * from "./friday-update.application.js";
 // V2-E3: stock position.
 export * from "./stock.application.js";
+// V2-E4: afternoon check.
+export * from "./afternoon-check.application.js";

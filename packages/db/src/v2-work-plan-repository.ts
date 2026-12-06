@@ -162,9 +162,23 @@ export class WorkPlanRepository {
   }
 
   async edit(context: VerifiedTenantContext, jobId: string, sessionId: string, input: WorkPlanEdit) {
-    const command = workPlanEditV1.parse(input);
-    const key: PlanKey = [context.tenantId, jobId, command.quoteRevisionId];
+    return withTenant(this.pool, context, database => this.editIn(database, context.tenantId, jobId, sessionId, input));
+  }
+
+  // V2-E4: several edits that stand or fall together (a proposed swap moves two tasks). Each is the same
+  // edit as above, in order, in one transaction: a version conflict on any rolls back every one.
+  async editTogether(context: VerifiedTenantContext, jobId: string, sessionId: string, inputs: readonly WorkPlanEdit[]) {
     return withTenant(this.pool, context, async database => {
+      const receipts: EditReceipt[] = [];
+      for (const input of inputs) receipts.push(await this.editIn(database, context.tenantId, jobId, sessionId, input));
+      return receipts;
+    });
+  }
+
+  private async editIn(database: TenantTransaction, tenantId: string, jobId: string, sessionId: string, input: WorkPlanEdit) {
+    const command = workPlanEditV1.parse(input);
+    const key: PlanKey = [tenantId, jobId, command.quoteRevisionId];
+    {
       const { $client: client } = database;
       const digest = createHash("sha256").update(sessionId).digest("hex");
       const { rows: [editor] } = await client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id", [digest]);
@@ -222,8 +236,8 @@ export class WorkPlanRepository {
         JSON.stringify(command.changes), editor.id, extra]);
       // A replay returned above, so each recorded edit appends exactly one event in this transaction.
       await this.audit(database, editor.id, jobId, command, saved!.version, extra);
-      return saved;
-    });
+      return saved!;
+    }
   }
 
   private audit(database: TenantTransaction, actor: string, jobId: string, command: WorkPlanEdit, planVersion: number,
