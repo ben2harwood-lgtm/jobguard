@@ -2,7 +2,7 @@
   "version": "enterprise-r1-acceptance.v1",
   "scenario": {
     "document": "docs/planning/enterprise-r1-shared-scenario-v1.md",
-    "pinnedSha": "9548b6284f61295186451c3bffbac5c3687aa0fe"
+    "pinnedSha": "24bb45f19ff23f989394f889f13c77cf75a0d4a1"
   },
   "synthetic": true,
   "cast": {
@@ -212,7 +212,7 @@
           "expect": "A duplicate link made against a stale request id is refused.",
           "status": "pending",
           "dependsOn": [
-            "#1190 (migration 0791) duplicate-link binding to the displayed request id"
+            "mark-duplicate.v1 binding to the displayed request id (not built; the withdraw binding landed alone as 0796)"
           ]
         }
       ]
