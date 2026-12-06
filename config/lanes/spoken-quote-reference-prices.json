@@ -30,6 +30,7 @@
         "packages/ai/src/redteam/conversation-rates.test.ts",
         "packages/ai/src/redteam/conversation-reference.test.ts",
         "packages/ai/src/redteam/conversation-room-move.test.ts",
+        "packages/ai/src/redteam/corpus/RT-01-money-words.v1.json",
         "packages/ai/src/redteam/corpus/RT-04-structure.v1.json",
         "packages/ai/src/redteam/detached-comparison.test.ts",
         "packages/ai/src/redteam/no-punctuation-findings.v1.json",

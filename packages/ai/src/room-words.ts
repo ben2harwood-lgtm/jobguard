@@ -6,8 +6,10 @@ const ORDINAL = "(?:one|two|three|four|five|[1-5])(?![\\d.,]|\\s*(?:k|grand|poun
 export const roomPart = `(?:(?:${QUALIFIER})\\s+)?(?:bedroom\\s+${ORDINAL}|${ROOM})(?:\\s+(?:upstairs|downstairs)(?![\\p{L}]))?`;
 /** "In the kitchen rip out …", "Upstairs bathroom strip out", "then the hallway paint …": the room words before the work. */
 /** "Now the hall", "back in the kitchen", "moving on to the landing": words that walk the builder into a room. */
-const MOVE = "(?:now|next|back|(?:(?:we|i)['’]?(?:re|m)\\s+)?(?:moving|going|heading|popping|walking|stepping)(?:\\s+(?:on|back|over|through|up|down))?|move\\s+on)";
-const moveLead = `(?:(?:${MOVE}[\\s,]+)+(?:(?:in(?:to)?|to|on\\s+to|onto)\\s+)?(?:the\\s+)?)`;
+const MOVE = "(?:now|next|(?:(?:we|i)['’]?(?:re|m)\\s+)?(?:moving|going|heading|popping|walking|stepping)(?:\\s+(?:on|back|over|through|up|down))?|move\\s+on)";
+// At most three cue words (#1260 pre-review P1: an unbounded run made repeated cue words quadratic). A bare "back" is a
+// move only before in/into/to ("back in the kitchen"); "the back porch" and "back bedroom" stay rooms.
+const moveLead = `(?:(?:(?:${MOVE}[\\s,]+){1,3}(?:back\\s+)?|back\\s+(?=(?:in(?:to)?|to|on\\s+to|onto)\\s))(?:(?:in(?:to)?|to|on\\s+to|onto)\\s+)?(?:the\\s+)?)`;
 export const roomLead = `(?:(?:right|ok|okay|so|um|er|well)[\\s,]+)*(?:(?:and\\s+)?(?:then\\s+)?${moveLead}?(?:(?:in|on|up on|at)\\s+)?(?:the\\s+)?|out the\\s+)`;
 /** A clause that only names a room ("In the kitchen", "Upstairs bathroom", "Out the back"): it opens the room for what follows. */
 export const roomOnly = new RegExp(`^${roomLead}(${roomPart}(?:\\s+and\\s+(?:the\\s+)?${roomPart})?|back|front)(?:[\\s,]+(?:now|then|next))?[\\s,:-]*$`, "iu");
@@ -23,12 +25,12 @@ export function hideRoomNumbers(text: string): string {
 
 /** Words after a room name that show it is the thing being worked on ("the hall ceiling"), not a room change. */
 const NOT_WORK = "walls?|ceilings?|floors?|doors?|windows?|radiators?|lights?|sockets?|skirting|units?|carpets?|tiles?|taps?|sinks?|baths?|showers?|toilets?|worktops?|cupboards?|fences?|gates?|sheds?|paths?|and|or|is|are|was|were|has|have|had|needs?|will|would|should|can|could|comes?|total|itself|too|as|same|of|for|at|with|which|that|where";
-const roomMove = new RegExp(`(^|\\s)((?:(?:and\\s+)?(?:then\\s+)?${moveLead}(?:(?:in|on)\\s+(?:the\\s+)?)?|^(?:(?:right|ok|okay|so|um|er|well)\\s+)*(?:(?:in|on)\\s+)?(?:the\\s+)?)${roomPart})(?=\\s+(?!(?:${NOT_WORK})(?![\\p{L}]))\\p{L})`, "giu");
+const roomMove = new RegExp(`(^|\\s)((?:(?:and\\s+)?(?:then\\s+)?${moveLead}(?:(?:in|on)\\s+(?:the\\s+)?)?|^(?:(?:right|ok|okay|so|um|er|well)\\s+)*(?:(?:in|on)\\s+)?(?:the\\s+)?|(?<=(?:\\d|pounds|quid)\\s))${roomPart})(?=\\s+(?!(?:${NOT_WORK})(?![\\p{L}]))\\p{L})`, "giu");
 /**
  * The on-device recogniser often hears a British "hall" as "whole". Only straight after a room-change cue, and only when
  * work words follow ("now the whole skim the ceiling", never "now the whole job"), is it read as the hall. Same length.
  */
-const heardWhole = new RegExp(`(?<![\\p{L}])(?:and\\s+)?(?:then\\s+)?${moveLead}(?:(?:in|on)\\s+(?:the\\s+)?)?(whole)(?=\\s+(?!(?:${NOT_WORK}|job|jobs|house|home|thing|things|lot|place|property|way|day|week|room|rooms|floor|price|quote|amount|cost|bill|area|side|front|back|of)(?![\\p{L}]))\\p{L})`, "giu");
+const heardWhole = new RegExp(`(?<![\\p{L}])(?:and\\s+)?(?:then\\s+)?${moveLead}(?:(?:in|on)\\s+(?:the\\s+)?)?(whole)(?=\\s+(?!(?:${NOT_WORK}|${roomPart}|upstairs|downstairs|job|jobs|house|home|thing|things|lot|place|property|way|day|week|room|rooms|floor|price|quote|amount|cost|bill|area|side|front|back|of)(?![\\p{L}]))\\p{L})`, "giu");
 export function misheardHalls(text: string): string[] {
   return Array.from(text.matchAll(heardWhole), found => found[0].trim());
 }

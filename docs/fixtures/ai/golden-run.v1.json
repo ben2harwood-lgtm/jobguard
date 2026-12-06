@@ -8,7 +8,8 @@
   "implementationSha256": {
     "packages/core/src/capture.ts": "89641a92fbc0fd2bef328a8534dc523472ac31fc23827b07115bf422a7c645cf",
     "packages/ai/src/capture.ts": "febb8a6c3a8a8328ff8d6742cf63ab5e9b1148c057c902ab3a63a4b9aa36c3dc",
-    "packages/ai/src/capture-fixture-parser.ts": "c72a0106e779dc15d917b6564b3cd2b352f738e32f7cae38077cefe707f39c81",
+    "packages/ai/src/capture-fixture-parser.ts": "e6e9cd6d5a57c313a4c3aad06b22ee09341c9a11b00f3fafe5f6cc23743bf665",
+    "packages/ai/src/room-words.ts": "15ead7a68528c9689e6cc072809c358c589c0d8b67e67f90cf12c9f88af45838",
     "packages/ai/src/named-price-recap.ts": "b57f6aa7822f948759eb432735aa02c33b7666b3e8412c311633266fdfefc925",
     "packages/ai/src/conversation-open-work.ts": "f313e62b68f93fbad1d70dc41fc7e3415970026920d1523907107eb6b5b18b15",
     "packages/ai/src/field-price-recap.ts": "451b8a8a06feeeb0526f897e3b8356334c6334c34f90b755ab34f85ab14b5f2a",
@@ -17,7 +18,7 @@
     "packages/ai/src/types.ts": "5ec490f7e93cecadb3c6e672beb9eebf23e53f2acaf99bfde83e5f585b4b0911",
     "packages/ai/src/capture-evaluation.ts": "4bcecbf1c87f34dcc7e4d3d13dfeae069d31aad2e22201b7b1ef85d5b5f20eaf",
     "packages/ai/src/evaluation-runner.ts": "e4b9cdb8f6f51cd1e3eff4f5338dd5f09aedc081e0c7150fcb77d1cd5fefb65a",
-    "packages/ai/src/golden-run-record.ts": "448ac18348e12c536282550b7d660d5d19df140ad5cad1901e9c35b15b827328"
+    "packages/ai/src/golden-run-record.ts": "f9c8ef88542eb4306d2e02bbded90641a7589ea7fd2e9fc29f3a92f7eb75e6c9"
   },
   "schema": "jobguard-capture-evaluation/1",
   "status": "PASS",
