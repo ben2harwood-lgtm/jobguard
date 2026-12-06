@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4b-plan": {
+      "branches": [
+        "claude/ep-c4b-plan-41auxy"
+      ],
+      "note": "EP-C4b plan only (redeemed operative uses the site screens; owner roster + phone redeem pages). Docs only.",
+      "allow": [
+        "docs/planning/enterprise-r1-c4b-operative-site-plan.md"
+      ]
+    }
+  }
+}

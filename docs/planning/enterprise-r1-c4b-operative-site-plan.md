@@ -1,0 +1,68 @@
+# EP-C4b: a redeemed operative can use the site screens, plus the owner and phone pages (plan, rev 1)
+
+Status: plan for review. Follows C4 (PR #1213, migration 0792). Closes desktop round 2 P1-1 on #1204, which was narrowed to "do this with the C4 UI", and the C4 UI follow-ups (owner roster screen, phone redeem page, journey test).
+Scope: synthetic demo only, like C4 (`OPERATIVE_SYNTHETIC_ONLY` everywhere else). Migration `0796` (reserved when the build starts; it is not taken now).
+
+## 1. The gap
+
+A code-only operative who redeems a code gets an identity session (`jobguard_session` cookie, `identity.session` plus `identity.operative_session` bound to one membership). Every contractor site route (`/api/contractor/site/jobs`, log an extra, visits) authenticates through `contractorSessionContext`, which reads the **practice** session cookie `jg_session` (`control_plane.contractor_practice_session`). So a redeemed operative is signed in but cannot see their assigned jobs. The two-hop journey "owner adds operative, operative types code, operative logs an extra" fails at the second hop.
+
+## 2. Options considered
+
+1. **Teach every contractor route a second principal** (identity session resolved to a membership). This touches about 66 route verbs, `ContractorRepository.resolveSession` and every definer that takes the practice digest, so it is RED everywhere. Rejected for R1.
+2. **Redeem also mints a practice session bound to the same membership** (chosen). All contractor authorisation stays exactly as it is today: membership active, contractor revocation, role and scope, assignment. The new code is the mint and its revocation paths.
+
+## 3. Design (option 2)
+
+- `identity.operative_redeem_finish` (0792) already returns `('session', membership_id, tenant_id)` in the redeem transaction. A new definer, `identity.operative_site_session(p_identity_session uuid, p_practice_digest char(64))`, runs in the **same transaction** right after finish, as the same caller (`jobguard_identity` via `session_lookup`). It:
+  - re-reads `identity.operative_session` for `p_identity_session` (it must exist, be unrevoked and be younger than 1 minute, so this transaction made it);
+  - inserts `control_plane.contractor_practice_session(session_id, tenant_id, membership_id, identity_user_id, session_digest, created_at, expires_at, revoked_at)` with `expires_at` equal to the identity session's expiry (12 h);
+  - records the link in a new `identity.operative_site_session(identity_session_id PK, practice_session_id UNIQUE, tenant_id, membership_id)`, with tenant-qualified FKs and FORCE RLS like C4's tables;
+  - appends `security_event 'operative_site_session.issued'`.
+- The app generates the practice token with `randomUUID()`, the same as today's practice sessions. The database only sees `sha256(token)`. The redeem route sets both cookies, with the same flags as their existing issuers and a 12 h `maxAge` (this also fixes the Neon LATER on #1213: the cookie lived 24 h while the session lived 12 h).
+- **Revocation follows the identity session:**
+  - **Sign out everywhere** (`identity.operative_sign_out_everywhere`): sets `revoked_at` on every linked practice session for that membership, in the same statement batch.
+  - **Removing the operative or revoking their membership:** contractor routes already refuse through `contractor_member_active` and the 0765 revocation readers. A test proves it through `/site/jobs`.
+  - **Sign-out on the phone** (`/api/auth/signout`): if the identity session has a link, also call the existing `app.revoke_contractor_practice_session` with the practice token from the cookie. Both cookies are cleared.
+  - **Redeeming on a phone that holds another live session:** finish already revokes the prior identity session (CSRF-checked). The new definer also revokes that session's linked practice session.
+- **Shared phone:** operative A redeems, then operative B redeems on the same phone with A's CSRF token. A's identity and practice sessions are both revoked, and `/site/jobs` now answers with B's assignments only. Without A's CSRF token, B's redeem is refused (C4 rule) and A stays signed in.
+
+## 4. Pages
+
+- **Owner roster:** `/admin/contractor/operatives`. It loads `/api/auth/session` (owner membership and CSRF), then `operative-roster-query.v1`. It shows each operative's name, when they were added, whether a code is open and until when, and when they last signed in.
+  - **Add an operative** (display name only) shows the new code **once**: large monospace text in groups of four, an expiry time, and a "Copy code" button. The code is held only in component state; reloading the page loses it, and the page says so.
+  - Per operative: **Issue a new code** (shown once), **Cancel code**, **Sign out everywhere**. The last one asks for a second click to confirm.
+  - Refusals in plain words:
+    - `OPERATIVE_SSO_REQUIRED`: "Your company uses single sign-on, so codes are switched off."
+    - `OPERATIVE_REISSUE_LIMIT`: "Too many codes today for this person. Try tomorrow."
+    - `OPERATIVE_ADMIN_REFUSED`: "Only the company owner can do this."
+    - `OPERATIVE_SYNTHETIC_ONLY`: "Practice only."
+- **Phone redeem:** `/sign-in/operative`.
+  - One text field labelled "Your sign-in code", with `autocomplete="one-time-code"`, `autocapitalize="characters"` and `spellcheck=false`. Spaces, hyphens, lower case and I/L/O are accepted (the server already normalises them).
+  - If a session is live on the phone, its CSRF token is sent; otherwise none.
+  - Success goes to `/site/extra`. `INVALID_CODE` reads "That code didn't work. Check it with whoever gave it to you; each code works once and expires." `RATE_LIMITED` reads "Too many tries from here. Wait a few minutes."
+- Both pages target WCAG 2.2 AA (axe plus keyboard, as F8) at 360 and 1280 widths.
+
+## 5. Tests
+
+- **db (real PostgreSQL):**
+  - redeem then site session mints exactly one linked practice session with the same expiry;
+  - `contractorSessionContext` on it resolves the operative's membership, and `assignedJobs` lists only their assignments;
+  - sign-out-everywhere, operative removal, membership revocation and phone sign-out each make the next `assignedJobs` refuse;
+  - the shared-phone case;
+  - the definer refuses an identity session that is not an operative session, one older than a minute, or a second mint for the same session;
+  - runtime, worker and PUBLIC cannot execute it;
+  - 0796 proof, migfix-7 registration, later-empty-tables and the purchase-order-audit skip are added.
+- **api/web:** the redeem route sets both cookies with 12 h `maxAge`; sign-out clears both; route tests cover each refusal code mapping.
+- **e2e (mocked transport):** the owner adds an operative and sees the code once; the operative redeems on a 360-wide phone and lands on the site screen; axe and keyboard on both pages.
+
+## 6. Decisions (builder)
+
+1. Minting a practice session reuses all existing contractor authorisation, so there is no second principal on 66 routes.
+2. The practice session's life is capped by the identity session. Its revocation paths are listed explicitly and each one is tested.
+3. The code is shown once and never stored in the browser. Reloading loses it, and issuing a new one is the recovery.
+4. Pilot and production stay refused (C4's synthetic-only rule) until the approved pilot entitlement path exists.
+
+## 7. Review route
+
+RED (sessions and sign-in): Neon plan check on this document. The build PR gets the rule-29 pre-review, then desktop Codex. The build starts after #1213 merges (no stacking).
