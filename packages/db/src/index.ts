@@ -255,6 +255,8 @@ export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash,
 export * from "./v2-crew-contact-repository.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
+// V2-K10: read-only builder budget.
+export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
 export * from "./v2-work-plan-templates.js";
 
 // V2-SQ-A practice Sent list (read only).

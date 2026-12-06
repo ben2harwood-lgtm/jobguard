@@ -155,3 +155,5 @@ export * from "./friday-update.application.js";
 export * from "./stock.application.js";
 // V2-E4: afternoon check.
 export * from "./afternoon-check.application.js";
+// V2-K10: read-only builder budget.
+export { V2JobProfitApplication } from "./v2-job-profit.application.js";
