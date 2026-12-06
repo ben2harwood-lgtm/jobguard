@@ -141,10 +141,22 @@ describe("the command gate app.lp5b_contractor_permission agrees with the owner 
       + "IF EXISTS(SELECT 1 FROM app.extra_escalation_fact WHERE tenant_id=t AND request_id=req.id AND step_index=(v->>'stepIndex')::integer) THEN "
       + "roles:=roles||(step->>'escalationRole')||ARRAY(SELECT jsonb_array_elements_text(step->'alternateRoles')); END IF; "
       + "allowed:=(step->>'kind')='human' AND (step->>'role')<>'client_approver' AND app.xa_covers(p_actor,roles,p_job,'extra.approve') IS NOT NULL;");
-    // No later assignment overrides an arm: every allowed:= is one of the direct arms, the approval arm or the client arm's
-    // allowed:=true after its link check, and the CASE ends in the one refusal.
-    expect((gate.match(/\ballowed\s*:=/g) ?? []).length).toBe(expressions.length + 2);
-    expect(gate.slice(gate.indexOf(" WHEN 'ClientDecideExtra' THEN"))).toMatch(/ allowed:=true; ELSE RAISE EXCEPTION 'AUTHORIZATION_INVALID' USING ERRCODE='23514'; END CASE; IF allowed IS DISTINCT FROM true THEN RAISE EXCEPTION 'PERMISSION_DENIED' USING ERRCODE='42501'; END IF; END; END \$function\$ ?$/);
+    // #1249 Neon LATER: the whole CASE p_type body. The direct arms are nothing but WHEN ... THEN allowed:=...; statements, back to
+    // back; the approval arm is pinned above; the client arm and the ELSE are pinned here; so no statement in any arm (a RETURN, an
+    // INTO allowed, an ALLOWED = in another case) can override an arm, and the CASE ends in the one refusal.
+    const caseStart = gate.indexOf(" CASE p_type "), caseEnd = gate.indexOf(" END CASE;");
+    expect(caseStart > 0 && caseEnd > caseStart && gate.indexOf(" CASE p_type ", caseStart + 1) < 0, "one CASE p_type").toBe(true);
+    const caseBody = gate.slice(caseStart + " CASE p_type ".length, caseEnd);
+    const direct = caseBody.slice(0, caseBody.indexOf("WHEN 'ApproveExtraStep','RejectExtra' THEN")).trim();
+    expect([...direct.matchAll(/WHEN (?:'\w+',\s?)*'\w+' THEN allowed:=[^;]*;/g)].map(m => m[0]).join(" ")).toBe(direct);
+    expect(caseBody.slice(caseBody.indexOf("WHEN 'ClientDecideExtra' THEN"))).toBe("WHEN 'ClientDecideExtra' THEN "
+      + "PERFORM app.xa_client_view_authority(p_job,(v->>'requestId')::uuid,p_actor,(v->>'email')); "
+      + "IF NOT EXISTS(SELECT 1 FROM app.extra_client_link WHERE tenant_id=t AND job_id=p_job AND request_id=(v->>'requestId')::uuid "
+      + "AND approver_membership_id=p_actor AND token_hash=(v->>'token')) THEN RAISE EXCEPTION 'LINK_INVALID' USING ERRCODE='42501'; END IF; "
+      + "allowed:=true; ELSE RAISE EXCEPTION 'AUTHORIZATION_INVALID' USING ERRCODE='23514';");
+    // In any case or form, allowed appears in the CASE only as each arm's one assignment.
+    expect((caseBody.match(/\ballowed\b/gi) ?? []).length).toBe(expressions.length + 2);
+    expect(gate.slice(caseEnd)).toMatch(/^ END CASE; IF allowed IS DISTINCT FROM true THEN RAISE EXCEPTION 'PERMISSION_DENIED' USING ERRCODE='42501'; END IF; END; END \$function\$ ?$/);
     // Every cover check in the gate is one of the six arms or that approval check.
     const literalCalls = coversCalls(gate).filter(([roles]) => roles !== "roles").map(c => c.join(" ")).sort();
     expect(literalCalls).toEqual(expressions.flatMap(expression => coversCalls(expression).map(c => c.join(" "))).sort());
