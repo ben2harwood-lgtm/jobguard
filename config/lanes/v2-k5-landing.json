@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-k5-landing": {
+      "branches": [
+        "claude/project-thread-trp08u-k5cu2"
+      ],
+      "note": "RED money. K5 landing alone (1 Dec, after the #1116 train was retired): K5A payment schedule, K5A-2 frozen due stages, K5B-1 stage invoice drafts and the K5 firm lock, caught up with v2/main and renumbered 2138-2140. It replaces the four K5 lane files (v2-k5, v2-k5a1, v2-k5b1, v2-k5fl), whose branches all landed here; the allow list is the files this branch carries.",
+      "allow": [
+        "apps/api/openapi.json",
+        "apps/api/src/app.module.ts",
+        "apps/api/src/contractor/work-order.application.test.ts",
+        "apps/api/src/payment-schedule.controller.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/payment-schedule.application.test.ts",
+        "apps/api/src/workspace/payment-schedule.application.ts",
+        "apps/web/app/(designed)/jobs/[id]/money/page.tsx",
+        "apps/web/app/api/jobs/[id]/payment-schedule/route.test.ts",
+        "apps/web/app/api/jobs/[id]/payment-schedule/route.ts",
+        "apps/web/app/ui/v2-payment-schedule.test.tsx",
+        "apps/web/app/ui/v2-payment-schedule.tsx",
+        "apps/web/app/ui/v2-stage-draft.test.tsx",
+        "apps/web/app/ui/v2-stage-draft.tsx",
+        "packages/core/src/watchdog.ts",
+        "packages/db/migration-notes/2138_v2_payment_schedule.md",
+        "packages/db/migration-notes/2139_v2_payment_stage_due.md",
+        "packages/db/migration-notes/2140_v2_stage_invoice_draft.md",
+        "packages/db/migrations/2138_v2_payment_schedule.sql",
+        "packages/db/migrations/2139_v2_payment_stage_due.sql",
+        "packages/db/migrations/2140_v2_stage_invoice_draft.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-approved-extras.ts",
+        "packages/db/src/v2-payment-schedule-repository.ts",
+        "packages/db/src/v2-payment-schedule.test.ts",
+        "packages/db/src/v2-payment-schedule.ts",
+        "packages/db/src/v2-work-plan-repository.ts",
+        "packages/db/test/migration-proofs/2138_v2_payment_schedule.proof.json",
+        "packages/db/test/migration-proofs/2139_v2_payment_stage_due.proof.json",
+        "packages/db/test/migration-proofs/2140_v2_stage_invoice_draft.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/payment-schedule.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

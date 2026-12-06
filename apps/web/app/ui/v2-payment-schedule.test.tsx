@@ -1,0 +1,26 @@
+import React from "react";
+import { expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DateStageLine, formForRevision, V2PaymentSchedule } from "./v2-payment-schedule";
+it("shows a loading state and the net practice boundary without invoice actions", () => {
+  const html = renderToStaticMarkup(<V2PaymentSchedule jobId="11111111-1111-4111-8111-111111111111"/>);
+  expect(html).toContain("Payment schedule");
+  expect(html).toContain("Every amount here is ex-VAT");
+  expect(html).toContain("No invoice is issued or sent");
+  expect(html).toContain("nothing is sent or charged");
+  expect(html).toContain("Loading payment schedule");
+  expect(html).not.toContain("Send invoice");
+});
+it("says a date stage's amount is fixed once it is due, not when it is invoiced", () => {
+  const html = renderToStaticMarkup(<DateStageLine label="Second fix" amount="400.00" date="2027-02-01"/>);
+  expect(html).toContain("due from 2027-02-01; amount fixed once it is due");
+  expect(html).not.toContain("when invoiced");
+});
+it("clears the typed stages when a poll shows another accepted quote, and keeps them otherwise", () => {
+  const typed = [{ label: "Deposit", kind: "percentage" as const, value: "50", trigger: "acceptance" as const, date: "", task: "" }];
+  expect(formForRevision(null, "rev-a", typed)).toEqual({ changed: false, stages: typed });
+  expect(formForRevision("rev-a", "rev-a", typed)).toEqual({ changed: false, stages: typed });
+  const moved = formForRevision("rev-a", "rev-b", typed);
+  expect(moved.changed).toBe(true);
+  expect(moved.stages.map(stage => stage.value)).toEqual(["30", "40", "30"]);
+});
