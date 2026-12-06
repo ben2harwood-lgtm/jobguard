@@ -46,6 +46,7 @@ import { SiteAttendanceApplication } from "./site-attendance.application.js";
 import { QuoteAddLineApplication } from "./quote-add-line.application.js";
 // V2-E5A
 import { PlanClashApplication } from "./plan-clashes.application.js";
+import { OpenFactApplication } from "./open-fact.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
 import { RecoveryApplication } from "./recovery.application.js";
 import { DecisionsApplication } from "../decisions/decisions.application.js";
@@ -133,6 +134,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     // V2-K2A: builder calendar link; no outbound actions.
     calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
+    // V2-E1 open facts.
+    openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
