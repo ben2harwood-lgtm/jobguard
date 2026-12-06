@@ -32,9 +32,10 @@ export function notPlannedReason(item: Pick<NotPlannedExtra, "reason" | "plannin
   if (item.reason === "omission") return item.planningDropped
     ? "Became an omission, so it was taken out of the plan"
     : "Approved omission: it removes work, so there is nothing to plan";
+  // The plan reads direction from the sign of the approved price, so a £0 extra can't be placed until a priced revision is approved.
   return item.planningDropped
-    ? "Approved extra with no direction yet, so it was taken out of the plan: say whether it adds work or removes it"
-    : "Approved extra with no direction yet: say whether it adds work or removes it";
+    ? "Approved at £0, so it was taken out of the plan: approve a priced revision to plan it"
+    : "Approved at £0, so the plan cannot tell if it adds or removes work: approve a priced revision to plan it";
 }
 type TaskChanges = Partial<Pick<Task, "position" | "durationMinutes" | "trade" | "scheduledDate" | "assignee">>;
 type EditableTask = Pick<Task, "title" | "key" | "scopeItemId"> &

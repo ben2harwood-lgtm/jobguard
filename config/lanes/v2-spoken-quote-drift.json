@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-spoken-quote-drift": {
+      "branches": [
+        "claude/project-thread-trp08u-sqdrift"
+      ],
+      "note": "Test-only: SPOKEN-QUOTE-REAL accepts the recogniser's 'new board' variant for 'new doors'; money and quantity stay strict.",
+      "allow": [
+        "apps/web/e2e/SPOKEN-QUOTE-REAL.spec.ts",
+        "apps/web/e2e/fixtures/spoken-quote/README.md",
+        "packages/ai/src/redteam/rt-fix-21.test.ts"
+      ]
+    }
+  }
+}
