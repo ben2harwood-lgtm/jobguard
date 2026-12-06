@@ -1158,6 +1158,13 @@ test("existing Switch live activates a plan once and only approved variation rev
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_brief WHERE job_id = $1", [jobId])).rows[0].n, 0,
     "previews leave no brief behind");
   assert.deepEqual(await effectCounts(), beforeApproval, "omissions schedule, send, book, order and charge nothing");
+  // Neon LATER (#1217): only an approved earlier revision of a held-back extra is a stale form. A revision
+  // that was never approved is an invalid edit, not a reload.
+  const unapprovedId = randomUUID();
+  await vary("revise", { variationId: proposalId, expectedRevisionId: flipId, revisionId: unapprovedId,
+    description: "Trim back in after all", price });
+  await assert.rejects(workPlan.edit(jobId, { ...flippedEdit, variationRevisionId: unapprovedId }), { code: "WORK_PLAN_INVALID_EDIT" },
+    "a revision that was never approved does not ask for a reload");
 
   const state = await workState.get(jobId);
   const expectedRevision = (state.events.at(-1)?.sequence ?? 0) + state.links.length;
