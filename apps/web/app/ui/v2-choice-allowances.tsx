@@ -24,6 +24,8 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
   const [forms, setForms] = useState<Record<string, Form>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // While an interrupted change is being finished, forms are locked: the resume response resets every form.
+  const [recovering, setRecovering] = useState(false);
   const pending = useRef<{ fingerprint: string; commandId: string } | null>(null);
   const path = `/api/jobs/${jobId}/choice-allowances`;
   // Resets the saved choice's form (or every form on first load); other forms keep any unsaved edits.
@@ -42,9 +44,12 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
         show(data); setError("");
         // Loading changes nothing; an interrupted change is finished by one origin-checked request.
         if (!(data as ChoiceAllowanceView[]).some(choice => choice.unfinished === "UNFINISHED")) return;
-        const resumed = await fetch(path, { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ version: "v2-choice-allowance-resume.v1" }) });
-        if (active && resumed.ok) show(await resumed.json());
+        setRecovering(true);
+        try {
+          const resumed = await fetch(path, { method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ version: "v2-choice-allowance-resume.v1" }) });
+          if (active && resumed.ok) show(await resumed.json());
+        } finally { if (active) setRecovering(false); }
       } catch { if (active) setError("Customer choices unavailable. Try again."); }
     })();
     return () => { active = false; };
@@ -98,7 +103,7 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
         {choice.unfinished === "JOB_CLOSED" ? <p role="alert">The job closed before this change finished. Extras shows any extra it left; a change here that would add or withdraw an extra now goes through Extras.</p>
           : choice.unfinished && <p role="alert">This choice change is not finished yet. Reload to finish it.</p>}
         <form onSubmit={event => { event.preventDefault(); void save(choice); }}>
-          <fieldset disabled={busy} style={{ minWidth: 0 }}><legend>Allowance and choice</legend>
+          <fieldset disabled={busy || recovering} style={{ minWidth: 0 }}><legend>Allowance and choice</legend>
             <label>Allowance basis <select value={form.basis} onChange={event => change(choice.factId, { basis: event.target.value as Form["basis"] })}>
               <option value="per_unit">Per unit</option><option value="total">Total</option></select></label>
             <label>Allowance (£{form.basis === "per_unit" ? " per unit" : ""}) <input required inputMode="decimal" value={form.amount}
@@ -111,7 +116,7 @@ export function V2ChoiceAllowances({ jobId }: { jobId: string }) {
             <label>Chosen item <input maxLength={500} value={form.item} onChange={event => change(choice.factId, { item: event.target.value })}/></label>
             <label>Chosen price (£{form.basis === "per_unit" ? " per unit" : ""}) <input inputMode="decimal" required={Boolean(form.item.trim())} value={form.chosen}
               onChange={event => change(choice.factId, { chosen: event.target.value })}/></label>
-            <button type="submit" disabled={busy}>{busy ? "Saving…" : "Save choice"}</button>
+            <button type="submit" disabled={busy || recovering}>{busy ? "Saving…" : recovering ? "Finishing an earlier change…" : "Save choice"}</button>
           </fieldset>
         </form>
       </li>;

@@ -68,7 +68,7 @@ export class ChoiceAllowanceApplication {
   /** Shows each customer choice with its allowance. A read never changes anything: unfinished work is flagged for resume(). */
   async read(jobId: string): Promise<ChoiceAllowanceView[]> {
     const { context } = await this.authorize(jobId);
-    return this.view(await this.choices.read(context, jobId), await this.variations.get(jobId), new Map(),
+    return this.view(await this.choices.read(context, jobId), await this.extras(jobId), new Map(),
       await this.choices.jobLive(context, jobId));
   }
 
@@ -76,7 +76,7 @@ export class ChoiceAllowanceApplication {
   async resume(jobId: string): Promise<ChoiceAllowanceView[]> {
     const { context } = await this.authorize(jobId);
     const unfinished = await this.reconcile(context, jobId);
-    return this.view(await this.choices.read(context, jobId), await this.variations.get(jobId), unfinished,
+    return this.view(await this.choices.read(context, jobId), await this.extras(jobId), unfinished,
       await this.choices.jobLive(context, jobId));
   }
 
@@ -89,11 +89,21 @@ export class ChoiceAllowanceApplication {
     await this.reconcile(context, jobId, target);
     // A withdrawn extra the builder re-approved in Extras counts as agreed: never draft a second charge beside it.
     const fact = typeof target === "string" ? (await this.choices.read(context, jobId)).find(item => item.factId === target.toLowerCase()) : undefined;
-    const agreedOutside = !!fact && revived(fact, await this.variations.get(jobId));
+    const agreedOutside = !!fact && revived(fact, await this.extras(jobId));
     const receipt = await this.choices.set(context, jobId, this.sessionId!, command, agreedOutside);
     const unfinished = await this.reconcile(context, jobId, receipt.factId);
-    return { receipt, choices: this.view(await this.choices.read(context, jobId), await this.variations.get(jobId), unfinished,
+    return { receipt, choices: this.view(await this.choices.read(context, jobId), await this.extras(jobId), unfinished,
       await this.choices.jobLive(context, jobId)) };
+  }
+
+  /** Extras for showing choices. Before switch-live there are none, and main's read refuses the job, so a quoting job's
+   * choices still load and save; drafting an extra keeps main's own activation checks (set() refuses it while not live). */
+  private async extras(jobId: string): Promise<Workspace> {
+    try { return await this.variations.get(jobId); }
+    catch (error) {
+      if (!["ACTIVATION_REQUIRED", "SCOPE_REQUIRED"].includes(errorCode(error))) throw error;
+      return { variations: [] } as unknown as Workspace;
+    }
   }
 
   private async reconcile(context: Parameters<ChoiceAllowanceRepository["read"]>[0], jobId: string, strictFor: unknown = null) {

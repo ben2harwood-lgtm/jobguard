@@ -7389,6 +7389,30 @@ test("e9: a closed-job save that moves the allowance and the price by the same a
   assert.equal((await e9Drafts(jobId)).filter(item => item.state === "priced").length, 1, "one live charge, not two");
 });
 
+test("e9: a quoting job's choices load and save before switch-live; an over-allowance choice waits for live", async () => {
+  const { draftJob, sessionId } = await draftForPlan();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  assert.notEqual((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "live");
+  const logged = await app.openFacts.command(draftJob, { version: "v2-open-fact-command.v1", action: "log", commandId: randomUUID(),
+    scopeItemId: null, planTask: null, owner: { kind: "customer" }, neededBy: "2099-01-10",
+    detail: { kind: "customer_choice", question: "Which bathroom tiles?", mayChangePrice: true } });
+  const command = (expectedVersion, fields) => ({ version: "v2-choice-allowance-command.v1", commandId: randomUUID(),
+    factId: logged.factId, expectedVersion, allowance: e9Tiles, decideBy: "2099-01-05", chosen: null, ...fields });
+  const [empty] = await app.choiceAllowances.read(draftJob);
+  assert.equal(empty.factId, logged.factId);
+  const { choices: [undecided] } = await app.choiceAllowances.command(draftJob, command(0));
+  assert.deepEqual([undecided.unfinished, undecided.draft], [null, null], "an undecided allowance is recorded while quoting");
+  const { choices: [under] } = await app.choiceAllowances.command(draftJob,
+    command(1, { chosen: { item: "Fictional plain tile", amount: "20.00" } }));
+  assert.deepEqual([under.unfinished, under.draft], [null, null]);
+  // Drafting an extra keeps main's activation rule: refused before live, recording nothing.
+  const before = await e9Rows(draftJob);
+  await assert.rejects(app.choiceAllowances.command(draftJob, command(2, { chosen: { item: "Fictional metro tile", amount: "31.00" } })),
+    { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
+  assert.deepEqual(await e9Rows(draftJob), before);
+  assert.equal((await app.choiceAllowances.read(draftJob))[0].latestVersion, 2);
+});
+
 test("e9: the same choice version sent twice at once gives one variation", async () => {
   const { jobId, choices, command } = await e9Setup();
   const set = command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } });
