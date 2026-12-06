@@ -101,11 +101,11 @@ export class FridayUpdateRepository {
     return { entries: diary.entries, shares, ...diaryLinesForWeek(week, diary.entries, shares) };
   }
   private async planContent(context: VerifiedTenantContext, jobId: string, week: string, digest?: string) {
-    const quoteRevisionId = await withTenant(this.pool, context, async db => (await db.$client.query<{ id: string }>(`
-      SELECT quote_revision_id AS id FROM app.v2_work_plan WHERE (tenant_id,job_id)=($1,$2)
-      ORDER BY created_at DESC,quote_revision_id LIMIT 1`, [context.tenantId, jobId])).rows[0]?.id);
-    const plan = quoteRevisionId ? await new WorkPlanRepository(this.pool).read(context,
-      { version: "work-plan-source.v1", jobId, quoteRevisionId }) : null;
+    // K3 review P2 (#1242): the job's effective plan (the accepted revision's once accepted), not the newest stored
+    // one. A later unissued draft refreshes its own plan, which is not the work being done and which read() refuses
+    // as a version conflict, so preparing would fail.
+    const plan = await withTenant(this.pool, context, db =>
+      new WorkPlanRepository(this.pool).readCurrentIn(db.$client, context.tenantId, jobId));
     // Diary text is offered only through a builder's "Customer can see this" mark, so a job with no marked note
     // (a draft job, whose diary is not readable yet) reads no diary at all.
     const marked = digest && (await new DiaryShareRepository(this.pool).read(context, jobId)).some(share => share.shared);
