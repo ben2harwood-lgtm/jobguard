@@ -89,7 +89,7 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const entitlement = successors.find(proof => proof.migration === "0787_extra_entitlement_decision.sql")!;
   const evidenceRejection = successors.find(proof => proof.migration === "0788_extra_evidence_and_rejection_reasons.sql")!;
   const heldPriceCorrection = successors.find(proof => proof.migration === "0790_extra_held_price_correction.sql")!;
-  const withdrawRequest = successors.find(proof => proof.migration === "0791_extra_withdraw_request.sql")!;
+  const withdrawRequest = successors.find(proof => proof.migration === "0796_extra_withdraw_request.sql")!;
   const lp11Policies = lp11.upgrade.filter(change => change.section === "policies");
   const lp11Relations = lp11.upgrade.filter(change => change.section === "relations");
   // QW-1 (0781) adds only the customer photo read policy on evidence_object; its metadata is in the 0781 proof.
@@ -457,7 +457,7 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   for (const match of heldPriceCorrectionSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // 0791 succeeds the LP-5b contractor completion check (a logged extra's withdrawal completes on its withdrawn event); catalogue metadata is checked above.
-  const withdrawRequestSql = await readFile(new URL("../migrations/0791_extra_withdraw_request.sql", import.meta.url), "utf8");
+  const withdrawRequestSql = await readFile(new URL("../migrations/0796_extra_withdraw_request.sql", import.meta.url), "utf8");
   for (const match of withdrawRequestSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.

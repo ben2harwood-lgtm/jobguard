@@ -1,5 +1,5 @@
 {
-  "migration": "0791_extra_withdraw_request.sql",
+  "migration": "0796_extra_withdraw_request.sql",
   "lp0": [
     {
       "section": "authorityPaths",
@@ -17,7 +17,7 @@
           "LP-12": "Keep withdrawal a single checked routine: the named request must still be the latest under the job's command lock."
         },
         "sources": [
-          "packages/db/migrations/0791_extra_withdraw_request.sql",
+          "packages/db/migrations/0796_extra_withdraw_request.sql",
           "packages/db/src/extra-approval-chain-repository.ts"
         ],
         "tests": [
@@ -49,7 +49,7 @@
         "downstream": "#1186 round-6 P1: app.xa_withdraw_request, a SECURITY DEFINER routine with the LP-6d prefix (receipt as WithdrawExtra, job command lock, MON-8 feature, replay/conflict), withdraws a contractor extra only when the request named (none for a logged extra) is still its latest, otherwise STALE_REVISION, so a tab showing a superseded request cannot withdraw a replacement its user never saw. It is app.xa_withdraw (0787 body, unchanged) plus that one check; it writes only the withdrawal outcome. A forward migration can drop the routine. jobguard_command_writer reads app.extra_event under one LP-11 bound SELECT policy so app.lp5b_contractor_result can accept a logged extra's withdrawal on the withdrawn event this transaction wrote.",
         "path": "ap-extra-withdraw-request",
         "sources": [
-          "packages/db/migrations/0791_extra_withdraw_request.sql",
+          "packages/db/migrations/0796_extra_withdraw_request.sql",
           "packages/db/src/extra-approval-chain-repository.ts"
         ],
         "tests": [
