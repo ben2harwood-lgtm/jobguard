@@ -313,4 +313,21 @@ describe("CC-X1 claim export digest form (extra-claim-export-v1 section 2.1)", (
     const b = { version: 1, record: { events: [{ kind: "logged", at: "2026-12-05" }], extraId: "x" } };
     expect(claimExportCanonicalJson(a)).toBe(claimExportCanonicalJson(b));
   });
+  it("refuses values JSON cannot hold exactly, instead of digesting something else (#1227 Neon note)", () => {
+    // Each of these used to give non-JSON text, a non-string, or a silent stand-in ("{}" for a Date, "null" for NaN).
+    for (const bad of [undefined, [undefined], [1, undefined], Number.NaN, Number.POSITIVE_INFINITY, { n: -Infinity }, 1n, () => 1, Symbol("s"),
+      new Date(0), { at: new Date(0) }, new Map([["a", 1]]), new (class Point { x = 1; })(),
+      // Sparse arrays: map would skip the hole and give "[1,,3]" or "[]".
+      // eslint-disable-next-line no-sparse-arrays
+      [1, , 3], new Array(1), new (class Items extends Array<number> {})()]) {
+      expect(() => claimExportCanonicalJson(bad), String(typeof bad)).toThrow(TypeError);
+    }
+    const cyclic: Record<string, unknown> = { a: 1 }; cyclic.self = cyclic;
+    expect(() => claimExportCanonicalJson(cyclic)).toThrow(TypeError);
+    // A shared (not cyclic) child is fine.
+    const shared = { x: 1 };
+    expect(claimExportCanonicalJson({ a: shared, b: [shared] })).toBe('{"a":{"x":1},"b":[{"x":1}]}');
+    // Plain objects with no prototype are still plain JSON objects.
+    expect(claimExportCanonicalJson(Object.assign(Object.create(null) as object, { b: 1, a: [0, -0.5] }))).toBe('{"a":[0,-0.5],"b":1}');
+  });
 });

@@ -390,11 +390,33 @@ export const extraClaimExportV1 = z.object({
 export type ExtraClaimExportV1 = z.infer<typeof extraClaimExportV1>;
 
 /** CC-X1 digest form (docs/contracts/extra-claim-export-v1.md section 2.1): JSON with no whitespace, object keys sorted by UTF-16 code unit
- * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`. */
-export const claimExportCanonicalJson = (value: unknown): string => value === null || typeof value !== "object" ? JSON.stringify(value)
-  : Array.isArray(value) ? `[${value.map(claimExportCanonicalJson).join(",")}]`
-  : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([key, child]) => `${JSON.stringify(key)}:${claimExportCanonicalJson(child)}`).join(",")}}`;
+ * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`.
+ * Only JSON values are accepted: a value JSON cannot hold exactly (undefined outside an object member, a non-finite number, a bigint,
+ * a function or symbol, an empty array slot, a cycle, or an object that is not a plain object or plain array, such as a Date, Map or
+ * array subclass) throws a TypeError instead of producing a digest of something else. */
+export const claimExportCanonicalJson = (value: unknown): string => canonical(value, new Set());
+function canonical(value: unknown, open: Set<object>): string {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("claimExportCanonicalJson: non-finite number");
+    return JSON.stringify(value);
+  }
+  if (typeof value === "object" && value !== null) {
+    const prototype = Object.getPrototypeOf(value);
+    const array = prototype === Array.prototype && Array.isArray(value);
+    if (array || prototype === Object.prototype || prototype === null) {
+      if (open.has(value)) throw new TypeError("claimExportCanonicalJson: cyclic value");
+      open.add(value);
+      try {
+        // Every index is visited, so an empty slot reaches the undefined refusal instead of being skipped by map.
+        return array ? `[${Array.from(value as unknown[], item => canonical(item, open)).join(",")}]`
+          : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([key, child]) => `${JSON.stringify(key)}:${canonical(child, open)}`).join(",")}}`;
+      } finally { open.delete(value); }
+    }
+  }
+  throw new TypeError(`claimExportCanonicalJson: not a JSON value (${value === undefined ? "undefined" : typeof value === "object" ? "non-plain object" : typeof value})`);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The client's narrow projection (through the existing customer-portal extra route only).
