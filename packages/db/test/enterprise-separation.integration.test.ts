@@ -62,7 +62,7 @@ describe("EP-C5 separation gaps", () => {
     const unknownInput = async () => decideV1({ ...s, extraId: randomUUID(), workOrderRevisionId: await orderRevisionOf(c, s.jobId), expectedDecisionNumber: 0 }, "additional", "not_on_order");
     await untouched(async () => {
       const foreign = b.members.surveyor.member, branch = a.otherSurveyor.member;
-      await sameAsUnknown("another company", "NOT_FOUND", async () => repo().decideEntitlement(await as(b, foreign), foreign, await input()), async () => repo().decideEntitlement(await as(b, foreign), foreign, await unknownInput()));
+      await sameAsUnknown("another company", "PERMISSION_DENIED", async () => repo().decideEntitlement(await as(b, foreign), foreign, await input()), async () => repo().decideEntitlement(await as(b, foreign), foreign, await unknownInput()));
       await sameAsUnknown("another branch", "PERMISSION_DENIED", async () => repo().decideEntitlement(await as(a, branch), branch, await input()), async () => repo().decideEntitlement(await as(a, branch), branch, await unknownInput()));
       // A forged context: company B's member presented with company A's tenant context is refused before any read.
       expect(await code(repo().decideEntitlement(await as(a, foreign), foreign, await input())), "forged context").not.toBe("ok");
@@ -77,10 +77,9 @@ describe("EP-C5 separation gaps", () => {
     const sup = a.members.supervisor.member, unknown = () => ({ ...input(randomUUID()), requestId: randomUUID() });
     await untouched(async () => {
       const foreign = b.members.supervisor.member, team = a.otherSupervisor.member;
-      await sameAsUnknown("another company", "NOT_FOUND", async () => repo().rejectExtra(await as(b, foreign), foreign, input()), async () => repo().rejectExtra(await as(b, foreign), foreign, unknown()));
-      // Same company, another team: refused with no writes. Finding (handed to the commercial-controls builder, LATER): this caller gets
-      // PERMISSION_DENIED for a real request but NOT_FOUND for an unknown id, so it can tell that a request id exists in its own company.
-      expect(await code(repo().rejectExtra(await as(a, team), team, input())), "another team").not.toBe("ok");
+      await sameAsUnknown("another company", "PERMISSION_DENIED", async () => repo().rejectExtra(await as(b, foreign), foreign, input()), async () => repo().rejectExtra(await as(b, foreign), foreign, unknown()));
+      // Same company, another team: since #1214 the job cover is checked first, so a real and an unknown request get the same answer.
+      await sameAsUnknown("another team", "PERMISSION_DENIED", async () => repo().rejectExtra(await as(a, team), team, input()), async () => repo().rejectExtra(await as(a, team), team, unknown()));
     });
     expect(await code(repo().rejectExtra(await as(a, sup), sup, input()))).toBe("ok");
   }, 120_000);
@@ -98,7 +97,7 @@ describe("EP-C5 separation gaps", () => {
       workOrderRevisionId: await orderRevisionOf(c, jobId), basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "10" }, reason: "quantity_corrected" });
     await untouched(async () => {
       const foreign = b.members.surveyor.member, branch = a.otherSurveyor.member;
-      await sameAsUnknown("another company", "NOT_FOUND", async () => repo().correctHeldExtra(await as(b, foreign), foreign, await input()), async () => repo().correctHeldExtra(await as(b, foreign), foreign, await input(randomUUID())));
+      await sameAsUnknown("another company", "PERMISSION_DENIED", async () => repo().correctHeldExtra(await as(b, foreign), foreign, await input()), async () => repo().correctHeldExtra(await as(b, foreign), foreign, await input(randomUUID())));
       await sameAsUnknown("another branch", "PERMISSION_DENIED", async () => repo().correctHeldExtra(await as(a, branch), branch, await input()), async () => repo().correctHeldExtra(await as(a, branch), branch, await input(randomUUID())));
     });
     expect(await code(repo().correctHeldExtra(await as(a, surveyor), surveyor, await input()))).toBe("ok");

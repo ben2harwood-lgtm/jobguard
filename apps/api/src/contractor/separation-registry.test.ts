@@ -23,6 +23,7 @@ const gap = (why: string): Gap => ({ gap: `${why} (LATER: ${LATER})` });
 const sep = (test: string) => p("enterprise-separation.integration", test);
 const audit = p("audit-export.integration", "exports one tenant only, including shared-user tenants");
 const auditRoles = p("audit-export.integration", "allows only current tenant-wide owner/admin and durably audits every other role");
+const connectorLists = p("connector-exceptions.integration", "shows each list only to its tenant-wide role, never another company's rows, and refuses a caller with neither role");
 const commercialReads = p("extra-commercial-reads.integration", "refuses another company's session, another team's supervisor and another branch's surveyor");
 const dashboard = p("enterprise-dashboard.integration", "[E9-12 E9-15] revocation takes effect on the next request and a session cannot choose a foreign context");
 const dashboardScope = p("enterprise-dashboard.integration", "[E9-09 E9-10 E9-11 E9-13] applies covering dashboard grants and tenant scope before all output");
@@ -112,15 +113,16 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   [`POST ${J}/site-extras/sor`]: { company: pricingCompany, scope: pricingScope },
   [`GET ${X}/asked-against-approved`]: { company: commercialReads, scope: commercialReads },
   [`GET ${X}/claim-record`]: { company: commercialReads, scope: commercialReads },
+  [`POST ${X}/claim-export`]: { company: commercialReads, scope: commercialReads },
   [`GET ${X}/entitlement-context`]: { company: commercialReads, scope: commercialReads },
-  [`POST ${X}/correct`]: { company: sep("C5-G4 held price correction"), scope: gap("same-company oracle: another team's caller gets PERMISSION_DENIED for a real job and NOT_FOUND for an absent one; the commercial-controls fix to rejectExtra, entitlement and held correction covers it") },
-  [`POST ${X}/entitlement`]: { company: sep("C5-G3 entitlement decision"), scope: gap("same-company oracle: another team's caller gets PERMISSION_DENIED for a real job and NOT_FOUND for an absent one; the commercial-controls fix to rejectExtra, entitlement and held correction covers it") },
+  [`POST ${X}/correct`]: { company: sep("C5-G4 held price correction"), scope: sep("C5-G4 held price correction") },
+  [`POST ${X}/entitlement`]: { company: sep("C5-G3 entitlement decision"), scope: sep("C5-G3 entitlement decision") },
   [`GET ${X}/evidence`]: { company: sep("C5-G7 request evidence and pricing basis reads"), scope: sep("C5-G7 request evidence and pricing basis reads") },
   [`GET ${X}/price`]: { company: sep("C5-G7 request evidence and pricing basis reads"), scope: sep("C5-G7 request evidence and pricing basis reads") },
   [`POST ${X}/price`]: { company: priceOrder, scope: priceOrder },
   [`GET ${X}/proceed`]: { company: proceed, scope: proceed },
   [`POST ${X}/proceed`]: { company: proceed, scope: proceed },
-  [`POST ${X}/reject`]: { company: sep("C5-G9 contractor rejection"), scope: gap("another team's supervisor can tell a real request from an unknown one (403 vs 404); the commercial-controls builder is fixing rejectExtra, entitlement and held correction together") },
+  [`POST ${X}/reject`]: { company: sep("C5-G9 contractor rejection"), scope: sep("C5-G9 contractor rejection") },
   [`POST ${X}/revise`]: { company: priceOrder, scope: priceOrder },
   [`GET ${J}/site-visits`]: { company: workOrdersCompany, scope: schedulingScope },
   [`POST ${J}/site-visits/start`]: { company: visitCompany, scope: visitScope },
@@ -136,7 +138,9 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   "GET /api/contractor/site/jobs": { company: visitCompany, scope: visitScope },
   "GET /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(rateSchedules) },
   "POST /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(rateSchedules) },
-  "POST /api/contractor/statements/[action]": { company: gap("ENT-11b proves read and post only; approve, dispute, derive, prepare and simulated invoicing have no cross-company proof yet"), scope: wide(financeOnly) },
+  "GET /api/contractor/connector-exceptions": { company: connectorLists, scope: wide("owner/admin see connections, staged and refused attempts; finance sees billing, quarantine, deliveries and rejected reports: all tenant-wide roles") },
+  "POST /api/contractor/connector-exceptions": { company: p("connector-exceptions.integration", "finance only, authority before the target, replay, conflict, already cleared, audit with the hash only"), scope: wide("acknowledging is tenant-wide finance only; the rejected-report ack is proven in connector-refusal-log (namespace, event id) keying") },
+  "POST /api/contractor/statements/[action]": { company: p("enterprise-fee-statement-separation.integration", "another company cannot derive from this company's agreement, nor approve, dispute, post or simulate-invoice its statement"), scope: wide(financeOnly) },
   "GET /api/contractor/work-order-imports": { company: workOrdersCompany, scope: workOrdersScope },
   "POST /api/contractor/work-order-imports": { company: workOrderImportCompany, scope: workOrderImportScope },
   "GET /api/contractor/work-order-imports/[batchId]": { company: workOrdersCompany, scope: workOrdersScope },
@@ -201,11 +205,7 @@ describe("EP-C5 contractor route separation registry", () => {
     // Adding a gap is a review decision: update this list in the same change, and remove a line when its proof lands.
     expect(gaps.sort()).toEqual([
       "company POST /api/contractor/clients/[clientId]/customer-link",
-      "company POST /api/contractor/statements/[action]",
       "scope POST /api/contractor/clients/[clientId]/customer-link",
-      "scope POST /api/contractor/jobs/[id]/site-extras/[extraId]/correct",
-      "scope POST /api/contractor/jobs/[id]/site-extras/[extraId]/entitlement",
-      "scope POST /api/contractor/jobs/[id]/site-extras/[extraId]/reject",
     ]);
   });
 
