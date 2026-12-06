@@ -149,6 +149,8 @@ export { ConnectorPromotionApplication } from "../connectors/promotion.applicati
 export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.js";
 // V2-K2A: builder-only calendar link application.
 export { CalendarFeedApplication, type CalendarFeed } from "./calendar-feed.application.js";
+// V2-K3: independent entry point; no changes to other packet applications.
+export * from "./friday-update.application.js";
 // V2-E3: stock position.
 export * from "./stock.application.js";
 // V2-E4: afternoon check.
