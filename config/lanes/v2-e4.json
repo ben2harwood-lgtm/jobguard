@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-e4": {
+      "branches": [
+        "codex/sandbox/v2-e4"
+      ],
+      "note": "RED Q101 V2-E4 afternoon check. Read-only check plus a same-crew swap as two work-plan edits in one transaction. Base v2/main. No migration; nothing stored. Local V2 only.",
+      "allow": [
+        "packages/core/src/afternoon-check.ts",
+        "packages/core/src/afternoon-check.test.ts",
+        "packages/core/src/index.ts",
+        "packages/db/src/v2-work-plan-repository.ts",
+        "apps/api/src/v2-holiday-calendar.ts",
+        "apps/api/src/workspace/afternoon-check.application.ts",
+        "apps/api/src/workspace/afternoon-check.application.test.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/afternoon-check/route.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/afternoon-check.browser.test.mjs"
+      ]
+    }
+  }
+}

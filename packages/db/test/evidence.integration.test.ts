@@ -19,6 +19,9 @@ import { PersistedAuthProvider } from "../../../apps/api/src/auth/persisted-auth
 import { NativeCaptures } from "../../../apps/mobile/src/capture.js";
 import { NativeCaptureUpload } from "../../../apps/mobile/src/capture-upload.js";
 import { WorkspaceDocument } from "../../../apps/mobile/src/workspace-document.js";
+import { EncryptedMediaStore, OfflineCaptureLease, webCryptoMediaCipher, type MediaFilePort } from "../../../apps/mobile/src/encrypted-media.js";
+import { MEDIA_MAX_BYTES } from "../../../apps/mobile/src/lifecycle-contracts.js";
+import { hasCompleteImage } from "../src/evidence.js";
 import { EvidenceError, EvidenceService, ProofCommandService, ResumableEvidenceService, IdentityRepository, generatePracticePng, migrate, withTenant } from "../src/index.js";
 
 const TENANT="71000000-0000-4000-8000-000000000001", OTHER="71000000-0000-4000-8000-000000000002";
@@ -357,6 +360,127 @@ describe("M3-5 native synthetic transfers on PostgreSQL", () => {
   await expect(wav.checkProof()).rejects.toMatchObject({ code: "PROOF_NOT_FINAL" });
  });
 
+ // F5 B2B: an encrypted on-device photo goes through the SAME resumable-evidence.v1 route to a live practice job.
+ // Synthetic adapters only (memory files, memory key store, WebCrypto); the device camera stays held.
+ async function encryptedRig() {
+  const { member, identity, credentials } = owner;
+  const partition = { userId: member.identityUserId, tenantId: member.tenantId, membershipId: member.id,
+   mobileSessionId: randomUUID(), deviceInstanceId: "fictional-encrypted-upload" };
+  const scopeItemId = randomUUID();
+  await admin.query("INSERT INTO app.scope_identity(id,tenant_id,job_id,state) VALUES($3,$1,$2,'confirmed')", [member.tenantId, jobId, scopeItemId]);
+  await admin.query("INSERT INTO app.scope_progress(tenant_id,job_id,scope_item_id,stage) VALUES($1,$2,$3,'in_progress')", [member.tenantId, jobId, scopeItemId]);
+  let json = JSON.stringify({ version: "mobile-cache.v1", metadata: { version: "mobile-local-metadata.v1", partition, localSchemaVersion: 1 },
+   notes: [], files: [], unsyncedWork: "none" });
+  const store = { encryption: "sqlcipher" as const, read: async () => json, write: async (value: string) => { json = value; }, close: async () => {} };
+  const disk = new Map<string, Uint8Array>(), keys = new Map<string, string>(), events: string[] = [];
+  const files: MediaFilePort = {
+   write: async (path, bytes) => { disk.set(path, bytes.slice()); },
+   read: async path => { const value = disk.get(path); if (!value) throw new Error("missing"); return value.slice(); },
+   remove: async path => { events.push(`remove:${JSON.parse(json).media?.[0]?.state}`); disk.delete(path); },
+   list: async prefix => [...disk.keys()].filter(path => path.startsWith(prefix)),
+  };
+  const vault = { get: async (k: string) => keys.get(k) ?? null, set: async (k: string, v: string) => { keys.set(k, v); },
+   remove: async (k: string) => { keys.delete(k); } };
+  const lease = new OfflineCaptureLease(() => 0);
+  lease.confirmSignIn(Date.now());
+  const auth = { assertCurrent: async () => { await identity.context(credentials); } };
+  const open = (transfer: (raw: unknown) => Promise<unknown>) => {
+   const doc = new WorkspaceDocument(store, partition);
+   const media = new EncryptedMediaStore(doc, vault, files, webCryptoMediaCipher(globalThis.crypto.subtle, a => globalThis.crypto.getRandomValues(a)),
+    lease, () => randomUUID(), async bytes => hash(bytes));
+   return { media, driver: new NativeCaptureUpload(doc, auth, { transfer }, async bytes => hash(bytes), media),
+    captures: new NativeCaptures(doc, auth, { sha256: async text => hash(Buffer.from(text)) }) };
+  };
+  const connect = () => { const app = new NativeCaptureUploadApplication(runtime, identity, true); return (raw: unknown) => app.transfer(credentials, raw); };
+  // A synthetic JPEG: the server checks the start and end markers and the exact SHA-256.
+  const jpeg = (length: number, fill: number) => { const bytes = Buffer.alloc(length, fill); bytes[0] = 0xff; bytes[1] = 0xd8; bytes[length - 2] = 0xff; bytes[length - 1] = 0xd9; return new Uint8Array(bytes); };
+  const shoot = (media: EncryptedMediaStore, bytes: Uint8Array) => media.capture({ version: "encrypted-photo-capture.v1", environment: "synthetic_demo",
+   jobId, sessionId: partition.mobileSessionId, contentType: "image/jpeg", scopeItemId, requestedExpiresAtMs: Date.now() + 48 * 60 * 60 * 1000,
+   deviceCapturedAtMs: 0, bytes });
+  return { scopeItemId, disk, keys, events, open, connect, jpeg, shoot, saved: () => JSON.parse(json) };
+ }
+
+ it("F5 B2B: a 20 MiB encrypted photo resumes after an interruption and verifies once; the camera stays held", async () => {
+  const r = await encryptedRig(), bytes = r.jpeg(MEDIA_MAX_BYTES, 0x5a);
+  const firstTransport = r.connect();
+  let appends = 0;
+  const first = r.open(async raw => {
+   const reply = await firstTransport(raw);
+   // The fourth chunk commits on the server but its reply is lost, as if the phone lost signal.
+   if ((raw as { action: string }).action === "append" && ++appends === 4) throw new Error("fictional dropped chunk reply");
+   return reply;
+  });
+  for (const permission of ["granted", "denied", "unavailable"] as const)
+   expect(first.captures.media("photo", permission)).toMatchObject({ state: "held", realExternalActions: 0 });
+  expect(first.captures.media("photo", "granted").reason).toBe("D08_ENCRYPTED_MEDIA_REQUIRED");
+  const { mediaId } = await r.shoot(first.media, bytes);
+  expect((await first.driver.transfer(mediaId))[0]).toMatchObject({ status: "uploading", isServerProof: false, nextOffset: 3 * 32_768 });
+  expect(r.saved().media[0]).toMatchObject({ state: "stored", mediaId });
+  expect((await admin.query("SELECT count(*)::int n FROM app.evidence_object WHERE upload_id=$1", [mediaId])).rows[0].n).toBe(0);
+
+  const resumeTransport = r.connect(), resume = vi.fn(resumeTransport);
+  const rows = await r.open(resume).driver.transfer(mediaId);
+  expect(rows[0]).toMatchObject({ status: "verified", isServerProof: true, jobId, scopeItemId: r.scopeItemId, byteLength: MEDIA_MAX_BYTES });
+  const calls = resume.mock.calls.map(([raw]) => raw as { action: string; offset?: number; bytes?: Uint8Array });
+  expect(calls[0]).toMatchObject({ action: "status" });
+  const sent = calls.filter(call => call.action === "append");
+  // Resume starts after the committed fourth chunk: nothing is sent twice and every chunk stays within the inline limit.
+  expect(sent[0]!.offset).toBe(4 * 32_768);
+  expect(sent.every((call, i) => call.offset === 4 * 32_768 + i * 32_768 && call.bytes!.length <= 32_768)).toBe(true);
+  expect(calls.at(-1)).toMatchObject({ action: "finalize" });
+  const chunks = await admin.query("SELECT count(*)::int n, sum(octet_length(bytes))::int total FROM app.synthetic_evidence_chunk WHERE upload_id=$1", [mediaId]);
+  expect(chunks.rows[0]).toEqual({ n: MEDIA_MAX_BYTES / 32_768, total: MEDIA_MAX_BYTES });
+  const evidence = await admin.query("SELECT job_id, scope_item_id, evidence_type, content_type, sha256, byte_length FROM app.evidence_object WHERE upload_id=$1", [mediaId]);
+  expect(evidence.rows).toEqual([{ job_id: jobId, scope_item_id: r.scopeItemId, evidence_type: "site_photo", content_type: "image/jpeg",
+   sha256: hash(bytes), byte_length: String(MEDIA_MAX_BYTES) }]);
+  // The receipt was durable before the first byte or key was deleted, and afterwards nothing of the photo is left on the phone.
+  expect(r.events.length).toBeGreaterThan(0);
+  expect(r.events.every(event => event === "remove:verified_receipt")).toBe(true);
+  expect(r.saved().media[0]).toMatchObject({ state: "verified_receipt", mediaId, serverVerification: { evidenceId: mediaId, sha256: hash(bytes), byteLength: MEDIA_MAX_BYTES } });
+  expect(r.disk.size).toBe(0);
+  expect(r.keys.size).toBe(0);
+  // A later run sends nothing and makes no second evidence row.
+  const replay = vi.fn(r.connect());
+  expect((await r.open(replay).driver.transfer(mediaId))[0]).toMatchObject({ status: "verified" });
+  expect(replay).not.toHaveBeenCalled();
+  expect((await admin.query("SELECT count(*)::int n FROM app.evidence_object WHERE upload_id=$1", [mediaId])).rows[0].n).toBe(1);
+  // Another firm cannot reach the upload through the route, nor see its upload, chunk or evidence rows.
+  const other = await signUp();
+  await expect(new NativeCaptureUploadApplication(runtime, other.identity, true).transfer(other.credentials,
+   { version: "native-capture-upload.v1", uploadId: mediaId, jobId, action: "status" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const otherContext = await other.identity.context(other.credentials);
+  await withTenant(runtime, otherContext, async db => {
+   for (const table of ["evidence_upload", "evidence_object"])
+    expect((await db.$client.query(`SELECT 1 FROM app.${table} WHERE ${table === "evidence_upload" ? "id" : "upload_id"}=$1`, [mediaId])).rows).toEqual([]);
+   expect((await db.$client.query("SELECT 1 FROM app.synthetic_evidence_chunk WHERE upload_id=$1", [mediaId])).rows).toEqual([]);
+  });
+ }, 180_000);
+
+ it("F5 B2B: a partly sent encrypted photo stays pending on the phone with its bytes and key", async () => {
+  const r = await encryptedRig(), send = r.connect();
+  const rig = r.open(async raw => {
+   if ((raw as { action: string; offset?: number }).action === "append" && (raw as { offset: number }).offset > 0) throw new Error("fictional signal lost");
+   return send(raw);
+  });
+  const { mediaId } = await r.shoot(rig.media, r.jpeg(300_000, 0x33));
+  expect((await rig.driver.transfer(mediaId))[0]).toMatchObject({ status: "uploading", isServerProof: false, nextOffset: 32_768 });
+  expect(r.saved()).toMatchObject({ unsyncedWork: "present", media: [{ state: "stored", mediaId }] });
+  expect(r.disk.size).toBe(2);
+  expect(r.keys.size).toBe(1);
+  expect(await send({ version: "native-capture-upload.v1", uploadId: mediaId, jobId, action: "status" }))
+   .toMatchObject({ status: { state: "pending", nextOffset: 32_768 } });
+  expect((await admin.query("SELECT count(*)::int n FROM app.evidence_object WHERE upload_id=$1", [mediaId])).rows[0].n).toBe(0);
+  await rig.media.cleanup();
+  expect(r.disk.size).toBe(2);
+  expect(r.keys.size).toBe(1);
+  // Only a photo gets the larger limit: audio keeps the inline limit and no upload may pass 20 MiB.
+  const begin = { version: "native-capture-upload.v1", jobId, action: "begin", scopeItemId: null, capturedAtMs: 0,
+   clientSha256: "0".repeat(64), expiresAtMs: Date.now() + 60_000 };
+  await expect(send({ ...begin, uploadId: randomUUID(), byteLength: 98_305, contentType: "audio/wav" })).rejects.toThrow();
+  await expect(send({ ...begin, uploadId: randomUUID(), byteLength: MEDIA_MAX_BYTES + 1, contentType: "image/jpeg" })).rejects.toThrow();
+  await expect(send({ ...begin, uploadId: randomUUID(), byteLength: 98_305, contentType: "image/png" })).rejects.toThrow();
+ });
+
  it("refuses disabled, spoofed, foreign and revoked requests at the authenticated seam", async () => {
   const f = await fixture(generatePracticePng());
   const { identity, credentials } = owner;
@@ -374,4 +498,14 @@ describe("M3-5 native synthetic transfers on PostgreSQL", () => {
    [identity.provider.digest(`session:${credentials.sessionToken}`)]);
   await expect(app.transfer(credentials, status)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
  });
+});
+
+it("F5 B2B pre-review P1: a PNG that inflates past the cap is refused, not decompressed", () => {
+ const chunk = (type: string, data: Buffer) => { const out = Buffer.alloc(data.length + 12); out.writeUInt32BE(data.length); out.write(type, 4); data.copy(out, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, -4)), out.length - 4); return out; };
+ const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 6;
+ const png = (inflated: number) => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr),
+  chunk("IDAT", deflateSync(Buffer.alloc(inflated))), chunk("IEND", Buffer.alloc(0))]);
+ expect(hasCompleteImage(png(1024), "image/png")).toBe(true);
+ expect(hasCompleteImage(png(65 * 1024 * 1024), "image/png")).toBe(false);
 });

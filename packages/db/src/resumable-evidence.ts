@@ -88,15 +88,20 @@ export class ResumableEvidenceService {
     [context.tenantId, uploadId])).rows;
   }
 
+  /** Bytes received so far, summed in the database so a 20 MiB photo's appends never re-read earlier chunks. */
+  private async received(db: TenantTransaction, context: VerifiedTenantContext, uploadId: string) {
+    return Number((await db.$client.query<{ received: string }>(`SELECT coalesce(sum(octet_length(bytes)),0) received
+      FROM app.synthetic_evidence_chunk WHERE tenant_id=$1 AND upload_id=$2`, [context.tenantId, uploadId])).rows[0]!.received);
+  }
+
   async status(context: VerifiedTenantContext, rawActor: unknown, raw: unknown) {
     this.checkEnabled();
     const actor = this.actor(rawActor);
     const input = access.parse(raw);
     return mapRequestBindingRefusal(withTenant(this.pool, context, async db => {
       const upload = await this.readUpload(db, context, actor, input, false);
-      const parts = await this.parts(db, context, input.uploadId);
       return { version: "resumable-evidence.v1" as const, state: upload.state,
-        nextOffset: parts.reduce((total, part) => total + part.bytes.length, 0) };
+        nextOffset: await this.received(db, context, input.uploadId) };
     }), bindingNotFound);
   }
 
@@ -110,9 +115,10 @@ export class ResumableEvidenceService {
       const upload = await this.readUpload(db, context, actor, input);
       await refuseLockedNewSource(db, input.jobId);
       if (upload.state !== "pending" || upload.expires_at.getTime() <= Date.now()) throw new ResumableEvidenceError("CONFLICT");
-      const parts = await this.parts(db, context, input.uploadId);
-      const nextOffset = parts.reduce((total, part) => total + part.bytes.length, 0);
-      const previous = parts.find(part => part.byte_offset === input.offset);
+      const nextOffset = await this.received(db, context, input.uploadId);
+      // A replayed append is compared with the one chunk stored at its offset, not the whole upload.
+      const previous = (await db.$client.query<{ bytes: Buffer }>(`SELECT bytes FROM app.synthetic_evidence_chunk
+        WHERE tenant_id=$1 AND upload_id=$2 AND byte_offset=$3`, [context.tenantId, input.uploadId, input.offset])).rows[0];
       if (previous) {
         if (!previous.bytes.equals(bytes)) throw new ResumableEvidenceError("CONFLICT");
         return { nextOffset };
