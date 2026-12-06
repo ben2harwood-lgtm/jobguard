@@ -12,6 +12,8 @@ const PUBLIC = process.env.TOMMY_PUBLIC;
 delete process.env.TOMMY_PUBLIC;
 if (!PUBLIC || !/^https?:\/\/[a-z0-9.:-]+$/u.test(PUBLIC)) throw new Error("set TOMMY_PUBLIC to the public preview origin");
 const RELAY_PORT = "3402";
+const HOSTED_SPEECH = process.env.TOMMY_HOSTED_SPEECH !== "off";
+delete process.env.TOMMY_HOSTED_SPEECH;
 import { bucket, database, host, migrationUrl, ports, postgresData, refuseDotenvFiles, validatePhoneCertificate, validateSettings } from "./settings.mjs";
 
 import { authSecret, checkDirectory, checkLocalTargets, state, storageData } from "./local-targets.mjs";
@@ -188,7 +190,9 @@ async function start() {
       ...runtimeEnv, ...phoneEnv, JOBGUARD_V2_BACKEND: selectedBackend,
     });
     const previewEnv = { AUTH_ALLOWED_ORIGIN: PUBLIC, JOBGUARD_ALLOWED_ORIGINS: [...new Set([PUBLIC, loopback])].join(","),
-      NEXT_PUBLIC_API_URL: "/api/v2-backend", JOBGUARD_HOSTED_SPEECH: "workers-ai", JOBGUARD_SPEECH_RELAY_PORT: RELAY_PORT };
+      NEXT_PUBLIC_API_URL: "/api/v2-backend", JOBGUARD_SPEECH_RELAY_PORT: RELAY_PORT,
+      // Hosted speech on unless the preview is started with TOMMY_HOSTED_SPEECH=off (then on-device only).
+      ...(HOSTED_SPEECH ? { JOBGUARD_HOSTED_SPEECH: "workers-ai" } : {}) };
     await serve({ ...runtimeEnv, ...previewEnv, AUTH_CODE_SECRET: authSecret() }, phone, () => {
       const signIn = `${PUBLIC}/sign-in`;
       console.log(`JobGuard V2 ${phone ? "phone" : "web"}: ${signIn}`);
