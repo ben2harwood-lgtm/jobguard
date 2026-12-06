@@ -354,34 +354,67 @@ export function saidAmountOpen(before: string, after: string, rates: "open" | "l
 const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
 // RT-FIX-21 P1-2: VAT-inclusive words after a price (a gross figure).
 // RT-FIX-21 repair 5 (#1132 P1-8): the leading run starts only where whitespace starts, so a long run is scanned once.
-export const grossVat = /(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|(?<![\s,])[\s,]*\bvat\s+(?:inc(?:l|luded|lusive)?)\b/iu;
+// #1156 desktop review 7317100003: "£300 VAT is included" / "VAT's included" is a gross price too.
+// #1168 desktop review 7330368021: one grammar for VAT-first inclusive words ("VAT is included", "VAT's included",
+// "VAT's all included", "VAT are all inc", "V.A.T. inclusive"), shared by the per-price and job-wide checks below.
+// #1168 desktop review 7330604589: any run of spaces between the words, as before. Each \s+ sits between fixed words,
+// so no two quantifiers compete for the same characters and a long run of spaces is scanned once.
+// #1181 desktop reviews 7350535551 and 7350947616 (simplicity): one VAT spelling for every check below.
+const vatWord = String.raw`(?:vat|v\.\s?a\.\s?t\.?)`;
+const vatFirstInclusive = String.raw`${vatWord}(?:['’]s|\s+(?:is|are))?(?:\s+all)?\s+(?:inc|incl|included|inclusive|includes?)\b`;
+export const grossVat = new RegExp(String.raw`(?<![\s,])[\s,]*\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?|plus\s+vat\s+included)\s+(?:the\s+)?${vatWord}(?![\p{L}])|(?<![\s,])[\s,]*\b${vatFirstInclusive}`, "iu");
 /** VAT words said before the amount ("including VAT for £300", "with VAT it comes to £360"). */
-export const grossVatBefore = /\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])/iu;
+export const grossVatBefore = new RegExp(String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of|with|which\s+includes?|includes?)\s+(?:the\s+)?${vatWord}(?![\p{L}])`, "iu");
+/** A scope wider than one price after VAT words: "in all prices", "on both", "for each of them", "across the lot". */
+// #1181 desktop reviews 7349258237, 7349644648 and 7350139458: after VAT-inclusive words, any "in/on/for/across/
+// throughout/to ..." phrase is read as a wider scope ("in the final total", "on the overall price", "in both", "for the
+// whole job") unless it plainly points back at the one price ("in the price", "on that", "for this one"). A wrong wide
+// reading only asks about every price; a wrong narrow one would keep a gross figure as net. Bounded: no nested repeats.
+// #1181 desktop reviews 7350535551 and 7350947616: a pointer back ("the price", "that", "this one", "it") counts only when
+// the clause ends right after it ("included in that.", "in the price,"). Anything more ("in that total", "in the price
+// for the whole job") is read as wider, so the builder is asked.
+const vatScope = String.raw`(?:throughout(?=\s*(?:[.!?;,]|$))|(?:in|on|for|across|throughout|to)\s+(?!(?:(?:the|that|this)\s+(?:price|figure|amount|one|item|line|bit)|it|that|this)\s*(?:[.!?;,]|$))[\p{L}\d]|overall|altogether|all\s+in\b)`;
 /** "All prices include VAT": every price said is gross. */
 const listedPricesGross = new RegExp([
   // RT-FIX-21 repair 5 (#1132 P1-2): "Prices inc VAT", "All prices quoted include VAT", "That all includes VAT".
-  String.raw`\b(?:all\s+)?(?:(?:the\s+|my\s+|our\s+)?prices?|figures?|everything|all\s+of\s+that|those|(?:that|it|this)\s+all)\s+(?:(?:quoted|given|said|above|here)\s+)?(?:are\s+|is\s+|all\s+)?(?:(?:inc|incl)\.?|include|includes|including|inclusive\s+of|with)\s+(?:the\s+)?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])`,
+  String.raw`\b(?:all\s+)?(?:(?:the\s+|my\s+|our\s+)?prices?|figures?|everything|all\s+of\s+that|those|(?:that|it|this)\s+all)\s+(?:(?:quoted|given|said|above|here)\s+)?(?:are\s+|is\s+|all\s+)?(?:(?:inc|incl)\.?|include|includes|including|inclusive\s+of|with)\s+(?:the\s+)?${vatWord}(?![\p{L}])`,
   // "All prices are VAT inclusive".
-  String.raw`\b(?:(?:the\s+|all\s+)?prices?|figures?|everything)\s+(?:(?:quoted|given)\s+)?(?:are\s+|is\s+)?(?:vat|v\.\s?a\.\s?t\.?)\s*-?\s*inclusive\b`,
+  String.raw`\b(?:(?:the\s+|all\s+)?prices?|figures?|everything)\s+(?:(?:quoted|given)\s+)?(?:are\s+|is\s+)?${vatWord}\s*-?\s*inclusive\b`,
   // A total said including VAT: the line prices that make it up include VAT too.
-  String.raw`\b(?:in\s+total|total|altogether|all\s+in|comes?\s+to|adds?\s+up\s+to)\b[^.!?;]{0,40}?\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\b`,
+  String.raw`\b(?:in\s+total|total|altogether|all\s+in|comes?\s+to|adds?\s+up\s+to)\b[^.!?;]{0,40}?\b(?:(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?${vatWord}(?![\p{L}])|${vatFirstInclusive})`,
   String.raw`\b(?:(?:inc|incl)\.?|including|inclusive\s+of)\s+(?:the\s+)?vat\s+(?:in\s+total|altogether|all\s+in|overall)\b`,
 ].join("|"), "iu");
+// A following scope can qualify VAT, but a new work clause has its own price basis.
+const scopedGross = new RegExp(String.raw`\b(?:${vatFirstInclusive}\.?|(?:(?:inc|incl)\.?|including|inclusive\s+of|includes?|included|with)\s+(?:the\s+)?${vatWord})[\s,;:–—-]+(?=${vatScope})`, "giu");
 // #1132 pre-review 7309821189 P1-6, general fail-safe: VAT-inclusive words anywhere that do not follow an amount ("All
 // inc VAT.", "Everything I've quoted includes VAT", "VAT is included in all prices", "£300 and £200, both including VAT",
-// "ITEM: Fit door including VAT | £120") make every price gross, so each is asked about and none is kept as net. Words
+// "ITEM: Fit door including VAT | £120", #1168 desktop review 7329833993: "VAT's included") make every price gross, so each is asked about and none is kept as net. Words
 // right after an amount ("£120 including VAT") stay with that one price. Every part is bounded: no nested repetition.
-const grossVatWords = /\b(?:inc|incl|including|inclusive\s+of|includes?|included|with)\.?\s{1,3}(?:the\s{1,3})?(?:vat|v\.\s?a\.\s?t\.?)(?![\p{L}])|\b(?:vat|v\.a\.t\.?)\s{1,3}(?:(?:is|are)\s{1,3}(?:all\s{1,3})?)?(?:inc|incl|included|inclusive|includes?)\b/giu;
+const grossVatWords = new RegExp(String.raw`\b(?:inc|incl|including|inclusive\s+of|includes?|included|with)\.?\s{1,3}(?:the\s{1,3})?${vatWord}(?![\p{L}])|\b${vatFirstInclusive}`, "giu");
 const amountJustBefore = new RegExp(`(?:[£€$]\\s?\\d[\\d,]{0,15}(?:\\.\\d{1,2})?|\\d[\\d,]{0,15}(?:\\.\\d{1,2})?\\s?(?:k|pounds?|quid)?|\\b(?:${numberWord}|hundred|thousand|grand)(?:\\s(?:pounds?|quid))?)[\\s,]{0,3}(?:(?:for|at)\\s)?$`, "iu");
 export const allPricesGross = {
   test(text: string): boolean {
     if (listedPricesGross.test(text)) return true;
+    scopedGross.lastIndex = 0;
+    for (let found = scopedGross.exec(text); found; found = scopedGross.exec(text)) {
+      const scope = text.slice(found.index + found[0].length).split(/[.!?;\n]/u, 1)[0]!;
+      if (!captureWorkClause(scope, true)) return true;
+    }
     grossVatWords.lastIndex = 0;
     for (let found = grossVatWords.exec(text); found; found = grossVatWords.exec(text))
       if (!amountJustBefore.test(text.slice(Math.max(0, found.index - 32), found.index))) return true;
     return false;
   },
 };
+/** Dots inside a supported VAT spelling are not sentence boundaries; retain source offsets. */
+export function vatPoints(text: string): Set<number> {
+  const points = new Set<number>();
+  for (const match of text.matchAll(new RegExp(String.raw`\b${vatWord}(?![\p{L}])`, "giu")))
+    for (let i = 0; i < match[0].length; i++) if (match[0][i] === ".") points.add(match.index + i);
+  return points;
+}
+const explicitNetVat = /\b(?:plus|ex(?:cl)?\.?|excluding|exclusive\s+of)\s+vat\b|\bvat\s+(?:is\s+)?not\s+included\b/iu;
+export const hasNetVat = (text: string): boolean => explicitNetVat.test(text);
 export const grossQuestion = (said: string) => `You said “${said.replace(/^[\s,]*(?:(?:for|at)\s+)?/iu, "").trim().slice(0, 300)}” including VAT. Confirm the price before VAT.`;
 const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
 // Continuous speech has no punctuation, so a new work item also starts at one of these verbs
@@ -585,6 +618,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   isTiming: (value: string, alreadyVisible?: boolean) => boolean = (value, visible) => timing.test(visible ? value : visibleWorkText(value))): { chunks: Cell[]; corrections: Cell[]; notes: string[]; title: Cell | null; spokenJoins?: boolean } {
   const chunks: Cell[] = [], notes: string[] = [];
   const points = amountPoints(text);
+  const vatDots = vatPoints(text);
   const recognition = plainRecognition(text);
   // Any spoken correction keeps the earlier clause reading (corrections resolve against whole clauses).
   const correctionSaid = new RegExp(spokenCorrection.source, "iu").test(text);
@@ -687,7 +721,10 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       // This raw prefix test permits unbounded whitespace; use the full suffix, never a window.
       if (char === "." && /\bapprox$/iu.test(text.slice(start, i)) && /^\s*£?\d/u.test(text.slice(i + 1))) continue;
       // RT-FIX-21 repair 3 (SQK-05): "V.A.T." is one word.
-      if (char === "." && /(?:^|[^\p{L}])v(?:\.a(?:\.t)?)?$/iu.test(text.slice(Math.max(start, i - 4), i)) && /^(?:a\.t|t|a\.t\.)?/iu.test(text.slice(i + 1, i + 5)) && /\bv\.a\.t\b/iu.test(text.slice(Math.max(0, i - 4), i + 5))) continue;
+      if (vatDots.has(i)) continue;
+      // A qualifier-only continuation belongs to the VAT clause, not a new work item.
+      if (char === ";" && grossVat.test(text.slice(start, i)) && new RegExp(`^\\s*${vatScope}`, "iu").test(text.slice(i + 1))
+        && !isWork(recognition.next(i + 1), true)) continue;
       // RT-FIX-21 repair 1 (P1-4): "inc. VAT" / "excl. VAT" is one phrase, never a sentence break.
       if (char === "." && /\b(?:inc|incl|ex|excl)$/iu.test(text.slice(Math.max(start, i - 6), i)) && /^\s{0,3}vat\b/iu.test(text.slice(i + 1, i + 8))) continue;
       // Pauses inside a correction stay with it; following work or a room heading starts a new clause.
@@ -855,6 +892,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     }
     if (!isWork(chunk.value) && (total.test(chunk.value) || overallPrice.test(visibleWorkText(chunk.value)))) {
       if (chunk.correction) notes.push(correctionQuestion(chunk.correction));
+      if (grossVat.test(chunk.value)) notes.push(grossQuestion(chunk.value));
       if (vatWords.test(chunk.value)) notes.push(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. VAT is not added or taken off.`);
       notes.push(`You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
     }
@@ -1066,7 +1104,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         if (rate && after.trim() && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
         // RT-FIX-21 P1-2: a price said including VAT is gross; it is never kept as a net rate.
         // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
-        const gross = rate ? grossVat.exec(after) ?? (grossVatBefore.test(chunk.value.slice(0, rate.at)) || allPricesGross.test(text) ? { index: 0 } : null) : null;
+        const gross = rate ? grossVat.exec(after) ?? (grossVatBefore.test(chunk.value.slice(0, rate.at)) || allPricesGross.test(text) && !hasNetVat(chunk.value) ? { index: 0 } : null) : null;
         if (gross) questions.push(question(grossQuestion(chunk.value.slice(rate!.at, rate!.at + rate!.value.length + gross.index))));
         else if (rate && vatWords.test(after)) questions.push(question(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. The price is kept as said; VAT is not added or taken off.`));
         const rateValue = rate && !gross ? rate.pence : null;
@@ -1076,7 +1114,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // (still the cited source text), so a rate edit never shows two prices; the words after are asked about.
         // Only a short qualifier comes out ("to a high standard"); words that join more work ("and get the sparky to …")
         // keep the line whole.
-        const description = rate && (each || !after || /^\s*[,;:]?\s*(?![^.!?]*\b(?:and|then|also|plus|but)\b)[^.!?]{1,40}[.!?]?$/iu.test(after) && !/[\d%]/u.test(after) && !/^\s*(?:a\s+|per\s+)?(?:day|days|hour|hours|week|weeks|visit|visits|night|month)\s*[.!?]?$/iu.test(after))
+        const description = rate && (each || !after || /^\s*[,;:]?\s*(?![^.!?]*\b(?:and|then|also|plus|but)\b)[^.!?]{1,40}[.!?]?$/iu.test(after.replace(new RegExp(vatWord, "giu"), "VAT")) && !/[\d%]/u.test(after) && !/^\s*(?:a\s+|per\s+)?(?:day|days|hour|hours|week|weeks|visit|visits|night|month)\s*[.!?]?$/iu.test(after))
           ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/,?\s*\b(?:that['’]?s|that is|which is|it['’]?s|that['’]ll be|that will be|call it)$/iu, "").replace(/[,;:]$/u, "").trimEnd() : chunk.value;
         const kept = description.slice(0, 500);
         if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
@@ -1129,6 +1167,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         };
       })]);
     } else {
+      if (grossVat.test(text)) questions.push(question(grossQuestion(text)));
       if (total.test(text)) questions.push(...draft.notes.map(question));
       const description = trimSourceText(text);
       const kept = description.slice(0, 500);
