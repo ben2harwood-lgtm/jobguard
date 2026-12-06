@@ -181,7 +181,7 @@ describe("E-a resolve by command", () => {
   vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
   const pool = new Pool(), controller = new SiteExtraController(pool), jobId = crypto.randomUUID(), commandId = crypto.randomUUID(), m = member();
   vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(m);
-  vi.spyOn(SiteExtraApplication.prototype as never, "resolveContext").mockResolvedValue({ tenantId: m.tenantId } as never);
+  vi.spyOn(SiteExtraApplication.prototype as unknown as { resolveContext: () => Promise<unknown> }, "resolveContext").mockResolvedValue({ tenantId: m.tenantId } as never);
   const found = { extraId: crypto.randomUUID(), scopeItemId: crypto.randomUUID() };
   const repo = vi.spyOn(SiteExtraRepository.prototype, "resolveByCommand").mockResolvedValue(found);
   await expect(controller.resolve(jobId, commandId, `jg_session=${crypto.randomUUID()}`)).resolves.toEqual({ version: "site-extra-resolved.v1", environment: "synthetic_demo", realExternalActions: 0, jobId, commandId, ...found });
@@ -199,7 +199,7 @@ describe("E-a resolve by command", () => {
   expect(lookup).not.toHaveBeenCalled();
   for (const [job, command] of [["invalid", crypto.randomUUID()], [crypto.randomUUID(), "invalid"]]) await expect(app.resolveByCommand(session, job!, command!)).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(connect).not.toHaveBeenCalled(); expect(query).not.toHaveBeenCalled();
-  vi.spyOn(SiteExtraApplication.prototype as never, "resolveContext").mockResolvedValue({ tenantId: crypto.randomUUID() } as never);
+  vi.spyOn(SiteExtraApplication.prototype as unknown as { resolveContext: () => Promise<unknown> }, "resolveContext").mockResolvedValue({ tenantId: crypto.randomUUID() } as never);
   vi.spyOn(SiteExtraRepository.prototype, "resolveByCommand").mockRejectedValue(new SiteExtraError("NOT_FOUND"));
   await expect(new SiteExtraController(pool).resolve(crypto.randomUUID(), crypto.randomUUID(), `jg_session=${crypto.randomUUID()}`)).rejects.toMatchObject({ status: 404, response: { version: "site-extra-error.v1", code: "NOT_FOUND" } });
   vi.spyOn(SiteExtraRepository.prototype, "resolveByCommand").mockRejectedValue(new Error("PostgreSQL detail"));
