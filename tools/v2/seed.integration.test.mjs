@@ -4627,7 +4627,7 @@ test("an open fact can name a custom task or an approved extra's task on the eff
   const plannedTask = (scopeItemId, plan) => ({ scopeItemId, planTask: { quoteRevisionId: plan.quoteRevisionId, taskKey: customTaskKey } });
 
   // A custom task added through a plan edit on a draft has no v2_work_plan_task row.
-  const { draftJob, sessionId, lines, read, edit } = await draftForPlan();
+  const { draftJob, sessionId, lines, read, edit, save } = await draftForPlan();
   const [,, shelf, rail] = lines;
   await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId }).openFacts.command(draftJob,
     logFact({ ...base, ...plannedTask(shelf.scopeItemId, await read()) })), { code: "OPEN_FACT_REFERENCE_INVALID" },
@@ -4653,6 +4653,16 @@ test("an open fact can name a custom task or an approved extra's task on the eff
   const { openFacts } = await seededFacts();
   await assert.rejects(openFacts.command(jobId, logFact({ ...base, ...plannedTask(shelf.scopeItemId, draftPlan) })),
     { code: "OPEN_FACT_REFERENCE_INVALID" });
+  // Pre-review P2-1: once a quote save supersedes the revision, its plan's tasks can no longer be named.
+  await save(1);
+  const nextPlan = await read();
+  assert.notEqual(nextPlan.quoteRevisionId, draftPlan.quoteRevisionId, "the save made a new revision");
+  await assert.rejects(draftFacts.command(draftJob, logFact({ ...base, ...plannedTask(shelf.scopeItemId, draftPlan) })),
+    { code: "OPEN_FACT_REFERENCE_INVALID" }, "a superseded revision's task is refused");
+  const [current] = nextPlan.tasks;
+  assert.ok(current, "the new revision's plan has tasks");
+  await draftFacts.command(draftJob, logFact({ ...base, scopeItemId: current.scopeItemId,
+    planTask: { quoteRevisionId: nextPlan.quoteRevisionId, taskKey: current.key } }));
 
   // An approved extra's task comes from approvedScope(), not from v2_work_plan_task. On a live job, an
   // extra under the tiling line takes the tiling category, so the template gives it its own tasks.

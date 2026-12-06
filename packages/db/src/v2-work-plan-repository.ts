@@ -119,11 +119,12 @@ export class WorkPlanRepository {
     });
   }
 
-  // V2-E1: whether a task is on a revision's effective plan (a template task, a custom task or an
-  // approved extra's task), read in the caller's transaction. It never creates or changes a plan.
+  // V2-E1: whether a task is on the job's current effective plan (a template task, a custom task or an
+  // approved extra's task), read in the caller's transaction. A superseded draft revision or a pre-acceptance
+  // plan is refused. It never creates or changes a plan.
   async hasEffectiveTask(client: PoolClient, key: PlanKey, scopeItemId: string, taskKey: string) {
     const head = await this.planHead(client, key[0], key[1]);
-    if (!head) return false;
+    if (!head?.quoteRevisionId || head.quoteRevisionId !== key[2]) return false;
     const plan = await this.readPlan(client, key, head);
     return plan?.tasks.some(task => task.scopeItemId === scopeItemId && task.key === taskKey) ?? false;
   }
