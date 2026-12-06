@@ -24,6 +24,7 @@
         "apps/web/app/api/contractor/connector-exceptions/route.ts",
         "apps/web/app/api/contractor/connector-exceptions/route.test.ts",
         "apps/web/app/contractor/connector-exceptions/page.tsx",
+        "apps/web/e2e/ENT-D6-connector-exceptions.spec.ts",
         "docs/contracts/connector-exceptions-v1.md"
       ]
     }
