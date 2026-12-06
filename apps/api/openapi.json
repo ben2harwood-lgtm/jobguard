@@ -2580,6 +2580,96 @@
         ]
       }
     },
+    "/contractor/jobs/{id}/site-extras/by-command/{commandId}": {
+      "get": {
+        "operationId": "SiteExtraController_resolve",
+        "parameters": [
+          {
+            "name": "commandId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "site-extra-resolved.v1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "version",
+                    "environment",
+                    "realExternalActions",
+                    "jobId",
+                    "commandId",
+                    "extraId",
+                    "scopeItemId"
+                  ],
+                  "properties": {
+                    "version": {
+                      "type": "string",
+                      "enum": [
+                        "site-extra-resolved.v1"
+                      ]
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "synthetic_demo"
+                      ]
+                    },
+                    "realExternalActions": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "commandId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "extraId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "scopeItemId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the same answer for an unknown command, another member's command, another job, another company or lost cover"
+          }
+        },
+        "summary": "Resolve the caller's own logged site extra (by command id) to its extra and scope item, in synthetic_demo; persisted session and database authority only",
+        "tags": [
+          "contractor-site-extras"
+        ]
+      }
+    },
     "/contractor/jobs/{id}/site-extras/sor": {
       "post": {
         "operationId": "SiteExtraPricingController_logSor",
