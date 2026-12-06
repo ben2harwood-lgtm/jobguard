@@ -123,6 +123,15 @@ export class WorkPlanRepository {
     });
   }
 
+  // V2-E1: whether a task is on a revision's effective plan (a template task, a custom task or an
+  // approved extra's task), read in the caller's transaction. It never creates or changes a plan.
+  async hasEffectiveTask(client: PoolClient, key: PlanKey, scopeItemId: string, taskKey: string) {
+    const head = await this.planHead(client, key[0], key[1]);
+    if (!head) return false;
+    const plan = await this.readPlan(client, key, head);
+    return plan?.tasks.some(task => task.scopeItemId === scopeItemId && task.key === taskKey) ?? false;
+  }
+
   // Same as open, inside a caller's transaction (it takes the draft lock again first). Lets a caller that
   // holds the draft lock read the work exactly as it stands under that lock.
   async openIn(database: TenantTransaction, tenantId: string, jobId: string) {
@@ -174,7 +183,18 @@ export class WorkPlanRepository {
       const extra = plan.scopeItems.find(item => item.scopeItemId === command.scopeItemId)?.variationRevisionId ?? null;
       const named = command.variationRevisionId ?? null;
       if (extra && named && named !== extra) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
-      if (named !== extra) throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
+      if (named !== extra) {
+        // A form opened on an extra's approved revision goes stale when a later approval (an omission or a
+        // £0 revision) takes the extra out of the plan. That is a version conflict, so the builder reloads
+        // the plan instead of retrying an edit that can't succeed. Naming the extra's current, unplannable
+        // revision, or a revision of another scope item, is still an invalid edit.
+        const current = plan.agreement?.approvedVariations
+          .find(item => item.scopeItemId === command.scopeItemId)?.revisionId ?? null;
+        if (!extra && named && current && named !== current && (await client.query(
+          "SELECT FROM app.variation_revision WHERE (tenant_id, job_id, id, scope_item_id) = ($1, $2, $3, $4)",
+          [key[0], jobId, named, command.scopeItemId])).rowCount) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
+        throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
+      }
       const { position, trade, durationMinutes } = command.changes;
       const newCustom = command.taskKey === customWorkPlanTaskKey && position !== undefined &&
         trade !== undefined && durationMinutes !== undefined &&

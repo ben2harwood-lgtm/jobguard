@@ -5,13 +5,15 @@
       "branches": [
         "claude/project-thread-trp08u-wpfix"
       ],
-      "note": "T2 Q72 V2-WP-FIX: two fixes to merged work-plan code (F8 / SQ-F). The work-plan GET (through C9's shared planResponse) passes the repository's extrasNotPlanned through, and the Plan card lists them under Not planned yet with a plain reason. An open task form sends the approved variation revision it opened on, so the existing stale-revision refusal works. No table, migration, money or server-check change.",
+      "note": "T2 V2-WP-FIX follow-up (#1051 review LATER items): a task form left open on an extra's earlier approved revision, after a later approval takes the extra out of the plan, gets WORK_PLAN_VERSION_CONFLICT (Reload plan) instead of an invalid-edit retry; the \u00a30 extra reason says it needs a priced revision; the revision UI test waits for the refreshed plan. No table, migration, money or server-check change.",
       "allow": [
         "apps/web/app/(designed)/jobs/[id]/work/work-plan.test.tsx",
         "apps/web/app/(designed)/jobs/[id]/work/work-plan.tsx",
         "apps/web/app/api/v2-backend/jobs/[id]/work-plan/plan-response.ts",
         "apps/web/app/api/v2-backend/jobs/[id]/work-plan/route.test.ts",
-        "apps/web/app/api/v2-backend/jobs/[id]/work-plan/route.ts"
+        "apps/web/app/api/v2-backend/jobs/[id]/work-plan/route.ts",
+        "packages/db/src/v2-work-plan-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
       ]
     }
   }
