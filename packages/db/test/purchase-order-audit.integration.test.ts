@@ -57,7 +57,9 @@ beforeAll(async () => {
         // V2-E1 open facts.
         "_v2_open_fact.sql",
         // V2-K3 Friday update, provisioned by the V2 bootstrap.
-        "_v2_friday_update.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_friday_update.sql",
+        // V2-DV1 diary notes the customer can see, provisioned by the V2 bootstrap.
+        "_v2_diary_share.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // Q06 V2-K9: V2-only migration is exercised by the dedicated seed suite.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
       && String(values?.[0]).endsWith("_v2_rams_draft.sql")) return { rows: [{}], rowCount: 1 };
@@ -82,6 +84,8 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
   expect((await admin.query("SELECT to_regclass('app.v2_open_fact') AS fact, to_regclass('app.v2_open_fact_change') AS change")).rows[0]).toEqual({ fact: null, change: null });
+  // V2-DV1: the diary share table stays absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_diary_share') AS share")).rows[0].share).toBeNull();
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();

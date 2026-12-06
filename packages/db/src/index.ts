@@ -273,3 +273,5 @@ export * from "./v2-friday-update.js";
 export * from "./v2-friday-update-repository.js";
 // V2-E3: stock position.
 export * from "./v2-stock-repository.js";
+// V2-DV1: diary notes the customer can see.
+export * from "./v2-diary-share-repository.js";

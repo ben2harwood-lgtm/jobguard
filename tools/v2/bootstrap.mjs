@@ -112,6 +112,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
   // V2-K3: append-only weekly snapshots and local inbox.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2142_v2_friday_update.sql", import.meta.url), "utf8"));
+  // V2-DV1 diary notes the customer can see (2144), after K3 (2142).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2144_v2_diary_share.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
