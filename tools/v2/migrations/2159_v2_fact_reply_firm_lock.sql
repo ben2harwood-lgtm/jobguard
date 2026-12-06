@@ -1,5 +1,5 @@
--- V2-E2 fact reply firm lock (migration 2148). Loaded only by the checked V2 bootstrap, outside the shared migration runner.
--- V2's linked practice firms share one backing tenant, so 2147's tenant RLS doesn't separate them.
+-- V2-E2 fact reply firm lock (migration 2159). Loaded only by the checked V2 bootstrap, outside the shared migration runner.
+-- V2's linked practice firms share one backing tenant, so 2158's tenant RLS doesn't separate them.
 -- Add 2001's restrictive firm rule to the five fact reply tables, as 2047 does for the V2 core tables.
 -- Policies are created only when missing; no grants, other policies or main migrations change.
 DO $v2$
@@ -14,7 +14,7 @@ BEGIN
     RAISE EXCEPTION 'V2 migration requires the dedicated local rehearsal database';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm') THEN
-    RAISE EXCEPTION 'V2 migration 2148 requires 2001''s job firm policy';
+    RAISE EXCEPTION 'V2 migration 2159 requires 2001''s job firm policy';
   END IF;
 
   FOREACH relation IN ARRAY ARRAY[
