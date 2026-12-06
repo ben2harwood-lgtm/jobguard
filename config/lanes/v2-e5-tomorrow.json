@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-e5-tomorrow": {
+      "branches": [
+        "codex/sandbox/v2-e5-tomorrow"
+      ],
+      "note": "RED Q106 V2-E5 clashes across jobs in tomorrow's check. Read-only: the afternoon check reads the crew's crewRef/date slots on the firm's other jobs (from v2-plan-clashes) and says clash or no clash only, never which job. No migration. Base v2/main. Local V2 only.",
+      "allow": [
+        "packages/core/src/afternoon-check.ts",
+        "packages/core/src/afternoon-check.test.ts",
+        "packages/db/src/v2-plan-clashes.ts",
+        "apps/api/src/workspace/afternoon-check.application.ts",
+        "apps/api/src/workspace/afternoon-check.application.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.test.tsx",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/afternoon-check.browser.test.mjs"
+      ]
+    }
+  }
+}

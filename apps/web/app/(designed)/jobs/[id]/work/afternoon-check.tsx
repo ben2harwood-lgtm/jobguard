@@ -7,7 +7,9 @@ import { PLAN_SAVED_EVENT } from "./work-plan";
 
 // V2-E4: the afternoon-check route's JSON, as this card reads it. Client code keeps server packages out.
 type Swap = { withScopeItemId: string; withTaskKey: string; withTitle: string; fromDate: string; toDate: string; planVersion: number };
-type Row = { scopeItemId: string; taskKey: string; title: string; state: "ready" | "blocked" | "waiting"; reasons: string[]; swap?: Swap };
+type Row = { scopeItemId: string; taskKey: string; title: string; state: "ready" | "blocked" | "waiting"; reasons: string[]; swap?: Swap;
+  /** V2-E5: whether this task's crew is booked on another of the firm's jobs that day. Never which job. */
+  crewClash: "clash" | "no clash" };
 export type CheckView = { version: "v2-afternoon-check.v1"; jobId: string; planVersion: number; planMade: boolean; quoteRevisionId: string | null;
   workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: Row[] };
 
@@ -19,7 +21,7 @@ export function isCheckView(value: unknown, jobId: string): value is CheckView {
   return view?.version === "v2-afternoon-check.v1" && view.jobId === jobId && typeof view.planVersion === "number"
     && (view.quoteRevisionId === null || text(view.quoteRevisionId)) && text(view.workday) && (view.calendar === "known" || view.calendar === "unknown") && Array.isArray(view.tasks)
     && view.tasks.every(row => row && text(row.scopeItemId) && text(row.taskKey) && text(row.title) && states.has(row.state)
-      && Array.isArray(row.reasons) && row.reasons.every(text)
+      && Array.isArray(row.reasons) && row.reasons.every(text) && (row.crewClash === "clash" || row.crewClash === "no clash")
       && (row.swap === undefined || (text(row.swap.withScopeItemId) && text(row.swap.withTaskKey) && text(row.swap.withTitle) && text(row.swap.fromDate) && text(row.swap.toDate))));
 }
 
@@ -92,7 +94,8 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
         {view.tasks.map(row => {
           const [tone, label] = BADGE[row.state];
           return <li key={`${row.scopeItemId}/${row.taskKey}`} data-testid="afternoon-check-task">
-            <div><strong>{row.title}</strong> <Tag tone={tone}>{label}</Tag></div>
+            <div><strong>{row.title}</strong> <Tag tone={tone}>{label}</Tag>{" "}
+              <Tag tone={row.crewClash === "clash" ? "red" : ""}>{row.crewClash === "clash" ? "Crew clash" : "No crew clash"}</Tag></div>
             {row.reasons.length > 0 && <ul>{row.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
             {row.swap && <div className="form-actions">
               <p>Proposed: not changed until you tap Swap. Bring forward {row.swap.withTitle} from {day(row.swap.fromDate)},
