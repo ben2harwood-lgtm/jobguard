@@ -9,6 +9,7 @@ const front = process.env.TOMMY_FRONT;
 const key = process.env.TOMMY_RELAY_KEY;
 const fake = process.env.TOMMY_RELAY_FAKE === "1";
 const FAKE_TEXT = process.env.TOMMY_RELAY_FAKE_TEXT ?? "Kitchen. Fit six double sockets at 45 pounds each. Hall. Paint the walls, 300 pounds.";
+let fakeCalls = 0;
 if (!fake && (!front || !key)) throw new Error("set TOMMY_FRONT and TOMMY_RELAY_KEY (or TOMMY_RELAY_FAKE=1)");
 
 async function readBody(request) {
@@ -26,7 +27,10 @@ createServer(async (request, response) => {
     if (fake) {
       if (request.url === "/quota") return send(200, { ok: true });
       const { model } = JSON.parse(body.toString("utf8"));
-      return send(200, model.includes("nova") ? { results: { channels: [{ alternatives: [{ transcript: FAKE_TEXT, words: [{ end: 6 }] }] }] } } : { text: FAKE_TEXT, transcription_info: { duration: 6 } });
+      // Parts split by "|" come back one per clip, in turn (one clip is sent per pause).
+      const parts = FAKE_TEXT.split("|").map(part => part.trim());
+      const text = parts[fakeCalls++ % parts.length];
+      return send(200, model.includes("nova") ? { results: { channels: [{ alternatives: [{ transcript: text, words: [{ end: 6 }] }] }] } } : { text, transcription_info: { duration: 6 } });
     }
     const upstream = await fetch(`${front}/__relay${request.url}`, { method: "POST", headers: { "Content-Type": "application/json", "x-relay-key": key }, body });
     response.writeHead(upstream.status, { "Content-Type": "application/json" });
