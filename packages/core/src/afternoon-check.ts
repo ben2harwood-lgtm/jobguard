@@ -112,6 +112,22 @@ function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: s
   return { blocked, waiting, plan, ready };
 }
 
+/** The tasks that depend on this one, directly or through other tasks (each once, cycles tolerated). */
+function dependentsOf(tasks: readonly AfternoonCheckTask[], root: AfternoonCheckTask): AfternoonCheckTask[] {
+  const found = new Set<AfternoonCheckTask>();
+  const queue = [root];
+  for (let current = queue.shift(); current; current = queue.shift()) {
+    const parent = current;
+    for (const task of tasks) {
+      if (task === root || found.has(task)) continue;
+      if (task.dependsOn.some(dep => dep.scopeItemId === parent.scopeItemId && dep.taskKey === parent.taskKey)) {
+        found.add(task); queue.push(task);
+      }
+    }
+  }
+  return [...found];
+}
+
 export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
   if (input.version !== "afternoon-check-input.v1") throw new Error("INVALID_AFTERNOON_CHECK_INPUT");
   const base = { version: "v2-afternoon-check.v1" as const, jobId: input.jobId, planVersion: input.planVersion };
@@ -134,9 +150,13 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
       : result.waiting.length ? "waiting" : "ready";
     let swap: AfternoonCheckSwap | undefined;
     if (known && state !== "ready" && task.crewRef) {
+      // Every task that depends on this one, directly or through others: moving this task to the partner's date
+      // must leave each of them still dated after it, or the swap would put a task before its own predecessor.
+      const dependents = dependentsOf(input.tasks, task);
       // Same job, same crew record, scheduled later, and ready on its own terms (assessed against the workday).
       const others = input.tasks.filter(other => other !== task && other.crewRef === task.crewRef
-        && other.scheduledDate !== null && other.scheduledDate > day)
+        && other.scheduledDate !== null && other.scheduledDate > day
+        && dependents.every(after => after !== other && after.scheduledDate !== null && after.scheduledDate > other.scheduledDate!))
         .map(other => {
           const candidate = assess(input, other, day);
           return { ...candidate.plan, crew: candidate.ready ? true as const : "unknown" as const,

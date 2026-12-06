@@ -119,6 +119,26 @@ describe("V2-E4 afternoon check", () => {
         task(C, "needs", "2026-12-14", { dependsOn: [{ scopeItemId: B, taskKey: "prep" }] }), task(B, "prep", "2026-12-09")] }));
       expect(only(view).swap).toBeUndefined();
     });
+    it("never moves the blocked task to or past a task that depends on it, on any crew or through another task", () => {
+      const partner = task(B, "paint", "2026-12-16");
+      for (const dependent of [
+        task(C, "after", "2026-12-14", { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other }),
+        task(C, "after", "2026-12-14", { dependsOn: [{ scopeItemId: A, taskKey: "tile" }] }),
+        task(C, "after", "2026-12-16", { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other }),
+        task(C, "after", null, { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other }),
+      ]) {
+        const view = afternoonCheck(input({ materials: shortfall, tasks: [blocked, dependent, partner] }));
+        expect(only(view).swap).toBeUndefined();
+      }
+      const chain = [task(C, "middle", "2026-12-21", { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other }),
+        task(C, "last", "2026-12-15", { dependsOn: [{ scopeItemId: C, taskKey: "middle" }], crewRef: other })];
+      expect(only(afternoonCheck(input({ materials: shortfall, tasks: [blocked, ...chain, partner] }))).swap).toBeUndefined();
+    });
+    it("still proposes the swap when every dependent of the blocked task stays after the partner's date", () => {
+      const view = afternoonCheck(input({ materials: shortfall, tasks: [blocked, task(B, "paint", "2026-12-14"),
+        task(C, "after", "2026-12-16", { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other })] }));
+      expect(only(view).swap).toMatchObject({ withTaskKey: "paint", fromDate: "2026-12-14", toDate: "2026-12-11" });
+    });
     it("proposes nothing when the blocked task's crew is unknown or free text", () => {
       for (const changes of [{ crewRef: null }, { crewRef: null, crewNamed: true }]) {
         const view = afternoonCheck(input({ materials: shortfall,
