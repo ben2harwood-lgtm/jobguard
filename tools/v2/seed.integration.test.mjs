@@ -5026,8 +5026,9 @@ test("an open fact can name a custom task or an approved extra's task on the eff
 // V2-F1 (Q105): builder-recorded progress on planned tasks, and E4's afternoon check reading it. Before the FL block,
 // so FL-F1 has a firm A row to prove. Fixed at 3pm London on Thursday 10 Dec 2026, as E4's cases are.
 const f1Now = new Date("2026-12-10T15:00:00Z");
-// Audit events and progress rows only: reading a plan after a quote save may make the new revision's plan.
-const f1Writes = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.audit_event) AS events,
+// Progress rows and progress audit events only: reading a plan after a quote save may make (and audit) a new plan.
+const f1Writes = async () => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.audit_event WHERE event_type LIKE 'v2\\_task\\_progress.%') AS events,
   (SELECT count(*)::int FROM app.v2_task_progress) AS progress`)).rows[0];
 async function f1Fixture(localPart = "builder") {
   const fixture = await e4Fixture(localPart);
