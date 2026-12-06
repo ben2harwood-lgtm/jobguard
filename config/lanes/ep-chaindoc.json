@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-chaindoc": {
+      "branches": [
+        "claude/ep-chaindoc-s2upkz"
+      ],
+      "note": "#1216 desktop LATER: extra-approval-chain-v1.md statements that called Q01/Q03/Q14/Q15 held now point to the current rulings (pricing contracts, extra-claim-export-v1.md) in place. Docs only.",
+      "allow": [
+        "docs/contracts/extra-approval-chain-v1.md"
+      ]
+    }
+  }
+}
