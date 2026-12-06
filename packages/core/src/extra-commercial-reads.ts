@@ -385,11 +385,23 @@ export const extraClaimExportV1 = z.object({
 export type ExtraClaimExportV1 = z.infer<typeof extraClaimExportV1>;
 
 /** CC-X1 digest form (docs/contracts/extra-claim-export-v1.md section 2.1): JSON with no whitespace, object keys sorted by UTF-16 code unit
- * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`. */
-export const claimExportCanonicalJson = (value: unknown): string => value === null || typeof value !== "object" ? JSON.stringify(value)
-  : Array.isArray(value) ? `[${value.map(claimExportCanonicalJson).join(",")}]`
-  : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([key, child]) => `${JSON.stringify(key)}:${claimExportCanonicalJson(child)}`).join(",")}}`;
+ * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`.
+ * Only JSON values are accepted: a value JSON cannot hold exactly (undefined outside an object member, a non-finite number, a bigint,
+ * a function or symbol, or an object that is not a plain object or array, such as a Date or Map) throws a TypeError instead of
+ * producing a digest of something else. */
+export const claimExportCanonicalJson = (value: unknown): string => {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("claimExportCanonicalJson: non-finite number");
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(claimExportCanonicalJson).join(",")}]`;
+  if (typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+    return `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, child]) => `${JSON.stringify(key)}:${claimExportCanonicalJson(child)}`).join(",")}}`;
+  }
+  throw new TypeError(`claimExportCanonicalJson: not a JSON value (${value === undefined ? "undefined" : typeof value === "object" ? "non-plain object" : typeof value})`);
+};
 
 // ---------------------------------------------------------------------------------------------------------------
 // The client's narrow projection (through the existing customer-portal extra route only).

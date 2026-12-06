@@ -308,4 +308,13 @@ describe("CC-X1 claim export digest form (extra-claim-export-v1 section 2.1)", (
     const b = { version: 1, record: { events: [{ kind: "logged", at: "2026-12-05" }], extraId: "x" } };
     expect(claimExportCanonicalJson(a)).toBe(claimExportCanonicalJson(b));
   });
+  it("refuses values JSON cannot hold exactly, instead of digesting something else (#1227 Neon note)", () => {
+    // Each of these used to give non-JSON text, a non-string, or a silent stand-in ("{}" for a Date, "null" for NaN).
+    for (const bad of [undefined, [undefined], [1, undefined], Number.NaN, Number.POSITIVE_INFINITY, { n: -Infinity }, 1n, () => 1, Symbol("s"),
+      new Date(0), { at: new Date(0) }, new Map([["a", 1]]), new (class Point { x = 1; })()]) {
+      expect(() => claimExportCanonicalJson(bad), String(typeof bad)).toThrow(TypeError);
+    }
+    // Plain objects with no prototype are still plain JSON objects.
+    expect(claimExportCanonicalJson(Object.assign(Object.create(null) as object, { b: 1, a: [0, -0.5] }))).toBe('{"a":[0,-0.5],"b":1}');
+  });
 });

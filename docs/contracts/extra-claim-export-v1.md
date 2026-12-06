@@ -32,7 +32,7 @@ One extra's claim record, as one UTF-8 JSON document, version `extra-claim-expor
 | `exportedAt` | Server time of the read, ISO 8601 UTC. |
 | `exportedByMembershipId` | The caller's membership. |
 | `environment` | `synthetic_demo` until a gate opens. |
-| `sha256` | SHA-256 (lowercase hex) of the canonical JSON of `record`, so a copy can be checked later against a fresh read of the same record. Canonical JSON here means: UTF-8, no whitespace, object keys sorted by UTF-16 code unit (not by locale), members with no value left out, arrays kept in order, strings and numbers as `JSON.stringify` writes them. |
+| `sha256` | SHA-256 (lowercase hex) of the canonical JSON of `record`, so a copy can be checked later against a fresh read of the same record. Canonical JSON here means: UTF-8, no whitespace, object keys sorted by UTF-16 code unit (not by locale), members with no value left out, arrays kept in order, strings and numbers as `JSON.stringify` writes them. Only JSON values are digested: a value JSON cannot hold exactly (a non-finite number, a date or other non-plain object, an empty array slot) is refused, never replaced by a stand-in. |
 
 The export is the record, not a new projection. It cannot show anything the screen does not show to that caller, and it can never disagree with the screen at the same moment.
 
