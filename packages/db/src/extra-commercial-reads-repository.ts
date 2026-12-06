@@ -116,7 +116,8 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
      d.actor_membership_id,d.decided_at FROM app.extra_entitlement_decision d
     WHERE d.tenant_id=$1 AND d.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR d.variation_id=$3)`, "t.variation_id,t.decision_number"],
   ["request_evidence", `SELECT l.request_id,l.item_count,
-     coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256) ORDER BY e.ordinal)
+     coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256,
+              'invalidated',(SELECT jsonb_build_object('reasonCode',i.reason_code,'invalidatedAt',to_char(i.invalidated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) FROM app.evidence_invalidation i WHERE (i.tenant_id,i.evidence_id)=(e.tenant_id,e.evidence_id))) ORDER BY e.ordinal)
       FROM app.extra_request_evidence e WHERE (e.tenant_id,e.request_id)=(l.tenant_id,l.request_id)),'[]'::jsonb) items
     FROM app.extra_request_evidence_list l WHERE l.tenant_id=$1 AND l.request_id IN(SELECT id FROM requests)`, "t.request_id"],
   ["export_lines", `SELECT l.id,l.extra_id,l.batch_id,l.approval_request_id,l.approved_net_pence,b.server_recorded_at exported_at FROM app.billing_export_line l
@@ -283,7 +284,7 @@ function entitlementState(e: Extra) {
 /** The state without the classifier-only `reconsider` (it is `blocked` without the reprice part). */
 const publicState = ({ reconsider: _reconsider, ...rest }: ReturnType<typeof entitlementState>) => rest;
 const requestEvidenceOf = (r: Extra["requests"][number]) => r.evidence
-  ? { status: "recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision), items: r.evidence.items as { ordinal: number; role: "origin_photo"; evidenceId: string; sha256: string }[] }
+  ? { status: "recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision), items: r.evidence.items as { ordinal: number; role: "origin_photo"; evidenceId: string; sha256: string; invalidated: { reasonCode: "object_revoked"; invalidatedAt: string } | null }[] }
   : { status: "not_recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision) };
 
 function workInput(e: Extra, scope: Scope): ExtraWorkInput {

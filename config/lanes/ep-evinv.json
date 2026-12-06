@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-evinv": {
+      "branches": [
+        "claude/ep-evinv-s2upkz"
+      ],
+      "note": "#1161 LATER 2: an evidence item recorded with a request but invalidated afterwards is flagged on read (invalidated: { reasonCode, invalidatedAt } | null), on the approver's evidence list and the entitlement context's requestEvidence. Reader-side only (app.evidence_invalidation), no migration. Core schema, both db readers, contract paragraph, one test.",
+      "allow": [
+        "docs/contracts/extra-entitlement-v1.md",
+        "packages/core/src/extra-commercial-reads.ts",
+        "packages/db/src/extra-approval-chain-repository.ts",
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-evidence-rejection.integration.test.ts"
+      ]
+    }
+  }
+}
