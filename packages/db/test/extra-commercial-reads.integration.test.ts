@@ -141,6 +141,8 @@ describe("acceptance families 1-3 on stored rows", () => {
     const ctx = await all(sur, jobId, extraId).entitlement();
     expect(ctx).toMatchObject({ extra: { rateCode: null }, rateItem: { code: "CLEAR-GUTTER" }, rateIncludes: { recorded: true, text },
       currentBinding: { basis: { kind: "server_sor" } } });
+    // The claimed figures describe the same price as the rate item: the v2 basis quantity and amount, not not_recorded.
+    expect(ctx.claimed).toMatchObject({ rateCode: "CLEAR-GUTTER", claimedQuantity: "2", pricedQuantity: "2", netPence: ctx.currentBinding!.netPence });
   });
 
   it("client step: the work list owner is the client approver, and pending stays apart from approved", async () => {
