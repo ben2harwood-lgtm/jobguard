@@ -7361,6 +7361,34 @@ test("e9: a date-only save on a closed job keeps an unpriced extra waiting to be
   assert.deepEqual((await e9Drafts(jobId)).map(item => [item.id, item.state]), [[proposal.id, "rejected"]]);
 });
 
+test("e9: a closed-job save that moves the allowance and the price by the same amount never strands the unpriced extra", async () => {
+  const { jobId, choices, command, sessionId, app } = await e9Setup();
+  const invoicing = { get: jobRef => app.variation.get(jobRef), async command(jobRef, body) {
+    if (body.action === "revise") await admin.query("UPDATE app.job SET status = 'invoiced' WHERE id = $1", [jobId]);
+    return app.variation.command(jobRef, body);
+  } };
+  const { choices: [cut] } = await new ChoiceAllowanceApplication(runtime, sessionId, invoicing)
+    .command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
+  const [proposal] = await e9Drafts(jobId);
+  assert.equal(proposal.revisionId, null, "proposed, never priced");
+  // Same £6/m² over, but the proposal's wording names £25 and £31: carrying it would make its propose replay
+  // conflict and the version could never finish. It would have to be withdrawn, which a closed job refuses.
+  const before = await e9Rows(jobId);
+  await assert.rejects(choices.command(jobId, command(cut.latestVersion,
+    { allowance: { ...e9Tiles, amount: "30.00" }, chosen: { item: "Fictional metro tile", amount: "36.00" } })),
+  { code: "CHOICE_ALLOWANCE_JOB_CLOSED" });
+  assert.deepEqual(await e9Rows(jobId), before, "the refused save records nothing");
+  // Reopened, the original change finishes, and the moved figures then save and finish normally.
+  await admin.query("UPDATE app.job SET status = 'live' WHERE id = $1", [jobId]);
+  const [priced] = await choices.resume(jobId);
+  assert.equal(priced.unfinished, null);
+  const { choices: [moved] } = await choices.command(jobId, command(priced.latestVersion,
+    { allowance: { ...e9Tiles, amount: "30.00" }, chosen: { item: "Fictional metro tile", amount: "36.00" } }));
+  assert.equal(moved.unfinished, null);
+  assert.equal(moved.draft.amount, "36.00");
+  assert.equal((await e9Drafts(jobId)).filter(item => item.state === "priced").length, 1, "one live charge, not two");
+});
+
 test("e9: the same choice version sent twice at once gives one variation", async () => {
   const { jobId, choices, command } = await e9Setup();
   const set = command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } });

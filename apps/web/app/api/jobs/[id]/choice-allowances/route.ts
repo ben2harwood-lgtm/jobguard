@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
 type RouteContext = { params: Promise<{ id: string }> };
 // The variation command's own refusals (for example a job that is no longer live) reach the builder as one code.
-const draftRefusals = new Set(["JOB_WORK_CLOSED", "FORBIDDEN", "ACTIVATION_REQUIRED", "VARIATION_COMMAND_CONFLICT", "VARIATION_REVISION_CONFLICT"]);
+const draftRefusals = new Set(["JOB_WORK_CLOSED", "FORBIDDEN", "ACTIVATION_REQUIRED", "VARIATION_COMMAND_CONFLICT", "VARIATION_REVISION_CONFLICT",
+  "COMMAND_CONFLICT", "INVALID_BUILDER_CAPTURE", "VARIATION_WITHDRAWN_BY_CHOICE", "VARIATION_LOCKED_BY_FINAL_ACCOUNT"]);
 
 async function invoke(run: () => Promise<unknown>) {
   try { return NextResponse.json(await run(), { headers }); }

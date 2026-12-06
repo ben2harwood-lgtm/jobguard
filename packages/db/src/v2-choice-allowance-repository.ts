@@ -239,10 +239,13 @@ export class ChoiceAllowanceRepository {
         // An earlier extra was approved and no longer matched: never draft on top of it; the screen warns instead.
         // A replacement still pending is withdrawn through the normal step, so it never stays approvable unseen.
         plan = { withdraw: draft?.proposalId ?? null, draftKind: null, proposalId: null, revisionId: null };
-      } else if (draft && excess > 0 && basis!.excessRatePence === excess && basis!.quantity === row.quantity &&
-        basis!.unit === row.unit && basis!.chosenItem === row.chosenItem) {
+      } else if (draft && excess > 0 && basis!.excessRatePence === excess && basis!.basis === row.basis &&
+        basis!.quantity === row.quantity && basis!.unit === row.unit && basis!.chosenItem === row.chosenItem &&
+        (!unpriced || (basis!.allowancePence === row.allowancePence && basis!.chosenPence === row.chosenPence))) {
         // A proposal the stranded change made but never priced is carried as still to price (same ids, so propose
         // replays and revise prices it once Extras reopen); carrying it as finished would leave it unpriced for good.
+        // Its propose replays only with the same wording, which names the allowance and the chosen price, so both
+        // must match too; otherwise the replay is refused as a conflict and the version could never finish.
         plan = { withdraw: null, draftKind: unpriced ? "new" : "carried", ...draft };
       } else {
         const proposalId = excess > 0 ? choiceUuid(context.tenantId, `${command.factId}:${version}:excess`) : null;
