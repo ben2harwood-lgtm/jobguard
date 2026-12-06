@@ -18,15 +18,16 @@ type Client = { query: (sql: string, params?: unknown[]) => Promise<{ rows: Arra
 type Step = "cb_begin" | "cb_derive" | "cb_complete" | "cb_delivery_step";
 const ROLLBACK = Symbol("rollback");
 
-// Runs work in one tenant transaction for that context and always rolls it back. Returns what work returned, or the
-// database error message it threw.
-async function inTx(ctx: World["ctx"], work: (db: Client) => Promise<unknown>): Promise<unknown> {
-  let out: unknown;
+// Runs work in one tenant transaction for that context and always rolls it back. The outcome says whether work returned
+// (with its value) or threw (with the database error message), so a refusal can never pass for a return or the other way round.
+type Outcome = { ok: true; value: unknown } | { ok: false; error: string };
+async function inTx(ctx: World["ctx"], work: (db: Client) => Promise<unknown>): Promise<Outcome> {
+  let value: unknown;
   try {
-    await withTenant(c.runtime, ctx, async db => { out = await work(db.$client as unknown as Client); throw ROLLBACK; });
+    await withTenant(c.runtime, ctx, async db => { value = await work(db.$client as unknown as Client); throw ROLLBACK; });
   } catch (e) {
-    if (e === ROLLBACK) return out;
-    return (e as Error).message;
+    if (e === ROLLBACK) return { ok: true, value };
+    return { ok: false, error: (e as Error).message };
   }
   throw new Error("unreachable: inTx always rolls back");
 }
@@ -63,8 +64,8 @@ describe("billing command steps refuse callers without live finance authority", 
         return (await call(step, db, w.session, w, command, outbox)).rows[0]!.r;
       });
       // cb_derive is past authority and the receipt check when it compares the fact hash; the others return.
-      if (step === "cb_derive") expect(result, step).toBe("BILLING_STALE");
-      else expect(typeof result === "string" && /^BILLING_/.test(result), `${step} returned ${String(result)}`).toBe(false);
+      if (step === "cb_derive") expect(result, step).toEqual({ ok: false, error: "BILLING_STALE" });
+      else expect(result, step).toMatchObject({ ok: true });
     }
   }, 240_000);
 
@@ -75,7 +76,8 @@ describe("billing command steps refuse callers without live finance authority", 
       [session, w.w.p.tenantId, supervisor.membershipId, supervisor.identityUserId, digestOf(session)]);
     const ctx = verifiedTenantContextFromMembership(supervisor, { kind: "contractor_practice", credential: session });
     for (const step of steps) {
-      expect(await inTx(ctx, async db => (await call(step, db, session, w, randomUUID(), outbox)).rows[0]!.r), step).toBe("BILLING_FORBIDDEN");
+      expect(await inTx(ctx, async db => (await call(step, db, session, w, randomUUID(), outbox)).rows[0]!.r), step)
+        .toEqual({ ok: false, error: "BILLING_FORBIDDEN" });
     }
   }, 240_000);
 
@@ -83,14 +85,18 @@ describe("billing command steps refuse callers without live finance authority", 
   for (const step of steps) {
     it(`${step}: a finance grant revoked part way through a command is refused at the next step`, async () => {
       const w = await world(c), outbox = await approvedDelivery(w), command = randomUUID();
+      // The setup must finish before the step under test runs, so a refusal from cb_begin cannot stand in for the step's own.
+      let setupDone = false;
       const result = await inTx(w.ctx, async db => {
         if (step === "cb_derive" || step === "cb_complete") await begin(db, w.session, w, command);
         // Committed on another connection, while this transaction is open.
         await c.admin.query("INSERT INTO app.role_grant_revocation(tenant_id,id,grant_id) VALUES($1,$2,$3)",
           [w.w.p.tenantId, randomUUID(), w.w.members.finance.grant]);
+        setupDone = true;
         return (await call(step, db, w.session, w, command, outbox)).rows[0]!.r;
       });
-      expect(result).toBe("BILLING_FORBIDDEN");
+      expect(setupDone, `${step} setup completed`).toBe(true);
+      expect(result).toEqual({ ok: false, error: "BILLING_FORBIDDEN" });
     }, 240_000);
   }
 });
