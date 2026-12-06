@@ -289,4 +289,21 @@ describe("correcting a held pending price (#1158)", () => {
     expect(vr).toMatchObject({ basis: { instructedQuantity: "7", pricedQuantity: "3", measuredScopeItemId: null } });
     expect(await q("SELECT 1 FROM app.extra_price_measurement WHERE binding_id=$1", [String(vr.bindingId)])).toEqual([]);
   });
+
+  it("gives a caller outside the job's scope one refusal whether the job, extra or request exists or not", async () => {
+    // A same-company surveyor of another branch and a supervisor of another team: PERMISSION_DENIED for a real job and for an
+    // absent one, so the answer never says which ids exist in their company. Nothing is written either way.
+    const outBranch = w.otherSurveyor.member, otherTeam = w.otherSupervisor.member, absent = randomUUID();
+    const s = await heldGutter("10", "6");
+    for (const input of [await correction(s), { ...(await correction(s)), jobId: absent }, await correction(s, { extraId: absent }), await correction(s, { answersRequestId: absent })])
+      expect(await code(correct(input, outBranch))).toBe("PERMISSION_DENIED");
+    const x = await quoted(12000), shownNow = await shown(x);
+    for (const at of [shownNow, { ...shownNow, jobId: absent }, { ...shownNow, extraId: absent, bindingId: absent }])
+      expect(await code(repo.decideEntitlement(await as(outBranch), outBranch, decideV1(at, "additional", "not_on_order")))).toBe("PERMISSION_DENIED");
+    const reject = async (over: Record<string, unknown>) => code(repo.rejectExtra(await as(otherTeam), otherTeam,
+      { ...approveInput(x, 0), version: "reject-extra.v2", extraId: x.extraId, reasonCode: "insufficient_evidence", ...over }));
+    for (const over of [{}, { requestId: absent }, { jobId: absent }, { extraId: absent }]) expect(await reject(over)).toBe("PERMISSION_DENIED");
+    expect(await code(repo.approveExtraStep(await as(otherTeam), otherTeam, { ...approveInput(x, 0), requestId: absent }))).toBe("PERMISSION_DENIED");
+    expect(await q("SELECT count(*)::int n FROM app.command_receipt WHERE actor_membership_id = ANY($1::uuid[])", [[outBranch.membershipId, otherTeam.membershipId]])).toEqual([{ n: 0 }]);
+  });
 });

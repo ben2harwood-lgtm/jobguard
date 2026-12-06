@@ -128,11 +128,14 @@ export class ExtraApprovalRepository {
   }
   /** One transaction: claim the receipt, run the checked routine, append the audit chain last, complete the receipt. A failure leaves nothing behind. */
   private async run(context: VerifiedTenantContext, actor: AuthenticatedMembership, type: string, commandId: string, semantic: string, content: unknown,
-    work: (db: TenantTransaction, tenant: string, member: string) => Promise<{ result: Result; audits: AuditEventInput[] }>): Promise<Result> {
+    work: (db: TenantTransaction, tenant: string, member: string) => Promise<{ result: Result; audits: AuditEventInput[] }>, coverFirst = false): Promise<Result> {
     const member = this.checkActor(context, actor), tenant = lc(context.tenantId), legacyJson = canonicalJson({ type, actor: member, content });
     try {
       return await withTenant(this.pool, context, async db => {
         if (type !== "RevokeClientApproval") await db.$client.query("SELECT app.mon8_require_feature($1,'approval_chains')", [member]);
+        // One outward refusal: a caller not covered for this job gets PERMISSION_DENIED before any job, extra or request lookup,
+        // so an absent job or an unknown id answers the same as an existing one outside their scope.
+        if (coverFirst) await this.requireJobCover(db, member, (content as { jobId: string }).jobId);
         const claimed=await beginRepositoryCommand<Result>(db,{tenantId:tenant,actorMembershipId:member,commandId,
           commandType:type,semanticKey:semantic,jobId:(content as {jobId:string}).jobId,legacyJson});
         if(claimed.kind==="replay")return claimed.result;
@@ -244,6 +247,10 @@ export class ExtraApprovalRepository {
       return { result: r, audits: [audit(m, "contractor.extra.revised", i.extraId, { command: i.commandId, job: i.jobId, extra: i.extraId, request: String(r.requestId), answers: i.answersRequestId, reason: i.reason, basis: basis.basisId }, { revision: String(r.revisionHash), basis: basis.basisHash })] };
     });
   }
+  private async requireJobCover(db: TenantTransaction, member: string, job: string): Promise<void> {
+    const covered = (await db.$client.query<{ allowed: boolean }>("SELECT app.xa_covers($1,ARRAY['surveyor','supervisor','commercial_manager'],$2,'job.read') IS NOT NULL AS allowed", [member, job])).rows[0];
+    if (!covered?.allowed) throw new ExtraApprovalError("PERMISSION_DENIED");
+  }
   async correctHeldExtra(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
     const i = this.parseV2(correctHeldExtraV1, "correct-held-extra.v1", raw);
     const content = { version: i.version, jobId: i.jobId, extraId: i.extraId, answersRequestId: i.answersRequestId, workOrderRevisionId: i.workOrderRevisionId,
@@ -255,7 +262,7 @@ export class ExtraApprovalRepository {
       const refs: Record<string, string> = { command: i.commandId, job: i.jobId, extra: i.extraId, request: String(r.requestId), answers: i.answersRequestId, order_revision: i.workOrderRevisionId, reason: i.reason, basis: basis.basisId };
       if (typeof r.supersededRequestId === "string") refs.superseded = r.supersededRequestId;
       return { result: r, audits: [audit(m, "contractor.extra.price_corrected", i.extraId, refs, { revision: String(r.revisionHash), basis: basis.basisHash })] };
-    });
+    }, true);
   }
   /** Contractor read of each priced binding's basis, oldest first. A binding with no recorded basis reads "basis_not_recorded"; nothing is inferred or back-filled.
    * Covered surveyors, supervisors and commercial managers only; the client never reaches this read. */
@@ -327,7 +334,7 @@ export class ExtraApprovalRepository {
         : await this.call(db, "SELECT app.xa_approve($1,$2,$3,$4,$5,$6,$7,$8,$9) r", [i.jobId, i.requestId, i.commandId, m, i.stepIndex, i.revisionHash, i.netPence, rejecting, reasonCode]);
       const extra = (await db.$client.query<{ variation_id: string }>("SELECT variation_id FROM app.extra_approval_request WHERE id=$1", [i.requestId])).rows[0]!.variation_id;
       return { result: r, audits: [audit(m, rejecting ? "contractor.extra.rejected" : "contractor.extra.step_approved", extra, { command: i.commandId, job: i.jobId, extra, request: i.requestId, step: String(i.stepIndex) }, { revision: i.revisionHash })] };
-    });
+    }, true);
   }
   async approveExtraStep(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown) { return this.decide(context, actor, this.parse(approveExtraStepV1, raw), false); }
   async rejectExtra(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown) {
@@ -380,7 +387,7 @@ export class ExtraApprovalRepository {
       const refs: Record<string, string> = { command: i.commandId, job: i.jobId, extra: i.extraId, binding: i.bindingId, decision: String(r.decisionId), outcome: i.outcome, reason: i.reasonCode };
       if (r.ruleStepRecorded === true) refs.request = String(r.requestId);
       return { result: r, audits: [audit(m, "contractor.extra.entitlement_decided", i.extraId, refs, { decision: String(r.decisionHash), rationale: sha256Hex(i.rationale) })] };
-    });
+    }, true);
   }
   async markDuplicate(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
     const i = this.parse(markDuplicateV1, raw), linkId = derivedUuid(`extra-duplicate-link:${lc(context.tenantId)}:${i.commandId}`);

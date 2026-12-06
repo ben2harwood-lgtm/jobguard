@@ -1,0 +1,391 @@
+{
+  "version": "connector-intake-freeze.v1",
+  "refusalCode": "CONNECTOR_INPUT_REFUSED",
+  "profile": {
+    "maxBytes": 16384,
+    "skewSeconds": 300
+  },
+  "signing": {
+    "version": "connector-signature.v1",
+    "algorithm": "sha256",
+    "digest": "hex",
+    "prefix": [
+      "connector-signature.v1",
+      "<channel>",
+      "<keyId>",
+      "<bindingId>",
+      "<timestamp>"
+    ]
+  },
+  "connectorInput": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "const": "connector-input.v1"
+          },
+          "eventId": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "const": "work_order"
+          },
+          "document": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          }
+        },
+        "required": [
+          "version",
+          "eventId",
+          "subject",
+          "revision",
+          "kind",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "const": "connector-input.v1"
+          },
+          "eventId": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "const": "materials_issue"
+          },
+          "document": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          }
+        },
+        "required": [
+          "version",
+          "eventId",
+          "subject",
+          "revision",
+          "kind",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "const": "connector-input.v1"
+          },
+          "eventId": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "const": "export_delivery"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "received",
+              "rejected"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "eventId",
+          "subject",
+          "revision",
+          "kind",
+          "outcome"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "const": "connector-input.v1"
+          },
+          "eventId": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "const": "billing_status"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "billed",
+              "paid",
+              "reversed"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "eventId",
+          "subject",
+          "revision",
+          "kind",
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "connectorReceipt": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string",
+        "const": "connector-receipt.v1"
+      },
+      "eventId": {
+        "type": "string",
+        "maxLength": 120,
+        "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+      },
+      "state": {
+        "type": "string",
+        "const": "staged"
+      },
+      "domainEffects": {
+        "type": "number",
+        "const": 0
+      }
+    },
+    "required": [
+      "version",
+      "eventId",
+      "state",
+      "domainEffects"
+    ],
+    "additionalProperties": false
+  },
+  "sftpStageDescriptor": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string",
+        "const": "sftp-stage-descriptor.v1"
+      },
+      "subject": {
+        "type": "string",
+        "maxLength": 120,
+        "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2147483647
+      },
+      "document": {
+        "type": "string",
+        "maxLength": 120,
+        "pattern": "^fixture:[a-z0-9_-]+$(?![\\s\\S])"
+      }
+    },
+    "required": [
+      "version",
+      "subject",
+      "revision",
+      "document"
+    ],
+    "additionalProperties": false
+  },
+  "machine": {
+    "path": "/connectors/machine/intake",
+    "maxBytes": 1048576,
+    "signingLines": [
+      "<version>",
+      "POST",
+      "<path>",
+      "<connectionId>",
+      "<tenantId>",
+      "<environment>",
+      "<clientContract>",
+      "<keyRef>",
+      "<timestamp>",
+      "<nonce>",
+      "<sha256(body) hex>"
+    ],
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "const": "connector-machine-signature.v1"
+        },
+        "connectionId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        "environment": {
+          "type": "string",
+          "const": "synthetic_demo"
+        },
+        "clientContract": {
+          "type": "string",
+          "pattern": "^fixture:[a-z0-9_-]{1,112}$(?![\\s\\S])"
+        },
+        "keyRef": {
+          "type": "string",
+          "pattern": "^fixture:[a-z0-9_-]{1,112}$(?![\\s\\S])"
+        },
+        "timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{10}$(?![\\s\\S])"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{16,120}$(?![\\s\\S])"
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "version",
+        "connectionId",
+        "tenantId",
+        "environment",
+        "clientContract",
+        "keyRef",
+        "timestamp",
+        "nonce",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "authority": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        "environment": {
+          "type": "string",
+          "const": "synthetic_demo"
+        },
+        "clientContract": {
+          "type": "string",
+          "pattern": "^fixture:[a-z0-9_-]{1,112}$(?![\\s\\S])"
+        },
+        "machineActor": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        "capabilityVersion": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "capabilities": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "work_order",
+              "billing_status",
+              "materials_issue"
+            ]
+          }
+        },
+        "keyRefs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^fixture:[a-z0-9_-]{1,112}$(?![\\s\\S])"
+          }
+        }
+      },
+      "required": [
+        "tenantId",
+        "environment",
+        "clientContract",
+        "machineActor",
+        "capabilityVersion",
+        "capabilities",
+        "keyRefs"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

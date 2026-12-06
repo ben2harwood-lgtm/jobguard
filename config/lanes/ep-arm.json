@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-arm": {
+      "branches": [
+        "claude/ep-arm-s2upkz"
+      ],
+      "note": "#1237 Neon r2 LATER: pin the whole ApproveExtraStep/RejectExtra arm of app.lp5b_contractor_permission and that no later allowed:= overrides an arm. Test only.",
+      "allow": [
+        "packages/db/test/extra-work-writers.integration.test.ts"
+      ]
+    }
+  }
+}
