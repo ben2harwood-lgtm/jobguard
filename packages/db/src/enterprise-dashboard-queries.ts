@@ -192,6 +192,10 @@ const billingRowJson = (c: string) => `jsonb_build_object('stage',${c}.stage,'jo
 const billingTotalsJson = (where: string) => `coalesce((SELECT jsonb_object_agg(t.stage,jsonb_build_object('count',t.n,'parts',t.parts))
   FROM (SELECT p.stage,sum(p.n)::bigint n,jsonb_agg(jsonb_build_object('numerator',p.total::text,'denominator',p.rd::text) ORDER BY p.rd) parts
    FROM (SELECT c.stage,c.rd,count(*) n,sum(c.rn) total FROM billing_contributions c WHERE ${where} GROUP BY c.stage,c.rd) p GROUP BY p.stage) t),'{}'::jsonb)`;
+/** EP-F6: digest of one figure's FULL ordered source list (every page, not just the one returned). The screen compares the
+ * digests of consecutive drill pages and restarts the list when they differ, so a change behind the reader is never skipped. */
+const drillDigest = (from: string, line: string) => `encode(sha256(coalesce((SELECT string_agg(sha256(convert_to(${line},'UTF8')),'' ORDER BY d.drill_rank)
+   FROM ${from} d),''::bytea)),'hex')`;
 const totalsJson = (where: string) => `coalesce((SELECT jsonb_object_agg(t.stage,jsonb_build_object('count',t.n,'known',t.known::text,'unknownCount',t.unknown))
   FROM (SELECT c.stage,count(*) n,coalesce(sum(c.value),0) known,count(*) FILTER(WHERE c.value IS NULL) unknown FROM contributions c WHERE ${where} GROUP BY c.stage) t),'{}'::jsonb)`;
 /**
@@ -340,6 +344,7 @@ SELECT EXISTS(SELECT 1 FROM grants) authorized,
   'contributions',coalesce((SELECT jsonb_agg(${contributionJson("r")} ORDER BY ${order("r")}) FROM ranked r CROSS JOIN sel
    WHERE r.stage_rank<=(sel.p->>'pageLimit')::bigint),'[]'::jsonb),
   'drilldown',(SELECT CASE WHEN jsonb_typeof(sel.p->'drill')='object' THEN jsonb_build_object('total',(SELECT count(*) FROM drill),
+   'digest',${drillDigest("drill", "concat_ws('|',d.stage,coalesce(d.job_id::text,'-'),coalesce(d.k1::text,'-'),coalesce(d.k2::text,'-'),array_to_string(d.extra_ids,',','-'),array_to_string(d.source_ids,',','-'),coalesce(d.value::text,'-'),coalesce(d.grp,'-'))")},
    'contributions',coalesce((SELECT jsonb_agg(${contributionJson("d")} ORDER BY d.drill_rank) FROM drill d
     WHERE d.drill_rank>(sel.p->'drill'->>'offset')::bigint AND d.drill_rank<=(sel.p->'drill'->>'offset')::bigint+(sel.p->'drill'->>'limit')::bigint),'[]'::jsonb)) END FROM sel)
  ) END report,
@@ -356,6 +361,7 @@ SELECT EXISTS(SELECT 1 FROM grants) authorized,
   'contributions',coalesce((SELECT jsonb_agg(${billingRowJson("r")} ORDER BY r.stage,r.export_line_id COLLATE "C") FROM billing_ranked r CROSS JOIN sel
    WHERE r.stage_rank<=(sel.p->>'pageLimit')::bigint),'[]'::jsonb),
   'drilldown',(SELECT CASE WHEN jsonb_typeof(sel.p->'drill')='object' THEN jsonb_build_object('total',(SELECT count(*) FROM billing_drill),
+   'digest',${drillDigest("billing_drill", "concat_ws('|',d.stage,d.export_line_id,d.content::text,coalesce(d.grp,'-'))")},
    'contributions',coalesce((SELECT jsonb_agg(${billingRowJson("d")} ORDER BY d.drill_rank) FROM billing_drill d
     WHERE d.drill_rank>(sel.p->'drill'->>'offset')::bigint AND d.drill_rank<=(sel.p->'drill'->>'offset')::bigint+(sel.p->'drill'->>'limit')::bigint),'[]'::jsonb)) END FROM sel),
   'heldCount',(SELECT count(*) FROM billing_rows b WHERE NOT (b.content->>'complete')::boolean),

@@ -41,7 +41,8 @@ function pages(all: Contribution[], query: z.infer<typeof dashboardQueryV1>) {
   const selected = d ? all.filter(c => c.stage === d.stage && (d.group === undefined || c.group === d.group)) : [];
   return { contributions, contributionPage: { limit, complete: contributions.length === all.length },
     drilldown: d ? { stage: d.stage, ...(d.group === undefined ? {} : { group: d.group }), offset: d.offset, limit: d.limit, total: selected.length,
-      complete: d.offset + d.limit >= selected.length, contributions: selected.slice(d.offset, d.offset + d.limit) } : null };
+      // Same role as the SQL digest (the figure's whole ordered list), different bytes: only two reads of one path are compared.
+      digest: sha256(dashboardCanonical(selected)), complete: d.offset + d.limit >= selected.length, contributions: selected.slice(d.offset, d.offset + d.limit) } : null };
 }
 /** Supplied rows must come from the scoped stored-fact SELECT. This pure function grants no authority. */
 export function projectStoredDashboardBilling(rawFacts: unknown, rawQuery: unknown, rawRows: unknown) {
@@ -94,7 +95,7 @@ export const storedBillingAggregateV1 = z.object({ version: z.literal("enterpris
   groups: z.array(z.object({ id: z.string().max(200).nullable(), totals: billingTotalsV1,
     contributions: z.array(billingRowV1).max(2 * dashboardPageLimits.groupContributions) }).strict()).max(200),
   contributions: z.array(billingRowV1).max(2 * dashboardPageLimits.contributions),
-  drilldown: z.object({ total: z.number().int().nonnegative(), contributions: z.array(billingRowV1).max(200) }).strict().nullable(),
+  drilldown: z.object({ total: z.number().int().nonnegative(), digest: z.string().regex(/^[a-f0-9]{64}$/u), contributions: z.array(billingRowV1).max(200) }).strict().nullable(),
   heldCount: z.number().int().nonnegative(), held: z.array(z.object({ extraId: uuid, runId: uuid }).strict()).max(100000).nullable(),
 }).strict();
 type BillingTotals = z.infer<typeof billingTotalsV1>;
@@ -129,7 +130,7 @@ export function assembleStoredDashboardBilling(raw: unknown, rawQuery: unknown) 
     totals: sums(agg.totals), contributions: agg.contributions.map(row),
     contributionPage: page(agg.contributions, agg.totals, dashboardPageLimits.contributions),
     drilldown: d && agg.drilldown ? { stage: d.stage, ...(d.group === undefined ? {} : { group: d.group }), offset: d.offset, limit: d.limit,
-      total: agg.drilldown.total, complete: d.offset + d.limit >= agg.drilldown.total, contributions: agg.drilldown.contributions.map(row) } : null,
+      total: agg.drilldown.total, digest: agg.drilldown.digest, complete: d.offset + d.limit >= agg.drilldown.total, contributions: agg.drilldown.contributions.map(row) } : null,
     groups: agg.groups.map(g => ({ id: g.id, totals: sums(g.totals), contributions: g.contributions.map(row),
       contributionPage: page(g.contributions, g.totals, dashboardPageLimits.groupContributions) })),
     groupCount: agg.groupCount };
