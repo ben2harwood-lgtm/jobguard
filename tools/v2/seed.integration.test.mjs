@@ -7323,7 +7323,16 @@ function e9Uuid(namespace, name) {
 }
 
 // A fresh accepted and live job of the E9 block's own (the seeded job is closed by an earlier test).
+// The E9 block makes one live job ahead, so the next test's setup runs while this test does (CI's seed time limit).
+let e9Ahead = null;
 async function e9LiveJob() {
+  const ready = e9Ahead ?? e9MakeLiveJob();
+  e9Ahead = e9MakeLiveJob();
+  e9Ahead.catch(() => {}); // a failure is reported by the test that takes the job
+  return ready;
+}
+
+async function e9MakeLiveJob() {
   const fixture = await draftForPlan();
   const { cookies } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId: fixture.sessionId });
@@ -7466,6 +7475,7 @@ test("audit-chain: packages/db/src/v2-choice-allowance-repository.ts#ChoiceAllow
 
 test("e9: tiles at £31/m² for 6 m² against £25/m² draft one unapproved £36 extra; at or under drafts nothing", async () => {
   const { jobId, choices, command, factId, app } = await e9Setup();
+  await e9Ahead; // counts() is firm-wide, so the job made ahead must be finished before the snapshot
   const before = await counts();
   const atAllowance = await choices.command(jobId, command(0, { chosen: { item: "Fictional plain tile", amount: "25.00" } }));
   assert.equal(atAllowance.choices[0].draft, null);
@@ -8164,6 +8174,13 @@ test("e9: an excess too large for the money limit is refused before anything is 
   assert.deepEqual(await e9Events(jobId, "v2.choice_allowance.set"), []);
   const { choices: [ok] } = await choices.command(jobId, command(0, { chosen: { item: "Fictional metro tile", amount: "31.00" } }));
   assert.equal(ok.draft.amount, "36.00");
+});
+
+test("e9: the live job made ahead finishes before the block ends, so it never runs beside later tests", async () => {
+  const leftover = e9Ahead;
+  e9Ahead = null;
+  assert.ok(leftover, "the block made a job ahead");
+  assert.ok((await leftover).draftJob);
 });
 
 (await import("./firm-lock/FL-E9.checks.mjs")).register(firmLockHelpers);
