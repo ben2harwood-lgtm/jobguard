@@ -2,10 +2,13 @@ import "server-only";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { ConnectorExceptionsApplication, connectorExceptionHttpFailure } from "@jobguard/api/workspace";
+import { ConnectorExceptionError } from "@jobguard/core";
 import { syntheticPool } from "../../../lib/synthetic-server";
 import { isTrustedBrowserOrigin } from "../origin";
 const headers = { "cache-control": "no-store" };
 async function application() {
+  // Mode first: outside synthetic_demo the answer is 403 MODE_FORBIDDEN, never a pool or session error.
+  if (process.env.JOBGUARD_ENV !== "synthetic_demo") throw new ConnectorExceptionError("MODE_FORBIDDEN");
   const sessionId = (await cookies()).get("jg_session")?.value;
   return { app: new ConnectorExceptionsApplication(syntheticPool()), principal: { version: "contractor-principal.v1", sessionId } };
 }
