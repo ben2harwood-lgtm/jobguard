@@ -52,7 +52,9 @@ beforeAll(async () => {
         // V2-K2A: local-only table, provisioned by the V2 bootstrap.
         "_v2_calendar_feed.sql",
         // V2-E1 open facts.
-        "_v2_open_fact.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_open_fact.sql",
+        // V2-K3 Friday update, provisioned by the V2 bootstrap.
+        "_v2_friday_update.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // Q06 V2-K9: V2-only migration is exercised by the dedicated seed suite.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
       && String(values?.[0]).endsWith("_v2_rams_draft.sql")) return { rows: [{}], rowCount: 1 };
