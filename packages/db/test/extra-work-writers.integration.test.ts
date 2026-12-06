@@ -94,9 +94,9 @@ describe("the command gate app.lp5b_contractor_permission agrees with the owner 
   const commandActions: Record<string, ExtraWorkAction[]> = { PriceExtra: ["price"], ReviseExtra: ["revise", "correct_price"],
     DecideExtraEntitlement: ["decide_entitlement", "obtain_instruction"], SubmitExtra: ["submit"], WithdrawExtra: ["withdraw"], MarkDuplicate: ["resolve_duplicate"] };
   const cover = (action: ExtraWorkAction) => `app.xa_covers(p_actor,${literal(extraWorkActionWritersV1[action].roles)},p_job,'${extraWorkActionWritersV1[action].permission}')`;
-  // Whitespace collapsed, so formatting changes do not matter but every token of each arm does.
+  // Comments removed and whitespace collapsed, so formatting changes do not matter but every token of each arm does.
   const gateArms = async () => {
-    const gate = (await body("app.lp5b_contractor_permission")).replace(/\s+/g, " ");
+    const gate = (await body("app.lp5b_contractor_permission")).replace(/--[^\n]*/g, " ").replace(/\s+/g, " ");
     const arms = new Map<string, string>(), expressions: string[] = [];
     for (const m of gate.matchAll(/WHEN ((?:'\w+',\s?)*'\w+') THEN allowed:=([^;]*);/g)) {
       expressions.push(m[2]!.trim());
@@ -129,8 +129,22 @@ describe("the command gate app.lp5b_contractor_permission agrees with the owner 
   });
   it("approve and reject use the step's roles for extra.approve and never admit the client approver, and the gate makes no other cover check", async () => {
     const { gate, expressions } = await gateArms();
-    expect(gate).toContain("WHEN 'ApproveExtraStep','RejectExtra' THEN");
-    expect(gate).toContain("allowed:=(step->>'kind')='human' AND (step->>'role')<>'client_approver' AND app.xa_covers(p_actor,roles,p_job,'extra.approve') IS NOT NULL;");
+    // #1237 Neon r2 LATER: the whole arm, from the request lookup to its one assignment, so a wider role lookup, a dropped
+    // client_approver guard or a second allowed:= inside the arm fails here.
+    const start = gate.indexOf("WHEN 'ApproveExtraStep','RejectExtra' THEN"), end = gate.indexOf(" WHEN 'ClientDecideExtra' THEN");
+    expect([start, end].every(i => i > 0) && start < end, "the approval arm sits before the client arm").toBe(true);
+    expect(gate.slice(start, end)).toBe("WHEN 'ApproveExtraStep','RejectExtra' THEN "
+      + "SELECT * INTO req FROM app.extra_approval_request WHERE tenant_id=t AND job_id=p_job AND id=(v->>'requestId')::uuid; "
+      + "IF req.id IS NULL THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF; "
+      + "step:=(req.requirement->'steps')->(v->>'stepIndex')::integer; "
+      + "roles:=ARRAY[(step->>'role')]; "
+      + "IF EXISTS(SELECT 1 FROM app.extra_escalation_fact WHERE tenant_id=t AND request_id=req.id AND step_index=(v->>'stepIndex')::integer) THEN "
+      + "roles:=roles||(step->>'escalationRole')||ARRAY(SELECT jsonb_array_elements_text(step->'alternateRoles')); END IF; "
+      + "allowed:=(step->>'kind')='human' AND (step->>'role')<>'client_approver' AND app.xa_covers(p_actor,roles,p_job,'extra.approve') IS NOT NULL;");
+    // No later assignment overrides an arm: every allowed:= is one of the direct arms, the approval arm or the client arm's
+    // allowed:=true after its link check, and the CASE ends in the one refusal.
+    expect((gate.match(/\ballowed\s*:=/g) ?? []).length).toBe(expressions.length + 2);
+    expect(gate.slice(gate.indexOf(" WHEN 'ClientDecideExtra' THEN"))).toMatch(/ allowed:=true; ELSE RAISE EXCEPTION 'AUTHORIZATION_INVALID' USING ERRCODE='23514'; END CASE; IF allowed IS DISTINCT FROM true THEN RAISE EXCEPTION 'PERMISSION_DENIED' USING ERRCODE='42501'; END IF; END; END \$function\$ ?$/);
     // Every cover check in the gate is one of the six arms or that approval check.
     const literalCalls = coversCalls(gate).filter(([roles]) => roles !== "roles").map(c => c.join(" ")).sort();
     expect(literalCalls).toEqual(expressions.flatMap(expression => coversCalls(expression).map(c => c.join(" "))).sort());
