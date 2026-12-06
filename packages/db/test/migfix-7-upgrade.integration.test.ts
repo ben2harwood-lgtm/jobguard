@@ -89,13 +89,15 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const entitlement = successors.find(proof => proof.migration === "0787_extra_entitlement_decision.sql")!;
   const evidenceRejection = successors.find(proof => proof.migration === "0788_extra_evidence_and_rejection_reasons.sql")!;
   const heldPriceCorrection = successors.find(proof => proof.migration === "0790_extra_held_price_correction.sql")!;
+  const operativeSite = successors.find(proof => proof.migration === "0796_operative_site_session.sql")!;
   const lp11Policies = lp11.upgrade.filter(change => change.section === "policies");
   const lp11Relations = lp11.upgrade.filter(change => change.section === "relations");
   // QW-1 (0781) adds only the customer photo read policy on evidence_object; its metadata is in the 0781 proof.
   // EP-CC-R1 (0786) adds only the two lp11_extra_customer_read policies on work_order_line and extra_sor_revision; metadata in the 0786 proof.
   // EP-CC-S2a (0787) adds only the lp11_extra_customer_read policies on extra_pricing_basis, client_contract_version, work_order_revision and sor_item; metadata in the 0787 proof.
   // EP-CC-S2b (0788) and #1158 (0790) add policies only on their own new tables; metadata in their proofs.
-  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade, ...evidenceRejection.upgrade, ...heldPriceCorrection.upgrade]
+  // C4b (0796) adds the two lp11_operative_site audit_event policies (revocation event only); metadata in the 0796 proof.
+  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade, ...evidenceRejection.upgrade, ...heldPriceCorrection.upgrade, ...operativeSite.upgrade]
     .filter(change => change.section === "policies" && change.before === null);
   const lp12Relations = lp12.upgrade.filter(change => change.section === "relations");
   const replayCatalog = installedCatalog.map(relation => {

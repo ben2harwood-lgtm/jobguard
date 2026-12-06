@@ -174,6 +174,8 @@ export class OperativeAccessApplication {
     if (prior && (!previous.csrfToken || previous.csrfToken !== prior.csrfToken)) throw new AuthError("ORIGIN_FORBIDDEN");
     const selector = parsed.data.code.slice(0, SELECTOR_LENGTH), secret = parsed.data.code.slice(SELECTOR_LENGTH);
     const sessionToken = randomBytes(32).toString("base64url"), csrfToken = randomBytes(24).toString("base64url"), sessionId = randomUUID();
+    // The contractor practice credential is a v4 UUID (randomUUID is CSPRNG), as every jg_session is.
+    const siteToken = randomUUID();
     const outcome = await this.inTransaction(async client => {
       const begin = (await client.query<{ code_id: string | null; key_version: number; rate_limited: boolean }>(
         "SELECT * FROM identity.operative_redeem_begin($1,$2,$3)", [selector, this.provider.digest(`ip:${clientAddress}`), this.limitFor(clientAddress)])).rows[0];
@@ -184,11 +186,16 @@ export class OperativeAccessApplication {
       const finish = (await client.query<{ outcome: string }>("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6,$7)",
         [begin.code_id, selector, candidate, sessionId, this.provider.digest(`session:${sessionToken}`), csrfToken,
           prior && previous.sessionToken ? this.provider.digest(`session:${previous.sessionToken}`) : null])).rows[0];
-      return finish?.outcome === "session" ? "session" as const : "refused" as const;
+      if (finish?.outcome !== "session") return "refused" as const;
+      // C4b (0796): in the same transaction, a practice session bound to the same membership, so the
+      // contractor site screens (which authenticate jg_session) work for this operative. Same expiry;
+      // revoking the identity session revokes it.
+      await client.query("SELECT identity.operative_site_session($1,$2)", [sessionId, siteToken]);
+      return "session" as const;
     });
     if (outcome === "rate_limited") throw new AuthError("RATE_LIMITED");
     if (outcome !== "session") throw new AuthError("INVALID_CODE");
-    return { sessionToken, csrfToken };
+    return { sessionToken, csrfToken, siteToken };
   }
 
 }

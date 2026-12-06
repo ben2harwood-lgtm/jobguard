@@ -1,0 +1,345 @@
+{
+  "migration": "0796_operative_site_session.sql",
+  "lp0": [
+    {
+      "section": "groups",
+      "before": null,
+      "after": {
+        "id": "a-c4b-operative-site-session",
+        "title": "C4b operative site session",
+        "kind": "identity",
+        "status": "approved_current",
+        "target": {
+          "state": "review_at_card",
+          "note": "Keep the bridge inside its checked definer and the revocation in the identity.session trigger; no runtime privilege."
+        },
+        "path": "ap-c4b-operative-site-session",
+        "downstream": "C4b operative site session: identity.operative_site_session(p_identity_session, p_practice) is a SECURITY DEFINER that jobguard_identity alone may execute, only on a synthetic database, only for an operative session made in the same transaction (the redeem). It mints one contractor practice session for the operative's membership with the identity session's expiry and records the one-to-one link in identity.operative_site_session (RLS on, no grants). An AFTER UPDATE OF revoked_at trigger on identity.session revokes the linked practice session with the required contractor.practice_session.revoked audit event, sealed through an unbound-audit scope (control_plane.lp11_operative_site_scope + app.lp11_operative_site_tenant, policies scoped to that event name and subject type), so phone sign-out, sign-out-everywhere, member removal and invalidate-all all end site access too.",
+        "cards": [
+          "LP-7",
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-7": "The practice session exists only while its linked operative identity session is live; every identity revocation path revokes it in the same transaction.",
+          "LP-11": "The tenant and membership come from the operative session row, never from the caller; the audit scope policies admit only the revocation event for the scoped practice session.",
+          "LP-12": "Identity-to-practice bridge definer and trigger custody reviewed; the link table has no runtime privilege."
+        },
+        "sources": [
+          "packages/db/migrations/0796_operative_site_session.sql",
+          "apps/api/src/auth/operative-access.ts"
+        ],
+        "tests": [
+          "packages/db/test/c4-operative-access.integration.test.ts",
+          "apps/api/src/auth/operative-access.test.ts"
+        ],
+        "gaps": [
+          "PostgreSQL CI and independent exact-head RED review required (rule-29 pre-review, then desktop Codex)."
+        ]
+      }
+    },
+    {
+      "section": "authorityPaths",
+      "before": null,
+      "after": {
+        "id": "ap-c4b-operative-site-session",
+        "title": "C4b operative site session",
+        "description": "C4b operative site session: identity.operative_site_session(p_identity_session, p_practice) is a SECURITY DEFINER that jobguard_identity alone may execute, only on a synthetic database, only for an operative session made in the same transaction (the redeem). It mints one contractor practice session for the operative's membership with the identity session's expiry and records the one-to-one link in identity.operative_site_session (RLS on, no grants). An AFTER UPDATE OF revoked_at trigger on identity.session revokes the linked practice session with the required contractor.practice_session.revoked audit event, sealed through an unbound-audit scope (control_plane.lp11_operative_site_scope + app.lp11_operative_site_tenant, policies scoped to that event name and subject type), so phone sign-out, sign-out-everywhere, member removal and invalidate-all all end site access too.",
+        "cards": [
+          "LP-7",
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-7": "The practice session exists only while its linked operative identity session is live; every identity revocation path revokes it in the same transaction.",
+          "LP-11": "The tenant and membership come from the operative session row, never from the caller; the audit scope policies admit only the revocation event for the scoped practice session.",
+          "LP-12": "Identity-to-practice bridge definer and trigger custody reviewed; the link table has no runtime privilege."
+        },
+        "sources": [
+          "packages/db/migrations/0796_operative_site_session.sql",
+          "apps/api/src/auth/operative-access.ts"
+        ],
+        "tests": [
+          "packages/db/test/c4-operative-access.integration.test.ts",
+          "apps/api/src/auth/operative-access.test.ts"
+        ],
+        "gaps": [
+          "PostgreSQL CI and independent exact-head RED review required (rule-29 pre-review, then desktop Codex)."
+        ]
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.lp11_operative_site_tenant(text,uuid,text,text)|jobguard_audit_writer|EXECUTE|-",
+        "group": "a-c4b-operative-site-session"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.lp11_operative_site_tenant(text,uuid,text,text)|jobguard_migration",
+        "group": "a-c4b-operative-site-session"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:identity.operative_site_session(uuid,uuid)|jobguard_identity|EXECUTE|-",
+        "group": "a-c4b-operative-site-session"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:identity.operative_site_session(uuid,uuid)|jobguard_migration",
+        "group": "a-c4b-operative-site-session"
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.lp11_operative_site_tenant(text,uuid,text,text)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_audit_writer"
+        ],
+        "definitionSha256": "8a5dab07d7df9fcd50c4ec3f3c68093426dafec2394bcd4e737ac45ccf09c934",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:identity.operative_site_session(uuid,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "da43bf78febb4427a1a2e6669564218d376a76b47f58df4f7097c30dda624525",
+        "staticWrites": [
+          "control_plane.contractor_practice_session",
+          "identity.operative_site_session"
+        ],
+        "staticCalls": [
+          "app.contractor_practice_session_digest"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:identity.operative_site_session_end()",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "5429f4bb2cc1d4010d428c69b53203f1b200aaab6fba4fdf382c22daa171413c",
+        "staticWrites": [
+          "control_plane.contractor_practice_session",
+          "control_plane.lp11_operative_site_scope"
+        ],
+        "staticCalls": [
+          "app.lp4_seal_audit"
+        ]
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.audit_event|lp11_operative_site_audit|PERMISSIVE|ALL|jobguard_audit_writer|694262940fb05302"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.audit_event|lp11_operative_site_audit_find|PERMISSIVE|SELECT|jobguard_migration|1cd9f4f5070e2d49"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "audit_control.audit_head|lp11_operative_site_head|PERMISSIVE|ALL|jobguard_audit_writer|4e934de6639e2b2a"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "identity.session|operative_site_session_end|identity.operative_site_session_end|AFTER UPDATE|O"
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "control_plane",
+        "relname": "lp11_operative_site_scope",
+        "relowner": "jobguard_migration",
+        "relacl": "{jobguard_migration=arwdDxt/jobguard_migration}",
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "control_plane",
+        "relname": "lp11_operative_site_scope_pkey",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "identity",
+        "relname": "operative_site_session",
+        "relowner": "jobguard_migration",
+        "relacl": "{jobguard_migration=arwdDxt/jobguard_migration}",
+        "relrowsecurity": true,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "identity",
+        "relname": "operative_site_session_pkey",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "identity",
+        "relname": "operative_site_session_practice_session_digest_key",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "audit_event",
+        "policyname": "lp11_operative_site_audit",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_audit_writer}",
+        "cmd": "ALL",
+        "qual": "(((subject_type)::text = 'practice-session'::text) AND (app.lp11_audit_event_type(audit_event.*) = 'contractor.practice_session.revoked'::text) AND (tenant_id = app.lp11_operative_site_tenant('event'::text, id, (subject_ref)::text, (actor_ref)::text)))",
+        "with_check": "(((subject_type)::text = 'practice-session'::text) AND (app.lp11_audit_event_type(audit_event.*) = 'contractor.practice_session.revoked'::text) AND (tenant_id = app.lp11_operative_site_tenant('event'::text, id, (subject_ref)::text, (actor_ref)::text)))"
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "audit_event",
+        "policyname": "lp11_operative_site_audit_find",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "SELECT",
+        "qual": "(((subject_type)::text = 'practice-session'::text) AND (app.lp11_audit_event_type(audit_event.*) = 'contractor.practice_session.revoked'::text) AND (tenant_id = app.lp11_operative_site_tenant('event'::text, id, (subject_ref)::text, (actor_ref)::text)))",
+        "with_check": null
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "audit_control",
+        "tablename": "audit_head",
+        "policyname": "lp11_operative_site_head",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_audit_writer}",
+        "cmd": "ALL",
+        "qual": "(tenant_id = app.lp11_operative_site_tenant('head'::text, tenant_id, NULL::text, NULL::text))",
+        "with_check": "(tenant_id = app.lp11_operative_site_tenant('head'::text, tenant_id, NULL::text, NULL::text))"
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "lp11_operative_site_tenant",
+        "args": "resource text, key uuid, subject text, actor text",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_audit_writer=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog, pg_temp"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "identity",
+        "proname": "operative_site_session",
+        "args": "p_identity_session uuid, p_practice uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_identity=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog, pg_temp"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "identity",
+        "proname": "operative_site_session_end",
+        "args": "",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog, pg_temp"
+        ]
+      }
+    }
+  ],
+  "tenancy": []
+}

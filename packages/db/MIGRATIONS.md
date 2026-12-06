@@ -1461,3 +1461,19 @@ audit event through `app.lp4_seal_audit`. `app.connector_exception_ack` (forced 
 Two private helpers (`app.connector_exception_actor`, `app.connector_exception_grant`) are owner-only.
 Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke
 the two grants while keeping the rows.
+
+### 0796 — C4b operative site session (Enterprise R1 C, RED identity)
+
+`0796_operative_site_session.sql` lets a phone that redeemed an operative access code (0792) use the contractor
+site screens. `identity.operative_site_session(p_identity_session, p_practice)` is a SECURITY DEFINER owned by
+`jobguard_migration` with EXECUTE for `jobguard_identity` only. On a synthetic database, for a live operative
+session made in the same transaction (the redeem), it inserts one `control_plane.contractor_practice_session`
+for the operative's membership, expiring with the identity session, and records the one-to-one link in
+`identity.operative_site_session` (RLS on, no grants, unique per identity session and per practice digest).
+An `AFTER UPDATE OF revoked_at` trigger on `identity.session` (`identity.operative_site_session_end`) revokes the
+linked practice session in the same transaction with the required `contractor.practice_session.revoked` audit
+event, sealed through an unbound-audit scope (`control_plane.lp11_operative_site_scope`, an UNLOGGED table keyed
+by transaction id, and `app.lp11_operative_site_tenant`, EXECUTE for `jobguard_audit_writer`), with three
+policies limited to that event name and subject type. So phone sign-out, sign-out-everywhere, member removal and
+invalidate-all all end site access too. Forward fix only: a corrective migration can drop the trigger and revoke
+the grant while keeping the links.
