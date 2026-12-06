@@ -292,6 +292,21 @@ describe("credits, reversals and part payments", () => {
     expect(refs).toContain(ids["payment"]!.id);
     expect(refs).not.toContain(ids["payment-dup"]!.id);
     expect(refs).not.toContain(ids["invoice-2"]!.id);
+    // Microsecond order, not the id tie-break: both invoice observations moved into one millisecond, the one with the LARGER id first, so a
+    // millisecond comparison (equal) would fall to the id order and pick the other. The earlier observation owns the projected amounts.
+    const [earlier, later] = [ids["invoice"]!, ids["invoice-2"]!].sort((x, y) => (x.id < y.id ? 1 : -1));
+    const ms = (await c.admin.query<{ t: Date }>(`SELECT date_trunc('milliseconds',min(server_recorded_at)) t FROM app.billing_fact WHERE job_id=$1`, [jobId])).rows[0]!.t;
+    const retime = await c.admin.connect();
+    try {
+      await retime.query("BEGIN");
+      await retime.query("SET LOCAL session_replication_role=replica");
+      await retime.query(`UPDATE app.billing_fact SET server_recorded_at=$2::timestamptz+interval '100 microseconds' WHERE id=$1`, [earlier.id, ms]);
+      await retime.query(`UPDATE app.billing_fact SET server_recorded_at=$2::timestamptz+interval '900 microseconds' WHERE id=$1`, [later.id, ms]);
+      await retime.query("COMMIT");
+    } finally { retime.release(); }
+    const owner = earlier.source_event_id === "invoice" ? b.s.extraId : extra2, other = owner === b.s.extraId ? extra2 : b.s.extraId;
+    expect((await all(fin, jobId, owner).claim()).billing.invoiceLines, "the earlier observation's extra keeps the amounts").toHaveLength(1);
+    expect((await all(fin, jobId, other).claim()).billing.invoiceLines, "the later observation's extra has none").toEqual([]);
   }, 240_000);
 });
 
