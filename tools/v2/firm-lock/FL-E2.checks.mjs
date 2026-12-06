@@ -1,4 +1,4 @@
-// V2-E2 (migration 2129): firm A/B proof for the fact reply tables.
+// V2-E2 (migration 2148): firm A/B proof for the fact reply tables.
 import { readFileSync } from "node:fs";
 import { registerFirmChecks } from "./checks-lib.mjs";
 
@@ -20,7 +20,7 @@ export function register(helpers) {
     const policies = async () => (await admin.query(
       "SELECT polrelid::regclass::text AS t, pg_get_expr(polqual, polrelid) AS q FROM pg_policy WHERE polname = 'v2_practice_firm' ORDER BY 1")).rows;
     const before = await policies();
-    await admin.query(readFileSync(new URL("../migrations/2129_v2_fact_reply_firm_lock.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../migrations/2148_v2_fact_reply_firm_lock.sql", import.meta.url), "utf8"));
     assert.deepEqual(await policies(), before);
   });
 }

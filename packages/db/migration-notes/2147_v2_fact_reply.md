@@ -1,4 +1,4 @@
-# 2128 · V2 replies
+# 2147 · V2 replies
 
 The checked V2 bootstrap applies this migration after 2124 (E1 open facts) and its firm lock 2125. The shared runner
 leaves databases without both the V2 name and the firm policy untouched, and
