@@ -54,6 +54,11 @@ describe("work list: one state per open extra", () => {
   // F4 release test (ENTERPRISE-R1-F section 4.4): every action offered is one its owner role can already perform, by the writer
   // checks in extraWorkActionWritersV1 (pinned against the live SQL by packages/db/test/extra-work-writers.integration.test.ts).
   const writers = extraWorkActionWritersV1;
+  it("F4 owner table is frozen all the way down: the table, each entry and each role list", () => {
+    expect(Object.isFrozen(writers)).toBe(true);
+    for (const [action, w] of Object.entries(writers)) expect([action, Object.isFrozen(w), Object.isFrozen(w.roles)]).toEqual([action, true, true]);
+    expect(() => { (writers.export.roles as string[]).push("owner"); }).toThrow(TypeError);
+  });
   it("F4 release: every open extra has an owner and a next action that each owner role can already perform", () => {
   const correct = base({ entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } });
     const offered = [...cases.map(c => c[1]), correct, base({ lifecycle: "rejected", entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } })];
