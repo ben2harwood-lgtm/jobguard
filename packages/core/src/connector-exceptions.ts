@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** EP-D6 connector exceptions screen (docs/contracts/connector-exceptions-v1.md). Made-up data only. */
+/** EP-D6 connector exceptions screen (docs/contracts/connector-exceptions-v1.md; v2 read and inbound ack from EP-D6b). Made-up data only. */
 export const connectorExceptionErrorCodes = ["NOT_FOUND", "UNAUTHENTICATED", "MODE_FORBIDDEN", "INVALID_COMMAND", "COMMAND_CONFLICT", "ALREADY_CLEARED", "DATABASE_UNAVAILABLE"] as const;
 export type ConnectorExceptionErrorCode = typeof connectorExceptionErrorCodes[number];
 export class ConnectorExceptionError extends Error {
@@ -25,23 +25,61 @@ export const connectorExceptionAckResultV1 = z.object({
 
 const ref = z.string().min(1).max(200);
 const list = <T extends z.ZodType>(row: T) => z.object({ count: z.number().int().nonnegative(), more: z.boolean(), rows: z.array(row).max(20) }).strict().nullable();
-export const connectorExceptionsV1 = z.object({
-  version: z.literal("connector-exceptions.v1"), environment: z.literal("synthetic_demo"),
+const fixtureRef = z.string().regex(/^fixture:[a-z0-9_-]{1,112}$/);
+const deliveryProblem = z.enum(["dead_letter", "cancelled", "outcome_unknown", "executing_stuck", "authorization_revoked", "authorization_expired"]);
+/** Closed refusal reasons (migration 0795). A new reason is a migration and a new label below. */
+export const connectorRefusalReasons = ["SIGNATURE_INVALID", "AUTHORITY_MISMATCH", "MALFORMED_BODY", "SCHEMA_INVALID", "CAPABILITY_NOT_LISTED", "CONNECTION_INACTIVE", "INTAKE_REFUSED"] as const;
+export type ConnectorRefusalReason = typeof connectorRefusalReasons[number];
+export const connectorRefusalTransports = ["push_webhook", "push_api", "machine"] as const;
+/** What a transport records after the credential read: no body, no free text (docs/planning/enterprise-r1-d6b-refused-intake-plan.md). */
+export const connectorRefusalRecordV1 = z.object({
+  transport: z.enum(connectorRefusalTransports), reason: z.enum(connectorRefusalReasons),
+  event_id: fixtureRef.nullable().optional(), body_sha256: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
+  body_bytes: z.number().int().min(0).max(1048576).nullable().optional(),
+}).strict();
+export type ConnectorRefusalRecordV1 = z.infer<typeof connectorRefusalRecordV1>;
+
+export const connectorExceptionsV2 = z.object({
+  version: z.literal("connector-exceptions.v2"), environment: z.literal("synthetic_demo"),
   sync: list(z.object({ bindingId: uuid, namespace: ref, expiresAt: z.string(), revokedAt: z.string().nullable(),
     lastEvent: z.object({ eventId: ref, kind: ref, receivedAt: z.string() }).strict().nullable() }).strict()),
   staged: list(z.object({ bindingId: uuid, namespace: ref, eventId: ref, kind: z.enum(["work_order", "materials_issue"]), subject: ref,
     revision: z.number().int().positive(), receivedAt: z.string() }).strict()),
   billingHeld: list(z.object({ bindingId: uuid, namespace: ref, eventId: ref, status: ref.nullable(), receivedAt: z.string(), hold: z.literal("BILLING_COMPOSITION_REQUIRED") }).strict()),
   quarantine: list(z.object({ quarantineId: uuid, jobId: uuid, contractId: uuid, factId: uuid, reason: ref, recordedAt: z.string() }).strict()),
-  deliveries: list(z.object({ deliveryId: uuid, jobId: uuid, batchId: uuid, status: ref,
-    problem: z.enum(["dead_letter", "cancelled", "outcome_unknown", "executing_stuck", "authorization_revoked", "authorization_expired"]),
+  deliveries: list(z.object({ deliveryId: uuid, jobId: uuid, batchId: uuid, status: ref, problem: deliveryProblem,
     nextStep: z.enum(["reconcile", "approve_again"]), updatedAt: z.string() }).strict()),
-  cleared: list(z.object({ ackId: uuid, kind: z.enum(["quarantine", "delivery"]), target: uuid,
-    clearedProblem: z.enum(["dead_letter", "cancelled", "outcome_unknown", "executing_stuck", "authorization_revoked", "authorization_expired"]).nullable(),
-    actorMembershipId: uuid, recordedAt: z.string() }).strict()),
-  refusedIntake: z.literal("not_recorded"),
+  cleared: list(z.object({ ackId: uuid, kind: z.enum(["quarantine", "delivery", "inbound_rejection"]), target: uuid.nullable(),
+    namespace: ref.nullable(), eventId: ref.nullable(), clearedProblem: deliveryProblem.nullable(), actorMembershipId: uuid, recordedAt: z.string() }).strict()),
+  refusedIntake: z.object({ count: z.number().int().nonnegative(), more: z.boolean(),
+    overflow: z.array(z.object({ bindingId: uuid, day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), reason: z.enum(connectorRefusalReasons), count: z.number().int().positive() }).strict()).max(20),
+    rows: z.array(z.object({ bindingId: uuid, transport: z.enum(connectorRefusalTransports), reason: z.enum(connectorRefusalReasons), eventId: ref.nullable(), receivedAt: z.string() }).strict()).max(20),
+  }).strict().nullable(),
+  inboundRejected: list(z.object({ bindingId: uuid, namespace: ref, eventId: ref, subject: ref, revision: z.number().int().positive(), receivedAt: z.string() }).strict()),
 }).strict();
-export type ConnectorExceptionsV1 = z.infer<typeof connectorExceptionsV1>;
+export type ConnectorExceptionsV2 = z.infer<typeof connectorExceptionsV2>;
+
+/** Acknowledge one rejected inbound delivery report, keyed by (namespace, event id): connector input events have no uuid. */
+export const connectorExceptionInboundAckV1 = z.object({
+  version: z.literal("connector-exception-inbound-ack.v1"), commandId: uuid, namespace: fixtureRef, eventId: fixtureRef,
+  reason: z.string().min(1).max(500).refine(s => s.trim().length > 0),
+}).strict();
+export type ConnectorExceptionInboundAckV1 = z.infer<typeof connectorExceptionInboundAckV1>;
+export const connectorExceptionInboundAckResultV1 = z.object({
+  version: z.literal("connector-exception-inbound-ack.v1"), ackId: uuid, namespace: fixtureRef, eventId: fixtureRef, recordedAt: z.string(), replayed: z.boolean(),
+}).strict();
+
+/** One plain sentence and a next step for each refusal reason. */
+const refusalLabels: Record<ConnectorRefusalReason, string> = {
+  SIGNATURE_INVALID: "The sender's signing key doesn't match. Check which key the sender is using.",
+  AUTHORITY_MISMATCH: "The machine connection signed for a different company, environment or contract. Check the connection's settings.",
+  MALFORMED_BODY: "The sender's message wasn't readable text. Ask the sender to check their export.",
+  SCHEMA_INVALID: "The sender's message wasn't in the agreed format. Ask the sender to check their export version.",
+  CAPABILITY_NOT_LISTED: "The machine connection sent a kind of record it isn't allowed to send. Check the connection's capabilities.",
+  CONNECTION_INACTIVE: "The connection is revoked, disconnected or expired. Renew it or tell the sender to stop.",
+  INTAKE_REFUSED: "JobGuard refused to store this record, usually because the sender reused an event id or revision number. Ask the sender to send the next revision.",
+};
+export function connectorRefusalLabel(reason: ConnectorRefusalReason): string { return refusalLabels[reason]; }
 
 /** Plain words for every quarantine reason written today. An unknown reason is shown as stored, never hidden. */
 const quarantineLabels: Record<string, string> = {

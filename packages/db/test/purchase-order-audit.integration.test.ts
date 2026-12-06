@@ -65,7 +65,9 @@ beforeAll(async () => {
         // 0792 (C4 operative access codes) replaces LP-11 identity readers, so it is deferred with LP-11.
         "_operative_access_codes.sql",
         // 0793 (EP-D6 connector exceptions) puts its table under the LP-11 tenant policy, so it is deferred with LP-11.
-        "_connector_exceptions.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_connector_exceptions.sql",
+        // 0795 (EP-D6b refusal log) replaces the 0793 read and uses the LP-11 policy tenant, so it is deferred with 0793.
+        "_connector_refusal_log.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);
   await admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [DEMO_TENANT_ID]);

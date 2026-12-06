@@ -64,12 +64,17 @@ export const extraWorkActionsV1 = ["add_evidence", "price", "decide_entitlement"
   "correct_price"] as const;
 export type ExtraWorkAction = typeof extraWorkActionsV1[number];
 
+// Freezes the owner table, each entry and each role list, so no caller can widen an action's roles at run time.
+function freezeWriters<T extends Record<string, { roles: readonly string[] }>>(table: T): Readonly<T> {
+  for (const entry of Object.values(table)) { Object.freeze(entry.roles); Object.freeze(entry); }
+  return Object.freeze(table);
+}
 /** F4 owner table (ENTERPRISE-R1-F section 4.4): for each work-list action, the database writer that performs it and the check that writer
  * makes. `xa_covers` = app.xa_covers(actor, roles, job, permission) with these literal roles; `step_roles` = xa_covers with the approval
  * step's own roles (xa_reject_v2 calls xa_approve); `role_grant` = the writer reads the role and its grant directly (finance through
  * app.cb_authority, the client approver in app.xa_client_decide, which xa_client_decide_v2 calls); `application` = checked in the repository, not one SQL call.
  * The core F4 test proves each action's owner roles hold `permission`; the db catalogue test proves the live writers make these checks. */
-export const extraWorkActionWritersV1: Readonly<Record<ExtraWorkAction, Readonly<{ writer: string; check: "xa_covers" | "step_roles" | "role_grant" | "application"; roles: readonly ContractorRole[]; permission: ContractorPermission }>>> = Object.freeze({
+export const extraWorkActionWritersV1: Readonly<Record<ExtraWorkAction, Readonly<{ writer: string; check: "xa_covers" | "step_roles" | "role_grant" | "application"; roles: readonly ContractorRole[]; permission: ContractorPermission }>>> = freezeWriters({
   // The database feed sends no evidence rules (evidence is null), so add_evidence is offered only by the pure rules: the extra's loggers.
   add_evidence: { writer: "ExtraRepository.raiseExtra", check: "application", roles: ["operative", "supervisor"], permission: "extra.log" },
   price: { writer: "app.xa_price_v2", check: "xa_covers", roles: ["surveyor"], permission: "extra.price" },
@@ -385,11 +390,33 @@ export const extraClaimExportV1 = z.object({
 export type ExtraClaimExportV1 = z.infer<typeof extraClaimExportV1>;
 
 /** CC-X1 digest form (docs/contracts/extra-claim-export-v1.md section 2.1): JSON with no whitespace, object keys sorted by UTF-16 code unit
- * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`. */
-export const claimExportCanonicalJson = (value: unknown): string => value === null || typeof value !== "object" ? JSON.stringify(value)
-  : Array.isArray(value) ? `[${value.map(claimExportCanonicalJson).join(",")}]`
-  : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([key, child]) => `${JSON.stringify(key)}:${claimExportCanonicalJson(child)}`).join(",")}}`;
+ * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`.
+ * Only JSON values are accepted: a value JSON cannot hold exactly (undefined outside an object member, a non-finite number, a bigint,
+ * a function or symbol, an empty array slot, a cycle, or an object that is not a plain object or plain array, such as a Date, Map or
+ * array subclass) throws a TypeError instead of producing a digest of something else. */
+export const claimExportCanonicalJson = (value: unknown): string => canonical(value, new Set());
+function canonical(value: unknown, open: Set<object>): string {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("claimExportCanonicalJson: non-finite number");
+    return JSON.stringify(value);
+  }
+  if (typeof value === "object" && value !== null) {
+    const prototype = Object.getPrototypeOf(value);
+    const array = prototype === Array.prototype && Array.isArray(value);
+    if (array || prototype === Object.prototype || prototype === null) {
+      if (open.has(value)) throw new TypeError("claimExportCanonicalJson: cyclic value");
+      open.add(value);
+      try {
+        // Every index is visited, so an empty slot reaches the undefined refusal instead of being skipped by map.
+        return array ? `[${Array.from(value as unknown[], item => canonical(item, open)).join(",")}]`
+          : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([key, child]) => `${JSON.stringify(key)}:${canonical(child, open)}`).join(",")}}`;
+      } finally { open.delete(value); }
+    }
+  }
+  throw new TypeError(`claimExportCanonicalJson: not a JSON value (${value === undefined ? "undefined" : typeof value === "object" ? "non-plain object" : typeof value})`);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The client's narrow projection (through the existing customer-portal extra route only).

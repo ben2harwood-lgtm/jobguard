@@ -72,7 +72,7 @@ it("gives each figure its own source pages: a partial group figure offers Next, 
   // Billing groups list their own sources, not a slice of the global first page.
   expect(first).toContain(`billed · job ${id(1)} · extra ${id(2)}`);
   const paged = renderToStaticMarkup(<DashboardView activity={{ report, signals }} billing={billing} onPage={onPage}
-    drill={{ key: `activity|captured|${id(4)}`, offset: 20, total: 21, rows: [rows[20]] }}/>);
+    drill={{ key: `activity|captured|${id(4)}`, offset: 20, total: 21, digest: "e".repeat(64), rows: [rows[20]] }}/>);
   expect(paged).toContain("Sources 21–21 of 21");
   expect(paged).toContain(`extras ${id(120)} · sources ${id(220)}`);
   expect(paged).toMatch(/<button type="button">Previous sources<\/button> <button type="button" disabled="">Next sources<\/button>/u);
@@ -93,7 +93,7 @@ it("a page click re-reads both resources and replaces both reports, so a revoked
   const billing = projectStoredDashboardBilling(facts, query, [row]), onPage = () => undefined;
   expect(renderToStaticMarkup(<DashboardView activity={{ report: before, signals }} billing={billing} onPage={onPage}/>)).toContain(id(44));
   const after = assembleEnterpriseDashboardReport({ version: "enterprise-dashboard-aggregate.v1", cutoff: facts.cutoff, sourceHash: "d".repeat(64), totals: capturedTotals, groupCount: 1,
-    groups: [{ id: id(4), totals: capturedTotals, contributions: [captured] }], contributions: [captured], drilldown: { total: 1, contributions: [captured] } },
+    groups: [{ id: id(4), totals: capturedTotals, contributions: [captured] }], contributions: [captured], drilldown: { total: 1, digest: "e".repeat(64), contributions: [captured] } },
     { ...query, drilldown: { stage: "captured", offset: 0, limit: 200 } });
   const state = figurePageState({ report: after, signals } as never, billing as never, { resource: "activity", stage: "captured" }, 0);
   expect(state.activity.report).toBe(after);
@@ -104,24 +104,59 @@ it("a page click re-reads both resources and replaces both reports, so a revoked
 
 it("restarts a figure's sources at the first page when the figure changed between pages, so no source is skipped (desktop review round 2 P1)", () => {
   const rows = Array.from({ length: 22 }, (_, i) => ({ ...captured, extraIds: [id(100 + i)], sourceIds: [id(200 + i)] }));
-  const make = (list: typeof rows, hash: string, drill: { total: number; contributions: typeof rows } | null, offset = 0) => assembleEnterpriseDashboardReport({ version: "enterprise-dashboard-aggregate.v1",
+  const make = (list: typeof rows, hash: string, drill: { total: number; digest: string; contributions: typeof rows } | null, offset = 0) => assembleEnterpriseDashboardReport({ version: "enterprise-dashboard-aggregate.v1",
     cutoff: facts.cutoff, sourceHash: hash.repeat(64), totals: { captured: { count: list.length, known: "0", unknownCount: list.length } }, groupCount: 1,
     groups: [{ id: id(4), totals: { captured: { count: list.length, known: "0", unknownCount: list.length } }, contributions: list.slice(0, 20) }], contributions: list, drilldown: drill },
     drill ? { ...query, drilldown: { stage: "captured", group: id(4), offset, limit: 200 } } : query);
   const billing = projectStoredDashboardBilling(facts, query, [row]), figure = { resource: "activity" as const, stage: "captured", group: id(4) };
   const shown = figureDigest({ report: make(rows, "b", null), signals } as never, billing as never, figure);
   // Unchanged figure: the requested page is shown.
-  const same = figurePageState({ report: make(rows, "b", { total: 22, contributions: rows.slice(20) }, 20), signals } as never, billing as never, figure, 20, shown);
+  const same = figurePageState({ report: make(rows, "b", { total: 22, digest: "b".repeat(64), contributions: rows.slice(20) }, 20), signals } as never, billing as never, figure, 20, shown);
   expect(same.changed).toBe(false);
   expect(same.drill).toMatchObject({ offset: 20, total: 22 });
   // Source 1 was removed (a reversal) before Next: offset 20 of the remaining 21 would skip source 21, so the list restarts.
   const rest = rows.slice(1);
-  const moved = figurePageState({ report: make(rest, "c", { total: 21, contributions: rest.slice(20) }, 20), signals } as never, billing as never, figure, 20, shown);
+  const moved = figurePageState({ report: make(rest, "c", { total: 21, digest: "c".repeat(64), contributions: rest.slice(20) }, 20), signals } as never, billing as never, figure, 20, shown);
   expect(moved.changed).toBe(true);
   expect(moved.drill).toBeNull();
   const html = renderToStaticMarkup(<DashboardView activity={moved.activity} billing={moved.billing} drill={moved.drill} onPage={() => undefined}/>);
   expect(html).toContain("Sources 1–20 of 21");
   expect(html).toContain(`extras ${id(120)}`); // the source a stale offset would have skipped is on the first page again
   // Paging back to the first page never restarts.
-  expect(figurePageState({ report: make(rest, "c", { total: 21, contributions: rest.slice(0, 20) }, 0), signals } as never, billing as never, figure, 0, shown).changed).toBe(false);
+  expect(figurePageState({ report: make(rest, "c", { total: 21, digest: "c".repeat(64), contributions: rest.slice(0, 20) }, 0), signals } as never, billing as never, figure, 0, shown).changed).toBe(false);
+});
+
+it("compares consecutive drill pages by the server digest of the figure's whole source list, so a change that keeps the total and first page still restarts (desktop round 3 P1)", () => {
+  // 222 equal-value sources; the reader is on sources 21–220 of a group. Then source 100 is reversed and an equal source is added at the end:
+  // the total (222) and the first page (sources 1–20) are unchanged, but offset 220 would now skip one source.
+  const rows = Array.from({ length: 223 }, (_, i) => ({ ...captured, extraIds: [id(1000 + i)], sourceIds: [id(2000 + i)] }));
+  const before = rows.slice(0, 222), after = [...rows.slice(0, 99), ...rows.slice(100)];
+  const totals = (n: number) => ({ captured: { count: n, known: "0", unknownCount: n } });
+  const make = (list: typeof rows, digest: string | null, offset: number) => assembleEnterpriseDashboardReport({ version: "enterprise-dashboard-aggregate.v1",
+    cutoff: facts.cutoff, sourceHash: "b".repeat(64), totals: totals(list.length), groupCount: 1,
+    groups: [{ id: id(4), totals: totals(list.length), contributions: list.slice(0, 20) }], contributions: list.slice(0, 200),
+    drilldown: digest === null ? null : { total: list.length, digest, contributions: list.slice(offset, offset + 200) } },
+    digest === null ? query : { ...query, drilldown: { stage: "captured", group: id(4), offset, limit: 200 } });
+  const billing = projectStoredDashboardBilling(facts, query, [row]), figure = { resource: "activity" as const, stage: "captured", group: id(4) };
+  const reading = figurePageState({ report: make(before, "1".repeat(64), 20), signals } as never, billing as never, figure, 20);
+  expect(reading.drill).toMatchObject({ offset: 20, total: 222, digest: "1".repeat(64) });
+  const shown = figureDigest(reading.activity, reading.billing, figure);
+  expect(figureDigest({ report: make(after, null, 0), signals } as never, billing as never, figure)).toBe(shown); // the first-page check alone misses it
+  const moved = figurePageState({ report: make(after, "2".repeat(64), 220), signals } as never, billing as never, figure, 220, shown, reading.drill!.digest);
+  expect(moved.changed).toBe(true);
+  expect(moved.drill).toBeNull();
+  // The same list next time: the page is shown.
+  const same = figurePageState({ report: make(before, "1".repeat(64), 220), signals } as never, billing as never, figure, 220, shown, reading.drill!.digest);
+  expect(same.changed).toBe(false);
+  expect(same.drill).toMatchObject({ offset: 220, total: 222 });
+});
+
+it("Previous back to the first source shows the figure's first page again, so Next, Previous, Next retraces the same pages (desktop round 3 P2)", () => {
+  const figure = { resource: "activity" as const, stage: "captured", group: id(4) };
+  const [firstPage] = figurePageRequests(query as never, figure, 0);
+  expect("drilldown" in firstPage!.query).toBe(false);
+  const report = assembleEnterpriseDashboardReport({ version: "enterprise-dashboard-aggregate.v1", cutoff: facts.cutoff, sourceHash: "b".repeat(64), totals: capturedTotals, groupCount: 1,
+    groups: [{ id: id(4), totals: capturedTotals, contributions: [captured] }], contributions: [captured], drilldown: null }, query);
+  const back = figurePageState({ report, signals } as never, projectStoredDashboardBilling(facts, query, [row]) as never, figure, 0, "shown", "1".repeat(64));
+  expect(back).toMatchObject({ changed: false, drill: null });
 });
