@@ -1,7 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { parseConnectorEnvironment, type ConnectorEnvironment } from "@jobguard/config";
+import { connectorRefusalRecordV1, type ConnectorRefusalReason, type ConnectorRefusalRecordV1 } from "@jobguard/core";
 
 // Fictional transport profile only. No controller, socket, URL resolver or production switch.
 export const SYNTHETIC_CONNECTOR_PROFILE = Object.freeze({ maxBytes: 16_384, skewSeconds: 300 });
@@ -44,6 +45,11 @@ export interface ConnectorSecretStore {
 export interface ConnectorIntake {
   stage(bindingId: string, databaseToken: string, input: ConnectorInput): Promise<ConnectorReceipt>;
 }
+/** EP-D6b, beside the frozen interfaces (not part of the A4c freeze). Records one refused attempt after the
+ * credential read; the database re-checks the token and may record nothing. Never changes the sender's answer. */
+export interface ConnectorRefusalLog {
+  note(bindingId: string, databaseToken: string, record: ConnectorRefusalRecordV1): Promise<void>;
+}
 
 /** Both webhook and API-push use the same authenticated raw-byte envelope. Channel is
  * signed, but excluded from source identity so a retry across channels cannot duplicate it.
@@ -51,11 +57,15 @@ export interface ConnectorIntake {
 export class SyntheticConnectorInbound {
   private readonly config: ConnectorEnvironment;
   constructor(config: unknown, private readonly secrets: ConnectorSecretStore, private readonly intake: ConnectorIntake,
-    private readonly now: () => number = Date.now) {
+    private readonly now: () => number = Date.now, private readonly refusals?: ConnectorRefusalLog) {
     this.config = parseConnectorEnvironment(config);
   }
 
   async receive(channel: "webhook" | "api_push", headers: unknown, bytes: Uint8Array): Promise<ConnectorReceipt> {
+    // Set only once the credential read has returned; refusals before it are never recorded.
+    let known: { bindingId: string; databaseToken: string } | undefined;
+    let reason: ConnectorRefusalReason | undefined;
+    let verified: { eventId?: string; sha256: string; bytes: number } | undefined;
     try {
       if (channel !== "webhook" && channel !== "api_push") throw new ConnectorInputError();
       if (!(bytes instanceof Uint8Array) || bytes.byteLength > SYNTHETIC_CONNECTOR_PROFILE.maxBytes) throw new ConnectorInputError();
@@ -70,15 +80,30 @@ export class SyntheticConnectorInbound {
       if (!Number.isSafeInteger(seconds) || Math.abs(seconds - Number(h.timestamp)) > SYNTHETIC_CONNECTOR_PROFILE.skewSeconds) throw new ConnectorInputError();
       const stored = await this.secrets.read(this.config.CONNECTOR_CREDENTIAL_REF);
       z.guid().parse(stored.bindingId);
-      if (Math.abs(Math.floor(this.now() / 1000) - Number(h.timestamp)) > SYNTHETIC_CONNECTOR_PROFILE.skewSeconds) throw new ConnectorInputError();
+      known = { bindingId: stored.bindingId, databaseToken: stored.databaseToken };
+      // A race guard after the await; stays unrecorded like the first skew check.
+      if (Math.abs(Math.floor(this.now() / 1000) - Number(h.timestamp)) > SYNTHETIC_CONNECTOR_PROFILE.skewSeconds) { known = undefined; throw new ConnectorInputError(); }
+      reason = "SIGNATURE_INVALID";
       const key = Object.hasOwn(stored.signingKeys, h.keyId) ? stored.signingKeys[h.keyId] : undefined;
       if (!key || key.byteLength < 32) throw new ConnectorInputError();
       const expected = createHmac("sha256", key)
         .update(`connector-signature.v1\n${channel}\n${h.keyId}\n${stored.bindingId}\n${h.timestamp}\n`).update(body).digest();
       if (!timingSafeEqual(expected, Buffer.from(h.signature, "hex"))) throw new ConnectorInputError();
-      const input = connectorInputV1.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)));
+      verified = { sha256: createHash("sha256").update(body).digest("hex"), bytes: body.byteLength };
+      reason = "MALFORMED_BODY";
+      const json: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+      reason = "SCHEMA_INVALID";
+      const input = connectorInputV1.parse(json);
+      verified.eventId = input.eventId;
+      reason = "INTAKE_REFUSED";
       return receiptV1.parse(await this.intake.stage(stored.bindingId, stored.databaseToken, input));
     } catch {
+      if (known && reason && this.refusals) {
+        const record = connectorRefusalRecordV1.safeParse({ transport: channel === "webhook" ? "push_webhook" : "push_api", reason,
+          event_id: verified?.eventId ?? null, body_sha256: verified?.sha256 ?? null, body_bytes: verified?.bytes ?? null });
+        const log = this.refusals, at = known;
+        if (record.success) await Promise.resolve().then(() => log.note(at.bindingId, at.databaseToken, record.data)).catch(() => undefined);
+      }
       // Never propagate provider/store/driver/Zod errors containing credentials or bodies.
       throw new ConnectorInputError();
     }
@@ -100,5 +125,14 @@ export class PostgresConnectorIntake implements ConnectorIntake {
       );
       return receiptV1.parse(result.rows[0]?.receipt);
     } catch { throw new ConnectorInputError(); }
+  }
+}
+
+/** EP-D6b: the refusal log over the same jobguard_connector pool, in its own statement (own transaction), so a
+ * refused stage's rollback cannot take the row with it. Errors are the caller's to swallow. */
+export class PostgresConnectorRefusalLog implements ConnectorRefusalLog {
+  constructor(private readonly pool: Pick<Pool, "query">) {}
+  async note(bindingId: string, databaseToken: string, record: ConnectorRefusalRecordV1): Promise<void> {
+    await this.pool.query("SELECT connector.note_refusal($1::uuid,$2::text,$3::jsonb)", [bindingId, databaseToken, JSON.stringify(connectorRefusalRecordV1.parse(record))]);
   }
 }

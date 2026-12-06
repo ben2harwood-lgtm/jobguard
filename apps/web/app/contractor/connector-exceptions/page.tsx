@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
-import { connectorQuarantineLabel, type ConnectorExceptionsV1 } from "@jobguard/core";
+import { connectorQuarantineLabel, connectorRefusalLabel, type ConnectorExceptionsV2 } from "@jobguard/core";
 const endpoint = "/api/contractor/connector-exceptions";
 const problems: Record<string, string> = {
   dead_letter: "Delivery gave up after its retries.", cancelled: "Delivery was cancelled.",
@@ -8,7 +8,8 @@ const problems: Record<string, string> = {
   authorization_revoked: "The export approval was withdrawn.", authorization_expired: "The export approval expired.",
 };
 const steps: Record<string, string> = { reconcile: "Check the finance system, then acknowledge.", approve_again: "Approve the export again." };
-type Target = { kind: "quarantine" | "delivery"; target: string };
+type Target = { kind: "quarantine" | "delivery"; target: string } | { kind: "inbound_rejection"; namespace: string; eventId: string };
+const transports: Record<string, string> = { push_webhook: "webhook", push_api: "API push", machine: "machine connection" };
 function Section({ title, list, children }: { title: string; list: { count: number; more: boolean } | null; children?: React.ReactNode }) {
   return <section style={{ marginBottom: 24 }}>
     <h2>{title}</h2>
@@ -24,7 +25,9 @@ function Ack({ target, onDone }: { target: Target; onDone: (message: string) => 
     command.current ??= crypto.randomUUID();
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ version: "connector-exception-ack.v1", commandId: command.current, kind: target.kind, target: target.target, reason }) });
+        body: JSON.stringify(target.kind === "inbound_rejection"
+          ? { version: "connector-exception-inbound-ack.v1", commandId: command.current, namespace: target.namespace, eventId: target.eventId, reason }
+          : { version: "connector-exception-ack.v1", commandId: command.current, kind: target.kind, target: target.target, reason }) });
       const body = await response.json().catch(() => null) as { code?: string } | null;
       if (!response.ok) {
         if (body?.code === "COMMAND_CONFLICT") command.current = null;
@@ -42,11 +45,11 @@ function Ack({ target, onDone }: { target: Target; onDone: (message: string) => 
   </form>;
 }
 export default function Page() {
-  const [data, setData] = useState<ConnectorExceptionsV1 | null>(null), [message, setMessage] = useState("Loading connector exceptions…");
+  const [data, setData] = useState<ConnectorExceptionsV2 | null>(null), [message, setMessage] = useState("Loading connector exceptions…");
   async function load() {
     const response = await fetch(endpoint, { cache: "no-store" });
     if (!response.ok) throw new Error("Connector exceptions are unavailable. Check your session and that you hold a company-wide role.");
-    setData(await response.json() as ConnectorExceptionsV1); setMessage("Connector exceptions loaded");
+    setData(await response.json() as ConnectorExceptionsV2); setMessage("Connector exceptions loaded");
   }
   useEffect(() => { void load().catch(error => setMessage((error as Error).message)); }, []);
   async function after(text: string) { await load().catch(() => undefined); setMessage(text); }
@@ -73,11 +76,17 @@ export default function Page() {
         <p>{problems[row.problem]}</p><p>{steps[row.nextStep]}</p><p>Job {row.jobId} · {row.status} · {row.updatedAt}</p>
         <Ack target={{ kind: "delivery", target: row.deliveryId }} onDone={after} />
       </article>)}</Section>
-      <Section title="Acknowledged" list={data.cleared}>{data.cleared?.rows.map(row => <article key={row.ackId} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
-        <p>{row.kind === "quarantine" ? "Quarantine row" : "Delivery"} {row.target} · {row.recordedAt}</p>{row.clearedProblem && <p>Cleared: {problems[row.clearedProblem]}</p>}
+      <Section title="Rejected by the finance system" list={data.inboundRejected}>{data.inboundRejected?.rows.map(row => <article key={`${row.namespace}/${row.eventId}`} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
+        <p>The finance system reported export {row.subject} (revision {row.revision}) as rejected at {row.receivedAt}.</p><p>Check the export in the finance system, then acknowledge.</p>
+        <Ack target={{ kind: "inbound_rejection", namespace: row.namespace, eventId: row.eventId }} onDone={after} />
       </article>)}</Section>
-      <section><h2>Refused connector attempts</h2><p>Refused intake attempts are not recorded yet.</p>
-        <p>Delivery reports your finance system sent back as rejected are not shown here yet.</p></section>
+      <Section title="Refused connector attempts (last 7 days)" list={data.refusedIntake}>{data.refusedIntake?.rows.map((row, index) => <article key={`${row.bindingId}/${row.receivedAt}/${index}`} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
+        <p>{connectorRefusalLabel(row.reason)}</p><p>{transports[row.transport]}{row.eventId ? ` · event ${row.eventId}` : ""} · {row.receivedAt}</p>
+      </article>)}{data.refusedIntake?.overflow.map(row => <p key={`${row.bindingId}/${row.day}/${row.reason}`}>
+        {row.day}: {row.count} more not listed ({connectorRefusalLabel(row.reason)})</p>)}</Section>
+      <Section title="Acknowledged" list={data.cleared}>{data.cleared?.rows.map(row => <article key={row.ackId} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
+        <p>{row.kind === "quarantine" ? `Quarantine row ${row.target}` : row.kind === "delivery" ? `Delivery ${row.target}` : `Rejected export report ${row.eventId}`} · {row.recordedAt}</p>{row.clearedProblem && <p>Cleared: {problems[row.clearedProblem]}</p>}
+      </article>)}</Section>
     </>}
   </main>;
 }
