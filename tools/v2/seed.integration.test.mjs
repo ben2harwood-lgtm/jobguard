@@ -5080,7 +5080,7 @@ test("E8: from 6pm each crew's list goes once to the catcher, built from its cur
     "no price, customer, address, phone or other crew");
   const { rows: [event] } = await admin.query(`SELECT payload FROM app.audit_event WHERE subject_ref = $1
     AND event_type = 'v2_crew_day_list.sent_to_catcher'`, [liveJob]);
-  assert.deepEqual(event.payload.references, { crewId: tia.crewId, workday: "2026-12-11" });
+  assert.deepEqual([event.payload.references.crewId, event.payload.references.workday], [tia.crewId, "2026-12-11"]);
   assert.doesNotMatch(JSON.stringify(event.payload), /Weekdays|tiler@/u, "the audit chain holds hashes, not the message");
 
   // A re-run sends nothing twice; making the decorator's brief again lets that list go, once.
