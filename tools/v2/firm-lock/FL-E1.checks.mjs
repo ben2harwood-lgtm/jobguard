@@ -1,4 +1,4 @@
-// V2-E1 (migration 2064): firm A/B proof for the open fact tables.
+// V2-E1 (migration 2125): firm A/B proof for the open fact tables.
 import { readFileSync } from "node:fs";
 import { registerFirmChecks } from "./checks-lib.mjs";
 
@@ -17,7 +17,7 @@ export function register(helpers) {
     const policies = async () => (await admin.query(
       "SELECT polrelid::regclass::text AS t, pg_get_expr(polqual, polrelid) AS q FROM pg_policy WHERE polname = 'v2_practice_firm' ORDER BY 1")).rows;
     const before = await policies();
-    await admin.query(readFileSync(new URL("../migrations/2064_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
     assert.deepEqual(await policies(), before);
   });
 }

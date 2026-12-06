@@ -83,12 +83,6 @@ try {
   // V2-D1 measurement firm lock (2059).
   await client.query(readFileSync(new URL("./migrations/2059_v2_measurement_firm_lock.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
-  // V2-E1 open facts (2029) and their firm lock (2064).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2029_v2_open_fact.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("./migrations/2064_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
-  // V2-E9 choices and allowances (2118) and their firm lock (2119).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2118_v2_choice_allowance.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("./migrations/2119_v2_choice_allowance_firm_lock.sql", import.meta.url), "utf8"));
   // V2-D4 crew brief firm lock (2060).
   await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
   // V2-Q92 the firm's price book (2095), after the firm lock.
@@ -105,6 +99,12 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2113_v2_quote_section.sql", import.meta.url), "utf8"));
   // V2-EXTRAS-GUARD (2116): Extras' price, approve and withdraw refuse a closed job, and a re-price of an extra a choice withdrew.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
+  // V2-E1 open facts (2124) and their firm lock (2125).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2124_v2_open_fact.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("./migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-E9 choices and allowances (2133) and their firm lock (2134), after E1 open facts, which 2133 references.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2133_v2_choice_allowance.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("./migrations/2134_v2_choice_allowance_firm_lock.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

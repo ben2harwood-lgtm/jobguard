@@ -1,8 +1,6 @@
 export * from "./application.js";
 export * from "./work-plan.application.js";
 export * from "./measurement.application.js";
-export * from "./open-fact.application.js";
-export * from "./choice-allowance.application.js";
 export * from "./materials.application.js";
 export * from "./crew-contact.application.js";
 export * from "./crew-brief.application.js";
@@ -12,6 +10,8 @@ export * from "./site-attendance.application.js";
 export * from "./quote-add-line.application.js";
 // V2-E5A
 export * from "./plan-clashes.application.js";
+export * from "./open-fact.application.js";
+export * from "./choice-allowance.application.js";
 export * from "./contracts.js";
 export * from "./workspace.service.js";
 export * from "./workspace-session.js";

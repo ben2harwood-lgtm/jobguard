@@ -1,6 +1,6 @@
-# 2118 · V2 customer choices and allowances
+# 2133 · V2 customer choices and allowances
 
-The checked V2 bootstrap applies this migration after E1 open facts (2029, renumbered at merge).
+The checked V2 bootstrap applies this migration after E1 open facts (2124) and their firm lock (2125).
 The shared runner leaves databases without both the V2 name and the firm
 policy untouched. No backfill is needed: a job starts with no allowances.
 
@@ -25,9 +25,9 @@ builder reviews and approves through the existing variation command.
 
 Correct the schema with a later V2 migration if needed.
 
-2118 also gives 2116's Extras guard (`app.v2_guard_extras()`, a definer owned
+2133 also gives 2116's Extras guard (`app.v2_guard_extras()`, a definer owned
 by `jobguard_migration`) a read-only policy, `v2_extras_guard_read`, on
 `app.v2_choice_allowance` for the bound request's own firm. Without it the
 guard reads no rows under FORCE RLS and can't see that a choice withdrew an
-extra. 2116 adds the same policy when it runs after 2118, so either order
+extra. 2116 adds the same policy when it runs after 2133, so either order
 leaves one policy (the seed proves both orders).

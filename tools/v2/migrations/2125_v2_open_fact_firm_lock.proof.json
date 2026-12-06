@@ -1,6 +1,6 @@
 {
   "packet": "V2-E1 (open facts) firm lock, after Q35 / V2-FL-1",
-  "migration": "2064_v2_open_fact_firm_lock.sql",
+  "migration": "2125_v2_open_fact_firm_lock.sql",
   "database": "jobguard_v2_local",
   "tables": [
     "app.v2_open_fact",

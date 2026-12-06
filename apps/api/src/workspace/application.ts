@@ -37,8 +37,6 @@ import { CaptureApplication } from "../capture/capture.application.js";
 import { QuoteApplication } from "../quote/quote.application.js";
 import { WorkPlanApplication } from "./work-plan.application.js";
 import { MeasurementApplication } from "./measurement.application.js";
-import { OpenFactApplication } from "./open-fact.application.js";
-import { ChoiceAllowanceApplication } from "./choice-allowance.application.js";
 import { MaterialsApplication } from "./materials.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
@@ -48,6 +46,8 @@ import { SiteAttendanceApplication } from "./site-attendance.application.js";
 import { QuoteAddLineApplication } from "./quote-add-line.application.js";
 // V2-E5A
 import { PlanClashApplication } from "./plan-clashes.application.js";
+import { OpenFactApplication } from "./open-fact.application.js";
+import { ChoiceAllowanceApplication } from "./choice-allowance.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
 import { RecoveryApplication } from "./recovery.application.js";
 import { DecisionsApplication } from "../decisions/decisions.application.js";
@@ -135,7 +135,9 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     // V2-K2A: builder calendar link; no outbound actions.
     calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
+    // V2-E1 open facts.
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
+    // V2-E9 customer choices and allowances.
     choiceAllowances: new ChoiceAllowanceApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({

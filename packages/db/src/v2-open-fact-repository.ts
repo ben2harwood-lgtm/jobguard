@@ -4,6 +4,7 @@ import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
+import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const text = (max: number) => z.string().trim().min(1).max(max).refine(value => !value.includes("\0"));
@@ -173,7 +174,11 @@ function project(row: FactRow, changes: ChangeRow[]): OpenFact {
 }
 
 export class OpenFactRepository {
-  constructor(private readonly pool: Pool) {}
+  private readonly plans: WorkPlanRepository;
+
+  constructor(private readonly pool: Pool) {
+    this.plans = new WorkPlanRepository(pool);
+  }
 
   read(context: VerifiedTenantContext, jobId: string, query: OpenFactQuery) {
     const parsed = openFactQueryV1.safeParse(query);
@@ -264,11 +269,10 @@ export class OpenFactRepository {
       if (!rowCount) throw new OpenFactError("OPEN_FACT_REFERENCE_INVALID");
     }
     if (command.planTask !== null) {
-      const { rowCount } = await client.query(`
-        SELECT FROM app.v2_work_plan_task
-        WHERE (tenant_id, job_id, quote_revision_id, scope_item_id, template_task_key) = ($1, $2, $3, $4, $5)
-      `, [tenantId, jobId, command.planTask.quoteRevisionId, command.scopeItemId, command.planTask.taskKey]);
-      if (!rowCount) throw new OpenFactError("OPEN_FACT_REFERENCE_INVALID");
+      // Any task on that revision's effective plan: template, custom or an approved extra's task.
+      const onPlan = await this.plans.hasEffectiveTask(client, [tenantId, jobId, command.planTask.quoteRevisionId],
+        command.scopeItemId!, command.planTask.taskKey);
+      if (!onPlan) throw new OpenFactError("OPEN_FACT_REFERENCE_INVALID");
     }
     const { detail: d, owner: o } = command;
     // A logged fact takes its log command's id, so an exact retry cannot create a second fact.

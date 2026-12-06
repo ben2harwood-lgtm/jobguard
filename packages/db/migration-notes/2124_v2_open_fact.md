@@ -1,7 +1,7 @@
-# 2029 · V2 open facts
+# 2124 · V2 open facts
 
-The checked V2 bootstrap applies this migration after the base's V2 migrations (2028 at this restack) and after the D3,
-D4 and B1A migrations once those pieces merge; it is renumbered above them. The shared runner leaves databases without
+The checked V2 bootstrap applies this migration after the base's V2 migrations (2117 at this restack); it is renumbered
+above the base at merge. The shared runner leaves databases without
 both the V2 name and the firm policy untouched.
 
 No backfill is needed. A job starts with no open facts.
@@ -14,8 +14,10 @@ its source. Each kind keeps its own detail column, and check constraints
 refuse a row that fills another kind's column. A customer choice records
 whether it may change price; that only flags it for chunk F and never
 touches the accepted price. Composite foreign keys bind the scope item and
-the plan task to the same firm and job, so a reference from another job in
-the same firm is refused.
+the plan revision to the same firm and job, so a reference from another job in
+the same firm is refused. The task itself may be a template task, a custom
+task or an approved extra's task; the repository checks it against that
+revision's effective plan.
 
 `app.v2_open_fact_change` holds the append-only changes. Version 0 logs the
 fact; later versions answer, cancel or mark it out of date, each with its
