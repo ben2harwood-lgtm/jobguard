@@ -178,7 +178,7 @@
           "steps": [
             5
           ],
-          "expect": "Before Leah acts on each request, her evidence list shows both photo ids and hashes.",
+          "expect": "Before Leah acts on each request, her evidence list shows the one photo the quoted basis names, as basis_evidence with its id and hash, and no origin_photo (the capture note is text only; the second photo and the voice note stay on the scope item).",
           "status": "covered",
           "evidence": [
             "packages/db/test/extra-evidence-rejection.integration.test.ts",
