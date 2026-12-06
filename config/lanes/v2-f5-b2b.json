@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-f5-b2b": {
+      "branches": [
+        "claude/project-thread-trp08u-b2b"
+      ],
+      "note": "F5 B2B: encrypted on-device photos (synthetic adapter, camera held) through the existing resumable-evidence.v1 route to live practice jobs.",
+      "allow": [
+        "apps/api/src/native-capture-upload.application.ts",
+        "packages/db/src/evidence.ts",
+        "packages/db/src/resumable-evidence.test.ts",
+        "packages/db/src/resumable-evidence.ts",
+        "packages/db/test/evidence.integration.test.ts"
+      ]
+    }
+  }
+}
