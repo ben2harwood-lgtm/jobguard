@@ -93,12 +93,16 @@ export class WorkPlanRepository {
 
   async read(context: VerifiedTenantContext, source: PlanSource) {
     const { jobId, quoteRevisionId } = planSource.parse(source);
-    return withTenant(this.pool, context, async ({ $client }) => {
-      const head = await this.planHead($client, context.tenantId, jobId);
-      if (!head) return null;
-      this.checkFrozenRevision(head, quoteRevisionId);
-      return this.readPlan($client, [context.tenantId, jobId, quoteRevisionId], head);
-    });
+    return withTenant(this.pool, context, async ({ $client }) =>
+      this.readEffectivePlan($client, [context.tenantId, jobId, quoteRevisionId]));
+  }
+
+  // K5A-2: the same read inside a caller's tenant transaction. Read only; takes no lock.
+  async readEffectivePlan(client: PoolClient, key: PlanKey) {
+    const head = await this.planHead(client, key[0], key[1]);
+    if (!head) return null;
+    this.checkFrozenRevision(head, key[2]);
+    return this.readPlan(client, key, head);
   }
 
   async open(context: VerifiedTenantContext, jobId: string) {
@@ -117,6 +121,16 @@ export class WorkPlanRepository {
       this.requireCurrentRevision(head);
       return this.readPlan($client, [context.tenantId, jobId, head.quoteRevisionId], head);
     });
+  }
+
+  // V2-E1: whether a task is on the job's current effective plan (a template task, a custom task or an
+  // approved extra's task), read in the caller's transaction. A superseded draft revision or a pre-acceptance
+  // plan is refused. It never creates or changes a plan.
+  async hasEffectiveTask(client: PoolClient, key: PlanKey, scopeItemId: string, taskKey: string) {
+    const head = await this.planHead(client, key[0], key[1]);
+    if (!head?.quoteRevisionId || head.quoteRevisionId !== key[2]) return false;
+    const plan = await this.readPlan(client, key, head);
+    return plan?.tasks.some(task => task.scopeItemId === scopeItemId && task.key === taskKey) ?? false;
   }
 
   // Same as open, inside a caller's transaction (it takes the draft lock again first). Lets a caller that
@@ -148,9 +162,23 @@ export class WorkPlanRepository {
   }
 
   async edit(context: VerifiedTenantContext, jobId: string, sessionId: string, input: WorkPlanEdit) {
-    const command = workPlanEditV1.parse(input);
-    const key: PlanKey = [context.tenantId, jobId, command.quoteRevisionId];
+    return withTenant(this.pool, context, database => this.editIn(database, context.tenantId, jobId, sessionId, input));
+  }
+
+  // V2-E4: several edits that stand or fall together (a proposed swap moves two tasks). Each is the same
+  // edit as above, in order, in one transaction: a version conflict on any rolls back every one.
+  async editTogether(context: VerifiedTenantContext, jobId: string, sessionId: string, inputs: readonly WorkPlanEdit[]) {
     return withTenant(this.pool, context, async database => {
+      const receipts: EditReceipt[] = [];
+      for (const input of inputs) receipts.push(await this.editIn(database, context.tenantId, jobId, sessionId, input));
+      return receipts;
+    });
+  }
+
+  private async editIn(database: TenantTransaction, tenantId: string, jobId: string, sessionId: string, input: WorkPlanEdit) {
+    const command = workPlanEditV1.parse(input);
+    const key: PlanKey = [tenantId, jobId, command.quoteRevisionId];
+    {
       const { $client: client } = database;
       const digest = createHash("sha256").update(sessionId).digest("hex");
       const { rows: [editor] } = await client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id", [digest]);
@@ -170,7 +198,21 @@ export class WorkPlanRepository {
       const extra = plan.scopeItems.find(item => item.scopeItemId === command.scopeItemId)?.variationRevisionId ?? null;
       const named = command.variationRevisionId ?? null;
       if (extra && named && named !== extra) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
-      if (named !== extra) throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
+      if (named !== extra) {
+        // A form opened on an extra's approved revision goes stale when a later approval (an omission or a
+        // £0 revision) takes the extra out of the plan. That is a version conflict, so the builder reloads
+        // the plan instead of retrying an edit that can't succeed. Naming the extra's current, unplannable
+        // revision, a revision that was never approved, or one of a scope item still in the plan, is an invalid edit.
+        const current = plan.agreement?.approvedVariations
+          .find(item => item.scopeItemId === command.scopeItemId)?.revisionId ?? null;
+        const heldBack = plan.extrasNotPlanned?.some(item => item.scopeItemId === command.scopeItemId) ?? false;
+        if (!extra && heldBack && named && current && named !== current && (await client.query(`
+          SELECT FROM app.variation_approval a JOIN app.variation_revision r
+            ON (r.tenant_id, r.job_id, r.id) = (a.tenant_id, a.job_id, a.revision_id)
+          WHERE (a.tenant_id, a.job_id, a.revision_id, r.scope_item_id) = ($1, $2, $3, $4)`,
+          [key[0], jobId, named, command.scopeItemId])).rowCount) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
+        throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
+      }
       const { position, trade, durationMinutes } = command.changes;
       const newCustom = command.taskKey === customWorkPlanTaskKey && position !== undefined &&
         trade !== undefined && durationMinutes !== undefined &&
@@ -194,8 +236,8 @@ export class WorkPlanRepository {
         JSON.stringify(command.changes), editor.id, extra]);
       // A replay returned above, so each recorded edit appends exactly one event in this transaction.
       await this.audit(database, editor.id, jobId, command, saved!.version, extra);
-      return saved;
-    });
+      return saved!;
+    }
   }
 
   private audit(database: TenantTransaction, actor: string, jobId: string, command: WorkPlanEdit, planVersion: number,
