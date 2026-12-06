@@ -149,3 +149,5 @@ export { ConnectorPromotionApplication } from "../connectors/promotion.applicati
 export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.js";
 // V2-K2A: builder-only calendar link application.
 export { CalendarFeedApplication, type CalendarFeed } from "./calendar-feed.application.js";
+// V2-K6A: request-scoped practice inbound catcher.
+export { V2InboundMailApplication } from "../v2-inbound-mail.application.js";
