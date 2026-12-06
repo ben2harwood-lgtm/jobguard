@@ -68,4 +68,27 @@ describe("a spoken walk that leaves a room and comes back", () => {
       expect(lines.map(line => line.price)).toEqual([6000, null, 4000]);
     }
   });
+  it("cites the recogniser's \"whole\" as inferred, never as an extracted \"Hall\" (desktop review P2)", () => {
+    const text = "kitchen fit for new door handles at thirty pounds each now the whole skim the ceiling for two hundred pounds back in the kitchen seal the workshop for sixty pounds";
+    const hall = readSpokenJob(sourceId, text).areas.find(area => area.name.value === "Hall")!;
+    expect(hall.name.provenance).toEqual({ kind: "inferred", note: `Heard “whole” at characters ${text.indexOf("whole")}-${text.indexOf("whole") + 5}; read as the hall` });
+    for (const area of readSpokenJob(sourceId, text).areas) {
+      if (area.name.provenance.kind === "extracted") {
+        const { start, end } = area.name.provenance.span;
+        expect(text.slice(start, end).toLowerCase()).toBe(area.name.value.toLowerCase());
+      }
+    }
+  });
+
+  it("never keeps a price on work the next sentence excludes (desktop review P1)", async () => {
+    for (const { lines } of await read("Put £112 on hanging the mirror. The mirror is not included.")) {
+      expect(lines.every(line => line.price === null)).toBe(true);
+    }
+  });
+
+  it("keeps work said after a background remark in the same sentence (desktop review P1)", async () => {
+    for (const { lines } of await read("Paint the door. The boiler stays put, but replace the tap. Fit the window.")) {
+      expect(lines.map(line => line.description)).toEqual(expect.arrayContaining(["Paint the door", "replace the tap", "Fit the window"]));
+    }
+  });
 });

@@ -95,6 +95,11 @@ export function conversationalOpenWork(text: string, saysPriceNumber: (value: st
       }
       const needs = namedNeed(remaining.value);
       if (!needs && background.test(remaining.value)) {
+        // A background remark followed by more work in the same sentence ("The boiler stays put, but
+        // replace the tap") is read by the ordinary draft reader, so the later work is never dropped.
+        const bg = remaining;
+        if ([...bg.value.matchAll(/,\s*(?:(?:and|then|also|but)\s+)?|\s+(?:and\s+then|and|then|also|but)\s+/giu)]
+          .some(join => action.test(workStart(move(bg, join.index + join[0].length)).value))) return null;
         const instruction = excludedAction.exec(remaining.value);
         const named = excludedObject.exec(remaining.value);
         const target = instruction ? remaining.value.slice(instruction[0].length).split(",", 1)[0]! : named?.[1] ?? named?.[2];

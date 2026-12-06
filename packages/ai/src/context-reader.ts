@@ -3,7 +3,7 @@ import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV
 import { retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { namedPriceRecap } from "./named-price-recap.js";
-import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, roomLead, roomOnly, roomPart } from "./room-words.js";
+import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
  * V2-SQ-C Reader A, the context reader. Code only: no model, no network, no spend. It reads one spoken
@@ -636,6 +636,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   if (structured) return { ...structured, timeline: [] };
   const runOn = unpunctuatedSpeech(text);
   const halls = runOn ? misheardHalls(text) : [];
+  const hallSpans = runOn ? misheardHallSpans(text) : [];
   text = markRoomMoves(text, runOn);
   const draft = plainDraft(text, isWork, isTiming);
   const areas: JobUnderstanding["areas"] = [];
@@ -649,8 +650,11 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   const openArea = (name: string, start: number, at: number, length: number) => {
     const key = spokenAreaKey(name);
     const existing = areas.find(area => area.key === key);
-    if (!existing) areas.push({ key, name: { value: name, provenance: { kind: "extracted",
-      span: { sourceId, sourceVersion: 1, start: at, end: at + length } } }, kind: name === "Whole job" ? "whole_job" : OUTSIDE.test(name) ? "outside" : "room" });
+    // A room read from the recogniser's "whole" was not said as written: it is inferred, citing the original word.
+    const heard = hallSpans.find(span => at < span.end && span.start < at + length);
+    if (!existing) areas.push({ key, name: { value: name, provenance: heard
+      ? { kind: "inferred", note: `Heard “whole” at characters ${heard.start}-${heard.end}; read as the hall` }
+      : { kind: "extracted", span: { sourceId, sourceVersion: 1, start: at, end: at + length } } }, kind: name === "Whole job" ? "whole_job" : OUTSIDE.test(name) ? "outside" : "room" });
     timeline.push({ start, name: existing?.name.value ?? name });
     return key;
   };

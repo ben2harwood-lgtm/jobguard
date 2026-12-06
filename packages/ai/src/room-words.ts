@@ -34,6 +34,10 @@ const heardWhole = new RegExp(`(?<![\\p{L}])(?:and\\s+)?(?:then\\s+)?${moveLead}
 export function misheardHalls(text: string): string[] {
   return Array.from(text.matchAll(heardWhole), found => found[0].trim());
 }
+/** Source positions of each recogniser "whole" that markRoomMoves reads as the hall (five characters each). */
+export function misheardHallSpans(text: string): { start: number; end: number }[] {
+  return Array.from(text.matchAll(heardWhole), found => ({ start: found.index + found[0].length - 5, end: found.index + found[0].length }));
+}
 export const misheardHallQuestion = (said: string) => `You said “${said.slice(0, 100)}”. It was read as the hall; check the room for the work after it.`;
 /**
  * Run-on speech (the on-device recogniser adds no punctuation): a spoken room change ("now the hall", "back in the

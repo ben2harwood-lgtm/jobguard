@@ -857,11 +857,13 @@ const noteFill = /^(?:right[,\s]+)?(?:where (?:have|did) i (?:put|leave) my (?:k
 const noteSite = /^(?:the|that|this|it|there)\b[^.!?]*?\b(?:is|are|was|were|has|have|wants?|catches?|comes?|[’']s)\b/iu;
 const notePurchase = /^(?:he|she|they|the (?:owner|customer|client))\s+(?:(?:already\s+)?(?:paid|bought|ordered)|(?:was|were)\s+saying)\b/iu;
 const noteRestriction = /\b(?:cancel|scratch|scrap|leave\s+off|withdraw|replace\s+instead|changed\s+my\s+mind|not\s+doing|pending|approval|provisional|might|may|alternativ(?:e|ely)|depending|assum(?:e|es|ing)|estimat(?:e|ed)|supplier|quote|price|cost|bill|discount|more|extra|previously|last\s+(?:time|year|month|week|summer|winter)|(?:didn['’]t|doesn['’]t)\s+include|(?:only\s+)?if|unless)\b/iu;
+// “The mirror is not included.” changes the scope of the priced work, so it is never a harmless site note.
+const noteExclusion = /\b(?:not|n['’]t|no\s+longer|never|exclud(?:e|es|ed|ing)|except|without|instead|extra)\b/iu;
 const noteBarePrice = /\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand)\b/iu;
 const noteIndependentWork = /(?:^|[,;]\s*|\band\s+)(?:please\s+)?(?:i['’]ll\s+|we['’]ll\s+|(?:we|i)\s+(?:can|will|need\s+to)\s+)?(?:fit|replace|repair|remove|paint|hang|install|fix|clear|add)\s+/iu;
 function dictatedOfferNote(words: string) {
   if (noteFill.test(words)) return true;
-  if (noteRestriction.test(words) || noteIndependentWork.test(words)) return false;
+  if (noteRestriction.test(words) || noteIndependentWork.test(words) || noteExclusion.test(words)) return false;
   if (notePurchase.test(words)) return true;
   if (mentionedAmounts(words).length || noteBarePrice.test(words) || /[£€$\d]/u.test(words)) return false;
   return noteSite.test(words)
