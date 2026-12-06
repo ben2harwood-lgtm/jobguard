@@ -47,6 +47,15 @@ export interface ConnectorIntake {
 }
 /** EP-D6b, beside the frozen interfaces (not part of the A4c freeze). Records one refused attempt after the
  * credential read; the database re-checks the token and may record nothing. Never changes the sender's answer. */
+/** EP-D6b (#1252 Codex P2): the longest a refused sender waits for its refusal to be noted. A note that throws,
+ * stalls or never settles is dropped after this; the sender's answer is the same either way. */
+export const REFUSAL_NOTE_BUDGET_MS = 250;
+export async function boundedRefusalNote(note: () => Promise<void>, budgetMs = REFUSAL_NOTE_BUDGET_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>(resolve => { timer = setTimeout(resolve, budgetMs); timer.unref?.(); });
+  try { await Promise.race([Promise.resolve().then(note).catch(() => undefined), timeout]); }
+  finally { clearTimeout(timer); }
+}
 export interface ConnectorRefusalLog {
   note(bindingId: string, databaseToken: string, record: ConnectorRefusalRecordV1): Promise<void>;
 }
@@ -102,7 +111,7 @@ export class SyntheticConnectorInbound {
         const record = connectorRefusalRecordV1.safeParse({ transport: channel === "webhook" ? "push_webhook" : "push_api", reason,
           event_id: verified?.eventId ?? null, body_sha256: verified?.sha256 ?? null, body_bytes: verified?.bytes ?? null });
         const log = this.refusals, at = known;
-        if (record.success) await Promise.resolve().then(() => log.note(at.bindingId, at.databaseToken, record.data)).catch(() => undefined);
+        if (record.success) await boundedRefusalNote(() => log.note(at.bindingId, at.databaseToken, record.data));
       }
       // Never propagate provider/store/driver/Zod errors containing credentials or bodies.
       throw new ConnectorInputError();

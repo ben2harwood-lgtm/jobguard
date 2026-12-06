@@ -35,7 +35,7 @@ async function keyboard(page: Page, screen: string) {
 }
 
 const id = (n: number) => `01960000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const binding = id(1), job = id(2), quarantineId = id(3), deliveryId = id(4), member = id(5);
+const binding = id(1), binding2 = id(9), unlisted = id(10), job = id(2), quarantineId = id(3), deliveryId = id(4), member = id(5);
 const empty = { count: 0, more: false, rows: [] };
 const at = "2026-12-06T09:00:00.000Z";
 const quarantineRow = { quarantineId, jobId: job, contractId: id(6), factId: id(7), reason: "INVOICE_REQUIRED", recordedAt: at };
@@ -43,7 +43,7 @@ const deliveryRow = { deliveryId, jobId: job, batchId: id(8), status: "dead_lett
 
 type Answer = { status: number; json: object };
 /** A stateful fake of the one route: an accepted ack moves the row to "Acknowledged" for every later read, as the database does. */
-async function screen(page: Page, role: "finance" | "supervisor" | "owner", answers: Answer[] = []) {
+async function screen(page: Page, role: "finance" | "admin" | "owner", answers: Answer[] = []) {
   const acks: Array<{ kind: "quarantine" | "delivery"; target: string; problem: string | null }> = [];
   const posts: unknown[] = [];
   await page.route("**/api/contractor/practice/acting-as", route => route.fulfill({ json: { state: "owner" } }));
@@ -57,23 +57,25 @@ async function screen(page: Page, role: "finance" | "supervisor" | "owner", answ
       return route.fulfill({ json: { version: "connector-exception-ack.v1", ackId: id(100 + acks.length), kind: body.kind, target: body.target, recordedAt: at, replayed: false } });
     }
     const cleared = (kind: string, target: string) => acks.some(a => a.kind === kind && a.target === target);
-    const finance = role === "finance", owner = role === "owner";
+    const finance = role === "finance", wide = role === "owner" || role === "admin"; // contract: sync, staged, refusedIntake = owner/admin
     const quarantine = [quarantineRow].filter(r => !cleared("quarantine", r.quarantineId));
     const deliveries = [deliveryRow].filter(r => !cleared("delivery", r.deliveryId));
     return route.fulfill({ json: {
       version: "connector-exceptions.v2", environment: "synthetic_demo",
-      sync: { count: 1, more: false, rows: [{ bindingId: binding, namespace: "fictional-erp", expiresAt: "2027-01-31T00:00:00.000Z", revokedAt: null, lastEvent: { eventId: "evt-1", kind: "work_order", receivedAt: at } }] },
-      staged: empty,
+      sync: !wide ? null : { count: 2, more: false, rows: [{ bindingId: binding, namespace: "fictional-erp", expiresAt: "2027-01-31T00:00:00.000Z", revokedAt: null, lastEvent: { eventId: "evt-1", kind: "work_order", receivedAt: at } },
+        { bindingId: binding2, namespace: "fictional-erp-two", expiresAt: "2027-01-31T00:00:00.000Z", revokedAt: null, lastEvent: null }] },
+      staged: wide ? { count: 1, more: false, rows: [{ bindingId: binding, namespace: "fictional-erp", eventId: "evt-2", kind: "work_order", subject: "WO-7", revision: 1, receivedAt: at }] } : null,
       billingHeld: finance ? empty : null,
       quarantine: finance ? { count: quarantine.length, more: false, rows: quarantine } : null,
       deliveries: finance ? { count: deliveries.length, more: false, rows: deliveries } : null,
       cleared: finance ? { count: acks.length, more: false, rows: acks.map((a, i) => ({ ackId: id(101 + i), kind: a.kind, target: a.target, namespace: null, eventId: null, clearedProblem: a.problem, actorMembershipId: member, recordedAt: at })) } : null,
       // D6b: the refused-intake log is owner/admin only; rejected finance reports are finance only.
-      refusedIntake: owner ? { count: 2, more: false,
+      refusedIntake: wide ? { count: 3, more: false,
         rows: [{ bindingId: binding, transport: "push_webhook", reason: "SIGNATURE_INVALID", eventId: "evt-refused-1", receivedAt: at },
-          { bindingId: binding, transport: "machine", reason: "AUTHORITY_MISMATCH", eventId: null, receivedAt: at }],
-        overflow: [{ bindingId: binding, day: "2026-12-05", reason: "SIGNATURE_INVALID", count: 3 }] } : null,
-      inboundRejected: finance ? empty : null,
+          { bindingId: binding2, transport: "machine", reason: "AUTHORITY_MISMATCH", eventId: null, receivedAt: at },
+          { bindingId: unlisted, transport: "push_api", reason: "SIGNATURE_INVALID", eventId: null, receivedAt: at }],
+        overflow: [{ bindingId: binding2, day: "2026-12-05", reason: "SIGNATURE_INVALID", count: 3 }] } : null,
+      inboundRejected: finance ? { count: 1, more: false, rows: [{ bindingId: binding2, namespace: "fictional-erp-two", eventId: "evt-rejected-1", subject: "export-7", revision: 2, receivedAt: at }] } : null,
     } });
   });
   await page.goto("/contractor/connector-exceptions");
@@ -82,25 +84,31 @@ async function screen(page: Page, role: "finance" | "supervisor" | "owner", answ
 }
 const section = (page: Page, name: string) => page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name, exact: true }) });
 
-test("a supervisor sees connections but not the finance lists, and the screen passes the accessibility checks", async ({ page }) => {
-  await screen(page, "supervisor");
+test("a tenant-wide admin sees connections, staged events and refused attempts but not the finance lists, and the screen passes the accessibility checks", async ({ page }) => {
+  await screen(page, "admin");
   await expect(section(page, "Connections")).toContainText("fictional-erp");
-  for (const name of ["Billing held", "Billing quarantine", "Finance deliveries needing attention", "Acknowledged"])
+  await expect(section(page, "Waiting to be promoted")).toContainText("Work order WO-7");
+  await expect(page.getByRole("link", { name: "Open staged events to promote them" })).toBeVisible();
+  for (const name of ["Billing held", "Billing quarantine", "Finance deliveries needing attention", "Acknowledged", "Rejected by the finance system"])
     await expect(section(page, name)).toContainText("Not shown for your role.");
+  await expect(section(page, "Refused connector attempts (last 7 days)")).toContainText("3 in total");
   await expect(page.getByRole("button", { name: "Acknowledge" })).toHaveCount(0);
-  for (const name of ["Rejected by the finance system", "Refused connector attempts (last 7 days)"])
-    await expect(section(page, name)).toContainText("Not shown for your role.");
-  await audit(page, "d6-supervisor");
+  await audit(page, "d6-admin");
+  await keyboard(page, "d6-admin"); // covers the promotions link
 });
 
 test("finance acknowledges a delivery with a reason; it moves to Acknowledged and stays there after reload", async ({ page }) => {
   const { posts } = await screen(page, "finance");
   await audit(page, "d6-finance");
-  await keyboard(page, "d6-finance");
+  for (const name of ["Connections", "Waiting to be promoted", "Refused connector attempts (last 7 days)"])
+    await expect(section(page, name)).toContainText("Not shown for your role.");
   const delivery = section(page, "Finance deliveries needing attention");
   await expect(delivery).toContainText("Delivery gave up after its retries.");
+  await expect(section(page, "Rejected by the finance system")).toContainText("Connection fictional-erp-two · report evt-rejected-1");
   await expect(delivery.getByRole("button", { name: "Acknowledge" })).toBeDisabled();
   await delivery.getByLabel("Reason (stored only as a fingerprint)").fill("Checked the fictional ledger");
+  await expect(delivery.getByRole("button", { name: "Acknowledge" })).toBeEnabled();
+  await keyboard(page, "d6-finance"); // after a reason is filled, so an enabled Acknowledge is reached too
   await delivery.getByRole("button", { name: "Acknowledge" }).click();
   await expect(page.getByRole("status")).toHaveText("Acknowledgement recorded");
   await expect(delivery).toContainText("Nothing here.");
@@ -134,11 +142,13 @@ test("refused acknowledgements say why, keep the row, and a retry after a refusa
 test("an owner sees refused connector attempts with a plain reason and the overflow count, and the screen passes the accessibility checks", async ({ page }) => {
   await screen(page, "owner");
   const refused = section(page, "Refused connector attempts (last 7 days)");
-  await expect(refused).toContainText("2 in total");
+  await expect(refused).toContainText("3 in total");
   await expect(refused).toContainText("The sender's signing key doesn't match.");
-  await expect(refused).toContainText("webhook · event evt-refused-1");
-  await expect(refused).toContainText("machine connection");
-  await expect(refused).toContainText("2026-12-05: 3 more not listed");
+  // Each refusal names its connection (#1252 Codex P2): namespace where visible, else the connection id.
+  await expect(refused).toContainText("Connection fictional-erp · webhook · event evt-refused-1");
+  await expect(refused).toContainText("Connection fictional-erp-two · machine connection");
+  await expect(refused).toContainText(`Connection ${unlisted} · API push`);
+  await expect(refused).toContainText("2026-12-05: 3 more not listed from connection fictional-erp-two");
   await expect(section(page, "Rejected by the finance system")).toContainText("Not shown for your role.");
   await audit(page, "d6b-owner");
 });

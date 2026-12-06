@@ -3,8 +3,8 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ConnectorRefusalRecordV1 } from "@jobguard/core";
-import { SyntheticConnectorInbound, type ConnectorInput, type ConnectorRefusalLog, type ConnectorSecretStore } from "./inbound.js";
-import { FictionalMachineConnection, MACHINE_PATH, machineSigningBytes, type MachineAuthority, type MachineRefusalLog, type MachineRequest } from "./machine.js";
+import { REFUSAL_NOTE_BUDGET_MS, SyntheticConnectorInbound, type ConnectorInput, type ConnectorRefusalLog, type ConnectorSecretStore } from "./inbound.js";
+import { FictionalMachineConnection, MACHINE_PATH, PostgresMachineRefusalLog, machineSigningBytes, type MachineAuthority, type MachineRefusalLog, type MachineRequest } from "./machine.js";
 
 const config = { CONNECTOR_CONFIG_VERSION: "connector-environment.v1", JOBGUARD_ENV: "synthetic_demo",
   CONNECTOR_ENDPOINT_KIND: "fake", CONNECTOR_ENDPOINT_REF: "fixture:inbound", CONNECTOR_CREDENTIAL_REF: "fixture:keyring" };
@@ -14,7 +14,7 @@ const encode = (v: unknown) => Buffer.from(typeof v === "string" ? v : JSON.stri
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const sign = (body: Uint8Array, channel = "webhook", timestamp = String(now / 1000), keyId = "current") => ({ version: "connector-signature.v1", keyId, timestamp,
   signature: createHmac("sha256", key).update(`connector-signature.v1\n${channel}\n${keyId}\n${bindingId}\n${timestamp}\n`).update(body).digest("hex") });
-type Mode = "absent" | "ok" | "throws" | "sync-throws";
+type Mode = "absent" | "ok" | "throws" | "sync-throws" | "never";
 function push(mode: Mode, stageFails = false) {
   const read = vi.fn<ConnectorSecretStore["read"]>(async () => ({ bindingId, databaseToken: "fixture-database-token-with-32-bytes", signingKeys: { current: key } }));
   const stage = vi.fn(async (_b: string, _t: string, input: ConnectorInput) => {
@@ -22,7 +22,7 @@ function push(mode: Mode, stageFails = false) {
   });
   const notes: [string, string, ConnectorRefusalRecordV1][] = [];
   const log: ConnectorRefusalLog = { note: mode === "sync-throws" ? (() => { throw new Error("boom"); }) as never
-    : async (b, t, r) => { notes.push([b, t, r]); if (mode === "throws") throw new Error("db down"); } };
+    : async (b, t, r) => { notes.push([b, t, r]); if (mode === "throws") throw new Error("db down"); if (mode === "never") await new Promise(() => undefined); } };
   return { read, stage, notes, inbound: new SyntheticConnectorInbound(config, { read }, { stage }, () => now, mode === "absent" ? undefined : log) };
 }
 const answer = (p: Promise<unknown>) => p.then(v => ({ ok: v }), (e: Error & { code?: string }) => ({ name: e.name, code: e.code, message: e.message, keys: Object.keys(e) }));
@@ -40,7 +40,7 @@ describe("EP-D6b push refusal log", () => {
   ];
   it.each(cases)("%s: same answer with the log absent, working, throwing or throwing synchronously; noted once only after the credential read", async (_name, make, expected) => {
     const answers = [];
-    for (const mode of ["absent", "ok", "throws", "sync-throws"] as const) {
+    for (const mode of ["absent", "ok", "throws", "sync-throws", "never"] as const) {
       const f = push(mode), { headers, body } = make();
       answers.push(await answer(f.inbound.receive("webhook", headers, body)));
       if (mode === "ok") expect(f.notes).toEqual(expected ? [[bindingId, "fixture-database-token-with-32-bytes", expected]] : []);
@@ -60,7 +60,7 @@ describe("EP-D6b push refusal log", () => {
 });
 
 const mBody = encode(work);
-function machine(mode: "absent" | "ok" | "throws") {
+function machine(mode: "absent" | "ok" | "throws" | "never") {
   const tenantId = randomUUID(), connectionId = randomUUID();
   const authority: MachineAuthority = { tenantId, environment: "synthetic_demo", clientContract: "fixture:client", machineActor: randomUUID(), capabilityVersion: 1, capabilities: ["work_order"], keyRefs: ["fixture:key"] };
   const h: MachineRequest = { version: "connector-machine-signature.v1", connectionId, tenantId, environment: "synthetic_demo", clientContract: "fixture:client", keyRef: "fixture:key", timestamp: String(now / 1000), nonce: "fictional_nonce_0001", signature: "" };
@@ -68,7 +68,7 @@ function machine(mode: "absent" | "ok" | "throws") {
   const store = { authority: vi.fn(async () => authority), stage: vi.fn(async () => ({ state: "staged", domainEffects: 0 })) };
   const token = vi.fn(async () => "fictional-db-token-with-32-bytes-x");
   const notes: [string, string, ConnectorRefusalRecordV1][] = [];
-  const log: MachineRefusalLog = { note: async (c, t, r) => { notes.push([c, t, r]); if (mode === "throws") throw new Error("db down"); } };
+  const log: MachineRefusalLog = { note: async (c, t, r) => { notes.push([c, t, r]); if (mode === "throws") throw new Error("db down"); if (mode === "never") await new Promise(() => undefined); } };
   return { authority, h, signM, store, token, notes, service: new FictionalMachineConnection(store, { token, key: async () => key }, () => now, mode === "absent" ? undefined : log) };
 }
 describe("EP-D6b machine refusal log", () => {
@@ -86,7 +86,7 @@ describe("EP-D6b machine refusal log", () => {
   ];
   it.each(reasons)("%s", async (_name, setup, reason) => {
     const answers = [];
-    for (const mode of ["absent", "ok", "throws"] as const) {
+    for (const mode of ["absent", "ok", "throws", "never"] as const) {
       const f = machine(mode), body = setup(f);
       answers.push(await answer(f.service.receive("POST", MACHINE_PATH, f.h, body)));
       if (mode === "ok") {
@@ -96,5 +96,28 @@ describe("EP-D6b machine refusal log", () => {
     }
     for (const a of answers) expect(a).toEqual(answers[0]);
     expect(answers[0]).toMatchObject({ code: "CONNECTOR_INPUT_REFUSED" });
+  });
+});
+
+describe("EP-D6b refusal notes are bounded (#1252 Codex P2)", () => {
+  it("a note that never settles cannot hold the refused sender past the budget, on either transport", async () => {
+    const p = push("never"), body = encode("{nope"), started = Date.now();
+    await expect(p.inbound.receive("webhook", sign(body), body)).rejects.toMatchObject({ code: "CONNECTOR_INPUT_REFUSED" });
+    const m = machine("never"); m.signM(); m.h.signature = "0".repeat(64);
+    await expect(m.service.receive("POST", MACHINE_PATH, m.h, mBody)).rejects.toMatchObject({ code: "CONNECTOR_INPUT_REFUSED" });
+    expect(p.notes).toHaveLength(1); expect(m.notes).toHaveLength(1);
+    expect(Date.now() - started).toBeLessThan(REFUSAL_NOTE_BUDGET_MS * 2 + 1_000);
+  });
+  it("the Postgres machine log drops notes past its waiting capacity instead of queueing them", async () => {
+    const release: Array<() => void> = [];
+    const query = vi.fn(() => new Promise(resolve => release.push(() => resolve({ rows: [] }))));
+    const log = new PostgresMachineRefusalLog({ query } as never, 2);
+    const record: ConnectorRefusalRecordV1 = { transport: "machine", reason: "SIGNATURE_INVALID", event_id: null, body_sha256: null, body_bytes: null };
+    const first = [log.note(randomUUID(), "t", record), log.note(randomUUID(), "t", record)];
+    await log.note(randomUUID(), "t", record); // third returns at once: dropped, not queued
+    expect(query).toHaveBeenCalledTimes(2);
+    release.forEach(r => r()); await Promise.all(first);
+    await expect(Promise.race([log.note(randomUUID(), "t", record), Promise.resolve("queued")])).resolves.toBe("queued");
+    expect(query).toHaveBeenCalledTimes(3); // capacity frees once the earlier notes finish
   });
 });
