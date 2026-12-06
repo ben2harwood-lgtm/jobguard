@@ -118,6 +118,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
   // V2-K3: append-only weekly snapshots and local inbox.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2142_v2_friday_update.sql", import.meta.url), "utf8"));
+  // LP11-SCOPE-DEADLOCK (2145): main's worker-scope open, with a cleanup that skips rows another worker holds.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2145_v2_worker_scope_cleanup.sql", import.meta.url), "utf8"));
   // V2-E2 fact replies (2147) and their firm lock (2148).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2147_v2_fact_reply.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2148_v2_fact_reply_firm_lock.sql", import.meta.url), "utf8"));

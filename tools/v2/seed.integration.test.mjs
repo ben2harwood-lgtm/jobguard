@@ -24,7 +24,7 @@ import { joineryTemplate } from "./fixtures/joinery-template.mjs";
 import { uploadPracticePhoto } from "./test/practice-photo.mjs";
 // Q99 V2-CUST-LINK
 import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
-import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition } from "./test/main-routines.mjs";
+import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition, v2Definition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
 import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
@@ -9616,6 +9616,82 @@ test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async 
   const { rows: [fn] } = await admin.query(`SELECT prosecdef, proconfig, has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime
     FROM pg_proc p WHERE p.oid = 'app.v2_guard_extras()'::regprocedure`);
   assert.deepEqual(fn, { prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false });
+});
+
+// LP11-SCOPE-DEADLOCK (migration 2145): the worker-scope cleanup skips expired rows another transaction holds,
+// so opening a scope never waits on one, and two workers can't deadlock through it (the 40P01 seed flake).
+const scopeSql = readFileSync(new URL("../../packages/db/migrations/2145_v2_worker_scope_cleanup.sql", import.meta.url), "utf8");
+const scopeRoutine = "app.lp11_open_worker_scope";
+const scopeCleanup = {
+  main: " DELETE FROM control_plane.lp11_worker_scope WHERE expires_at<=clock_timestamp();\n",
+  v2: " DELETE FROM control_plane.lp11_worker_scope WHERE ctid IN (SELECT ctid FROM control_plane.lp11_worker_scope\n" +
+    "  WHERE expires_at<=clock_timestamp() FOR UPDATE SKIP LOCKED);\n",
+};
+
+test("LP11-SCOPE-DEADLOCK parity: the live routine is main's body with only the cleanup changed, and main's owner, security and grants", async () => {
+  const main = mainDefinition(scopeRoutine);
+  assert.equal(main.body.split(scopeCleanup.main).length, 2, "main's cleanup line appears exactly once");
+  const expected = main.body.replace(scopeCleanup.main, scopeCleanup.v2);
+  assert.equal(v2Definition(scopeRoutine, "2145_v2_worker_scope_cleanup.sql").body, expected, "2145 carries main's body with one change");
+  const live = await q99Catalog(scopeRoutine);
+  assert.equal(live.prosrc, expected);
+  assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl],
+    ["jobguard_migration", false, ["search_path=pg_catalog, pg_temp"], "{jobguard_migration=X/jobguard_migration}"]);
+});
+
+test("LP11-SCOPE-DEADLOCK: a worker holding an advisory lock opens a scope past an expired row another worker holds, and the row still goes", async () => {
+  const { rows: [signal] } = await admin.query("SELECT action_id, tenant_id FROM infrastructure.outbox_signal ORDER BY action_id LIMIT 1");
+  assert.ok(signal, "the seed run has queued at least one action");
+  const expiredXid = "1";
+  await admin.query("DELETE FROM control_plane.lp11_worker_scope WHERE transaction_id = $1::xid8", [expiredXid]);
+  await admin.query(`INSERT INTO control_plane.lp11_worker_scope VALUES ($1::xid8, $2, $3, 'jobguard_v2_actions',
+    clock_timestamp() - interval '1 minute')`, [expiredXid, signal.action_id, signal.tenant_id]);
+  const lockKey = "lp11-scope-deadlock-test";
+  const workers = new Pool({ connectionString: settings.WORKER_DATABASE_URL, max: 2 });
+  const [a, b] = [await workers.connect(), await workers.connect()];
+  try {
+    await a.query("BEGIN");
+    await a.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lockKey]);
+    // B opens a scope: its cleanup deletes the expired row and so holds it until B ends.
+    await b.query("BEGIN");
+    assert.equal((await b.query("SELECT app.lp11_worker_action_matches($1, $2) AS ok", [signal.action_id, signal.tenant_id])).rows[0].ok, true);
+    // B now waits on A's advisory lock. Under main's cleanup A would wait on B's row: a deadlock.
+    const bWaits = b.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lockKey]);
+    const bOutcome = bWaits.then(() => "locked", error => error);
+    assert.equal((await a.query("SELECT app.lp11_worker_action_matches($1, $2) AS ok", [signal.action_id, signal.tenant_id])).rows[0].ok, true,
+      "A opens its scope without waiting on B's row");
+    await a.query("COMMIT");
+    assert.equal(await bOutcome, "locked", "B gets the lock once A ends, with no deadlock");
+    await b.query("COMMIT");
+  } catch (error) {
+    await a.query("ROLLBACK").catch(() => {});
+    await b.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    a.release(); b.release();
+    await workers.end();
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.lp11_worker_scope WHERE transaction_id = $1::xid8",
+    [expiredXid])).rows[0].n, 0, "the expired row is gone once its holder commits");
+});
+
+test("LP11-SCOPE-DEADLOCK: an expired row nobody holds goes on the next scope open, and 2145 is safe to run twice", async () => {
+  const { rows: [signal] } = await admin.query("SELECT action_id, tenant_id FROM infrastructure.outbox_signal ORDER BY action_id LIMIT 1");
+  await admin.query(`INSERT INTO control_plane.lp11_worker_scope VALUES ('2'::xid8, $1, $2, 'jobguard_v2_actions',
+    clock_timestamp() - interval '1 minute') ON CONFLICT (transaction_id) DO NOTHING`, [signal.action_id, signal.tenant_id]);
+  const worker = new Pool({ connectionString: settings.WORKER_DATABASE_URL, max: 1 });
+  try {
+    const client = await worker.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT app.lp11_worker_action_matches($1, $2)", [signal.action_id, signal.tenant_id]);
+      await client.query("COMMIT");
+    } finally { client.release(); }
+  } finally { await worker.end(); }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.lp11_worker_scope WHERE transaction_id = '2'::xid8")).rows[0].n, 0);
+  const before = await q99Catalog(scopeRoutine);
+  await admin.query(scopeSql);
+  assert.deepEqual(await q99Catalog(scopeRoutine), before);
 });
 
 // V2-K3 · Friday customer update. Uses the suite's shared sessions; never requests another OTP.
