@@ -1,0 +1,160 @@
+import { READINESS_RULE_REVISION, evaluateReadiness, nextWorkday, proposeResequence, type Jurisdiction,
+  type ResequencePlan, type Truth } from "./readiness.js";
+
+/**
+ * V2-E4: the afternoon check. For each task planned for the next workday it says ready, blocked or
+ * waiting, with plain reasons, and proposes at most one same-crew swap. Pure and read-only: it never
+ * changes a date. Unknown is never ready, and weather is left out entirely (no adapter is wired).
+ */
+export type AfternoonCheckTask = Readonly<{
+  scopeItemId: string; taskKey: string; title: string; scheduledDate: string | null;
+  dependsOn: readonly Readonly<{ scopeItemId: string; taskKey: string }>[];
+  /** The firm crew record (assigneeRef) if set; free text counts as named crew but never matches for a swap. */
+  crewRef: string | null; crewNamed: boolean;
+}>;
+export type AfternoonCheckMaterial = Readonly<{ scopeItemId: string; product: string | null;
+  requiredPacks: string | null; availablePacks: string }>;
+export type AfternoonCheckFactKind = "customer_choice" | "merchant_delivery_date" | "crew_availability" | "access";
+export type AfternoonCheckFact = Readonly<{
+  kind: AfternoonCheckFactKind; status: "open" | "answered" | "cancelled" | "out_of_date";
+  scopeItemId: string | null; taskKey: string | null; label: string;
+  /** Only the parts of an answer that can say "no". */
+  answer: Readonly<{ available?: boolean; deliveryDate?: string }> | null;
+}>;
+export type AfternoonCheckCalendar = Readonly<{ state: "known"; jurisdiction: Jurisdiction; holidays: readonly string[];
+  from: string; through: string }> | Readonly<{ state: "unknown" }>;
+export type AfternoonCheckInput = Readonly<{
+  version: "afternoon-check-input.v1"; tenantId: string; jobId: string;
+  /** The builder's local calendar date when the check runs. */
+  today: string; evaluatedAt: string; planVersion: number;
+  calendar: AfternoonCheckCalendar;
+  tasks: readonly AfternoonCheckTask[];
+  /** Completion per task id (scopeItemId/taskKey). Absent means unknown: v2 has no done record yet. */
+  completed: Readonly<Record<string, Truth>>;
+  materials: readonly AfternoonCheckMaterial[];
+  facts: readonly AfternoonCheckFact[];
+}>;
+export type AfternoonCheckSwap = Readonly<{ withScopeItemId: string; withTaskKey: string; withTitle: string; fromDate: string;
+  toDate: string; planVersion: number }>;
+export type AfternoonCheckState = "ready" | "blocked" | "waiting";
+export type AfternoonCheckRow = Readonly<{ scopeItemId: string; taskKey: string; title: string;
+  state: AfternoonCheckState; reasons: readonly string[]; swap?: AfternoonCheckSwap }>;
+export type AfternoonCheck = Readonly<{ version: "v2-afternoon-check.v1"; jobId: string; planVersion: number;
+  workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: readonly AfternoonCheckRow[] }>;
+
+const CALENDAR_NAMES: Record<Jurisdiction, string> = {
+  "england-and-wales": "England and Wales calendar", scotland: "Scotland calendar",
+  "northern-ireland": "Northern Ireland calendar",
+};
+const FACT_WORDS: Record<AfternoonCheckFactKind, string> = {
+  merchant_delivery_date: "Waiting for a delivery date", crew_availability: "Waiting to hear crew availability",
+  access: "Waiting to confirm access", customer_choice: "Waiting for a customer choice",
+};
+const idOf = (scopeItemId: string, taskKey: string) => `${scopeItemId}/${taskKey}`;
+const packs = (value: string) => Number(BigInt(value));
+
+type Assessment = { blocked: string[]; waiting: string[]; plan: ResequencePlan; ready: boolean };
+
+function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: string): Assessment {
+  const byId = new Map(input.tasks.map(item => [idOf(item.scopeItemId, item.taskKey), item]));
+  const blocked: string[] = [], waiting: string[] = [];
+  // Predecessors: a recorded "no", or one planned for the workday or later (or not planned), cannot be done
+  // in time, so it blocks. One planned earlier with no done record is an open question.
+  const predecessors = task.dependsOn.map(dep => {
+    const id = idOf(dep.scopeItemId, dep.taskKey), before = byId.get(id);
+    const recorded = input.completed[id];
+    let complete: Truth = recorded === true || recorded === false ? recorded : "unknown";
+    if (complete !== true && (!before?.scheduledDate || before.scheduledDate >= workday)) complete = false;
+    const name = before?.title ?? dep.taskKey;
+    if (complete === false) {
+      blocked.push(recorded === false ? `${name} is not done`
+        : before?.scheduledDate ? `${name} is planned for ${before.scheduledDate}` : `${name} has no date yet`);
+    } else if (complete === "unknown") waiting.push(`Not recorded as done yet: ${name}`);
+    return { taskId: id, complete };
+  });
+  // Materials for this scope item: a known shortfall blocks; a pack count not worked out yet is unknown.
+  let required = 0, landed = 0;
+  for (const line of input.materials.filter(item => item.scopeItemId === task.scopeItemId)) {
+    const name = line.product ?? "a material";
+    if (line.requiredPacks === null) { waiting.push(`Pack count not worked out yet for ${name}`); continue; }
+    const need = packs(line.requiredPacks), have = packs(line.availablePacks);
+    required += need; landed += Math.min(have, need);
+    if (have < need) blocked.push(`${need - have} ${need - have === 1 ? "pack" : "packs"} of ${name} still needed`);
+  }
+  const crew: Truth = task.crewRef || task.crewNamed ? true : false;
+  if (crew === false) blocked.push("No crew assigned");
+  // Facts tied to this task or its scope item. Answered facts are known: only an answered "no" blocks.
+  let access: Truth = true;
+  const related = input.facts.filter(fact => fact.scopeItemId === task.scopeItemId
+    && (fact.taskKey === null || fact.taskKey === task.taskKey));
+  for (const fact of related) {
+    if (fact.status === "open") {
+      waiting.push(`${FACT_WORDS[fact.kind]}: ${fact.label}`);
+      if (fact.kind === "access") access = "unknown";
+    } else if (fact.status === "answered") {
+      if (fact.kind === "crew_availability" && fact.answer?.available === false) blocked.push(`Crew not available: ${fact.label}`);
+      if (fact.kind === "merchant_delivery_date" && fact.answer?.deliveryDate && fact.answer.deliveryDate > workday) {
+        blocked.push(`Delivery due ${fact.answer.deliveryDate}: ${fact.label}`);
+      }
+    }
+  }
+  const openCrew = related.some(fact => fact.status === "open" && fact.kind === "crew_availability");
+  const readiness = evaluateReadiness({ version: "readiness-input.v1", taskId: idOf(task.scopeItemId, task.taskKey),
+    taskRevision: Math.max(1, input.planVersion), ruleRevision: READINESS_RULE_REVISION, predecessors,
+    material: { requiredUnits: required, landedUnits: landed }, access, crew: openCrew ? "unknown" : crew,
+    weather: null, evaluatedAt: input.evaluatedAt });
+  const ready = readiness.ready && blocked.length === 0 && waiting.length === 0;
+  const plan: ResequencePlan = { scope: { tenantId: input.tenantId, jobId: input.jobId, taskId: idOf(task.scopeItemId, task.taskKey) },
+    status: "confirmed", plannedDate: task.scheduledDate ?? "", predecessors, edges: [],
+    material: { requiredUnits: required, landedUnits: ready ? required : landed },
+    access: ready ? true : access === true && waiting.length === 0 ? true : "unknown",
+    crew: ready ? true : task.crewRef ? true : "unknown" };
+  return { blocked, waiting, plan, ready };
+}
+
+export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
+  if (input.version !== "afternoon-check-input.v1") throw new Error("INVALID_AFTERNOON_CHECK_INPUT");
+  const base = { version: "v2-afternoon-check.v1" as const, jobId: input.jobId, planVersion: input.planVersion };
+  const calendar = input.calendar;
+  let workday: string | null = null;
+  if (calendar.state === "known") {
+    const next = nextWorkday(input.today, calendar.jurisdiction, { "england-and-wales": [], scotland: [],
+      "northern-ireland": [], [calendar.jurisdiction]: calendar.holidays });
+    // A workday outside the calendar's range is not known to be a workday.
+    if (input.today >= calendar.from && next <= calendar.through) workday = next;
+  }
+  // Without a known calendar the next weekday is only a guess at "tomorrow": every task on it waits.
+  const known = workday !== null;
+  const day = workday ?? nextWorkday(input.today, "england-and-wales", { "england-and-wales": [], scotland: [], "northern-ireland": [] });
+  const tomorrow = input.tasks.filter(task => task.scheduledDate === day);
+  const assessed = new Map(input.tasks.map(task => [idOf(task.scopeItemId, task.taskKey), assess(input, task, day)]));
+  const rows = tomorrow.map(task => {
+    const result = assessed.get(idOf(task.scopeItemId, task.taskKey))!;
+    const state: AfternoonCheckState = !known ? "waiting" : result.blocked.length ? "blocked"
+      : result.waiting.length ? "waiting" : "ready";
+    let swap: AfternoonCheckSwap | undefined;
+    if (known && state !== "ready" && task.crewRef) {
+      // Same job, same crew record, scheduled later, and ready on its own terms (assessed against the workday).
+      const others = input.tasks.filter(other => other !== task && other.crewRef === task.crewRef
+        && other.scheduledDate !== null && other.scheduledDate > day)
+        .map(other => {
+          const candidate = assess(input, other, day);
+          return { ...candidate.plan, crew: candidate.ready ? true as const : "unknown" as const,
+            access: candidate.ready ? true as const : "unknown" as const };
+        });
+      const edges = input.tasks.flatMap(item => item.dependsOn.map(dep => ({
+        taskId: idOf(item.scopeItemId, item.taskKey), dependsOnTaskId: idOf(dep.scopeItemId, dep.taskKey) })));
+      const blockedPlan = { ...result.plan, crew: true as const, edges };
+      const [best] = proposeResequence(blockedPlan, others);
+      if (best) {
+        const other = input.tasks.find(item => idOf(item.scopeItemId, item.taskKey) === best.taskId)!;
+        swap = { withScopeItemId: other.scopeItemId, withTaskKey: other.taskKey, withTitle: other.title, fromDate: best.fromDate,
+          toDate: best.toDate, planVersion: input.planVersion };
+      }
+    }
+    return { scopeItemId: task.scopeItemId, taskKey: task.taskKey, title: task.title, state,
+      reasons: [...known ? [] : ["Workday calendar unknown"], ...result.blocked, ...result.waiting], ...(swap && { swap }) };
+  });
+  return { ...base, workday: day, calendar: known ? "known" : "unknown",
+    calendarName: known && calendar.state === "known" ? CALENDAR_NAMES[calendar.jurisdiction] : null, tasks: rows };
+}
