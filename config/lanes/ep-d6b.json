@@ -19,6 +19,8 @@
         "packages/core/src/connector-exceptions.ts",
         "apps/api/src/connectors/inbound.ts",
         "apps/api/src/connectors/machine.ts",
+        "apps/api/src/connectors/machine.module.ts",
+        "apps/api/src/connectors/machine.module.test.ts",
         "apps/api/src/connectors/refusal-log.test.ts",
         "apps/api/src/connectors/exceptions.application.ts",
         "apps/web/app/api/contractor/connector-exceptions/route.ts",
