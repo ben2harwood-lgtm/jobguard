@@ -6867,52 +6867,6 @@ test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async 
   assert.deepEqual(fn, { prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false });
 });
 
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
-});
-
-// Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
-test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
-  const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
-  const readable = await runtimeReadable(admin);
-  const classes = practiceCatalogClasses();
-  const practiceRows = async relation => (await admin.query(`SELECT count(*)::int AS n FROM ${relation} WHERE tenant_id = $1`, [DEMO_TENANT_ID])).rows[0].n;
-  assert.deepEqual(await practiceCatalogProblems(readable, jobBound, classes, practiceRows), [], "the practice catalog");
-  assert.deepEqual(await firmLockFailures(admin), [], "and the job-bound tables it leaves to the firm-lock guard");
-  // 2106 hides a practice audit event unless it resolves to the caller's firm. Every subject type the code writes is
-  // classed in the catalog; the firm-owned ones are the ones the policy resolves to a firm; no contractor-only type
-  // appears in the practice tenant; and every event this run wrote there resolves (one that doesn't is hidden from its
-  // own firm too, so its command needs a resolution).
-  const subjects = auditSubjects();
-  const classed = Object.values(subjects).flatMap(Object.keys);
-  assert.deepEqual(codeAuditSubjects(fileURLToPath(new URL("../..", import.meta.url))).filter(type => !classed.includes(type)), [],
-    "audit subject types the code writes that the catalog doesn't class");
-  const { rows: [{ src }] } = await admin.query("SELECT prosrc AS src FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure");
-  assert.deepEqual([...src.matchAll(/WHEN '([^']+)' THEN/gu)].map(m => m[1]).sort(), Object.keys(subjects.firm).sort(), "firm-owned subjects");
-  const { rows: contractor } = await admin.query("SELECT DISTINCT subject_type FROM app.audit_event WHERE tenant_id = $1 AND subject_type = ANY ($2::text[])",
-    [DEMO_TENANT_ID, Object.keys(subjects.contractor)]);
-  assert.deepEqual(contractor, [], "contractor-only subjects in the practice tenant");
-  assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture"), [], "practice audit events that resolve to no firm");
-  // The check can fail: rates with no firm record, and decisions whose subject resolves to nothing.
-  assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
-    await client.query("SET LOCAL session_replication_role = replica");
-    await client.query("DELETE FROM app.v2_price_book_rate WHERE tenant_id = $1", [DEMO_TENANT_ID]);
-  })).includes("price_book_rate v2.price_book.rate_recorded"), "a rate event with no rate");
-  assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
-    await client.query("SET LOCAL session_replication_role = replica");
-    await client.query("UPDATE app.decision SET subject_type = 'probe', subject_ref = 'probe' WHERE tenant_id = $1", [DEMO_TENANT_ID]);
-  })).includes("outbox_action outbox.succeeded"), "an outbox event whose decision resolves to nothing");
-  // The check can fail: a relation it doesn't know, a firm rule taken away, and practice rows in an "empty" table.
-  const revisions = readable.find(row => row.relation === "app.customer_revision");
-  const probe = [...readable.filter(row => row.relation !== "app.customer_revision"), { ...revisions, restrictive: [] },
-    { relation: "app.v2_unlisted_probe", kind: "r", invoker: false, restrictive: [], permissive: [] }];
-  assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
-    "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
-});
-
 // V2-K3 · Friday customer update. Uses the suite's shared sessions; never requests another OTP.
 const fridayWeek = "2026-11-23";
 const fridayEvents = async commandId => (await admin.query(`SELECT actor_ref,payload,event_type FROM app.audit_event
@@ -7091,4 +7045,50 @@ test("K3 leak pair: a hidden finding changes neither the saved content nor the s
   assert.deepEqual(snapshots[1], snapshots[0]);
   assert.equal(messages[1], messages[0]);
   assert.doesNotMatch(messages[1], /hidden marker|98765|£|GBP/u);
+});
+
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
+});
+
+// Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
+test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
+  const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
+  const readable = await runtimeReadable(admin);
+  const classes = practiceCatalogClasses();
+  const practiceRows = async relation => (await admin.query(`SELECT count(*)::int AS n FROM ${relation} WHERE tenant_id = $1`, [DEMO_TENANT_ID])).rows[0].n;
+  assert.deepEqual(await practiceCatalogProblems(readable, jobBound, classes, practiceRows), [], "the practice catalog");
+  assert.deepEqual(await firmLockFailures(admin), [], "and the job-bound tables it leaves to the firm-lock guard");
+  // 2106 hides a practice audit event unless it resolves to the caller's firm. Every subject type the code writes is
+  // classed in the catalog; the firm-owned ones are the ones the policy resolves to a firm; no contractor-only type
+  // appears in the practice tenant; and every event this run wrote there resolves (one that doesn't is hidden from its
+  // own firm too, so its command needs a resolution).
+  const subjects = auditSubjects();
+  const classed = Object.values(subjects).flatMap(Object.keys);
+  assert.deepEqual(codeAuditSubjects(fileURLToPath(new URL("../..", import.meta.url))).filter(type => !classed.includes(type)), [],
+    "audit subject types the code writes that the catalog doesn't class");
+  const { rows: [{ src }] } = await admin.query("SELECT prosrc AS src FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure");
+  assert.deepEqual([...src.matchAll(/WHEN '([^']+)' THEN/gu)].map(m => m[1]).sort(), Object.keys(subjects.firm).sort(), "firm-owned subjects");
+  const { rows: contractor } = await admin.query("SELECT DISTINCT subject_type FROM app.audit_event WHERE tenant_id = $1 AND subject_type = ANY ($2::text[])",
+    [DEMO_TENANT_ID, Object.keys(subjects.contractor)]);
+  assert.deepEqual(contractor, [], "contractor-only subjects in the practice tenant");
+  assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture"), [], "practice audit events that resolve to no firm");
+  // The check can fail: rates with no firm record, and decisions whose subject resolves to nothing.
+  assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("DELETE FROM app.v2_price_book_rate WHERE tenant_id = $1", [DEMO_TENANT_ID]);
+  })).includes("price_book_rate v2.price_book.rate_recorded"), "a rate event with no rate");
+  assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.decision SET subject_type = 'probe', subject_ref = 'probe' WHERE tenant_id = $1", [DEMO_TENANT_ID]);
+  })).includes("outbox_action outbox.succeeded"), "an outbox event whose decision resolves to nothing");
+  // The check can fail: a relation it doesn't know, a firm rule taken away, and practice rows in an "empty" table.
+  const revisions = readable.find(row => row.relation === "app.customer_revision");
+  const probe = [...readable.filter(row => row.relation !== "app.customer_revision"), { ...revisions, restrictive: [] },
+    { relation: "app.v2_unlisted_probe", kind: "r", invoker: false, restrictive: [], permissive: [] }];
+  assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
+    "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
 });
