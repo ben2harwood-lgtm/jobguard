@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { identityCookieOptions, identitySessionCookieName, identityStatus } from "@jobguard/api/identity";
 import { identityApplication, identityClientAddress } from "../../../lib/identity-server";
 import { pilotIdentityRequest } from "../../../lib/pilot-identity-server";
-import { practiceCookieOptions } from "../../../lib/linked-practice-entry";
+import { pairingCookie, practiceCookieOptions } from "../../../lib/linked-practice-entry";
 const operativeSessionSeconds = 12 * 60 * 60;
 
 // C4: anonymous one-time code redeem from the operative's phone. Origin-checked, charged to the
@@ -25,7 +25,10 @@ export async function POST(request: Request) {
       { headers: { "Cache-Control": "no-store" } });
     // Both credentials live 12 hours, like the database sessions (C4b; the identity cookie was 24 h).
     response.cookies.set(identitySessionCookieName(), session.sessionToken, { ...identityCookieOptions, maxAge: operativeSessionSeconds });
-    response.cookies.set("jg_session", session.siteToken, { ...practiceCookieOptions(new URL(request.url).protocol === "https:"), maxAge: operativeSessionSeconds });
+    const secure = new URL(request.url).protocol === "https:";
+    response.cookies.set("jg_session", session.siteToken, { ...practiceCookieOptions(secure), maxAge: operativeSessionSeconds });
+    // A shared browser may still hold another person's practice pairing; it never belongs to this operative.
+    response.cookies.set(pairingCookie, "", { ...practiceCookieOptions(secure), maxAge: 0 });
     return response;
   } catch (error) { const { code, status } = identityStatus(error); return NextResponse.json({ code }, { status, headers: { "Cache-Control": "no-store" } }); }
 }
