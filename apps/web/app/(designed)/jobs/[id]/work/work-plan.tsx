@@ -83,7 +83,8 @@ export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | n
   const { crew, failed, complete, reload } = useCrewContacts();
   const [selected, setSelected] = useState(assigneeRef ?? "");
   const [adding, setAdding] = useState(false);
-  const unknown = assigneeRef && complete && crew && !crew.some(contact => contact.crewId === assigneeRef);
+  // An assigned crew member is shown even while the list loads or has failed (pre-review P2), never "No crew member".
+  const unknown = assigneeRef && !crew?.some(contact => contact.crewId === assigneeRef);
   return <div className="crew-picker form">
     {/* Disabled until the full crew has loaded, so a partial list never clears a crew assignment. */}
     <label>Crew member<select name="assigneeRef" value={selected} disabled={disabled || !complete}

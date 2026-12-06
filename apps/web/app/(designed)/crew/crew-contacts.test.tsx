@@ -146,6 +146,12 @@ describe("V2-C3C-UI crew contacts", () => {
     const html = show(<CrewAddForm/>);
     expect(html).not.toMatch(/\srequired=""/u);
     expect(html).toContain('aria-required="true"');
+    expect(html).not.toContain('type="email"');
+  });
+
+  it("pre-review P2: while the list loads, an assigned crew member is still shown as assigned", () => {
+    const html = show(<CrewPicker assigneeRef={jordan.crewId} disabled={false}/>);
+    expect(html).toContain(`<option value="${jordan.crewId}" selected="">Crew member assigned</option>`);
   });
 
   it("desktop Codex P2: a failed read stays shown after a save, with a retry that fills in the rest", async () => {

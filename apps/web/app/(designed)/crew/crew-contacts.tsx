@@ -139,7 +139,8 @@ const fields: [keyof CrewDraft, string, string, string][] = [
   ["displayName", "Name", "text", "Jordan Fictional"],
   ["trade", "Trade", "text", "Electrician"],
   ["phone", "Phone (made-up practice number)", "tel", "07700 900123"],
-  ["email", "Email (optional, ends in .invalid)", "email", "jordan@crew.example.invalid"],
+  // Plain text with an email keyboard: a browser email check would block the enclosing task form's Save (pre-review P2).
+  ["email", "Email (optional, ends in .invalid)", "text", "jordan@crew.example.invalid"],
 ];
 
 /** The add form. It is not a <form>, so it can sit inside the work plan's task form. */
@@ -172,7 +173,7 @@ export function CrewAddForm({ onSaved, onCancel }: { onSaved?: (contact: CrewCon
 
   return <div className="crew-panel form" role="group" aria-label="Add a crew member">
     {fields.map(([key, label, type, example]) => <label key={key}>{label}
-      <input type={type} value={draft[key]} disabled={busy} maxLength={key === "email" ? 200 : 100}
+      <input type={type} inputMode={key === "email" ? "email" : key === "phone" ? "tel" : undefined} value={draft[key]} disabled={busy} maxLength={key === "email" ? 200 : 100}
         aria-required={key !== "email"} placeholder={example} autoComplete="off"
         onChange={event => { const value = event.currentTarget.value; setDraft(current => ({ ...current, [key]: value })); }}
         onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void add(); } }}/>
