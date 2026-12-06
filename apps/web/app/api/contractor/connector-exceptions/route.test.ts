@@ -3,13 +3,13 @@ const mocks = vi.hoisted(() => ({ list: vi.fn(), acknowledge: vi.fn(), acknowled
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: mocks.cookie }) }));
 vi.mock("../../../lib/synthetic-server", () => ({ syntheticPool: mocks.pool }));
-vi.mock("@jobguard/api/workspace", () => ({ ConnectorExceptionsApplication: class { list = mocks.list; acknowledge = mocks.acknowledge; acknowledgeInbound = mocks.acknowledgeInbound; },
-  connectorExceptionHttpFailure: (error: { code?: string }) => error.code === "MODE_FORBIDDEN"
-    ? { status: 403, body: { version: "connector-exception-error.v1", code: "MODE_FORBIDDEN", recoverable: false } }
-    : { status: 404, body: { version: "connector-exception-error.v1", code: "NOT_FOUND", recoverable: false } } }));
+// Only the application is faked; the error mapper is the real one the route ships with.
+vi.mock("@jobguard/api/workspace", async importOriginal => ({
+  connectorExceptionHttpFailure: (await importOriginal<typeof import("@jobguard/api/workspace")>()).connectorExceptionHttpFailure,
+  ConnectorExceptionsApplication: class { list = mocks.list; acknowledge = mocks.acknowledge; acknowledgeInbound = mocks.acknowledgeInbound; } }));
 import { GET, POST } from "./route";
 const url = "http://localhost/api/contractor/connector-exceptions";
-beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); mocks.cookie.mockReturnValue({ value: "human-session" }); });
+beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); mocks.cookie.mockReturnValue({ value: "human-session" }); mocks.pool.mockImplementation(() => ({})); });
 afterEach(() => { vi.unstubAllEnvs(); });
 it("refuses a foreign origin before calling the application", async () => {
   const response = await POST(new Request(url, { method: "POST", headers: { origin: "https://foreign.invalid" }, body: "{}" }));
@@ -41,8 +41,16 @@ it("answers a refusal with the contract error and no-store", async () => {
   expect(response.status).toBe(404); expect(response.headers.get("cache-control")).toBe("no-store");
   expect(await response.json()).toEqual({ version: "connector-exception-error.v1", code: "NOT_FOUND", recoverable: false });
 });
+it("answers an unexpected failure as 503 DATABASE_UNAVAILABLE without its detail", async () => {
+  mocks.list.mockRejectedValue(new Error("secret detail"));
+  const response = await GET();
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ version: "connector-exception-error.v1", code: "DATABASE_UNAVAILABLE", recoverable: true });
+});
 it("outside synthetic_demo answers 403 MODE_FORBIDDEN before building a pool or reading the session", async () => {
   vi.stubEnv("JOBGUARD_ENV", "production");
+  // A pool built outside the mode would fail as a 503; the mode check must answer first.
+  mocks.pool.mockImplementation(() => { throw Object.assign(new Error("Database configuration is unavailable"), { code: "DATABASE_UNAVAILABLE" }); });
   for (const response of [await GET(), await POST(new Request(url, { method: "POST", headers: { origin: "http://localhost" }, body: "{}" }))]) {
     expect(response.status).toBe(403); expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({ version: "connector-exception-error.v1", code: "MODE_FORBIDDEN", recoverable: false });
