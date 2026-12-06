@@ -94,4 +94,22 @@ describe("a spoken walk that leaves a room and comes back", () => {
       expect(lines.some(line => /the tap needs replacing/u.test(line.description))).toBe(true);
     }
   });
+  it("leaves a \"for £X\" price open when a later sentence takes that work out of the job, and asks", async () => {
+    for (const said of ["The mirror is not included.", "The mirror is out of scope.", "The mirror's being done separately.", "The mirror isn't included."]) {
+      for (const { lines, questions } of await read(`Hang the mirror for £112. ${said}`)) {
+        expect(lines[0]).toMatchObject({ description: "Hang the mirror", price: null });
+        expect(questions.some(question => /is in the job before pricing it/u.test(question))).toBe(true);
+      }
+    }
+    for (const { lines } of await read("Hang the mirror for £112 and paint the wall for £200. The mirror's being done by others.")) {
+      expect(lines.slice(0, 2).map(line => line.price)).toEqual([null, 20000]);
+    }
+  });
+
+  it("keeps a dictated price when a site note only mentions the same words", async () => {
+    for (const [text, work, price] of [["Put £300 on fitting the kitchen sink. The kitchen is at the back.", "fitting the kitchen sink", 30000],
+      ["Put £112 on hanging the mirror. The mirror is heavy.", "hanging the mirror", 11200]] as const) {
+      for (const { lines } of await read(text)) expect(lines).toEqual([expect.objectContaining({ description: work, price })]);
+    }
+  });
 });

@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
+import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
@@ -846,6 +846,11 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
       lines[index] = { ...line, unitPricePence: { value: null, provenance: { kind: "defaulted", note: "All prices were said to include VAT" } } };
     areaPrices.length = 0; wholeJobPrice = null;
     questions.push({ text: "You said every price includes VAT, so none is kept as a price before VAT. Confirm each price before VAT." });
+  }
+  for (const { index, said } of excludedWorkLines(text, lines.map(line => line.unitPricePence.value === null ? null : line.description.value))) {
+    const line = lines[index]!;
+    lines[index] = { ...line, priceBasis: "none", unitPricePence: { value: null, provenance: { kind: "defaulted", note: "Said to be outside the job; confirm before pricing" } } };
+    questions.push({ text: excludedWorkQuestion(said, line.description.value), lineIndex: index });
   }
   // RT-FIX-21 repair 4 (SQK-14): every line left without a price gets a price question of its own.
   for (const [index, line] of lines.entries()) {

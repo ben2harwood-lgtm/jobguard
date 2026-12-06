@@ -914,13 +914,6 @@ export function dictatedSpokenOffer(text: string): DictatedOffer | null {
       priceStart: part.start + priceAt, priceEnd: part.start + link.index,
       clauseStart: part.start, clauseEnd: part.end, pence }, notes: [] };
   }
-  // A note that names the priced work ("The mirror is out of scope.") may change what the price covers,
-  // so the ordinary reader asks instead of keeping the figure.
-  if (match && context.length) {
-    const scopeWords = new Set((text.slice(match.binding.workStart, match.binding.workEnd).toLowerCase().match(/\p{L}{4,}/gu) ?? [])
-      .filter(word => !/^(?:that|this|with|from|then|into|onto|over|them|their|there|some|just|also|have|will)$/u.test(word)));
-    if (context.some(note => !notePurchase.test(note) && (note.toLowerCase().match(/\p{L}{4,}/gu) ?? []).some(word => scopeWords.has(word)))) return null;
-  }
   if (match && context.length) match.notes.push(`Check the surrounding site notes: “${context.join(" ").slice(0, 460)}”`);
   return match;
 }
@@ -2035,6 +2028,11 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
   questions.push(...withdrawnWorkQuestions(text, lines, questions.map(item => item.question.value)).map(question));
+  for (const { index, said } of excludedWorkLines(text, lines.map(line => line.unitPricePence.value === null ? null : line.description.value))) {
+    const line = lines[index]!;
+    lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("Said to be outside the job; confirm before pricing") } };
+    questions.push(question(excludedWorkQuestion(said, line.description.value)));
+  }
   // RT-FIX-21 repair 4 (SQK-14): every row left without a price gets a price question of its own.
   for (const line of lines) {
     if (line.unitPricePence.value !== null) continue;
@@ -2061,6 +2059,31 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     questions,
   };
 }
+
+// “Hang the mirror for £112. The mirror is not included.” A later sentence that takes priced work out of
+// the job means the price is not kept: the line is left open and the builder is asked (#1260 desktop review).
+const excludedSubject = /^(?:(?:but|and|oh|so|actually)[\s,]+)?(?:the|that|this|those|these)\s+(.{1,80}?)(?:\s+(?:is|are|was|were)|\s*['’](?:s|re))(?:\s+|(?=n['’]t\s))(?:not\s+(?:included|part\s+of|in\b|being\s+done|on\s+the)|n['’]t\s+(?:included|part\s+of|in\b|being\s+done)|isn['’]t\s+(?:included|part\s+of)|out\s+of\s+(?:scope|the\s+(?:job|quote))|excluded|off\s+the\s+(?:list|job|quote)|(?:being\s+)?(?:done|fitted|supplied|handled|sorted)\s+(?:separately|by\s+(?:others|someone\s+else|the\s+(?:customer|client|owner)))|separate\b)/iu;
+const excludedLead = /^(?:(?:but|and|oh|so)[\s,]+)?(?:not\s+including|excluding|except(?:\s+for)?|leave\s+out|leaving\s+out)\s+(?:the\s+)?(.{1,80}?)[\s,]*$/iu;
+const minorWord = /^(?:that|this|with|from|then|into|onto|over|them|their|there|some|just|also|have|will|done|work|job|item|items|price|quote)$/u;
+const contentWords = (value: string) => new Set((value.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter(word => !minorWord.test(word)));
+/** Indexes of priced lines whose work a later sentence says is not in the job, with the sentence that says so. */
+export function excludedWorkLines(text: string, descriptions: readonly (string | null)[]): { index: number; said: string }[] {
+  const found: { index: number; said: string }[] = [];
+  for (const sentence of text.split(/[.!?\n;]+/u)) {
+    const words = sentence.trim();
+    if (!words || words.length > 200 || amounts(words).length) continue;
+    const subject = excludedSubject.exec(words)?.[1] ?? excludedLead.exec(words)?.[1];
+    if (!subject) continue;
+    const named = contentWords(subject);
+    for (const [index, description] of descriptions.entries()) {
+      if (description === null || found.some(item => item.index === index)) continue;
+      if ([...contentWords(description)].some(word => named.has(word))) found.push({ index, said: words });
+    }
+  }
+  return found;
+}
+export const excludedWorkQuestion = (said: string, description: string) =>
+  `You said “${said.slice(0, 160)}”. Confirm whether “${description.slice(0, 160)}” is in the job before pricing it.`;
 
 // Recognition-only fallback for unsupported money words (for example singular
 // "pound" and "three grand"). It creates questions, never numeric prices. The
