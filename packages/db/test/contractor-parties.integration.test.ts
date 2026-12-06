@@ -158,6 +158,32 @@ describe("CH-3b PostgreSQL guarantees", () => {
       { proname: "valid_contractor_resident", prosecdef: false, proconfig: pinned, runtime: true, infrastructure: false },
     ]);
   });
+  it("C5 customer link: another company and every role but the tenant-wide admin get the unknown-client answer and write nothing", async () => {
+    const a = await setup(), b = await setup();
+    const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string }) => e.code);
+    const counts = async () => (await admin.query("SELECT (SELECT count(*) FROM app.contractor_client_customer WHERE tenant_id=$1)::int links, (SELECT count(*) FROM app.command_receipt WHERE tenant_id=$1 AND command_type='contractor_parties.link')::int receipts", [a.p.tenantId])).rows[0];
+    const before = await counts();
+    // Another company's owner names this company's client (with its own customer, and with this company's customer revision).
+    for (const revision of [b.customer.revisionId!, a.customer.revisionId!]) {
+      expect(await code(parties.linkCustomer(b.p, a.client, linkInput(revision))), "another company").toBe("NOT_FOUND");
+      expect(await code(parties.linkCustomer(b.p, randomUUID(), linkInput(revision))), "unknown client").toBe("NOT_FOUND");
+    }
+    // Same company: only the tenant-wide admin holds organisation.manage besides the owner; every other role, whatever its scope,
+    // gets the unknown-client answer. Authority is checked before the existing-link conflict, so the order of roles does not matter.
+    const outcomes: Record<string, string> = {};
+    for (const role of contractorRoles.filter(r => r !== "owner")) {
+      const id = randomUUID(), scope = role === "client_approver" ? { kind: "client", id: a.client } : role === "operative" ? { kind: "team", id: a.v.teams[0]!.id } : { kind: "tenant", id: a.p.tenantId };
+      await command(a.p, { kind: "member.invite", id, role, email: `${id}@fictional.invalid`, scope, clientId: role === "client_approver" ? a.client : null, contractId: null });
+      const actor = await memberSessionPrincipal(admin, runtime, a.p.tenantId, id);
+      const real = await code(parties.linkCustomer(actor, a.client, linkInput(a.customer.revisionId!)));
+      const unknown = await code(parties.linkCustomer(actor, randomUUID(), linkInput(a.customer.revisionId!)));
+      expect(unknown, role).toBe("NOT_FOUND");
+      outcomes[role] = real;
+    }
+    expect(Object.entries(outcomes).filter(([, v]) => v !== "NOT_FOUND"), "only the admin (the control) may link").toEqual([["admin", "ok"]]);
+    // The admin's link is the only write: one link and one receipt, nothing from any refused caller.
+    expect(await counts()).toEqual({ links: before.links + 1, receipts: before.receipts + 1 });
+  }, 120000);
   it("denies foreign tenant/job, revoked membership, unlinked client and wrong payer without effects", async () => {
     const a = await setup(), b = await setup(); await parties.linkCustomer(a.p, a.client, linkInput(a.customer.revisionId!));
     for (const input of [{ ...a.input, jobId: b.job }, { ...a.input, payingPartyRevisionId: b.customer.revisionId }]) await expect(parties.bind(a.p, input)).rejects.toMatchObject({ code: input.jobId === b.job ? "NOT_FOUND" : "PARTY_NOT_FOUND" });
