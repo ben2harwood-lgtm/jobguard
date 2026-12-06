@@ -13,6 +13,7 @@
         "apps/api/src/app.module.ts",
         "apps/api/openapi.json",
         "packages/db/src/resumable-evidence.ts",
+        "packages/db/src/evidence.ts",
         "packages/db/test/native-capture-cover.integration.test.ts"
       ]
     }

@@ -2589,42 +2589,189 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "required": [
-                  "version",
-                  "uploadId",
-                  "jobId",
-                  "action"
-                ],
-                "properties": {
-                  "version": {
-                    "type": "string",
-                    "enum": [
-                      "native-capture-upload.v1"
-                    ]
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "version",
+                      "uploadId",
+                      "jobId",
+                      "action",
+                      "scopeItemId",
+                      "capturedAtMs",
+                      "clientSha256",
+                      "expiresAtMs",
+                      "byteLength",
+                      "contentType"
+                    ],
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "enum": [
+                          "native-capture-upload.v1"
+                        ]
+                      },
+                      "uploadId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "begin"
+                        ]
+                      },
+                      "scopeItemId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                      },
+                      "capturedAtMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "clientSha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "expiresAtMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "byteLength": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 98304
+                      },
+                      "contentType": {
+                        "type": "string",
+                        "enum": [
+                          "image/png",
+                          "image/jpeg",
+                          "image/webp",
+                          "audio/wav"
+                        ]
+                      }
+                    }
                   },
-                  "uploadId": {
-                    "type": "string",
-                    "format": "uuid"
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "version",
+                      "uploadId",
+                      "jobId",
+                      "action"
+                    ],
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "enum": [
+                          "native-capture-upload.v1"
+                        ]
+                      },
+                      "uploadId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "status"
+                        ]
+                      }
+                    }
                   },
-                  "jobId": {
-                    "type": "string",
-                    "format": "uuid"
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "version",
+                      "uploadId",
+                      "jobId",
+                      "action",
+                      "offset",
+                      "bytesBase64"
+                    ],
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "enum": [
+                          "native-capture-upload.v1"
+                        ]
+                      },
+                      "uploadId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "append"
+                        ]
+                      },
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 98304
+                      },
+                      "bytesBase64": {
+                        "type": "string",
+                        "description": "Canonical base64, 1 to 32768 bytes"
+                      }
+                    }
                   },
-                  "action": {
-                    "type": "string",
-                    "enum": [
-                      "begin",
-                      "status",
-                      "append",
-                      "finalize"
-                    ]
-                  },
-                  "bytesBase64": {
-                    "type": "string",
-                    "description": "append only: canonical base64, 1 to 32768 bytes"
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "version",
+                      "uploadId",
+                      "jobId",
+                      "action",
+                      "commandId"
+                    ],
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "enum": [
+                          "native-capture-upload.v1"
+                        ]
+                      },
+                      "uploadId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "finalize"
+                        ]
+                      },
+                      "commandId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
                   }
-                }
+                ]
               }
             }
           }

@@ -21,6 +21,8 @@ const request = z.discriminatedUnion("action", [
 ]);
 
 /** Dark synthetic transport. The identity path stays in-process; the contractor path is served by NativeCaptureController. */
+/** The application's own request parser, for contract tests of the published schema. */
+export const parseNativeCaptureRequest = (raw: unknown) => request.parse(raw);
 export class NativeCaptureUploadApplication {
  private readonly service: ResumableEvidenceService;
  constructor(private readonly pool: Pool, private readonly identity: IdentityApplication | undefined, private readonly enabled = false) {

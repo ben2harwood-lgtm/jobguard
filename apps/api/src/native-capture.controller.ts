@@ -24,6 +24,20 @@ export function decodeNativeCaptureBody(raw: unknown): unknown {
   return { ...rest, bytes: new Uint8Array(bytes) };
 }
 
+const nativeIdentity = { version: { type: "string", enum: ["native-capture-upload.v1"] }, uploadId: { type: "string", format: "uuid" }, jobId: { type: "string", format: "uuid" } };
+const nativeIdentityKeys = ["version", "uploadId", "jobId", "action"];
+/** One schema per action, each with the fields the application requires (#1285 desktop Codex P2). */
+export const NATIVE_CAPTURE_OPENAPI_BODIES = [
+  { type: "object", additionalProperties: false, required: [...nativeIdentityKeys, "scopeItemId", "capturedAtMs", "clientSha256", "expiresAtMs", "byteLength", "contentType"], properties: { ...nativeIdentity,
+    action: { type: "string", enum: ["begin"] }, scopeItemId: { type: "string", format: "uuid", nullable: true }, capturedAtMs: { type: "integer", minimum: 0 },
+    clientSha256: { type: "string", pattern: "^[0-9a-f]{64}$" }, expiresAtMs: { type: "integer", minimum: 0 }, byteLength: { type: "integer", minimum: 1, maximum: 98304 },
+    contentType: { type: "string", enum: ["image/png", "image/jpeg", "image/webp", "audio/wav"] } } },
+  { type: "object", additionalProperties: false, required: nativeIdentityKeys, properties: { ...nativeIdentity, action: { type: "string", enum: ["status"] } } },
+  { type: "object", additionalProperties: false, required: [...nativeIdentityKeys, "offset", "bytesBase64"], properties: { ...nativeIdentity, action: { type: "string", enum: ["append"] },
+    offset: { type: "integer", minimum: 0, maximum: 98304 }, bytesBase64: { type: "string", description: "Canonical base64, 1 to 32768 bytes" } } },
+  { type: "object", additionalProperties: false, required: [...nativeIdentityKeys, "commandId"], properties: { ...nativeIdentity, action: { type: "string", enum: ["finalize"] }, commandId: { type: "string", format: "uuid" } } },
+];
+
 @ApiTags("native-captures")
 @Controller("native")
 export class NativeCaptureController {
@@ -32,7 +46,7 @@ export class NativeCaptureController {
 
   @Post("captures") @HttpCode(200) @Header("Cache-Control", "no-store")
   @ApiOperation({ summary: "DARK E-b synthetic resumable evidence for the contractor phone: begin, status, append (base64 chunk of at most 32 KiB) or finalize, under the contractor practice session; job cover is re-checked on every action" })
-  @ApiBody({ schema: { type: "object", required: ["version", "uploadId", "jobId", "action"], properties: { version: { type: "string", enum: ["native-capture-upload.v1"] }, uploadId: { type: "string", format: "uuid" }, jobId: { type: "string", format: "uuid" }, action: { type: "string", enum: ["begin", "status", "append", "finalize"] }, bytesBase64: { type: "string", description: "append only: canonical base64, 1 to 32768 bytes" } } } })
+  @ApiBody({ schema: { oneOf: NATIVE_CAPTURE_OPENAPI_BODIES } })
   @ApiResponse({ status: 200, description: "The step's answer, or { outcome: conflict | rejected | retry }" })
   @ApiResponse({ status: 400, description: "INVALID: malformed request or chunk" })
   @ApiResponse({ status: 401, description: "UNAUTHENTICATED" })

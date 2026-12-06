@@ -57,4 +57,27 @@ describe("E-b resumable evidence re-checks contractor job cover on every action"
       await expect(s.service.begin(ctx, actor, { ...s.begin, id: randomUUID(), actorMembershipId: member.membershipId })).rejects.toMatchObject({ code: "NOT_FOUND" });
     }
   });
+
+  it("cover lost between preparing finalize and reading the bytes refuses without rejecting the upload; a covered colleague then finalizes it", async () => {
+    const f = await siteFixture(c), operative = f.members.operative.member, s = await start(f, operative);
+    await s.service.begin(s.ctx, s.actor, s.begin);
+    await s.service.append(s.ctx, s.actor, { ...s.access, offset: 0, bytes: new Uint8Array(bytes) });
+    // Move the operative at the moment the finaliser reads the bytes (after its prepare step has passed).
+    const original = (ResumableEvidenceService.prototype as unknown as { storage: (...a: unknown[]) => { readExactVersion: (...a: unknown[]) => Promise<unknown> } }).storage;
+    const spy = vi.spyOn(ResumableEvidenceService.prototype as never, "storage").mockImplementation(function (this: unknown, ...args: unknown[]) {
+      const store = original.apply(this, args);
+      return { ...store, readExactVersion: async (...read: unknown[]) => {
+        await command(c, f, { kind: "team.move", membershipId: operative.membershipId, fromTeamId: f.demo.teamId, toTeamId: f.otherDemo.teamId });
+        return store.readExactVersion(...read);
+      } };
+    } as never);
+    await expect(s.service.finalize(s.ctx, s.actor, { ...s.access, commandId: randomUUID(), evidenceType: "site_voice" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    spy.mockRestore();
+    expect((await c.admin.query("SELECT state FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2", [f.p.tenantId, s.access.uploadId])).rows[0]!.state).not.toBe("rejected");
+    // A still-covered supervisor of the team finalizes the same valid bytes (P2-1 LATER: uploads are not bound to their starter).
+    const supervisor = f.members.supervisor.member, sctx = await testActorContext(c.admin, f.ctx, supervisor);
+    const row = await s.service.finalize(sctx, { membershipId: supervisor.membershipId, identityUserId: supervisor.identityUserId },
+      { ...s.access, actorMembershipId: supervisor.membershipId, commandId: randomUUID(), evidenceType: "site_voice" });
+    expect(String(row.sha256).trim()).toBe(sha);
+  });
 });

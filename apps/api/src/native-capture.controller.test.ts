@@ -2,8 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
 import { RequestBindingRefusedError, ResumableEvidenceError } from "@jobguard/db";
-import { NATIVE_CAPTURE_CHUNK_BYTES, NativeCaptureController, decodeNativeCaptureBody, nativeCaptureEnabled } from "./native-capture.controller.js";
-import { NativeCaptureUploadApplication } from "./native-capture-upload.application.js";
+import { NATIVE_CAPTURE_CHUNK_BYTES, NATIVE_CAPTURE_OPENAPI_BODIES, NativeCaptureController, decodeNativeCaptureBody, nativeCaptureEnabled } from "./native-capture.controller.js";
+import { NativeCaptureUploadApplication, parseNativeCaptureRequest } from "./native-capture-upload.application.js";
 
 const origin = "https://app.fictional.invalid";
 const id = () => crypto.randomUUID();
@@ -81,5 +81,19 @@ describe("E-b native capture route", () => {
     await app.transferAsContractor(session, { version: "native-capture-upload.v1", uploadId: id(), jobId: id(), action: "status" });
     expect(run).toHaveBeenCalledWith({ tenantId: m.tenantId }, { membershipId: m.membershipId, identityUserId: m.identityUserId }, expect.objectContaining({ action: "status" }), true);
     await pool.end();
+  });
+  it("each published body schema lists exactly the fields the application requires, and its minimal example parses", () => {
+    const sample: Record<string, unknown> = { version: "native-capture-upload.v1", uploadId: id(), jobId: id(), scopeItemId: null, capturedAtMs: 1, clientSha256: "0".repeat(64),
+      expiresAtMs: 2, byteLength: 3, contentType: "audio/wav", offset: 0, bytesBase64: "AAAA", commandId: id() };
+    expect(NATIVE_CAPTURE_OPENAPI_BODIES.map(b => b.properties.action.enum[0])).toEqual(["begin", "status", "append", "finalize"]);
+    for (const body of NATIVE_CAPTURE_OPENAPI_BODIES) {
+      const action = body.properties.action.enum[0]!, minimal = Object.fromEntries(body.required.map(k => [k, k === "action" ? action : sample[k]]));
+      expect(Object.keys(body.properties).sort(), action).toEqual([...body.required].sort());
+      expect(() => parseNativeCaptureRequest(decodeNativeCaptureBody(minimal)), action).not.toThrow();
+      for (const key of body.required.filter(k => k !== "action")) {
+        const { [key]: _drop, ...missing } = minimal;
+        expect(() => parseNativeCaptureRequest(decodeNativeCaptureBody(missing)), `${action} without ${key}`).toThrow();
+      }
+    }
   });
 });

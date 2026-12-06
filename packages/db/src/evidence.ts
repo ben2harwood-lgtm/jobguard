@@ -28,6 +28,11 @@ export const finalizeEvidenceSchema = z.object({ commandId: UUID.optional(), upl
 export const evidenceAccessSchema = z.object({ evidenceId: UUID, jobId: UUID, scopeItemId: UUID.nullable(), expiresInSeconds: z.number().int().min(1).max(900).prefault(300) });
 export type EvidenceUpload = z.infer<typeof syntheticMediaUploadSchema> & { id: string; objectKey: string; serverReceivedAt: Date };
 
+/** A storage adapter throws this when the caller's authority (not the object) is gone. Finalization then fails without
+ * rejecting the upload, so a still-authorised colleague can finalize the same valid bytes (#1285 desktop Codex P2). */
+export class StorageAccessRefusedError extends Error {
+  constructor() { super("STORAGE_ACCESS_REFUSED"); this.name = "StorageAccessRefusedError"; }
+}
 export class EvidenceError extends Error {
   constructor(readonly code: "UPLOAD_NOT_FOUND"|"UPLOAD_EXPIRED"|"OBJECT_INVALID"|"EVIDENCE_NOT_AUTHORIZED"|"COMMAND_CONFLICT", message: string = code) {
     super(message); this.name = "EvidenceError";
@@ -166,7 +171,7 @@ export class EvidenceService {
     if("existing" in prepared) return prepared.existing;
     let object:StoredObject;
     try { object=await this.storage.readExactVersion(prepared.upload.object_key,input.objectVersionId); }
-    catch { await this.reject(context,input.uploadId,"missing_version",input.objectVersionId); throw new EvidenceError("OBJECT_INVALID","missing_version"); }
+    catch (error) { if (error instanceof StorageAccessRefusedError) throw error; await this.reject(context,input.uploadId,"missing_version",input.objectVersionId); throw new EvidenceError("OBJECT_INVALID","missing_version"); }
     const rejection=object.key!==prepared.upload.object_key||object.versionId!==input.objectVersionId ? "missing_version" : (object.byteLength!==object.bytes.byteLength||object.byteLength>Number(prepared.upload.maximum_bytes)) ? "size_exceeded" :
       object.contentType!==prepared.upload.expected_content_type ? "wrong_type" : sha256(object.bytes)!==prepared.upload.expected_sha256.trim() ? "wrong_hash" : object.contentType === "audio/wav"
       ? this.syntheticAudio
