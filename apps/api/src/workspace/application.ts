@@ -46,6 +46,7 @@ import { MeasurementApplication } from "./measurement.application.js";
 import { MaterialsApplication } from "./materials.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
+import { CrewDayListApplication } from "./crew-day-list.application.js";
 import { PriceBookApplication } from "./price-book.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-C6
@@ -149,6 +150,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     stock: new StockApplication(dependencies.pool, dependencies.sessionId),
     // V2-E4: read-only afternoon check; its swap is two ordinary work-plan edits.
     afternoonCheck: new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId),
+    // V2-E8: tomorrow's crew lists, sent at 6pm to the local catcher only.
+    crewDayLists: new CrewDayListApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,
