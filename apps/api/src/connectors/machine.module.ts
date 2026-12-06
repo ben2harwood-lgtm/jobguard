@@ -46,7 +46,8 @@ export class MachineModule {
       providers: [
         { provide: MACHINE_POOL, useFactory: () => new Pool({ connectionString: process.env.DATABASE_URL, max: 2, options: "-c role=jobguard_machine" }) },
         { provide: MANAGEMENT_POOL, useFactory: () => new Pool({ connectionString: process.env.DATABASE_URL, max: 2 }) },
-        { provide: REFUSAL_POOL, useFactory: () => new Pool({ connectionString: process.env.DATABASE_URL, max: 1, options: "-c role=jobguard_machine" }) },
+        { provide: REFUSAL_POOL, useFactory: () => new Pool({ connectionString: process.env.DATABASE_URL, max: 1,
+          connectionTimeoutMillis: 1_000, options: "-c role=jobguard_machine -c statement_timeout=2000" }) },
         { provide: "CONNECTOR_MACHINE_POOL_LIFECYCLE", useFactory: (machine: Pool, management: Pool, refusal: Pool) => ({
           async onModuleDestroy() { await Promise.all([machine.end(), management.end(), refusal.end()]); },
         }), inject: [MACHINE_POOL, MANAGEMENT_POOL, REFUSAL_POOL] },
