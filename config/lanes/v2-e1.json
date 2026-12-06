@@ -2,8 +2,11 @@
   "version": 2,
   "lanes": {
     "v2-e1": {
-      "branches": ["claude/project-thread-vur4ba"],
-      "note": "RED. V2 open facts: what each job is still waiting to hear, logged by hand. Never moves plan dates, stock, scope, cost or orders; a choice that may change price is only flagged for chunk F. The validator includes config/lanes/v2-e1.json implicitly. Lands alone into v2/main (train #1012 stalled).",
+      "branches": [
+        "claude/project-thread-vur4ba",
+        "claude/e1-current-revision-1796535006"
+      ],
+      "note": "RED. V2 open facts: what each job is still waiting to hear, logged by hand. Never moves plan dates, stock, scope, cost or orders; a choice that may change price is only flagged for chunk F. The validator includes config/lanes/v2-e1.json implicitly. Lands alone into v2/main (train #1012 stalled). Follow-up (current plan revision only) on its own branch after #919 merged.",
       "allow": [
         "apps/api/src/workspace/application.ts",
         "apps/api/src/workspace/index.ts",
