@@ -87,7 +87,7 @@ export default function Page() {
       </article>)}{data.refusedIntake?.overflow.map(row => <p key={`${row.bindingId}/${row.day}/${row.reason}`}>
         {row.day}: {row.count} more not listed from connection {connection(row.bindingId)} ({connectorRefusalLabel(row.reason)})</p>)}</Section>
       <Section title="Acknowledged" list={data.cleared}>{data.cleared?.rows.map(row => <article key={row.ackId} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>
-        <p>{row.kind === "quarantine" ? `Quarantine row ${row.target}` : row.kind === "delivery" ? `Delivery ${row.target}` : `Rejected export report ${row.eventId}`} · {row.recordedAt}</p>{row.clearedProblem && <p>Cleared: {problems[row.clearedProblem]}</p>}
+        <p>{row.kind === "quarantine" ? `Quarantine row ${row.target}` : row.kind === "delivery" ? `Delivery ${row.target}` : `Rejected export report ${row.eventId} from connection ${row.namespace}`} · {row.recordedAt}</p>{row.clearedProblem && <p>Cleared: {problems[row.clearedProblem]}</p>}
       </article>)}</Section>
     </>}
   </main>;
