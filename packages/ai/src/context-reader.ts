@@ -3,7 +3,7 @@ import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV
 import { retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion } from "./capture-fixture-parser.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { namedPriceRecap } from "./named-price-recap.js";
-import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
+import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
  * V2-SQ-C Reader A, the context reader. Code only: no model, no network, no spend. It reads one spoken
@@ -634,6 +634,9 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
 export function readSpokenJob(sourceId: string, text: string): JobUnderstanding & { timeline: Timeline } {
   const structured = structuredTitleTotal(sourceId, text);
   if (structured) return { ...structured, timeline: [] };
+  const runOn = unpunctuatedSpeech(text);
+  const halls = runOn ? misheardHalls(text) : [];
+  text = markRoomMoves(text, runOn);
   const draft = plainDraft(text, isWork, isTiming);
   const areas: JobUnderstanding["areas"] = [];
   const timeline: Timeline = [];
@@ -657,6 +660,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
   };
   const lines: JobUnderstanding["lines"] = [];
   const questions: JobUnderstanding["questions"] = [];
+  for (const said of halls) questions.push({ text: misheardHallQuestion(said) });
   let current: { key: string; name: string } | null = null;
   // "Loft conversion.", "Kitchen job for the Hendersons.": a room in the job's title is where the work starts.
   const titled = draft.title && !isWork(draft.title.value) ? roomMention.exec(draft.title.value) : null;
@@ -826,7 +830,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => price.areaKey !== key || keep.includes(price)));
   }
   const opening = lines[0];
-  if (opening && unpunctuatedSpeech(text) && !isWork(opening.description.value) && (wholeJobPrice || areaPrices.length))
+  if (opening && runOn && !isWork(opening.description.value) && (wholeJobPrice || areaPrices.length))
     questions.push({ text: `Check the opening work: “${opening.description.value.slice(0, 350)}”. Use Split if this includes more than one item before confirming the total price.`, lineIndex: 0 });
   for (const note of draft.notes) if (/^(?:Confirm (?:timing|cancellation|the comparison figure|the proposed work and price|the quantity, rate and stated line total|the offer terms:|inclusions:)|Check the surrounding site notes:|Check site note:|What does “|Does “)/u.test(note)) questions.push({ text: note.slice(0, 500) });
   // RT-FIX-21 repair 4 (#1132 P1-3, 7303228521): "All prices include VAT" makes every said price gross: no line, room or

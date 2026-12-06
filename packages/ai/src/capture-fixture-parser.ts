@@ -1,6 +1,6 @@
 import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal, type NamedPriceBinding } from "@jobguard/core";
 import { namedPriceRecap, repeatedSummaryItems, unverifiedNamedPrice } from "./named-price-recap.js";
-import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
+import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, roomLead, roomOnly, roomPart } from "./room-words.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
@@ -1708,6 +1708,9 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   if (!sourceId || sourceId.length > 128 || !text.trim() || text.length > 50_000) {
     throw new CaptureFixtureError("INVALID_FIXTURE_SOURCE");
   }
+  const runOn = unpunctuatedSpeech(text);
+  const halls = runOn ? misheardHalls(text) : [];
+  text = markRoomMoves(text, runOn);
   let offset = 0;
   const sourceLines = text.split("\n").map(raw => {
     const leading = leadingContentOffset(raw);
@@ -1730,6 +1733,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   const questions: JobRecordProposal["questions"] = [question(items.length
     ? "Confirm disposal and waste allowance" : "Check this line. Use Split to make separate work items, then edit and accept each one.")];
   if (titles.length > 1) questions.push(question("Confirm which stated job title applies"));
+  for (const said of halls) questions.push(question(misheardHallQuestion(said)));
   let lines: JobRecordProposal["lines"];
   let plainTitle: Cell | null = null;
   let roomsTitle: string | null = null;
@@ -1752,7 +1756,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     // One spoken item with a stated price ("supply and fit one door for three hundred pounds") is a line too; an unclear price stays open.
     // RT-FIX-21 item 11: a room named as its own sentence ("Kitchen. Fit a new worktop for 600 quid.") leads the one item.
     const roomLed = draft.chunks.length === 1 && !!draft.title && roomOnly.test(visibleWorkText(draft.title.value)) && workClause(draft.chunks[0]!.value)
-      && (/^[\s,;-]*[.!?:][\s.!?:]*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start))
+      && (/^[\s,;-]*[.!?:\n][\s.!?:]*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start))
         // RT-FIX-21 item 17: "In the kitchen, supply and fit new units for 4,000 pounds." opens the room with a comma.
         || /^(?:in|on)\s/iu.test(visibleWorkText(draft.title.value)) && /^\s*,\s*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start)))
       && !draft.chunks[0]!.correction

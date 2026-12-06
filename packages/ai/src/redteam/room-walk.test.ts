@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { extractCaptureFixture } from "../capture.js";
+import { readSpokenJob, understoodLabels } from "../context-reader.js";
+
+// #1179 acceptance: one spoken walk, kitchen -> hall -> back to the kitchen, never touching the screen.
+// Expected draft: 4 kitchen handles at £30 each, hall ceiling £200, kitchen worktop £60 (£380). A room change is never work.
+const sourceId = "00000000-0000-4000-8000-000000000001";
+const read = async (text: string) => {
+  const proposal = await extractCaptureFixture(sourceId, text, "room-walk");
+  const context = readSpokenJob(sourceId, text);
+  return [proposal, context].map(result => {
+    const lines = result.lines;
+    const labels = understoodLabels(sourceId, text, lines.map(line => ({ description: line.description.value,
+      start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : null })), context);
+    return { lines: lines.map((line, i) => ({ description: line.description.value, price: line.unitPricePence.value, room: labels[i]!.room })),
+      questions: "questions" in result ? result.questions.map(q => typeof q === "object" && "question" in q ? q.question.value : (q as { text: string }).text) : [] };
+  });
+};
+
+describe("a spoken walk that leaves a room and comes back", () => {
+  it.each([
+    ["punctuated", "Kitchen. Fit four new door handles at thirty pounds each. Now the hall. Skim the ceiling for two hundred pounds. Back in the kitchen. Seal the worktop for sixty pounds."],
+    ["digits", "In the kitchen fit 4 new door handles at £30 each. Now the hall, skim the ceiling for £200. Back in the kitchen, seal the worktop for £60."],
+    ["on-device words, no punctuation", "kitchen fit four new door handles at thirty pounds each now the hall skim the ceiling for two hundred pounds back in the kitchen seal the worktop for sixty pounds"],
+    ["moving on", "in the kitchen fit four new door handles at thirty pounds each moving on to the hall skim the ceiling for two hundred pounds back into the kitchen seal the worktop for sixty pounds"],
+  ] as const)("keeps three rows in the right rooms with their prices (%s)", async (_name, text) => {
+    for (const { lines } of await read(text)) {
+      expect(lines.map(line => [line.room, line.price])).toEqual([["Kitchen", 3000], ["Hall", 20000], ["Kitchen", 6000]]);
+      expect(lines.every(line => !/\b(?:now|back|moving)\b|\n/iu.test(line.description))).toBe(true);
+    }
+  });
+
+  it("reads the recogniser's \"whole\" after a room change as the hall, and says so", async () => {
+    const text = "kitchen fit for new door handles at thirty pounds each now the whole skim the ceiling for two hundred pounds back in the kitchen seal the workshop for sixty pounds";
+    for (const { lines, questions } of await read(text)) {
+      expect(lines.map(line => [line.room, line.price])).toEqual([["Kitchen", 3000], ["Hall", 20000], ["Kitchen", 6000]]);
+      expect(questions.some(question => /read as the hall/u.test(question))).toBe(true);
+      // "for new door handles … each": the count was not heard, so it is asked, never guessed.
+      expect(questions.some(question => /^Confirm how many/u.test(question))).toBe(true);
+    }
+  });
+
+  it.each([
+    "now the whole job comes to five hundred pounds",
+    "paint the hall walls for three hundred pounds then the kitchen ceiling for two hundred pounds",
+  ])("leaves other uses of the words alone: %s", async text => {
+    for (const { lines, questions } of await read(text)) {
+      expect(questions.some(question => /read as the hall/u.test(question))).toBe(false);
+      expect(lines.every(line => !/\n/u.test(line.description))).toBe(true);
+    }
+  });
+});

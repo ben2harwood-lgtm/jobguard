@@ -1037,29 +1037,14 @@
     "finding": "NOPUNC-N063",
     "issues": [
       "description",
-      "fields",
-      "line-count",
-      "open-work"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-001/reader",
-    "finding": "NOPUNC-N063",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fields"
     ]
   },
   {
     "id": "corpus/RT-04-structure.v1.json/RT-04-001/checked",
     "finding": "NOPUNC-N063",
     "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
@@ -1067,29 +1052,14 @@
     "finding": "NOPUNC-N064",
     "issues": [
       "description",
-      "fields",
-      "line-count",
-      "open-work"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-002/reader",
-    "finding": "NOPUNC-N064",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fields"
     ]
   },
   {
     "id": "corpus/RT-04-structure.v1.json/RT-04-002/checked",
     "finding": "NOPUNC-N064",
     "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
@@ -1097,29 +1067,14 @@
     "finding": "NOPUNC-N065",
     "issues": [
       "description",
-      "fields",
-      "line-count",
-      "open-work"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-003/reader",
-    "finding": "NOPUNC-N065",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fields"
     ]
   },
   {
     "id": "corpus/RT-04-structure.v1.json/RT-04-003/checked",
     "finding": "NOPUNC-N065",
     "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
@@ -1127,59 +1082,21 @@
     "finding": "NOPUNC-N066",
     "issues": [
       "description",
-      "fields",
-      "line-count",
-      "open-work"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-004/reader",
-    "finding": "NOPUNC-N066",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fields"
     ]
   },
   {
     "id": "corpus/RT-04-structure.v1.json/RT-04-004/checked",
     "finding": "NOPUNC-N066",
     "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-005/capture",
-    "finding": "NOPUNC-N067",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-005/reader",
-    "finding": "NOPUNC-N067",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
     "id": "corpus/RT-04-structure.v1.json/RT-04-005/checked",
     "finding": "NOPUNC-N067",
     "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
@@ -1187,29 +1104,14 @@
     "finding": "NOPUNC-N068",
     "issues": [
       "description",
-      "fields",
-      "line-count",
-      "open-work"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-006/reader",
-    "finding": "NOPUNC-N068",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fields"
     ]
   },
   {
     "id": "corpus/RT-04-structure.v1.json/RT-04-006/checked",
     "finding": "NOPUNC-N068",
     "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
@@ -1271,33 +1173,10 @@
     ]
   },
   {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-009/capture",
-    "finding": "NOPUNC-N071",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-009/reader",
-    "finding": "NOPUNC-N071",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
-    ]
-  },
-  {
     "id": "corpus/RT-04-structure.v1.json/RT-04-009/checked",
     "finding": "NOPUNC-N071",
     "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fewer-priced-lines"
     ]
   },
   {
@@ -1334,28 +1213,7 @@
     "finding": "NOPUNC-N073",
     "issues": [
       "description",
-      "fields",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-011/reader",
-    "finding": "NOPUNC-N073",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
-    ]
-  },
-  {
-    "id": "corpus/RT-04-structure.v1.json/RT-04-011/checked",
-    "finding": "NOPUNC-N073",
-    "issues": [
-      "description",
-      "fewer-priced-lines",
-      "fields",
-      "line-count"
+      "fields"
     ]
   },
   {
