@@ -2813,6 +2813,63 @@ test("V2-E3 retains early receipts through first completion but never across a p
   }
 });
 
+// Q115 D5B-M: the Materials screen's own route shows D3's lines with E3's one stock position (#925 + #946).
+test("D5B-M Materials screen: D3 lines with E3 stock, a replaced product clears set-aside, an explicit reconfirm counts, second firm refused", async () => {
+  const { stock, owner, lineKey, tilingId, forecast } = await stockSetup();
+  const path = `/api/v2-backend/jobs/${jobId}/materials`;
+  const stockKeys = ["setAsidePacks", "receivedPacks", "availablePacks", "requiredPacks", "shortPacks"];
+  const shown = async () => {
+    const view = await json(await request(path, { cookies: owner.cookies }));
+    const mine = item => item.scopeItemId === tilingId && item.lineKey === lineKey;
+    return { view, line: view.lines.find(mine), position: view.stock.find(mine) };
+  };
+  const e3 = async () => pick((await stock.read(jobId, stockQuery)).lines.find(item => item.lineKey === lineKey), stockKeys);
+  let { view, line, position } = await shown();
+  assert.ok(view.scope.some(item => item.scopeItemId === tilingId), "the picker offers the job's scope");
+  assert.equal(line.product, tilesLine.product);
+  assert.deepEqual(pick(position, stockKeys), await e3(), "the screen shows E3's position, not its own sum");
+  assert.deepEqual(pick(position, ["setAsidePacks", "availablePacks", "requiredPacks", "shortPacks"]),
+    { setAsidePacks: "1", availablePacks: "1", requiredPacks: "6", shortPacks: "5" });
+  assert.doesNotMatch(JSON.stringify(view.stock), /Fictional Stock Merchant|deliveryId/u, "no delivery or supplier detail");
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(),
+    deliveryId: add.deliveryId, expectedVersion: 1, packsReceived: "2" });
+  ({ position } = await shown());
+  assert.deepEqual(pick(position, ["receivedPacks", "availablePacks", "shortPacks"]), { receivedPacks: "2", availablePacks: "3", shortPacks: "3" });
+  const save = async (changes, who = owner, status = 200) => {
+    const current = (await shown()).line;
+    return json(await request(path, { cookies: who.cookies, csrf: who.csrfToken, body: { version: "v2-material-line-command.v1",
+      commandId: randomUUID(), scopeItemId: tilingId, lineKey, expectedVersion: current.version, changes } }), status);
+  };
+  // #946: changing the product sends set-aside 0 with it; the old product's stock and receipts never carry over.
+  await save({ product: "Fictional replacement tile", setAsidePacks: "0" });
+  ({ line, position } = await shown());
+  assert.equal(line.product, "Fictional replacement tile");
+  assert.deepEqual(pick(position, stockKeys), await e3());
+  assert.deepEqual(pick(position, ["setAsidePacks", "receivedPacks", "availablePacks"]), { setAsidePacks: "0", receivedPacks: "0", availablePacks: "0" });
+  assert.equal(line.calculation.status === "calculated" ? line.calculation.setAsidePacksUsed : "0", "0", "D3 agrees nothing is set aside");
+  // The builder's explicit stock-only confirmation is the only way packs count again.
+  await save({ setAsidePacks: "2" });
+  ({ position } = await shown());
+  assert.deepEqual(pick(position, ["setAsidePacks", "availablePacks", "shortPacks"]), { setAsidePacks: "2", availablePacks: "2", shortPacks: "4" });
+  assert.deepEqual(pick(position, stockKeys), await e3());
+  // Second firm and no session: refused, no-store, nothing about the line; a second-firm save changes nothing.
+  const outsider = await signIn("second-builder");
+  for (const [name, cookies] of [["second firm", outsider.cookies], ["no session", undefined], ["invalid session", `jg_session=${randomUUID()}`]]) {
+    const response = await request(path, { cookies });
+    assert.ok([401, 403, 404].includes(response.status), `${name}: ${response.status}`);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/u, name);
+    assert.doesNotMatch(await response.text(), /Fictional|setAsidePacks|availablePacks|lines/u, name);
+  }
+  const before = (await shown()).line;
+  const refused = await request(path, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: {
+    version: "v2-material-line-command.v1", commandId: randomUUID(), scopeItemId: tilingId, lineKey,
+    expectedVersion: before.version, changes: { setAsidePacks: "9" } } });
+  assert.ok([401, 403, 404].includes(refused.status), `second-firm save: ${refused.status}`);
+  assert.deepEqual((await shown()).line, before);
+});
+
 test("a copy of a generate command that loses the receipt race to an unchanged-input copy leaves no extra enquiry", async () => {
   const { owner, materials, tilingId, line, generate } = await materialsSetup();
   const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
