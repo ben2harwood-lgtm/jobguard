@@ -9296,8 +9296,8 @@ test("G1 tables are forced, append only, firm-locked; person rows bind their own
     const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
       has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
       has_table_privilege('jobguard_runtime',oid,'INSERT,UPDATE,DELETE,TRUNCATE') AS can_write,
-      EXISTS (SELECT FROM pg_policy p WHERE p.polrelid=oid AND p.polname='v2_practice_firm' AND NOT p.polpermissive) AS firm_lock
-      FROM pg_class WHERE oid=$1::regclass`, [table]);
+      EXISTS (SELECT FROM pg_policy p WHERE p.polrelid=c.oid AND p.polname='v2_practice_firm' AND NOT p.polpermissive) AS firm_lock
+      FROM pg_class c WHERE c.oid=$1::regclass`, [table]);
     assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_write: false, firm_lock: true }, table);
   }
   // A person row for another snag's event (no such event on that snag) is refused.
