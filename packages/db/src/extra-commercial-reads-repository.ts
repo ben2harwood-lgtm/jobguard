@@ -170,7 +170,7 @@ function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[]) {
  */
 function derivationInvoice(facts: Row[], m: Row) {
   return facts.filter(f => f.fact_type === "invoiced" && f.match_valid === true && f.job_id === m.job_id && f.source === m.source && f.invoice_number === m.invoice_number)
-    .sort((a, b) => (a.recorded_us < b.recorded_us ? -1 : a.recorded_us > b.recorded_us ? 1 : 0) || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
+    .sort((a, b) => ((a.recorded_us as string) < (b.recorded_us as string) ? -1 : (a.recorded_us as string) > (b.recorded_us as string) ? 1 : 0) || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
 }
 
 async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], extra: string | null) {
