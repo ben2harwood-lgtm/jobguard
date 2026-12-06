@@ -79,6 +79,10 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2061_v2_site_attendance.sql", import.meta.url), "utf8"));
   // Q06 V2-K9: after the work-plan, photo lock, crew and site attendance migrations.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2068_v2_rams_draft.sql", import.meta.url), "utf8"));
+  // Q81 V2-AUTH-1: the linked builder's proof requirement read, and the firm lock on stage completions (2136).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2136_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
+  // V2-AUTH-1 review: the firm lock on the watchdog command tables the linked proof commands write (2137).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2137_v2_watchdog_command_firm_lock.sql", import.meta.url), "utf8"));
   // V2-K5A-2: custom-task triggers and frozen due amounts.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2139_v2_payment_stage_due.sql", import.meta.url), "utf8"));
   // V2-K5B-1: stage invoice drafts (2140), after their frozen stages.
@@ -89,6 +93,8 @@ try {
   // V2-D1 measurement firm lock (2059).
   await client.query(readFileSync(new URL("./migrations/2059_v2_measurement_firm_lock.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
+  // V2-E3: separate stock deliveries (2126), after D3 material lines.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2126_v2_stock.sql", import.meta.url), "utf8"));
   // V2-D4 crew brief firm lock (2060).
   await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
   // V2-Q92 the firm's price book (2095), after the firm lock.
@@ -101,6 +107,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
   // Q89 V2-FL-JOB: app.job's firm lock closes imported jobs to other firms (2106), after every lock that reaches it.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  // V2 seed speed (2135): 2106's walk and firm key, same answers with fewer calls. Straight after 2106.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   // V2-SQ-E quote laid out by room (2113).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2113_v2_quote_section.sql", import.meta.url), "utf8"));
   // V2-EXTRAS-GUARD (2116): Extras' price, approve and withdraw refuse a closed job, and a re-price of an extra a choice withdrew.
