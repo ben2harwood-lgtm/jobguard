@@ -26,6 +26,10 @@ async saveDraft(context:VerifiedTenantContext,input:{jobId:string;draftId:string
 const sections=input.sections?.length?input.sections.map(x=>quoteSectionV1.parse(x)):null;
 if(sections){if(process.env.JOBGUARD_LOCAL_V2!=="1")throw new QuoteLayoutError("QUOTE_LAYOUT_LOCAL_V2_ONLY");const problem=quoteSectionsProblem(sections,lines.filter(line=>line.included).map(line=>line.scopeItemId));if(problem)throw new QuoteLayoutError(problem);}
 const result=evaluateDraftQuote({...input,lines});if(result.amountProblem)throw new QuoteAmountError("QUOTE_AMOUNT_OUT_OF_RANGE");return withTenant(this.pool,context,async db=>{
+// Q97: the job's quote scope lock first, as a line add takes it, so the confirmed scope read below can't miss a line
+// an add is confirming at the same moment and save issuable=true without it.
+await lockQuoteScope(db,input.jobId);
+
 // Scope revisions are immutable. Check their tenant/job/item relationship before any draft, observation or audit write.
 const sources=(await db.$client.query<{id:string;scope_item_id:string}>(`SELECT id,scope_item_id FROM app.scope_revision WHERE tenant_id=$1 AND job_id=$2 AND id=ANY($3::uuid[])`,[context.tenantId,input.jobId,lines.map(line=>line.scopeRevisionId)])).rows;
 if(lines.some(line=>!sources.some(source=>source.id===line.scopeRevisionId&&source.scope_item_id===line.scopeItemId)))throw new QuoteScopeRevisionError();
