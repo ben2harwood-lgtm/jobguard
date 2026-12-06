@@ -18,17 +18,19 @@ async function audit(page: Page, screen: string) {
 // Every visible, enabled control in main is reached by Tab alone, in document order, and shows a focus ring
 // that differs from its resting style (#1226 P3): an outline or box-shadow it always has does not count.
 async function keyboard(page: Page, screen: string) {
+  // Start from the top of the page: Tab begins after this unlisted anchor, which is removed after the sweep. It takes focus first,
+  // so no control in main is focused while its resting style is read below (#1253 Neon LATER).
+  await page.evaluate(() => { const start = document.createElement("span"); start.tabIndex = -1; start.dataset.f8Start = ""; document.body.prepend(start); start.focus(); });
   const expected = await page.locator("main").evaluate(root => [...root.querySelectorAll<HTMLElement>("a[href],button,select,input,textarea,[tabindex]:not([tabindex='-1'])")]
     .filter(node => node.getClientRects().length > 0 && !(node as HTMLButtonElement).disabled && getComputedStyle(node).visibility !== "hidden")
     .map((node, index) => {
-      // The resting look, read while the node is not focused: a ring must change it.
+      // The resting look, read while the node is not focused (the start anchor holds focus): a ring must change it.
+      if (node === document.activeElement) throw new Error("F8 sweep: a control was still focused while its resting style was read");
       const style = getComputedStyle(node);
       node.dataset.f8 = String(index);
       node.dataset.f8Rest = JSON.stringify([style.outlineStyle, style.outlineWidth, style.outlineColor, style.boxShadow]);
       return String(index);
     }));
-  // Start from the top of the page: Tab begins after this unlisted anchor, which is removed after the sweep.
-  await page.evaluate(() => { const start = document.createElement("span"); start.tabIndex = -1; start.dataset.f8Start = ""; document.body.prepend(start); start.focus(); });
   expect(expected.length, `${screen}: controls to reach`).toBeGreaterThan(0);
   const reached: string[] = [], unringed: string[] = [];
   for (let presses = 0; presses < expected.length + 40 && reached.length < expected.length; presses++) {
