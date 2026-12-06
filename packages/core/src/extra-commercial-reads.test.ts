@@ -308,6 +308,15 @@ describe("read roles and queries", () => {
     // A visible character with a zero-width joiner inside is a real note.
     expect(ok("a\u200Db")).toBe(true);
     for (const mark of ["\u061C", "\u200E", "\u202E", "\u2066", "\u0007", "\u007F"]) expect(ok(`note ${mark} here`), JSON.stringify(mark)).toBe(false);
+    // Unicode whitespace alone reads blank too (NBSP, em space, narrow NBSP, ideographic space).
+    for (const blank of ["\u00A0", "\u2003 ", "\u202F\u3000"]) expect(ok(blank), JSON.stringify(blank)).toBe(false);
+    expect(ok("a\u00A0b")).toBe(true);
+    // A lone surrogate cannot be stored by PostgreSQL.
+    for (const lone of ["note \uD800", "\uDC00 note"]) expect(ok(lone), JSON.stringify(lone)).toBe(false);
+    // An oversized note is refused by its UTF-16 length before any per-character work, quickly.
+    const started = performance.now();
+    expect(ok("x".repeat(5_000_000))).toBe(false);
+    expect(performance.now() - started).toBeLessThan(200);
   });
   it("the client projection input carries no amount, actor or tenant", () => {
     const ok = { version: "extra-customer.v1", action: "entitlement", jobId: member, requestId: pricer };
