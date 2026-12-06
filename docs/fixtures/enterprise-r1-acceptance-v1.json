@@ -381,14 +381,11 @@
           "steps": [
             11
           ],
-          "expect": "The illustrative fee statement posts nothing: no accrual, top-up, platform invoice or collection, even after retries; an unsupported conversion to paid refuses.",
-          "status": "partial",
+          "expect": "Outside the synthetic practice database every fee derive, accrue and post refuses with FEE_GATE_CLOSED before reading tenant data, so a pilot posts no accrual, top-up, platform invoice or collection, even after retries; the illustrative statement only shows figures. (Practice posting exists inside jobguard_synthetic_demo only.)",
+          "status": "covered",
           "evidence": [
-            "packages/core/src/enterprise-fee-statement.test.ts",
-            "packages/db/test/enterprise-fee-posting.integration.test.ts"
-          ],
-          "dependsOn": [
-            "proof that pilot terms (D16) keep posting off: today posting is refused without finance approval, but an approved statement can post"
+            "packages/db/test/enterprise-fee-production.integration.test.ts",
+            "packages/core/src/enterprise-fee-statement.test.ts"
           ]
         }
       ]
