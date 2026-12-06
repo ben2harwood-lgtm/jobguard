@@ -118,6 +118,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
   // V2-K3: append-only weekly snapshots and local inbox.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2142_v2_friday_update.sql", import.meta.url), "utf8"));
+  // LP11-SCOPE-DEADLOCK (2145): main's worker-scope open, with a cleanup that skips rows another worker holds.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2145_v2_worker_scope_cleanup.sql", import.meta.url), "utf8"));
   // V2-K8 hire records (2152), firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2152_v2_hire.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
