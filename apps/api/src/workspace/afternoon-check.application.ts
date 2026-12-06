@@ -1,5 +1,5 @@
 import { afternoonCheck, type AfternoonCheck, type AfternoonCheckCalendar, type AfternoonCheckFact, type Truth } from "@jobguard/core";
-import { CrewContactRepository, OpenFactRepository, PracticeAccessError, StockRepository, WorkPlanError, WorkPlanRepository,
+import { CrewContactRepository, OpenFactRepository, PracticeAccessError, StockRepository, TaskProgressRepository, WorkPlanError, WorkPlanRepository,
   type OpenFact, type VerifiedTenantContext, type WorkPlan, type WorkPlanEdit } from "@jobguard/db";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
@@ -21,7 +21,10 @@ export const afternoonCheckSwapV1 = z.strictObject({
 });
 export type AfternoonCheckSwapCommand = z.input<typeof afternoonCheckSwapV1>;
 
-/** Whether a work-plan task is recorded as done, by firm and job. V2 has no done record yet (F1 #953), so it answers unknown. */
+/**
+ * Whether a work-plan task is recorded as done, by firm and job, keyed "scopeItemId/taskKey". By default the check
+ * reads F1's builder-recorded progress (Done is true, Blocked is false). Tests may inject another reader.
+ */
 export type TaskCompletion = (tenantId: string, jobId: string) => Promise<Readonly<Record<string, Truth>>>;
 export const noCompletionRecord: TaskCompletion = async () => ({});
 
@@ -47,7 +50,7 @@ export class AfternoonCheckApplication {
 
   constructor(private readonly pool: Pool, private readonly sessionId?: string,
     private readonly adapters: ReadinessAdapters = localV2HolidayAdapters,
-    private readonly completion: TaskCompletion = noCompletionRecord) {
+    private readonly completion?: TaskCompletion) {
     this.access = new PracticeAccess(pool, sessionId);
     this.plans = new WorkPlanRepository(pool);
   }
@@ -87,7 +90,7 @@ export class AfternoonCheckApplication {
       new CrewContactRepository(this.pool).list(context),
       new OpenFactRepository(this.pool).read(context, jobId, { version: "v2-open-fact-query.v1" }),
       plan ? new StockRepository(this.pool).read(context, jobId) : null,
-      this.completion(context.tenantId, jobId),
+      this.completion ? this.completion(context.tenantId, jobId) : new TaskProgressRepository(this.pool).completion(context, jobId),
       readHolidays(this.adapters, "england-and-wales", now.toISOString()),
     ]);
     const calendar: AfternoonCheckCalendar = holidays.state === "known" ? { state: "known",

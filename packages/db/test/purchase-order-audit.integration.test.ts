@@ -57,7 +57,9 @@ beforeAll(async () => {
         // V2-E1 open facts.
         "_v2_open_fact.sql",
         // V2-K3 Friday update, provisioned by the V2 bootstrap.
-        "_v2_friday_update.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_friday_update.sql",
+        // V2-F1 trade progress, provisioned by the V2 bootstrap.
+        "_v2_task_progress.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
       (String(values?.[0]).endsWith("_v2_payment_schedule.sql") || String(values?.[0]).endsWith("_v2_payment_stage_due.sql") ||
@@ -86,6 +88,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
   expect((await admin.query("SELECT to_regclass('app.v2_open_fact') AS fact, to_regclass('app.v2_open_fact_change') AS change")).rows[0]).toEqual({ fact: null, change: null });
+  expect((await admin.query("SELECT to_regclass('app.v2_task_progress') AS progress")).rows[0].progress).toBeNull();
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();

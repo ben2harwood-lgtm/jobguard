@@ -278,3 +278,5 @@ export * from "./v2-friday-update.js";
 export * from "./v2-friday-update-repository.js";
 // V2-E3: stock position.
 export * from "./v2-stock-repository.js";
+// V2-F1: builder-recorded trade progress (observations only).
+export * from "./v2-task-progress-repository.js";

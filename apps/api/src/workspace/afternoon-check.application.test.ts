@@ -1,4 +1,4 @@
-import { CrewContactRepository, OpenFactRepository, StockRepository, WorkPlanError, WorkPlanRepository, type OpenFact } from "@jobguard/db";
+import { CrewContactRepository, OpenFactRepository, StockRepository, TaskProgressRepository, WorkPlanError, WorkPlanRepository, type OpenFact } from "@jobguard/db";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PracticeAccess } from "../practice-access.js";
@@ -49,6 +49,22 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
       { scopeItemId: painting, taskKey: "paint", title: "paint title", state: "waiting", reasons: ["Waiting for a delivery date: Fictional paint"],
         swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 } },
     ]);
+  });
+  it("reads builder-recorded progress by default: a predecessor recorded Done is complete, Blocked is not done", async () => {
+    vi.mocked(WorkPlanRepository.prototype.readCurrent).mockResolvedValue(plan([task(tiling, "tile", "2026-12-10"),
+      task(painting, "paint", "2026-12-11", { dependsOn: [{ scopeItemId: tiling, templateTaskKey: "tile" }] })]) as never);
+    vi.mocked(OpenFactRepository.prototype.read).mockResolvedValue([]);
+    const completion = vi.spyOn(TaskProgressRepository.prototype, "completion").mockResolvedValue({});
+    const progressApp = new AfternoonCheckApplication({} as Pool, "session",
+      new FixtureReadinessAdapters({ weather: [], holidays: [englandAndWalesBankHolidays] }));
+    const paint = async () => (await progressApp.read(job, now)).tasks.find(row => row.taskKey === "paint")!;
+    expect((await paint()).reasons).toContain("Not recorded as done yet: tile title");
+    expect(completion).toHaveBeenCalledWith(context, job);
+    completion.mockResolvedValue({ [`${tiling}/tile`]: true });
+    expect((await paint()).reasons).not.toContain("Not recorded as done yet: tile title");
+    expect((await paint()).state).toBe("ready");
+    completion.mockResolvedValue({ [`${tiling}/tile`]: false });
+    expect(await paint()).toMatchObject({ state: "blocked", reasons: ["tile title is not done"] });
   });
   it("treats a crew ref that is not one of the firm's crew records as no crew", async () => {
     vi.mocked(CrewContactRepository.prototype.list).mockResolvedValue([]);

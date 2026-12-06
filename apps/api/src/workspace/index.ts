@@ -155,3 +155,5 @@ export * from "./friday-update.application.js";
 export * from "./stock.application.js";
 // V2-E4: afternoon check.
 export * from "./afternoon-check.application.js";
+// V2-F1: builder-recorded trade progress.
+export * from "./task-progress.application.js";

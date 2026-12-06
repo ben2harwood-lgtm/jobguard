@@ -95,6 +95,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
   // V2-E3: separate stock deliveries (2126), after D3 material lines.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2126_v2_stock.sql", import.meta.url), "utf8"));
+  // V2-F1: builder-recorded trade progress (2150), after the work plan and scope identity.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2150_v2_task_progress.sql", import.meta.url), "utf8"));
   // V2-D4 crew brief firm lock (2060).
   await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
   // V2-Q92 the firm's price book (2095), after the firm lock.

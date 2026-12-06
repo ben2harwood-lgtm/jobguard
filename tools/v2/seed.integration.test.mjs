@@ -5023,6 +5023,132 @@ test("an open fact can name a custom task or an approved extra's task on the eff
   "an extra with template tasks has no custom task");
 });
 
+// V2-F1 (Q105): builder-recorded progress on planned tasks, and E4's afternoon check reading it. Before the FL block,
+// so FL-F1 has a firm A row to prove. Fixed at 3pm London on Thursday 10 Dec 2026, as E4's cases are.
+const f1Now = new Date("2026-12-10T15:00:00Z");
+// Audit events and progress rows only: reading a plan after a quote save may make the new revision's plan.
+const f1Writes = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.audit_event) AS events,
+  (SELECT count(*)::int FROM app.v2_task_progress) AS progress`)).rows[0];
+async function f1Fixture(localPart = "builder") {
+  const fixture = await e4Fixture(localPart);
+  const paint = (await fixture.read()).tasks.find(task => task.scopeItemId === fixture.decorate.scopeItemId && task.key === "decorating-paint");
+  const edit = async (task, changes) => fixture.edit(planEdit(await fixture.read(), task, changes));
+  // The hall is prepared today and painted tomorrow: the paint task waits on its predecessor being done.
+  await edit(fixture.decorate, { scheduledDate: "2026-12-10" });
+  await edit(paint, { assigneeRef: fixture.tiler.crewId });
+  await edit(paint, { scheduledDate: "2026-12-11" });
+  const progress = async (task, kind, note = "", changes = {}) => {
+    const plan = await fixture.read();
+    const latest = (await fixture.apps.taskProgress.read(fixture.draftJob)).progress
+      .filter(row => row.scopeItemId === task.scopeItemId && row.taskKey === task.key).at(-1);
+    return { version: "v2-task-progress-command.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
+      scopeItemId: task.scopeItemId, taskKey: task.key, expectedVersion: latest?.version ?? 0, kind, note, ...changes };
+  };
+  const paintRow = async () => (await fixture.apps.afternoonCheck.read(fixture.draftJob, f1Now)).tasks
+    .find(row => row.taskKey === "decorating-paint");
+  return { ...fixture, paint, progress, paintRow };
+}
+
+test("F1: Done, Blocked and Changed on a predecessor drive tomorrow's check; each records once, with one audit event", async () => {
+  const fixture = await f1Fixture();
+  const { apps, draftJob, decorate, progress, paintRow } = fixture;
+  const notDoneYet = `Not recorded as done yet: ${decorate.title}`;
+  assert.ok((await paintRow()).reasons.includes(notDoneYet), "with no record the predecessor is an open question");
+
+  const before = await f1Writes();
+  const done = await progress(decorate, "done");
+  const saved = await apps.taskProgress.record(draftJob, done);
+  assert.deepEqual({ ...saved, recordedAt: undefined, actorMembershipId: undefined }, { commandId: done.commandId,
+    quoteRevisionId: done.quoteRevisionId, scopeItemId: decorate.scopeItemId, taskKey: decorate.key, version: 1, kind: "done",
+    note: "", recordedAt: undefined, actorMembershipId: undefined });
+  assert.deepEqual(await f1Writes(), { events: before.events + 1, progress: before.progress + 1 }, "one row and one audit event");
+  const { rows: [event] } = await admin.query(`SELECT event_type, subject_type, subject_ref, payload FROM app.audit_event
+    WHERE payload->'references'->>'commandId' = $1`, [done.commandId]);
+  assert.equal(event.event_type, "v2_task_progress.done");
+  assert.deepEqual([event.subject_type, event.subject_ref], ["job", draftJob]);
+  assert.equal(event.payload.hashes.taskKey.length, 64);
+  // A predecessor recorded Done counts as complete: the open question goes.
+  assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)), "Done clears the predecessor reason");
+
+  // A retry with the same command id replays the saved row and writes nothing; any other field conflicts.
+  const writes = await f1Writes();
+  assert.deepEqual(await apps.taskProgress.record(draftJob, done), saved);
+  await assert.rejects(apps.taskProgress.record(draftJob, { ...done, kind: "blocked", note: "No paint" }),
+    { code: "TASK_PROGRESS_COMMAND_CONFLICT" });
+  // A stale progress version (someone recorded since) is refused, as is Blocked without a reason.
+  await assert.rejects(apps.taskProgress.record(draftJob, { ...done, commandId: randomUUID() }), { code: "TASK_PROGRESS_VERSION_CONFLICT" });
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "   ")), { code: "TASK_PROGRESS_INVALID_COMMAND" });
+  assert.deepEqual(await f1Writes(), writes);
+
+  // Blocked: the predecessor is not done, so tomorrow's paint is blocked by it.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "Filler has not set"));
+  const blocked = await paintRow();
+  assert.equal(blocked.state, "blocked");
+  assert.ok(blocked.reasons.includes(`${decorate.title} is not done`));
+  // Changed says nothing about completion: the predecessor is an open question again.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "changed", "Ceiling added to the prep"));
+  assert.ok((await paintRow()).reasons.includes(notDoneYet));
+  const view = await apps.taskProgress.read(draftJob);
+  assert.deepEqual(view.progress.map(row => [row.taskKey, row.version, row.kind, row.note]), [
+    ["decorating-prepare", 1, "done", ""], ["decorating-prepare", 2, "blocked", "Filler has not set"],
+    ["decorating-prepare", 3, "changed", "Ceiling added to the prep"]]);
+  const { rows: notes } = await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE event_type LIKE 'v2_task_progress.%' AND payload::text LIKE '%Filler has not set%'`);
+  assert.equal(notes[0].n, 0, "the note never enters the audit chain in clear");
+
+  // Over HTTP: the route reads the same view, and recording needs a trusted origin and a fresh version.
+  const http = await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies }));
+  assert.equal(http.version, "v2-task-progress-view.v1");
+  assert.equal(http.progress.length, 3);
+  const stale = await progress(decorate, "done", "", { expectedVersion: 1 });
+  assert.equal((await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies,
+    csrf: fixture.csrfToken, body: stale }), 409)).code, "TASK_PROGRESS_VERSION_CONFLICT");
+  const viaHttp = await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies,
+    csrf: fixture.csrfToken, body: await progress(decorate, "done") }));
+  assert.equal(viaHttp.version, 4);
+  assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)));
+});
+
+test("F1: a stale plan revision or a task off the plan is refused, and a closed job takes no progress", async () => {
+  const { apps, draftJob, decorate, progress, save } = await f1Fixture();
+  const writes = await f1Writes();
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done", "", { quoteRevisionId: randomUUID() })),
+    { code: "TASK_PROGRESS_PLAN_CHANGED" });
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress({ ...decorate, key: "no-such-task" }, "done")),
+    { code: "TASK_PROGRESS_PLAN_CHANGED" });
+  // A command made against the plan before the quote was saved again names an old revision.
+  const old = await progress(decorate, "done");
+  await save(1);
+  await assert.rejects(apps.taskProgress.record(draftJob, old), { code: "TASK_PROGRESS_PLAN_CHANGED" });
+  await plantWorkEvent(draftJob, "closed");
+  try {
+    await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done")), { code: "TASK_PROGRESS_JOB_CLOSED" });
+  } finally {
+    await plantWorkEvent(draftJob, "reopened", (await lastCloseEvent(draftJob)).id);
+  }
+  assert.deepEqual(await f1Writes(), writes, "nothing refused was recorded");
+  // Progress keeps across quote revisions: recorded against the new revision, it counts.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "done"));
+  assert.equal((await apps.taskProgress.read(draftJob)).progress.length, 1);
+});
+
+test("F1: the second firm can't read or record progress on the first firm's job, nor see it in its own check", async () => {
+  const ours = await f1Fixture();
+  await ours.apps.taskProgress.record(ours.draftJob, await ours.progress(ours.decorate, "done"));
+  const outsider = await signIn("second-builder");
+  const theirApps = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  const writes = await f1Writes();
+  await assert.rejects(theirApps.taskProgress.read(ours.draftJob), { code: "NOT_FOUND" });
+  await assert.rejects(theirApps.taskProgress.record(ours.draftJob, await ours.progress(ours.decorate, "blocked", "Not ours")),
+    { code: "NOT_FOUND" });
+  await json(await request(`/api/v2-backend/jobs/${ours.draftJob}/task-progress`, { cookies: outsider.cookies }), 404);
+  assert.deepEqual(await f1Writes(), writes);
+  // The second firm's own job reads none of the first firm's progress.
+  const theirs = await f1Fixture("second-builder");
+  assert.deepEqual((await theirs.apps.taskProgress.read(theirs.draftJob)).progress, []);
+  assert.ok((await theirs.paintRow()).reasons.includes(`Not recorded as done yet: ${theirs.decorate.title}`));
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
