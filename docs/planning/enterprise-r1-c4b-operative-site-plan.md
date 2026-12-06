@@ -1,11 +1,13 @@
-# EP-C4b: a redeemed operative can use the site screens, plus the owner and phone pages (plan, rev 2)
+# EP-C4b: a redeemed operative can use the site screens, plus the owner and phone pages (plan, rev 3)
 
 Status: plan for review. Follows C4 (PR #1213, migration 0792). Closes desktop round 2 P1-1 on #1204, which was narrowed to "do this with the C4 UI", and the C4 UI follow-ups (owner roster screen, phone redeem page, journey test).
-Scope: synthetic demo only, like C4 (`OPERATIVE_SYNTHETIC_ONLY` everywhere else). Migration `0796` (reserved 6 Dec; built on `claude/ep-c4-ui-41auxy`, rev 2 records the built revocation trigger).
+Scope: synthetic demo only, like C4 (`OPERATIVE_SYNTHETIC_ONLY` everywhere else). Migration `0796` (reserved 6 Dec; built on `claude/ep-c4-ui-41auxy`, rev 3 records the deferred revocation trigger built after Neon r2).
 
 ## 1. The gap
 
-A code-only operative who redeems a code gets an identity session (`jobguard_session` cookie, `identity.session` plus `identity.operative_session` bound to one membership). Every contractor site route (`/api/contractor/site/jobs`, log an extra, visits) authenticates through `contractorSessionContext`, which reads the **practice** session cookie `jg_session` (`control_plane.contractor_practice_session`). So a redeemed operative is signed in but cannot see their assigned jobs. The two-hop journey "owner adds operative, operative types code, operative logs an extra" fails at the second hop.
+A code-only operative who redeems a code gets an identity session (`jobguard_session` cookie, `identity.session` plus `identity.operative_session` bound to one membership). Every contractor site route (`/api/contractor/site/jobs`, log an extra, visits) authenticates through `contractorSessionContext`, which reads the **practice** session cookie `jg_session` (`control_plane.contractor_practice_session`). So a redeemed operative is signed in but cannot see their assigned jobs. C4b closes that hop: "owner adds operative, operative types code, operative sees their assigned jobs on the site screen".
+
+**Not in C4b (rev 3, Neon r2):** attaching a photo on `/site/extra` goes through `POST /api/northside/photo`, which works only for the made-up Northside practice company (`app.northside_run`, 0165/0167 refuse any company with real sign-in rows). A company whose owner signs in through `/api/auth/session` therefore cannot attach the practice photo, so "log an extra with a photo" is not part of this journey. That is a separate piece, **C4c: site photo evidence for a real-sign-in company** (a contractor-session photo upload that feeds `photoEvidenceId`), recorded in the follow-ups. The server already accepts a site extra without a photo; the C4b db test logs one as the redeemed operative to prove hop 2 at the server.
 
 ## 2. Options considered
 
@@ -20,8 +22,8 @@ A code-only operative who redeems a code gets an identity session (`jobguard_ses
   - refuses if that identity session already has a link;
   - inserts `control_plane.contractor_practice_session` for the operative's membership, digest from the existing `app.contractor_practice_session_digest(p_practice)`, `expires_at` equal to the identity session's expiry (12 h);
   - records the link in a new `identity.operative_site_session(identity_session_id PK, practice_session_digest UNIQUE, tenant_id, membership_id, created_at)` with FKs to `identity.operative_session`, the practice session digest and `app.membership`; RLS on, no grants.
-- The app generates the practice token with `randomUUID()`, the same as today's practice sessions. The redeem route sets both cookies, with the same flags as their existing issuers and a 12 h `maxAge` (this also fixes the Neon LATER on #1213: the cookie lived 24 h while the session lived 12 h).
-- **Revocation follows the identity session, in the database (rev 2):** an `AFTER UPDATE OF revoked_at` trigger on `identity.session` (`identity.operative_site_session_end`, fires only when `revoked_at` goes from null to set) revokes the linked live practice session in the same transaction. The practice session guard needs a `contractor.practice_session.revoked` audit event for that update, so the trigger seals it through an unbound-audit scope like 0765's visit refusals (`control_plane.lp11_operative_site_scope` UNLOGGED by transaction id, `app.lp11_operative_site_tenant`, and three policies limited to that event name and subject type). Every path that revokes the identity session therefore ends site access too, with no app change per path:
+- The app generates the practice token with `randomUUID()`, the same as today's practice sessions. The redeem route sets both cookies and clears any `jg_practice_pair` cookie left on a shared browser, with the same flags as their existing issuers and a 12 h `maxAge` (Next.js `cookies.set` takes seconds, `43200`; Express `maxAge` is milliseconds, so the value is set per framework) (this also fixes the Neon LATER on #1213: the cookie lived 24 h while the session lived 12 h).
+- **Revocation follows the identity session, in the database, at commit (rev 3):** a `DEFERRABLE INITIALLY DEFERRED` constraint trigger on `identity.session` (`identity.operative_site_session_end`, `AFTER UPDATE OF revoked_at`, fires only when `revoked_at` goes from null to set) revokes the linked live practice session **at COMMIT**. Deferring it means the audit head is locked last, after every domain lock the transaction takes (a replacing redeem's new identity and practice sessions; every row of a multi-row sign-out), as AGENTS.md 5.4 requires; an immediate row trigger would take `audit_head FOR UPDATE` first. The practice session guard (0765) needs a `contractor.practice_session.revoked` audit event for that update. The trigger seals it through **0765's own practice-revocation scope**, `control_plane.lp11_practice_revoke_audit`, keyed by `(transaction_id, session_id)`, which the audit writer and integrity policies already admit through `app.lp11_practice_revoke_event`. The revocation queues 0765's deferred audit check behind it in the same commit, and that check deletes the scope row once it has found the event, so two or more sessions revoked in one transaction each get their own row and nothing is left behind. The only addition is an audit-head policy, `lp11_operative_site_head` (`app.lp11_operative_site_head(tenant)`, true only for a tenant with a pending revocation row in this transaction). The trigger revokes at its own `clock_timestamp()` reading and only a session that is unrevoked, unexpired and created before that reading, so revoking an already-expired identity session is a no-op rather than a guard error. Every path that revokes the identity session therefore ends site access too, with no app change per path:
   - **Sign out everywhere** (`identity.operative_sign_out_everywhere`);
   - **Sign-out on the phone** (`/api/auth/signout`, which also clears both cookies);
   - **Removing the operative** (member remove) and **invalidate all sessions**;
@@ -42,7 +44,7 @@ A code-only operative who redeems a code gets an identity session (`jobguard_ses
 - **Phone redeem:** `/sign-in/operative`.
   - One text field labelled "Your sign-in code", with `autocomplete="one-time-code"`, `autocapitalize="characters"` and `spellcheck=false`. Spaces, hyphens, lower case and I/L/O are accepted (the server already normalises them).
   - If a session is live on the phone, its CSRF token is sent; otherwise none.
-  - Success goes to `/site/extra`. `INVALID_CODE` reads "That code didn't work. Check it with whoever gave it to you; each code works once and expires." `RATE_LIMITED` reads "Too many tries from here. Wait a few minutes."
+  - Success goes to `/site/extra`, where the operative sees their assigned jobs (the photo step there is Northside-only; see C4c in section 1). `INVALID_CODE` reads "That code didn't work. Check it with whoever gave it to you; each code works once and expires." `RATE_LIMITED` reads "Too many tries from here. Wait a few minutes."
 - Both pages target WCAG 2.2 AA (axe plus keyboard, as F8) at 360 and 1280 widths.
 
 ## 5. Tests
@@ -50,20 +52,23 @@ A code-only operative who redeems a code gets an identity session (`jobguard_ses
 - **db (real PostgreSQL):**
   - redeem then site session mints exactly one linked practice session with the same expiry;
   - `contractorSessionContext` on it resolves the operative's membership, and `assignedJobs` lists only their assignments;
+  - the redeemed operative logs a site extra without a photo through the server (hop 2 at the server; the photo step is C4c);
   - sign-out-everywhere, operative removal, membership revocation and phone sign-out each make the next `assignedJobs` refuse;
+  - one statement that revokes two linked phones of the same operative revokes both at commit, writes two audit events, and leaves no `lp11_practice_revoke_audit` rows; the trigger is deferrable and initially deferred;
   - the shared-phone case;
-  - the definer refuses an identity session that is not an operative session, one older than a minute, or a second mint for the same session;
+  - the definer refuses an identity session that is not an operative session, one committed by an earlier transaction (even under a second old: the `xmin` rule, not an age), or a second mint for the same session;
   - runtime, worker and PUBLIC cannot execute it;
   - 0796 proof, later-empty-tables (both new tables) and the purchase-order-audit skip are added.
 - **api/web:** the redeem route sets both cookies with 12 h `maxAge`; sign-out clears both; route tests cover each refusal code mapping.
-- **e2e (mocked transport):** the owner adds an operative and sees the code once; the operative redeems on a 360-wide phone and lands on the site screen; axe and keyboard on both pages.
+- **e2e (mocked transport):** the owner adds an operative and sees the code once; the operative redeems on a 360-wide phone and lands on the site screen with their assigned jobs; axe and keyboard on both pages. The mocked journey does not claim a photo or a logged extra (C4c).
 
 ## 6. Decisions (builder)
 
 1. Minting a practice session reuses all existing contractor authorisation, so there is no second principal on 66 routes.
 2. The practice session's life is capped by the identity session. Its revocation paths are listed explicitly and each one is tested.
 3. The code is shown once and never stored in the browser. Reloading loses it, and issuing a new one is the recovery.
-4. Pilot and production stay refused (C4's synthetic-only rule) until the approved pilot entitlement path exists.
+4. Photo evidence for a real-sign-in company is C4c, not C4b: the journey ends at "sees assigned jobs" in the browser, and the server-side log is proven without a photo.
+5. Pilot and production stay refused (C4's synthetic-only rule) until the approved pilot entitlement path exists.
 
 ## 7. Review route
 
