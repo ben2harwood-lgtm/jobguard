@@ -350,7 +350,7 @@ it("the SSO/SCIM block backfill sees every tenant when run as the deployed migra
     else await db.owner.query("INSERT INTO identity.scim2_binding(tenant_id,id,connection_id,enabled,token_hash,expires_at) VALUES($1,$2,$3,true,$4,clock_timestamp()+interval '1 day')",
       [t,randomUUID(),connection,randomBytes(32).toString("hex")]);
   }
-  const migration = (await import("node:fs/promises")).readFile(new URL("../migrations/0792_operative_access_codes.sql", import.meta.url), "utf8");
+  const migration = (await import("node:fs/promises")).readFile(new URL("../migrations/0796_operative_access_codes.sql", import.meta.url), "utf8");
   const sql = await migration, backfill = sql.slice(sql.indexOf("-- C4_BACKFILL_BEGIN"), sql.indexOf("-- C4_BACKFILL_END"));
   const c = await db.owner.connect();
   try {

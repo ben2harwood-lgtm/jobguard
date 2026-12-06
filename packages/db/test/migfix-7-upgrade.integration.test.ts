@@ -452,8 +452,8 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const heldPriceCorrectionSql = await readFile(new URL("../migrations/0790_extra_held_price_correction.sql", import.meta.url), "utf8");
   for (const match of heldPriceCorrectionSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
-  // C4 (0792) succeeds the membership readers (code-only operatives have no email; a code session yields only its bound membership); catalogue metadata is checked above.
-  const operativeAccessSql = await readFile(new URL("../migrations/0792_operative_access_codes.sql", import.meta.url), "utf8");
+  // C4 (0796, was 0792) succeeds the membership readers (code-only operatives have no email; a code session yields only its bound membership); catalogue metadata is checked above.
+  const operativeAccessSql = await readFile(new URL("../migrations/0796_operative_access_codes.sql", import.meta.url), "utf8");
   for (const match of operativeAccessSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.

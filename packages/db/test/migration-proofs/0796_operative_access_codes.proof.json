@@ -1,5 +1,5 @@
 {
-  "migration": "0792_operative_access_codes.sql",
+  "migration": "0796_operative_access_codes.sql",
   "lp0": [
     {
       "section": "groups",
@@ -26,7 +26,7 @@
           "LP-12": "Identity entry-point definer custody reviewed."
         },
         "sources": [
-          "packages/db/migrations/0792_operative_access_codes.sql",
+          "packages/db/migrations/0796_operative_access_codes.sql",
           "apps/api/src/auth/operative-access.ts"
         ],
         "tests": [
@@ -56,7 +56,7 @@
           "LP-12": "Identity entry-point definer custody reviewed."
         },
         "sources": [
-          "packages/db/migrations/0792_operative_access_codes.sql",
+          "packages/db/migrations/0796_operative_access_codes.sql",
           "apps/api/src/auth/operative-access.ts"
         ],
         "tests": [
