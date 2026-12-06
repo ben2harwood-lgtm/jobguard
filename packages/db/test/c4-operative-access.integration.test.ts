@@ -466,6 +466,12 @@ it("C4b: the link refuses outside the redeem transaction, twice, for a non-code 
   const plain = await redeem(a.code.selector, a.code.secret);
   // A code session redeemed in an earlier transaction cannot be linked later.
   await expect(tx(c => c.query("SELECT identity.operative_site_session($1,$2)", [plain.session, randomUUID()]))).rejects.toMatchObject({ code: "42501" });
+  // A no-op update by the identity role gives that older session a current xmin, but its code was not consumed here.
+  await expect(tx(async c => {
+    expect((await c.query("UPDATE identity.session SET revoked_at=revoked_at WHERE id=$1", [plain.session])).rowCount).toBe(1);
+    await c.query("SELECT identity.operative_site_session($1,$2)", [plain.session, randomUUID()]);
+  })).rejects.toMatchObject({ code: "42501" });
+  expect((await db.owner.query("SELECT count(*)::int n FROM identity.operative_site_session WHERE identity_session_id=$1", [plain.session])).rows[0].n).toBe(0);
   // An ordinary (email) identity session is not a code session.
   await expect(tx(c => c.query("SELECT identity.operative_site_session($1,$2)", [o.sessionId, randomUUID()]))).rejects.toMatchObject({ code: "42501" });
   const again = await issue(o, a.result.membershipId);

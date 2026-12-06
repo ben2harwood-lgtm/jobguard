@@ -137,7 +137,7 @@
         "otherExecute": [
           "jobguard_identity"
         ],
-        "definitionSha256": "da43bf78febb4427a1a2e6669564218d376a76b47f58df4f7097c30dda624525",
+        "definitionSha256": "cd3beb821850f1a387f98ee00548148e650b15badd6d89a6e392f99b2aef5d10",
         "staticWrites": [
           "control_plane.contractor_practice_session",
           "identity.operative_site_session"

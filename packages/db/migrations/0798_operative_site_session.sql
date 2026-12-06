@@ -23,7 +23,10 @@ REVOKE ALL ON identity.operative_site_session FROM PUBLIC,jobguard_runtime,jobgu
 -- Called by the redeem path right after identity.operative_redeem_finish answered 'session', in the
 -- same transaction. The identity session must be a code session created by THIS transaction (its
 -- identity.session row's xmin is the current transaction id; a successful redeem deletes its window
--- row, so the window cannot prove it), live, and not linked yet.
+-- row, so the window cannot prove it), live, and not linked yet. jobguard_identity may UPDATE
+-- identity.session (revoked_at), so a no-op update could also give an older session a current xmin:
+-- the source access code must therefore have been consumed by THIS transaction too, and only the
+-- redeem definer can write that row (0797 revokes every table privilege on it).
 CREATE FUNCTION identity.operative_site_session(p_identity_session uuid,p_practice uuid)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE os identity.operative_session; s identity.session; made_here boolean; d char(64); reading timestamptz;
@@ -32,6 +35,10 @@ BEGIN
  SELECT * INTO os FROM identity.operative_session o WHERE o.session_id=p_identity_session;
  SELECT * INTO s FROM identity.session x WHERE x.id=p_identity_session FOR UPDATE;
  SELECT x.xmin::text=(pg_current_xact_id()::text::numeric % 4294967296)::text INTO made_here FROM identity.session x WHERE x.id=p_identity_session;
+ IF made_here IS TRUE THEN
+  SELECT a.consumed_at IS NOT NULL AND a.xmin::text=(pg_current_xact_id()::text::numeric % 4294967296)::text INTO made_here
+   FROM identity.operative_access_code a WHERE a.id=os.source_code_id;
+ END IF;
  reading:=clock_timestamp();
  IF p_practice IS NULL OR os.session_id IS NULL OR s.id IS NULL OR s.revoked_at IS NOT NULL OR s.expires_at<=reading
   OR made_here IS NOT TRUE
