@@ -125,3 +125,27 @@ it.each(["pending","retryable"])("LATER-SAFETY-81 lapsed %s approval allows fres
  expect((await c.admin.query("SELECT status FROM app.action_outbox WHERE id=$1",[first.outboxActionId])).rows).toEqual([{status}]);
  expect((await c.admin.query("SELECT status FROM app.action_outbox WHERE id=$1",[renewed.outboxActionId])).rows).toEqual([{status:"succeeded"}]);
 });
+// H3-7.1 (docs/planning/enterprise-r1-h3-acceptance-v1.md; H1 step 12): finance export authority revoked while an approved export
+// delivery is still pending (never tried) or retryable (tried once). The next attempt re-checks authority: it is refused before the
+// adapter runs, the outbox row keeps its state, and the revoked finance member cannot approve a fresh delivery either.
+it.each(["pending","retryable"])("H3-7.1 a %s export delivery is refused once the approving finance grant is revoked, without calling the adapter",async(status)=>{
+ const own=await world(c),batch=await own.exported(),view=await own.repo.read(own.ctx,own.session,own.s.jobId);
+ const input={version:"billing-approve-delivery.v1",commandId:randomUUID(),batchId:batch.batchId,channel:"fake_api",destination:"fictional.invalid",contentHash:view.exports[0]!.jsonHash,expiresAt:new Date(Date.now()+3600000).toISOString()};
+ const approved=await own.repo.approveDelivery(own.ctx,own.session,own.s.jobId,input);
+ let calls=0;
+ const adapter:OutboundAdapter={name:"fake_api",supportsProviderDeduplication:true,async deliver(){calls++;return {kind:"retryable",code:"FICTIONAL_RETRY"};},async reconcile(){return "succeeded";}};
+ const executor=new ContractorBillingDelivery(c.runtime,new Map([[adapter.name,adapter]]));
+ if(status==="retryable"){
+  await executor.execute(own.ctx,own.session,own.s.jobId,approved.outboxActionId);expect(calls).toBe(1);
+  // Make the retry due, so the refusal below is authority and not the one-minute backoff.
+  await c.admin.query("UPDATE app.action_outbox SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE id=$1",[approved.outboxActionId]);
+ }
+ expect((await c.admin.query("SELECT status FROM app.action_outbox WHERE id=$1",[approved.outboxActionId])).rows).toEqual([{status}]);
+ await c.admin.query("INSERT INTO app.role_grant_revocation(tenant_id,id,grant_id) VALUES($1,$2,$3)",[own.w.p.tenantId,randomUUID(),own.w.members.finance.grant]);
+ const before=calls;
+ expect(await code(executor.execute(own.ctx,own.session,own.s.jobId,approved.outboxActionId))).toBe("BILLING_FORBIDDEN");
+ expect(calls).toBe(before);
+ expect((await c.admin.query("SELECT status FROM app.action_outbox WHERE id=$1",[approved.outboxActionId])).rows).toEqual([{status}]);
+ expect(await code(own.repo.approveDelivery(own.ctx,own.session,own.s.jobId,{...input,commandId:randomUUID()}))).toBe("BILLING_FORBIDDEN");
+ expect((await c.admin.query("SELECT count(*)::int n FROM app.action_outbox WHERE tenant_id=$1 AND action_type='billing_export'",[own.w.p.tenantId])).rows).toEqual([{n:1}]);
+});

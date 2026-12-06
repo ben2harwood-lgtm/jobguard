@@ -10,7 +10,7 @@ This contract settles three things the R1 plan gives to A3:
 
 ## 1. Pricing wording reconciled
 
-`extra-approval-chain-v1.md` and `extra-approval-v1.md` still list Q01 (pricing) and Q03 (applicable contract) as held. For made-up data they are settled:
+`extra-approval-chain-v1.md` and `extra-approval-v1.md` once listed Q01 (pricing) and Q03 (applicable contract) as held; they now point here. For made-up data they are settled:
 
 - **Q01** by [extra-price-rules-v1.md](extra-price-rules-v1.md) (one whole-pence net, surveyor only, revisions never edit) and [extra-price-rules-v2.md](extra-price-rules-v2.md) (every price states its basis; server-priced rate codes; v1 commands refused `BASIS_REQUIRED` and replayed only).
 - **Q03** by extra-price-rules-v1.md (the contract version bound to the job's current ordered work-order revision).
@@ -32,7 +32,7 @@ One extra's claim record, as one UTF-8 JSON document, version `extra-claim-expor
 | `exportedAt` | Server time of the read, ISO 8601 UTC. |
 | `exportedByMembershipId` | The caller's membership. |
 | `environment` | `synthetic_demo` until a gate opens. |
-| `sha256` | SHA-256 (lowercase hex) of the canonical JSON of `record`, so a copy can be checked later against a fresh read of the same record. Canonical JSON here means: UTF-8, no whitespace, object keys sorted by UTF-16 code unit (not by locale), members with no value left out, arrays kept in order, strings and numbers as `JSON.stringify` writes them. |
+| `sha256` | SHA-256 (lowercase hex) of the canonical JSON of `record`, so a copy can be checked later against a fresh read of the same record. Canonical JSON here means: UTF-8, no whitespace, object keys sorted by UTF-16 code unit (not by locale), members with no value left out, arrays kept in order, strings and numbers as `JSON.stringify` writes them. Only JSON values are digested: a value JSON cannot hold exactly (a non-finite number, a date or other non-plain object, an empty array slot) is refused, never replaced by a stand-in. |
 
 The export is the record, not a new projection. It cannot show anything the screen does not show to that caller, and it can never disagree with the screen at the same moment.
 
