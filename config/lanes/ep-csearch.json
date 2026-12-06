@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-csearch": {
+      "branches": [
+        "claude/ep-csearch-s2upkz"
+      ],
+      "note": "F5 'searchable': a contractor claim search (extra-claim-search.v1) listing every extra on the caller's covered jobs, open or closed, newest first, so a paid, withdrawn, credited or duplicate extra's claim record can be found. Same callers and scope as the claim record (gated as claim_record through app.cr_read_scope), the work list's filters plus status and a 1-200 limit with truncated. Core schema, db repository read, web GET route, separation registry entry, contract section 4a. No migration.",
+      "allow": [
+        "apps/api/src/contractor/separation-registry.test.ts",
+        "apps/web/app/api/contractor/extra-claim-search/route.ts",
+        "apps/web/app/api/contractor/extra-work-list/route.test.ts",
+        "apps/web/app/api/contractor/extra-work-list/transport.ts",
+        "docs/contracts/extra-commercial-reads-v1.md",
+        "docs/operations/enterprise-real-data-route-inventory.md",
+        "packages/core/src/extra-commercial-reads.test.ts",
+        "packages/core/src/extra-commercial-reads.ts",
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts"
+      ]
+    }
+  }
+}
