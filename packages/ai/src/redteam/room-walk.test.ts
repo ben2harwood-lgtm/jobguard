@@ -22,6 +22,11 @@ describe("a spoken walk that leaves a room and comes back", () => {
     ["punctuated", "Kitchen. Fit four new door handles at thirty pounds each. Now the hall. Skim the ceiling for two hundred pounds. Back in the kitchen. Seal the worktop for sixty pounds."],
     ["digits", "In the kitchen fit 4 new door handles at £30 each. Now the hall, skim the ceiling for £200. Back in the kitchen, seal the worktop for £60."],
     ["on-device words, no punctuation", "kitchen fit four new door handles at thirty pounds each now the hall skim the ceiling for two hundred pounds back in the kitchen seal the worktop for sixty pounds"],
+    // Hosted speech (Cloudflare) adds punctuation and digits; commas can cut a room-change word off ("Now, the hall").
+    ["hosted, commas", "Kitchen, fit 4 new door handles at 30 pounds each. Now, the hall, skim the ceiling for 200 pounds. Back in the kitchen, seal the worktop for 60 pounds."],
+    ["hosted, room said after the cue", "In the kitchen, fit four new door handles at £30 each. Walking into the hall now. Skim the ceiling for £200. Back in the kitchen, seal the worktop for £60."],
+    // The live preview walk on 6 Dec, word for word as Cloudflare heard it (it wrote "60 pound", singular).
+    ["hosted, live preview walk", "I'm in the kitchen now. Fit 4 door handles at 30 pounds each. Walking into the hall now. Paint the ceiling for 200 pounds. Back in the kitchen. Seal the worktop for 60 pound."],
     ["moving on", "in the kitchen fit four new door handles at thirty pounds each moving on to the hall skim the ceiling for two hundred pounds back into the kitchen seal the worktop for sixty pounds"],
   ] as const)("keeps three rows in the right rooms with their prices (%s)", async (_name, text) => {
     for (const { lines } of await read(text)) {
@@ -56,6 +61,11 @@ describe("a spoken walk that leaves a room and comes back", () => {
     for (const { lines, questions } of await read(text)) {
       expect(questions.some(question => /read as the hall/u.test(question))).toBe(false);
       expect(lines.every(line => !/\n/u.test(line.description))).toBe(true);
+    }
+  });
+  it("prices a singular \"pound\" only at the end of a price, never as a size (\"a 25 pound bag\")", async () => {
+    for (const { lines } of await read("Paint the fence for 60 pound. Buy a 25 pound bag of cement and fit the gate for 40 pounds.")) {
+      expect(lines.map(line => line.price)).toEqual([6000, null, 4000]);
     }
   });
 });
