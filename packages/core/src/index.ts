@@ -199,3 +199,4 @@ export * from "./snag.js";
 
 export * from "./variation-register.js";
 export * from "./extra-commercial-reads.js";
+export * from "./connector-exceptions.js";
