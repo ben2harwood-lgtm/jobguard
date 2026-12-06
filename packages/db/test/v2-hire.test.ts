@@ -21,6 +21,10 @@ describe("V2-K8 exact dates and money", () => {
       expect(hireNeededAfter({ ...item, status, neededUntil: "2026-11-02" }, ["2026-11-03"], "2026-11-05")).toBeNull();
     }
     expect(hireNeededAfter({ ...item, tasks: [] }, [], "2026-11-05")).toBeNull();
+    // A future needed-until holds back a reminder from finished linked work; on its own day it is still needed.
+    expect(hireNeededAfter({ ...item, neededUntil: "2026-11-09" }, ["2026-11-03"], "2026-11-05")).toBeNull();
+    expect(hireNeededAfter({ ...item, neededUntil: "2026-11-05" }, ["2026-11-03"], "2026-11-05")).toBeNull();
+    expect(hireNeededAfter({ ...item, neededUntil: "2026-11-04" }, ["2026-11-03"], "2026-11-05")).toBe("2026-11-04");
   });
   it("prorates in exact integer pence, clamps future bookings, freezes when off hire", () => {
     expect(approximateHireCost(item, "2026-11-08")).toBe("100.01");

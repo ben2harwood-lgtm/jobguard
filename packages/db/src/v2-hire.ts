@@ -42,6 +42,8 @@ export class HireError extends Error {
 export function hireNeededAfter(item: HireState, dates: (string | null)[], today: string): string | null {
   if (item.status !== "on_hire") return null;
   if (item.neededUntil !== null && item.neededUntil < today) return item.neededUntil;
+  // A later "needed until" the builder typed keeps the hire until then, even when linked work has finished.
+  if (item.neededUntil !== null) return null;
   if (!item.tasks.length || dates.length !== item.tasks.length || dates.some(date => date === null || date >= today)) return null;
   return dates.reduce<string>((last, date) => date! > last ? date! : last, "");
 }

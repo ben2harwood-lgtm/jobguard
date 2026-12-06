@@ -5095,6 +5095,25 @@ test("V2-K8: every hire command persists one audit event, replays nothing, and r
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+// #1279 pre-review P2: the hire GET only reads the plan (C9), so a job with no plan yet can still record hire.
+test("V2-K8: listing hire never makes a work plan, and a job with no plan can still record hire", async () => {
+  const { draftJob, sessionId } = await draftForPlan();
+  const plans = async () => Number((await admin.query("SELECT count(*) FROM app.v2_work_plan WHERE job_id=$1", [draftJob])).rows[0].count);
+  assert.equal(await plans(), 0);
+  const app = createWorkspaceApplication({ pool: runtime, sessionId }).hires;
+  const empty = await app.list(draftJob);
+  assert.deepEqual(empty.tasks, []);
+  assert.deepEqual(empty.items, []);
+  const id = randomUUID();
+  await app.command(draftJob, hireCommand("add", id, 0, { details: { ...hireDetails, neededUntil: "2026-01-03" } }));
+  await assert.rejects(app.command(draftJob, hireCommand("link", id, 1, { tasks: [{ quoteRevisionId: randomUUID(),
+    scopeItemId: randomUUID(), templateTaskKey: "tiling" }] })), { code: "HIRE_TASK_NOT_FOUND" });
+  const [item] = (await app.list(draftJob)).items;
+  assert.equal(item.hireId, id);
+  assert.equal(item.neededAfter, "2026-01-03");
+  assert.equal(await plans(), 0, "neither the list nor a hire command makes the plan");
+});
+
 test("V2-K8: a linked task's date comes from the current plan after a new quote revision", async () => {
   const { draftJob, sessionId, lines, save, read, edit } = await draftForPlan();
   let plan = await read();

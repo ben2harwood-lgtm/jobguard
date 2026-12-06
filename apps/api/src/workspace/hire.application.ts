@@ -1,4 +1,4 @@
-import { HireRepository, HireError, PracticeAccessError, hireCommandV1 } from "@jobguard/db";
+import { HireRepository, HireError, PracticeAccessError, WorkPlanError, hireCommandV1 } from "@jobguard/db";
 import type { Pool } from "pg";
 import { WorkPlanApplication } from "./work-plan.application.js";
 import { PracticeAccess } from "../practice-access.js";
@@ -19,21 +19,31 @@ export class HireApplication {
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
     return this.access.job(jobId);
   }
-  private plan(jobId: string) {
-    return new WorkPlanApplication(this.pool, this.sessionId).read(jobId, { version: "work-plan-query.v1" });
+  // C9: reads the plan only. It never makes one (making a plan is the work plan's own explicit command).
+  // Null when the job has no current quote revision or no plan yet: hires can still be recorded, with no
+  // tasks to link.
+  private async plan(jobId: string) {
+    try {
+      return await new WorkPlanApplication(this.pool, this.sessionId).view(jobId, { version: "work-plan-query.v1" });
+    } catch (error) {
+      if (error instanceof WorkPlanError && ["QUOTE_REVISION_NOT_FOUND", "WORK_PLAN_DRAFT_REQUIRED"].includes(error.code)) return null;
+      throw error;
+    }
   }
   async list(jobId: string) {
     const { context } = await this.authorize(jobId);
     const plan = await this.plan(jobId);
-    return { environment: "synthetic_demo", tasks: plan.tasks.map(task => ({ quoteRevisionId: plan.quoteRevisionId,
-      scopeItemId: task.scopeItemId, templateTaskKey: task.key, title: task.title })), items: await this.hires.list(context, jobId, this.sessionId!, new Date(), plan) };
+    return { environment: "synthetic_demo", tasks: (plan?.tasks ?? []).map(task => ({ quoteRevisionId: plan!.quoteRevisionId,
+      scopeItemId: task.scopeItemId, templateTaskKey: task.key, title: task.title })),
+      items: await this.hires.list(context, jobId, this.sessionId!, new Date(), plan ?? undefined) };
   }
   async command(jobId: string, raw: unknown) {
     const { context } = await this.authorize(jobId);
     const parsed = hireCommandV1.safeParse(raw);
     if (!parsed.success) throw new HireError("HIRE_INVALID");
     // A link is checked against the same plan the panel offers, approved extras included.
-    const offered = parsed.data.action === "link" ? await this.plan(jobId) : undefined;
+    // With no plan there is nothing to offer, so any task link is refused as not found.
+    const offered = parsed.data.action === "link" ? await this.plan(jobId) ?? { quoteRevisionId: "", tasks: [] } : undefined;
     return this.hires.command(context, jobId, this.sessionId!, parsed.data, offered);
   }
 }
