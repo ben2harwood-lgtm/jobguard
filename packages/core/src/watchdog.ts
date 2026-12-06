@@ -270,6 +270,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/contractor/jobs/[id]/site-extras/[extraId]/entitlement": "pre_live_allowed",
   // EP-CC-S2b: thin adapter over RejectExtra (reject-extra.v2), the same class as the command.
   "/api/contractor/jobs/[id]/site-extras/[extraId]/reject": "pre_live_allowed",
+  // EP-CC-X1: the claim export is a POST only because it writes one audit event; it changes no job state, like the claim-record read.
+  "/api/contractor/jobs/[id]/site-extras/[extraId]/claim-export": "pre_live_allowed",
   "command:RecordExtraProceed": "pre_live_allowed",
   "command:RecordSiteSupervisorQuery": "pre_live_allowed",
   "command:RecordOfficeExtra": "pre_live_allowed",

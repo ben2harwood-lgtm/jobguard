@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1,
-  ExtraCommercialReadError, clientEntitlementInputV1, type ExtraWorkInput,
+  ExtraCommercialReadError, claimExportCanonicalJson, extraWorkActionWritersV1, clientEntitlementInputV1, extraWorkActionsV1, type ExtraWorkAction, type ExtraWorkInput,
 } from "./extra-commercial-reads.js";
+import { contractorPermissionMatrix, type ContractorRole } from "./contractor.js";
 
 const member = "11111111-1111-4111-8111-111111111111", pricer = "22222222-2222-4222-8222-222222222222";
 const p = (n: number | bigint, d: number | bigint = 1) => ({ numerator: String(n), denominator: String(d) });
@@ -49,6 +50,26 @@ describe("work list: one state per open extra", () => {
   });
   it("covers every state in the precedence table", () => {
     expect(new Set(cases.map(c => c[2]))).toEqual(new Set(extraWorkStatesV1));
+  });
+  // F4 release test (ENTERPRISE-R1-F section 4.4): every action offered is one its owner role can already perform, by the writer
+  // checks in extraWorkActionWritersV1 (pinned against the live SQL by packages/db/test/extra-work-writers.integration.test.ts).
+  const writers = extraWorkActionWritersV1;
+  it("F4 release: every open extra has an owner and a next action that each owner role can already perform", () => {
+  const correct = base({ entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } });
+    const offered = [...cases.map(c => c[1]), correct, base({ lifecycle: "rejected", entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } })];
+    const seen = new Set<string>();
+    for (const input of offered) {
+      const r = classifyExtraWork(input);
+      if (!r.open) throw new Error("expected an open extra");
+      expect(r.ownerRoles.length, r.state).toBeGreaterThan(0);
+      seen.add(r.nextAction);
+      const w = writers[r.nextAction];
+      for (const role of r.ownerRoles) {
+        expect(w.roles, `${r.state}: ${w.writer} does not accept ${role}`).toContain(role);
+        expect(contractorPermissionMatrix[role as ContractorRole], `${r.state}: ${role} lacks ${w.permission} for ${w.writer}`).toContain(w.permission);
+      }
+    }
+    expect(seen).toEqual(new Set(extraWorkActionsV1));
   });
   it("closes withdrawn, duplicate, paid, credited-in-full and billing-rejected extras", () => {
     expect(state(base({ lifecycle: "withdrawn" }))).toBe("closed:withdrawn");
@@ -271,5 +292,20 @@ describe("read roles and queries", () => {
     const ok = { version: "extra-customer.v1", action: "entitlement", jobId: member, requestId: pricer };
     expect(clientEntitlementInputV1.safeParse(ok).success).toBe(true);
     for (const key of ["netPence", "actorMembershipId", "tenantId", "clientId", "extraId"]) expect(clientEntitlementInputV1.safeParse({ ...ok, [key]: member }).success).toBe(false);
+  });
+});
+
+describe("CC-X1 claim export digest form (extra-claim-export-v1 section 2.1)", () => {
+  it("sorts keys by UTF-16 code unit, never locale order, drops undefined members and keeps arrays in order", () => {
+    expect(claimExportCanonicalJson({ a: 1, Z: [2, { b: null, B: "x" }] })).toBe('{"Z":[2,{"B":"x","b":null}],"a":1}');
+    // Locale order would put "é" before "z"; code-unit order puts it after (U+00E9 > U+007A).
+    expect(claimExportCanonicalJson({ "é": 1, z: 2, gone: undefined })).toBe('{"z":2,"é":1}');
+    expect(claimExportCanonicalJson([3, "two", null, true])).toBe('[3,"two",null,true]');
+    expect(claimExportCanonicalJson("plain")).toBe('"plain"');
+  });
+  it("gives the same text for the same record whatever order its keys were built in", () => {
+    const a = { record: { extraId: "x", events: [{ at: "2026-12-05", kind: "logged" }] }, version: 1 };
+    const b = { version: 1, record: { events: [{ kind: "logged", at: "2026-12-05" }], extraId: "x" } };
+    expect(claimExportCanonicalJson(a)).toBe(claimExportCanonicalJson(b));
   });
 });
