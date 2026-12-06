@@ -41,6 +41,8 @@ export function v2JobProfit(quotedPence: string | null, extrasPence: string, cos
     notice: "Costs recorded so far only.",
     summary: priced
       ? `Quoted ${pounds(quoted)}, approved extras ${pounds(extras)}, job total ${pounds(total)}, recorded costs so far ${pounds(costs)} (${percent}% spent so far), ${pounds(left!)} left in the budget. All figures ex-VAT.`
-      : `No accepted price yet. Recorded costs so far ${pounds(costs)} (ex-VAT).`,
+      : quoted !== null && quoted > 0n && total !== null
+        ? `Quoted ${pounds(quoted)}, approved extras ${pounds(extras)}, job total ${pounds(total)}. With no job total above zero there is no budget to measure. Recorded costs so far ${pounds(costs)} (ex-VAT).`
+        : `No accepted price yet. Recorded costs so far ${pounds(costs)} (ex-VAT).`,
   });
 }

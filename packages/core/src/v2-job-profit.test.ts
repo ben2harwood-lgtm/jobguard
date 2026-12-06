@@ -19,7 +19,12 @@ describe("V2-K10 recorded job profit", () => {
     expect(result.leftInBudget).toBeNull();
   });
   it("has no percentage when approved omissions reduce the total to zero", () => {
-    expect(v2JobProfit("100", "-100", "20").spentPercent).toBeNull();
+    const zero = v2JobProfit("100", "-100", "20");
+    expect(zero.spentPercent).toBeNull();
+    // Pre-review P2 on #1268: there is an accepted price, so never say there is none.
+    expect(zero.summary).not.toContain("No accepted price yet");
+    expect(zero.summary).toContain("job total £0.00");
+    expect(v2JobProfit("100", "-150", "20").summary).toContain("job total -£0.50");
   });
   it("keeps overspend, omissions and supplier credits signed", () => {
     expect(v2JobProfit("10000", "-2000", "10000")).toMatchObject({ leftInBudget: { pence: -2000, currency: "GBP" }, spentPercent: "125.00" });
