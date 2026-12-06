@@ -60,6 +60,10 @@ beforeAll(async () => {
         "_v2_friday_update.sql",
         // V2-DV1 diary notes the customer can see, provisioned by the V2 bootstrap.
         "_v2_diary_share.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+    // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
+    if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
+      (String(values?.[0]).endsWith("_v2_payment_schedule.sql") || String(values?.[0]).endsWith("_v2_payment_stage_due.sql") ||
+        String(values?.[0]).endsWith("_v2_stage_invoice_draft.sql"))) return { rows: [{}], rowCount: 1 };
     // Q06 V2-K9: V2-only migration is exercised by the dedicated seed suite.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
       && String(values?.[0]).endsWith("_v2_rams_draft.sql")) return { rows: [{}], rowCount: 1 };

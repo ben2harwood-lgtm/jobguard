@@ -175,6 +175,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/purchase-orders/merchant-order": "watchdog_live_only",
   "/api/jobs/[id]/purchase-orders/placement": "watchdog_live_only",
   "/api/jobs/[id]/purchase-orders/revisions": "watchdog_live_only",
+  // V2-K5A: practice schedule on an accepted quote; no invoice, send or job-status change.
+  "/api/jobs/[id]/payment-schedule": "pre_live_allowed",
   // V2-K2A: practice calendar link; the repository sends, books or charges nothing.
   "/api/jobs/[id]/calendar-feeds": "pre_live_allowed",
   // V2-K3: practice Friday update; the "send" writes the local catcher row only, never a real message.
@@ -347,6 +349,7 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "nest:/jobs/:id/proof": "watchdog_live_only",
   "nest:/jobs/:id/purchase-orders/placement": "watchdog_live_only",
   "nest:/jobs/:id/purchase-orders/revisions": "watchdog_live_only",
+  "nest:/jobs/:id/payment-schedule": "pre_live_allowed",
   "nest:/jobs/:id/quotes": "pre_live_allowed",
   "nest:/jobs/:id/quotes/preview": "pre_live_allowed",
   "nest:/jobs/:id/quotes/acceptance": "pre_live_allowed",
