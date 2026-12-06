@@ -98,9 +98,13 @@ export class EvidenceService {
 
   /** `completing`, when given, runs last inside the transaction that completes a fresh command identity, including a new command
    * for an existing object, so whatever it writes commits with the command or not at all. It does not run on a true replay. */
-  async finalize(context: VerifiedTenantContext, raw: unknown, completing?: (db: TenantTransaction) => Promise<void>) {
+  /** `authorize` runs first in every transaction that changes the upload (preparation and rejection); the registering
+   * transaction checks through `completing`. A caller whose authority can be revoked mid-request passes both. */
+  async finalize(context: VerifiedTenantContext, raw: unknown, completing?: (db: TenantTransaction) => Promise<void>,
+    authorize?: (db: TenantTransaction) => Promise<void>) {
     const input=finalizeEvidenceSchema.parse(raw);
     const prepared=await withTenant(this.pool,context,async db=>{
+      if(authorize) await authorize(db);
       const target=(await db.$client.query<{job_id:string;expected_content_type:string}>("SELECT job_id,expected_content_type FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2",[context.tenantId,input.uploadId])).rows[0]; if(!target)throw new EvidenceError("UPLOAD_NOT_FOUND"); await this.assertSyntheticMedia(db,target.job_id,target.expected_content_type === "audio/wav");await checkPostLockSourceLifecycle(db,target.job_id);await requireLiveJob(db,target.job_id);await lockJobProofAuthority(db,target.job_id);
       const earlier=await this.replayFinalize(db,context.tenantId,target.job_id,input,false,completing);
       if(earlier) return {existing:earlier};
@@ -114,14 +118,14 @@ export class EvidenceService {
     if("existing" in prepared) return prepared.existing;
     let object:StoredObject;
     try { object=await this.storage.readExactVersion(prepared.upload.object_key,input.objectVersionId); }
-    catch { await this.reject(context,input.uploadId,"missing_version",input.objectVersionId); throw new EvidenceError("OBJECT_INVALID","missing_version"); }
+    catch { await this.reject(context,input.uploadId,"missing_version",input.objectVersionId,authorize); throw new EvidenceError("OBJECT_INVALID","missing_version"); }
     const rejection=object.key!==prepared.upload.object_key||object.versionId!==input.objectVersionId ? "missing_version" : (object.byteLength!==object.bytes.byteLength||object.byteLength>Number(prepared.upload.maximum_bytes)) ? "size_exceeded" :
       object.contentType!==prepared.upload.expected_content_type ? "wrong_type" : sha256(object.bytes)!==prepared.upload.expected_sha256.trim() ? "wrong_hash" : object.contentType === "audio/wav"
       ? this.syntheticAudio
         ? (hasCompletePcmWav(object.bytes) ? null : "corrupt_image")
         : (object.byteLength !== 46 || object.bytes.length !== 46 || input.evidenceType !== "synthetic_speech_audio" || sha256(object.bytes) !== sha256(syntheticSpeechAudio()) ? "synthetic_audio_only" : null)
       : !hasCompleteImage(object.bytes,object.contentType)?"corrupt_image":null;
-    if(rejection){await this.reject(context,input.uploadId,rejection,input.objectVersionId);throw new EvidenceError("OBJECT_INVALID",rejection);}
+    if(rejection){await this.reject(context,input.uploadId,rejection,input.objectVersionId,authorize);throw new EvidenceError("OBJECT_INVALID",rejection);}
     return withTenant(this.pool,context,async db=>{
       const target=(await db.$client.query<{job_id:string;expected_content_type:string}>("SELECT job_id,expected_content_type FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2",[context.tenantId,input.uploadId])).rows[0]; if(!target)throw new EvidenceError("UPLOAD_NOT_FOUND"); await this.assertSyntheticMedia(db,target.job_id,target.expected_content_type === "audio/wav");await checkPostLockSourceLifecycle(db,target.job_id);await requireLiveJob(db,target.job_id);await lockJobProofAuthority(db,target.job_id);
       const earlier=await this.replayFinalize(db,context.tenantId,target.job_id,input,true,completing); if(earlier)return earlier;
@@ -171,7 +175,7 @@ export class EvidenceService {
     return undefined;
   }
 
-  private reject(context:VerifiedTenantContext,id:string,code:string,objectVersionId:string|null){return withTenant(this.pool,context,db=>db.$client.query(`UPDATE app.evidence_upload SET state='rejected',rejection_code=$3 WHERE tenant_id=$1 AND id=$2 AND state IN ('pending','quarantined') AND object_version_id IS NOT DISTINCT FROM $4`,[context.tenantId,id,code,objectVersionId])).catch(rethrowJobWorkState).then(()=>undefined);}
+  private reject(context:VerifiedTenantContext,id:string,code:string,objectVersionId:string|null,authorize?:(db:TenantTransaction)=>Promise<void>){return withTenant(this.pool,context,async db=>{if(authorize)await authorize(db);await db.$client.query(`UPDATE app.evidence_upload SET state='rejected',rejection_code=$3 WHERE tenant_id=$1 AND id=$2 AND state IN ('pending','quarantined') AND object_version_id IS NOT DISTINCT FROM $4`,[context.tenantId,id,code,objectVersionId]);}).catch(rethrowJobWorkState).then(()=>undefined);}
 
   async linkAndAssertProof(context:VerifiedTenantContext,input:{id:string;evidenceId:string;jobId:string;scopeItemId:string|null;requiredEvidenceType:string}){
     return withTenant(this.pool,context,async db=>{await checkPostLockSourceLifecycle(db,input.jobId);await requireLiveJob(db,input.jobId);await lockJobProofAuthority(db,input.jobId);const result=await db.$client.query(`INSERT INTO app.evidence_link(id,tenant_id,evidence_id,job_id,scope_item_id,required_evidence_type)

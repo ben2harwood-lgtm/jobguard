@@ -1158,6 +1158,13 @@ test("existing Switch live activates a plan once and only approved variation rev
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_brief WHERE job_id = $1", [jobId])).rows[0].n, 0,
     "previews leave no brief behind");
   assert.deepEqual(await effectCounts(), beforeApproval, "omissions schedule, send, book, order and charge nothing");
+  // Neon LATER (#1217): only an approved earlier revision of a held-back extra is a stale form. A revision
+  // that was never approved is an invalid edit, not a reload.
+  const unapprovedId = randomUUID();
+  await vary("revise", { variationId: proposalId, expectedRevisionId: flipId, revisionId: unapprovedId,
+    description: "Trim back in after all", price });
+  await assert.rejects(workPlan.edit(jobId, { ...flippedEdit, variationRevisionId: unapprovedId }), { code: "WORK_PLAN_INVALID_EDIT" },
+    "a revision that was never approved does not ask for a reload");
 
   const state = await workState.get(jobId);
   const expectedRevision = (state.events.at(-1)?.sequence ?? 0) + state.links.length;
@@ -2520,6 +2527,291 @@ test("audit-chain: packages/db/src/v2-materials-enquiry-repository.ts#MaterialsE
   assert.equal(regenerated.enquiry.version, expectedVersion + 2);
   assert.equal((await auditEvents("v2_materials.enquiry_generated")).length, recorded.length + 1);
   await verifyTenantChain(context.tenantId);
+});
+
+
+// V2-E3: stock commands, forecasts vs receipts, audit atomicity and firm boundary.
+const stockQuery = { version: "v2-stock-query.v1" };
+async function stockSetup() {
+  const setup = await materialsSetup();
+  const lineKey = "stock-" + randomUUID();
+  await setup.measure(setup.tilingId, "6", "m²");
+  await setup.line(setup.tilingId, lineKey, { ...tilesLine, packSize: { quantity: "1", unit: "m²" },
+    wastageMultiplier: "1", setAsidePacks: "1" });
+  const { stock } = createWorkspaceApplication({ pool: runtime, sessionId: setup.owner.sessionId });
+  // A forecast names the D3 line version the builder is looking at (1 when the line is unknown).
+  const forecast = async (changes = {}) => {
+    const key = changes.lineKey ?? lineKey;
+    const { lines } = await setup.materials.read(jobId, materialsQuery);
+    const shown = lines.find(item => item.scopeItemId === setup.tilingId && item.lineKey === key);
+    return { version: "v2-stock-command.v1", action: "add_forecast", commandId: randomUUID(),
+      deliveryId: randomUUID(), scopeItemId: setup.tilingId, lineKey, expectedVersion: 0,
+      supplier: "Fictional Stock Merchant", packsExpected: "5", forecastDate: "2026-12-07",
+      materialLineVersion: shown?.version ?? 1, ...changes };
+  };
+  return { ...setup, stock, lineKey, forecast };
+}
+const stockEvents = async commandId => (await admin.query(`SELECT version,actor_ref AS "actorRef",event_type AS "eventType",payload
+  FROM app.audit_event WHERE subject_type='job' AND subject_ref=$1 AND payload->'references'->>'commandId'=$2`,
+[jobId, commandId])).rows;
+
+async function stockAuditProof(stock, command, owner, expectedType) {
+  const saved = await stock.execute(jobId, command);
+  const [event] = await stockEvents(command.commandId);
+  assert.equal((await stockEvents(command.commandId)).length, 1);
+  assert.equal(event.actorRef, `membership:${owner.membershipId}`);
+  assert.equal(event.eventType, expectedType);
+  assert.equal("version" in event.payload.references, false);
+  assert.equal(event.payload.references.commandId, command.commandId);
+  assert.equal(event.payload.references.deliveryId, command.deliveryId);
+  assert.equal(event.payload.references.deliveryVersion, String(saved.version));
+  assert.doesNotMatch(JSON.stringify(event.payload), /Fictional Stock Merchant|packsExpected|forecastDate|hidden|financial/u);
+  assert.deepEqual(await stock.execute(jobId, command), saved);
+  assert.deepEqual(await Promise.all([stock.execute(jobId, command), stock.execute(jobId, command)]), [saved, saved]);
+  assert.equal((await stockEvents(command.commandId)).length, 1, "exact replays append nothing");
+  return saved;
+}
+
+test("V2-E3 forecasts and confirmed dates add no stock; three of five received plus one set aside gives four of six", async () => {
+  const { stock, owner, lineKey, forecast } = await stockSetup();
+  const effects = await effectCounts();
+  const add = await forecast();
+  const added = await stockAuditProof(stock, add, owner, "v2.stock.forecast_added");
+  assert.equal(added.status, "forecast");
+  assert.equal(added.packsReceived, "0");
+  const position = async () => (await stock.read(jobId, stockQuery)).lines.find(line => line.lineKey === lineKey);
+  assert.deepEqual(pick(await position(), ["availablePacks", "requiredPacks", "shortPacks"]), {
+    availablePacks: "1", requiredPacks: "6", shortPacks: "5" });
+  const confirm = { version: add.version, action: "confirm_date", commandId: randomUUID(), deliveryId: add.deliveryId,
+    expectedVersion: 1, confirmedDate: "2026-12-08" };
+  const dated = await stockAuditProof(stock, confirm, owner, "v2.stock.date_confirmed");
+  assert.equal(dated.status, "date_confirmed");
+  assert.equal(dated.confirmedDate, "2026-12-08");
+  assert.equal((await position()).availablePacks, "1");
+  const receive = { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+    expectedVersion: 2, packsReceived: "3" };
+  const received = await stockAuditProof(stock, receive, owner, "v2.stock.receipt_recorded");
+  assert.equal(received.packsReceived, "3");
+  assert.equal(received.receivedByMembershipId, owner.membershipId);
+  assert.ok(received.receivedAt instanceof Date);
+  assert.deepEqual(pick(await position(), ["receivedPacks", "availablePacks", "requiredPacks", "shortPacks"]), {
+    receivedPacks: "3", availablePacks: "4", requiredPacks: "6", shortPacks: "2" });
+  // Read API is the same application path; reload and a fresh application retain the persisted quantities.
+  const path = `/api/jobs/${jobId}/stock`;
+  const httpRead = await json(await request(path, { cookies: owner.cookies }));
+  assert.deepEqual(await json(await request(path, { cookies: owner.cookies })), httpRead);
+  assert.deepEqual(httpRead.lines.find(line => line.lineKey === lineKey), await position());
+  assert.deepEqual((await createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId }).stock.read(jobId, stockQuery)),
+    await stock.read(jobId, stockQuery));
+  const rest = { ...receive, commandId: randomUUID(), expectedVersion: 3, packsReceived: "2" };
+  await json(await request(path, { cookies: owner.cookies, csrf: owner.csrfToken, body: rest }));
+  assert.deepEqual(pick(await position(), ["availablePacks", "shortPacks"]), { availablePacks: "6", shortPacks: "0" });
+  // Even after subsequent receipts, replay returns the exact earlier partial receipt.
+  assert.deepEqual(await stock.execute(jobId, receive), received);
+  const other = await forecast({ supplier: "Fictional Second Merchant", packsExpected: "2" });
+  await stock.execute(jobId, other);
+  assert.equal((await position()).availablePacks, "6", "another forecast does not inflate stock");
+  await stock.execute(jobId, { ...receive, commandId: randomUUID(), deliveryId: other.deliveryId, expectedVersion: 1, packsReceived: "1" });
+  assert.equal((await position()).availablePacks, "7", "actual receipts from two suppliers sum once");
+  assert.deepEqual(await effectCounts(), effects, "no orders, messages, schedules or money effects");
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("V2-E3 refuses stale, changed replay, over-receipt and invalid transitions; races have one winner", async () => {
+  const { stock, owner, forecast } = await stockSetup();
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  await assert.rejects(stock.execute(jobId, { ...add, supplier: "Another" }), { code: "STOCK_COMMAND_CONFLICT" });
+  await assert.rejects(stock.execute(jobId, { ...add, commandId: randomUUID() }), { code: "STOCK_VERSION_CONFLICT" });
+  await assert.rejects(stock.execute(jobId, { ...add, commandId: randomUUID(), expectedVersion: 1 }), { code: "STOCK_INVALID_TRANSITION" });
+  const receipt = { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+    expectedVersion: 1, packsReceived: "3" };
+  const race = await Promise.allSettled([stock.execute(jobId, receipt), stock.execute(jobId, { ...receipt, commandId: randomUUID() })]);
+  assert.equal(race.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(race.find(result => result.status === "rejected").reason.code, "STOCK_VERSION_CONFLICT");
+  const over = { ...receipt, commandId: randomUUID(), expectedVersion: 2, packsReceived: "3" };
+  await assert.rejects(stock.execute(jobId, over), { code: "STOCK_RECEIPT_EXCEEDS_EXPECTED" });
+  assert.equal((await stockEvents(over.commandId)).length, 0);
+  await assert.rejects(stock.execute(jobId, { version: add.version, action: "confirm_date", commandId: randomUUID(),
+    deliveryId: add.deliveryId, expectedVersion: 2, confirmedDate: "2026-12-08" }), { code: "STOCK_INVALID_TRANSITION" });
+  await assert.rejects(stock.execute(jobId, await forecast({ lineKey: "not-a-material-line" })), { code: "NOT_FOUND" });
+  const anonymous = createWorkspaceApplication({ pool: runtime }).stock;
+  await assert.rejects(anonymous.read(jobId, stockQuery), { code: "UNAUTHENTICATED" });
+  await assert.rejects(anonymous.execute(jobId, await forecast()), { code: "UNAUTHENTICATED" });
+  await assert.rejects(stock.read(jobId, { version: "wrong-query" }), { code: "STOCK_INVALID_QUERY" });
+
+  await assert.rejects(stock.execute(jobId, { ...receipt, commandId: randomUUID(), expectedVersion: 2, packsReceived: "0" }),
+    { code: "STOCK_INVALID_COMMAND" });
+  await json(await request(`/api/jobs/${jobId}/stock`, { cookies: owner.cookies, csrf: owner.csrfToken, body: over }), 400);
+  assert.equal((await request(`/api/jobs/${jobId}/stock`)).status, 401);
+});
+
+test("V2-E3 each command rolls its inserted delivery back if audit append fails", async () => {
+  const { stock, owner, forecast } = await stockSetup();
+  const failing = {
+    async connect() {
+      const client = await runtime.connect();
+      const query = client.query.bind(client);
+      client.query = (sql, ...rest) => typeof sql === "string" && sql.includes("app.append_audit(")
+        ? Promise.reject(Object.assign(new Error("forced E3 audit failure"), { code: "FORCED" })) : query(sql, ...rest);
+      const release = client.release.bind(client);
+      client.release = (...args) => { client.query = query; return release(...args); };
+      return client;
+    },
+  };
+  const add = await forecast();
+  const commands = [add,
+    { version: add.version, action: "confirm_date", commandId: randomUUID(), deliveryId: add.deliveryId,
+      expectedVersion: 1, confirmedDate: "2026-12-08" },
+    { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+      expectedVersion: 2, packsReceived: "3" }];
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { StockRepository } = await import("../../packages/db/dist/index.js");
+  // Bypass the access facade only for fault injection; authority is still checked by the repository transaction.
+  const brokenRepository = new StockRepository(failing);
+  for (const command of commands) {
+    await assert.rejects(brokenRepository.execute(context, jobId, owner.sessionId, command), { code: "FORCED" });
+    assert.equal((await admin.query("SELECT 1 FROM app.v2_stock_delivery WHERE command_id=$1", [command.commandId])).rowCount, 0);
+    assert.equal((await stockEvents(command.commandId)).length, 0, "row and audit roll back together");
+    await stock.execute(jobId, command);
+    assert.equal((await stockEvents(command.commandId)).length, 1);
+  }
+  await verifyTenantChain(context.tenantId);
+});
+
+test("V2-E3 FORCE RLS and runtime privileges deny second-firm select, insert, update and delete", async () => {
+  const { stock, owner, forecast } = await stockSetup();
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  const outsider = await signIn("second-builder");
+  const other = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).stock;
+  await assert.rejects(other.read(jobId, stockQuery), { code: "NOT_FOUND" });
+  await assert.rejects(other.execute(jobId, await forecast()), { code: "NOT_FOUND" });
+  await json(await request(`/api/jobs/${jobId}/stock`, { cookies: outsider.cookies }), 404);
+  await json(await request(`/api/jobs/${jobId}/stock`, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: await forecast() }), 404);
+  const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced,
+    relowner::regrole::text AS owner, has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_identity',oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+    has_table_privilege('jobguard_worker',oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_infrastructure',oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access
+    FROM pg_class WHERE oid='app.v2_stock_delivery'::regclass`);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+    identity_access: false, worker_access: false, infra_access: false });
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const { context: own } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { StockRepository } = await import("../../packages/db/dist/index.js");
+  await assert.rejects(new StockRepository(runtime).execute(own, jobId, outsider.sessionId, await forecast()),
+    { code: "STOCK_EDITOR_REQUIRED" });
+  const query = (scope, sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+  const select = "SELECT * FROM app.v2_stock_delivery WHERE (tenant_id,job_id)=($1,$2)";
+  assert.ok((await query(own, select, [DEMO_TENANT_ID, jobId])).rowCount > 0);
+  const row = (await admin.query("SELECT * FROM app.v2_stock_delivery WHERE command_id=$1", [add.commandId])).rows[0];
+  const fields = Object.keys(row);
+  const insert = `INSERT INTO app.v2_stock_delivery (${fields.join(',')}) VALUES (${fields.map((_, index) => '$' + (index + 1)).join(',')})`;
+  const params = fields.map(field => field === "delivery_id" || field === "command_id" ? randomUUID() : row[field]);
+  for (const scope of [outsider.realContext, context]) {
+    assert.equal((await query(scope, select, [DEMO_TENANT_ID, jobId])).rowCount, 0);
+    await assert.rejects(query(scope, insert, params), { code: "42501", message: /row-level security policy/u });
+    await assert.rejects(query(scope, "UPDATE app.v2_stock_delivery SET packs_received=1 WHERE job_id=$1", [jobId]), { code: "42501" });
+    await assert.rejects(query(scope, "DELETE FROM app.v2_stock_delivery WHERE job_id=$1", [jobId]), { code: "42501" });
+  }
+  await assert.rejects(query(own, "UPDATE app.v2_stock_delivery SET supplier='Changed' WHERE job_id=$1", [jobId]), { code: "42501" });
+  await assert.rejects(query(own, "DELETE FROM app.v2_stock_delivery WHERE job_id=$1", [jobId]), { code: "42501" });
+  assert.equal((await runtime.query(select, [DEMO_TENANT_ID, jobId])).rowCount, 0);
+});
+
+test("V2-E3 retains actual receipts through note edits, never counts delivered tiles as replacement flooring, and refuses forecasts made against a replaced product or pack", async () => {
+  const { stock, owner, line, tilingId, lineKey, forecast } = await stockSetup();
+  await line(tilingId, lineKey, { setAsidePacks: "0" });
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  await stock.execute(jobId, { version: add.version, action: "record_receipt",
+    commandId: randomUUID(), deliveryId: add.deliveryId, expectedVersion: 1, packsReceived: "4" });
+  const read = () => stock.read(jobId, stockQuery);
+  const position = view => view.lines.find(item => item.scopeItemId === tilingId && item.lineKey === lineKey);
+  await line(tilingId, lineKey, { notes: "Fictional rear entrance" });
+  assert.deepEqual(pick(position(await read()), ["receivedPacks", "availablePacks", "shortPacks"]), {
+    receivedPacks: "4", availablePacks: "4", shortPacks: "2" });
+  await line(tilingId, lineKey, { packSize: { quantity: "1.00", unit: "m²" }, supplier: "Fictional yard" });
+  assert.equal(position(await read()).availablePacks, "4", "equivalent packs still count");
+  await line(tilingId, lineKey, { setAsidePacks: "2" });
+  assert.equal(position(await read()).availablePacks, "6");
+  const tileView = await forecast();
+  await line(tilingId, lineKey, { product: "Fictional engineered oak flooring", setAsidePacks: "2" });
+  // A screen still showing tiles cannot forecast against the oak line that replaced them.
+  await assert.rejects(stock.execute(jobId, tileView), { code: "STOCK_VERSION_CONFLICT" });
+  assert.equal((await stockEvents(tileView.commandId)).length, 0);
+  const after = await read();
+  assert.equal(after.deliveries.some(item => item.deliveryId === tileView.deliveryId), false);
+  assert.equal(after.deliveries.find(item => item.deliveryId === add.deliveryId).packsReceived, "4");
+  assert.deepEqual(pick(position(after), ["product", "receivedPacks", "availablePacks", "shortPacks"]), {
+    product: "Fictional engineered oak flooring", receivedPacks: "0", availablePacks: "0", shortPacks: "6" });
+  await line(tilingId, lineKey, { product: "Fictional engineered oak flooring", notes: "Fictional note", setAsidePacks: "2" });
+  assert.equal(position(await read()).setAsidePacks, "0", "a full-form echo cannot reclaim tile stock");
+  await line(tilingId, lineKey, { setAsidePacks: "2" });
+  assert.equal(position(await read()).availablePacks, "2", "explicit fresh confirmation for oak");
+  const oak = await forecast();
+  await stock.execute(jobId, oak);
+  await stock.execute(jobId, { version: oak.version, action: "record_receipt", commandId: randomUUID(),
+    deliveryId: oak.deliveryId, expectedVersion: 1, packsReceived: "3" });
+  assert.equal(position(await read()).availablePacks, "5", "only the oak receipt and confirmed oak packs count");
+  const onePackView = await forecast();
+  await line(tilingId, lineKey, { packSize: { quantity: "2", unit: "m²" } });
+  await assert.rejects(stock.execute(jobId, onePackView), { code: "STOCK_VERSION_CONFLICT" }, "a replaced pack size refuses a stale forecast");
+  assert.equal((await stockEvents(onePackView.commandId)).length, 0);
+  const newPack = await read();
+  assert.equal(newPack.deliveries.some(item => item.deliveryId === onePackView.deliveryId), false);
+  assert.equal(newPack.deliveries.find(item => item.deliveryId === oak.deliveryId).packsReceived, "3");
+  assert.deepEqual(pick(position(newPack), ["setAsidePacks", "receivedPacks", "requiredPacks", "shortPacks"]), {
+    setAsidePacks: "0", receivedPacks: "0", requiredPacks: "3", shortPacks: "3" });
+  const reloaded = await json(await request(`/api/jobs/${jobId}/stock`, { cookies: owner.cookies }));
+  assert.deepEqual(position(reloaded), position(newPack));
+});
+
+test("V2-E3 counts the declared set-aside after completing an initially partial material line", async () => {
+  const { stock, line, tilingId } = await stockSetup();
+  const key = "partial-" + randomUUID();
+  const position = async () => (await stock.read(jobId, stockQuery)).lines.find(item => item.lineKey === key);
+  await line(tilingId, key, { product: "Fictional tile", setAsidePacks: "4", wastageMultiplier: "1" });
+  assert.equal((await position()).requiredPacks, null);
+  await line(tilingId, key, { packSize: { quantity: "1", unit: "m²" } });
+  assert.deepEqual(pick(await position(), ["setAsidePacks", "receivedPacks", "availablePacks", "shortPacks"]), {
+    setAsidePacks: "4", receivedPacks: "0", availablePacks: "4", shortPacks: "2" });
+});
+
+test("V2-E3 retains early receipts through first completion but never across a partial substitution", async () => {
+  const { stock, line, tilingId, forecast } = await stockSetup();
+  const lineKey = "early-receipt-" + randomUUID();
+  const edit = changes => line(tilingId, lineKey, changes);
+  async function receive(count) {
+    const add = await forecast({ lineKey, packsExpected: count });
+    await stock.execute(jobId, add);
+    await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(),
+      deliveryId: add.deliveryId, expectedVersion: 1, packsReceived: count });
+    return add.deliveryId;
+  }
+  const read = () => stock.read(jobId, stockQuery);
+  const position = async () => (await read()).lines.find(item => item.lineKey === lineKey);
+  await edit({ notes: "Awaiting product" });
+  const unknown = await receive("1");
+  await edit({ product: "Fictional tile", wastageMultiplier: "1", setAsidePacks: "0" });
+  const tiles = await receive("4");
+  assert.equal((await position()).receivedPacks, "0");
+  const packSize = { quantity: "1", unit: "m²" };
+  await edit({ packSize });
+  assert.equal((await position()).receivedPacks, "4", "only the named tile receipt counts after completion");
+  await edit({ packSize: null });
+  const provisional = await receive("2");
+  await edit({ product: "Fictional oak" });
+  const oak = await receive("3");
+  await edit({ packSize });
+  const final = await read();
+  assert.equal(final.lines.find(item => item.lineKey === lineKey).receivedPacks, "3");
+  for (const [id, count] of [[unknown, "1"], [tiles, "4"], [provisional, "2"], [oak, "3"]]) {
+    assert.equal(final.deliveries.find(item => item.deliveryId === id).packsReceived, count);
+  }
 });
 
 test("a copy of a generate command that loses the receipt race to an unchanged-input copy leaves no extra enquiry", async () => {
@@ -4234,14 +4526,48 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
   assert.deepEqual(grants.map(row => row.rolname), ["jobguard_runtime"]);
 });
 
+// Desktop Codex P1 at 25f7a553: the firm key also checks the bound session is still in date, so it must be checked per
+// row. A read that starts before the session expires returns nothing more once it has. (Expiry, not revocation: the
+// binding holds the session row FOR SHARE, so a revocation waits for the read's transaction to end.)
+test("2135 review: a firm's job read that outlives its session's expiry returns no more rows", async () => {
+  await draftForPlan(); await draftForPlan(); await draftForPlan();
+  const { sessionId } = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const digest = createHash("sha256").update(sessionId).digest("hex");
+  // No ORDER BY: a sort would read (and check) every row on the first fetch; a plain scan checks each row as it is fetched.
+  const jobs = "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL";
+  const visible = (await withTenant(runtime, context, db => db.$client.query(jobs))).rowCount;
+  assert.ok(visible >= 2, "the control: the builder's firm reads at least two of its jobs");
+  // Test administrator fixture: the session expires three seconds from now, while the read below is open.
+  const { rows: [{ expires }] } = await admin.query("SELECT expires_at AS expires FROM control_plane.practice_session WHERE token_digest = $1", [digest]);
+  await admin.query("UPDATE control_plane.practice_session SET expires_at = clock_timestamp() + interval '3 seconds' WHERE token_digest = $1", [digest]);
+  try {
+    const rest = await withTenant(runtime, context, async db => {
+      await db.$client.query(`DECLARE v2_expiry_read NO SCROLL CURSOR FOR ${jobs}`);
+      assert.equal((await db.$client.query("FETCH 1 FROM v2_expiry_read")).rowCount, 1, "the read starts while the session is in date");
+      await new Promise(resolve => setTimeout(resolve, 4000));
+      return db.$client.query("FETCH ALL FROM v2_expiry_read").then(result => result.rowCount,
+        error => { if (error.code === "42501") return 0; throw error; });
+    }).catch(error => { if (error.code === "42501" || error.code === "FORBIDDEN") return 0; throw error; });
+    assert.equal(rest, 0, "no job row is read after the session expires");
+  } finally {
+    await admin.query("UPDATE control_plane.practice_session SET expires_at = $2 WHERE token_digest = $1", [digest, expires]);
+  }
+});
+
 test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const policy = async () => (await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c
     FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`)).rows;
   const before = await policy();
   assert.equal(before.length, 1);
   assert.match(before[0].q, /v2_firm_owns_imported_job/u);
+  // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policy(), before);
+  assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policy(), before, "2135 reruns without change");
 });
 
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
@@ -4627,7 +4953,7 @@ test("an open fact can name a custom task or an approved extra's task on the eff
   const plannedTask = (scopeItemId, plan) => ({ scopeItemId, planTask: { quoteRevisionId: plan.quoteRevisionId, taskKey: customTaskKey } });
 
   // A custom task added through a plan edit on a draft has no v2_work_plan_task row.
-  const { draftJob, sessionId, lines, read, edit } = await draftForPlan();
+  const { draftJob, sessionId, lines, read, edit, save } = await draftForPlan();
   const [,, shelf, rail] = lines;
   await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId }).openFacts.command(draftJob,
     logFact({ ...base, ...plannedTask(shelf.scopeItemId, await read()) })), { code: "OPEN_FACT_REFERENCE_INVALID" },
@@ -4653,6 +4979,16 @@ test("an open fact can name a custom task or an approved extra's task on the eff
   const { openFacts } = await seededFacts();
   await assert.rejects(openFacts.command(jobId, logFact({ ...base, ...plannedTask(shelf.scopeItemId, draftPlan) })),
     { code: "OPEN_FACT_REFERENCE_INVALID" });
+  // Pre-review P2-1: once a quote save supersedes the revision, its plan's tasks can no longer be named.
+  await save(1);
+  const nextPlan = await read();
+  assert.notEqual(nextPlan.quoteRevisionId, draftPlan.quoteRevisionId, "the save made a new revision");
+  await assert.rejects(draftFacts.command(draftJob, logFact({ ...base, ...plannedTask(shelf.scopeItemId, draftPlan) })),
+    { code: "OPEN_FACT_REFERENCE_INVALID" }, "a superseded revision's task is refused");
+  const [current] = nextPlan.tasks;
+  assert.ok(current, "the new revision's plan has tasks");
+  await draftFacts.command(draftJob, logFact({ ...base, scopeItemId: current.scopeItemId,
+    planTask: { quoteRevisionId: nextPlan.quoteRevisionId, taskKey: current.key } }));
 
   // An approved extra's task comes from approvedScope(), not from v2_work_plan_task. On a live job, an
   // extra under the tiling line takes the tiling category, so the template gives it its own tasks.
@@ -4763,6 +5099,297 @@ test("FL-1: the core firm lock migration is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
 });
+
+// V2-AUTH-1 (Q81, migration 2136): a linked builder reads job proof and adds a progress photo and site complete.
+// Main's ProofApplication, 0734's job_proof_requirement and lp6 are unchanged (the PX case above still pins that).
+const auth1Digest = sessionId => createHash("sha256").update(sessionId).digest("hex");
+const auth1Command = (action, fields = {}) => ({ version: "practice-proof-command.v1", action, commandId: randomUUID(), ...fields });
+const auth1Post = (jobId, session, body) => request(`/api/jobs/${jobId}/proof`, { cookies: session.cookies, body });
+const auth1V2Read = (session, context, jobId, digest = auth1Digest(session.sessionId)) => withTenant(runtime, context,
+  async db => (await db.$client.query("SELECT app.v2_job_proof_requirement($1,$2,NULL) AS r", [digest, jobId])).rows[0].r);
+// Main's own requirement body for the same job, taken from the live catalog: 0734's job_proof_requirement and
+// read_job_proof_statement, with only their authority lines removed (a test administrator can't hold a home
+// practice binding on the V2 database). If main's source changes, the replace checks below fail first.
+async function auth1MainRead(jobId) {
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    const source = async name => (await client.query("SELECT prosrc FROM pg_proc WHERE oid = $1::regprocedure", [name])).rows[0].prosrc;
+    const strip = (text, line, replacement = "") => { assert.ok(text.includes(line), `main's source still has: ${line}`); return text.replace(line, replacement); };
+    const read = strip(await source("app.read_job_proof_statement(uuid,uuid)"), "PERFORM app.job_proof_authority(j,false);");
+    const requirement = strip(strip(await source("app.job_proof_requirement(uuid,uuid)"),
+      "IF app.job_proof_practice_bound() THEN PERFORM app.job_proof_authority(j,false); END IF;"),
+    "RETURN app.read_job_proof_statement(j,r);", "RETURN pg_temp.auth1_main_read(j,r);");
+    await client.query(`CREATE FUNCTION pg_temp.auth1_main_read(j uuid, r uuid) RETURNS jsonb LANGUAGE plpgsql SET timezone='UTC' AS $body$${read}$body$`);
+    await client.query(`CREATE FUNCTION pg_temp.auth1_main_requirement(j uuid, r uuid) RETURNS jsonb LANGUAGE plpgsql AS $body$${requirement}$body$`);
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO_TENANT_ID]);
+    return (await client.query("SELECT pg_temp.auth1_main_requirement($1, NULL) AS r", [jobId])).rows[0].r;
+  } finally { await client.query("ROLLBACK"); client.release(); }
+}
+// Test administrator fixtures only (replica role skips triggers): a recorded statement, as main's demo-only writer
+// would leave it, and a final-account lock row, as if main's lock had run.
+async function auth1Fixture(sql, params) {
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(sql, params);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+}
+const auth1Statement = (jobId, revision, includes) => auth1Fixture(`INSERT INTO app.job_proof_statement
+  (tenant_id, job_id, id, revision, includes_electrical_work, membership_id) VALUES ($1, $2, gen_random_uuid(), $3, $4, $5)`,
+[DEMO_TENANT_ID, jobId, revision, includes, "d1500000-0000-4000-8000-000000000003"]);
+const auth1Lock = jobId => auth1Fixture(`INSERT INTO app.final_account_lock (tenant_id,job_id,id,final_account_revision_id,baseline_quote_version_id,
+    capture_register_hash,line_set_hash,scope_disposition_hash,snapshot_digest,snapshot,declaration,declaration_version,
+    onboarding_terms_version,locking_membership_id,locked_at,command_id,audit_event_id)
+  SELECT tenant_id,id,gen_random_uuid(),gen_random_uuid(),coalesce(baseline_quote_version_id,accepted_quote_version_id),
+    repeat('a',64),repeat('b',64),repeat('c',64),repeat('d',64),'{}','I''ve reviewed the work and extras on this job and this is my complete final account.','final_account_declaration.v1',
+    'synthetic_final_check_terms.v1',gen_random_uuid(),clock_timestamp(),gen_random_uuid(),gen_random_uuid()
+  FROM app.job WHERE id=$1`, [jobId]);
+const auth1Proof = async (jobId, session, body) => json(await auth1Post(jobId, session, body));
+
+test("AUTH-1 parity: the V2 read gives main's requirement in every state, and main's own read still refuses the linked builder", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, builder.sessionId);
+  const states = [];
+  const check = async name => {
+    const [v2, main] = [await auth1V2Read(builder, context, jobId), await auth1MainRead(jobId)];
+    assert.deepEqual(v2, main, `${name}: the V2 read matches main's`);
+    states.push([name, v2.requiredEvidenceType, v2.canChange, v2.statement?.includesElectricalWork ?? null]);
+  };
+  await check("no statement");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  await check("upload");
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  await check("completion");
+  await auth1Lock(jobId);
+  await check("final-account lock");
+  await auth1Statement(jobId, 1, true);
+  await check("statement answered: electrical work");
+  await auth1Statement(jobId, 2, false);
+  await check("statement answered: no electrical work");
+  assert.deepEqual(states, [
+    ["no statement", "electrical_certificate", true, null],
+    ["upload", "electrical_certificate", false, null],
+    ["completion", "electrical_certificate", false, null],
+    ["final-account lock", "electrical_certificate", false, null],
+    ["statement answered: electrical work", "electrical_certificate", false, true],
+    ["statement answered: no electrical work", "completion_photo", false, false],
+  ]);
+  // A fresh job, with a statement and nothing else: canChange stays true on both.
+  const { jobId: fresh } = await pxLiveJob();
+  await auth1Statement(fresh, 1, true);
+  const [v2, main] = [await auth1V2Read(builder, context, fresh), await auth1MainRead(fresh)];
+  assert.deepEqual(v2, main);
+  assert.equal(v2.canChange, true);
+  // Main's read is unchanged: it still refuses the linked builder (lp6), so V2 never calls it.
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query("SELECT app.job_proof_requirement($1,NULL)", [fresh])),
+    error => error.code === "42501" && /REQUEST_BINDING_REFUSED/u.test(error.message));
+});
+
+test("AUTH-1 the linked builder adds a progress photo and completes the stage; replays return the same receipt", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const read = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(read.version, "practice-proof-view.v1");
+  assert.equal(read.scopeItemId, scopeItemId);
+  assert.deepEqual([read.upload, read.completion, read.requiredEvidenceType, read.canChange], [null, null, "electrical_certificate", true]);
+
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" });
+  const started = await auth1Proof(jobId, builder, select);
+  assert.equal(started.upload.state, "pending");
+  assert.deepEqual(await auth1Proof(jobId, builder, select), started, "a replay returns the recorded answer");
+  const finalize = auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId });
+  const verified = await auth1Proof(jobId, builder, finalize);
+  assert.equal(verified.upload.state, "verified");
+  assert.ok(verified.upload.evidenceId);
+  const complete = auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId });
+  const done = await auth1Proof(jobId, builder, complete);
+  assert.deepEqual([Boolean(done.completion), done.completion.reviewRequired, done.mandatoryDecisionCount], [true, false, 0]);
+  assert.deepEqual(await auth1Proof(jobId, builder, complete), done, "a replay of site complete returns the same receipt");
+  const conflict = await auth1Post(jobId, builder, { ...complete, evidenceId: randomUUID() });
+  assert.notEqual(conflict.status, 200, "the same command id with another request is not replayed");
+  const { rows } = await admin.query("SELECT stage FROM app.stage_completion WHERE job_id = $1", [jobId]);
+  assert.deepEqual(rows, [{ stage: "electrical-stage" }], "one completion, not two");
+
+  // The audit names the builder's real membership, not the shared practice membership.
+  const { rows: [credential] } = await admin.query("SELECT membership_id FROM control_plane.identity_practice_credential WHERE token_digest = $1",
+    [auth1Digest(builder.sessionId)]);
+  const { rows: events } = await admin.query(`SELECT event_type, actor_ref FROM app.audit_event
+    WHERE subject_type = 'job' AND subject_ref = $1 AND event_type LIKE 'v2.proof.%' ORDER BY sequence`, [jobId]);
+  assert.deepEqual(events, ["v2.proof.upload_started", "v2.proof.upload_finalized", "v2.proof.stage_recorded"]
+    .map(event_type => ({ event_type, actor_ref: `membership:${credential.membership_id}` })));
+  assert.notEqual(credential.membership_id, "d1500000-0000-4000-8000-000000000003");
+
+  // "No electrical work" stays refused on V2, with the message the builder sees.
+  const refused = await auth1Post(jobId, builder, auth1Command("answer_statement", { includesElectricalWork: false }));
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), { code: "V2_PROOF_STATEMENT_UNAVAILABLE",
+    message: "On the practice V2 stack, record an electrical certificate photo instead." });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.job_proof_statement WHERE job_id = $1", [jobId])).rows[0].n, 0);
+});
+
+// Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.
+for (const [name, column, broken, restored] of [
+  ["revoked", "revoked_at", () => new Date(), () => null],
+  ["expired", "expires_at", () => new Date(Date.now() - 60_000), original => original],
+]) test(`AUTH-1 a linked session that is ${name} is refused on read, write and replay, and nothing is written`, async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" });
+  await auth1Proof(jobId, builder, select);
+  const v2Proof = createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).v2Proof;
+  const counts = async () => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.evidence_upload WHERE job_id = $1) AS uploads,
+    (SELECT count(*)::int FROM app.stage_completion WHERE job_id = $1) AS completions,
+    (SELECT count(*)::int FROM app.audit_event WHERE subject_ref = $1::text AND event_type LIKE 'v2.proof.%') AS events`, [jobId])).rows[0];
+  const before = await counts();
+  // Test administrator fixture: break the builder's linked credential, then restore it for the later cases.
+  const digest = auth1Digest(builder.sessionId);
+  const { rows: [credential] } = await admin.query(`SELECT ${column} AS value FROM control_plane.practice_session WHERE token_digest = $1`, [digest]);
+  const set = value => auth1Fixture(`UPDATE control_plane.practice_session SET ${column} = $2 WHERE token_digest = $1`, [digest, value]);
+  await set(broken());
+  try {
+    assert.ok([401, 403].includes((await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies })).status), "the read is refused");
+    assert.ok([401, 403].includes((await auth1Post(jobId, builder, select)).status), "the replay is refused");
+    await assert.rejects(v2Proof.get(jobId), error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code));
+    await assert.rejects(v2Proof.command(jobId, select), error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code));
+    await assert.rejects(v2Proof.command(jobId, auth1Command("select_generated", { scopeItemId, fixture: "j3-drainage-photo" })),
+      error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code), "a new write is refused");
+    assert.deepEqual(await counts(), before, "nothing written");
+  } finally { await set(restored(credential.value)); }
+  assert.equal((await auth1Post(jobId, builder, select)).status, 200, "restored for the later cases");
+});
+
+// Desktop Codex P1 at 27870090: a credential revoked after the command's first check can't change the upload in any
+// later transaction: not the quarantine step before the object is read, and not the rejection after a bad object.
+for (const [name, after, objectVersion, left] of [
+  ["before finalize prepares the upload", "v2_job_proof_requirement", started => started.upload.objectVersionId, "pending"],
+  ["after the upload is quarantined, so the rejection is refused too", "SET state='quarantined'", () => "missing-version", "quarantined"],
+]) test(`AUTH-1 review: a linked session revoked ${name}`, async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const digest = auth1Digest(builder.sessionId);
+  const events = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE subject_ref = $1::text AND event_type LIKE 'v2.proof.%'`, [jobId])).rows[0].n;
+  const before = await events();
+  // Test administrator fixture: revoke the credential, in its own transaction, as soon as the transaction that ran the
+  // watched query commits (that transaction holds the session row FOR SHARE, so revoking inside it would wait on itself).
+  let armed = false, revoked = false;
+  const revoke = () => auth1Fixture("UPDATE control_plane.practice_session SET revoked_at = now() WHERE token_digest = $1", [digest]);
+  const watched = { query: (...args) => runtime.query(...args), async connect() {
+    const client = await runtime.connect(), query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      const result = await query(sql, ...rest);
+      if (!armed && typeof sql === "string" && sql.includes(after)) armed = client;
+      else if (armed === client && !revoked && typeof sql === "string" && /^\s*COMMIT\b/iu.test(sql)) { revoked = true; await revoke(); }
+      return result;
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  try {
+    const v2Proof = createWorkspaceApplication({ pool: watched, sessionId: builder.sessionId }).v2Proof;
+    await assert.rejects(v2Proof.command(jobId, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: objectVersion(started) })),
+      error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code)
+        || assert.fail(`refused as ${error.code}: ${error.message} (cause ${error.cause?.code ?? "none"})`), "the revoked session is refused");
+    assert.ok(revoked, "the credential was revoked mid-command");
+    const { rows: [upload] } = await admin.query("SELECT state, rejection_code FROM app.evidence_upload WHERE id = $1", [started.upload.id]);
+    assert.deepEqual(upload, { state: left, rejection_code: null }, "no transaction after the revocation changed the upload");
+    assert.equal(await events(), before, "no V2 proof event");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.evidence_object WHERE upload_id = $1", [started.upload.id])).rows[0].n, 0);
+  } finally {
+    await auth1Fixture("UPDATE control_plane.practice_session SET revoked_at = NULL WHERE token_digest = $1", [digest]);
+  }
+});
+
+test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't reach the read or the completion rows directly", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  const outsider = await signIn("second-builder");
+  assert.equal((await request(`/api/jobs/${jobId}/proof`, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await auth1Post(jobId, outsider, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }))).status, 404);
+  await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).v2Proof.get(jobId), { code: "NOT_FOUND" });
+
+  const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
+  const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  // The read: the other firm's own credential, a credential that isn't the bound one, and a made-up one.
+  await assert.rejects(auth1V2Read(outsider, other, jobId), error => error.code === "42501" && error.message === "NOT_FOUND");
+  await assert.rejects(auth1V2Read(builder, other, jobId), error => error.code === "42501" && error.message === "FORBIDDEN");
+  await assert.rejects(auth1V2Read(builder, own, jobId, "0".repeat(64)), error => error.code === "42501" && error.message === "FORBIDDEN");
+  const { rows: [grants] } = await admin.query(`SELECT has_function_privilege('jobguard_runtime', 'app.v2_job_proof_requirement(text,uuid,uuid)', 'EXECUTE') AS runtime,
+    has_function_privilege('jobguard_worker', 'app.v2_job_proof_requirement(text,uuid,uuid)', 'EXECUTE') AS worker,
+    has_function_privilege('jobguard_runtime', 'app.job_proof_authority(uuid,boolean)', 'EXECUTE') AS main_authority`);
+  assert.deepEqual(grants, { runtime: true, worker: false, main_authority: false });
+
+  // The completion rows: hidden from the other firm, and a direct runtime write for this job is refused.
+  const { rows: [completion] } = await admin.query("SELECT * FROM app.stage_completion WHERE job_id = $1", [jobId]);
+  const query = (sql, params) => withTenant(runtime, other, db => db.$client.query(sql, params));
+  assert.equal((await query("SELECT 1 FROM app.stage_completion WHERE job_id = $1", [jobId])).rowCount, 0);
+  assert.equal((await query("SELECT 1 FROM app.stage_review_event WHERE stage_completion_id = $1", [completion.id])).rowCount, 0);
+  await assert.rejects(query(`INSERT INTO app.stage_completion (id, tenant_id, job_id, scope_item_id, stage, evidence_link_id, command_id)
+    VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, gen_random_uuid())`,
+  [completion.tenant_id, jobId, completion.scope_item_id, completion.stage, completion.evidence_link_id]), { code: "42501" });
+  for (const sql of ["UPDATE app.stage_completion SET stage = stage WHERE job_id = $1", "DELETE FROM app.stage_completion WHERE job_id = $1"]) {
+    const result = await query(sql, [jobId]).catch(error => error);
+    assert.ok(result.code === "42501" || result.rowCount === 0, `${sql} must not reach the builder's rows`);
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE job_id = $1", [jobId])).rows[0].n, 1);
+});
+
+test("AUTH-1 2137: another firm can't read or write this job's proof command identities, results or responses", async () => {
+  // Desktop Codex review at e5ba6047: these 0096 tables had tenant-only policies, and the practice tenant holds several firms.
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  const outsider = await signIn("second-builder");
+  const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
+  const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const counts = async read => ({
+    identities: (await read("SELECT count(*)::int AS n FROM app.watchdog_command_identity WHERE job_id = $1", [jobId])).rows[0].n,
+    results: (await read(`SELECT count(*)::int AS n FROM app.watchdog_command_result r WHERE r.command_id = ANY($1::uuid[])`,
+      [(await admin.query("SELECT array_agg(command_id) AS ids FROM app.watchdog_command_identity WHERE job_id = $1", [jobId])).rows[0].ids])).rows[0].n,
+    responses: (await read("SELECT count(*)::int AS n FROM app.proof_application_response WHERE job_id = $1", [jobId])).rows[0].n,
+  });
+  const stored = await counts((sql, params) => admin.query(sql, params));
+  assert.ok(stored.identities >= 3 && stored.responses >= 3, `the proof commands left rows: ${JSON.stringify(stored)}`);
+  // Positive control: the owning firm's runtime session sees every row.
+  assert.deepEqual(await counts((sql, params) => withTenant(runtime, own, db => db.$client.query(sql, params))), stored);
+  const asOther = (sql, params) => withTenant(runtime, other, db => db.$client.query(sql, params));
+  assert.deepEqual(await counts(asOther), { identities: 0, results: 0, responses: 0 });
+  // A write naming this job from the other firm is refused and adds nothing.
+  await assert.rejects(asOther(`INSERT INTO app.watchdog_command_identity (tenant_id, command_id, job_id, command_type, request_hash)
+    VALUES ($1, gen_random_uuid(), $2, 'proof.complete', repeat('0', 64))`, [other.tenantId, jobId]));
+  assert.deepEqual(await counts((sql, params) => admin.query(sql, params)), stored);
+  // 2137 reruns without change.
+  const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation, polpermissive,
+      pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c FROM pg_policy WHERE polname = 'v2_practice_firm'
+    AND polrelid = ANY('{app.watchdog_command_identity,app.watchdog_command_result,app.proof_application_response}'::regclass[]) ORDER BY 1`)).rows;
+  const before = await policies();
+  assert.deepEqual(before.map(row => [row.relation, row.polpermissive]), [["app.proof_application_response", false],
+    ["app.watchdog_command_identity", false], ["app.watchdog_command_result", false]]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2137_v2_watchdog_command_firm_lock.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policies(), before);
+});
+
+test("AUTH-1 the 2136 migration is safe to run twice", async () => {
+  const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation FROM pg_policy WHERE polname = 'v2_practice_firm'
+    AND polrelid = ANY('{app.stage_completion,app.stage_review_event}'::regclass[]) ORDER BY 1`)).rows;
+  const before = await policies();
+  assert.deepEqual(before.map(row => row.relation), ["app.stage_completion", "app.stage_review_event"]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2136_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policies(), before);
+});
+
 
 // V2-SQ-E: the quote laid out by room. Rooms come from the review; the quote stores each room's display.
 const sqeRooms = [["Strip out the bathroom", "Bathroom", "£500.00"], ["Tile the bathroom walls", "Bathroom", "£800.00"],
@@ -7633,7 +8260,7 @@ test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew,
   await x.reject(old);
   // Stand-in for E9's row: the £36 extra was withdrawn by a customer choice that drafted a £20 replacement.
   const { rows: [job] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [x.jobId]);
-  // It mirrors E9's 2133: owned by jobguard_migration, FORCE row security, a policy for runtime only.
+  // It mirrors E9's 2145: owned by jobguard_migration, FORCE row security, a policy for runtime only.
   await admin.query(`CREATE TABLE app.v2_choice_allowance (tenant_id uuid NOT NULL, job_id uuid NOT NULL, withdraw_variation_id uuid)`);
   try {
     await admin.query(`ALTER TABLE app.v2_choice_allowance OWNER TO jobguard_migration;

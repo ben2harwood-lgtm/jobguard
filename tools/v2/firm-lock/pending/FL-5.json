@@ -32,13 +32,11 @@
     "app.simulated_settlement_event",
     "app.synthetic_obligation",
     "app.synthetic_recovery_receipt",
-    "app.watchdog_command_identity",
     "app.worm_command",
     "app.worm_synthetic_version",
     "app.sandbox_adapter_receipt",
     "app.sandbox_run_event",
     "app.sandbox_work",
-    "app.watchdog_command_result",
     "app.worm_attempt"
   ]
 }

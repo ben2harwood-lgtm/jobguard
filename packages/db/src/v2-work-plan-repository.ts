@@ -119,11 +119,12 @@ export class WorkPlanRepository {
     });
   }
 
-  // V2-E1: whether a task is on a revision's effective plan (a template task, a custom task or an
-  // approved extra's task), read in the caller's transaction. It never creates or changes a plan.
+  // V2-E1: whether a task is on the job's current effective plan (a template task, a custom task or an
+  // approved extra's task), read in the caller's transaction. A superseded draft revision or a pre-acceptance
+  // plan is refused. It never creates or changes a plan.
   async hasEffectiveTask(client: PoolClient, key: PlanKey, scopeItemId: string, taskKey: string) {
     const head = await this.planHead(client, key[0], key[1]);
-    if (!head) return false;
+    if (!head?.quoteRevisionId || head.quoteRevisionId !== key[2]) return false;
     const plan = await this.readPlan(client, key, head);
     return plan?.tasks.some(task => task.scopeItemId === scopeItemId && task.key === taskKey) ?? false;
   }
@@ -183,11 +184,14 @@ export class WorkPlanRepository {
         // A form opened on an extra's approved revision goes stale when a later approval (an omission or a
         // £0 revision) takes the extra out of the plan. That is a version conflict, so the builder reloads
         // the plan instead of retrying an edit that can't succeed. Naming the extra's current, unplannable
-        // revision, or a revision of another scope item, is still an invalid edit.
+        // revision, a revision that was never approved, or one of a scope item still in the plan, is an invalid edit.
         const current = plan.agreement?.approvedVariations
           .find(item => item.scopeItemId === command.scopeItemId)?.revisionId ?? null;
-        if (!extra && named && current && named !== current && (await client.query(
-          "SELECT FROM app.variation_revision WHERE (tenant_id, job_id, id, scope_item_id) = ($1, $2, $3, $4)",
+        const heldBack = plan.extrasNotPlanned?.some(item => item.scopeItemId === command.scopeItemId) ?? false;
+        if (!extra && heldBack && named && current && named !== current && (await client.query(`
+          SELECT FROM app.variation_approval a JOIN app.variation_revision r
+            ON (r.tenant_id, r.job_id, r.id) = (a.tenant_id, a.job_id, a.revision_id)
+          WHERE (a.tenant_id, a.job_id, a.revision_id, r.scope_item_id) = ($1, $2, $3, $4)`,
           [key[0], jobId, named, command.scopeItemId])).rowCount) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
         throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
       }
