@@ -3,7 +3,7 @@
   "lanes": {
     "ep-c2": {
       "branches": [
-        "claude/ep-c2-41auxy"
+        "claude/ep-c2-v2-41auxy"
       ],
       "note": "EP-C2: access removal with sessions and queued work open (plan #1224 rev 4). Migration 0794 replaces app.claim_worker_action so queued work that can never run is cancelled at the next claim; contract doc; access-removal tests; three tests that pinned the old pending behaviour change on purpose.",
       "allow": [
