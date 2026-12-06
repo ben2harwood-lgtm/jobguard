@@ -1288,7 +1288,7 @@ test("DV1 share replay, conflict, foreign entry, second firm and append-only; th
   await verifyTenantChain(context.tenantId);
 });
 
-test("DV1 leaves main's diary routines and tables unchanged, and a second 2156 run changes nothing", async () => {
+test("DV1 leaves main's diary routines and tables unchanged, and a second 2147 run changes nothing", async () => {
   const catalog = async () => (await admin.query(`SELECT
     (SELECT string_agg(pg_get_functiondef(p.oid), E'\\n' ORDER BY p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       WHERE n.nspname='app' AND p.proname IN ('read_job_sources','sv7a_intake_job_source')) AS routines,
@@ -1299,7 +1299,7 @@ test("DV1 leaves main's diary routines and tables unchanged, and a second 2156 r
     (SELECT count(*)::int FROM app.v2_diary_share) AS rows`)).rows[0];
   const before = await catalog();
   assert.ok(before.routines.includes("read_job_sources"));
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2156_v2_diary_share.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2147_v2_diary_share.sql", import.meta.url), "utf8"));
   assert.deepEqual(await catalog(), before);
 });
 
