@@ -8,7 +8,7 @@ import { PLAN_SAVED_EVENT } from "./work-plan";
 // V2-E4: the afternoon-check route's JSON, as this card reads it. Client code keeps server packages out.
 type Swap = { withScopeItemId: string; withTaskKey: string; withTitle: string; fromDate: string; toDate: string; planVersion: number };
 type Row = { scopeItemId: string; taskKey: string; title: string; state: "ready" | "blocked" | "waiting"; reasons: string[]; swap?: Swap };
-export type CheckView = { version: "v2-afternoon-check.v1"; jobId: string; planVersion: number; planMade: boolean;
+export type CheckView = { version: "v2-afternoon-check.v1"; jobId: string; planVersion: number; planMade: boolean; quoteRevisionId: string | null;
   workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: Row[] };
 
 const text = (value: unknown) => typeof value === "string";
@@ -17,7 +17,7 @@ const states = new Set(["ready", "blocked", "waiting"]);
 export function isCheckView(value: unknown, jobId: string): value is CheckView {
   const view = value as CheckView | null;
   return view?.version === "v2-afternoon-check.v1" && view.jobId === jobId && typeof view.planVersion === "number"
-    && text(view.workday) && (view.calendar === "known" || view.calendar === "unknown") && Array.isArray(view.tasks)
+    && (view.quoteRevisionId === null || text(view.quoteRevisionId)) && text(view.workday) && (view.calendar === "known" || view.calendar === "unknown") && Array.isArray(view.tasks)
     && view.tasks.every(row => row && text(row.scopeItemId) && text(row.taskKey) && text(row.title) && states.has(row.state)
       && Array.isArray(row.reasons) && row.reasons.every(text)
       && (row.swap === undefined || (text(row.swap.withScopeItemId) && text(row.swap.withTaskKey) && text(row.swap.withTitle) && text(row.swap.fromDate) && text(row.swap.toDate))));
@@ -58,12 +58,13 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   }, [jobId, refresh]);
 
   async function swap(row: Row) {
-    if (!row.swap || busy) return;
+    if (!row.swap || !view?.quoteRevisionId || busy) return;
     setBusy(true);
     try {
       const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
         body: JSON.stringify({ version: "v2-afternoon-check-swap.v1", scopeItemId: row.scopeItemId, taskKey: row.taskKey,
-          withScopeItemId: row.swap.withScopeItemId, withTaskKey: row.swap.withTaskKey, planVersion: row.swap.planVersion }) });
+          withScopeItemId: row.swap.withScopeItemId, withTaskKey: row.swap.withTaskKey, quoteRevisionId: view.quoteRevisionId,
+          planVersion: row.swap.planVersion }) });
       if (response.ok) {
         setProblem(null);
         // The plan card and the crew briefs reread the plan; this card rereads the check.

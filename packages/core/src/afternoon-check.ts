@@ -83,9 +83,10 @@ function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: s
   }
   const crew: Truth = task.crewRef || task.crewNamed ? true : false;
   if (crew === false) blocked.push("No crew assigned");
-  // Facts tied to this task or its scope item. Answered facts are known: only an answered "no" blocks.
+  // Facts tied to this task, its scope item, or the whole job (no scope item, such as who lets the crew in).
+  // Answered facts are known: only an answered "no" blocks.
   let access: Truth = true;
-  const related = input.facts.filter(fact => fact.scopeItemId === task.scopeItemId
+  const related = input.facts.filter(fact => (fact.scopeItemId === null || fact.scopeItemId === task.scopeItemId)
     && (fact.taskKey === null || fact.taskKey === task.taskKey));
   for (const fact of related) {
     if (fact.status === "open") {
@@ -158,7 +159,7 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
         && other.scheduledDate !== null && other.scheduledDate > day
         && dependents.every(after => after !== other && after.scheduledDate !== null && after.scheduledDate > other.scheduledDate!))
         .map(other => {
-          const candidate = assess(input, other, day);
+          const candidate = assessed.get(idOf(other.scopeItemId, other.taskKey))!;
           return { ...candidate.plan, crew: candidate.ready ? true as const : "unknown" as const,
             access: candidate.ready ? true as const : "unknown" as const };
         });

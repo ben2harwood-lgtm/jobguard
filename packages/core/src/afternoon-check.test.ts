@@ -65,6 +65,16 @@ describe("V2-E4 afternoon check", () => {
     expect(only(afternoonCheck(input({ facts: [fact({ scopeItemId: B })] }))).state).toBe("ready");
     expect(only(afternoonCheck(input({ facts: [fact({ taskKey: "other" })] }))).state).toBe("ready");
   });
+  it("applies a job-wide fact (no scope item) to every task, and an open one stops a swap partner being ready", () => {
+    const access = fact({ kind: "access", scopeItemId: null, taskKey: null, label: "Who lets the crew in?" });
+    expect(only(afternoonCheck(input({ facts: [access] })))).toMatchObject({ state: "waiting",
+      reasons: ["Waiting to confirm access: Who lets the crew in?"] });
+    const view = afternoonCheck(input({ facts: [access],
+      materials: [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }],
+      tasks: [task(A, "tile", "2026-12-11"), task(C, "skirting", "2026-12-14")] }));
+    expect(only(view).swap).toBeUndefined();
+    expect(only(afternoonCheck(input({ facts: [{ ...access, status: "answered", answer: {} }] }))).state).toBe("ready");
+  });
   it("ignores answered yes, cancelled and out_of_date facts", () => {
     for (const status of ["cancelled", "out_of_date"] as const) {
       expect(only(afternoonCheck(input({ facts: [fact({ status })] }))).state).toBe("ready");

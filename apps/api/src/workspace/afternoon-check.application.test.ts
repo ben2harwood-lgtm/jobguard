@@ -42,7 +42,7 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
 
   it("shows blocked and waiting with reasons, and one same-crew swap, from the firm's repositories", async () => {
     const view = await app().read(job, now);
-    expect(view).toMatchObject({ planMade: true, workday: "2026-12-11", calendar: "known", calendarName: "England and Wales calendar" });
+    expect(view).toMatchObject({ planMade: true, quoteRevisionId, workday: "2026-12-11", calendar: "known", calendarName: "England and Wales calendar" });
     expect(view.tasks).toEqual([
       { scopeItemId: tiling, taskKey: "tile", title: "tile title", state: "blocked", reasons: ["2 packs of Fictional tile still needed"],
         swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 } },
@@ -63,7 +63,7 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
   });
   it("applies a swap as two plan edits in one call, with the check's dates and consecutive versions", async () => {
     await app().applySwap(job, { version: "v2-afternoon-check-swap.v1", scopeItemId: tiling, taskKey: "tile",
-      withScopeItemId: painting, withTaskKey: "skirting", planVersion: 3 }, now);
+      withScopeItemId: painting, withTaskKey: "skirting", quoteRevisionId, planVersion: 3 }, now);
     const [, , session, sent] = edits.mock.calls[0]!;
     expect(session).toBe("session");
     expect((sent as { scopeItemId: string; taskKey: string; expectedVersion: number; changes: object; quoteRevisionId: string }[])
@@ -73,9 +73,13 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
         { scopeItemId: tiling, taskKey: "tile", expectedVersion: 4, changes: { scheduledDate: "2026-12-15" }, revision: quoteRevisionId },
       ]);
   });
-  it("refuses a stale plan version or a swap that is no longer proposed, writing nothing", async () => {
+  it("refuses a stale plan version, another quote revision, or a swap that is no longer proposed, writing nothing", async () => {
     const swap = { version: "v2-afternoon-check-swap.v1" as const, scopeItemId: tiling, taskKey: "tile",
-      withScopeItemId: painting, withTaskKey: "skirting", planVersion: 3 };
+      withScopeItemId: painting, withTaskKey: "skirting", quoteRevisionId, planVersion: 3 };
+    // Plan versions restart when the quote changes: the same version number on another revision is still stale.
+    await expect(app().applySwap(job, { ...swap, quoteRevisionId: "00000000-0000-4000-8000-0000000000ac" }, now))
+      .rejects.toMatchObject({ code: "WORK_PLAN_VERSION_CONFLICT" });
+    await expect(app().applySwap(job, { ...swap, quoteRevisionId: undefined } as never, now)).rejects.toBeInstanceOf(WorkPlanError);
     await expect(app().applySwap(job, { ...swap, planVersion: 2 }, now)).rejects.toMatchObject({ code: "WORK_PLAN_VERSION_CONFLICT" });
     await expect(app().applySwap(job, { ...swap, withTaskKey: "paint" }, now)).rejects.toMatchObject({ code: "WORK_PLAN_VERSION_CONFLICT" });
     await expect(app().applySwap(job, { ...swap, extra: 1 } as never, now)).rejects.toBeInstanceOf(WorkPlanError);

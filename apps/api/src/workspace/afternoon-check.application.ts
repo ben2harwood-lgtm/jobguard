@@ -9,14 +9,15 @@ import { readHolidays, type ReadinessAdapters } from "../readiness-adapters.js";
 import { localV2HolidayAdapters } from "../v2-holiday-calendar.js";
 
 export type { AfternoonCheck };
-export type AfternoonCheckView = AfternoonCheck & { planMade: boolean };
+/** quoteRevisionId names the plan the check read: plan versions restart when the quote changes, so a swap binds both. */
+export type AfternoonCheckView = AfternoonCheck & { planMade: boolean; quoteRevisionId: string | null };
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const taskKey = z.string().min(1).max(100);
-/** The builder names the two tasks and the plan version it saw. The dates come from the check, never the caller. */
+/** The builder names the two tasks and the plan (quote revision and version) it saw. The dates come from the check, never the caller. */
 export const afternoonCheckSwapV1 = z.strictObject({
   version: z.literal("v2-afternoon-check-swap.v1"), scopeItemId: uuid, taskKey, withScopeItemId: uuid, withTaskKey: taskKey,
-  planVersion: z.number().int().min(0).max(2_147_483_646),
+  quoteRevisionId: uuid, planVersion: z.number().int().min(0).max(2_147_483_646),
 });
 export type AfternoonCheckSwapCommand = z.input<typeof afternoonCheckSwapV1>;
 
@@ -63,7 +64,7 @@ export class AfternoonCheckApplication {
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
     const command = parsed.data;
     const { view, plan } = await this.compute(context, jobId, now);
-    if (!plan || view.planVersion !== command.planVersion) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
+    if (!plan || plan.quoteRevisionId.toLowerCase() !== command.quoteRevisionId || view.planVersion !== command.planVersion) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
     const swap = view.tasks.find(row => row.scopeItemId === command.scopeItemId && row.taskKey === command.taskKey)?.swap;
     // The proposal must still be the one shown; anything else means the plan or its inputs moved on.
     if (!swap || swap.withScopeItemId !== command.withScopeItemId || swap.withTaskKey !== command.withTaskKey) {
@@ -104,7 +105,7 @@ export class AfternoonCheckApplication {
       completed, facts: facts.map(factOf),
       materials: (stock?.lines ?? []).map(line => ({ scopeItemId: line.scopeItemId, product: line.product ?? null,
         requiredPacks: line.requiredPacks, availablePacks: line.availablePacks })) });
-    return { view: { ...check, planMade: plan !== null }, plan };
+    return { view: { ...check, planMade: plan !== null, quoteRevisionId: plan?.quoteRevisionId ?? null }, plan };
   }
 
   private authorize(jobId: string) {
