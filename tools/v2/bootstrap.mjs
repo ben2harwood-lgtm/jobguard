@@ -77,6 +77,10 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2061_v2_site_attendance.sql", import.meta.url), "utf8"));
   // Q06 V2-K9: after the work-plan, photo lock, crew and site attendance migrations.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2068_v2_rams_draft.sql", import.meta.url), "utf8"));
+  // Q81 V2-AUTH-1: the linked builder's proof requirement read, and the firm lock on stage completions (2136).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2136_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
+  // V2-AUTH-1 review: the firm lock on the watchdog command tables the linked proof commands write (2137).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2137_v2_watchdog_command_firm_lock.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
   // V2-FL-1 firm lock on the V2 core tables (2047).
   await client.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
@@ -97,6 +101,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
   // Q89 V2-FL-JOB: app.job's firm lock closes imported jobs to other firms (2106), after every lock that reaches it.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  // V2 seed speed (2135): 2106's walk and firm key, same answers with fewer calls. Straight after 2106.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   // V2-SQ-E quote laid out by room (2113).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2113_v2_quote_section.sql", import.meta.url), "utf8"));
   // V2-EXTRAS-GUARD (2116): Extras' price, approve and withdraw refuse a closed job, and a re-price of an extra a choice withdrew.
@@ -105,8 +111,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2124_v2_open_fact.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
 
-  // V2-K6A inbound fixture routing (2132), after FL-1; app.v2_inbound_item locks its firm_key (FL-K6).
-  await client.query(readFileSync(new URL("./migrations/2132_v2_inbound_mail.sql", import.meta.url), "utf8"));
+  // V2-K6A inbound fixture routing (2143), after FL-1; app.v2_inbound_item locks its firm_key (FL-K6).
+  await client.query(readFileSync(new URL("./migrations/2143_v2_inbound_mail.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
