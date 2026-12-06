@@ -81,14 +81,17 @@ describe("a spoken walk that leaves a room and comes back", () => {
   });
 
   it("never keeps a price on work the next sentence excludes (desktop review P1)", async () => {
-    for (const { lines } of await read("Put £112 on hanging the mirror. The mirror is not included.")) {
-      expect(lines.every(line => line.price === null)).toBe(true);
+    for (const text of ["Put £112 on hanging the mirror. The mirror is not included.", "Put £112 on hanging the mirror. The mirror is out of scope."]) {
+      for (const { lines } of await read(text)) expect(lines.every(line => line.price === null)).toBe(true);
     }
   });
 
   it("keeps work said after a background remark in the same sentence (desktop review P1)", async () => {
     for (const { lines } of await read("Paint the door. The boiler stays put, but replace the tap. Fit the window.")) {
       expect(lines.map(line => line.description)).toEqual(expect.arrayContaining(["Paint the door", "replace the tap", "Fit the window"]));
+    }
+    for (const { lines } of await read("Paint the door. The boiler stays put, but the tap needs replacing. Fit the window.")) {
+      expect(lines.some(line => /the tap needs replacing/u.test(line.description))).toBe(true);
     }
   });
 });

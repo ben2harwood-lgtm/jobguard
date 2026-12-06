@@ -95,11 +95,15 @@ export function conversationalOpenWork(text: string, saysPriceNumber: (value: st
       }
       const needs = namedNeed(remaining.value);
       if (!needs && background.test(remaining.value)) {
-        // A background remark followed by more work in the same sentence ("The boiler stays put, but
-        // replace the tap") is read by the ordinary draft reader, so the later work is never dropped.
+        // A background remark followed by more in the same sentence ("The boiler stays put, but the tap
+        // needs replacing") is read by the ordinary draft reader, so the later work is never dropped.
+        // Work after a join, active or passive ("but the tap needs replacing"), falls back to the ordinary reader.
         const bg = remaining;
-        if ([...bg.value.matchAll(/,\s*(?:(?:and|then|also|but)\s+)?|\s+(?:and\s+then|and|then|also|but)\s+/giu)]
-          .some(join => action.test(workStart(move(bg, join.index + join[0].length)).value))) return null;
+        if ([...bg.value.matchAll(/,\s*(?:(?:and|then|also|but)\s+)?|\s+(?:and\s+then|and|then|also|but)\s+/giu)].some(join => {
+          const tail = workStart(move(bg, join.index + join[0].length)).value;
+          return action.test(tail) || !!namedNeed(tail) || passiveAction.test(tail) || conditionWork.test(tail)
+            || /\b(?:needs?|wants?|requires?)\b/iu.test(tail);
+        })) return null;
         const instruction = excludedAction.exec(remaining.value);
         const named = excludedObject.exec(remaining.value);
         const target = instruction ? remaining.value.slice(instruction[0].length).split(",", 1)[0]! : named?.[1] ?? named?.[2];

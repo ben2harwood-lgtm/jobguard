@@ -858,7 +858,7 @@ const noteSite = /^(?:the|that|this|it|there)\b[^.!?]*?\b(?:is|are|was|were|has|
 const notePurchase = /^(?:he|she|they|the (?:owner|customer|client))\s+(?:(?:already\s+)?(?:paid|bought|ordered)|(?:was|were)\s+saying)\b/iu;
 const noteRestriction = /\b(?:cancel|scratch|scrap|leave\s+off|withdraw|replace\s+instead|changed\s+my\s+mind|not\s+doing|pending|approval|provisional|might|may|alternativ(?:e|ely)|depending|assum(?:e|es|ing)|estimat(?:e|ed)|supplier|quote|price|cost|bill|discount|more|extra|previously|last\s+(?:time|year|month|week|summer|winter)|(?:didn['’]t|doesn['’]t)\s+include|(?:only\s+)?if|unless)\b/iu;
 // “The mirror is not included.” changes the scope of the priced work, so it is never a harmless site note.
-const noteExclusion = /\b(?:not|n['’]t|no\s+longer|never|exclud(?:e|es|ed|ing)|except|without|instead|extra)\b/iu;
+const noteExclusion = /\b(?:not|n['’]t|no\s+longer|never|exclud(?:e|es|ed|ing)|except|without|instead|extra|scope|separate(?:ly)?|others|someone\s+else|left\s+out|leave\s+(?:it|that|them|this)\s+out|dropp?(?:ed|ing)?|off\s+the\s+(?:list|job|quote))\b/iu;
 const noteBarePrice = /\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand)\b/iu;
 const noteIndependentWork = /(?:^|[,;]\s*|\band\s+)(?:please\s+)?(?:i['’]ll\s+|we['’]ll\s+|(?:we|i)\s+(?:can|will|need\s+to)\s+)?(?:fit|replace|repair|remove|paint|hang|install|fix|clear|add)\s+/iu;
 function dictatedOfferNote(words: string) {
@@ -913,6 +913,13 @@ export function dictatedSpokenOffer(text: string): DictatedOffer | null {
     match = { binding: { workStart: part.start + scopeAt, workEnd: part.start + words.length,
       priceStart: part.start + priceAt, priceEnd: part.start + link.index,
       clauseStart: part.start, clauseEnd: part.end, pence }, notes: [] };
+  }
+  // A note that names the priced work ("The mirror is out of scope.") may change what the price covers,
+  // so the ordinary reader asks instead of keeping the figure.
+  if (match && context.length) {
+    const scopeWords = new Set((text.slice(match.binding.workStart, match.binding.workEnd).toLowerCase().match(/\p{L}{4,}/gu) ?? [])
+      .filter(word => !/^(?:that|this|with|from|then|into|onto|over|them|their|there|some|just|also|have|will)$/u.test(word)));
+    if (context.some(note => !notePurchase.test(note) && (note.toLowerCase().match(/\p{L}{4,}/gu) ?? []).some(word => scopeWords.has(word)))) return null;
   }
   if (match && context.length) match.notes.push(`Check the surrounding site notes: “${context.join(" ").slice(0, 460)}”`);
   return match;
