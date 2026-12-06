@@ -15,11 +15,18 @@ async function audit(page: Page, screen: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${screen}: no sideways scrolling`).toBe(true);
 }
 
-// Every visible, enabled control in main is reached by Tab alone, in document order, and shows a focus ring.
+// Every visible, enabled control in main is reached by Tab alone, in document order, and shows a focus ring
+// that differs from its resting style (#1226 P3): an outline or box-shadow it always has does not count.
 async function keyboard(page: Page, screen: string) {
   const expected = await page.locator("main").evaluate(root => [...root.querySelectorAll<HTMLElement>("a[href],button,select,input,textarea,[tabindex]:not([tabindex='-1'])")]
     .filter(node => node.getClientRects().length > 0 && !(node as HTMLButtonElement).disabled && getComputedStyle(node).visibility !== "hidden")
-    .map((node, index) => { node.dataset.f8 = String(index); return String(index); }));
+    .map((node, index) => {
+      // The resting look, read while the node is not focused: a ring must change it.
+      const style = getComputedStyle(node);
+      node.dataset.f8 = String(index);
+      node.dataset.f8Rest = JSON.stringify([style.outlineStyle, style.outlineWidth, style.outlineColor, style.boxShadow]);
+      return String(index);
+    }));
   // Start from the top of the page: Tab begins after this unlisted anchor, which is removed after the sweep.
   await page.evaluate(() => { const start = document.createElement("span"); start.tabIndex = -1; start.dataset.f8Start = ""; document.body.prepend(start); start.focus(); });
   expect(expected.length, `${screen}: controls to reach`).toBeGreaterThan(0);
@@ -30,14 +37,18 @@ async function keyboard(page: Page, screen: string) {
       const node = document.activeElement as HTMLElement | null;
       if (!node?.dataset.f8) return null;
       const style = getComputedStyle(node);
-      const ring = (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== "none";
+      const [restStyle, restWidth, restColor, restShadow] = JSON.parse(node.dataset.f8Rest ?? "[]") as string[];
+      const outline = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0
+        && (style.outlineStyle !== restStyle || style.outlineWidth !== restWidth || style.outlineColor !== restColor);
+      const shadow = style.boxShadow !== "none" && style.boxShadow !== restShadow;
+      const ring = outline || shadow;
       return { id: node.dataset.f8, ring, name: node.getAttribute("aria-label") || node.textContent?.trim() || node.id };
     });
     if (focus && !reached.includes(focus.id)) { reached.push(focus.id); if (!focus.ring) unringed.push(focus.name); }
   }
   expect(reached, `${screen}: every control reached by Tab, in order`).toEqual(expected);
   expect(unringed, `${screen}: focus is visible on every control`).toEqual([]);
-  await page.evaluate(() => { document.querySelectorAll<HTMLElement>("[data-f8]").forEach(node => delete node.dataset.f8); document.querySelector("[data-f8-start]")?.remove(); });
+  await page.evaluate(() => { document.querySelectorAll<HTMLElement>("[data-f8]").forEach(node => { delete node.dataset.f8; delete node.dataset.f8Rest; }); document.querySelector("[data-f8-start]")?.remove(); });
 }
 
 const job = "01960000-0000-7000-8000-00000000f801";
