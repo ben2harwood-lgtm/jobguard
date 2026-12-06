@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-ec": {
+      "branches": [
+        "claude/ep-ec-41auxy"
+      ],
+      "note": "Enterprise R1 E-c (E1-E3 plan G4 + G5): composition-level restart / lost signal / revoked authority / matching checksum test over the real local transports, and the pilot phone API ingress list. Test and docs only.",
+      "allow": [
+        "apps/mobile/src/composition-restart.test.ts",
+        "docs/operations/enterprise-r1-pilot-phone-ingress.md"
+      ]
+    }
+  }
+}
