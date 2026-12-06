@@ -40,6 +40,15 @@ describe("a spoken walk that leaves a room and comes back", () => {
     }
   });
 
+  it("reads the Mac's offline recogniser run of #1179's recording (\"walking into the whole\", \"fell\" for \"for\")", async () => {
+    const text = "in the kitchen now fit for door handles and thirty pounds each walking into the whole now paint the ceiling fell two hundred pounds back in the kitchen seal the workshop for sixty pounds";
+    for (const { lines, questions } of await read(text)) {
+      expect(lines.map(line => [line.room, line.price])).toEqual([["Kitchen", 3000], ["Hall", 20000], ["Kitchen", 6000]]);
+      expect(questions.some(question => /read as the hall/u.test(question))).toBe(true);
+      expect(questions.some(question => /^Confirm how many/u.test(question))).toBe(true);
+    }
+  });
+
   it.each([
     "now the whole job comes to five hundred pounds",
     "paint the hall walls for three hundred pounds then the kitchen ceiling for two hundred pounds",

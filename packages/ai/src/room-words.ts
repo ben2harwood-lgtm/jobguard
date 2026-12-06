@@ -6,7 +6,7 @@ const ORDINAL = "(?:one|two|three|four|five|[1-5])(?![\\d.,]|\\s*(?:k|grand|poun
 export const roomPart = `(?:(?:${QUALIFIER})\\s+)?(?:bedroom\\s+${ORDINAL}|${ROOM})(?:\\s+(?:upstairs|downstairs)(?![\\p{L}]))?`;
 /** "In the kitchen rip out …", "Upstairs bathroom strip out", "then the hallway paint …": the room words before the work. */
 /** "Now the hall", "back in the kitchen", "moving on to the landing": words that walk the builder into a room. */
-const MOVE = "(?:now|next|back|(?:(?:we|i)['’]?(?:re|m)\\s+)?(?:moving|going|heading|popping)(?:\\s+(?:on|back|over|through|up|down))?|move\\s+on)";
+const MOVE = "(?:now|next|back|(?:(?:we|i)['’]?(?:re|m)\\s+)?(?:moving|going|heading|popping|walking|stepping)(?:\\s+(?:on|back|over|through|up|down))?|move\\s+on)";
 const moveLead = `(?:(?:${MOVE}\\s+)+(?:(?:in(?:to)?|to|on\\s+to|onto)\\s+)?(?:the\\s+)?)`;
 export const roomLead = `(?:(?:right|ok|okay|so|um|er|well)[\\s,]+)*(?:(?:and\\s+)?(?:then\\s+)?${moveLead}?(?:(?:in|on|up on|at)\\s+)?(?:the\\s+)?|out the\\s+)`;
 /** A clause that only names a room ("In the kitchen", "Upstairs bathroom", "Out the back"): it opens the room for what follows. */

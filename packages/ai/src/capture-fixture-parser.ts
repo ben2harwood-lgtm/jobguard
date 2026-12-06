@@ -359,8 +359,17 @@ const backgroundPrice = (before: string, after: string) => referenceReport.test(
   || historicPriceNoun.test(before) || referencePriceTail.test(after) || elsewhereReferenceTail.test(after)
   || /^(?:\s*(?:a|an)|\s*keep\s+the)\s*$/iu.test(before) && excludedReferenceTail.test(after);
 const purchasedBefore = /\bthe (?:customer|client|owner) (?:already )?bought ((?:the|a|an) [\p{L}-]+(?: [\p{L}-]+){0,4}) for\s*$/iu;
-const reportedPrice = (before: string, after: string) =>
-  reportedPriceBefore.test(before) || reportedPriceAfter.test(after) || purchasedBefore.test(before);
+// Both "before" patterns are anchored at the end and only span a few words, so they read the last 400 characters, cut
+// at a word break (#1260: on a 50,000-character note, re-reading every whole prefix made one reading take seconds).
+const endWords = (before: string) => {
+  if (before.length <= 400) return before;
+  const end = before.slice(before.length - 400);
+  return /\s/u.test(before[before.length - 401]!) ? end : end.replace(/^\S*/u, "");
+};
+const reportedPrice = (before: string, after: string) => {
+  const end = endWords(before);
+  return reportedPriceBefore.test(end) || reportedPriceAfter.test(after) || purchasedBefore.test(end);
+};
 // “The basin advertised online for £95” quotes the item; “individually for £95” omits the count.
 // These are the words immediately before a price, so separately named work keeps its own price.
 const supplierPriceLead = /\b(?:sells?|retails?|lists?|advertises?|offers?|advertised|listed|marketed|retailed|billed|bought|charged|costs?|ordered|paid|priced|purchased|quoted|sold|supplied|valued)(?:\s+(?:it|them|us|me|online|in[- ]store|on sale|by\s+(?:[\p{L}-]+\s+){0,3}[\p{L}-]+))?\s+(?:at|for)\s*$/iu;

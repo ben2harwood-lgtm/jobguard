@@ -8,7 +8,7 @@
   "implementationSha256": {
     "packages/core/src/capture.ts": "89641a92fbc0fd2bef328a8534dc523472ac31fc23827b07115bf422a7c645cf",
     "packages/ai/src/capture.ts": "febb8a6c3a8a8328ff8d6742cf63ab5e9b1148c057c902ab3a63a4b9aa36c3dc",
-    "packages/ai/src/capture-fixture-parser.ts": "9b03adf5cc27e9cbdd73393896ae36acd6170bb38777592ba537411a1bda836c",
+    "packages/ai/src/capture-fixture-parser.ts": "c72a0106e779dc15d917b6564b3cd2b352f738e32f7cae38077cefe707f39c81",
     "packages/ai/src/named-price-recap.ts": "b57f6aa7822f948759eb432735aa02c33b7666b3e8412c311633266fdfefc925",
     "packages/ai/src/conversation-open-work.ts": "f313e62b68f93fbad1d70dc41fc7e3415970026920d1523907107eb6b5b18b15",
     "packages/ai/src/field-price-recap.ts": "451b8a8a06feeeb0526f897e3b8356334c6334c34f90b755ab34f85ab14b5f2a",
