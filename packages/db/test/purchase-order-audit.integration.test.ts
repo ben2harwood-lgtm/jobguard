@@ -52,7 +52,9 @@ beforeAll(async () => {
         // V2-K2A: local-only table, provisioned by the V2 bootstrap.
         "_v2_calendar_feed.sql",
         // V2-E1 open facts.
-        "_v2_open_fact.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_open_fact.sql",
+        // V2-E2 fact replies.
+        "_v2_fact_reply.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // Q06 V2-K9: V2-only migration is exercised by the dedicated seed suite.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
       && String(values?.[0]).endsWith("_v2_rams_draft.sql")) return { rows: [{}], rowCount: 1 };
@@ -75,6 +77,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
   expect((await admin.query("SELECT to_regclass('app.v2_open_fact') AS fact, to_regclass('app.v2_open_fact_change') AS change")).rows[0]).toEqual({ fact: null, change: null });
+  expect((await admin.query("SELECT to_regclass('app.v2_fact_reply_request') AS request, to_regclass('app.v2_reply_recipient') AS recipient")).rows[0]).toEqual({ request: null, recipient: null });
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();
