@@ -377,6 +377,10 @@ it("0556 preserves all populated tables and routine ACLs, installs only the adap
   };
   for (const match of lp11Sql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(match[1]!, [match[3]!]);
+  // C4 (0797, was 0792) succeeds the two LP-11 membership readers (code-only operatives; a code session yields only its bound membership).
+  for (const match of (await readFile(new URL("../migrations/0797_operative_access_codes.sql", import.meta.url), "utf8"))
+    .matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(match[1]!, [match[3]!]);
   const pilotInvitationsSql = await readFile(new URL("../migrations/0772_pilot_identity_invitations.sql", import.meta.url), "utf8");
   const pilotInviteBody = pilotInvitationsSql.split("CREATE OR REPLACE FUNCTION identity.invite_member(")[1]!.split("AS $$")[1]!.split("$$;")[0]!;
   const pilotPortalSql = await readFile(new URL("../migrations/0775_pilot_customer_portal.sql", import.meta.url), "utf8");

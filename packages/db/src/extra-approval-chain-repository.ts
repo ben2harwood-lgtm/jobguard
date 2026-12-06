@@ -270,8 +270,7 @@ export class ExtraApprovalRepository {
     const i = this.parse(extraPricingBasisQueryV1, raw), member = this.checkActor(context, actor), tenant = lc(context.tenantId);
     try {
       return await withTenant(this.pool, context, async db => {
-        const allowed = (await db.$client.query<{ allowed: boolean }>("SELECT app.xa_covers($1,ARRAY['surveyor','supervisor','commercial_manager'],$2,'job.read') IS NOT NULL AS allowed", [member, i.jobId])).rows[0];
-        if (!allowed?.allowed) throw new ExtraApprovalError("PERMISSION_DENIED");
+        await this.requireJobCover(db, member, i.jobId);
         const extra = (await db.$client.query("SELECT 1 FROM app.extra_origin WHERE tenant_id=$1 AND job_id=$2 AND variation_id=$3 AND job_track='contractor' AND provenance='command'", [tenant, i.jobId, i.extraId])).rowCount;
         if (!extra) throw new ExtraApprovalError("NOT_FOUND");
         const rows = (await db.$client.query<Record<string, unknown>>(`
@@ -347,8 +346,7 @@ export class ExtraApprovalRepository {
     const i = this.parse(requestEvidenceQueryV1, raw), member = this.checkActor(context, actor), tenant = lc(context.tenantId);
     try {
       return await withTenant(this.pool, context, async db => {
-        const allowed = (await db.$client.query<{ allowed: boolean }>("SELECT app.xa_covers($1,ARRAY['surveyor','supervisor','commercial_manager'],$2,'job.read') IS NOT NULL AS allowed", [member, i.jobId])).rows[0];
-        if (!allowed?.allowed) throw new ExtraApprovalError("PERMISSION_DENIED");
+        await this.requireJobCover(db, member, i.jobId);
         const extra = (await db.$client.query("SELECT 1 FROM app.extra_origin WHERE tenant_id=$1 AND job_id=$2 AND variation_id=$3 AND job_track='contractor' AND provenance='command'", [tenant, i.jobId, i.extraId])).rowCount;
         if (!extra) throw new ExtraApprovalError("NOT_FOUND");
         const rows = (await db.$client.query<{ request_id: string; request_revision: number; item_count: number | null; items: unknown; outcome: string | null; reason_code: string | null; note: string | null }>(
