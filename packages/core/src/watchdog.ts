@@ -151,6 +151,7 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/fee-illustration/what-if": "post_live_billing",
   "/api/jobs/[id]/final-account": "post_live_billing",
   "/api/jobs/[id]/materials": "pre_live_allowed",
+  "/api/jobs/[id]/stock": "pre_live_allowed",
   // Party setup/corrections and adoption are operational prerequisites, never watchdog inputs.
   "/api/jobs/[id]/parties": "pre_live_allowed",
   "/api/jobs/[id]/parties/import": "pre_live_allowed",

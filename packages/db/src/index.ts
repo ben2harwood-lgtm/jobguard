@@ -270,3 +270,5 @@ export * from "./v2-calendar-feed-repository.js";
 // V2-K3: customer update snapshots and the local inbox only.
 export * from "./v2-friday-update.js";
 export * from "./v2-friday-update-repository.js";
+// V2-E3: stock position.
+export * from "./v2-stock-repository.js";
