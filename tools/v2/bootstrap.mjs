@@ -116,6 +116,8 @@ try {
   // V2-E1 open facts (2124) and their firm lock (2125).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2124_v2_open_fact.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-K3: append-only weekly snapshots and local inbox.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2142_v2_friday_update.sql", import.meta.url), "utf8"));
   // V2-E9 choices and allowances (2145) and their firm lock (2146), after E1 open facts, which 2145 references.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2145_v2_choice_allowance.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2146_v2_choice_allowance_firm_lock.sql", import.meta.url), "utf8"));
