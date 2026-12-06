@@ -4598,9 +4598,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policy(), before);
-  // K6A's 2143 adds inbound_mail to 2106's audit firm resolver, so a rerun of 2106 alone takes it back out;
-  // the bootstrap always runs 2143 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
-  await admin.query(readFileSync(new URL("./migrations/2143_v2_inbound_mail.sql", import.meta.url), "utf8"));
+  // K6A's 2146 adds inbound_mail to 2106's audit firm resolver, so a rerun of 2106 alone takes it back out;
+  // the bootstrap always runs 2146 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
+  await admin.query(readFileSync(new URL("./migrations/2146_v2_inbound_mail.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -5112,7 +5112,7 @@ test("FL guard: a lock must be mandatory joins on every job-bound parent's full 
 test("FL guard: K6 inbox locks its own firm_key, with a separate nullable job check", async () => {
   const catalog = await firmLockCatalog(admin);
   const row = catalog.find(entry => entry.relation === "app.v2_inbound_item");
-  assert.deepEqual(lockProblems(row, new Set(), new Set()), [], "the real 2143 policies pass");
+  assert.deepEqual(lockProblems(row, new Set(), new Set()), [], "the real 2146 policies pass");
   assert.deepEqual(row.not_null, { firm_key: true, job_id: false });
   const job = row.job_policy.using;
   const fails = (change, reason) => assert.ok(lockProblems({ ...row, ...change }).some(text => text.includes(reason)), reason);
