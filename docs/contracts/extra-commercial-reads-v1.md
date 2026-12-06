@@ -77,7 +77,7 @@ Rules for query parameters:
 - the origin and current order revision, with lines (rate code, unit, exact quantity, rate);
 - `orderRevisionCurrent`.
 
-**Claimed figures.** `claimed` (coverage, instructed, claimed and priced quantities, the adjustment and the net amount) describes the extra as it is priced now, by the same rule as `rateItem`: the current binding's v2 rate-code basis (`app.extra_pricing_basis`, for a free-text extra priced against a selected code or a v2 revision), else the `app.extra_sor_revision` row the current binding prices, else the extra's original SOR capture. An extra with none of these (a surveyor quote, or not priced yet) reads `not_recorded(CC-S1)`. Pricing basis v2 is part of CC-S1.
+**Claimed figures.** `claimed` (coverage, instructed, claimed and priced quantities, the adjustment and the net amount) describes the extra as it is priced now, by the same rule as `rateItem`: the current binding's v2 rate-code basis (`app.extra_pricing_basis`, for a free-text extra priced against a selected code or a v2 revision), else the `app.extra_sor_revision` row the current binding prices, else (when the extra has no price binding yet) its original SOR capture. A current surveyor quote, or an extra with none of these, reads `not_recorded(CC-S1)`. The client projection (below) is not changed yet. Pricing basis v2 is part of CC-S1.
 
 **Rate item and versions.**
 
@@ -196,7 +196,7 @@ The data comes from `identity.extra_customer_entitlement`. Only `jobguard_identi
 The projection contains only:
 
 - `orderLines`: the origin order revision's lines;
-- `claimed`: the current rate-code price (see Claimed figures), or `not_recorded(CC-S1)`;
+- `claimed`: the SOR revision, or `not_recorded(CC-S1)`;
 - `rateItem`: code, unit and rate, or `not_recorded(CC-S1)`;
 - `inclusionRule`: `not_recorded(CC-S2)`;
 - `decision`: since EP-CC-S2a, `{ status: "recorded", outcome, reasonCode }` for the decision valid for the request's binding and the order's current revision, else `{ status: "none" }`; never the rationale;

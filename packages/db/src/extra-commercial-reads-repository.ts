@@ -181,6 +181,9 @@ function claimedOf(current: Row | undefined, sor: Row[]) {
   if (current?.basis_sor_code) return { coverage: current.basis_coverage, rateCode: current.basis_sor_code, unit: current.basis_unit,
     instructedQuantity: current.basis_instructed_quantity ?? null, claimedQuantity: current.basis_claimed_quantity, pricedQuantity: current.basis_priced_quantity,
     adjustment: { numerator: String(current.basis_adjustment_numerator), denominator: String(current.basis_adjustment_denominator) }, netPence: Number(current.basis_net_pence) };
+  // A current price that is neither a rate-code basis nor an SOR revision (a surveyor quote) has no claimed figures: the original
+  // capture is no longer the price.
+  if (current && current.source_kind !== "server_sor") return null;
   const s = (current?.sor_revision_id ? sor.find(x => x.id === current.sor_revision_id) : undefined) ?? sor[0];
   return s ? { coverage: s.coverage, rateCode: s.sor_code, unit: s.unit, instructedQuantity: s.instructed_quantity ?? null, claimedQuantity: s.claimed_quantity, pricedQuantity: s.quantity,
     adjustment: { numerator: String(s.adjustment_numerator), denominator: String(s.adjustment_denominator) }, netPence: Number(s.net_pence) } : null;

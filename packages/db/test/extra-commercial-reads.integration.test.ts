@@ -129,6 +129,19 @@ describe("acceptance families 1-3 on stored rows", () => {
       { raisedFrom: new Date(Date.now() + 86_400_000).toISOString() }, { states: ["part_paid"] }]) expect(await itemOf(sup, priced.variationId, q), JSON.stringify(q)).toBeUndefined();
   });
 
+  it("claimed: an SOR capture re-priced by a surveyor quote reads not_recorded, not the old capture's figures", async () => {
+    const jobId = await newJob(c, w), sv = w.members.supervisor.member;
+    const x = await new SiteExtraRepository(c.runtime).logSorSiteExtra(await act(w, sv), sv, { commandId: randomUUID(), jobId, sorCode: "CLEAR-GUTTER", quantity: "4", note: "Fictional R1 SoR" });
+    const r = await approvals().submitExtra(await act(w, sv), sv, { version: "submit-extra.v1", commandId: randomUUID(), jobId, extraId: x.variationId });
+    expect((await all(sur, jobId, x.variationId).entitlement()).claimed).toMatchObject({ rateCode: "CLEAR-GUTTER", claimedQuantity: "4" });
+    const s = { jobId, extraId: x.variationId, requestId: String(r.requestId), hash: String(r.revisionHash), net: Number(r.netPence) };
+    await approvals().rejectExtra(await act(w, w.supervisor2.member), w.supervisor2.member, { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_too_high" });
+    await fixtureRevise(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId, extraId: x.variationId, netPence: 31000 });
+    const ctx = await all(sur, jobId, x.variationId).entitlement();
+    expect(ctx.currentBinding).toMatchObject({ netPence: 31000, basis: { kind: "surveyor_quoted" } });
+    expect(ctx.claimed).toEqual({ status: "not_recorded", source: "CC-S1" });
+  });
+
   it("CC-R1b: a free-text extra priced against a selected rate code reads that code's rate item and includes text (v2 basis)", async () => {
     const jobId = await newJob(c, w), extraId = await raiseOn(c, w, jobId);
     await c.admin.query(`INSERT INTO app.sor_item_includes(tenant_id,version_id,code,includes_text,includes_sha256)
