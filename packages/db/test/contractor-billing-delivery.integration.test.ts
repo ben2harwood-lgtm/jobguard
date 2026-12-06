@@ -135,7 +135,11 @@ it.each(["pending","retryable"])("H3-7.1 a %s export delivery is refused once th
  let calls=0;
  const adapter:OutboundAdapter={name:"fake_api",supportsProviderDeduplication:true,async deliver(){calls++;return {kind:"retryable",code:"FICTIONAL_RETRY"};},async reconcile(){return "succeeded";}};
  const executor=new ContractorBillingDelivery(c.runtime,new Map([[adapter.name,adapter]]));
- if(status==="retryable"){await executor.execute(own.ctx,own.session,own.s.jobId,approved.outboxActionId);expect(calls).toBe(1);}
+ if(status==="retryable"){
+  await executor.execute(own.ctx,own.session,own.s.jobId,approved.outboxActionId);expect(calls).toBe(1);
+  // Make the retry due, so the refusal below is authority and not the one-minute backoff.
+  await c.admin.query("UPDATE app.action_outbox SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE id=$1",[approved.outboxActionId]);
+ }
  expect((await c.admin.query("SELECT status FROM app.action_outbox WHERE id=$1",[approved.outboxActionId])).rows).toEqual([{status}]);
  await c.admin.query("INSERT INTO app.role_grant_revocation(tenant_id,id,grant_id) VALUES($1,$2,$3)",[own.w.p.tenantId,randomUUID(),own.w.members.finance.grant]);
  const before=calls;
