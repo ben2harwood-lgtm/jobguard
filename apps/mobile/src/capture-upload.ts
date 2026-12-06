@@ -191,7 +191,7 @@ export class NativeCaptureUpload {
      if (step.step === "conflict") { item = transitionOfflineCaptureV1(item, { type: "conflict" }); break; }
      // V2-B2C: the server's own clock says the session expired with nothing confirmed (an expired session can't be
      // finalized, so no object exists). The SAME item starts one new server session from byte 0: still one object.
-     if (step.step === "review" && step.reason === "expired" && status.state === "pending" && session === 0) { expired = true; break; }
+     if (step.step === "review" && step.reason === "expired" && status.state === "pending" && item.serverUploadId === undefined) { expired = true; break; }
      upload = { ...upload, nextOffset: status.nextOffset };
      if (step.step === "review") { item = transitionOfflineCaptureV1(item, { type: "server_rejected" }); break; }
      await saveProgress();

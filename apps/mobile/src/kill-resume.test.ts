@@ -215,6 +215,29 @@ describe("V2-B2C kill and resume an offline capture (synthetic adapters, practic
   expect(d.data().media[0]).toMatchObject({ state: "verified_receipt", mediaId, serverVerification: { evidenceId: restarted } });
  });
 
+ it("pre-review P1: killed after the restart and the new session expires too, the next run sends it to review, never stuck", async () => {
+  const d = device(partition), s = server(jobId);
+  s.setLifetime(5_000);
+  const killAfterOneAppend = () => { let sent = 0;
+   return async (raw: unknown, next: (raw: unknown) => Promise<unknown>) => (raw as { action: string }).action === "append" && ++sent > 1 ? never() : next(raw); };
+  const first = run(d, s, { wrap: killAfterOneAppend() }); first.signIn();
+  const { mediaId } = await first.shoot(photo(3 * 32 * 1024));
+  void first.upload.transfer(mediaId);
+  await vi.waitFor(() => expect(s.uploads.get(mediaId)?.length).toBe(32 * 1024));
+  s.setNow(10_000); // the first session expires while the app is dead
+  const second = run(d, s, { wrap: killAfterOneAppend() }); second.signIn();
+  void second.upload.transfer(mediaId); // restarts, then is killed mid-stream too
+  await vi.waitFor(() => expect(d.data().captures[0]!.item.serverUploadId).toBeDefined());
+  const restarted = d.data().captures[0]!.item.serverUploadId!;
+  await vi.waitFor(() => expect(s.uploads.get(restarted)?.length).toBe(32 * 1024));
+  s.setNow(100_000); // the restarted session expires as well
+  const third = run(d, s); third.signIn();
+  expect((await third.upload.transfer(mediaId))[0]).toMatchObject({ uploadId: mediaId, status: "rejected", isServerProof: false });
+  expect(third.calls.map(c => [c.action, c.uploadId])).toEqual([["status", restarted]]); // no second restart
+  expect(s.objects).toEqual([]);
+  expect(d.data().media[0]).toMatchObject({ state: "stored", mediaId }); // still kept; the builder decides
+ });
+
  it("a corrupt or keyless item is shown as can't be sent, is never deleted, and goes only after two confirmations", async () => {
   const d = device(partition), s = server(jobId);
   const first = run(d, s); first.signIn();
