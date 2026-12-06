@@ -31,6 +31,15 @@ test("every code, contract or fixture change runs everything, Markdown read by t
   ]) assert.deepEqual(strip(planCi({ ...ready, files: ["README.md", file] })), full, file);
 });
 
+test("a code change without the full-ci label runs quick checks only; unknown label state runs everything", () => {
+  const quick = { mode: "quick", runDb: false, runWeb: false, runSeed: false };
+  assert.deepEqual(strip(planCi({ ...ready, fullCi: false, files: ["apps/web/app/page.tsx"] })), quick);
+  assert.deepEqual(strip(planCi({ ...ready, fullCi: true, files: ["apps/web/app/page.tsx"] })), full);
+  assert.deepEqual(strip(planCi({ ...ready, fullCi: undefined, files: ["apps/web/app/page.tsx"] })), full);
+  assert.equal(planCi({ event: "push", fullCi: false, files: [] }).mode, "full");
+  assert.equal(planCi({ ...ready, fullCi: false, files: ["README.md"] }).mode, "docs");
+});
+
 test("plain documentation and lane files skip the heavy suites", () => {
   assert.deepEqual(strip(planCi({ ...ready, files: ["README.md", "reviews/v2/x.md", "docs/guide.md", "config/lanes/v2-x.json"] })),
     { mode: "docs", runDb: false, runWeb: false, runSeed: false });

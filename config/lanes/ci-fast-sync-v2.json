@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "ci-fast-sync-v2": {
+      "branches": [
+        "claude/project-thread-h334d4-ci-v2"
+      ],
+      "note": "CI cost fix for v2/main: a ready pull request with code changes but no full-ci label runs quick checks only (plan mode quick); the gates stay red until the label is added, as the last label.",
+      "test": "node --test tools/ci-plan.test.mjs tools/ci-workflow.test.mjs",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/ci-plan.mjs",
+        "tools/ci-plan.test.mjs",
+        "tools/ci-workflow.test.mjs"
+      ]
+    }
+  }
+}

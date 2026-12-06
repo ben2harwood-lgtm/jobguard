@@ -1,7 +1,7 @@
 name: CI
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   push:
     branches: [main, v2/main]
 permissions:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Every job runs on GitHub-hosted runners: jobguard is public, so hosted minutes are free, and
 # the Mac runners queued and hung (workflow change 4, Ben 29 Nov 2026).
-# The plan job (tools/ci-plan.mjs) picks the heavy jobs: drafts run quick checks only, and ready
+# The plan job (tools/ci-plan.mjs) picks the heavy jobs: drafts, and ready pull requests without the full-ci label (add it last, with a user token), run quick checks only, and ready
 # pull requests that change only plain documentation or lane files skip the DB, browser and seed suites.
 jobs:
   plan:
@@ -31,6 +31,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: node tools/ci-plan.mjs
   core-checks:
     runs-on: ubuntu-latest
@@ -118,7 +119,7 @@ jobs:
           printf 'core-checks: %s\ncore-db: %s\n' "${CORE_CHECKS:-}" "${CORE_DB:-}"
           case "${MODE:-}" in
             full|docs) ;;
-            quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
+            quick) echo "Quick checks only (draft, or no full-ci label). Mark it ready and add the full-ci label, last, to run the full suites." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
           if [ "${RUN_DB:-}" = "true" ]; then expected_db=success
@@ -201,7 +202,7 @@ jobs:
           printf 'web-shards: %s\n' "${WEB_SHARDS:-}"
           case "${MODE:-}" in
             full|docs) ;;
-            quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
+            quick) echo "Quick checks only (draft, or no full-ci label). Mark it ready and add the full-ci label, last, to run the full suites." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
           if [ "${RUN_WEB:-}" = "true" ]; then expected_web=success
@@ -287,7 +288,7 @@ jobs:
           printf 'plan: %s\nmode: %s\nrun seed: %s\n' "${PLAN:-}" "${MODE:-}" "${RUN_SEED:-}"
           case "${MODE:-}" in
             full|docs) ;;
-            quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
+            quick) echo "Quick checks only (draft, or no full-ci label). Mark it ready and add the full-ci label, last, to run the full suites." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
           # V2 runs must pass the seed suite unless the plan found a documentation-only change;
