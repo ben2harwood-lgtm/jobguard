@@ -137,11 +137,19 @@ describe("acceptance families 1-3 on stored rows", () => {
     const text = (await c.admin.query<{ includes_text: string }>(`SELECT includes_text FROM app.sor_item_includes WHERE tenant_id=$1 AND version_id=$2 AND code='CLEAR-GUTTER'`,
       [w.p.tenantId, w.demo.sorVersionId])).rows[0]!.includes_text;
     expect((await all(sur, jobId, extraId).entitlement())).toMatchObject({ extra: { rateCode: null }, rateItem: null, rateIncludes: null });
+    const listed = all(sur, "", "");
+    expect(await itemOf(sur, extraId)).toMatchObject({ rateCode: null });
+    expect(await itemOf(sur, extraId, { rateCode: "CLEAR-GUTTER" })).toBeUndefined();
     await approvals().priceExtra(await act(w, w.members.surveyor.member), w.members.surveyor.member,
       { version: "price-extra.v2", commandId: randomUUID(), jobId, extraId, basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "2" } });
     const ctx = await all(sur, jobId, extraId).entitlement();
     expect(ctx).toMatchObject({ extra: { rateCode: null }, rateItem: { code: "CLEAR-GUTTER" }, rateIncludes: { recorded: true, text },
       currentBinding: { basis: { kind: "server_sor" } } });
+    // The work list and claim search report and filter by the code the extra is priced against, not only the captured one.
+    expect(await itemOf(sur, extraId)).toMatchObject({ rateCode: "CLEAR-GUTTER" });
+    expect(await itemOf(sur, extraId, { rateCode: "CLEAR-GUTTER" })).toBeDefined();
+    const found = (await listed.search({ rateCode: "CLEAR-GUTTER" })).items.find(i => i.extraId === extraId);
+    expect(found).toMatchObject({ rateCode: "CLEAR-GUTTER", open: true });
   });
 
   it("client step: the work list owner is the client approver, and pending stays apart from approved", async () => {

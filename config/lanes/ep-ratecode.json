@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-ratecode": {
+      "branches": [
+        "claude/ep-ratecode-s2upkz"
+      ],
+      "note": "#1270 desktop review P2: the work list and claim search report and filter by the rate code the extra is priced against (current binding's v2 basis_sor_code, else the captured code), the same rule rateItem already uses. Shared filter and item-base helpers for both reads, a CC-R1b regression, contract note. No migration.",
+      "allow": [
+        "docs/contracts/extra-commercial-reads-v1.md",
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts"
+      ]
+    }
+  }
+}

@@ -197,7 +197,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
       const ownMatches = lineMatches.filter(m => derivationInvoice(billingFacts, m) === m.fact_id);
       const lineAllocations = allocations.filter(a => ownMatches.some(m => a.run_job_id === m.job_id && a.run_source === m.source
         && a.run_invoice_number === m.invoice_number && a.external_invoice_line_id === m.external_invoice_line_id));
-      return { row: e, id, jobId: e.job_id as string, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null,
+      return { row: e, id, jobId: e.job_id as string, rateCode: rate?.code ?? null, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null,
         requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [], evidence: re.get(r.id as string) ?? null }) as Row & { steps: Row[]; escalations: Row[]; evidence: Row | null }), links: lk.get(id) ?? [],
         entitlement: en.get(id)?.[0] ?? null, decisions: de.get(id) ?? [],
         duplicateLinks: duplicateLinks.filter(l => l.duplicate_id === id || l.canonical_id === id),
@@ -212,6 +212,28 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
     }),
   };
 }
+
+type LoadedExtra = Awaited<ReturnType<typeof loadFacts>>["extras"][number];
+type ListFilter = { orderReference?: string | undefined; rateCode?: string | undefined; clientContractId?: string | undefined; teamId?: string | undefined; raisedFrom?: string | undefined; raisedTo?: string | undefined };
+
+/** The work list and claim search filters, one rule for both. The rate code is the one the extra is priced against (the
+ * current binding's v2 basis, else the captured code), so a free-text extra priced later against a code is found by it. */
+function listFilterMatches(f: ListFilter, e: LoadedExtra, team: string | null) {
+  const raised = e.row.raised_at as Date;
+  return (f.orderReference === undefined || e.row.order_reference === f.orderReference)
+    && (f.rateCode === undefined || e.rateCode === f.rateCode)
+    && (f.clientContractId === undefined || e.row.contract_id === lc(f.clientContractId))
+    && (f.teamId === undefined || team === lc(f.teamId))
+    && (f.raisedFrom === undefined || raised >= new Date(f.raisedFrom))
+    && (f.raisedTo === undefined || raised <= new Date(f.raisedTo));
+}
+
+/** The fields the work list and claim search items share. */
+function listItemBase(e: LoadedExtra, team: string | null) {
+  return { jobId: e.jobId, extraId: e.id, description: e.row.description, orderReference: e.row.order_reference, rateCode: e.rateCode,
+    clientContractId: e.row.contract_id, teamId: team, raisedAt: iso(e.row.raised_at) };
+}
+
 
 const orderRevision = (e: Extra, which: "originRevision" | "currentRevision") => {
   const r = e[which];
@@ -407,12 +429,7 @@ export class ExtraCommercialReadRepository {
       for (const e of facts.extras) {
         const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
         const raised = e.row.raised_at as Date;
-        if (f.orderReference !== undefined && e.row.order_reference !== f.orderReference) continue;
-        if (f.rateCode !== undefined && e.row.sor_code !== f.rateCode) continue;
-        if (f.clientContractId !== undefined && e.row.contract_id !== lc(f.clientContractId)) continue;
-        if (f.teamId !== undefined && team !== lc(f.teamId)) continue;
-        if (f.raisedFrom !== undefined && raised < new Date(f.raisedFrom)) continue;
-        if (f.raisedTo !== undefined && raised > new Date(f.raisedTo)) continue;
+        if (!listFilterMatches(f, e, team)) continue;
         const input = workInput(e, scope);
         input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
         const c = classifyExtraWork(input);
@@ -420,8 +437,7 @@ export class ExtraCommercialReadRepository {
         const since = maxDate([raised, ...e.events.map(x => x.server_recorded_at as Date), ...e.bindings.map(b => b.server_recorded_at as Date),
           ...e.requests.flatMap(r => [r.server_recorded_at as Date, r.outcome_at as Date | null, ...r.steps.map(s => s.server_recorded_at as Date), ...r.escalations.map(x => x.fired_at as Date)]),
           e.exportLine?.exported_at as Date | undefined, ...e.billingFacts.map(x => x.server_recorded_at as Date)]);
-        items.push({ jobId: e.jobId, extraId: e.id, description: e.row.description, orderReference: e.row.order_reference, rateCode: e.row.sor_code ?? null,
-          clientContractId: e.row.contract_id, teamId: team, raisedAt: iso(raised), state: c.state, precedence: c.precedence, ownerRoles: [...c.ownerRoles], nextAction: c.nextAction,
+        items.push({ ...listItemBase(e, team), state: c.state, precedence: c.precedence, ownerRoles: [...c.ownerRoles], nextAction: c.nextAction,
           excludedMembershipIds: [...c.excludedMembershipIds], balance: c.balance, stateSince: since.toISOString(), ageSeconds: Math.max(0, Math.floor((now.getTime() - since.getTime()) / 1000)) });
       }
       items.sort((x, y) => x.precedence - y.precedence || y.ageSeconds - x.ageSeconds || (x.extraId < y.extraId ? -1 : 1));
@@ -440,19 +456,12 @@ export class ExtraCommercialReadRepository {
       const items = [];
       for (const e of facts.extras) {
         const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
-        const raised = e.row.raised_at as Date;
-        if (f.orderReference !== undefined && e.row.order_reference !== f.orderReference) continue;
-        if (f.rateCode !== undefined && e.row.sor_code !== f.rateCode) continue;
-        if (f.clientContractId !== undefined && e.row.contract_id !== lc(f.clientContractId)) continue;
-        if (f.teamId !== undefined && team !== lc(f.teamId)) continue;
-        if (f.raisedFrom !== undefined && raised < new Date(f.raisedFrom)) continue;
-        if (f.raisedTo !== undefined && raised > new Date(f.raisedTo)) continue;
+        if (!listFilterMatches(f, e, team)) continue;
         const input = workInput(e, scope);
         input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
         const c = classifyExtraWork(input);
         if ((status === "open" && !c.open) || (status === "closed" && c.open)) continue;
-        const base = { jobId: e.jobId, extraId: e.id, description: e.row.description, orderReference: e.row.order_reference, rateCode: e.row.sor_code ?? null,
-          clientContractId: e.row.contract_id, teamId: team, raisedAt: iso(raised) };
+        const base = listItemBase(e, team);
         items.push(c.open ? { ...base, open: true as const, state: c.state, nextAction: c.nextAction } : { ...base, open: false as const, closedReason: c.closedReason });
       }
       items.sort((x, y) => (x.raisedAt < y.raisedAt ? 1 : x.raisedAt > y.raisedAt ? -1 : x.extraId < y.extraId ? -1 : 1));
