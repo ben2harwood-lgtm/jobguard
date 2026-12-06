@@ -10,7 +10,7 @@ This contract settles three things the R1 plan gives to A3:
 
 ## 1. Pricing wording reconciled
 
-`extra-approval-chain-v1.md` and `extra-approval-v1.md` still list Q01 (pricing) and Q03 (applicable contract) as held. For made-up data they are settled:
+`extra-approval-chain-v1.md` and `extra-approval-v1.md` once listed Q01 (pricing) and Q03 (applicable contract) as held; they now point here. For made-up data they are settled:
 
 - **Q01** by [extra-price-rules-v1.md](extra-price-rules-v1.md) (one whole-pence net, surveyor only, revisions never edit) and [extra-price-rules-v2.md](extra-price-rules-v2.md) (every price states its basis; server-priced rate codes; v1 commands refused `BASIS_REQUIRED` and replayed only).
 - **Q03** by extra-price-rules-v1.md (the contract version bound to the job's current ordered work-order revision).
