@@ -1,5 +1,5 @@
 {
-  "migration": "2130_v2_friday_update.sql",
+  "migration": "2142_v2_friday_update.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []

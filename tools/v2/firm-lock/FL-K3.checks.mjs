@@ -1,4 +1,4 @@
-// V2-K3 (migration 2130): firm A/B proof for the Friday update table.
+// V2-K3 (migration 2142): firm A/B proof for the Friday update table.
 import { readFileSync } from "node:fs";
 import { registerFirmChecks } from "./checks-lib.mjs";
 
@@ -16,7 +16,7 @@ export function register(helpers) {
     const before = await policies();
     assert.deepEqual(before.map(row => [row.polname, row.polpermissive]),
       [["v2_friday_update_runtime", true], ["v2_practice_firm", false]]);
-    await admin.query(readFileSync(new URL("../../../packages/db/migrations/2130_v2_friday_update.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../../../packages/db/migrations/2142_v2_friday_update.sql", import.meta.url), "utf8"));
     assert.deepEqual(await policies(), before);
   });
 }
