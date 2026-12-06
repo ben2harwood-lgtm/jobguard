@@ -96,7 +96,7 @@ describe("the command gate app.lp5b_contractor_permission agrees with the owner 
   const cover = (action: ExtraWorkAction) => `app.xa_covers(p_actor,${literal(extraWorkActionWritersV1[action].roles)},p_job,'${extraWorkActionWritersV1[action].permission}')`;
   // Comments removed and whitespace collapsed, so formatting changes do not matter but every token of each arm does.
   const gateArms = async () => {
-    const gate = (await body("app.lp5b_contractor_permission")).replace(/--[^\n]*/g, " ").replace(/\s+/g, " ");
+    const gate = (await body("app.lp5b_contractor_permission")).replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ").replace(/\s+/g, " ");
     const arms = new Map<string, string>(), expressions: string[] = [];
     for (const m of gate.matchAll(/WHEN ((?:'\w+',\s?)*'\w+') THEN allowed:=([^;]*);/g)) {
       expressions.push(m[2]!.trim());
@@ -129,11 +129,21 @@ describe("the command gate app.lp5b_contractor_permission agrees with the owner 
   });
   it("approve and reject use the step's roles for extra.approve and never admit the client approver, and the gate makes no other cover check", async () => {
     const { gate, expressions } = await gateArms();
-    // #1237 Neon r2 LATER: the whole arm, from the request lookup to its one assignment, so a wider role lookup, a dropped
-    // client_approver guard or a second allowed:= inside the arm fails here.
-    const start = gate.indexOf("WHEN 'ApproveExtraStep','RejectExtra' THEN"), end = gate.indexOf(" WHEN 'ClientDecideExtra' THEN");
-    expect([start, end].every(i => i > 0) && start < end, "the approval arm sits before the client arm").toBe(true);
-    expect(gate.slice(start, end)).toBe("WHEN 'ApproveExtraStep','RejectExtra' THEN "
+    // The CASE p_type body, split into its three parts by the two arm headers, each of which appears once: the direct arms, the
+    // approval arm and the client arm with the ELSE. Every part is pinned, so together they cover the whole body (#1251 Neon LATER).
+    const caseStart = gate.indexOf(" CASE p_type "), caseEnd = gate.indexOf(" END CASE;");
+    expect(caseStart > 0 && caseEnd > caseStart && gate.indexOf(" CASE p_type ", caseStart + 1) < 0, "one CASE p_type").toBe(true);
+    const caseBody = gate.slice(caseStart + " CASE p_type ".length, caseEnd);
+    const approvalHeader = "WHEN 'ApproveExtraStep','RejectExtra' THEN", clientHeader = "WHEN 'ClientDecideExtra' THEN";
+    const approvalAt = caseBody.indexOf(approvalHeader), clientAt = caseBody.indexOf(clientHeader);
+    expect([caseBody.split(approvalHeader).length, caseBody.split(clientHeader).length], "each arm header appears once").toEqual([2, 2]);
+    expect(approvalAt > 0 && clientAt > approvalAt, "direct arms, then the approval arm, then the client arm").toBe(true);
+    // #1249 Neon LATER: the direct arms are nothing but WHEN ... THEN allowed:=...; statements, back to back.
+    const direct = caseBody.slice(0, approvalAt).trim();
+    expect([...direct.matchAll(/WHEN (?:'\w+',\s?)*'\w+' THEN allowed:=[^;]*;/g)].map(m => m[0]).join(" ")).toBe(direct);
+    // #1237 Neon r2 LATER: the whole approval arm, from the request lookup to its one assignment, so a wider role lookup, a dropped
+    // client_approver guard or a second assignment inside the arm fails here.
+    expect(caseBody.slice(approvalAt, clientAt).trim()).toBe(approvalHeader + " "
       + "SELECT * INTO req FROM app.extra_approval_request WHERE tenant_id=t AND job_id=p_job AND id=(v->>'requestId')::uuid; "
       + "IF req.id IS NULL THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF; "
       + "step:=(req.requirement->'steps')->(v->>'stepIndex')::integer; "
@@ -141,15 +151,8 @@ describe("the command gate app.lp5b_contractor_permission agrees with the owner 
       + "IF EXISTS(SELECT 1 FROM app.extra_escalation_fact WHERE tenant_id=t AND request_id=req.id AND step_index=(v->>'stepIndex')::integer) THEN "
       + "roles:=roles||(step->>'escalationRole')||ARRAY(SELECT jsonb_array_elements_text(step->'alternateRoles')); END IF; "
       + "allowed:=(step->>'kind')='human' AND (step->>'role')<>'client_approver' AND app.xa_covers(p_actor,roles,p_job,'extra.approve') IS NOT NULL;");
-    // #1249 Neon LATER: the whole CASE p_type body. The direct arms are nothing but WHEN ... THEN allowed:=...; statements, back to
-    // back; the approval arm is pinned above; the client arm and the ELSE are pinned here; so no statement in any arm (a RETURN, an
-    // INTO allowed, an ALLOWED = in another case) can override an arm, and the CASE ends in the one refusal.
-    const caseStart = gate.indexOf(" CASE p_type "), caseEnd = gate.indexOf(" END CASE;");
-    expect(caseStart > 0 && caseEnd > caseStart && gate.indexOf(" CASE p_type ", caseStart + 1) < 0, "one CASE p_type").toBe(true);
-    const caseBody = gate.slice(caseStart + " CASE p_type ".length, caseEnd);
-    const direct = caseBody.slice(0, caseBody.indexOf("WHEN 'ApproveExtraStep','RejectExtra' THEN")).trim();
-    expect([...direct.matchAll(/WHEN (?:'\w+',\s?)*'\w+' THEN allowed:=[^;]*;/g)].map(m => m[0]).join(" ")).toBe(direct);
-    expect(caseBody.slice(caseBody.indexOf("WHEN 'ClientDecideExtra' THEN"))).toBe("WHEN 'ClientDecideExtra' THEN "
+    // The client arm and the ELSE, exactly.
+    expect(caseBody.slice(clientAt)).toBe(clientHeader + " "
       + "PERFORM app.xa_client_view_authority(p_job,(v->>'requestId')::uuid,p_actor,(v->>'email')); "
       + "IF NOT EXISTS(SELECT 1 FROM app.extra_client_link WHERE tenant_id=t AND job_id=p_job AND request_id=(v->>'requestId')::uuid "
       + "AND approver_membership_id=p_actor AND token_hash=(v->>'token')) THEN RAISE EXCEPTION 'LINK_INVALID' USING ERRCODE='42501'; END IF; "
