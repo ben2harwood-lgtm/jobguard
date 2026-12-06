@@ -8,7 +8,7 @@ import { IDENTITY_APPLICATION } from "../auth/identity-http.js";
 import { FakeMachineSecretStore, type MachineFixtureSecrets } from "./fake-secret-store.js";
 import { FictionalMachineController, FICTIONAL_MACHINE_CONNECTION } from "./machine.controller.js";
 import { FictionalMachineManagement } from "./machine-management.js";
-import { FictionalMachineConnection, MACHINE_PATH, PostgresMachineStore } from "./machine.js";
+import { FictionalMachineConnection, MACHINE_PATH, PostgresMachineRefusalLog, PostgresMachineStore } from "./machine.js";
 export { machineRegistrationEnabled } from "@jobguard/config";
 
 /** Only the exact registered machine route delegates to machine authentication. */
@@ -32,6 +32,9 @@ export class MachineApplicationAuthGuard implements CanActivate {
 
 const MACHINE_POOL = "CONNECTOR_MACHINE_POOL";
 const MANAGEMENT_POOL = "CONNECTOR_MACHINE_MANAGEMENT_POOL";
+// EP-D6b: refusal notes get their own one-connection pool, so a flood of refused requests queues behind
+// itself and never takes a connection a genuine stage needs.
+const REFUSAL_POOL = "CONNECTOR_MACHINE_REFUSAL_POOL";
 @Module({})
 export class MachineModule {
   static register(environment: unknown, fixtures: MachineFixtureSecrets): DynamicModule {
@@ -43,10 +46,13 @@ export class MachineModule {
       providers: [
         { provide: MACHINE_POOL, useFactory: () => new Pool({ connectionString: process.env.DATABASE_URL, max: 2, options: "-c role=jobguard_machine" }) },
         { provide: MANAGEMENT_POOL, useFactory: () => new Pool({ connectionString: process.env.DATABASE_URL, max: 2 }) },
-        { provide: "CONNECTOR_MACHINE_POOL_LIFECYCLE", useFactory: (machine: Pool, management: Pool) => ({
-          async onModuleDestroy() { await Promise.all([machine.end(), management.end()]); },
-        }), inject: [MACHINE_POOL, MANAGEMENT_POOL] },
-        { provide: FICTIONAL_MACHINE_CONNECTION, useFactory: (pool: Pool) => new FictionalMachineConnection(new PostgresMachineStore(pool), secrets), inject: [MACHINE_POOL] },
+        { provide: REFUSAL_POOL, useFactory: () => new Pool({ connectionString: process.env.DATABASE_URL, max: 1,
+          connectionTimeoutMillis: 1_000, options: "-c role=jobguard_machine -c statement_timeout=2000" }) },
+        { provide: "CONNECTOR_MACHINE_POOL_LIFECYCLE", useFactory: (machine: Pool, management: Pool, refusal: Pool) => ({
+          async onModuleDestroy() { await Promise.all([machine.end(), management.end(), refusal.end()]); },
+        }), inject: [MACHINE_POOL, MANAGEMENT_POOL, REFUSAL_POOL] },
+        { provide: FICTIONAL_MACHINE_CONNECTION, useFactory: (pool: Pool, refusal: Pool) => new FictionalMachineConnection(
+          new PostgresMachineStore(pool), secrets, Date.now, new PostgresMachineRefusalLog(refusal)), inject: [MACHINE_POOL, REFUSAL_POOL] },
         { provide: FictionalMachineManagement, useFactory: (pool: Pool) => new FictionalMachineManagement(createIdentityApplication(process.env), pool), inject: [MANAGEMENT_POOL] },
       ],
       exports: [FictionalMachineManagement],

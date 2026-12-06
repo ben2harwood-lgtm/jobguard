@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-f4": {
+      "branches": [
+        "claude/ep-f4-s2upkz"
+      ],
+      "note": "Test only (Enterprise R1 piece F4, explicit release test): every open extra has an owner and a next action, and each owner role passes the check its database writer makes (roles and permission). No product change.",
+      "allow": [
+        "packages/core/src/extra-commercial-reads.test.ts"
+      ]
+    }
+  }
+}

@@ -47,6 +47,8 @@ export function ExtraApprovals() {
   };
   // A committed correction hides its form for the superseded request even if the reload that follows fails.
   const [corrected, setCorrected] = useState<Record<string, string>>({});
+  // A withdrawal reason belongs to the request on screen when it was chosen (null for a logged extra): a refresh that brings another request clears it.
+  const [withdrawFor, setWithdrawFor] = useState<Record<string, string | null>>({});
   const correctionChanged = (x: Extra) => { const b = correctBasis[x.extraId]; return !!b && (b.requestId !== x.requestId || b.workOrderRevisionId !== x.workOrderRevisionId); };
   // The surveyor's own measure, as the v2 basis takes it: a positive decimal with up to 12 whole and 6 fractional digits (a 10.5 m claim is valid).
   const measureText = (q: string) => /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/u.test(q) && /[1-9]/u.test(q) ? q : null;
@@ -110,13 +112,14 @@ export function ExtraApprovals() {
       });
       // A stale entitlement draft: reload so the screen shows the current order and the draft's change notice.
       // A correction refused as stale, or because the hold has cleared meanwhile (another import restored the price), reloads so the control follows the row.
-      if (!r.ok && (((action === "entitlement" || action === "correct") && r.body.code === "STALE_REVISION") || (action === "correct" && r.body.code === "INVALID_TRANSITION"))) await load();
+      if (!r.ok && (((action === "entitlement" || action === "correct" || action === "withdraw") && r.body.code === "STALE_REVISION") || (action === "correct" && r.body.code === "INVALID_TRANSITION"))) await load();
       // A definite refusal (a 4xx answer) was not saved: a new attempt is a new command. An uncertain one keeps the command for its retry.
       if (!r.ok && action === "entitlement" && r.status >= 400 && r.status < 500)
         setEntBasis(previous => previous[extra.extraId] ? { ...previous, [extra.extraId]: { ...previous[extra.extraId]!, commandId: crypto.randomUUID() } } : previous);
       if (!r.ok && action === "correct" && r.status >= 400 && r.status < 500) newCorrection(extra.extraId);
       if (!r.ok) throw new Error(r.body.code === "ENTITLEMENT_UNDECIDED" ? "That step was refused: the surveyor must first record that this extra is additional work (ENTITLEMENT_UNDECIDED)."
         : action === "entitlement" && r.body.code === "STALE_REVISION" ? "The order or price changed since you started this decision. Check what is shown now, then start again (STALE_REVISION)."
+        : action === "withdraw" && r.body.code === "STALE_REVISION" ? "Nothing was withdrawn: this extra has a newer approval request than the one you were looking at. Check what is shown now, then decide again (STALE_REVISION)."
         : action === "correct" && r.body.code === "STALE_REVISION" ? "The order or the approval request changed since this screen loaded. Check what is shown now, then correct the price again (STALE_REVISION)." : action === "correct" && (r.status === 0 || r.status >= 500) ? `The correction may already have been saved: the answer did not arrive. Send the same correction again, or refresh to see whether it was saved (${r.body.code}).` : `That step was refused (${r.body.code}).`);
       if (action === "entitlement") clearEntitlement(extra);
       if (action === "correct") { clearCorrection(extra.extraId); setCorrected(previous => ({ ...previous, [extra.extraId]: extra.requestId ?? "" }));
@@ -191,8 +194,14 @@ export function ExtraApprovals() {
           <button disabled={busy || !reason[`reject-${x.extraId}`]} onClick={() => void run(x, "reject", { reasonCode: reason[`reject-${x.extraId}`] })}>Reject this extra</button>
         </div>}
         {["supervisor", "surveyor", "commercial_manager"].includes(role) && ["logged", "awaiting_approval"].includes(x.state) && <div>
-          <div className={styles.row}><label htmlFor={`withdraw-${x.extraId}`}>Reason for withdrawal</label><select id={`withdraw-${x.extraId}`} required value={reason[`withdraw-${x.extraId}`] ?? ""} onChange={e => setReason({ ...reason, [`withdraw-${x.extraId}`]: e.target.value })}><option value="">Choose a reason</option><option value="not_done">Not done</option><option value="raised_in_error">Raised in error</option><option value="resident_cancelled">Resident cancelled</option><option value="already_on_order">Already on order</option><option value="included_in_rate">Included in the rate</option></select></div>
-          <button disabled={busy || !reason[`withdraw-${x.extraId}`]} onClick={() => void run(x, "withdraw", { reasonCode: reason[`withdraw-${x.extraId}`] })}>Withdraw this extra</button>
+          {(() => {
+            const chosen = reason[`withdraw-${x.extraId}`], bound = x.extraId in withdrawFor && withdrawFor[x.extraId] === x.requestId, current = bound ? chosen : undefined;
+            return <>
+              {chosen && !bound && <p role="alert" data-testid="withdraw-request-changed">The approval request changed since you chose a reason. Check what is shown now, then choose the reason again.</p>}
+              <div className={styles.row}><label htmlFor={`withdraw-${x.extraId}`}>Reason for withdrawal</label><select id={`withdraw-${x.extraId}`} required value={current ?? ""} onChange={e => { setReason({ ...reason, [`withdraw-${x.extraId}`]: e.target.value }); setWithdrawFor({ ...withdrawFor, [x.extraId]: x.requestId }); }}><option value="">Choose a reason</option><option value="not_done">Not done</option><option value="raised_in_error">Raised in error</option><option value="resident_cancelled">Resident cancelled</option><option value="already_on_order">Already on order</option><option value="included_in_rate">Included in the rate</option></select></div>
+              <button disabled={busy || !current} onClick={() => { if (!busy && current) void run(x, "withdraw", { reasonCode: current, requestId: withdrawFor[x.extraId] }); }}>Withdraw this extra</button>
+            </>;
+          })()}
         </div>}
         {heldForCorrection(x) && !rates[x.jobId] && <p role="status" data-testid="correct-rates-missing">This price must be corrected against the current order, but the rate list for this job has not loaded yet. {refresh}</p>}
         {correctable(x) && (() => {
