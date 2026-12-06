@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ list: vi.fn(), acknowledge: vi.fn(), cookie: vi.fn(), pool: vi.fn(() => ({})) }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), acknowledge: vi.fn(), acknowledgeInbound: vi.fn(), cookie: vi.fn(), pool: vi.fn(() => ({})) }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: mocks.cookie }) }));
 vi.mock("../../../lib/synthetic-server", () => ({ syntheticPool: mocks.pool }));
-vi.mock("@jobguard/api/workspace", () => ({ ConnectorExceptionsApplication: class { list = mocks.list; acknowledge = mocks.acknowledge; },
+vi.mock("@jobguard/api/workspace", () => ({ ConnectorExceptionsApplication: class { list = mocks.list; acknowledge = mocks.acknowledge; acknowledgeInbound = mocks.acknowledgeInbound; },
   connectorExceptionHttpFailure: (error: { code?: string }) => error.code === "MODE_FORBIDDEN"
     ? { status: 403, body: { version: "connector-exception-error.v1", code: "MODE_FORBIDDEN", recoverable: false } }
     : { status: 404, body: { version: "connector-exception-error.v1", code: "NOT_FOUND", recoverable: false } } }));
@@ -16,7 +16,7 @@ it("refuses a foreign origin before calling the application", async () => {
   expect(response.status).toBe(404); expect(mocks.acknowledge).not.toHaveBeenCalled();
 });
 it("lists with no-store from the cookie session only and sends the exact ack body", async () => {
-  mocks.list.mockResolvedValue({ version: "connector-exceptions.v1" });
+  mocks.list.mockResolvedValue({ version: "connector-exceptions.v2" });
   const listed = await GET();
   expect(listed.headers.get("cache-control")).toBe("no-store");
   expect(mocks.list).toHaveBeenCalledWith({ version: "contractor-principal.v1", sessionId: "human-session" });
@@ -25,6 +25,15 @@ it("lists with no-store from the cookie session only and sends the exact ack bod
   const response = await POST(new Request(url, { method: "POST", headers: { origin: "http://localhost" }, body: JSON.stringify(body) }));
   expect(response.status).toBe(200);
   expect(mocks.acknowledge).toHaveBeenCalledWith({ version: "contractor-principal.v1", sessionId: "human-session" }, body);
+  expect(mocks.acknowledgeInbound).not.toHaveBeenCalled();
+});
+it("sends a rejected inbound report acknowledgement to the inbound contract only", async () => {
+  const body = { version: "connector-exception-inbound-ack.v1", commandId: "11111111-1111-4111-8111-111111111111", namespace: "fixture:ns", eventId: "fixture:e", reason: "Fictional" };
+  mocks.acknowledgeInbound.mockResolvedValue({ replayed: false });
+  const response = await POST(new Request(url, { method: "POST", headers: { origin: "http://localhost" }, body: JSON.stringify(body) }));
+  expect(response.status).toBe(200);
+  expect(mocks.acknowledgeInbound).toHaveBeenCalledWith({ version: "contractor-principal.v1", sessionId: "human-session" }, body);
+  expect(mocks.acknowledge).not.toHaveBeenCalled();
 });
 it("answers a refusal with the contract error and no-store", async () => {
   mocks.list.mockRejectedValue(new Error("NOT_FOUND"));

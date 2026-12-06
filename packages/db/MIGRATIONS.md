@@ -1461,3 +1461,27 @@ audit event through `app.lp4_seal_audit`. `app.connector_exception_ack` (forced 
 Two private helpers (`app.connector_exception_actor`, `app.connector_exception_grant`) are owner-only.
 Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke
 the two grants while keeping the rows.
+
+### 0795 — EP-D6b refused intake log and rejected inbound delivery reports (Enterprise R1 D, RED firm isolation)
+
+`0795_connector_refusal_log.sql` adds `connector.intake_refusal` (one row per refused attempt, at most 200 per
+binding per UTC day) and `connector.intake_refusal_overflow` (exact counts above the cap, per binding, day and
+reason). Rows hold a closed reason and, only after the signature was verified, the event id and the body's SHA-256
+and length: never body bytes or free text. Two SECURITY DEFINER writers re-check the server's own token against the
+binding's stored hash and silently record nothing otherwise: `connector.note_refusal` (EXECUTE for
+`jobguard_connector`, push bindings only) and `connector.machine_note_refusal` (EXECUTE for `jobguard_machine`,
+machine connections only; unlike `connector.machine_authority` it accepts revoked, disconnected and expired
+connections). An inactive binding or connection with a matching token is recorded as `CONNECTION_INACTIVE`. Both
+share the owner-only `connector.record_refusal` (record validation per transport, per-binding advisory lock, cap).
+The log has its own LP-11 scope (`control_plane.lp11_connector_refusal_scope`, UNLOGGED, keyed by transaction id and
+binding; `connector.lp11_refusal_tenant`), so no policy on `connector.input_event` or `connector.binding` changes and
+an expired binding is logged without widening the input write policy. Both tables are under forced RLS with no
+runtime table privilege; refusal rows are immutable and overflow counts can only grow.
+
+`app.connector_exceptions` is replaced in place and returns `connector-exceptions.v2` (`refusedIntake` for owner or
+tenant-wide admin, last 7 days; `inboundRejected` for finance). `app.connector_exception_ack` gains
+`input_namespace`/`input_event_id` (kind `inbound_rejection`, replaced CHECKs, unique pair, tenant FK to
+`connector.input_event`), written only by the new `app.connector_exception_ack_inbound` (EXECUTE for
+`jobguard_runtime`), which follows the 0793 order of checks and seals the same audit event with the reason as a hash.
+Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke the
+grants while keeping the rows.
