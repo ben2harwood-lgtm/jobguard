@@ -98,7 +98,7 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   // EP-CC-S2a (0787) adds only the lp11_extra_customer_read policies on extra_pricing_basis, client_contract_version, work_order_revision and sor_item; metadata in the 0787 proof.
   // EP-CC-S2b (0788) and #1158 (0790) add policies only on their own new tables; metadata in their proofs.
   // 0791 adds only the lp5b_command_read policy on extra_event for the completion check; metadata in the 0791 proof.
-  // C4b (0796) adds the two lp11_operative_site audit_event policies (revocation event only); metadata in the 0796 proof.
+  // C4b (0796) adds only the lp11_operative_site_head policy on audit_head (pending practice revocation in this transaction); metadata in the 0796 proof.
   const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade, ...evidenceRejection.upgrade, ...heldPriceCorrection.upgrade, ...withdrawRequest.upgrade, ...operativeSite.upgrade]
     .filter(change => change.section === "policies" && change.before === null);
   const lp12Relations = lp12.upgrade.filter(change => change.section === "relations");

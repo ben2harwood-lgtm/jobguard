@@ -1508,10 +1508,12 @@ site screens. `identity.operative_site_session(p_identity_session, p_practice)` 
 session made in the same transaction (the redeem), it inserts one `control_plane.contractor_practice_session`
 for the operative's membership, expiring with the identity session, and records the one-to-one link in
 `identity.operative_site_session` (RLS on, no grants, unique per identity session and per practice digest).
-An `AFTER UPDATE OF revoked_at` trigger on `identity.session` (`identity.operative_site_session_end`) revokes the
-linked practice session in the same transaction with the required `contractor.practice_session.revoked` audit
-event, sealed through an unbound-audit scope (`control_plane.lp11_operative_site_scope`, an UNLOGGED table keyed
-by transaction id, and `app.lp11_operative_site_tenant`, EXECUTE for `jobguard_audit_writer`), with three
-policies limited to that event name and subject type. So phone sign-out, sign-out-everywhere, member removal and
+A `DEFERRABLE INITIALLY DEFERRED` constraint trigger on `identity.session` (`identity.operative_site_session_end`,
+revoked_at set) revokes the linked practice session at COMMIT, after every domain lock the transaction took, so the
+audit head is locked last (AGENTS.md 5.4). It seals the required `contractor.practice_session.revoked` event through
+0765's practice-revocation scope (`control_plane.lp11_practice_revoke_audit`, keyed by transaction and practice
+session, so a multi-row sign-out works; the deferred practice-session audit check deletes each row at commit) and
+one added audit-head policy, `lp11_operative_site_head` (`app.lp11_operative_site_head`, EXECUTE for
+`jobguard_audit_writer`, true only for a tenant with a pending revocation in this transaction). So phone sign-out, sign-out-everywhere, member removal and
 invalidate-all all end site access too. Forward fix only: a corrective migration can drop the trigger and revoke
 the grant while keeping the links.
