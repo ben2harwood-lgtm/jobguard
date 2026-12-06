@@ -27,6 +27,8 @@ export * from "./v2-measurement-repository.js";
 export * from "./v2-crew-brief-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
 export * from "./v2-open-fact-repository.js";
+// V2 b1a walk session record
+export * from "./v2-walk-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";
