@@ -11,7 +11,9 @@
         "packages/core/src/extra-commercial-reads.ts",
         "packages/db/src/extra-approval-chain-repository.ts",
         "packages/db/src/extra-commercial-reads-repository.ts",
-        "packages/db/test/extra-evidence-rejection.integration.test.ts"
+        "packages/db/test/extra-evidence-rejection.integration.test.ts",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json"
       ]
     }
   }
