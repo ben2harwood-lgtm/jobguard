@@ -436,6 +436,22 @@ it("C4b: every way the identity session ends also ends the practice session", as
   expect(audited).toBe(4);
 });
 
+it("C4b: one sign-out that ends two linked phones revokes both at commit, each audited, and leaves no revocation scope rows", async () => {
+  const o = await member(), a = await add(o, "A");
+  const first = await redeemLinked(a.code.selector, a.code.secret);
+  const second = await issue(o, a.result.membershipId), other = await redeemLinked(second.code.selector, second.code.secret);
+  expect([await sitePractice(first.site!), await sitePractice(other.site!)].map(r => r.length)).toEqual([1, 1]);
+  // One statement revokes both identity sessions; the revocation runs at commit (deferred constraint trigger).
+  expect((await db.owner.query("SELECT tgdeferrable,tginitdeferred FROM pg_trigger WHERE tgname='operative_site_session_end'")).rows).toEqual([{ tgdeferrable: true, tginitdeferred: true }]);
+  await tx(cl => cl.query("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL", [[first.session, other.session]]));
+  expect([await sitePractice(first.site!), await sitePractice(other.site!)]).toEqual([[], []]);
+  const audited = (await db.owner.query(`SELECT count(*)::int n FROM app.audit_event e JOIN control_plane.contractor_practice_session p
+    ON e.subject_ref=p.session_id::text AND e.tenant_id=p.tenant_id JOIN identity.operative_site_session l ON p.session_digest=l.practice_session_digest
+    WHERE e.event_type='contractor.practice_session.revoked' AND l.identity_session_id=ANY($1::uuid[])`, [[first.session, other.session]])).rows[0].n;
+  expect(audited).toBe(2);
+  expect((await db.owner.query("SELECT count(*)::int n FROM control_plane.lp11_practice_revoke_audit")).rows[0].n).toBe(0);
+});
+
 it("C4b: a replacing redeem on a shared phone ends the prior operative's practice session; the new one is live", async () => {
   const o = await member(), a = await add(o, "A"), b = await add(o, "B");
   const ra = await redeemLinked(a.code.selector, a.code.secret);
