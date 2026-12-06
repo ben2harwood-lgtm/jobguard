@@ -1,7 +1,7 @@
 name: CI
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   push:
     branches: [main, v2/main]
 permissions:
@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Every job runs on GitHub-hosted runners: jobguard is public, so hosted minutes are free, and
 # the Mac runners queued and hung (workflow change 4, Ben 29 Nov 2026).
-# The plan job (tools/ci-plan.mjs) picks the heavy jobs: drafts run quick checks only, and ready
+# The plan job (tools/ci-plan.mjs) picks the heavy jobs: drafts run quick checks only (unless they carry the
+# "full-ci" label, which plans them like ready pull requests), and ready
 # pull requests that change only plain documentation or lane files skip the DB, browser and seed suites.
 jobs:
   plan:
@@ -31,6 +32,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: node tools/ci-plan.mjs
   core-checks:
     runs-on: ubuntu-latest
