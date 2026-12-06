@@ -90,8 +90,9 @@ describe("a spoken walk that leaves a room and comes back", () => {
     for (const { lines } of await read("Paint the door. The boiler stays put, but replace the tap. Fit the window.")) {
       expect(lines.map(line => line.description)).toEqual(expect.arrayContaining(["Paint the door", "replace the tap", "Fit the window"]));
     }
-    for (const { lines } of await read("Paint the door. The boiler stays put, but the tap needs replacing. Fit the window.")) {
-      expect(lines.some(line => /the tap needs replacing/u.test(line.description))).toBe(true);
+    for (const text of ["Paint the door. The boiler stays put, but the tap needs replacing. Fit the window.",
+      "Paint the door. The tap needs replacing but the boiler stays put. Fit the window."]) {
+      for (const { lines } of await read(text)) expect(lines.some(line => /The tap needs replacing|the tap needs replacing/u.test(line.description))).toBe(true);
     }
   });
   it("leaves a \"for £X\" price open when a later sentence takes that work out of the job, and asks", async () => {
@@ -103,6 +104,11 @@ describe("a spoken walk that leaves a room and comes back", () => {
     }
     for (const { lines } of await read("Hang the mirror for £112 and paint the wall for £200. The mirror's being done by others.")) {
       expect(lines.slice(0, 2).map(line => line.price)).toEqual([null, 20000]);
+    }
+    // Only the excluded object withdraws a price; a shared modifier ("front", "kitchen") does not (desktop review round 3 P2).
+    for (const [text, prices] of [["Paint the front door for £160. Fit the front window for £90. The front gate is not included.", [16000, 9000]],
+      ["Paint the kitchen walls £300. The kitchen units are not included.", [30000]]] as const) {
+      for (const { lines } of await read(text)) expect(lines.slice(0, prices.length).map(line => line.price)).toEqual(prices);
     }
   });
 

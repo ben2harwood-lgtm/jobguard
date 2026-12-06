@@ -2064,8 +2064,6 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
 // the job means the price is not kept: the line is left open and the builder is asked (#1260 desktop review).
 const excludedSubject = /^(?:(?:but|and|oh|so|actually)[\s,]+)?(?:(?:the|that|this|those|these)\s+)?(.{1,80}?)(?:\s+(?:is|are|was|were|won['’]t\s+be|will\s+not\s+be|(?=not\s))|\s*['’](?:s|re))(?:\s+|(?=n['’]t\s)|(?<=\s)(?=not\s))(?:not\s+(?:included|part\s+of|in\b|being\s+done|on\s+the)|n['’]t\s+(?:included|part\s+of|in\b|being\s+done)|isn['’]t\s+(?:included|part\s+of)|out\s+of\s+(?:scope|the\s+(?:job|quote))|excluded|off\s+the\s+(?:list|job|quote)|(?:being\s+)?(?:done|fitted|supplied|handled|sorted)\s+(?:separately|by\s+(?:others|someone\s+else|the\s+(?:customer|client|owner)))|separate\b|(?<=\bbe\s)(?:included|part\s+of|done\b|in\b))/iu;
 const excludedLead = /^(?:(?:but|and|oh|so)[\s,]+)?(?:not\s+including|excluding|except(?:\s+for)?|leave\s+out|leaving\s+out)\s+(?:the\s+)?(.{1,80}?)[\s,]*$/iu;
-const minorWord = /^(?:that|this|with|from|then|into|onto|over|them|their|there|some|just|also|have|will|done|work|job|item|items|price|quote)$/u;
-const contentWords = (value: string) => new Set((value.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter(word => !minorWord.test(word)));
 /** Indexes of priced lines whose work a later sentence says is not in the job, with the sentence that says so. */
 export function excludedWorkLines(text: string, descriptions: readonly (string | null)[]): { index: number; said: string }[] {
   const found: { index: number; said: string }[] = [];
@@ -2074,10 +2072,12 @@ export function excludedWorkLines(text: string, descriptions: readonly (string |
     if (!words || words.length > 200 || amounts(words).length) continue;
     const subject = excludedSubject.exec(words)?.[1] ?? excludedLead.exec(words)?.[1];
     if (!subject) continue;
-    const named = contentWords(subject);
+    // Match the excluded object (the subject's last word, "gate" in "the front gate"), never a shared modifier ("front").
+    const object = subject.toLowerCase().match(/\p{L}+/gu)?.at(-1)?.replace(/s$/u, "");
+    if (!object || object.length < 3) continue;
     for (const [index, description] of descriptions.entries()) {
       if (description === null || found.some(item => item.index === index)) continue;
-      if ([...contentWords(description)].some(word => named.has(word))) found.push({ index, said: words });
+      if ((description.toLowerCase().match(/\p{L}+/gu) ?? []).some(word => word.replace(/s$/u, "") === object)) found.push({ index, said: words });
     }
   }
   return found;

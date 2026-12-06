@@ -99,6 +99,8 @@ export function conversationalOpenWork(text: string, saysPriceNumber: (value: st
         // needs replacing") is read by the ordinary draft reader, so the later work is never dropped.
         // Work after a join, active or passive ("but the tap needs replacing"), falls back to the ordinary reader.
         const bg = remaining;
+        // Work words anywhere in a "background" sentence ("The tap needs replacing but the boiler stays put") mean it is not only background.
+        if (/\b(?:needs?|wants?|requires?|replac\w*|repair\w*|fix\w*|renew\w*|swap\w*)\b/iu.test(bg.value)) return null;
         if ([...bg.value.matchAll(/,\s*(?:(?:and|then|also|but)\s+)?|\s+(?:and\s+then|and|then|also|but)\s+/giu)].some(join => {
           const tail = workStart(move(bg, join.index + join[0].length)).value;
           return action.test(tail) || !!namedNeed(tail) || passiveAction.test(tail) || conditionWork.test(tail)
