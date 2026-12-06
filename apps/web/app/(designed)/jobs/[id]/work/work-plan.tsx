@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
-import { CrewAddForm, loadCrew, useCrewContacts } from "../../../crew/crew-contacts";
+import { CrewAddForm, CrewProvider, useCrewContacts } from "../../../crew/crew-contacts";
 import { PlanClashWarning } from "./plan-clash-warning";
 
 // Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
@@ -80,7 +80,7 @@ export function editFields(fields: FormData, task: EditableTask): TaskChanges {
 
 // The firm's crew, read once and shared with "Your crew", so someone added here is offered at once.
 export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | null | undefined; disabled: boolean }) {
-  const { crew, failed, complete } = useCrewContacts();
+  const { crew, failed, complete, reload } = useCrewContacts();
   const [selected, setSelected] = useState(assigneeRef ?? "");
   const [adding, setAdding] = useState(false);
   const unknown = assigneeRef && complete && crew && !crew.some(contact => contact.crewId === assigneeRef);
@@ -92,8 +92,11 @@ export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | n
       {crew?.map(contact => <option key={contact.crewId} value={contact.crewId}>{contact.displayName} · {contact.trade}</option>)}
       {unknown && <option value={assigneeRef}>Crew member assigned</option>}
     </select></label>
+    {/* Desktop Codex P2 (04c7fa275): a disabled select is left out of the form, so someone added here while the
+        list is still loading (or failed) is carried by a hidden field instead, and the task save includes them. */}
+    {!disabled && !complete && selected !== (assigneeRef ?? "") && <input type="hidden" name="assigneeRef" value={selected}/>}
     {failed && <p role="status">Your crew could not load. The task keeps its crew member.{" "}
-      <button type="button" className="btn small" onClick={() => void loadCrew()}>Try again</button></p>}
+      <button type="button" className="btn small" onClick={reload}>Try again</button></p>}
     {adding
       ? <CrewAddForm onSaved={contact => { setSelected(contact.crewId); setAdding(false); }} onCancel={() => setAdding(false)}/>
       : <div className="form-actions"><button type="button" className="btn small" disabled={disabled} onClick={() => setAdding(true)}>Add someone</button></div>}
@@ -289,7 +292,9 @@ export function WorkPlan({ jobId }: { jobId: string }) {
           onClick={() => { if (!plan) return; setEditing({ id: taskId(task), version: plan.version, revision: plan.variationRevisions?.[task.scopeItemId] }); setNotice(""); setProblem(null); }}>{action}</button>;
   }
 
-  return <Card title="Plan" id="work-plan">
+  // One crew list per work plan screen (desktop Codex P1): a different job's plan, or the same job after a
+  // reload, reads the signed-in firm's crew afresh, and nothing from an earlier screen or firm is kept.
+  return <CrewProvider><Card title="Plan" id="work-plan">
     {problem && <div className="card-body" role="alert"><Note tone="warning">{problem.message}
       {problem.reload && <div className="form-actions"><button type="button" className="btn small" onClick={reload}>Reload plan</button></div>}
     </Note></div>}
@@ -340,5 +345,5 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         <p>{notPlannedReason(item)}</p>
       </article>)}
     </div>}
-  </Card>;
+  </Card></CrewProvider>;
 }

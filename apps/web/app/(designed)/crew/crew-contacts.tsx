@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Note } from "../designed-ui";
 import "./crew.css";
 
@@ -14,67 +14,91 @@ type CrewState = { crew?: CrewContact[]; failed: boolean; complete: boolean };
 export const CREW_PATH = "/api/v2-backend/crew";
 const byName = (a: CrewContact, b: CrewContact) => a.displayName.localeCompare(b.displayName) || a.crewId.localeCompare(b.crewId);
 
-// Desktop Codex P1 (1b35f053b): the list belongs to whoever is signed in when it is read, and another tab
-// can sign into a different firm. So nothing is kept between screens: every screen that shows crew starts a
-// fresh read, which clears the old list first, and a reply from an earlier read is thrown away.
-let state: CrewState = { failed: false, complete: false };
-let loading: Promise<void> | null = null;
-let generation = 0;
-// Contacts saved since the current read started, so the read can't drop them.
-let savedSince: CrewContact[] = [];
-const listeners = new Set<() => void>();
-function publish(next: CrewState) {
-  state = next;
-  listeners.forEach(listener => listener());
+// Desktop Codex P1s (1b35f053b, 04c7fa275): the list belongs to whoever is signed in when it is read, and another
+// tab can sign into a different firm. So nothing is kept in the module: each screen (the "Your crew" page, one job's
+// work plan) owns a CrewStore through <CrewProvider>, created when it mounts and dropped when it unmounts. A new
+// screen always reads afresh, and a reply that lands after its screen has gone, or after a newer read, is thrown away.
+export class CrewStore {
+  private state: CrewState = { failed: false, complete: false };
+  private loading: Promise<void> | null = null;
+  private generation = 0;
+  // Contacts saved since the current read started, so the read can't drop them.
+  private savedSince: CrewContact[] = [];
+  private readonly listeners = new Set<() => void>();
+  constructor(private readonly request: typeof fetch = (input, init) => fetch(input, init)) {}
+
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  readonly snapshot = () => this.state;
+  private publish(next: CrewState) {
+    this.state = next;
+    this.listeners.forEach(listener => listener());
+  }
+
+  /** Reads this screen's crew afresh, replacing any earlier list. Callers at the same moment share one read. */
+  load() {
+    if (this.loading) return this.loading;
+    const mine = ++this.generation;
+    this.savedSince = [];
+    this.publish({ failed: false, complete: false });
+    this.loading = this.request(CREW_PATH, { cache: "no-store" })
+      .then(async response => {
+        if (!response.ok) throw new Error(String(response.status));
+        const { crew } = await response.json() as { crew: CrewContact[] };
+        if (mine === this.generation) this.publish({ crew: merged(crew, this.savedSince), failed: false, complete: true });
+      })
+      .catch(() => { if (mine === this.generation) this.publish({ ...this.state, failed: true, complete: false }); })
+      .finally(() => { if (mine === this.generation) this.loading = null; });
+    return this.loading;
+  }
+
+  /** The first reader on this screen starts the read; later readers share it. */
+  ensureLoaded() {
+    if (!this.loading && !this.state.complete && !this.state.failed) void this.load();
+  }
+
+  /** A saved contact joins this screen's list straight away, so its picker shows it without a reload. */
+  saved(contact: CrewContact) {
+    if (!this.state.complete) this.savedSince = merged(this.savedSince, [contact]);
+    this.publish({ ...this.state, crew: merged(this.state.crew, [contact]) });
+  }
+
+  /** The screen has gone: no reply that is still in flight may land. */
+  invalidate() {
+    this.generation += 1;
+    this.loading = null;
+  }
 }
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
+
+export const CrewContext = createContext<CrewStore | null>(null);
+
+/** One crew list for one screen, read when the screen first needs it. */
+export function CrewProvider({ children }: { children: ReactNode }) {
+  const [store] = useState(() => new CrewStore());
+  useEffect(() => () => store.invalidate(), [store]);
+  return <CrewContext.Provider value={store}>{children}</CrewContext.Provider>;
 }
-const snapshot = () => state;
+
+function useCrewStore() {
+  const store = useContext(CrewContext);
+  if (!store) throw new Error("CrewProvider missing");
+  return store;
+}
+
+export function useCrewContacts() {
+  const store = useCrewStore();
+  const current = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+  useEffect(() => { store.ensureLoaded(); }, [store]);
+  return { ...current, reload: () => void store.load(), saved: (contact: CrewContact) => store.saved(contact) };
+}
 
 // The newest revision of each contact, so a read that started before a save never drops or undoes it.
 function merged(current: CrewContact[] | undefined, incoming: CrewContact[]) {
   const rows = new Map((current ?? []).map(row => [row.crewId, row]));
   for (const row of incoming) if ((rows.get(row.crewId)?.revision ?? 0) <= row.revision) rows.set(row.crewId, row);
   return [...rows.values()].sort(byName);
-}
-
-/** Reads the signed-in firm's crew afresh, replacing any earlier list. Callers at the same moment share one read. */
-export function loadCrew() {
-  if (loading) return loading;
-  const mine = ++generation;
-  savedSince = [];
-  publish({ failed: false, complete: false });
-  loading = fetch(CREW_PATH, { cache: "no-store" })
-    .then(async response => {
-      if (!response.ok) throw new Error(String(response.status));
-      const { crew } = await response.json() as { crew: CrewContact[] };
-      if (mine === generation) publish({ crew: merged(crew, savedSince), failed: false, complete: true });
-    })
-    .catch(() => { if (mine === generation) publish({ ...state, failed: true, complete: false }); })
-    .finally(() => { if (mine === generation) loading = null; });
-  return loading;
-}
-
-/** A saved contact joins the shared list straight away, so every picker shows it without a reload. */
-export function crewSaved(contact: CrewContact) {
-  if (!state.complete) savedSince = merged(savedSince, [contact]);
-  publish({ ...state, crew: merged(state.crew, [contact]) });
-}
-
-/** Test seam: forget the shared list. */
-export function resetCrewForTests() {
-  state = { failed: false, complete: false };
-  loading = null;
-  generation += 1;
-  savedSince = [];
-}
-
-export function useCrewContacts() {
-  const current = useSyncExternalStore(subscribe, snapshot, snapshot);
-  useEffect(() => { void loadCrew(); }, []);
-  return current;
 }
 
 // The CHECK on app.v2_crew_contact (and crew-contact.v1) refuses a real-looking phone or email.
@@ -107,7 +131,6 @@ export async function saveCrew(draft: CrewDraft, pending: { current: { payload: 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new CrewSaveError(data.code);
   pending.current = null;
-  crewSaved(data as CrewContact);
   return data as CrewContact;
 }
 
@@ -126,6 +149,7 @@ export function CrewAddForm({ onSaved, onCancel }: { onSaved?: (contact: CrewCon
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const pending = useRef<{ payload: string; commandId: string; crewId: string } | null>(null);
+  const { saved } = useCrewContacts();
   const ready = draft.displayName.trim() && draft.trade.trim() && draft.phone.trim();
 
   async function add() {
@@ -135,6 +159,7 @@ export function CrewAddForm({ onSaved, onCancel }: { onSaved?: (contact: CrewCon
     setNotice("");
     try {
       const contact = await saveCrew(draft, pending);
+      saved(contact);
       setDraft(blank);
       setNotice(`${contact.displayName} added to your crew.`);
       onSaved?.(contact);
@@ -148,7 +173,7 @@ export function CrewAddForm({ onSaved, onCancel }: { onSaved?: (contact: CrewCon
   return <div className="crew-panel form" role="group" aria-label="Add a crew member">
     {fields.map(([key, label, type, example]) => <label key={key}>{label}
       <input type={type} value={draft[key]} disabled={busy} maxLength={key === "email" ? 200 : 100}
-        required={key !== "email"} placeholder={example} autoComplete="off"
+        aria-required={key !== "email"} placeholder={example} autoComplete="off"
         onChange={event => { const value = event.currentTarget.value; setDraft(current => ({ ...current, [key]: value })); }}
         onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void add(); } }}/>
     </label>)}
