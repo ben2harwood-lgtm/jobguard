@@ -161,7 +161,7 @@
         "runtimeExecute": false,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "72083a1a6f66fba626cf5f23974dc1cff94b9d193314c645665551f6b643ee02",
+        "definitionSha256": "35896fb5e8195529e4aba359b294abd84e7d7d64157d4537f4d3d933606828d9",
         "staticWrites": [
           "control_plane.contractor_practice_session",
           "control_plane.lp11_practice_revoke_audit"

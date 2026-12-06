@@ -73,6 +73,15 @@ CREATE FUNCTION identity.operative_site_session_end() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE p control_plane.contractor_practice_session; caller_tenant text:=current_setting('app.tenant_id',true); event uuid:=gen_random_uuid(); reading timestamptz;
 BEGIN
+ -- Lock order (pre-review P2-1): the first firing in a commit locks every live practice session linked to an
+ -- identity session this transaction revoked, in session_id order, before any audit seal; later firings for
+ -- the other rows of a multi-row sign-out find them already held. (Across tenants, as in invalidate-all, each
+ -- tenant's head is still taken in row order.) A SET CONSTRAINTS ALL IMMEDIATE in the same transaction would
+ -- fire this early; no path does that alongside an identity revocation.
+ PERFORM 1 FROM control_plane.contractor_practice_session x JOIN identity.operative_site_session l ON x.session_digest=l.practice_session_digest
+  JOIN identity.session s ON s.id=l.identity_session_id
+  WHERE s.revoked_at IS NOT NULL AND x.revoked_at IS NULL AND s.xmin::text=(pg_current_xact_id()::text::numeric % 4294967296)::text
+  ORDER BY x.session_id FOR UPDATE OF x;
  SELECT x.* INTO p FROM control_plane.contractor_practice_session x JOIN identity.operative_site_session l
   ON x.session_digest=l.practice_session_digest WHERE l.identity_session_id=NEW.id FOR UPDATE OF x;
  reading:=clock_timestamp();

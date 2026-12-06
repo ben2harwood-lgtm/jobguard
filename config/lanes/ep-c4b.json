@@ -22,7 +22,9 @@
         "packages/db/test/purchase-order-audit.integration.test.ts",
         "packages/db/test/job-work-state-upgrade.integration.test.ts",
         "packages/db/test/migfix-7-upgrade.integration.test.ts",
-        "docs/planning/enterprise-r1-c4b-operative-site-plan.md"
+        "docs/planning/enterprise-r1-c4b-operative-site-plan.md",
+        "apps/web/app/api/auth/verify/route.ts",
+        "apps/web/app/api/auth/verify/route.test.ts"
       ]
     }
   }
