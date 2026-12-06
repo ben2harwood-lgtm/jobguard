@@ -16,9 +16,9 @@ What is NOT Northside-specific (checked on main):
   (SELECT, INSERT); `NorthsidePhotoStorage.forTenant(pool, context, jobId)` writes there under any verified
   tenant context.
 - `EvidenceService.beginUpload` / `finalize` take a `VerifiedTenantContext`, not a Northside run.
-- The site-extra log path already resolves the caller through `contractorSessionContext` (persisted session,
-  database authority), and the web routes call it in process through `workspaceApplication()` with the
-  `jg_session` cookie.
+- The site-extra log path (`SiteExtraApplication.log`) already resolves the caller from the persisted session
+  (`workOrderPrincipalV1` -> `ContractorRepository.resolveSession` -> `requireSiteOrigin`), and the web routes
+  call it in process through `workspaceApplication()` with the `jg_session` cookie.
 
 ## 2. The piece
 
@@ -26,7 +26,7 @@ What is NOT Northside-specific (checked on main):
    - Mode first: `assertSiteExtraMode()` (403 `MODE_FORBIDDEN` outside `synthetic_demo`), before any pool use.
    - Body `site-photo-request.v1`: `{ version, jobId, description, note, sorCode? }`, strict (same text rules
      as the log bodies, so the returned `shownContentSha256` matches what the log recomputes).
-   - Principal: `contractorSessionContext` (the same resolver the log uses). Gate inside the tenant
+   - Principal: exactly the log's resolver (`workOrderPrincipalV1`, `resolveSession`, `requireSiteOrigin`). Gate inside the tenant
      transaction with the same predicate the operative log uses for the job (`contractor_member_active` and
      `contractor_job_assigned` for operatives; `contractor_job_allowed(member,'extra.log',job)` otherwise).
      Unknown job, other company and removed cover all answer `NOT_FOUND` alike.
