@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-d6b-plan": {
+      "branches": [
+        "claude/ep-d6b-plan-41auxy"
+      ],
+      "note": "EP-D6b plan only (refused intake log + rejected inbound delivery reports). Docs only.",
+      "allow": [
+        "docs/planning/enterprise-r1-d6b-refused-intake-plan.md"
+      ]
+    }
+  }
+}
