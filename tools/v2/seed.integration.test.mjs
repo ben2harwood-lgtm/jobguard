@@ -6094,7 +6094,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
       }
     };
     let result = await insert(row);
-    const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character varying")) && row[c.name] != null);
+    const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character")) && row[c.name] != null);
     // On a collision, keyed text is suffixed and a keyed uuid kept for a table outside the job (an authorization)
     // is given a fresh value too; that reference isn't job-bound, so no lock depends on it.
     const outsideKeyed = columns.filter(c => c.keyed && c.type === "uuid" && !mapped.has(c.name)
@@ -6104,7 +6104,11 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
       for (const { name } of outsideKeyed) suffixed[name] = q96Uuid(row[name], salt);
       for (const { name, type } of text) {
         const max = Number(type.match(/\((\d+)\)/u)?.[1] ?? 0);
-        suffixed[name] = `${max ? String(row[name]).slice(0, max - 4) : row[name]}-q96`;
+        // A keyed hex digest (a reply link's token hash) gets a fresh digest of the same length, so its format
+        // check still holds; other keyed text is suffixed.
+        const hex = /^[0-9a-f]+$/u.test(String(row[name])) && String(row[name]).length <= 64;
+        suffixed[name] = hex ? createHash("sha256").update(`${row[name]}${salt}`).digest("hex").slice(0, String(row[name]).length)
+          : `${max ? String(row[name]).slice(0, max - 4) : row[name]}-q96`;
       }
       result = await insert(suffixed);
     }
