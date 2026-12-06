@@ -7203,6 +7203,129 @@ test("E5A: the second firm's same-named crew on the same day gives no clash and 
     [{ jobTitle: await jobTitle(again.draftJob), scheduledDate: "2027-03-10" }]);
 });
 
+// V2-E4: the afternoon check. Fixed at 3pm London on Thursday 10 Dec 2026, so tomorrow is Friday 11 Dec.
+const e4Now = new Date("2026-12-10T15:00:00Z");
+async function e4Fixture(localPart = "builder") {
+  const { sessionId, cookies, csrfToken } = await signIn(localPart);
+  const apps = createWorkspaceApplication({ pool: runtime, sessionId });
+  const tiler = await apps.crewContacts.record(crewCommand({ displayName: "Tia Fictional E4" }));
+  const draft = await draftForPlan(undefined, undefined, localPart);
+  const [tile, hall, shelf] = draft.lines;
+  const plan0 = await draft.read();
+  const prepare = plan0.tasks.find(task => task.key === "tiling-prepare");
+  const decorate = plan0.tasks.find(task => task.key === "decorating-prepare");
+  const edit = async (task, changes) => draft.edit(planEdit(await draft.read(), task, changes));
+  // A later, ready task for the same crew: a custom joinery task with no predecessor.
+  await edit({ scopeItemId: shelf.scopeItemId, key: customTaskKey }, { position: 5, trade: "joiner", durationMinutes: 120 });
+  const shelfTask = (await draft.read()).tasks.find(task => task.scopeItemId === shelf.scopeItemId);
+  for (const task of [prepare, decorate, shelfTask]) await edit(task, { assigneeRef: tiler.crewId });
+  await edit(prepare, { scheduledDate: "2026-12-11" });
+  await edit(decorate, { scheduledDate: "2026-12-11" });
+  await edit(shelfTask, { scheduledDate: "2026-12-14" });
+  // Tiling needs 6 packs and has none: a known shortfall.
+  const [{ version }] = await apps.measurements.read(draft.draftJob, { ...measurementQuery, scopeItemId: tile.scopeItemId });
+  await apps.measurements.save(draft.draftJob, { version: "v2-measurement-command.v1", scopeItemId: tile.scopeItemId,
+    commandId: randomUUID(), expectedVersion: version, quantity: "6", unit: "m²", confirmed: true });
+  await apps.materialsEnquiry.saveLine(draft.draftJob, { version: "v2-material-line-command.v1", commandId: randomUUID(),
+    scopeItemId: tile.scopeItemId, lineKey: "e4-tiles", expectedVersion: 0,
+    changes: { ...tilesLine, packSize: { quantity: "1", unit: "m²" }, wastageMultiplier: "1" } });
+  // The hall's preparation waits on a delivery date nobody has answered yet.
+  const delivery = await apps.openFacts.command(draft.draftJob, logFact({ scopeItemId: hall.scopeItemId,
+    planTask: { quoteRevisionId: plan0.quoteRevisionId, taskKey: "decorating-prepare" },
+    owner: { kind: "merchant", name: "Fictional Paint Merchant" }, neededBy: "2026-12-10",
+    detail: { kind: "merchant_delivery_date", item: "Fictional hall paint" } }));
+  return { ...draft, apps, sessionId, cookies, csrfToken, tiler, tile, hall, shelf, prepare, decorate, shelfTask, delivery };
+}
+
+test("E4: tomorrow shows blocked, waiting and a same-crew swap; the swap moves both dates once and a stale replay is refused", async () => {
+  const fixture = await e4Fixture();
+  const { apps, draftJob, prepare, decorate, shelfTask } = fixture;
+  const before = await writeCounts();
+  const check = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(await writeCounts(), before, "the check writes nothing and appends no audit event");
+  const plan = await fixture.read();
+  const swap = { withScopeItemId: shelfTask.scopeItemId, withTaskKey: customTaskKey, withTitle: shelfTask.title,
+    fromDate: "2026-12-14", toDate: "2026-12-11", planVersion: plan.version };
+  assert.deepEqual(check, { version: "v2-afternoon-check.v1", jobId: draftJob, planVersion: plan.version, planMade: true,
+    quoteRevisionId: plan.quoteRevisionId,
+    workday: "2026-12-11", calendar: "known", calendarName: "England and Wales calendar", tasks: [
+      { scopeItemId: prepare.scopeItemId, taskKey: "tiling-prepare", title: prepare.title, state: "blocked",
+        reasons: ["6 packs of Fictional white metro tile still needed"], swap },
+      { scopeItemId: decorate.scopeItemId, taskKey: "decorating-prepare", title: decorate.title, state: "waiting",
+        reasons: ["Materials not listed yet: Dust sheets, Filler", "Waiting for a delivery date: Fictional hall paint"], swap },
+    ] });
+  assert.doesNotMatch(JSON.stringify(check), new RegExp(`${fixture.tiler.crewId}|Tia Fictional`, "u"), "no crew names or ids");
+
+  const command = { version: "v2-afternoon-check-swap.v1", scopeItemId: prepare.scopeItemId, taskKey: "tiling-prepare",
+    withScopeItemId: shelfTask.scopeItemId, withTaskKey: customTaskKey, quoteRevisionId: plan.quoteRevisionId, planVersion: plan.version };
+  const receipts = await apps.afternoonCheck.applySwap(draftJob, command, e4Now);
+  assert.deepEqual(receipts.map(receipt => receipt.version), [plan.version + 1, plan.version + 2]);
+  const moved = await fixture.read();
+  const dateOf = (task, view = moved) => view.tasks.find(item => item.scopeItemId === task.scopeItemId && item.key === task.key).scheduledDate;
+  assert.equal(dateOf(shelfTask), "2026-12-11");
+  assert.equal(dateOf(prepare), "2026-12-14");
+  assert.equal(dateOf(decorate), "2026-12-11");
+  const { rows: [{ edits }] } = await admin.query(`SELECT count(*)::int AS edits FROM app.v2_work_plan_edit
+    WHERE job_id = $1 AND changes ? 'scheduledDate' AND expected_version >= $2`, [draftJob, plan.version]);
+  assert.equal(edits, 2, "one edit per moved task");
+  // Replaying with the old plan version is the existing conflict, and moves nothing.
+  const writes = await writeCounts();
+  await assert.rejects(apps.afternoonCheck.applySwap(draftJob, command, e4Now), { code: "WORK_PLAN_VERSION_CONFLICT" });
+  assert.deepEqual(await writeCounts(), writes);
+  const after = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(after.tasks.map(row => [row.taskKey, row.state]), [["decorating-prepare", "waiting"], [customTaskKey, "ready"]]);
+
+  // Over HTTP: the route reads the same check, and a swap needs a trusted origin and a fresh version.
+  const http = await json(await request(`/api/v2-backend/jobs/${draftJob}/afternoon-check`, { cookies: fixture.cookies }));
+  assert.equal(http.version, "v2-afternoon-check.v1");
+  assert.equal(http.jobId, draftJob);
+  await json(await request(`/api/v2-backend/jobs/${draftJob}/afternoon-check`, { cookies: fixture.cookies, csrf: fixture.csrfToken,
+    body: command }), 409);
+});
+
+test("E4: answering the open delivery fact clears its reason; the task still waits on materials nobody has listed", async () => {
+  const { apps, draftJob, delivery } = await e4Fixture();
+  const state = async () => (await apps.afternoonCheck.read(draftJob, e4Now)).tasks
+    .find(row => row.taskKey === "decorating-prepare");
+  assert.equal((await state()).state, "waiting");
+  await apps.openFacts.command(draftJob, factCommand({ action: "answer", factId: delivery.factId, expectedVersion: 1,
+    answer: { kind: "merchant_delivery_date", deliveryDate: "2026-12-11" } }));
+  const answered = await state();
+  assert.deepEqual({ state: answered.state, reasons: answered.reasons }, { state: "waiting",
+    reasons: ["Materials not listed yet: Dust sheets, Filler"] });
+  // A job-wide access question (no scope item) holds every task on the workday, and the shelf stops being a swap partner.
+  await apps.openFacts.command(draftJob, logFact({ owner: { kind: "customer" }, neededBy: "2026-12-10",
+    detail: { kind: "access", need: "Who lets the crew in on Friday?" } }));
+  const held = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(held.tasks.map(row => [row.taskKey, row.state, row.reasons.at(-1), Boolean(row.swap)]), [
+    ["tiling-prepare", "blocked", "Waiting to confirm access: Who lets the crew in on Friday?", false],
+    ["decorating-prepare", "waiting", "Waiting to confirm access: Who lets the crew in on Friday?", false],
+  ]);
+});
+
+test("E4: the second firm sees none of the first firm's tasks, facts, stock or crew, and is never offered its crew", async () => {
+  const ours = await e4Fixture();
+  const outsider = await signIn("second-builder");
+  const theirApps = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(theirApps.afternoonCheck.read(ours.draftJob, e4Now), { code: "NOT_FOUND" });
+  await assert.rejects(theirApps.afternoonCheck.applySwap(ours.draftJob, { version: "v2-afternoon-check-swap.v1",
+    scopeItemId: ours.prepare.scopeItemId, taskKey: "tiling-prepare", withScopeItemId: ours.shelfTask.scopeItemId,
+    withTaskKey: customTaskKey, quoteRevisionId: (await ours.read()).quoteRevisionId, planVersion: (await ours.read()).version }, e4Now),
+    { code: "NOT_FOUND" });
+  // The second firm's own job, planned with its own crew: its check never names or proposes the first firm's crew.
+  const theirs = await e4Fixture("second-builder");
+  const check = await theirs.apps.afternoonCheck.read(theirs.draftJob, e4Now);
+  assert.equal(check.tasks.length, 2);
+  assert.deepEqual(check.tasks.map(row => row.swap?.withScopeItemId), [theirs.shelfTask.scopeItemId, theirs.shelfTask.scopeItemId]);
+  assert.doesNotMatch(JSON.stringify(check), new RegExp(`${ours.draftJob}|${ours.tiler.crewId}|${ours.shelfTask.scopeItemId}|Fictional hall paint.*${ours.delivery.factId}`, "u"));
+  // A crew ref to the first firm's record is not crew at all in the second firm's check.
+  const plan = await theirs.read();
+  const shelf = plan.tasks.find(task => task.scopeItemId === theirs.shelfTask.scopeItemId);
+  await assert.rejects(theirs.edit(planEdit(plan, shelf, { assigneeRef: ours.tiler.crewId })), { code: "WORK_PLAN_INVALID_EDIT" });
+  // The first firm's check is unchanged by the second firm's activity.
+  assert.equal((await ours.apps.afternoonCheck.read(ours.draftJob, e4Now)).tasks.length, 2);
+});
+
 // Issues a booked draft's quote through the app's own commands, as the acceptance test does.
 async function issuedBooking(booked) {
   const { sessionId, cookies, csrfToken } = await signIn("builder");
