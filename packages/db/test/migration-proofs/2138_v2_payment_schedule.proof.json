@@ -1,5 +1,5 @@
 {
-  "migration": "2120_v2_payment_stage_due.sql",
+  "migration": "2138_v2_payment_schedule.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []
