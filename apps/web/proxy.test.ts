@@ -53,6 +53,26 @@ describe("Next 16 proxy retains the customer-cookie API boundary", () => {
   });
 });
 
+describe("V2-E2: the reply link's token-only write", () => {
+  afterEach(() => { vi.unstubAllEnvs(); delete (globalThis as Record<symbol, unknown>)[gateKey]; });
+  it("passes a POST to /api/v2/replies with a customer or builder cookie through to the route", async () => {
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+    (globalThis as Record<symbol, unknown>)[gateKey] = gate;
+    gate.mockReset(); gate.mockResolvedValue("UNAUTHENTICATED");
+    for (const cookie of ["jobguard_customer=fictional", "jg_session=11111111-1111-4111-8111-111111111111",
+      "jobguard_customer=fictional; jg_session=11111111-1111-4111-8111-111111111111"]) {
+      expect((await proxy(request("/api/v2/replies", cookie, "POST"))).headers.get("x-middleware-next")).toBe("1");
+    }
+    expect(gate).not.toHaveBeenCalled();
+  });
+  it.each(["GET", "PUT", "DELETE"])("still denies a customer cookie on %s and on near paths", async method => {
+    expect((await proxy(request("/api/v2/replies", "jobguard_customer=fictional", method))).status).toBe(401);
+    for (const path of ["/api/v2/replies/", "/api/v2/replies/x", "/api/v2/REPLIES"]) {
+      expect((await proxy(request(path, "jobguard_customer=fictional", "POST"))).status).toBe(401);
+    }
+  });
+});
+
 describe("V2-PAIR-1: the local V2 practice gate", () => {
   const practice = "jg_session=11111111-1111-4111-8111-111111111111";
   const at = (path: string, method: string, headers: Record<string, string>) => new NextRequest(`http://127.0.0.1:3400${path}`, { method, headers });

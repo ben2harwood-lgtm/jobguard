@@ -4846,6 +4846,27 @@ test("V2-E2: a customer request uses the party record, the link records one answ
   assert.deepEqual(await effectCounts(), before);
 });
 
+// Desktop P1 on #1241: a customer who opened their quote keeps the customer cookie, and a builder may answer from a
+// signed-in browser. Neither cookie may block the link's token-only write.
+test("V2-E2: the reply link answers through the web route with a customer or builder cookie in the browser", async () => {
+  const { owner, factReplies, fact, request: ask } = await replySetup();
+  const post = (token, answer, cookies) => fetch(`${origin}/api/v2/replies`, { method: "POST",
+    headers: { origin, "content-type": "application/json", ...(cookies && { cookie: cookies }) },
+    body: JSON.stringify({ token, ...answer }) });
+  for (const cookies of ["jobguard_customer=fictional-earlier-quote-session", owner.cookies]) {
+    const factId = await fact({ owner: { kind: "customer" }, detail: { kind: "access", need: "Side gate code" } });
+    const token = tokenOf(await ask(factId));
+    const answer = linkAnswer({ arrangement: "Code 4321, left of the bins" });
+    const body = await json(await post(token, answer, cookies));
+    assert.deepEqual([body.action, body.id, body.replayed], ["receive", answer.commandId, false]);
+    assert.equal((await factReplies.open(token)).status, "answered");
+    // A foreign origin is still refused, cookie or not.
+    const foreign = await fetch(`${origin}/api/v2/replies`, { method: "POST", headers: { origin: "https://attacker.invalid",
+      "content-type": "application/json", cookie: cookies }, body: JSON.stringify({ token, ...answer }) });
+    assert.equal(foreign.status, 404);
+  }
+});
+
 test("V2-E2: replies to a changed question, options or customer are kept as out of date and never applied", async () => {
   const { openFacts, factReplies, fact, request } = await replySetup();
   const options = { options: ["Keep the radiator", "Take it off"], allowOther: true };
