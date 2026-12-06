@@ -19,7 +19,8 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
     if (action === "send" && role !== "surveyor" && role !== "commercial_manager") throw new DemoError("PERMISSION_DENIED", 403);
     const boundSchema = z.object({ ...common, requestId: z.guid({ error: "Invalid uuid" }), revisionHash: z.string().regex(/^[a-f0-9]{64}$/u), netPence: z.number().int().positive().max(1_000_000_000_000), stepIndex: z.number().int().nonnegative().optional() }).strict();
     const rejectSchema = boundSchema.extend({ stepIndex: z.number().int().min(0).max(20), reasonCode: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/u) });
-    const withdrawSchema = z.object({ ...common, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order", "included_in_rate"]) }).strict();
+    // 0791: the request on screen (null while the extra is only logged); a newer request since is STALE_REVISION, never withdrawn unseen.
+    const withdrawSchema = z.object({ ...common, reasonCode: z.enum(["not_done", "raised_in_error", "resident_cancelled", "already_on_order", "included_in_rate"]), requestId: z.guid({ error: "Invalid uuid" }).nullable() }).strict();
     // EP-CC-S2a: the surveyor says whether the priced binding on screen is really extra (docs/contracts/extra-entitlement-v1.md).
     const entitlementSchema = z.object({ ...common, bindingId: z.guid({ error: "Invalid uuid" }), workOrderRevisionId: z.guid({ error: "Invalid uuid" }), expectedDecisionNumber: z.number().int().min(0).max(1_000_000), outcome: z.enum(["additional", "included_in_order", "included_in_rate", "unclear"]),
       reasonCode: z.enum(["not_on_order", "quantity_exceeds_order", "different_location", "separate_visit", "ancillary_to_ordered_item", "same_as_ordered_item", "needs_client_instruction"]),
@@ -82,9 +83,9 @@ export async function POST(request: Request, context: { params: Promise<{ extraI
     }
     if (action === "withdraw") {
       if (!["supervisor", "surveyor", "commercial_manager"].includes(role)) throw new DemoError("PERMISSION_DENIED", 403);
-      const { reasonCode } = parseDemoBody(withdrawSchema, body);
+      const { reasonCode, requestId } = parseDemoBody(withdrawSchema, body);
       return json({ version: "northside-withdrawn.v1", environment: "synthetic_demo", realExternalActions: 0,
-        result: await repo.withdrawExtra(tenant, member, { version: "withdraw-extra.v1", commandId, jobId, extraId, reasonCode }) });
+        result: await repo.withdrawExtra(tenant, member, { version: "withdraw-extra.v1", commandId, jobId, extraId, reasonCode, requestId: requestId === null ? null : uuid(requestId) }) });
     }
     if (action === "reject") {
       const binding = parseDemoBody(rejectSchema, body);
