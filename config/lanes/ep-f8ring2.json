@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-f8ring2": {
+      "branches": [
+        "claude/ep-f8ring2-s2upkz"
+      ],
+      "note": "#1253 Neon LATER: the F8 keyboard sweep focuses its start anchor before reading resting styles, and refuses to read a control's resting style while that control is focused. Test only.",
+      "allow": [
+        "apps/web/e2e/ENT-F8-accessibility.spec.ts"
+      ]
+    }
+  }
+}
