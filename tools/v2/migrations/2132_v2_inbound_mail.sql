@@ -77,7 +77,9 @@ AS $fn$ BEGIN
     WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = t AND x.id::text = sr)
     WHEN 'inbound_mail' THEN coalesce(
       (SELECT x.firm_key FROM app.v2_inbound_item x WHERE x.tenant_id = t AND x.id::text = sr),
-      (SELECT min(x.firm_key) FROM app.v2_inbound_command x WHERE x.tenant_id = t AND x.command_id::text = sr))
+      -- A command id is the client's and unique only per firm, so it resolves only when one firm used it.
+      (SELECT CASE WHEN count(DISTINCT x.firm_key) = 1 THEN min(x.firm_key) END
+        FROM app.v2_inbound_command x WHERE x.tenant_id = t AND x.command_id::text = sr))
   END;
 END $fn$;
 REVOKE ALL ON FUNCTION app.v2_audit_event_firm(uuid, text, text) FROM PUBLIC;
