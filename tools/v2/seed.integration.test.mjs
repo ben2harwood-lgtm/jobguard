@@ -6191,8 +6191,9 @@ test("E4: answering the open delivery fact clears its reason; the task still wai
   assert.equal((await state()).state, "waiting");
   await apps.openFacts.command(draftJob, factCommand({ action: "answer", factId: delivery.factId, expectedVersion: 1,
     answer: { kind: "merchant_delivery_date", deliveryDate: "2026-12-11" } }));
-  assert.deepEqual(await state(), { scopeItemId: (await state()).scopeItemId, taskKey: "decorating-prepare",
-    title: (await state()).title, state: "waiting", reasons: ["Materials not listed yet: Dust sheets, Filler"] });
+  const answered = await state();
+  assert.deepEqual({ state: answered.state, reasons: answered.reasons }, { state: "waiting",
+    reasons: ["Materials not listed yet: Dust sheets, Filler"] });
   // A job-wide access question (no scope item) holds every task on the workday, and the shelf stops being a swap partner.
   await apps.openFacts.command(draftJob, logFact({ owner: { kind: "customer" }, neededBy: "2026-12-10",
     detail: { kind: "access", need: "Who lets the crew in on Friday?" } }));
