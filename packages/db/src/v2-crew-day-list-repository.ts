@@ -15,25 +15,38 @@ export type CrewDayListState = "sent" | "ready" | "brief_out_of_date" | "no_prac
 export type CrewDayListCrew = { crewId: string; displayName: string; taskCount: number; state: CrewDayListState; sentAt: string | null };
 export type CrewDayListBrief = { current: boolean; content: CrewBriefContent | null };
 export type CrewDayListCrewRecord = { crewId: string; displayName: string; phone: string; email: string | null };
-type Planned = { crewId: string; tasks: CrewDayListTask[]; current: boolean };
+type Planned = { crewId: string; tasks: CrewDayListTask[]; current: boolean; taskCount: number };
 
 export class CrewDayListError extends Error {
   constructor(readonly code: "CREW_LIST_EDITOR_REQUIRED" | "CREW_LIST_TOO_EARLY" | "CREW_LIST_WORKDAY_UNKNOWN") { super(code); }
 }
 
-/** One entry per firm crew record with a briefed task on the workday. A stale brief holds that crew's list. */
-export function planCrewDayLists(briefs: readonly CrewDayListBrief[], crew: readonly CrewDayListCrewRecord[], workday: string): Planned[] {
+/**
+ * One entry per firm crew record with a task on the workday, by the current plan (plannedCrew: one crew id per
+ * planned task) or by a brief. The list is the briefs' tasks; it is held (not current) when a brief is out of date
+ * or the briefs don't hold every task the plan gives that crew tomorrow.
+ */
+export function planCrewDayLists(briefs: readonly CrewDayListBrief[], crew: readonly CrewDayListCrewRecord[], workday: string,
+  plannedCrew: readonly string[]): Planned[] {
   const firmCrew = new Set(crew.map(member => member.crewId));
   const lists = new Map<string, Planned>();
+  const planned = new Map<string, number>();
+  for (const crewId of plannedCrew) if (firmCrew.has(crewId)) planned.set(crewId, (planned.get(crewId) ?? 0) + 1);
   for (const brief of briefs) {
     for (const task of brief.content?.tasks ?? []) {
       if (!task.ownerRef || !firmCrew.has(task.ownerRef) || task.visit !== workday) continue;
-      const list = lists.get(task.ownerRef) ?? { crewId: task.ownerRef, tasks: [], current: true };
+      const list = lists.get(task.ownerRef) ?? { crewId: task.ownerRef, tasks: [], current: true, taskCount: 0 };
       list.tasks.push({ trade: brief.content!.trade, title: task.title, durationMinutes: task.durationMinutes,
         accessWindow: brief.content!.accessWindow, proofNeeded: task.proofNeeded });
       list.current &&= brief.current;
       lists.set(task.ownerRef, list);
     }
+  }
+  for (const [crewId, count] of planned) if (!lists.has(crewId)) lists.set(crewId, { crewId, tasks: [], current: false, taskCount: count });
+  for (const list of lists.values()) {
+    const count = planned.get(list.crewId) ?? 0;
+    if (count !== list.tasks.length) list.current = false;
+    list.taskCount = Math.max(count, list.tasks.length);
   }
   return [...lists.values()].sort((a, b) => a.crewId < b.crewId ? -1 : 1);
 }

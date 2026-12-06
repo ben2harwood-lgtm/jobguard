@@ -1,4 +1,4 @@
-import { CrewBriefRepository, CrewContactRepository, CrewDayListError, CrewDayListRepository, PracticeAccessError,
+import { CrewBriefRepository, CrewContactRepository, CrewDayListError, CrewDayListRepository, PracticeAccessError, WorkPlanRepository,
   crewDayListMessage, planCrewDayLists, v2CatcherAddress, type CrewDayListCrew, type VerifiedTenantContext } from "@jobguard/db";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
@@ -49,21 +49,24 @@ export class CrewDayListApplication {
 
   private async compute(context: VerifiedTenantContext, jobId: string, now: Date) {
     const { workday, calendar } = await this.check.read(jobId, now);
-    const [briefs, crew, sent] = await Promise.all([
+    const [briefs, crew, sent, plan] = await Promise.all([
       new CrewBriefRepository(this.pool).read(context, jobId, { version: "v2-crew-brief-query.v1" }),
       new CrewContactRepository(this.pool).list(context),
       this.lists.sent(context, jobId, workday),
+      new WorkPlanRepository(this.pool).readCurrent(context, jobId),
     ]);
+    // Who the plan says works tomorrow: a crew whose briefs miss one of those tasks is held, not silently skipped.
+    const plannedCrew = (plan?.tasks ?? []).flatMap(task => task.scheduledDate === workday && task.assigneeRef ? [task.assigneeRef] : []);
     const byId = new Map(crew.map(member => [member.crewId, member]));
     const ready: { crewId: string; recipient: string; message: string }[] = [];
-    const crews = planCrewDayLists(briefs, crew, workday).map(list => {
+    const crews = planCrewDayLists(briefs, crew, workday, plannedCrew).map(list => {
       const member = byId.get(list.crewId)!;
       const recipient = v2CatcherAddress(member.email, member.phone);
       const sentAt = sent.get(list.crewId) ?? null;
       const state = sentAt ? "sent" as const : !list.current ? "brief_out_of_date" as const
         : !recipient ? "no_practice_address" as const : "ready" as const;
       if (state === "ready") ready.push({ crewId: list.crewId, recipient: recipient!, message: crewDayListMessage(workday, list.tasks) });
-      return { crewId: list.crewId, displayName: member.displayName, taskCount: list.tasks.length, state, sentAt };
+      return { crewId: list.crewId, displayName: member.displayName, taskCount: list.taskCount, state, sentAt };
     });
     const view: CrewDayListView = { version: "v2-crew-day-lists.v1", jobId, workday, calendar,
       due: londonHour(now) >= CREW_LIST_HOUR, crews };

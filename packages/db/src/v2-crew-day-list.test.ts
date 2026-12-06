@@ -14,17 +14,23 @@ const crew = [tia, sam].map(crewId => ({ crewId, displayName: crewId, phone: "07
 describe("V2-E8 crew day lists", () => {
   it("lists each firm crew record's briefed tasks on the workday only, across trades", () => {
     const lists = planCrewDayLists([brief("Tiler", [task("Tile", "2026-12-11", tia), task("Grout", "2026-12-14", tia)]),
-      brief("Decorator", [task("Paint", "2026-12-11", tia), task("Prep", "2026-12-11", sam), task("Typed", "2026-12-11")])], crew, "2026-12-11");
-    expect(lists.map(list => [list.crewId, list.tasks.map(item => item.title), list.current]))
-      .toEqual([[tia, ["Tile", "Paint"], true], [sam, ["Prep"], true]]);
+      brief("Decorator", [task("Paint", "2026-12-11", tia), task("Prep", "2026-12-11", sam), task("Typed", "2026-12-11")])], crew, "2026-12-11",
+      [tia, tia, sam]);
+    expect(lists.map(list => [list.crewId, list.tasks.map(item => item.title), list.current, list.taskCount]))
+      .toEqual([[tia, ["Tile", "Paint"], true, 2], [sam, ["Prep"], true, 1]]);
+  });
+  it("holds a crew whose briefs miss a task the plan now gives them tomorrow, or who has no brief at all", () => {
+    const lists = planCrewDayLists([brief("Tiler", [task("Tile", "2026-12-11", tia)])], crew, "2026-12-11", [tia, tia, sam, stranger]);
+    expect(lists.map(list => [list.crewId, list.tasks.length, list.current, list.taskCount]))
+      .toEqual([[tia, 1, false, 2], [sam, 0, false, 1]]);
   });
   it("leaves out a crew ref that is not the firm's crew record, and marks a list held by a stale brief", () => {
     const lists = planCrewDayLists([brief("Tiler", [task("Tile", "2026-12-11", stranger)]),
-      brief("Decorator", [task("Paint", "2026-12-11", tia)], false), { current: false, content: null }], crew, "2026-12-11");
+      brief("Decorator", [task("Paint", "2026-12-11", tia)], false), { current: false, content: null }], crew, "2026-12-11", [tia]);
     expect(lists.map(list => [list.crewId, list.current])).toEqual([[tia, false]]);
   });
   it("writes only the briefed tasks: no price, value or crew phone", () => {
-    const [list] = planCrewDayLists([brief("Tiler", [task("Tile the splashback", "2026-12-11", tia)])], crew, "2026-12-11");
+    const [list] = planCrewDayLists([brief("Tiler", [task("Tile the splashback", "2026-12-11", tia)])], crew, "2026-12-11", [tia]);
     const message = crewDayListMessage("2026-12-11", list!.tasks);
     expect(message).toBe(["Practice sandbox — synthetic data; nothing is sent or charged", "Your list for Friday 11 December 2026",
       "1. Tile the splashback (Tiler, 90 min)", "   Access: Mon-Fri 08:00-17:00", "   Photos needed: Photo of the finished work"].join("\n"));

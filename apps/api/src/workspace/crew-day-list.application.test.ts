@@ -1,4 +1,4 @@
-import { CrewBriefRepository, CrewContactRepository, CrewDayListRepository } from "@jobguard/db";
+import { CrewBriefRepository, CrewContactRepository, CrewDayListRepository, WorkPlanRepository } from "@jobguard/db";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PracticeAccess } from "../practice-access.js";
@@ -27,6 +27,9 @@ describe("V2-E8 crew day list application (fake repositories)", () => {
       { crewId: sam, displayName: "Sam Fictional", phone: "07700900322", email: null }] as never);
     vi.spyOn(CrewDayListRepository.prototype, "sent").mockResolvedValue(new Map());
     send = vi.spyOn(CrewDayListRepository.prototype, "send").mockResolvedValue([]);
+    vi.spyOn(WorkPlanRepository.prototype, "readCurrent").mockResolvedValue({ tasks: [
+      { assigneeRef: tia, scheduledDate: "2026-12-11" }, { assigneeRef: sam, scheduledDate: "2026-12-11" },
+      { assigneeRef: tia, scheduledDate: "2026-12-14" }] } as never);
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
   const app = () => new CrewDayListApplication({} as Pool, "session");
@@ -58,6 +61,12 @@ describe("V2-E8 crew day list application (fake repositories)", () => {
     expect((await app().read(job, evening)).crews.map(crew => crew.state)).toEqual(["brief_out_of_date", "brief_out_of_date"]);
     await app().send(job, evening);
     expect(send).toHaveBeenCalledWith(context, job, "session", "2026-12-11", []);
+  });
+  it("holds a crew the plan gives a task tomorrow that no brief holds yet", async () => {
+    vi.mocked(WorkPlanRepository.prototype.readCurrent).mockResolvedValue({ tasks: [{ assigneeRef: tia, scheduledDate: "2026-12-11" },
+      { assigneeRef: tia, scheduledDate: "2026-12-11" }, { assigneeRef: sam, scheduledDate: "2026-12-11" }] } as never);
+    expect((await app().read(job, evening)).crews.map(crew => [crew.displayName, crew.taskCount, crew.state]))
+      .toEqual([["Tia Fictional", 2, "brief_out_of_date"], ["Sam Fictional", 1, "no_practice_address"]]);
   });
   it("needs a session to send, and is local V2 only", async () => {
     await expect(new CrewDayListApplication({} as Pool).send(job, evening)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
