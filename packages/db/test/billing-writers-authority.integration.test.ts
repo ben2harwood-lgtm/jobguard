@@ -40,7 +40,20 @@ function normalise(sql: string): string {
       } while (depth > 0 && i < sql.length);
       out += " "; continue;
     }
-    const ch = sql[i]!, tag = /^\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$/.exec(sql.slice(i))?.[0];
+    const ch = sql[i]!, prev = i > 0 ? sql[i - 1]! : " ", before = i > 1 ? sql[i - 2]! : " ";
+    // A dollar quote cannot start inside an identifier (x$$ and v$a$b are names, not quotes).
+    const tag = /[A-Za-z0-9_$]/.test(prev) ? undefined : /^\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$/.exec(sql.slice(i))?.[0];
+    if (ch === "'" && /[Ee]/.test(prev) && !/[A-Za-z0-9_$]/.test(before)) {
+      // An escape string E'...': a backslash escapes the next character, and '' is still a quote.
+      let end = i + 1;
+      while (end < sql.length) {
+        if (sql[end] === "\\") end += 2;
+        else if (sql[end] === "'" && sql[end + 1] === "'") end += 2;
+        else if (sql[end] === "'") { end++; break; }
+        else end++;
+      }
+      out += sql.slice(i, end); i = end; continue;
+    }
     if (ch === "'" || ch === '"' || tag) {
       const close = tag ?? ch;
       let end = sql.indexOf(close, i + close.length);
@@ -104,11 +117,12 @@ describe("billing writers ask app.cb_authority first", () => {
         CREATE FUNCTION zz_probe.f6() RETURNS void LANGUAGE plpgsql AS $$ BEGIN TRUNCATE app.audit_event, ONLY app . "billing_fact"; END $$;
         CREATE FUNCTION zz_probe.f7() RETURNS void LANGUAGE plpgsql AS $$ BEGIN MERGE INTO ONLY app.billing_quarantine q USING (SELECT 1) s ON false WHEN MATCHED THEN DO NOTHING; END $$;
         CREATE FUNCTION zz_probe.f8() RETURNS void LANGUAGE plpgsql AS $$ BEGIN /* outer /* nested */ INSERT INTO app.billing_fact DEFAULT VALUES; */ PERFORM 1; END $$;
-        CREATE FUNCTION zz_probe.f9() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM '/*'; INSERT INTO app.billing_fact DEFAULT VALUES; PERFORM '*/ -- '; END $$;`);
+        CREATE FUNCTION zz_probe.f9() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM '/*'; INSERT INTO app.billing_fact DEFAULT VALUES; PERFORM '*/ -- '; END $$;
+        CREATE FUNCTION zz_probe.f10() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM E'it\\'s /*'; INSERT INTO app.billing_fact DEFAULT VALUES; PERFORM '*/'; END $$;`);
       const probes = (await loadRoutines(client as unknown as Queryable)).filter(r => r.schema === "zz_probe");
       // The BEGIN ATOMIC body has no prosrc, so it is read from its definition.
       expect(probes.find(r => r.name === "f5")?.body).toMatch(/DELETE FROM app\.billing_fact/);
-      expect(billingWriters(probes)).toEqual(["zz_probe.f2", "zz_probe.f3", "zz_probe.f5", "zz_probe.f6", "zz_probe.f7", "zz_probe.f9", "zz_probe.p1"]);
+      expect(billingWriters(probes)).toEqual(["zz_probe.f10", "zz_probe.f2", "zz_probe.f3", "zz_probe.f5", "zz_probe.f6", "zz_probe.f7", "zz_probe.f9", "zz_probe.p1"]);
     } finally { await client.query("ROLLBACK"); client.release(); }
   });
   it("a commented-out authority call does not count", () => {
@@ -119,6 +133,16 @@ describe("billing writers ask app.cb_authority first", () => {
     expect(normalise("BEGIN /* a /* b */ a:=app.cb_authority(p_session,p_job,true); */ END").search(writeCall)).toBe(-1);
     expect(normalise("BEGIN PERFORM '--'; a:=app.cb_authority(p_session,p_job,true); END").search(writeCall)).toBeGreaterThan(0);
     expect(normalise("BEGIN PERFORM 'it''s /*'; a:=app.cb_authority(p_session,p_job,true); END").search(writeCall)).toBeGreaterThan(0);
+    // Escape strings: \' does not end the literal, and \\ then ' does.
+    expect(normalise(String.raw`BEGIN PERFORM E'it\'s /*'; a:=app.cb_authority(p_session,p_job,true); END`).search(writeCall)).toBeGreaterThan(0);
+    expect(normalise(String.raw`BEGIN PERFORM E'\''; /* a:=app.cb_authority(p_session,p_job,true); */ END`).search(writeCall)).toBe(-1);
+    expect(normalise(String.raw`BEGIN PERFORM e'\\'; /* a:=app.cb_authority(p_session,p_job,true); */ END`).search(writeCall)).toBe(-1);
+    // Dollar-quoted text and quoted names keep comment markers; a line comment inside a block comment ends with the block.
+    expect(normalise("BEGIN PERFORM $q$/*$q$; a:=app.cb_authority(p_session,p_job,true); END").search(writeCall)).toBeGreaterThan(0);
+    expect(normalise('BEGIN PERFORM 1 AS "/*"; a:=app.cb_authority(p_session,p_job,true); END').search(writeCall)).toBeGreaterThan(0);
+    expect(normalise("BEGIN /* -- */ a:=app.cb_authority(p_session,p_job,true); END").search(writeCall)).toBeGreaterThan(0);
+    // A $ inside a name starts no dollar quote, so a later comment is still stripped.
+    expect(normalise("BEGIN x$$ := 1; v$a$b := 2; /* a:=app.cb_authority(p_session,p_job,true); */ END").search(writeCall)).toBe(-1);
   });
   it("app.cb_authority runs as definer on a fixed search path, refuses with BILLING_FORBIDDEN, and the write path takes the tenant lock before checking the finance grant and its revocation again", () => {
     const r = one("cb_authority");
