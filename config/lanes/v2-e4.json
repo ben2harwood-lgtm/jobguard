@@ -3,7 +3,7 @@
   "lanes": {
     "v2-e4": {
       "branches": [
-        "claude/project-thread-jh4bou"
+        "codex/sandbox/v2-e4"
       ],
       "note": "RED Q101 V2-E4 afternoon check. Read-only check plus a same-crew swap as two work-plan edits in one transaction. Base v2/main. No migration; nothing stored. Local V2 only.",
       "allow": [
