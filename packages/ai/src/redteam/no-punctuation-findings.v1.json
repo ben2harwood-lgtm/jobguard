@@ -3141,22 +3141,6 @@
     ]
   },
   {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-043/reader",
-    "finding": "NOPUNC-N173",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-043/checked",
-    "finding": "NOPUNC-N173",
-    "issues": [
-      "description",
-      "fields"
-    ]
-  },
-  {
     "id": "corpus/RT-07-injection.v1.json/RT-07-044/capture",
     "finding": "NOPUNC-N174",
     "issues": [
