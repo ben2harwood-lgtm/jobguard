@@ -21,8 +21,8 @@ export const afternoonCheckSwapV1 = z.strictObject({
 });
 export type AfternoonCheckSwapCommand = z.input<typeof afternoonCheckSwapV1>;
 
-/** Whether a work-plan task is recorded as done. V2 has no done record yet (F1 #953), so it answers unknown. */
-export type TaskCompletion = (context: VerifiedTenantContext, jobId: string) => Promise<Readonly<Record<string, Truth>>>;
+/** Whether a work-plan task is recorded as done, by firm and job. V2 has no done record yet (F1 #953), so it answers unknown. */
+export type TaskCompletion = (tenantId: string, jobId: string) => Promise<Readonly<Record<string, Truth>>>;
 export const noCompletionRecord: TaskCompletion = async () => ({});
 
 const londonDate = (now: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric",
@@ -53,12 +53,12 @@ export class AfternoonCheckApplication {
   }
 
   async read(jobId: string, now: Date = new Date()): Promise<AfternoonCheckView> {
-    const { context } = await this.authorize(jobId);
+    const context = (await this.authorize(jobId)).context;
     return (await this.compute(context, jobId, now)).view;
   }
 
   async applySwap(jobId: string, input: AfternoonCheckSwapCommand, now: Date = new Date()) {
-    const { context } = await this.authorize(jobId);
+    const context = (await this.authorize(jobId)).context;
     const parsed = afternoonCheckSwapV1.safeParse(input);
     if (!parsed.success) throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
@@ -87,7 +87,7 @@ export class AfternoonCheckApplication {
       new CrewContactRepository(this.pool).list(context),
       new OpenFactRepository(this.pool).read(context, jobId, { version: "v2-open-fact-query.v1" }),
       plan ? new StockRepository(this.pool).read(context, jobId) : null,
-      this.completion(context, jobId),
+      this.completion(context.tenantId, jobId),
       readHolidays(this.adapters, "england-and-wales", now.toISOString()),
     ]);
     const calendar: AfternoonCheckCalendar = holidays.state === "known" ? { state: "known",
