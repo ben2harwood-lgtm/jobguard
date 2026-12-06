@@ -10,7 +10,7 @@ import { diaryLinesForWeek, fridayCommandV1, fridayContentFromPlan, fridayConten
   type FridayCommand, type FridaySnapshot } from "./v2-friday-update.js";
 
 export class FridayUpdateError extends Error {
-  constructor(readonly code: "NOT_FOUND" | "FRIDAY_CONFLICT" | "FRIDAY_STALE" | "FRIDAY_CONTACT_REQUIRED" | "FRIDAY_PREPARE_REQUIRED" | "SYNTHETIC_MODE_REQUIRED") { super(code); }
+  constructor(readonly code: "NOT_FOUND" | "FRIDAY_CONFLICT" | "FRIDAY_STALE" | "FRIDAY_MARKS_CHANGED" | "FRIDAY_CONTACT_REQUIRED" | "FRIDAY_PREPARE_REQUIRED" | "SYNTHETIC_MODE_REQUIRED") { super(code); }
 }
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const columns = `command_id AS "commandId", week::text, sequence, content_version AS "contentVersion", content,
@@ -56,6 +56,12 @@ export class FridayUpdateRepository {
       if (command.action !== "prepare" && !prior) throw new FridayUpdateError("FRIDAY_PREPARE_REQUIRED");
       if (command.action === "send" && (prior!.sentAt || prior!.contentHash !== command.contentHash || prior!.recipient !== recipient))
         throw new FridayUpdateError("FRIDAY_STALE");
+      // DV1 pre-review P1: a note unticked after this week's latest Prepare may still be in the draft (an edit does not
+      // re-read the marks), so it is never sent: the builder prepares again first. Both reads are under the job's lock.
+      if (command.action === "send" && (await client.query(`SELECT 1 FROM app.v2_diary_share s
+        WHERE (s.tenant_id,s.job_id)=($1,$2) AND NOT s.shared AND s.recorded_at > (SELECT max(u.recorded_at) FROM app.v2_friday_update u
+          WHERE (u.tenant_id,u.job_id,u.week)=($1,$2,$3::date) AND u.action='prepare') LIMIT 1`,
+        [context.tenantId, jobId, command.week])).rowCount) throw new FridayUpdateError("FRIDAY_MARKS_CHANGED");
       const content = fridayContentV1.parse(command.action === "prepare" ? prepared : command.action === "edit" ? command.content : prior!.content);
       const sequence = (prior?.sequence ?? 0) + 1;
       const contentVersion = (prior?.contentVersion ?? 0) + Number(command.action !== "send");

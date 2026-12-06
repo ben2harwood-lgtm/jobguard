@@ -48,7 +48,7 @@ export async function fridayUpdateRequest(request: Request, jobId: string, part:
     return NextResponse.json({ snapshot, message: fridayMessage(snapshot), weekLabel: fridayWeekLabel(snapshot.week) }, { headers });
   } catch (error) {
     const typed = error as { code?: string; name?: string; message?: string };
-    const conflict = (error instanceof FridayUpdateError && ["FRIDAY_CONFLICT", "FRIDAY_STALE", "FRIDAY_PREPARE_REQUIRED"].includes(error.code))
+    const conflict = (error instanceof FridayUpdateError && ["FRIDAY_CONFLICT", "FRIDAY_STALE", "FRIDAY_MARKS_CHANGED", "FRIDAY_PREPARE_REQUIRED"].includes(error.code))
       || (error instanceof DiaryShareError && error.code === "DIARY_SHARE_COMMAND_CONFLICT");
     const status = conflict ? 409 : typed.name === "ZodError" || typed.name === "SyntaxError" ||
       typed.message === "FRIDAY_WEEK_MUST_START_MONDAY" || typed.message === "INVALID_INPUT" ? 400 :

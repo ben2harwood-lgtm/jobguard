@@ -1220,6 +1220,23 @@ test("DV1 a marked diary note reaches the Friday draft; an amount is refused; an
   await share(shareBody(tiles.id, false));
   const unmarkedDraft = await prepare();
   assert.deepEqual(unmarkedDraft.content.thisWeek, planLines);
+  // Pre-review P1: tick, Prepare, untick, then Send is refused (also after an edit, which does not re-read the marks)
+  // and nothing reaches the catcher; Prepare again drops the note.
+  await share(shareBody(tiles.id, true));
+  const ticked = await prepare();
+  assert.ok(ticked.content.thisWeek.includes("Tiles delivered and stacked in the hall"));
+  await share(shareBody(tiles.id, false));
+  const sends = async () => (await admin.query("SELECT count(*)::int n FROM app.v2_friday_update WHERE job_id=$1 AND week=$2 AND action='send'",
+    [jobId, week])).rows[0].n;
+  const sentBefore = await sends();
+  const refused = await request(path, { cookies, csrf: csrfToken, body: fridayCommand("send", ticked.sequence, { week, contentHash: ticked.contentHash }) });
+  assert.equal((await json(refused, 409)).code, "FRIDAY_MARKS_CHANGED");
+  const edited = (await json(await request(path, { cookies, csrf: csrfToken,
+    body: fridayCommand("edit", ticked.sequence, { week, content: ticked.content }) }))).snapshot;
+  const refusedAfterEdit = await request(path, { cookies, csrf: csrfToken, body: fridayCommand("send", edited.sequence, { week, contentHash: edited.contentHash }) });
+  assert.equal((await json(refusedAfterEdit, 409)).code, "FRIDAY_MARKS_CHANGED");
+  assert.equal(await sends(), sentBefore, "nothing reached the catcher");
+  assert.deepEqual((await prepare()).content.thisWeek, planLines);
   await share(shareBody(tiles.id, true));
   const draft = await prepare();
   const sent = (await json(await request(path, { cookies, csrf: csrfToken,

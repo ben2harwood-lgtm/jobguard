@@ -73,6 +73,11 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
       const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-csrf-token": csrf }, body: JSON.stringify(input) });
       if (!response.ok) {
         pending.current = null;
+        // DV1 pre-review P1: the server refuses to send a draft prepared before a note was unticked.
+        if (response.status === 409 && (await response.json().catch(() => ({}))).code === "FRIDAY_MARKS_CHANGED") {
+          setMarksChanged(true);
+          throw new Error("A diary note was unticked after this update was prepared. Prepare again before sending.");
+        }
         throw new Error(response.status === 409 ? "This update changed. Reload to review the current version." : "Update refused. Check the week starts on Monday and leave amounts out of the text.");
       }
       const data = await response.json();
@@ -115,8 +120,9 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
             <div className="form-actions">
               <button className="btn" disabled={busy || editing || !!pending.current} onClick={() => setPreview(value => !value)}>{preview ? "Back to editing" : "Preview as the customer sees it"}</button>
               <button className="btn" disabled={busy || editing || !!pending.current} onClick={beginEdit}>Edit text</button>
-              <button className="btn primary" disabled={busy || editing || !!snapshot.sentAt} onClick={() => void run("send")}>Send update</button>
+              <button className="btn primary" disabled={busy || editing || marksChanged || !!snapshot.sentAt} onClick={() => void run("send")}>Send update</button>
             </div>
+            {marksChanged && !snapshot.sentAt && <p role="status">Prepare again to apply your diary marks before sending.</p>}
             {snapshot.sentAt && <p role="status">Version {snapshot.contentVersion} sent to the practice inbox. Sending this version again adds nothing.</p>}
           </>}
         </div>
