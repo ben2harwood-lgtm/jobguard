@@ -96,7 +96,10 @@ describe("the command gate app.lp5b_contractor_permission agrees with the owner 
   const cover = (action: ExtraWorkAction) => `app.xa_covers(p_actor,${literal(extraWorkActionWritersV1[action].roles)},p_job,'${extraWorkActionWritersV1[action].permission}')`;
   // Comments removed and whitespace collapsed, so formatting changes do not matter but every token of each arm does.
   const gateArms = async () => {
-    const gate = (await body("app.lp5b_contractor_permission")).replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ").replace(/\s+/g, " ");
+    const gate = (await body("app.lp5b_contractor_permission"))
+      // One left-to-right pass, as PostgreSQL lexes: a string literal is kept, and whichever comment starts first wins, so a /* inside
+      // a line comment starts nothing. A nested block comment leaves its tail in the text, which then fails the exact pins (fails closed).
+      .replace(/'(?:''|[^'])*'|--[^\n]*|\/\*[\s\S]*?\*\//g, m => (m[0] === "'" ? m : " ")).replace(/\s+/g, " ");
     const arms = new Map<string, string>(), expressions: string[] = [];
     for (const m of gate.matchAll(/WHEN ((?:'\w+',\s?)*'\w+') THEN allowed:=([^;]*);/g)) {
       expressions.push(m[2]!.trim());
