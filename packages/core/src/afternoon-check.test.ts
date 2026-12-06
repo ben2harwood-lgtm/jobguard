@@ -135,7 +135,6 @@ describe("V2-E4 afternoon check", () => {
         task(C, "after", "2026-12-14", { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other }),
         task(C, "after", "2026-12-14", { dependsOn: [{ scopeItemId: A, taskKey: "tile" }] }),
         task(C, "after", "2026-12-16", { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other }),
-        task(C, "after", null, { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other }),
       ]) {
         const view = afternoonCheck(input({ materials: shortfall, tasks: [blocked, dependent, partner] }));
         expect(only(view).swap).toBeUndefined();
@@ -144,10 +143,12 @@ describe("V2-E4 afternoon check", () => {
         task(C, "last", "2026-12-15", { dependsOn: [{ scopeItemId: C, taskKey: "middle" }], crewRef: other })];
       expect(only(afternoonCheck(input({ materials: shortfall, tasks: [blocked, ...chain, partner] }))).swap).toBeUndefined();
     });
-    it("still proposes the swap when every dependent of the blocked task stays after the partner's date", () => {
-      const view = afternoonCheck(input({ materials: shortfall, tasks: [blocked, task(B, "paint", "2026-12-14"),
-        task(C, "after", "2026-12-16", { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other })] }));
-      expect(only(view).swap).toMatchObject({ withTaskKey: "paint", fromDate: "2026-12-14", toDate: "2026-12-11" });
+    it("still proposes the swap when every dated dependent of the blocked task stays after the partner's date", () => {
+      for (const date of ["2026-12-16", null]) {
+        const view = afternoonCheck(input({ materials: shortfall, tasks: [blocked, task(B, "paint", "2026-12-14"),
+          task(C, "after", date, { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other })] }));
+        expect(only(view).swap).toMatchObject({ withTaskKey: "paint", fromDate: "2026-12-14", toDate: "2026-12-11" });
+      }
     });
     it("proposes nothing when the blocked task's crew is unknown or free text", () => {
       for (const changes of [{ crewRef: null }, { crewRef: null, crewNamed: true }]) {

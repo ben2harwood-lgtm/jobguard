@@ -152,12 +152,13 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
     let swap: AfternoonCheckSwap | undefined;
     if (known && state !== "ready" && task.crewRef) {
       // Every task that depends on this one, directly or through others: moving this task to the partner's date
-      // must leave each of them still dated after it, or the swap would put a task before its own predecessor.
+      // must leave each dated one still after it, or the swap would put a task before its own predecessor.
+      // An undated dependent is not planned yet, so nothing is put before it.
       const dependents = dependentsOf(input.tasks, task);
       // Same job, same crew record, scheduled later, and ready on its own terms (assessed against the workday).
       const others = input.tasks.filter(other => other !== task && other.crewRef === task.crewRef
         && other.scheduledDate !== null && other.scheduledDate > day
-        && dependents.every(after => after !== other && after.scheduledDate !== null && after.scheduledDate > other.scheduledDate!))
+        && dependents.every(after => after !== other && (after.scheduledDate === null || after.scheduledDate > other.scheduledDate!)))
         .map(other => {
           const candidate = assessed.get(idOf(other.scopeItemId, other.taskKey))!;
           return { ...candidate.plan, crew: candidate.ready ? true as const : "unknown" as const,
