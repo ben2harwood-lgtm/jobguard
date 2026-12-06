@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PREVIEW ONLY (Tommy preview, never merged). Starts the whole Tommy preview on Ben's Mac, from this checkout:
 #   bash tools/tommy-preview/up.sh build   # once per new head: install, build packages, API and web (production)
+#   TOMMY_HOSTED_SPEECH=off bash tools/tommy-preview/up.sh start   # same, on-device speech only
 #   bash tools/tommy-preview/up.sh start   # quick tunnel + front Worker upload + speech relay + V2 stack (stays running)
 # Uses ports 3400 (web), 3401 (API), 3402 (relay), 56432 (embedded Postgres). Leaves 3000, 4777, 4778, 55432,
 # the existing cloudflared, caffeinate and the sq-preview / jobguard-demo Workers alone.
@@ -49,7 +50,7 @@ echo "$FRONT" > "$STATE/front"
 TOMMY_FRONT=$FRONT TOMMY_RELAY_KEY=$KEY node tools/tommy-preview/relay.mjs > "$STATE/relay.log" 2>&1 &
 echo $! > "$STATE/relay.pid"
 env -i PATH="$PATH" HOME="$HOME" USER="${USER:-}" LANG="${LANG:-en_GB.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" \
-  JOBGUARD_V2_BACKEND=embedded TOMMY_PUBLIC="$FRONT" node tools/v2/tommy-start.mjs > "$STATE/stack.log" 2>&1 &
+  JOBGUARD_V2_BACKEND=embedded TOMMY_PUBLIC="$FRONT" TOMMY_HOSTED_SPEECH="${TOMMY_HOSTED_SPEECH:-on}" node tools/v2/tommy-start.mjs > "$STATE/stack.log" 2>&1 &
 echo $! > "$STATE/stack.pid"
 caffeinate -i -w "$(cat "$STATE/stack.pid")" &
 for _ in $(seq 120); do grep -q "JobGuard V2 API:" "$STATE/stack.log" && break; sleep 1; done
