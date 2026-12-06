@@ -4,7 +4,8 @@ import { EnterpriseFeeRepository } from "../src/index.js";
 import { cluster, code, world, type World } from "./contractor-billing-fixtures.js";
 
 // CI ONLY. EP-C5 gap "company of POST statements/[action]": the statement route's write actions
-// (derive, prepare, approve, dispute, post, simulate-invoice) driven by another company's finance session
+// (derive, prepare, approve, dispute, post, simulate-invoice; derive-northside names no id and is proved in
+// northside-hosted-agreement.integration.test.ts) driven by another company's finance session
 // against this company's agreement, statement and authorisation. Each is refused with the same domain code
 // as for an id that does not exist, and no fee row, receipt, audit event or authorisation changes in any
 // company. A success control per action proves the inputs were valid for their own company.
@@ -43,7 +44,7 @@ async function company() {
 // Every row of the fee book, its approvals and disputes, command receipts, audit and authorisations, in every company.
 const tables = ["app.enterprise_fee_derivation", "app.enterprise_fee_contribution", "app.enterprise_fee_statement", "app.enterprise_fee_statement_section",
   "app.enterprise_fee_statement_approval", "app.enterprise_fee_statement_dispute", "app.platform_enterprise_fee", "app.platform_enterprise_fee_line",
-  "app.action_authorization", "app.command_receipt", "app.audit_event"];
+  "app.action_authorization", "app.decision", "app.decision_resolution", "app.command_receipt", "app.audit_event"];
 async function snapshot() {
   const out: Record<string, string> = {};
   for (const table of tables) out[table] = (await c.admin.query(`SELECT count(*)::text || ':' || md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) s FROM ${table} t`)).rows[0].s;
@@ -107,6 +108,17 @@ it("another company's finance cannot approve or dispute a prepared, unapproved s
   expect(await snapshot()).toEqual(before);
   const { authorizationId } = await mine.approve(statementId, statement.contentHash, statement.totalDeltaPence);
   expect(await code(mine.post(statementId, authorizationId, them))).toBe("FEE_NOT_FOUND");
+  // Their own approved statement with this company's authorisation: the authorisation lookup is tenant-bound too,
+  // and answers exactly as for an absent authorisation.
+  await other.derive();
+  const theirs = await other.prepare(), theirStatement = await other.repo.readStatement(other.w.ctx, other.w.session, theirs.statementId);
+  await other.approve(theirs.statementId, theirStatement.contentHash, theirStatement.totalDeltaPence);
+  const stolen = await snapshot();
+  const authAttempts = [await code(other.post(theirs.statementId, authorizationId)), await code(other.post(theirs.statementId, randomUUID())),
+    await code(other.simulate(theirs.statementId, authorizationId)), await code(other.simulate(theirs.statementId, randomUUID()))];
+  expect(new Set(authAttempts).size).toBe(1);
+  expect(authAttempts[0]).toBe("STATEMENT_AUTHORITY_INVALID");
+  expect(await snapshot()).toEqual(stolen);
   expect(await mine.post(statementId, authorizationId)).toMatchObject({ statementId, replayed: false, journals: 1 });
   // Dispute control on a fresh company's prepared statement (a disputed statement cannot then be approved).
   const disputed = await company();
