@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 // V2-SQ-A: a practice send is visible afterwards. Send a practice quote, follow "See it in Sent", see the row,
 // open the exact document; a second firm sees none of it.
 type Preview = { view: { documentId: string; reference: string; documentVersion: number; contentHash: string } };
 const click = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
+// The Sent route answers only for the page's own session: ask /api/session for this browser's binding first, as the page does.
+async function readSent(request: APIRequestContext) {
+  const { pageSession, tenants } = await (await request.get("/api/session")).json() as { pageSession: string; tenants: { id: string }[] };
+  return request.get(`/api/practice-sent?tenantId=${tenants[0]!.id}`, { headers: { "x-jobguard-page-session": pageSession } });
+}
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
 async function sendPracticeQuote(page: Page, firm: "own" | "shared example" = "own"): Promise<{ jobId: string; preview: Preview }> {
@@ -76,10 +81,10 @@ test("a practice quote send shows in Sent and opens the exact document", async (
   try {
     const other = await separate.newPage(); await other.goto("/practice-company");
     await expect(other.getByRole("heading", { name: "Ready for your first job", exact: true })).toBeVisible();
-    const list = await other.request.get("/api/practice-sent");
+    const list = await readSent(other.request);
     expect(list.status()).toBe(200);
     expect(list.headers()["cache-control"]).toBe("no-store");
-    expect(await list.json()).toEqual({ items: [] });
+    expect((await list.json()).items).toEqual([]);
     expect((await other.request.get(`/api/jobs/${jobId}/quotes/artifacts/${preview.view.documentId}`)).ok()).toBe(false);
     await other.goto("/today?panel=sent");
     const empty = other.getByRole("dialog", { name: "Your messages" });
@@ -88,20 +93,53 @@ test("a practice quote send shows in Sent and opens the exact document", async (
   } finally { await separate.close(); }
 });
 
+test("after another tab signs in as a different firm, an open page's Sent never shows that firm's rows", async ({ page }) => {
+  test.setTimeout(240_000);
+  const { preview } = await sendPracticeQuote(page);
+  await page.getByRole("link", { name: "See it in Sent", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Your messages" });
+  await expect(panel.locator(`[data-sent-document="${preview.view.documentId}"]`)).toHaveCount(1);
+  await panel.getByRole("tab", { name: "Messages" }).click();
+  // A second tab in the same browser signs in as another firm, replacing the shared cookie.
+  const other = await page.context().newPage();
+  try {
+    expect((await other.request.post("/api/session")).ok()).toBe(true);
+    // Its own page reads its own (empty) Sent list.
+    expect((await (await readSent(other.request)).json()).items).toEqual([]);
+    // Back in the first tab, which is still bound to the first firm: choosing Sent reads again and is refused.
+    await panel.getByRole("tab", { name: "Sent" }).click();
+    await expect(panel.getByRole("alert")).toHaveText("Your practice session changed. Reload this page to see Sent.");
+    await expect(panel.locator("[data-sent-document]")).toHaveCount(0);
+    // The old page's binding is refused over HTTP too.
+    const stale = await page.request.get("/api/practice-sent", { headers: { "x-jobguard-page-session": "x".repeat(43) } });
+    expect(stale.status()).toBe(409);
+  } finally { await other.close(); }
+});
+
 test("in the shared example firm, one session never sees another session's sends", async ({ page, browser }) => {
   test.setTimeout(240_000);
   const { jobId, preview } = await sendPracticeQuote(page, "shared example");
-  const mine = await (await page.request.get("/api/practice-sent")).json() as { items: { documentId: string }[] };
+  const mine = await (await readSent(page.request)).json() as { items: { documentId: string }[] };
   expect(mine.items.map(item => item.documentId)).toContain(preview.view.documentId);
   const separate = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: page.viewportSize()! });
   try {
     const other = await separate.newPage();
     expect((await other.request.post("/api/session")).ok()).toBe(true);
-    const theirs = await (await other.request.get("/api/practice-sent")).json() as { items: { documentId: string }[] };
+    const theirs = await (await readSent(other.request)).json() as { items: { documentId: string }[] };
     expect(theirs.items.map(item => item.documentId)).not.toContain(preview.view.documentId);
     // Plan-check condition 1: in the same tenant, the link to the exact document is refused for another session.
     expect((await other.request.get(`/api/jobs/${jobId}/quotes/artifacts/${preview.view.documentId}`)).ok()).toBe(false);
   } finally { await separate.close(); }
+  // The shared example session also holds an empty second workspace: its Sent is empty, never the primary's quote.
+  const { pageSession, tenants } = await (await page.request.get("/api/session")).json() as { pageSession: string; tenants: { id: string }[] };
+  expect(tenants.length).toBeGreaterThan(1);
+  const second = await page.request.get(`/api/practice-sent?tenantId=${tenants[1]!.id}`, { headers: { "x-jobguard-page-session": pageSession } });
+  expect(await second.json()).toEqual({ tenantId: tenants[1]!.id, items: [] });
+  await page.evaluate(id => localStorage.setItem("jobguard-designed-workspace", id), tenants[1]!.id);
+  await page.goto("/today?panel=sent");
+  const panel = page.getByRole("dialog", { name: "Your messages" });
+  await expect(panel.getByRole("heading", { name: "Nothing sent yet." })).toBeVisible();
+  await expect(panel.locator(`[data-sent-document="${preview.view.documentId}"]`)).toHaveCount(0);
 });
 
 test("the Sent list refuses a request with no practice session", async ({ playwright, baseURL }) => {
