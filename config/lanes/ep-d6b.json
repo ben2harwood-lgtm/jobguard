@@ -4,7 +4,7 @@
     "ep-d6b": {
       "branches": [
         "claude/ep-d6b-v2-41auxy",
-        "claude/ep-d6b-later-41auxy"
+        "claude/ep-d6b-later-v2-41auxy"
       ],
       "note": "EP-D6b (plan #1236 rev 2): refused intake log (connector.intake_refusal + overflow, note_refusal / machine_note_refusal, own LP-11 scope) and rejected inbound delivery reports (connector-exceptions.v2, app.connector_exception_ack_inbound). Migration 0795. RED firm isolation.",
       "allow": [
