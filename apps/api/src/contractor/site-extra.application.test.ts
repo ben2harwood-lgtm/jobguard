@@ -174,3 +174,36 @@ it("[R5] site-extra OpenAPI documents 201 and the exact live-only conflict enum"
  expect(responses["201"]).toBeDefined(); expect(responses["200"]).toBeDefined();
  expect(responses["409"].content["application/json"].schema.properties.code.enum).toEqual(["JOB_NOT_LIVE", "IDEMPOTENCY_CONFLICT"]);
 });
+
+// E-a (E1–E3 plan G2): resolving a logged note by its command id.
+describe("E-a resolve by command", () => {
+ it("answers site-extra-resolved.v1 with the repository's extra and scope item, and passes the persisted member", async () => {
+  vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+  const pool = new Pool(), controller = new SiteExtraController(pool), jobId = crypto.randomUUID(), commandId = crypto.randomUUID(), m = member();
+  vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(m);
+  vi.spyOn(SiteExtraApplication.prototype as never, "resolveContext").mockResolvedValue({ tenantId: m.tenantId } as never);
+  const found = { extraId: crypto.randomUUID(), scopeItemId: crypto.randomUUID() };
+  const repo = vi.spyOn(SiteExtraRepository.prototype, "resolveByCommand").mockResolvedValue(found);
+  await expect(controller.resolve(jobId, commandId, `jg_session=${crypto.randomUUID()}`)).resolves.toEqual({ version: "site-extra-resolved.v1", environment: "synthetic_demo", realExternalActions: 0, jobId, commandId, ...found });
+  expect(repo).toHaveBeenCalledWith({ tenantId: m.tenantId }, m, jobId, commandId);
+  expect(Reflect.getMetadata("__headers__", SiteExtraController.prototype.resolve)).toEqual(expect.arrayContaining([{ name: "Cache-Control", value: "no-store" }]));
+  await pool.end();
+ });
+ it("refuses outside synthetic_demo, without a session and on malformed ids before any database work; a repository refusal is 404 NOT_FOUND", async () => {
+  const pool = new Pool(), app = new SiteExtraApplication(pool), lookup = vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(member());
+  const connect = vi.spyOn(pool, "connect"), query = vi.spyOn(pool, "query"), session = { version: "contractor-principal.v1", sessionId: crypto.randomUUID() };
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  await expect(app.resolveByCommand(session, crypto.randomUUID(), crypto.randomUUID())).rejects.toMatchObject({ code: "MODE_FORBIDDEN" });
+  vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+  await expect(app.resolveByCommand(undefined, crypto.randomUUID(), crypto.randomUUID())).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+  expect(lookup).not.toHaveBeenCalled();
+  for (const [job, command] of [["invalid", crypto.randomUUID()], [crypto.randomUUID(), "invalid"]]) await expect(app.resolveByCommand(session, job!, command!)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(connect).not.toHaveBeenCalled(); expect(query).not.toHaveBeenCalled();
+  vi.spyOn(SiteExtraApplication.prototype as never, "resolveContext").mockResolvedValue({ tenantId: crypto.randomUUID() } as never);
+  vi.spyOn(SiteExtraRepository.prototype, "resolveByCommand").mockRejectedValue(new SiteExtraError("NOT_FOUND"));
+  await expect(new SiteExtraController(pool).resolve(crypto.randomUUID(), crypto.randomUUID(), `jg_session=${crypto.randomUUID()}`)).rejects.toMatchObject({ status: 404, response: { version: "site-extra-error.v1", code: "NOT_FOUND" } });
+  vi.spyOn(SiteExtraRepository.prototype, "resolveByCommand").mockRejectedValue(new Error("PostgreSQL detail"));
+  await expect(new SiteExtraController(pool).resolve(crypto.randomUUID(), crypto.randomUUID(), `jg_session=${crypto.randomUUID()}`)).rejects.toMatchObject({ status: 503, response: { code: "SITE_EXTRA_UNAVAILABLE" } });
+  await pool.end();
+ });
+});

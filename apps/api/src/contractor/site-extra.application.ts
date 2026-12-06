@@ -2,7 +2,7 @@ import { extraProceed } from "@jobguard/db";
 import { recordExtraProceedV1 } from "@jobguard/core";
 import type { Pool } from "pg";
 import { z } from "zod";
-import { parseOfflineIntentV1, SiteExtraError, logSiteExtraV1, logSiteExtraV3, logSiteExtraV4, siteExtraLoggedV4, siteExtraLoggedV1, siteExtraLoggedV3, siteExtraFailureV1, siteExtraHttpStatus, siteExtraContentSha256V1 } from "@jobguard/core";
+import { parseOfflineIntentV1, SiteExtraError, logSiteExtraV1, logSiteExtraV3, logSiteExtraV4, siteExtraLoggedV4, siteExtraLoggedV1, siteExtraLoggedV3, siteExtraResolvedV1, siteExtraFailureV1, siteExtraHttpStatus, siteExtraContentSha256V1 } from "@jobguard/core";
 import { derivedUuid, ExtraApprovalError, ExtraApprovalRepository, ContractorEntitlementAuthorityRepository, ContractorRepository, SiteExtraRepository, WatchdogError, contractorSessionContext, type AuthenticatedMembership, type VerifiedTenantContext } from "@jobguard/db";
 import { workOrderPrincipalV1 } from "./work-order.contracts.js";
 import { recordSiteSupervisorQueryV1, siteSupervisorQueryV1, siteSupervisorQueriesV1, sorSiteExtraSubmittedV2, SorSiteExtraError, parseLogSorSiteExtra, parseOrderCheckQuery, parseSorItemsQuery, siteOrderCheckV1, siteSorItemsV1, siteSorRecentItemsV1, sorSiteExtraFailureV1, sorSiteExtraHttpStatus, sorSiteExtraLoggedV1 } from "@jobguard/core";
@@ -73,6 +73,24 @@ export class SiteExtraApplication {
    return siteExtraLoggedV1.parse({ version: "site-extra-logged.v1", environment: "synthetic_demo", realExternalActions: 0, jobId: job.data, extraId: result.variationId, state: "logged" });
   } catch (error) {
    if (error instanceof SiteExtraError || error instanceof WatchdogError) throw error;
+   if ((error as { code?: string } | null)?.code === "UNAUTHENTICATED") throw new SiteExtraError("UNAUTHENTICATED");
+   throw new SiteExtraError("SITE_EXTRA_UNAVAILABLE");
+  }
+ }
+ /** E-a (E1–E3 plan G2): resolves the caller's own logged note to its extra and scope item. Same order as `log`: mode,
+ * principal, session, input, context, repository. Every refusal past authentication is NOT_FOUND. */
+ async resolveByCommand(principal: unknown, jobId: string, commandId: string) {
+  assertSiteExtraMode();
+  const session = workOrderPrincipalV1.safeParse(principal); if (!session.success) throw new SiteExtraError("UNAUTHENTICATED");
+  try {
+   const member = await new ContractorRepository(this.pool).resolveSession(session.data.sessionId);
+   const job = z.guid({ error: "Invalid uuid" }).safeParse(jobId), command = z.guid({ error: "Invalid uuid" }).safeParse(commandId);
+   if (!job.success || !command.success) throw new SiteExtraError("NOT_FOUND");
+   const context = await this.resolveContext(session.data.sessionId, member);
+   const found = await this.repository.resolveByCommand(context, member, job.data, command.data);
+   return siteExtraResolvedV1.parse({ version: "site-extra-resolved.v1", environment: "synthetic_demo", realExternalActions: 0, jobId: job.data, commandId: command.data, ...found });
+  } catch (error) {
+   if (error instanceof SiteExtraError) throw error;
    if ((error as { code?: string } | null)?.code === "UNAUTHENTICATED") throw new SiteExtraError("UNAUTHENTICATED");
    throw new SiteExtraError("SITE_EXTRA_UNAVAILABLE");
   }

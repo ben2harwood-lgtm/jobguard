@@ -216,6 +216,20 @@ export class SiteExtraRepository {
  async recordSupervisorQuery(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, raw: unknown) {
   return recordSiteSupervisorQuery(this.pool, context, actor, jobId, raw);
  }
+ /** E-a (E1–E3 plan G2): the extra and scope item a caller's own logged command created on this job. Authority first, through the
+ * same pre-check as logging (a removed member is refused; a job no longer live still resolves); then only an origin raised by this member under this command.
+ * Every refusal, including another company, another job, someone else's command and lost cover, is the same NOT_FOUND. */
+ async resolveByCommand(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, commandId: string): Promise<{ extraId: string; scopeItemId: string }> {
+  const authority = await this.sorAuthority(context, actor, jobId);
+  if ("code" in authority) throw new SiteExtraError("NOT_FOUND");
+  const row = await withTenant(this.pool, context, async db => (await db.$client.query<{ extra_id: string; scope_item_id: string }>(
+   `SELECT v.id extra_id, v.scope_item_id FROM app.extra_origin o
+     JOIN app.variation v ON (v.tenant_id,v.job_id,v.id)=(o.tenant_id,o.job_id,o.variation_id)
+     WHERE o.tenant_id=$1 AND o.job_id=$2 AND o.command_id=$3 AND o.raising_membership_id=$4`,
+   [context.tenantId.toLowerCase(), jobId, commandId, actor.membershipId])).rows);
+  if (row.length !== 1) throw new SiteExtraError("NOT_FOUND");
+  return { extraId: row[0]!.extra_id, scopeItemId: row[0]!.scope_item_id };
+ }
  async supervisorQueries(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string) {
   const result = await readSupervisorQueries(this.pool, context, actor, jobId);
   const workStatuses = await withTenant(this.pool, context, async db => (await db.$client.query("SELECT app.ent3_work_status($1,$2,NULL,NULL) result", [jobId, actor.membershipId])).rows[0]?.result);
@@ -326,7 +340,7 @@ export class SiteExtraRepository {
  async sorItems(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, rawQuery: unknown): Promise<{ sorVersionId: string; items: Array<{ code: string; description: string; unit: string }>; truncated: boolean }> {
   const query = parseSorItemsQuery(rawQuery);
   if (!z.guid({ error: "Invalid uuid" }).safeParse(jobId).success) throw new SorSiteExtraError("NOT_FOUND");
-  const authority = await this.sorAuthority(context, actor, jobId, true);
+  const authority = await this.sorAuthority(context, actor, jobId);
   if ("code" in authority) throw new SorSiteExtraError(authority.code);
   const tenant = context.tenantId.toLowerCase();
   return withTenant(this.pool, context, async db => {
@@ -338,7 +352,7 @@ export class SiteExtraRepository {
  /** Recent codes belong to the authenticated actor, never to a request-selected membership. */
  async sorRecentItems(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string) {
   if (!z.guid({ error: "Invalid uuid" }).safeParse(jobId).success) throw new SorSiteExtraError("NOT_FOUND");
-  const authority = await this.sorAuthority(context, actor, jobId, true);
+  const authority = await this.sorAuthority(context, actor, jobId);
   if ("code" in authority) throw new SorSiteExtraError(authority.code);
   const tenant = context.tenantId.toLowerCase();
   return withTenant(this.pool, context, async db => {
@@ -351,7 +365,7 @@ export class SiteExtraRepository {
  async orderCheck(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, rawQuery: unknown): Promise<SiteOrderCheck["orderCheck"]> {
   const query = parseOrderCheckQuery(rawQuery);
   if (!z.guid({ error: "Invalid uuid" }).safeParse(jobId).success) throw new SorSiteExtraError("NOT_FOUND");
-  const authority = await this.sorAuthority(context, actor, jobId, true);
+  const authority = await this.sorAuthority(context, actor, jobId);
   if ("code" in authority) throw new SorSiteExtraError(authority.code);
   const tenant = context.tenantId.toLowerCase();
   return withTenant(this.pool, context, async db => {
