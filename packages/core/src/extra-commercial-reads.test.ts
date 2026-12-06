@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1,
+  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1, rejectionNoteV1,
   ExtraCommercialReadError, claimExportCanonicalJson, extraWorkActionWritersV1, clientEntitlementInputV1, extraWorkActionsV1, type ExtraWorkAction, type ExtraWorkInput,
 } from "./extra-commercial-reads.js";
 import { contractorPermissionMatrix, type ContractorRole } from "./contractor.js";
@@ -292,6 +292,22 @@ describe("read roles and queries", () => {
       raisedFrom: "2026-11-01T00:00:00Z", raisedTo: "2026-11-30T00:00:00Z" }).success).toBe(true);
     for (const extra of [{ tenantId: member }, { residentEmail: "x@y.invalid" }, { membershipId: member }, { states: ["paid"] }, { raisedFrom: "2026-12-01T00:00:00Z", raisedTo: "2026-11-01T00:00:00Z" }])
       expect(extraWorkListQueryV1.safeParse({ version: "extra-work-list-query.v1", ...extra }).success, JSON.stringify(extra)).toBe(false);
+  });
+  it("a rejection note counts code points like PostgreSQL and refuses notes that read blank or carry bidi marks (#1161 LATER 7 and 8)", () => {
+    const ok = (note: string) => rejectionNoteV1.safeParse(note).success;
+    expect(ok("Need a photo of the finished work.")).toBe(true);
+    expect(ok("Line one\n\tline two")).toBe(true);
+    expect(ok("x".repeat(500))).toBe(true);
+    expect(ok("x".repeat(501))).toBe(false);
+    // 300 emoji are 300 characters to char_length but 600 UTF-16 units: accepted, as the database would.
+    expect(ok("\u{1F600}".repeat(300))).toBe(true);
+    expect(ok("\u{1F600}".repeat(500))).toBe(true);
+    expect(ok("\u{1F600}".repeat(501))).toBe(false);
+    expect(ok("")).toBe(false);
+    for (const blank of [" \t\n", "\u200B", "\u200C\u200D", " \u2060 ", "\uFEFF\n"]) expect(ok(blank), JSON.stringify(blank)).toBe(false);
+    // A visible character with a zero-width joiner inside is a real note.
+    expect(ok("a\u200Db")).toBe(true);
+    for (const mark of ["\u061C", "\u200E", "\u202E", "\u2066", "\u0007", "\u007F"]) expect(ok(`note ${mark} here`), JSON.stringify(mark)).toBe(false);
   });
   it("the client projection input carries no amount, actor or tenant", () => {
     const ok = { version: "extra-customer.v1", action: "entitlement", jobId: member, requestId: pricer };
