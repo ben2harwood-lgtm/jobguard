@@ -7,7 +7,7 @@ Scope: synthetic demo only, like C4 (`OPERATIVE_SYNTHETIC_ONLY` everywhere else)
 
 A code-only operative who redeems a code gets an identity session (`jobguard_session` cookie, `identity.session` plus `identity.operative_session` bound to one membership). Every contractor site route (`/api/contractor/site/jobs`, log an extra, visits) authenticates through `contractorSessionContext`, which reads the **practice** session cookie `jg_session` (`control_plane.contractor_practice_session`). So a redeemed operative is signed in but cannot see their assigned jobs. C4b closes that hop: "owner adds operative, operative types code, operative sees their assigned jobs on the site screen".
 
-**Not in C4b (rev 3, Neon r2):** attaching a photo on `/site/extra` goes through `POST /api/northside/photo`, which works only for the made-up Northside practice company (`app.northside_run`, 0165/0167 refuse any company with real sign-in rows). A company whose owner signs in through `/api/auth/session` therefore cannot attach the practice photo, so "log an extra with a photo" is not part of this journey. That is a separate piece, **C4c: site photo evidence for a real-sign-in company** (a contractor-session photo upload that feeds `photoEvidenceId`), recorded in the follow-ups. The server already accepts a site extra without a photo; the C4b db test logs one as the redeemed operative to prove hop 2 at the server.
+**Not in C4b (rev 3, Neon r2):** attaching a photo on `/site/extra` goes through `POST /api/northside/photo`, which works only for the made-up Northside practice company (`app.northside_run`, 0165/0167 refuse any company with real sign-in rows). A company whose owner signs in through `/api/auth/session` therefore cannot attach the practice photo, so "log an extra with a photo" is not part of this journey. That is a separate piece, **C4c: site photo evidence for a real-sign-in company** (a contractor-session photo upload that feeds `photoEvidenceId`), recorded in the follow-ups. The server-side log itself is unchanged: once `contractorSessionContext` resolves the operative's membership, the site extra commands apply the same operative rules they do today.
 
 ## 2. Options considered
 
@@ -52,7 +52,6 @@ A code-only operative who redeems a code gets an identity session (`jobguard_ses
 - **db (real PostgreSQL):**
   - redeem then site session mints exactly one linked practice session with the same expiry;
   - `contractorSessionContext` on it resolves the operative's membership, and `assignedJobs` lists only their assignments;
-  - the redeemed operative logs a site extra without a photo through the server (hop 2 at the server; the photo step is C4c);
   - sign-out-everywhere, operative removal, membership revocation and phone sign-out each make the next `assignedJobs` refuse;
   - one statement that revokes two linked phones of the same operative revokes both at commit, writes two audit events, and leaves no `lp11_practice_revoke_audit` rows; the trigger is deferrable and initially deferred;
   - the shared-phone case;
@@ -67,7 +66,7 @@ A code-only operative who redeems a code gets an identity session (`jobguard_ses
 1. Minting a practice session reuses all existing contractor authorisation, so there is no second principal on 66 routes.
 2. The practice session's life is capped by the identity session. Its revocation paths are listed explicitly and each one is tested.
 3. The code is shown once and never stored in the browser. Reloading loses it, and issuing a new one is the recovery.
-4. Photo evidence for a real-sign-in company is C4c, not C4b: the journey ends at "sees assigned jobs" in the browser, and the server-side log is proven without a photo.
+4. Photo evidence for a real-sign-in company is C4c, not C4b: the journey ends at "sees assigned jobs".
 5. Pilot and production stay refused (C4's synthetic-only rule) until the approved pilot entitlement path exists.
 
 ## 7. Review route
