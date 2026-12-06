@@ -41,8 +41,9 @@ describe("M3-5 pure device capture specimens", () => {
   it("exhaustively refuses every event/state combination except the defined moves", () => {
     const states = [capture(), uploading(), verified(), move(uploading(), { type: "server_rejected" }), move(capture(), { type: "conflict" })];
     const actions = [{ type: "start_upload" }, { type: "transfer_interrupted" }, { type: "server_rejected" },
-      { type: "conflict" }, { type: "server_finalized", result: receipt() }];
+      { type: "conflict" }, { type: "server_finalized", result: receipt() }, { type: "server_session_restarted", serverUploadId: other }];
     const allowed: Record<string, string> = { "local_only:start_upload": "uploading", "local_only:conflict": "conflict",
+      "uploading:server_session_restarted": "uploading",
       "uploading:transfer_interrupted": "uploading", "uploading:server_rejected": "rejected",
       "uploading:conflict": "conflict", "uploading:server_finalized": "verified", "verified:server_finalized": "verified" };
     for (const item of states) for (const action of actions) {
@@ -52,6 +53,21 @@ describe("M3-5 pure device capture specimens", () => {
       expect(proof(item)).toBe(item.status === "verified");
     }
     expect(() => move(uploading(), { type: "transfer_complete" })).toThrow("INVALID_INPUT");
+  });
+
+  it("V2-B2C: an expired server session restarts once for the same item, and only the new session's object is its proof", () => {
+    const restarted = move(uploading(), { type: "server_session_restarted", serverUploadId: other });
+    expect(restarted).toEqual({ ...uploading(), serverUploadId: other });
+    expect(() => move(restarted, { type: "server_session_restarted", serverUploadId: "30000000-0000-4000-8000-000000000003" }))
+      .toThrow("INVALID_TRANSITION"); // at most one restart
+    expect(() => move(uploading(), { type: "server_session_restarted", serverUploadId: id })).toThrow("INVALID_TRANSITION");
+    expect(move(restarted, { type: "server_finalized", result: receipt() }).status).toBe("conflict"); // the expired session's id
+    const confirmed = move(restarted, { type: "server_finalized", result: { ...receipt(), evidenceId: other } });
+    expect(confirmed).toMatchObject({ uploadId: id, serverUploadId: other, status: "verified", serverVerification: { evidenceId: other } });
+    expect(offlineCaptureItemV1.parse(JSON.parse(JSON.stringify(confirmed)))).toEqual(confirmed);
+    expect(() => offlineCaptureItemV1.parse({ ...verified(), serverUploadId: other })).toThrow(); // receipt must name the session
+    expect(() => offlineCaptureItemV1.parse({ ...uploading(), serverUploadId: id })).toThrow();
+    expect(plan({ ...request(), item: restarted, server: null })).toEqual({ uploadId: id, step: "begin" });
   });
 
   it("client hash/time never confer proof and server digest, identity and version remain authoritative", () => {
