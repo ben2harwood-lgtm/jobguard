@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ContractorPermission, ContractorRole } from "./contractor.js";
 import { addExactPence, compareExactPence, exactPence, exactPenceV1, parseExactPence, serializeExactPence, type ExactPence } from "./cumulative-fee.js";
 
 /**
@@ -62,6 +63,35 @@ export const extraWorkActionsV1 = ["add_evidence", "price", "decide_entitlement"
   /** #1158: a submitted price that no longer matches the current order is corrected (correct-held-extra.v1), which supersedes its pending request. */
   "correct_price"] as const;
 export type ExtraWorkAction = typeof extraWorkActionsV1[number];
+
+// Freezes the owner table, each entry and each role list, so no caller can widen an action's roles at run time.
+function freezeWriters<T extends Record<string, { roles: readonly string[] }>>(table: T): Readonly<T> {
+  for (const entry of Object.values(table)) { Object.freeze(entry.roles); Object.freeze(entry); }
+  return Object.freeze(table);
+}
+/** F4 owner table (ENTERPRISE-R1-F section 4.4): for each work-list action, the database writer that performs it and the check that writer
+ * makes. `xa_covers` = app.xa_covers(actor, roles, job, permission) with these literal roles; `step_roles` = xa_covers with the approval
+ * step's own roles (xa_reject_v2 calls xa_approve); `role_grant` = the writer reads the role and its grant directly (finance through
+ * app.cb_authority, the client approver in app.xa_client_decide, which xa_client_decide_v2 calls); `application` = checked in the repository, not one SQL call.
+ * The core F4 test proves each action's owner roles hold `permission`; the db catalogue test proves the live writers make these checks. */
+export const extraWorkActionWritersV1: Readonly<Record<ExtraWorkAction, Readonly<{ writer: string; check: "xa_covers" | "step_roles" | "role_grant" | "application"; roles: readonly ContractorRole[]; permission: ContractorPermission }>>> = freezeWriters({
+  // The database feed sends no evidence rules (evidence is null), so add_evidence is offered only by the pure rules: the extra's loggers.
+  add_evidence: { writer: "ExtraRepository.raiseExtra", check: "application", roles: ["operative", "supervisor"], permission: "extra.log" },
+  price: { writer: "app.xa_price_v2", check: "xa_covers", roles: ["surveyor"], permission: "extra.price" },
+  revise: { writer: "app.xa_price_v2", check: "xa_covers", roles: ["surveyor"], permission: "extra.price" },
+  correct_price: { writer: "app.xa_correct_held_price", check: "xa_covers", roles: ["surveyor"], permission: "extra.price" },
+  decide_entitlement: { writer: "app.xa_decide_entitlement", check: "xa_covers", roles: ["surveyor"], permission: "extra.price" },
+  obtain_instruction: { writer: "app.xa_decide_entitlement", check: "xa_covers", roles: ["surveyor"], permission: "extra.price" },
+  submit: { writer: "app.xa_submit", check: "xa_covers", roles: ["supervisor", "surveyor"], permission: "job.read" },
+  withdraw: { writer: "app.xa_withdraw", check: "xa_covers", roles: ["supervisor", "surveyor", "commercial_manager"], permission: "job.read" },
+  resolve_duplicate: { writer: "app.xa_mark_duplicate", check: "xa_covers", roles: ["supervisor", "surveyor", "commercial_manager"], permission: "job.read" },
+  approve_or_reject: { writer: "app.xa_approve", check: "step_roles", roles: ["supervisor", "surveyor", "commercial_manager"], permission: "extra.approve" },
+  client_approve_or_reject: { writer: "app.xa_client_decide", check: "role_grant", roles: ["client_approver"], permission: "extra.approve" },
+  export: { writer: "app.cb_authority", check: "role_grant", roles: ["finance"], permission: "data.export" },
+  chase_billing: { writer: "app.cb_authority", check: "role_grant", roles: ["finance"], permission: "data.import" },
+  chase_payment: { writer: "app.cb_authority", check: "role_grant", roles: ["finance"], permission: "data.import" },
+  chase_balance: { writer: "app.cb_authority", check: "role_grant", roles: ["finance"], permission: "data.import" },
+});
 export const extraClosedReasonsV1 = ["withdrawn", "duplicate", "paid", "credited_in_full", "billing_rejected"] as const;
 
 export const entitlementFlagsV1 = ["no_rate_code", "manual_price", "excess_over_order", "ancillary_rule", "order_revised"] as const;
@@ -349,6 +379,44 @@ export const extraClaimRecordV1 = z.object({
     statements: z.array(z.object({ statementId: uuid, revision: z.number().int().positive(), superseded: z.boolean() }).strict()) }).strict()) }).strict(), notDisclosedV1]),
   history: z.array(z.object({ at: instant, kind: z.enum(claimEventKindsV1), ref: z.string(), detail: z.record(z.string(), z.json()) }).strict()),
 }).strict();
+
+/** CC-X1 (docs/contracts/extra-claim-export-v1.md section 2): the caller's claim record as one document, with a digest of the record. */
+export const extraClaimExportV1 = z.object({
+  version: z.literal("extra-claim-export.v1"), environment: z.literal("synthetic_demo"), exportedAt: instant, exportedByMembershipId: uuid,
+  /** SHA-256 of the canonical JSON of `record`. */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  record: extraClaimRecordV1,
+}).strict();
+export type ExtraClaimExportV1 = z.infer<typeof extraClaimExportV1>;
+
+/** CC-X1 digest form (docs/contracts/extra-claim-export-v1.md section 2.1): JSON with no whitespace, object keys sorted by UTF-16 code unit
+ * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`.
+ * Only JSON values are accepted: a value JSON cannot hold exactly (undefined outside an object member, a non-finite number, a bigint,
+ * a function or symbol, an empty array slot, a cycle, or an object that is not a plain object or plain array, such as a Date, Map or
+ * array subclass) throws a TypeError instead of producing a digest of something else. */
+export const claimExportCanonicalJson = (value: unknown): string => canonical(value, new Set());
+function canonical(value: unknown, open: Set<object>): string {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("claimExportCanonicalJson: non-finite number");
+    return JSON.stringify(value);
+  }
+  if (typeof value === "object" && value !== null) {
+    const prototype = Object.getPrototypeOf(value);
+    const array = prototype === Array.prototype && Array.isArray(value);
+    if (array || prototype === Object.prototype || prototype === null) {
+      if (open.has(value)) throw new TypeError("claimExportCanonicalJson: cyclic value");
+      open.add(value);
+      try {
+        // Every index is visited, so an empty slot reaches the undefined refusal instead of being skipped by map.
+        return array ? `[${Array.from(value as unknown[], item => canonical(item, open)).join(",")}]`
+          : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([key, child]) => `${JSON.stringify(key)}:${canonical(child, open)}`).join(",")}}`;
+      } finally { open.delete(value); }
+    }
+  }
+  throw new TypeError(`claimExportCanonicalJson: not a JSON value (${value === undefined ? "undefined" : typeof value === "object" ? "non-plain object" : typeof value})`);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The client's narrow projection (through the existing customer-portal extra route only).

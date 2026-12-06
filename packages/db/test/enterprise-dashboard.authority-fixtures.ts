@@ -51,8 +51,8 @@ export async function authorityCluster() {
   };
   const control = retainedPool(config);
   const admin = retainedPool({ ...config, database: "jobguard_synthetic_demo", statement_timeout: 15000 });
-  const runtimePool = (name: string, max = 4) => retainedPool({ ...config, database: "jobguard_synthetic_demo", user: "dashboard_authority_login",
-    application_name: name, max, connectionTimeoutMillis: 8000, lock_timeout: 12000, statement_timeout: 15000 });
+  const runtimePool = (name: string, max = 4, statementTimeout = 15000) => retainedPool({ ...config, database: "jobguard_synthetic_demo", user: "dashboard_authority_login",
+    application_name: name, max, connectionTimeoutMillis: 8000, lock_timeout: 12000, statement_timeout: statementTimeout });
   const close = () => closeTestDatabase({ stop: async () => {
     await Promise.all(connectionEnds);
     await postgres.stop();

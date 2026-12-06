@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-s2upkz"
       ],
-      "note": "EP-CC-S2a (Enterprise R1 F, RED approval authority): is the extra really extra? Contract inclusion rule, database flags, decide-extra-entitlement.v1, the guard on every approval writer, held rules-only approval and its continuation, included_in_rate withdrawal, contractor HTTP adapter and the Northside practice decision step. Migration 0787. Made-up data only; Gate G1 closed. Then EP-CC-S2b on the same branch: the request's evidence list, the seven rejection reasons and the rejection note, reject-extra.v2 and the evidence read with their contractor HTTP adapters, the client link v2 decide and the customer session's optional reason and note. Migration 0788. Then EP-CC-S2c on the same branch: the entitlement-context, work-list and claim-record reads show the real entitlement state (flags, valid decision, stale or inherited holds, reprice) and the request evidence lists, through the 0787 read routines granted to the runtime. Migration 0789. Then #1158 on the same branch: correct-held-extra.v1 prices a held extra again against the current order (supersedes a pending request, closes its links), measured against the same order line where the held price was. Migration 0790.",
+      "note": "EP-CC-S2a (Enterprise R1 F, RED approval authority): is the extra really extra? Contract inclusion rule, database flags, decide-extra-entitlement.v1, the guard on every approval writer, held rules-only approval and its continuation, included_in_rate withdrawal, contractor HTTP adapter and the Northside practice decision step. Migration 0787. Made-up data only; Gate G1 closed. Then EP-CC-S2b on the same branch: the request's evidence list, the seven rejection reasons and the rejection note, reject-extra.v2 and the evidence read with their contractor HTTP adapters, the client link v2 decide and the customer session's optional reason and note. Migration 0788. Then EP-CC-S2c on the same branch: the entitlement-context, work-list and claim-record reads show the real entitlement state (flags, valid decision, stale or inherited holds, reprice) and the request evidence lists, through the 0787 read routines granted to the runtime. Migration 0789. Then #1158 on the same branch: correct-held-extra.v1 prices a held extra again against the current order (supersedes a pending request, closes its links), measured against the same order line where the held price was. Migration 0790. Then the #1186 round-6 fix on the same branch: withdraw-extra.v1 names the request on screen and app.xa_withdraw_request refuses a newer one as STALE_REVISION. Migration 0791.",
       "allow": [
         "BUILD_PLAN.md",
         "apps/api/src/auth/extra-customer.test.ts",
@@ -43,6 +43,7 @@
         "packages/db/migrations/0788_extra_evidence_and_rejection_reasons.sql",
         "packages/db/migrations/0789_extra_reads_entitlement.sql",
         "packages/db/migrations/0790_extra_held_price_correction.sql",
+        "packages/db/migrations/0796_extra_withdraw_request.sql",
         "packages/db/src/extra-approval-chain-repository.ts",
         "packages/db/src/extra-commercial-reads-repository.ts",
         "packages/db/src/northside-demo.ts",
@@ -84,6 +85,7 @@
         "packages/db/test/migration-proofs/0788_extra_evidence_and_rejection_reasons.proof.json",
         "packages/db/test/migration-proofs/0789_extra_reads_entitlement.proof.json",
         "packages/db/test/migration-proofs/0790_extra_held_price_correction.proof.json",
+        "packages/db/test/migration-proofs/0796_extra_withdraw_request.proof.json",
         "packages/db/test/northside-demo.integration.test.ts",
         "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts",
         "packages/db/test/purchase-order-audit.integration.test.ts",

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-f6-digest": {
+      "branches": [
+        "claude/ep-f6-digest-v2-41auxy"
+      ],
+      "note": "EP-F6 follow-up (desktop round 3 P1 on #1195): server digest of each drilled figure's whole ordered source list; the screen restarts when consecutive drill digests differ. Synthetic only. No migration.",
+      "allow": [
+        "apps/web/app/ui/enterprise-dashboard.test.tsx",
+        "apps/web/app/ui/enterprise-dashboard.tsx",
+        "docs/contracts/enterprise-dashboard-http-v1.md",
+        "packages/core/src/enterprise-dashboard-bounded.test.ts",
+        "packages/core/src/enterprise-dashboard-stored-billing.ts",
+        "packages/core/src/enterprise-dashboard.ts",
+        "packages/db/src/enterprise-dashboard-queries.ts",
+        "packages/db/test/enterprise-dashboard-bounded-billing.integration.test.ts",
+        "packages/db/test/enterprise-dashboard-bounded.integration.test.ts"
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-cbsteps": {
+      "branches": [
+        "claude/ep-cbsteps-s2upkz"
+      ],
+      "note": "#1234 Neon r1 LATER: behavioural refusal tests calling app.cb_begin, cb_derive, cb_complete and cb_delivery_step directly as a non-finance session and as a finance session revoked mid-command, with a finance control. Test only.",
+      "allow": [
+        "packages/db/test/billing-steps-refusal.integration.test.ts"
+      ]
+    }
+  }
+}
