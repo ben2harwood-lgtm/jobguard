@@ -9193,14 +9193,27 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
   await json(await request(ownPath, { cookies: leaver.cookies }));
   // Crew: a member of the job's own firm who is not the owner sees nothing either.
   const { membershipId: leaverMember } = await authenticatePracticeSession(runtime, leaver.sessionId);
-  await admin.query("UPDATE app.membership SET role='operative' WHERE id=$1", [leaverMember]);
+  // The MON-8 operative guard refuses an operative outside the old demo database, so this
+  // stand-in role flip (and its undo) runs with the table's triggers off, as other fixtures do.
+  const setRole = async role => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role=$2 WHERE id=$1", [leaverMember, role]);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  };
+  await setRole("operative");
   try {
     const crew = await request(ownPath, { cookies: leaver.cookies });
     assert.ok([401, 403, 404].includes(crew.status), `crew on own firm's job: ${crew.status}`);
     assert.match(crew.headers.get("cache-control") ?? "", /no-store/u);
     assert.doesNotMatch(await crew.text(), k10Deny, "crew must not see money fields");
   } finally {
-    await admin.query("UPDATE app.membership SET role='owner' WHERE id=$1", [leaverMember]);
+    await setRole("owner");
   }
   await json(await request(ownPath, { cookies: leaver.cookies }));
   await json(await request("/api/auth/signout", { cookies: leaver.cookies, csrf: leaver.csrfToken, body: {} }));
