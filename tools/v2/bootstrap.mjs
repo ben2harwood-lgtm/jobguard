@@ -120,8 +120,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2142_v2_friday_update.sql", import.meta.url), "utf8"));
   // LP11-SCOPE-DEADLOCK (2145): main's worker-scope open, with a cleanup that skips rows another worker holds.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2145_v2_worker_scope_cleanup.sql", import.meta.url), "utf8"));
-  // V2-DV1 diary notes the customer can see (2147), after LP11 (2145).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2147_v2_diary_share.sql", import.meta.url), "utf8"));
+  // V2-DV1 diary notes the customer can see (2156), after LP11 (2145).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2156_v2_diary_share.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

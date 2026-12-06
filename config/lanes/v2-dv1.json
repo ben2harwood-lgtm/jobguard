@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-trp08u-dv1b"
       ],
-      "note": "RED. Q54 V2-DV1 + K3-D: diary notes the builder marks for the customer are offered in the Friday update. DV1 mount, owned by K3 #935: v2-friday-update.ts (diaryLinesForWeek helper and the line 3 comment), v2-friday-update-repository.ts (diary lines in planContent), friday-update.application.ts (diary and share), v2-friday-update-server.ts (diary part), screen.tsx (one card), friday-update.browser.ts (one case), index.ts exports, bootstrap.mjs (one line), seed.integration.test.mjs (DV1 tests after Switch live, before the practice job closes; K3 test reads the week's latest update), purchase-order-audit.integration.test.ts (the _v2_diary_share.sql stem and one table-absent check). DV1 mount, owned by main: watchdog.ts (the diary line). Rebuilt 6 Dec 2026 on K3 (2142) from DV1's own commits; migration 2147 (was 2036, then 2144) with 2001's restrictive v2_practice_firm rule; FL-DV1 firm check.",
+      "note": "RED. Q54 V2-DV1 + K3-D: diary notes the builder marks for the customer are offered in the Friday update. DV1 mount, owned by K3 #935: v2-friday-update.ts (diaryLinesForWeek helper and the line 3 comment), v2-friday-update-repository.ts (diary lines in planContent), friday-update.application.ts (diary and share), v2-friday-update-server.ts (diary part), screen.tsx (one card), friday-update.browser.ts (one case), index.ts exports, bootstrap.mjs (one line), seed.integration.test.mjs (DV1 tests after Switch live, before the practice job closes; K3 test reads the week's latest update), purchase-order-audit.integration.test.ts (the _v2_diary_share.sql stem and one table-absent check). DV1 mount, owned by main: watchdog.ts (the diary line). Rebuilt 6 Dec 2026 on K3 (2142) from DV1's own commits; migration 2156 (was 2036, then 2144, then 2147) with 2001's restrictive v2_practice_firm rule; FL-DV1 firm check.",
       "allow": [
         "apps/api/src/workspace/friday-update.application.ts",
         "apps/web/app/(designed)/jobs/[id]/friday-update/screen.tsx",
@@ -16,13 +16,13 @@
         "apps/web/app/ui/v2-friday-diary.tsx",
         "apps/web/v2-browser/friday-update.browser.ts",
         "packages/core/src/watchdog.ts",
-        "packages/db/migration-notes/2147_v2_diary_share.md",
-        "packages/db/migrations/2147_v2_diary_share.sql",
+        "packages/db/migration-notes/2156_v2_diary_share.md",
+        "packages/db/migrations/2156_v2_diary_share.sql",
         "packages/db/src/index.ts",
         "packages/db/src/v2-diary-share-repository.ts",
         "packages/db/src/v2-friday-update-repository.ts",
         "packages/db/src/v2-friday-update.ts",
-        "packages/db/test/migration-proofs/2147_v2_diary_share.proof.json",
+        "packages/db/test/migration-proofs/2156_v2_diary_share.proof.json",
         "packages/db/test/purchase-order-audit.integration.test.ts",
         "packages/db/test/v2-diary-share.test.ts",
         "tools/v2/bootstrap.mjs",
