@@ -43,7 +43,7 @@ const deliveryRow = { deliveryId, jobId: job, batchId: id(8), status: "dead_lett
 
 type Answer = { status: number; json: object };
 /** A stateful fake of the one route: an accepted ack moves the row to "Acknowledged" for every later read, as the database does. */
-async function screen(page: Page, role: "finance" | "supervisor" | "owner", answers: Answer[] = []) {
+async function screen(page: Page, role: "finance" | "admin" | "owner", answers: Answer[] = []) {
   const acks: Array<{ kind: "quarantine" | "delivery"; target: string; problem: string | null }> = [];
   const posts: unknown[] = [];
   await page.route("**/api/contractor/practice/acting-as", route => route.fulfill({ json: { state: "owner" } }));
@@ -57,20 +57,20 @@ async function screen(page: Page, role: "finance" | "supervisor" | "owner", answ
       return route.fulfill({ json: { version: "connector-exception-ack.v1", ackId: id(100 + acks.length), kind: body.kind, target: body.target, recordedAt: at, replayed: false } });
     }
     const cleared = (kind: string, target: string) => acks.some(a => a.kind === kind && a.target === target);
-    const finance = role === "finance", owner = role === "owner";
+    const finance = role === "finance", wide = role === "owner" || role === "admin"; // contract: sync, staged, refusedIntake = owner/admin
     const quarantine = [quarantineRow].filter(r => !cleared("quarantine", r.quarantineId));
     const deliveries = [deliveryRow].filter(r => !cleared("delivery", r.deliveryId));
     return route.fulfill({ json: {
       version: "connector-exceptions.v2", environment: "synthetic_demo",
-      sync: { count: 2, more: false, rows: [{ bindingId: binding, namespace: "fictional-erp", expiresAt: "2027-01-31T00:00:00.000Z", revokedAt: null, lastEvent: { eventId: "evt-1", kind: "work_order", receivedAt: at } },
+      sync: !wide ? null : { count: 2, more: false, rows: [{ bindingId: binding, namespace: "fictional-erp", expiresAt: "2027-01-31T00:00:00.000Z", revokedAt: null, lastEvent: { eventId: "evt-1", kind: "work_order", receivedAt: at } },
         { bindingId: binding2, namespace: "fictional-erp-two", expiresAt: "2027-01-31T00:00:00.000Z", revokedAt: null, lastEvent: null }] },
-      staged: empty,
+      staged: wide ? { count: 1, more: false, rows: [{ bindingId: binding, namespace: "fictional-erp", eventId: "evt-2", kind: "work_order", subject: "WO-7", revision: 1, receivedAt: at }] } : null,
       billingHeld: finance ? empty : null,
       quarantine: finance ? { count: quarantine.length, more: false, rows: quarantine } : null,
       deliveries: finance ? { count: deliveries.length, more: false, rows: deliveries } : null,
       cleared: finance ? { count: acks.length, more: false, rows: acks.map((a, i) => ({ ackId: id(101 + i), kind: a.kind, target: a.target, namespace: null, eventId: null, clearedProblem: a.problem, actorMembershipId: member, recordedAt: at })) } : null,
       // D6b: the refused-intake log is owner/admin only; rejected finance reports are finance only.
-      refusedIntake: owner ? { count: 3, more: false,
+      refusedIntake: wide ? { count: 3, more: false,
         rows: [{ bindingId: binding, transport: "push_webhook", reason: "SIGNATURE_INVALID", eventId: "evt-refused-1", receivedAt: at },
           { bindingId: binding2, transport: "machine", reason: "AUTHORITY_MISMATCH", eventId: null, receivedAt: at },
           { bindingId: unlisted, transport: "push_api", reason: "SIGNATURE_INVALID", eventId: null, receivedAt: at }],
@@ -84,26 +84,31 @@ async function screen(page: Page, role: "finance" | "supervisor" | "owner", answ
 }
 const section = (page: Page, name: string) => page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name, exact: true }) });
 
-test("a supervisor sees connections but not the finance lists, and the screen passes the accessibility checks", async ({ page }) => {
-  await screen(page, "supervisor");
+test("a tenant-wide admin sees connections, staged events and refused attempts but not the finance lists, and the screen passes the accessibility checks", async ({ page }) => {
+  await screen(page, "admin");
   await expect(section(page, "Connections")).toContainText("fictional-erp");
-  for (const name of ["Billing held", "Billing quarantine", "Finance deliveries needing attention", "Acknowledged"])
+  await expect(section(page, "Waiting to be promoted")).toContainText("Work order WO-7");
+  await expect(page.getByRole("link", { name: "Open staged events to promote them" })).toBeVisible();
+  for (const name of ["Billing held", "Billing quarantine", "Finance deliveries needing attention", "Acknowledged", "Rejected by the finance system"])
     await expect(section(page, name)).toContainText("Not shown for your role.");
+  await expect(section(page, "Refused connector attempts (last 7 days)")).toContainText("3 in total");
   await expect(page.getByRole("button", { name: "Acknowledge" })).toHaveCount(0);
-  for (const name of ["Rejected by the finance system", "Refused connector attempts (last 7 days)"])
-    await expect(section(page, name)).toContainText("Not shown for your role.");
-  await audit(page, "d6-supervisor");
+  await audit(page, "d6-admin");
+  await keyboard(page, "d6-admin"); // covers the promotions link
 });
 
 test("finance acknowledges a delivery with a reason; it moves to Acknowledged and stays there after reload", async ({ page }) => {
   const { posts } = await screen(page, "finance");
   await audit(page, "d6-finance");
-  await keyboard(page, "d6-finance");
+  for (const name of ["Connections", "Waiting to be promoted", "Refused connector attempts (last 7 days)"])
+    await expect(section(page, name)).toContainText("Not shown for your role.");
   const delivery = section(page, "Finance deliveries needing attention");
   await expect(delivery).toContainText("Delivery gave up after its retries.");
   await expect(section(page, "Rejected by the finance system")).toContainText("Connection fictional-erp-two · report evt-rejected-1");
   await expect(delivery.getByRole("button", { name: "Acknowledge" })).toBeDisabled();
   await delivery.getByLabel("Reason (stored only as a fingerprint)").fill("Checked the fictional ledger");
+  await expect(delivery.getByRole("button", { name: "Acknowledge" })).toBeEnabled();
+  await keyboard(page, "d6-finance"); // after a reason is filled, so an enabled Acknowledge is reached too
   await delivery.getByRole("button", { name: "Acknowledge" }).click();
   await expect(page.getByRole("status")).toHaveText("Acknowledgement recorded");
   await expect(delivery).toContainText("Nothing here.");

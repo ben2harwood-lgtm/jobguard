@@ -3,10 +3,9 @@ const mocks = vi.hoisted(() => ({ list: vi.fn(), acknowledge: vi.fn(), acknowled
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: mocks.cookie }) }));
 vi.mock("../../../lib/synthetic-server", () => ({ syntheticPool: mocks.pool }));
-vi.mock("@jobguard/api/workspace", () => ({ ConnectorExceptionsApplication: class { list = mocks.list; acknowledge = mocks.acknowledge; acknowledgeInbound = mocks.acknowledgeInbound; },
-  connectorExceptionHttpFailure: (error: { code?: string }) => error.code === "MODE_FORBIDDEN"
-    ? { status: 403, body: { version: "connector-exception-error.v1", code: "MODE_FORBIDDEN", recoverable: false } }
-    : { status: 404, body: { version: "connector-exception-error.v1", code: "NOT_FOUND", recoverable: false } } }));
+// The real error mapper (LATER on #1235): only the application class is faked, so MODE_FORBIDDEN -> 403 runs end to end.
+vi.mock("@jobguard/api/workspace", async importOriginal => ({ ...await importOriginal<typeof import("@jobguard/api/workspace")>(),
+  ConnectorExceptionsApplication: class { list = mocks.list; acknowledge = mocks.acknowledge; acknowledgeInbound = mocks.acknowledgeInbound; } }));
 import { GET, POST } from "./route";
 const url = "http://localhost/api/contractor/connector-exceptions";
 beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); mocks.cookie.mockReturnValue({ value: "human-session" }); });
