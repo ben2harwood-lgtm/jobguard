@@ -1,4 +1,4 @@
-# Connector exceptions screen v1 (EP-D6)
+# Connector exceptions screen v1 (EP-D6), read v2 (EP-D6b)
 
 Status: synthetic demo only (`MODE_FORBIDDEN` elsewhere). Plan: `docs/planning/enterprise-r1-d6-connector-exceptions-plan.md` (PR #1215, rev 4). Migration `0793_connector_exceptions.sql`.
 
@@ -15,7 +15,15 @@ One read for the office. Each list is `{ count, more, rows (≤ 20) }`, or `null
 | `deliveries` | finance | unacknowledged export deliveries that are `dead_letter`, `cancelled`, `outcome_unknown`, executing for over 5 minutes, or whose authorization was revoked or expired. `nextStep` is `reconcile`, or `approve_again` for revoked/expired authorizations |
 | `cleared` | finance | acknowledgements, newest first |
 
-`refusedIntake` is always `"not_recorded"`: the refused-intake log is EP-D6b. Inbound `export_delivery` input events with `outcome = 'rejected'` are not listed here either; they go with D6b. The rollback dry run is EP-D6c.
+Since migration `0795` (EP-D6b, plan `docs/planning/enterprise-r1-d6b-refused-intake-plan.md` rev 2) the read returns `connector-exceptions.v2`, replacing v1 in place. It adds two lists and widens `cleared`:
+
+| List | Who sees it | Rows |
+|---|---|---|
+| `refusedIntake` | owner, admin | `{ count, more, overflow, rows }` for the last 7 UTC days: refused intake attempts (binding, transport, closed reason, event id when the signature was verified, received time; no body or body hash on screen), and `overflow` entries `{ bindingId, day, reason, count }` (≤ 20, per binding) for attempts above the 200-per-binding-per-day cap |
+| `inboundRejected` | finance | inbound `export_delivery` events with `outcome = 'rejected'` that are not acknowledged: binding, namespace, event id, subject (the export batch reference), revision, received time |
+| `cleared` | finance | now also `inbound_rejection` acks: `target` is null and `namespace` / `eventId` name the input event |
+
+Refusal reasons (closed): `SIGNATURE_INVALID`, `AUTHORITY_MISMATCH` (machine), `MALFORMED_BODY`, `SCHEMA_INVALID`, `CAPABILITY_NOT_LISTED` (machine), `CONNECTION_INACTIVE` (decided in SQL from the binding and connection rows), `INTAKE_REFUSED`. Attempts refused before the transport's credential read (byte limit, clock skew, header shape) and attempts the server cannot tie to a binding with its own token are never recorded. Each reason has one plain sentence in `connectorRefusalLabel`. The writers are `connector.note_refusal` (jobguard_connector) and `connector.machine_note_refusal` (jobguard_machine); see `packages/db/MIGRATIONS.md` §0795. The rollback dry run is EP-D6c.
 
 ## Write: `app.connector_exception_ack(p_session, p_command, p_kind, p_target, p_reason)` → `connector-exception-ack.v1`
 
@@ -33,3 +41,8 @@ A delivery target must match the same predicate as the `deliveries` list, so a h
 `GET /api/contractor/connector-exceptions` lists; `POST` acknowledges. Cookie `jg_session`; POST requires a trusted browser origin. Errors use `connector-exception-error.v1`: 401 `UNAUTHENTICATED`, 403 `MODE_FORBIDDEN`, 404 `NOT_FOUND`, 409 `COMMAND_CONFLICT` / `ALREADY_CLEARED`, 422 `INVALID_COMMAND`, 503 `DATABASE_UNAVAILABLE`. Responses are `no-store`.
 
 Screen: `/contractor/connector-exceptions`.
+
+## Write: `app.connector_exception_ack_inbound(p_session, p_command, p_namespace, p_event_id, p_reason)` → `connector-exception-inbound-ack.v1` (EP-D6b)
+
+Finance only, for one rejected inbound delivery report. Connector input events have no uuid: the key is (namespace, event id), and two bindings of one company may share an event id in different namespaces, so both are always given. The order of checks matches the 0793 ack: synthetic mode, grant lock, authority (else `NOT_FOUND`), input (`INVALID_COMMAND`), the same per-tenant ack lock (command ids are unique across both routines), replay or `COMMAND_CONFLICT`, then the target must be a rejected `export_delivery` input event in this company (else `NOT_FOUND`), then `ALREADY_CLEARED`, insert, audit (`connector.exception_acknowledged`, references `kind: inbound_rejection`, `namespace`, `eventId`, reason hash only). The ack row stores `input_namespace` and `input_event_id` with a tenant foreign key to `connector.input_event` and a unique key on the pair. The web route `POST /api/contractor/connector-exceptions` picks the contract from the body's `version`.
+
