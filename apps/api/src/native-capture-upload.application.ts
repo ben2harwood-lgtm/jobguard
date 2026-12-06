@@ -9,7 +9,8 @@ import { resolveVerifiedTenantContext, type TenantRequestCredentials } from "./a
 const maxInlineBytes = 98_304; // The existing 131072-character base64 attachment limit.
 const identity = { version: z.literal("native-capture-upload.v1"), uploadId: z.guid(), jobId: z.guid() };
 const time = z.number().int().nonnegative().max(8_640_000_000_000_000);
-const request = z.discriminatedUnion("action", [
+/** EP-A4b: the server side of the frozen phone evidence wire (apps/mobile/src/phone-wire-freeze-v1.json). */
+export const nativeCaptureRequestV1 = z.discriminatedUnion("action", [
  z.object({ ...identity, action: z.literal("begin"), scopeItemId: z.guid().nullable(), capturedAtMs: time,
   clientSha256: z.string().regex(/^[0-9a-f]{64}$/u), expiresAtMs: time, byteLength: z.number().int().min(1).max(maxInlineBytes),
   contentType: z.enum(["image/png", "image/jpeg", "image/webp", "audio/wav"]) }).strict(),
@@ -30,7 +31,7 @@ export class NativeCaptureUploadApplication {
  async transfer(rawCredentials: TenantRequestCredentials, raw: unknown) {
   if (!this.enabled || process.env.JOBGUARD_ENV !== "synthetic_demo") throw new ResumableEvidenceError("DISABLED");
   const credentials = { ...rawCredentials };
-  const input = request.parse(raw);
+  const input = nativeCaptureRequestV1.parse(raw);
   const context = await resolveVerifiedTenantContext(this.identity.provider, credentials, this.identity.allowedOrigin);
   const principal = await this.identity.principal(credentials.sessionToken);
   const member = await this.identity.provider.findMembership(principal, context.tenantId);
