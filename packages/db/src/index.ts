@@ -273,5 +273,7 @@ export * from "./v2-plan-clashes.js";
 // V2-K2A: builder-only calendar link.
 export * from "./v2-calendar-feed.js";
 export * from "./v2-calendar-feed-repository.js";
+// V2-K6A: local inbound fixture routing only.
+export { V2InboundMailRepository, InboundMailError, requireV2Inbound } from "./v2-inbound-mail.js";
 // V2-E3: stock position.
 export * from "./v2-stock-repository.js";
