@@ -64,8 +64,8 @@ async function reference(s: string, query: ReturnType<typeof q>) {
   });
   return projectStoredDashboardBilling(dashboardFactsV1.parse(row.facts), query, row.billing);
 }
-async function bounded(s: string, query: ReturnType<typeof q>) {
-  return new EnterpriseDashboardRepository(c.runtime).readBilling(await contractorSessionContext(c.runtime, s), s, query);
+async function bounded(s: string, query: ReturnType<typeof q>, pool = c.runtime) {
+  return new EnterpriseDashboardRepository(pool).readBilling(await contractorSessionContext(c.runtime, s), s, query);
 }
 const withoutHashes = <T extends { inputHash: string; outputHash: string }>({ inputHash: _i, outputHash: _o, ...rest }: T) => rest;
 
@@ -110,7 +110,10 @@ it("EP-F6 160 paid invoices with different gross totals sum exactly, with no sin
   const all = await reference(viewer, q("operative"));
   expect(all.totals.paid.count).toBe(160);
   expect(all.totals.paid.exactPence.denominator.length).toBeGreaterThan(400);
+  // Locally each bounded read of this 160-job world takes about half a second; shared CI runners have been seen
+  // 30x slower, past the fixture's 15 s pool timeout. Give these reads the same room as the reference statement.
+  const roomy = c.runtimePool("dashboard_bounded_160", 2, 120_000);
   for (const query of [q("operative"), q("period"), q("operative", { drilldown: { stage: "paid", offset: 150, limit: 20 } })]) {
-    expect(withoutHashes(await bounded(viewer, query))).toEqual(withoutHashes(await reference(viewer, query)));
+    expect(withoutHashes(await bounded(viewer, query, roomy))).toEqual(withoutHashes(await reference(viewer, query)));
   }
 }, 900_000);
