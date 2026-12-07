@@ -49,13 +49,13 @@ export const accessQuestion = (date: string, title: string) =>
  */
 export class SwapTellRepository {
   private readonly plans: WorkPlanRepository;
-  private readonly briefs: CrewBriefRepository;
+  private readonly briefRepository: CrewBriefRepository;
   private readonly facts: OpenFactRepository;
   private readonly replies: FactReplyRepository;
 
   constructor(private readonly pool: Pool) {
     this.plans = new WorkPlanRepository(pool);
-    this.briefs = new CrewBriefRepository(pool);
+    this.briefRepository = new CrewBriefRepository(pool);
     this.facts = new OpenFactRepository(pool);
     this.replies = new FactReplyRepository(pool);
   }
@@ -83,7 +83,7 @@ export class SwapTellRepository {
       const edits = await this.plans.editTogetherIn(database, context.tenantId, jobId, sessionId, plan.edits);
       const briefs: SwapTellOutcome["briefs"] = [];
       for (const trade of plan.trades) {
-        const brief = await this.briefs.refreshIn(database, context, jobId, sessionId, trade, randomUUID());
+        const brief = await this.briefRepository.refreshIn(database, context, jobId, sessionId, trade, randomUUID());
         if (brief) briefs.push({ trade, version: brief.version });
       }
       const ask = plan.broughtForward;

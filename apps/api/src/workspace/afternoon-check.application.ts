@@ -58,7 +58,8 @@ export class AfternoonCheckApplication {
   }
 
   async applySwap(jobId: string, input: AfternoonCheckSwapCommand, now: Date = new Date()) {
-    const { context, edits } = await this.proposeSwap(jobId, input, now);
+    const context = (await this.authorize(jobId)).context;
+    const { edits } = await this.proposeIn(context, jobId, input, now);
     return this.plans.editTogether(context, jobId, this.sessionId!, edits);
   }
 
@@ -66,9 +67,13 @@ export class AfternoonCheckApplication {
    * The swap the check still proposes, as two work-plan edits, after the same checks applySwap makes. V2-E6 applies
    * them with the briefs and the customer's question in one transaction.
    */
-  async proposeSwap(jobId: string, input: AfternoonCheckSwapCommand, now: Date = new Date()): Promise<{ context: VerifiedTenantContext;
-    plan: WorkPlan; swap: NonNullable<AfternoonCheck["tasks"][number]["swap"]>; edits: WorkPlanEdit[] }> {
+  async proposeSwap(jobId: string, input: AfternoonCheckSwapCommand, now: Date = new Date()) {
     const context = (await this.authorize(jobId)).context;
+    return this.proposeIn(context, jobId, input, now);
+  }
+
+  private async proposeIn(context: VerifiedTenantContext, jobId: string, input: AfternoonCheckSwapCommand, now: Date): Promise<{
+    plan: WorkPlan; swap: NonNullable<AfternoonCheck["tasks"][number]["swap"]>; edits: WorkPlanEdit[] }> {
     const parsed = afternoonCheckSwapV1.safeParse(input);
     if (!parsed.success) throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
@@ -85,7 +90,7 @@ export class AfternoonCheckApplication {
       return { version: "work-plan-edit.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId, expectedVersion,
         scopeItemId, taskKey: key, ...(variationRevisionId && { variationRevisionId }), changes: { scheduledDate } };
     };
-    return { context, plan, swap, edits: [
+    return { plan, swap, edits: [
       edit(swap.withScopeItemId, swap.withTaskKey, command.planVersion, swap.toDate),
       edit(command.scopeItemId, command.taskKey, command.planVersion + 1, swap.fromDate),
     ] };
