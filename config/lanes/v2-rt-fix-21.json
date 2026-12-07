@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-rt-fix-21": {
+      "branches": [
+        "codex/sandbox/rt-fix-21-vat-v2"
+      ],
+      "note": "RT-FIX-21 VAT repair for PR #1181 on codex/sandbox/rt-fix-21-vat-v2 only. Synthetic quoted-money parsing and regression coverage; no tax or commercial policy changes. Historical merged files and other branches are not authorised by this lane.",
+      "test": "pnpm eval --maxWorkers=2",
+      "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/rt-fix-21.test.ts"
+      ]
+    }
+  }
+}
