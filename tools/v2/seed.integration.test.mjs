@@ -6016,6 +6016,35 @@ test("V2-E7: a direct E1 answer waits on the fact lock a reminder run holds", as
   }
 });
 
+// #1298 pre-review P2: the run takes E2 apply's order (fact, recipient, request), so an apply holding a fact and
+// waiting on the recipient lock never waits behind a run that holds the recipient and waits on that fact.
+test("V2-E7: a run waiting on a fact lock holds no recipient lock, as E2 apply takes fact then recipient", async () => {
+  const { context, owner, fact, request, week } = await reminderSetup();
+  const factId = await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Can the van park on the drive?" } });
+  const sent = await request(factId);
+  const [applyStandIn, other] = [await runtime.connect(), await runtime.connect()];
+  try {
+    // Stand in for E2 apply after its first lock: it holds fact:<id> and will next want recipient:<job>.
+    await applyStandIn.query("BEGIN");
+    await applyStandIn.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2013))", [`${context.tenantId}:fact:${factId}`]);
+    let settled = false;
+    const running = caught(() => new FactReminderRepository(runtime, () => week.at(-2, 12)).run(context, jobId,
+      owner.sessionId, reminderCommand())).finally(() => { settled = true; });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(settled, false, "the run waits on the fact lock");
+    // The recipient lock is still free while the run waits, so apply's next step can't deadlock with it.
+    await other.query("BEGIN");
+    assert.equal((await other.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 2013)) AS got",
+      [`${context.tenantId}:recipient:${jobId}`])).rows[0].got, true, "the waiting run holds no recipient lock");
+    await other.query("ROLLBACK");
+    await applyStandIn.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2013))", [`${context.tenantId}:recipient:${jobId}`]);
+    await applyStandIn.query("ROLLBACK");
+    const { result } = await running;
+    assert.ok(result.reminded.includes(sent.id));
+  } finally { applyStandIn.release(); other.release(); }
+});
+
 test("V2-E7: a run waits on the job row a customer correction holds", async () => {
   const { context, owner, fact, request, week } = await reminderSetup();
   const sent = await request(await fact({ neededBy: week.thursday, owner: { kind: "customer" },

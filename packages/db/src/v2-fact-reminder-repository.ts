@@ -77,26 +77,14 @@ export class FactReminderRepository {
         "SELECT app.v2_work_plan_editor($1) AS id, current_database() = 'jobguard_v2_local' AS v2", [sha256(sessionId)]);
       if (!actor?.v2) throw new FactReminderError("REMINDER_NOT_V2");
       if (!actor.id) throw new FactReminderError("REMINDER_EDITOR_REQUIRED");
-      // E2's key space (hashtextextended(tenant:key, 2013)). Order: this job's runs, then the
-      // job's recipients, then each fact ascending, then each request ascending. E2's recipient
-      // correction takes only the recipient lock; apply takes fact then request; request, paste
-      // and cancel take one of them; the link reply takes the request.
+      // E2's key space (hashtextextended(tenant:key, 2013)). Order: this job's runs, then each fact
+      // ascending, then the job's recipients, then each request ascending, then the job row. That is
+      // E2 apply's order (fact, recipient, request, job row); E2's recipient correction takes only the
+      // recipient lock; request, paste and cancel take one of fact or request; the link reply takes the
+      // request. So no E2 command can hold a later lock while waiting on an earlier one this run holds.
       const lock = (key: string) => $client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2013))", [`${tenantId}:${key}`]);
       await lock(`reminders:${jobId}`);
-      // A recipient correction can't commit between the re-read below and this run's commit.
-      await lock(`recipient:${jobId}`);
-      // A customer correction (app.bind_job_parties) holds the job row FOR UPDATE. The runtime can't lock that row
-      // itself, so take main's party check, which reads the row FOR SHARE: the run waits for a correction and holds
-      // the next one off until it commits. A job with no parties yet has no customer to correct, so that refusal is
-      // rolled back to the savepoint and the run goes on.
-      await $client.query("SAVEPOINT reminder_parties");
-      try {
-        await $client.query("SELECT app.require_current_job_parties($1, $2)", [tenantId, jobId]);
-        await $client.query("RELEASE SAVEPOINT reminder_parties");
-      } catch (error) {
-        if ((error as { code?: string }).code !== "22023") throw error;
-        await $client.query("ROLLBACK TO SAVEPOINT reminder_parties");
-      }
+      // Runs on this job are serialised by the lock above, so the replay check needs no other lock.
       const { rows: [prior] } = await $client.query<{ requestDigest: string; actor: string; result: FactReminderRunResult }>(
         `SELECT request_digest AS "requestDigest", actor_membership_id AS actor, result FROM app.v2_fact_reminder_run
         WHERE (tenant_id, job_id, id) = ($1, $2, $3)`, [tenantId, jobId, commandId]);
@@ -107,7 +95,21 @@ export class FactReminderRepository {
       const { rows: keys } = await $client.query<{ id: string; factId: string }>(
         `SELECT c.id, c."factId" FROM (${candidates}) c`, [tenantId, jobId]);
       for (const factId of [...new Set(keys.map(key => key.factId))].sort()) await lock(`fact:${factId}`);
+      // A recipient correction can't commit between the re-read below and this run's commit.
+      await lock(`recipient:${jobId}`);
       for (const requestId of keys.map(key => key.id).sort()) await lock(requestId);
+      // A customer correction (app.bind_job_parties) holds the job row FOR UPDATE. The runtime can't lock that row
+      // itself, so take main's party check, which reads the row FOR SHARE: the run waits for a correction and holds
+      // the next one off until it commits. A job with no parties yet has no customer to correct, so that refusal is
+      // rolled back to the savepoint and the run goes on. The job row comes last, as in E2 apply.
+      await $client.query("SAVEPOINT reminder_parties");
+      try {
+        await $client.query("SELECT app.require_current_job_parties($1, $2)", [tenantId, jobId]);
+        await $client.query("RELEASE SAVEPOINT reminder_parties");
+      } catch (error) {
+        if ((error as { code?: string }).code !== "22023") throw error;
+        await $client.query("ROLLBACK TO SAVEPOINT reminder_parties");
+      }
       // Read again under the locks: a reply, cancel or newer request committed meanwhile is
       // seen. A request first seen now was not locked, so it waits for the next run.
       const locked = new Set(keys.map(key => key.id));
