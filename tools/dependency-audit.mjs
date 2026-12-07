@@ -76,15 +76,6 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   reason: "fix 7.1.1 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 13 Dec 2026; Ben full-autonomy 30 Nov 2026",
   expires: "2026-12-14",
 }), Object.freeze({
-  advisory: "GHSA-w73w-hhm4-q25p",
-  module: "node-forge",
-  severity: "low",
-  // The fix (1.4.4, published 23 Nov 2026) is still inside the 14-day minimumReleaseAge until 7 Dec.
-  patched: ">=1.4.4",
-  pathPrefix: "apps__mobile>expo>",
-  reason: "fix 1.4.4 is inside the 14-day release-age rule until 7 Dec; Expo mobile dev tooling only; bump due 7 Dec 2026; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-10",
-}), Object.freeze({
   advisory: "GHSA-3924-r96c-gp9w",
   module: "minimatch",
   severity: "low",
