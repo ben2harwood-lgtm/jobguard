@@ -1,4 +1,4 @@
-# 2160 · V2 walk session record
+# 2186 · V2 walk session record
 
 The checked V2 bootstrap applies this migration after 2001. The shared runner
 leaves databases without both the V2 name and the firm policy untouched.
@@ -67,3 +67,4 @@ The cross-job upload check for a new photo entry runs in its own definer trigger
 (`v2_walk_entry_upload_guard`, enabled ALWAYS, reads evidence_upload only), so an
 upload another firm of the tenant made first is still seen and refused.
 Renumbered 2073 -> 2160 on 6 Dec 2026 (register; planner Q118), rebuilt fresh on v2/main with B1B.
+Renumbered 2160 -> 2186 on 7 Dec 2026 after K8 (2176) landed on v2/main. SQL bytes unchanged.

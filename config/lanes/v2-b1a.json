@@ -7,7 +7,7 @@
         "codex/sandbox/v2-b1b",
         "claude/project-thread-trp08u-walk"
       ],
-      "note": "RED. Q118: V2-B1A walk session record (#920) and V2-B1B online walk screen (#957) as one PR, rebuilt fresh from v2/main. Migration 2160 (was 2008 -> 2021 -> 2028 -> 2062 -> 2073). Rooms, note segments, stated measurements and photos filed by capture order, with device, receipt and verification times kept apart; restrictive v2_practice_firm on both tables over 2106's job lock; FL-B1A two-firm checks. work/page.tsx: mount only (the Walk the job link). Shared seed suite: walk blocks before the SX sign-out test.",
+      "note": "RED. Q118: V2-B1A walk session record (#920) and V2-B1B online walk screen (#957) as one PR, rebuilt fresh from v2/main. Migration 2186 (was 2008 -> 2021 -> 2028 -> 2062 -> 2073 -> 2160). Rooms, note segments, stated measurements and photos filed by capture order, with device, receipt and verification times kept apart; restrictive v2_practice_firm on both tables over 2106's job lock; FL-B1A two-firm checks. work/page.tsx: mount only (the Walk the job link). Shared seed suite: walk blocks before the SX sign-out test.",
       "allow": [
         "apps/api/src/watchdog-registry.test.ts",
         "apps/api/src/workspace/application.ts",
@@ -21,11 +21,11 @@
         "apps/web/app/api/v2-backend/jobs/[id]/walk/route.test.ts",
         "apps/web/app/api/v2-backend/jobs/[id]/walk/route.ts",
         "packages/core/src/watchdog.ts",
-        "packages/db/migration-notes/2160_v2_walk_record.md",
-        "packages/db/migrations/2160_v2_walk_record.sql",
+        "packages/db/migration-notes/2186_v2_walk_record.md",
+        "packages/db/migrations/2186_v2_walk_record.sql",
         "packages/db/src/index.ts",
         "packages/db/src/v2-walk-repository.ts",
-        "packages/db/test/migration-proofs/2160_v2_walk_record.proof.json",
+        "packages/db/test/migration-proofs/2186_v2_walk_record.proof.json",
         "packages/db/test/purchase-order-audit.integration.test.ts",
         "tools/v2/bootstrap.mjs",
         "tools/v2/firm-lock/FL-B1A.checks.mjs",
