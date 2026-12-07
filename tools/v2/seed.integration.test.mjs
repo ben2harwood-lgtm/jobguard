@@ -10680,13 +10680,17 @@ test("DF-3: crew working days are forced to their own firm, in the shared practi
     await assert.rejects(query(`DELETE FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
   }
   // In its own firm's name, the second firm still can't give the first firm's crew record days: the foreign key needs
-  // a crew record in the same firm. Through the application it reads as not found, never revealed.
+  // a crew record in the same firm (here one with no days yet, so only that key can refuse it). Through the application
+  // it reads as not found, never revealed.
+  const bare = await crewApp(owner.sessionId).record(crewCommand({ phone: "07700900321" }));
   await assert.rejects(withTenant(runtime, shared, async db => {
     const { rows: [{ key }] } = await db.$client.query("SELECT app.current_firm_profile_key() AS key");
     return db.$client.query(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, command_id, working_days,
       days_off, actor_membership_id) VALUES ($1, $2, $3, 1, $4, '{1}', '{}', $5)`,
-    [DEMO_TENANT_ID, key, mine.crewId, randomUUID(), days.actorMembershipId]);
+    [DEMO_TENANT_ID, key, bare.crewId, randomUUID(), days.actorMembershipId]);
   }), { code: "23503" });
+  await assert.rejects(crewApp(outsider.sessionId).recordAvailability(daysCommand(bare.crewId)),
+    { code: "CREW_AVAILABILITY_CREW_NOT_FOUND" });
   for (const expectedRevision of [0, 1]) {
     await assert.rejects(crewApp(outsider.sessionId).recordAvailability(daysCommand(mine.crewId, { expectedRevision })),
       { code: "CREW_AVAILABILITY_CREW_NOT_FOUND" });
