@@ -1365,13 +1365,14 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       // "so £2,190, but I'll knock ten percent off": a whole said with a discount, condition or estimate stays open.
       // Desktop review #1314 round 3: a balance, an outstanding or remaining amount or a payment is never the work's whole.
       // Pre-review #1314 P2-2: "£420 labour plus £85 paint, so £505" is a whole; "plus", VAT or a deposit only after it is not.
+      // Desktop review #1314 round 5: nor is a figure said for more than this work ("so £500 for both rooms", "for the lot").
       && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|balance|outstanding|remaining|owing|owed|due|paid|leaves?|left)\b/iu.test(window.slice(Math.max(0, amount.index - 30), amount.index))
       // Desktop review #1314 round 2: "with VAT it comes to £192" is a gross figure; a whole said with VAT stays open.
       // Desktop review #1314 round 4: a deposit or payment said before it ("deposit £10, so £150 on completion") makes it
       // a staged payment, never the work's whole.
       && !paymentWords.test(window.slice(0, amount.index))
       && !/\bvat\b|\bv\.\s?a\.\s?t\b/iu.test(window.slice(0, amount.index)) && !grossVatBefore.test(window.slice(0, amount.index))
-      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|v\.\s?a\.\s?t|deposit|balance|outstanding|remaining|owing|owed|due|paid|left|to\s+pay)\b/iu.test(window.slice(amount.index + amount.text.length))).at(-1);
+      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|v\.\s?a\.\s?t|deposit|balance|outstanding|remaining|owing|owed|due|paid|left|to\s+pay|both|each|rooms|jobs|lot|everything|whole|together|altogether|house|job)\b/iu.test(window.slice(amount.index + amount.text.length))).at(-1);
     for (const [other, row] of out.entries()) {
       // An earlier row this function already settled keeps its answer.
       if (other === index || other < index && row !== lines[other] || row.unitPricePence.value === null || row.unitPricePence.provenance.kind !== "extracted") continue;

@@ -146,3 +146,15 @@ describe("SQ-ST-07 desktop review round 4", () => {
     expect(proposal.questions.some(question => /said in parts/u.test(question.question.value))).toBe(true);
   });
 });
+
+// Desktop review #1314 round 5: a figure said for more than this work is never promoted to its whole.
+describe("SQ-ST-07 desktop review round 5", () => {
+  it.each([
+    "Paint the hall £340. Paint the kitchen labour £120, paint’s £40, so £500 for both rooms.",
+    "Paint the hall £340. Paint the kitchen labour £120, paint’s £40, so £500 for the whole house.",
+  ])("never promotes a total for more work: %s", async text => {
+    const got = await savedQuote(text);
+    expect(got.lines.map(line => line.total)).not.toContain(50000);
+    expect(got.lines.map(line => line.total)).toContain(34000);
+  });
+});
