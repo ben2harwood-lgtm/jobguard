@@ -1,6 +1,6 @@
 # 2185 · V2 diary notes the customer can see
 
-The checked V2 bootstrap applies 2185 after 2176. The shared runner leaves
+The checked V2 bootstrap applies 2185 after 2184. The shared runner leaves
 databases without the dedicated V2 database name, the firm policy or main's
 diary table untouched.
 
