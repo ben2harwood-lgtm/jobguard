@@ -42,6 +42,11 @@ export const lp11EmptyTables = {
   "app.extra_request_evidence": [],
   "app.extra_rejection_note": [],
   "app.extra_price_measurement": [],
+  "identity.code_only_user": [],
+  "identity.operative_access_code": [],
+  "identity.operative_code_block": [],
+  "identity.operative_redeem_window": [],
+  "identity.operative_session": [],
   "app.connector_exception_ack": [],
   "control_plane.lp11_connector_refusal_scope": []
 };
