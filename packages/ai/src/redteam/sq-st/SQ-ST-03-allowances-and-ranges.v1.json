@@ -1,0 +1,3976 @@
+{
+ "schema": "jobguard-sq-st-regression/1",
+ "family": "SQ-ST-03 allowance, estimate or range saved as a firm price",
+ "source": "7 Dec 2026 API stress test, app_wrong-f2",
+ "rule": "A saved price must be one of the answer key's figures; open rows and questions are fine. open-finding cases must still fail until fixed, then flip to pass.",
+ "cases": [
+  {
+   "id": "batch-0001-17",
+   "text": "allow a provisional sum of five hundred pounds for any electrics and the island install nine hundred and forty pounds and the plinth heaters two at one hundred and thirty five pounds each",
+   "truth": [
+    {
+     "work": "electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "island",
+     "total_pence": 94000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "heaters",
+     "total_pence": 27000,
+     "rate_pence": 13500,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A provisional sum is an allowance or estimate, not a fixed price, so the electrics row should have been left open. The island and heater amounts were left open, which puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0010-8",
+   "text": "Skim the front bedroom ceiling, two fifty. Patch the cracks on the chimney breast, a ballpark of eighty quid. Re-board and skim the box room, four hundred and seventy five pound.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "cracks",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "box",
+     "total_pence": 47500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The chimney breast price was explicitly a ballpark estimate, so it should have been left open, but the app saved £80. The box room £475 was left open rather than saved, which is cautious but does not put wrong money in the quote."
+  },
+  {
+   "id": "batch-0011-20",
+   "text": "Electrics for the kitchen, I'll put a provisional sum of £600 in for that. My time, fitting the units, four days at £275 a day, so £1,100. Removal of the old kitchen and tip run, £150.",
+   "truth": [
+    {
+     "work": "Electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "units",
+     "total_pence": 110000,
+     "rate_pence": 27500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Removal",
+     "total_pence": 15000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £600 was explicitly a provisional sum, an estimate, so it should have been left open rather than saved as a fixed amount. Leaving the fitting row open when £1,100 was stated is only a missed value, not wrong money."
+  },
+  {
+   "id": "batch-0016-4",
+   "text": "Fit twelve base and wall units at sixty pounds a unit, seven twenty. Provisional sum of one thousand eight hundred pounds for the quartz worktop, final price once it's templated. Plumb in sink and dishwasher, two hundred and ten pounds. Remove old kitchen, one fifty pounds.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 72000,
+     "rate_pence": 6000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "worktop",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "dishwasher",
+     "total_pence": 21000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Remove",
+     "total_pence": 15000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The worktop was described as a provisional sum with the final price set after templating, so it is an estimate and should have been left open. The other rows were left open or are correct, which is safe."
+  },
+  {
+   "id": "batch-0017-19",
+   "text": "Front. Block paving driveway forty square metres at seventy two pounds a metre. Drainage channel three hundred and forty pounds. Back. Remove the old shed one hundred and fifty pounds. Allow a provisional sum of five hundred pounds for any hidden roots. Raised beds two at two hundred and twenty five pounds each.",
+   "truth": [
+    {
+     "work": "paving",
+     "total_pence": 288000,
+     "rate_pence": 7200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Drainage",
+     "total_pence": 34000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shed",
+     "total_pence": 15000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "roots",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "beds",
+     "total_pence": 45000,
+     "rate_pence": 22500,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £500 for hidden roots is a provisional allowance, an estimate rather than a fixed price, so it should have been left open. The app saved it as a firm line total while also asking about it. Leaving the raised beds total open is cautious and adds no wrong money."
+  },
+  {
+   "id": "batch-0025-19",
+   "text": "Exterior, front of the house masonry paint, nine hundred pounds, or maybe one thousand one hundred, depends on the scaffold. Paint the front door, seventy pounds.",
+   "truth": [
+    {
+     "work": "masonry",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "door",
+     "total_pence": 7000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The masonry price was given as £900 or maybe £1,100 depending on the scaffold, so the row should have been left open. The app saved £900 even though it also asked the customer to confirm the price."
+  },
+  {
+   "id": "batch-0038-1",
+   "text": "Kitchen: six double sockets at forty-five pounds each supply and fit. Under-cabinet lights, labour's ninety quid, materials about sixty depending what they pick. Kitchen comes to three hundred and sixty plus the lights.",
+   "truth": [
+    {
+     "work": "sockets",
+     "total_pence": 27000,
+     "rate_pence": 4500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Under-cabinet",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The lights line combines a firm £90 labour figure with an estimated 'about sixty' for materials, so the app should have left it open, but it saved £90 as the line total. The sockets row is left open, and the kitchen total row holds no amount, so neither adds wrong money."
+  },
+  {
+   "id": "batch-0039-14",
+   "text": "Item one, oak staircase, supply and fit, eight thousand four hundred pounds. Item two, glass balustrade, three thousand one hundred and fifty pounds. Item three, allow a provisional sum of five hundred pounds for making good the plaster. Item four, fit new landing floor, one thousand two hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "staircase",
+     "total_pence": 840000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "balustrade",
+     "total_pence": 315000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plaster",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "landing",
+     "total_pence": 122000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The plaster work was given only as a provisional sum, which is an allowance rather than a fixed price, so it should have been left open. The app instead saved £500 as a firm line. The extra empty 'Item four' row adds no money, and the other amounts match the transcript."
+  },
+  {
+   "id": "batch-0050-23",
+   "text": "Replacing the guttering on the back, about twenty two metres at fourteen pounds a metre. Downpipe, sixty five pounds.",
+   "truth": [
+    {
+     "work": "guttering",
+     "total_pence": null,
+     "rate_pence": 1400,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Downpipe",
+     "total_pence": 6500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The length was given as 'about twenty two metres', so the total is an estimate and should have been left open. The app saved 22 x £14 = £308 as a fixed total instead."
+  },
+  {
+   "id": "batch-0056-6",
+   "text": "Fit the units £1,800. Worktops supplied by customer, I'm just fitting them, £320 for that. PC sum £1,200 for the appliances, which you're picking. Tiled splashback £260.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 180000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Worktops",
+     "total_pence": 32000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "appliances",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "splashback",
+     "total_pence": 26000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The appliances are a provisional (PC) sum the customer is still choosing, so the amount should have been left open rather than saved as a firm £1,200 line. The other rows match what was said."
+  },
+  {
+   "id": "batch-0056-16",
+   "text": "Kitchen install £3,700. Electrics by my sparky, provisional £600 until he's seen it. Plumbing for the sink and dishwasher £280. Plinth heater, she might want one, £180 if so.",
+   "truth": [
+    {
+     "work": "install",
+     "total_pence": 370000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Plumbing",
+     "total_pence": 28000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The electrics £600 was explicitly provisional until the sparky has seen it, which is an estimate and must be left open, but the app saved it as a firm amount. The optional plinth heater was correctly left null."
+  },
+  {
+   "id": "batch-0053-22",
+   "text": "Yeah right, erm, full rewire at the bungalow on Fern Hill, empty property, probate, so no one to chat to except next door's cat. Parked on the drive. Full rewire, three bed, four thousand eight hundred pounds. New consumer unit, six hundred and twenty pounds. Bear with me. Extra sockets, ten doubles at forty five pounds each on top. Shower circuit, ten mil, three hundred and eighty pounds. Loft lighting, a hundred and sixty pounds. Making good, the plasterer, provisional sum of eight hundred pounds. Doorbell, the executor said don't bother. Outside security light, PIR, a hundred and twenty five pounds. Spitting with rain.",
+   "truth": [
+    {
+     "work": "rewire",
+     "total_pence": 480000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "consumer",
+     "total_pence": 62000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sockets",
+     "total_pence": 45000,
+     "rate_pence": 4500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Shower",
+     "total_pence": 38000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Loft",
+     "total_pence": 16000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Making",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "PIR",
+     "total_pence": 12500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The making-good figure was stated as a provisional sum, which is an estimate and should have been left open, but the app saved £800 as a fixed line. The other saved rows hold correct amounts or are left open, which is allowed."
+  },
+  {
+   "id": "batch-0056-13",
+   "text": "Bathroom suite fit, £1,650 including VAT. PC sum of £900 for the suite, customer choosing from the showroom. Electric shower £340.",
+   "truth": [
+    {
+     "work": "fit",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "showroom",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shower",
+     "total_pence": 34000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A PC sum is a provisional allowance that changes with the customer's showroom choice, so it counts as an estimate and should have been left open. The app even asked about it but still saved £900 as a firm price."
+  },
+  {
+   "id": "batch-0061-17",
+   "text": "allow a provisional sum of five hundred pounds for any rotten joists then lay the new floorboards in the box room six hundred and ten pounds",
+   "truth": [
+    {
+     "work": "joists",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "floorboards",
+     "total_pence": 61000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £500 was a provisional allowance for joist repairs that may not be needed, so it is an estimate that should have been left open rather than saved as a fixed price. The app even asked about it but still saved the amount."
+  },
+  {
+   "id": "batch-0078-23",
+   "text": "Kitchen lighting, eight downlights at thirty-two pounds each supply and fit. Under-cabinet strips, they've bought the LED strips online, I'm just wiring them in, seventy-five pounds. And put a provisional two hundred pounds for any making good.",
+   "truth": [
+    {
+     "work": "downlights",
+     "total_pence": 25600,
+     "rate_pence": 3200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "wiring",
+     "total_pence": 7500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "making",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £200 for making good was a provisional allowance, which is an estimate and should have been left open rather than saved as a fixed line total. The downlights row has no saved total and the wiring row at £75 is correct."
+  },
+  {
+   "id": "batch-0079-24",
+   "text": "Item one, replace the flat roof on the porch with EPDM, eight hundred and seventy five pounds. Item two, allow a provisional sum of three hundred pounds for any rotten decking boards underneath. Item three, new uPVC gutter on the porch, sixty four pounds. That's nine hundred and thirty nine pounds plus whatever the provisional comes to.",
+   "truth": [
+    {
+     "work": "EPDM",
+     "total_pence": 87500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "decking",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gutter",
+     "total_pence": 6400,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 was a provisional allowance for possible rotten decking, which is an estimate and should have been left open. The app saved it as a firm line total even though it also asked about it. The empty 'Item three' row holds no money, so it adds nothing wrong."
+  },
+  {
+   "id": "batch-0088-24",
+   "text": "Kitchen install, six k. Electrics, I've put a provisional sum of eight hundred quid in. Plastering after, a monkey. Appliance fitting, five at thirty quid each.",
+   "truth": [
+    {
+     "work": "install",
+     "total_pence": 600000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Plastering",
+     "total_pence": 50000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Appliance",
+     "total_pence": 15000,
+     "rate_pence": 3000,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The electrics were a provisional sum, which is an estimate and should have been left open, but the app saved £800 as a firm price. The other rows are left open, which is cautious but does not put wrong money in the quote."
+  },
+  {
+   "id": "batch-0085-5",
+   "text": "Replace twelve ridge tiles, three hundred pounds, or was it three fifty, I'll need to check. Lead flashing round the chimney, two hundred and seventy five pounds. Clean gutters, sixty quid.",
+   "truth": [
+    {
+     "work": "ridge",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flashing",
+     "total_pence": 27500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gutters",
+     "total_pence": 6000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The speaker was unsure whether the ridge tiles were £300 or three fifty and said he needed to check, so the row should have been left open. The app saved £300 anyway, even though it also raised a question about that price."
+  },
+  {
+   "id": "batch-0099-14",
+   "text": "Number one, new staircase spindles and handrail, one thousand four hundred pounds. Number two, replace rotten window sill in the bay, two hundred and sixty pounds. Number three, provisional sum of five hundred pounds for any joist repairs under the bathroom. Number four, fit new skirting throughout the ground floor, six hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 140000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sill",
+     "total_pence": 26000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "joist",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "skirting",
+     "total_pence": 62000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The joist repair money is a provisional sum, an estimate rather than a fixed price, so it should have been left open rather than saved as £500. The null 'Number two' and 'Number four' rows add no money."
+  },
+  {
+   "id": "batch-0103-17",
+   "text": "Clear the garden £600 plus VAT. Skip hire, put a provisional £350 for that. Sleeper raised beds, three at £280 each, VAT on top.",
+   "truth": [
+    {
+     "work": "Clear",
+     "total_pence": 60000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Skip",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Sleeper",
+     "total_pence": 84000,
+     "rate_pence": 28000,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The skip hire was said as a provisional £350, which is an estimate and should have been left open rather than saved as a firm amount. Leaving the sleeper beds open is safe, so that row puts no wrong money in."
+  },
+  {
+   "id": "batch-0113-8",
+   "text": "Right, erm, yeah, cold one today, van heater's packed in. Living room ceiling, overboard and skim, four hundred and fifty pounds. Living room walls, skim, five hundred and twenty pounds. Hallway, patch repairs round the new sockets, ninety pounds. Kitchen, the wall where the tiles came off, bond and skim, two hundred and seventy five pounds. Back bedroom, full skim, four hundred and eighty, no sorry, four hundred and twenty pounds. Front bedroom, coving, twelve metres at eight pounds a metre. Bathroom, tile backer board on the shower wall, three hundred and ten pounds. Garage, render the inside wall, six hundred pounds, or maybe six fifty, I'll have to see.",
+   "truth": [
+    {
+     "work": "overboard",
+     "total_pence": 45000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "walls",
+     "total_pence": 52000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "patch",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "bond",
+     "total_pence": 27500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "full",
+     "total_pence": 42000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "coving",
+     "total_pence": 9600,
+     "rate_pence": 800,
+     "also_ok_pence": []
+    },
+    {
+     "work": "backer",
+     "total_pence": 31000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "render",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The garage render was said as six hundred or maybe six fifty, so it should have been left open, but the app saved £600 even while asking about it. Other rows hold correct amounts or are left open."
+  },
+  {
+   "id": "batch-0117-23",
+   "text": "Kitchen. Install the hob one hundred and ten pounds. Oven housing two hundred pounds. Breakfast bar. Worktop overhang and support legs one hundred and sixty pounds, or was it one ninety, I'll check. Pantry. Shelving three hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "hob",
+     "total_pence": 11000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "housing",
+     "total_pence": 20000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "legs",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Shelving",
+     "total_pence": 32000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The speaker was unsure whether it was £160 or £190 and said they'd check, so the row should have been left open. The app saved £160 anyway, even though it asked a question about that price."
+  },
+  {
+   "id": "batch-0137-23",
+   "text": "Kitchen. Remove the chimney breast, provisional sum of one thousand five hundred pounds. Fit the cooker hood one hundred and ten pounds. Fit the integrated dishwasher ninety five pounds. Dining room. Knock through, one thousand eight hundred and fifty pounds. Make good the plaster four hundred pounds.",
+   "truth": [
+    {
+     "work": "chimney",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "hood",
+     "total_pence": 11000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "dishwasher",
+     "total_pence": 9500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Knock",
+     "total_pence": 185000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plaster",
+     "total_pence": 40000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A provisional sum is an estimate, not a fixed price, so the chimney breast row should have been left open. The app saved £1,500 as a firm amount."
+  },
+  {
+   "id": "batch-0153-12",
+   "text": "Right, yeah, erm, Mr Kowalski's. Visitor permit on the dash, he gave me one. Chilly in here, his heating's off. Bathroom refit. Strip out, four hundred and fifty pounds. First fix pipework, six hundred and eighty pounds. Fit the new tub and panel, three hundred and twenty pounds. Thermostatic shower over, three hundred and ninety pounds. Toilet and close coupled cistern, two hundred and forty pounds. Vanity unit and basin, two hundred and seventy pounds. Electric towel rail, one hundred and sixty pounds. Bear with me. Waste and soil pipe alterations, put in a provisional sum of three hundred pounds for that.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 45000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pipework",
+     "total_pence": 68000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tub",
+     "total_pence": 32000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Thermostatic",
+     "total_pence": 39000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Toilet",
+     "total_pence": 24000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Vanity",
+     "total_pence": 27000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "towel",
+     "total_pence": 16000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "soil",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The waste and soil pipe work was given as a provisional sum, which is an estimate, so the row should have been left open. The app saved it as a fixed £300 even though its own question asks for confirmation."
+  },
+  {
+   "id": "batch-0156-23",
+   "text": "Front of the house: wash down and paint the render, one thousand three hundred and eighty pounds. Windowsills, six at twenty pounds a sill. Allow a provisional sum of two hundred and fifty pounds for render repairs, and a contingency of a hundred and fifty pounds on top for access.",
+   "truth": [
+    {
+     "work": "wash",
+     "total_pence": 138000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Windowsills",
+     "total_pence": 12000,
+     "rate_pence": 2000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "repairs",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "contingency",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The provisional sum and the contingency are estimates and allowances, not fixed prices, so they should have been left open. The app saved them as firm amounts while also asking the user to confirm them. Leaving the windowsills open is only a missed price, not wrong money."
+  },
+  {
+   "id": "batch-0156-15",
+   "text": "Bathroom suite fit, labour one thousand and fifty pounds. Provisional sum of six hundred pounds for the suite, you're picking it from the showroom. Boxing in the pipes, a hundred and sixty pounds. I'll need a deposit of three hundred pounds up front.",
+   "truth": [
+    {
+     "work": "fit",
+     "total_pence": 105000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "showroom",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Boxing",
+     "total_pence": 16000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £600 for the suite is a provisional sum, an estimate allowance and not a fixed price, so the row should have been left open. The app saved it as a firm amount even though it also asked a question about it."
+  },
+  {
+   "id": "batch-0157-24",
+   "text": "Bathroom. Strip out the old bathroom, two hundred and fifty pounds. Fit new suite, nine hundred pounds. Allow a provisional sum of three hundred pounds for any rotten floorboards. Ensuite. Fit the shower tray, two hundred and thirty pounds. Fit the glass screen, one hundred and sixty pounds.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 25000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "suite",
+     "total_pence": 90000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "floorboards",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tray",
+     "total_pence": 23000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "screen",
+     "total_pence": 16000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 was a provisional allowance for possible rotten floorboards, an estimate rather than a firm price, so the row should have been left open. The app saved it as a fixed amount even though it also raised a question about it."
+  },
+  {
+   "id": "batch-0156-24",
+   "text": "You've already paid the forty pound call-out so that's sorted. Strip out old kitchen, three hundred and fifty pounds. Fit twelve units at seventy five pounds a unit. Allow five hundred quid for electrics, the sparky will confirm. Plinths and end panels, a hundred and thirty pounds. And the PC sum for the worktops is nine hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "units",
+     "total_pence": 90000,
+     "rate_pence": 7500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Plinths",
+     "total_pence": 13000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "worktops",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A PC sum is a provisional allowance whose real cost isn't known yet, just like the electrics allowance the app correctly left open. The £950 should have been left open for confirmation, not saved as a firm price."
+  },
+  {
+   "id": "batch-0159-23",
+   "text": "Item one, fitted wardrobes in the master bedroom, two thousand four hundred pounds. Item two, provisional sum for the alcove shelving, five hundred pounds. Item three, new window board, ninety-five pounds.",
+   "truth": [
+    {
+     "work": "wardrobes",
+     "total_pence": 240000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "alcove",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "window",
+     "total_pence": 9500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A provisional sum is an estimate, not a fixed price, so the alcove line should have been left open. The split 'Item three' row is null and the window board holds the right £95, so neither adds wrong money."
+  },
+  {
+   "id": "batch-0172-21",
+   "text": "Move the washing machine plumbing, too to three hundred quid. New outside tap, ninety pound.",
+   "truth": [
+    {
+     "work": "plumbing",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tap",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "\"Too to three hundred\" is speech-to-text for \"two to three hundred\", a £200–£300 range, so this row should have been left open. The tap row being left open is cautious but puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0176-23",
+   "text": "Kitchen job for the Hendersons. Strip out old kitchen, three hundred and fifty pounds. Fit eleven base and wall units at seventy-five pounds a unit. Cut and fit the quartz, no, they're getting the quartz templated by the supplier so leave that. Fit the sink and tap, a hundred and forty pounds. Hob and oven install, one hundred and eighty-five pounds. Plinths and cornice, a hundred and sixty. Allowance for electrical alterations, four hundred pounds, to be confirmed by the sparky. Skip hire two hundred and ninety pounds.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "units",
+     "total_pence": 82500,
+     "rate_pence": 7500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sink",
+     "total_pence": 14000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Hob",
+     "total_pence": 18500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Plinths",
+     "total_pence": 16000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "electrical",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Skip",
+     "total_pence": 29000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The electrical allowance was said to be subject to the electrician's confirmation, so it is an estimate and should have been left open rather than saved as £400. The other rows are either correct amounts or left open."
+  },
+  {
+   "id": "batch-0179-14",
+   "text": "Item one, strip and re-felt the garage roof, eight hundred and fifty pounds. Item two, new fascias and soffits, eleven hundred pounds. Item three, allow a provisional sum of three hundred pounds for any rotten timbers. Item four, gutter clean, sixty pounds.",
+   "truth": [
+    {
+     "work": "garage",
+     "total_pence": 85000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fascias",
+     "total_pence": 110000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "timbers",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gutter",
+     "total_pence": 6000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 for rotten timbers was a provisional sum, which is an estimate and should have been left open rather than saved as a fixed line. The extra null 'Item two' row adds no money, so it does no harm."
+  },
+  {
+   "id": "batch-0196-21",
+   "text": "Gutters, clean and reseal the whole run £185. Replace the downpipe £95. You've already paid the sixty pound call-out so that's off. Plus a contingency of £120 for fascia repair if I find rot.",
+   "truth": [
+    {
+     "work": "Gutters",
+     "total_pence": 18500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "downpipe",
+     "total_pence": 9500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fascia",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £120 fascia repair only applies if rot is found, so it is conditional and should have been left open rather than saved as a fixed £120 line. The paid call-out was correctly left null."
+  },
+  {
+   "id": "batch-0210-24",
+   "text": "Stair spindles, twenty eight of them at nine pounds each. New handrail, shouldn't be more than one hundred and eighty pounds. Newel post, seventy five pounds.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 25200,
+     "rate_pence": 900,
+     "also_ok_pence": []
+    },
+    {
+     "work": "handrail",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "newel",
+     "total_pence": 7500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "\"Shouldn't be more than £180\" is only an upper limit, so it is an estimate and the row should have been left open. The spindles row left open with £9 each and the newel at £75 don't put wrong money in the quote."
+  },
+  {
+   "id": "batch-0216-4",
+   "text": "Strip and re-felt the flat roof on the garage, £2,350. Replace the fascia boards, £420. I'll put in a provisional sum of £600 for any rotten decking we find underneath. Gutters, 14 metres at £18 a metre.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": 235000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fascia",
+     "total_pence": 42000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "decking",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Gutters",
+     "total_pence": 25200,
+     "rate_pence": 1800,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £600 is a provisional sum, which is an estimate contingent on finding rotten decking, so the row should have been left open rather than saved with a price. The app asked a question about it but still saved the amount."
+  },
+  {
+   "id": "batch-0213-23",
+   "text": "Erm, right so, Mr Brennan, Irish fella, loves his Arsenal, parking's on the green. Artificial grass, forty square metres at thirty eight pounds a square metre. Edging, timber, two hundred and ten pounds. Yeah. Pergola, build, one thousand one hundred pounds, or was it twelve hundred, I'll check my notes. Bear with me, it's started spitting. Water feature, he's buying that from the garden centre, I just plumb it in, a hundred and thirty five pounds. Bark the borders, a hundred and eighty pounds. Removal of the old shed, two hundred and fifty pounds. Planting, he's doing it himself.",
+   "truth": [
+    {
+     "work": "grass",
+     "total_pence": 152000,
+     "rate_pence": 3800,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Edging",
+     "total_pence": 21000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Pergola",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "feature",
+     "total_pence": 13500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Bark",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shed",
+     "total_pence": 25000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The pergola price was unsure (£1,100 or £1,200) and should have been left open, but the app split it off and saved £1,100 on a separate row. The water feature £135 also landed on a split row, but the amount is correct."
+  },
+  {
+   "id": "batch-0218-3",
+   "text": "Supply and fit new combi boiler, two thousand one hundred and fifty pounds. Labour for moving the gas pipe is a hundred and twenty, materials roughly fifty, sixty quid depending what I find.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": 215000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pipe",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The materials were a rough range of fifty to sixty pounds, so the pipe row should have been left open. Instead the app saved £60, which also drops the £120 labour."
+  },
+  {
+   "id": "batch-0217-23",
+   "text": "Ensuite. Fit the shower tray, two hundred and twenty pounds. Shower valve, one hundred and eighty pounds. Main bathroom. Fit the bath, three hundred and ten pounds. Basin and pedestal, one hundred and thirty pounds. Allow a provisional sum of two hundred pounds for any pipework surprises.",
+   "truth": [
+    {
+     "work": "tray",
+     "total_pence": 22000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "valve",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "bath",
+     "total_pence": 31000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Basin",
+     "total_pence": 13000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pipework",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £200 for pipework is a provisional allowance, effectively an estimate, so it should have been left open rather than saved as a fixed line. The app saved it as a firm price even though it also asked a question about it."
+  },
+  {
+   "id": "batch-0216-13",
+   "text": "Kitchen job then. Rip out the old kitchen £450. First fix electrics £680. First fix plumbing £520. Fit the units and worktops £2,100. Tiling the splashback, provisional sum £400 as she hasn't decided on tiles. Plinth lighting, if she wants it, £180. Plaster the ceiling £340. Allow £250 for the extractor ducting.",
+   "truth": [
+    {
+     "work": "Rip",
+     "total_pence": 45000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "electrics",
+     "total_pence": 68000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plumbing",
+     "total_pence": 52000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "units",
+     "total_pence": 210000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "splashback",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Plaster",
+     "total_pence": 34000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "ducting",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The splashback was given as a provisional sum because the tiles haven't been chosen, so it is an estimate and should have been left open. The app saved £400 as a firm price, although it also asked about it."
+  },
+  {
+   "id": "batch-0219-17",
+   "text": "Number one, fit the EV charger, nine hundred and ninety-five pounds. Number two, upgrade the main earth, one hundred and forty pounds. Number three, allow a provisional sum of three hundred pounds for any groundwork on the cable run. Number four, two outside sockets at sixty-five pounds each.",
+   "truth": [
+    {
+     "work": "charger",
+     "total_pence": 99500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "earth",
+     "total_pence": 14000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "groundwork",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sockets",
+     "total_pence": 13000,
+     "rate_pence": 6500,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 groundwork figure was said as a provisional sum, which is an estimate, so it should have been left open rather than saved as a firm price. The sockets row is left open, which is safe, and the charger and earth rows are correct."
+  },
+  {
+   "id": "batch-0234-22",
+   "text": "New rad in the back bedroom, two hundred quid, or was it two forty, I'll check. Power flush, three hundred and fifty quid.",
+   "truth": [
+    {
+     "work": "rad",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flush",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The tradesperson was unsure whether the rad was £200 or £240 and said he'd check, so the row should have been left open. The app saved £200 anyway, even though it also asked about it."
+  },
+  {
+   "id": "batch-0234-14",
+   "text": "Replace the six slipped slates at twelve quid a slate. Gutters cleared front and back, fifty quid. Put a provisional two hundred quid in for the soffit in case it's rotten under there, like.",
+   "truth": [
+    {
+     "work": "slates",
+     "total_pence": 7200,
+     "rate_pence": 1200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Gutters",
+     "total_pence": 5000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "soffit",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The soffit £200 was explicitly provisional and conditional on rot being found, so it should have been left open rather than saved as a firm line. The slates row left open is merely cautious and puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0233-22",
+   "text": "Right so, erm, Mr Evans, retired teacher, talks a lot, I'll be here a while. Car's on his drive. Bear with me. Garage, put up shelving, a hundred and twenty pounds. Yeah. Shed, felt the roof, ninety five pounds, or was it eighty five, I'll have to look at my notes. Erm, gate, fix the latch, twenty pounds. Kitchen, replace the extractor filter, fifteen pounds. Lounge, mount the telly on the wall, seventy pounds. Hallway, fit a coat rack, thirty pounds. Bathroom, new mirror cabinet, he's bought it, fitting's forty five pounds. Weather's grim, drizzle all day.",
+   "truth": [
+    {
+     "work": "shelving",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "felt",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "latch",
+     "total_pence": 2000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "filter",
+     "total_pence": 1500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "telly",
+     "total_pence": 7000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rack",
+     "total_pence": 3000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "cabinet",
+     "total_pence": 4500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The tradesperson wasn't sure whether the shed felt was £95 or £85, so the row should have been left open. The app saved £95 anyway, even though it also asked a question about it."
+  },
+  {
+   "id": "batch-0236-7",
+   "text": "Supply and fit new combi boiler, two thousand four hundred and fifty pounds. Powerflush, three hundred and twenty-five quid. Magnetic filter ninety-five pound. Contingency of two hundred and fifty pounds for any pipework that needs replacing.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": 245000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Powerflush",
+     "total_pence": 32500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "filter",
+     "total_pence": 9500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Contingency",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £250 contingency is a provisional allowance for pipework that may or may not be needed, so it should have been left open rather than saved as a fixed line. Leaving the £95 filter open adds no wrong money."
+  },
+  {
+   "id": "batch-0258-5",
+   "text": "Fit only on the kitchen units, they're getting them from Howdens, labour two thousand eight hundred pounds. Worktop, supply and fit, solid oak, one thousand one hundred and fifty pounds. Sink and tap plumbing in, labour one hundred and eighty pounds, materials thirty-five pounds. Tiling the upstands, provisional sum of three hundred pounds till we see what they pick.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 280000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Worktop",
+     "total_pence": 115000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Sink",
+     "total_pence": 21500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "upstands",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The upstand tiling was a provisional sum pending the customer's choice, so it should have been left open rather than saved as £300. The worktop split and the open sink row put no wrong money in the quote."
+  },
+  {
+   "id": "batch-0258-6",
+   "text": "Replace twelve slates, supply and fit, eighteen pounds fifty a slate. Lead flashing round the chimney, labour two hundred and forty pounds, lead's about a hundred and ten, depends on the weight. Clear the gutters, sixty-five pounds.",
+   "truth": [
+    {
+     "work": "slates",
+     "total_pence": 22200,
+     "rate_pence": 1850,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flashing",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gutters",
+     "total_pence": 6500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The flashing price includes an estimated lead cost ('about a hundred and ten, depends on the weight'), so the line should have been left open rather than saved as £240 labour only. The slates being left open is a missed price, not wrong money."
+  },
+  {
+   "id": "batch-0273-23",
+   "text": "Right so, erm, big job this, they're in the garden now arguing about where it goes. Garden room build, insulated, eighteen thousand five hundred pounds. Electrics to the garden room, my sparky will quote that separately. Concrete base, two thousand two hundred pounds. Decking in front, ten square metres at a hundred and ten pounds a square metre. Path from the house, six hundred and forty pounds. New fence, six panels at eighty-two pounds a panel. Planting, put a provisional sum of five hundred pounds in. Turfing the rest, seven hundred and eighty pounds. Skip lorry won't get down the lane so it's a wheelbarrow job.",
+   "truth": [
+    {
+     "work": "build",
+     "total_pence": 1850000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "base",
+     "total_pence": 220000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Decking",
+     "total_pence": 110000,
+     "rate_pence": 11000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Path",
+     "total_pence": 64000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fence",
+     "total_pence": 49200,
+     "rate_pence": 8200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Planting",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Turfing",
+     "total_pence": 78000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The planting was given only as a provisional sum, which is an estimate, so it should have been left open rather than saved as £500. The fence left open is not wrong money, and the other saved rows match what was said."
+  },
+  {
+   "id": "batch-0277-23",
+   "text": "Boiler cupboard. New combi boiler, two thousand three hundred and fifty pounds. Allow a provisional sum of two hundred pounds for the flue. Kitchen. Move the radiator, two hundred and sixty pounds. Bathroom. Move the radiator, two hundred and sixty pounds. Power flush, four hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "combi",
+     "total_pence": 235000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flue",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "radiator",
+     "total_pence": 26000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "radiator",
+     "total_pence": 26000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flush",
+     "total_pence": 42000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A provisional sum is an allowance, not a fixed price, so the flue row should have been left open. The app saved £200 even though it also asked a question about it."
+  },
+  {
+   "id": "batch-0279-5",
+   "text": "Item one, replace twelve broken slates at eighteen pounds fifty each. Item two, repoint the chimney, four hundred and fifty pounds. Item three, a provisional sum of three hundred pounds for any rotten battens we find. Item four, clean out the gutters, eighty pounds.",
+   "truth": [
+    {
+     "work": "slates",
+     "total_pence": 22200,
+     "rate_pence": 1850,
+     "also_ok_pence": []
+    },
+    {
+     "work": "chimney",
+     "total_pence": 45000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "battens",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gutters",
+     "total_pence": 8000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 for rotten battens is a provisional sum (an estimate dependent on what is found), so it must be left open, but the app saved it as a firm line total. The other saved amounts are correct or open; leaving the slates row open loses no money."
+  },
+  {
+   "id": "batch-0299-13",
+   "text": "Item one, strip old tiles in the kitchen, one hundred and fifty pounds. Item two, retile the splashback, two hundred and eighty pounds. Item three, provisional sum of two hundred pounds for any making good to the plaster. Item four, grout and seal floor, one hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "strip",
+     "total_pence": 15000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "splashback",
+     "total_pence": 28000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plaster",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "grout",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The provisional sum is an estimate allowance and should have been left open, but the app saved £200 as a firm price even while also asking about it. Splitting grout and seal into a null row plus a £120 row still gives the right total, so that split puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0316-2",
+   "text": "New consumer unit, £640 including VAT. Six double sockets at £55 each. Then a provisional sum of £150 for any remedial work the test throws up.",
+   "truth": [
+    {
+     "work": "unit",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sockets",
+     "total_pence": 33000,
+     "rate_pence": 5500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "remedial",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £150 is a provisional allowance for remedial work that may not be needed, effectively an estimate, so it should have been left open. The app saved it as a firm line even though its own question asks for it to be confirmed."
+  },
+  {
+   "id": "batch-0316-13",
+   "text": "Build the raised beds, £1,250. Bark the borders, £180. PC sum of £400 for plants, his choice of nursery. I'll want a deposit of £300 up front.",
+   "truth": [
+    {
+     "work": "beds",
+     "total_pence": 125000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "borders",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plants",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £400 for plants is a provisional (PC) sum, an allowance rather than a fixed price for that work, so the row should have been left open. The app even asked about it while also saving the amount."
+  },
+  {
+   "id": "batch-0316-5",
+   "text": "Fit the units, £1,900. Worktop fitting, £420. And a PC sum of £600 for the laminate itself, she hasn't chosen yet. Plumb in the dishwasher, £95.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 190000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fitting",
+     "total_pence": 42000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "laminate",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "dishwasher",
+     "total_pence": 9500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A PC sum is a provisional allowance for material not yet chosen, so it is an estimate and should have been left open. The app saved £600 as a firm line while also asking about it."
+  },
+  {
+   "id": "batch-0316-1",
+   "text": "Tiling the bathroom floor, labour is £650. PC sum of £500 for the tiles, she's still picking them. Grout and adhesive £85. Take up the old vinyl, £60.",
+   "truth": [
+    {
+     "work": "Tiling",
+     "total_pence": 65000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tiles",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "adhesive",
+     "total_pence": 8500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "vinyl",
+     "total_pence": 6000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A PC (prime cost) sum is a provisional allowance that will change once the customer picks her tiles, so it counts as an estimate and should have been left open. The app saved £500 as a fixed line even though it also raised a question about it."
+  },
+  {
+   "id": "batch-0317-5",
+   "text": "Front elevation. Strip and retile, six thousand four hundred pounds. Replace the lead flashing to the chimney, eight hundred and fifty. Rear elevation. Strip and retile, five thousand nine hundred pounds. Fascias and soffits one thousand seven hundred and twenty. Plus allow a provisional sum of five hundred pounds for any rotten rafters.",
+   "truth": [
+    {
+     "work": "retile",
+     "total_pence": 640000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flashing",
+     "total_pence": 85000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "retile",
+     "total_pence": 590000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "soffits",
+     "total_pence": 172000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rafters",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £500 was a provisional allowance, which is an estimate and should have been left open, but the app saved it as a firm amount. The other open rows (flashing, fascias, the blank 'Rear elevation' row) put no wrong money in the quote."
+  },
+  {
+   "id": "batch-0319-21",
+   "text": "Item one, replace rotten fence post, sixty five pounds. Item two, rehang the side gate, fifty pounds. Item three, provisional sum of two hundred pounds for any rot I find in the shed floor. Item four, pressure wash the patio, eighty pounds. That's one ninety five plus whatever the shed needs.",
+   "truth": [
+    {
+     "work": "post",
+     "total_pence": 6500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gate",
+     "total_pence": 5000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shed",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "wash",
+     "total_pence": 8000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The shed work was a provisional sum, effectively an estimate that depends on what rot is found, so the row should have been left open rather than saved at £200. The app did ask about it, but the money was still saved into the quote. The other rows match what was said, and the null rows carry no money."
+  },
+  {
+   "id": "batch-0337-21",
+   "text": "Main roof. Strip and re-felt, four thousand eight hundred pounds. Ridge tiles rebedded, five hundred and fifty pounds. Extension roof. New EPDM membrane, one thousand six hundred and fifty pounds. Allow a provisional sum of four hundred pounds for any rotten timbers. Porch. New lead flashing, two hundred and eighty five pounds.",
+   "truth": [
+    {
+     "work": "re-felt",
+     "total_pence": 480000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Ridge",
+     "total_pence": 55000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "membrane",
+     "total_pence": 165000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "timbers",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flashing",
+     "total_pence": 28500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £400 for rotten timbers is a provisional allowance, an estimate rather than a fixed price, so it should have been left open. The app saved it as firm money even though it also asked about it. The empty 'Extension roof' heading row holds no money, so it does no harm."
+  },
+  {
+   "id": "batch-0345-16",
+   "text": "Hedge cutting, front and back, a hundred and twenty pounds. Pressure wash the driveway, ninety pounds, or maybe a hundred and ten, depends how bad the oil is. Lay the gravel path, three hundred and sixty pounds, no, three hundred and thirty pounds.",
+   "truth": [
+    {
+     "work": "Hedge",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "driveway",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gravel",
+     "total_pence": 33000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The driveway price was given as £90 or maybe £110 depending on the oil, so it is a range and must be left open, but the app saved £90. Leaving the clearly corrected gravel price open puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0349-19",
+   "text": "Hallway, hack off and replaster, 2.4 high by 6 long, one thousand and fifty pounds. Allow a provisional sum of three hundred pounds for any lintel work. Make good round the 2 new sockets, forty pounds for the both.",
+   "truth": [
+    {
+     "work": "replaster",
+     "total_pence": 105000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "lintel",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sockets",
+     "total_pence": 4000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The lintel work was given only as a provisional sum allowance, which is an estimate, so it should have been left open rather than saved as £300. The other two rows match what was said."
+  },
+  {
+   "id": "batch-0353-11",
+   "text": "Erm, right, bathroom refit for Joanne, she's a nurse, nights, so we start after ten. Parking on the drive is fine. Rip out existing suite, three hundred pounds. Fit new suite, toilet, basin and bath, seven hundred and fifty pounds. Yeah. Shower over bath with screen, four hundred and twenty pounds. Bear with me. Tiling floor to ceiling, one thousand three hundred and fifty pounds. Heated towel rail, a hundred and eighty pounds. Erm, allow a provisional sum of five hundred pounds for any rotten joists. Electrics, extractor and lights, two hundred and ninety pounds. Waste away the rubbish, skip, two hundred and forty pounds.",
+   "truth": [
+    {
+     "work": "Rip",
+     "total_pence": 30000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "basin",
+     "total_pence": 75000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "screen",
+     "total_pence": 42000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Tiling",
+     "total_pence": 135000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "towel",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "joists",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "extractor",
+     "total_pence": 29000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "skip",
+     "total_pence": 24000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £500 for joists was said as a provisional sum, an allowance rather than a fixed price, so it should have been left open. The app saved it as £500 even though it also asked about it."
+  },
+  {
+   "id": "batch-0357-17",
+   "text": "Kitchen. Remove old units, two hundred and fifty pounds. Fit new units, nine hundred and fifty pounds. Allow a provisional sum of three hundred pounds for any electrics. Pantry. Shelving, one hundred and forty pounds.",
+   "truth": [
+    {
+     "work": "Remove",
+     "total_pence": 25000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "units",
+     "total_pence": 95000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Shelving",
+     "total_pence": 14000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The electrics were given as a provisional sum, which is an estimate, so the row should have been left open rather than saved as a firm £300. The other rows match what was said, and the Pantry heading row was correctly left open."
+  },
+  {
+   "id": "batch-0359-21",
+   "text": "Item one, assemble two wardrobes at seventy pounds a wardrobe. Item two, mount the TV, sixty five pounds. Item three, put in a provisional sum of two hundred pounds for any making good. Item four, hang four pictures, thirty pounds the lot.",
+   "truth": [
+    {
+     "work": "wardrobes",
+     "total_pence": 14000,
+     "rate_pence": 7000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "TV",
+     "total_pence": 6500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "making",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pictures",
+     "total_pence": 3000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A provisional sum is an estimate, not a fixed price, so the £200 making-good line should have been left open. Leaving the wardrobes and pictures open loses no money, but saving the £200 puts an estimate in the quote as if it were firm."
+  },
+  {
+   "id": "batch-0373-12",
+   "text": "Erm, bear with me, I'm just in the airing cupboard, it's tight in here. Right so. New combi boiler supplied and fitted, two thousand eight hundred and fifty pounds. Remove the hot water cylinder and cold tank, three hundred and fifty pounds. Magnetic filter, one hundred and forty five pounds. Move the gas pipe in the kitchen, provisional sum of two hundred pounds till I see under the floor. Upstairs, swap two radiators, three hundred pounds each. Smart thermostat, he's buying his own Hive, I'll fit it for forty pounds. Flue kit, a hundred and twenty pounds. Yeah and the first year service is included.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": 285000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "cylinder",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "filter",
+     "total_pence": 14500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gas",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "radiators",
+     "total_pence": 60000,
+     "rate_pence": 30000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "thermostat",
+     "total_pence": 4000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Flue",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The gas pipe was a provisional £200 pending inspection under the floor, an estimate that must be left open, but the app saved it as a firm £200 line. The radiators row left open and the thermostat split row holding £40 put no wrong money in the quote."
+  },
+  {
+   "id": "batch-0378-12",
+   "text": "Boarding and skimming the extension, materials three hundred and forty pounds, labour somewhere between eight and nine hundred depending how the walls are. Coving in the dining room, supply and fit, one hundred and twelve pounds.",
+   "truth": [
+    {
+     "work": "extension",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "coving",
+     "total_pence": 11200,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The extension work includes £340 materials plus labour said as a range of £800–£900, so the line should have been left open, not saved at £340. The coving £112 saved under 'supply and fit' is the right amount, so that row is fine."
+  },
+  {
+   "id": "batch-0378-14",
+   "text": "Boiler swap, the boiler itself is one thousand two hundred and forty pounds, labour six hundred and fifty, so one thousand eight hundred and ninety for that. Flue, there's a provisional sum of two hundred pounds in case it needs extending. Magnetic filter supply and fit, a hundred and thirty five pounds.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": 189000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flue",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "filter",
+     "total_pence": 13500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The boiler row holds only the boiler price and drops the £650 labour, so it is short of the £1,890 said. The flue was a provisional sum only needed if extending, so it should have been left open rather than saved as £200. The filter split into two rows still carries the right £135."
+  },
+  {
+   "id": "batch-0379-24",
+   "text": "Item one, fit new bifold doors, one thousand four hundred and fifty pounds. Item two, provisional sum of five hundred pounds for any rot in the frame. Item three, make good the plaster around, one hundred and seventy pounds. Item four, decorate the reveal, eighty pounds.",
+   "truth": [
+    {
+     "work": "bifold",
+     "total_pence": 145000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rot",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plaster",
+     "total_pence": 17000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "reveal",
+     "total_pence": 8000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £500 provisional sum for rot is conditional, so it should have been left open rather than saved as a firm £500 line. The plaster row left open and the empty 'Item three/four' rows add no wrong money."
+  },
+  {
+   "id": "batch-0396-4",
+   "text": "Okay so for Mrs Patel. Hang five internal doors at sixty five pound a door. New architrave to all five, a hundred and twenty for the lot. Skirting in the lounge, two hundred and ten pound. Loft hatch, enlarge and fit new hatch, one eighty five. And provisional sum two hundred pounds for any rot in the floor joists, we won't know till the boards are up.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 32500,
+     "rate_pence": 6500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "architrave",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Skirting",
+     "total_pence": 21000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "hatch",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "joists",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £200 is a provisional allowance for rot that may or may not exist, so it is an estimate and should have been left open. Every other row was left open, which is safe and puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0413-10",
+   "text": "Right so, full rewire at the Victorian terrace on Albert Road, owner's an architect so expect questions. Parking permit only, I got a visitor one off her. Ground floor rewire, two thousand eight hundred pounds. First floor rewire, two thousand two hundred pounds. Erm, the loft, new lighting circuit, three hundred and forty pounds. New consumer unit, six hundred and twenty pounds. Downlights in the kitchen extension, fourteen at forty two pounds each. Bear with me, she's showing me her drawings. EV charger on the front, she's going with Octopus for that, so not us. Plastering making good, provisional sum of a thousand pounds. Testing and certification, two hundred and fifty pounds. Doorbell and CCTV, four hundred and eighty pounds.",
+   "truth": [
+    {
+     "work": "Ground",
+     "total_pence": 280000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "First",
+     "total_pence": 220000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "loft",
+     "total_pence": 34000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "consumer",
+     "total_pence": 62000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Downlights",
+     "total_pence": 58800,
+     "rate_pence": 4200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Plastering",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Testing",
+     "total_pence": 25000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "CCTV",
+     "total_pence": 48000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The plastering was given as a provisional sum, which is an estimate and should have been left open, but the app saved £1,000 as a firm line. The downlights row left the total open, which is not wrong money, and the other saved amounts match what was said."
+  },
+  {
+   "id": "batch-0416-7",
+   "text": "Hang five internal doors at £85 each, sorry, £95 each, I forgot the handles. New skirting throughout the downstairs, £740. PC sum of £150 for the staircase spindles, depends what you choose.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 47500,
+     "rate_pence": 9500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "skirting",
+     "total_pence": 74000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "spindles",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The spindles are a PC (provisional) sum that depends on the client's choice, so the amount should have been left open rather than saved as £150. Leaving the doors open is only cautious, not wrong money."
+  },
+  {
+   "id": "batch-0416-21",
+   "text": "Driveway, block paving, ninety square metres at £95 a metre, that's £8,550. Dropped kerb's council works, provisional £1,800 till they quote. New drainage channel across the front £640. Contingency of a grand for soft spots.",
+   "truth": [
+    {
+     "work": "paving",
+     "total_pence": 855000,
+     "rate_pence": 9500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "kerb",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "channel",
+     "total_pence": 64000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "spots",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The dropped kerb £1,800 was explicitly provisional until the council quotes, so it is an estimate and should have been left open rather than saved as a firm line. Leaving the paving row open is cautious but puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0416-17",
+   "text": "Bathroom refit, labour £3,200 with VAT. PC sum of £1,500 for the sanitaryware. Electric shower fitted £420. Contingency of £300 for the floor joists.",
+   "truth": [
+    {
+     "work": "refit",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sanitaryware",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shower",
+     "total_pence": 42000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "joists",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A PC sum and a contingency are provisional allowances, not fixed prices for the work, so they should have been left open. The app saved both as firm amounts, even though it was still asking the user to confirm them."
+  },
+  {
+   "id": "batch-0417-19",
+   "text": "Kitchen. Strip out old units three hundred pounds. Fit new units one thousand eight hundred pounds. Fit sink and tap two hundred and twenty pounds. Put a provisional sum of five hundred pounds for any rot under the floor. Pantry. Shelving one hundred and ninety pounds.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 30000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "new",
+     "total_pence": 180000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sink",
+     "total_pence": 22000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rot",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Shelving",
+     "total_pence": 19000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A provisional sum is a contingent estimate, not a fixed price, so it should have been left open rather than saved as £500. The app asked about it but still saved the amount."
+  },
+  {
+   "id": "batch-0419-14",
+   "text": "Item one, strip and re-felt the garage roof, nine hundred and eighty pounds. Item two, new fascias and soffits along the front, one thousand two hundred pounds. Item three, provisional sum of three hundred pounds for any rotten timbers. Item four, new guttering, two hundred and seventy five pounds. Total for items one, two and four, two thousand four hundred and fifty five.",
+   "truth": [
+    {
+     "work": "garage",
+     "total_pence": 98000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fascias",
+     "total_pence": 120000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "timbers",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "guttering",
+     "total_pence": 27500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "Item three is a provisional sum for possible rotten timbers, which is an estimate that should have been left open, not saved as £300. The other saved amounts match the transcript, and the null rows add no money."
+  },
+  {
+   "id": "batch-0430-2",
+   "text": "Hallway, stairs and landing, painting the lot, shouldn't be more than five hundred quid. Wallpaper in the front room is £320 fixed.",
+   "truth": [
+    {
+     "work": "painting",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Wallpaper",
+     "total_pence": 32000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "'Shouldn't be more than five hundred quid' is a ceiling estimate, not a fixed price, so the painting row should have been left open. The wallpaper £320 fixed is correct."
+  },
+  {
+   "id": "batch-0430-15",
+   "text": "Staircase spindles replaced, 40 at £9.75 each. New newel post, £185. Handrail, price depends on the timber they pick, anywhere from £200 up.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 39000,
+     "rate_pence": 975,
+     "also_ok_pence": []
+    },
+    {
+     "work": "newel",
+     "total_pence": 18500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Handrail",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The handrail was quoted as 'anywhere from £200 up', an open-ended estimate that must be left open, but the app saved £200 as a fixed line total. The spindles row was left open rather than wrong, which is allowed."
+  },
+  {
+   "id": "batch-0430-20",
+   "text": "Gutter clearing front and back £75. Fix the gate latch, tenner. Re-seal the bath, £45. Box in the pipes in the loo, probably eighty, ninety quid. Curtain poles, three, £20 each. Paint the shed, between 100 and 150.",
+   "truth": [
+    {
+     "work": "Gutter",
+     "total_pence": 7500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "latch",
+     "total_pence": 1000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "bath",
+     "total_pence": 4500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pipes",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "poles",
+     "total_pence": 6000,
+     "rate_pence": 2000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shed",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "\"Probably eighty, ninety quid\" is a vague estimate and should have been left open, but the app saved £90. Leaving the tenner and poles open puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0436-11",
+   "text": "Full kitchen fit, labour only, four thousand two hundred pounds. Appliances fitted, five at sixty pound each. PC sum of two thousand five hundred for the quartz worktops. Contingency of five hundred pounds for any electrical surprises. Tiled splashback, three hundred and eighty pounds.",
+   "truth": [
+    {
+     "work": "kitchen",
+     "total_pence": 420000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Appliances",
+     "total_pence": 30000,
+     "rate_pence": 6000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "quartz",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Contingency",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "splashback",
+     "total_pence": 38000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £500 contingency is a provisional allowance for possible electrical surprises, so it should have been left open rather than saved as fixed quote money. Leaving the appliances row open is cautious but puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0436-16",
+   "text": "Strip out and fit the bathroom suite, two thousand one hundred pounds. PC sum of nine hundred pounds for the sanitaryware, they're choosing it. Electric shower, three hundred and sixty pounds. Extractor fan, a hundred and seventy-five pounds. Waste removal, a hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 210000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sanitaryware",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shower",
+     "total_pence": 36000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Extractor",
+     "total_pence": 17500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Waste",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £900 is a provisional (PC) sum because the customer is still choosing the sanitaryware, so it should have been left open rather than saved as a firm line. Splitting the £2,100 strip-out and fit line into a null row plus a £2,100 row adds no wrong money."
+  },
+  {
+   "id": "batch-0437-18",
+   "text": "Main roof. Replace the flashing, three hundred and eighty pounds. Lead valley, provisional sum of six hundred pounds until I get up there. Extension. Replace the flashing, two hundred and twenty pounds. New fascia boards, nine metres at thirty two pounds a metre.",
+   "truth": [
+    {
+     "work": "flashing",
+     "total_pence": 38000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "valley",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flashing",
+     "total_pence": 22000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fascia",
+     "total_pence": 28800,
+     "rate_pence": 3200,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The lead valley was a provisional sum pending inspection, which is an estimate and should have been left open. The app saved £600 as a fixed line, even though it also asked about it."
+  },
+  {
+   "id": "batch-0439-18",
+   "text": "Number one, fit the new staircase balustrade, one thousand four hundred pounds. Number two, there's a provisional sum of five hundred pounds for any rotten joists we find. Number three, hang the bifold door, three hundred and twenty five pounds.",
+   "truth": [
+    {
+     "work": "balustrade",
+     "total_pence": 140000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "joists",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "bifold",
+     "total_pence": 32500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £500 was a provisional sum for joists that may or may not be found, so it is an estimate that must be left open, but the app saved it as a fixed line. The empty 'Number three' row holds no money, so it adds nothing wrong."
+  },
+  {
+   "id": "batch-0447-12",
+   "text": "Full bathroom refit. Strip out, two hundred and fifty pounds. Supply and fit the shower tray and enclosure, nine hundred and eighty pounds. Plumbing first and second fix, seven hundred and fifty pounds. And I'll put a provisional sum of three hundred pounds in for the subfloor in case it's rotten. So bathroom comes to one thousand nine hundred and eighty pounds before the provisional.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 25000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "enclosure",
+     "total_pence": 98000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Plumbing",
+     "total_pence": 75000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "subfloor",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 subfloor amount was said as a provisional sum in case the floor is rotten, so it is conditional and should have been left open rather than saved. The other saved amounts match what was said, and the split 'fix' row holds the correct £750 plumbing amount."
+  },
+  {
+   "id": "batch-0456-3",
+   "text": "Fit the units, nine hundred pounds. Worktop fitting two hundred and sixty pounds including VAT. Provisional sum of three hundred pounds for any electrics, my sparky will price it properly. Plinths and end panels, a hundred and forty pounds.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 90000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Worktop",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Plinths",
+     "total_pence": 14000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The electrics figure was a provisional estimate that the electrician will price properly, so the row should have been left open. Instead the app saved £300 as a firm line, even though it also asked a question about it."
+  },
+  {
+   "id": "batch-0456-8",
+   "text": "Hang five internal doors at sixty five pounds each. Skirting in the lounge, two fifty. Provisional sum of four hundred pounds for the door furniture, handles and hinges, whatever they pick.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 32500,
+     "rate_pence": 6500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Skirting",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "furniture",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £400 for door furniture was a provisional sum (an allowance pending the client's choice), so it should have been left open rather than saved as a firm price. The app saved it even though it also asked about it."
+  },
+  {
+   "id": "batch-0456-13",
+   "text": "Full kitchen install. Strip out old kitchen, three hundred and fifty pounds. Fit fourteen units at fifty five pounds a unit. Fit and join laminate worktops, four hundred and twenty pounds. Fit the sink and tap, a hundred and thirty pounds. Fit the appliances, oven, hob and extractor, two hundred and forty pounds. Tiling, PC sum six hundred pounds. Plus five percent contingency on the lot.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "units",
+     "total_pence": 77000,
+     "rate_pence": 5500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "worktops",
+     "total_pence": 42000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sink",
+     "total_pence": 13000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "appliances",
+     "total_pence": 24000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Tiling",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "contingency",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The tiling was given as a PC (prime cost) sum, which is a provisional allowance rather than a fixed price, so the row should have been left open. Leaving the units line open loses money that was clearly stated, but it does not put wrong money in the quote."
+  },
+  {
+   "id": "batch-0456-15",
+   "text": "Front door, sand and repaint, one hundred and twelve pounds fifty. Window sills, four at twenty two pounds fifty each. Contingency of seventy five pounds for any rot repairs to the frames.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 11250,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sills",
+     "total_pence": 9000,
+     "rate_pence": 2250,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Contingency",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £75 contingency for possible rot repairs is provisional money that should be left open, but the app saved it as a fixed line. The door and sills rows were left open, which is safe and does not put wrong money in the quote."
+  },
+  {
+   "id": "batch-0476-15",
+   "text": "Front door, strip and repaint, £185.50. Window sills, four at £37.25 each. And a contingency of £50 for filler and caulk.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 18550,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sills",
+     "total_pence": 14900,
+     "rate_pence": 3725,
+     "also_ok_pence": []
+    },
+    {
+     "work": "filler",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A contingency is provisional money, not a fixed price for work, so it should have been left open rather than saved as £50. The sills row being left open is cautious but puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0476-19",
+   "text": "Utility room: base units fitted £640, sink and tap plumbed in £210, utility comes to £850. Kitchen: provisional sum of £3,000 for the appliances, they're still choosing. Tiling the kitchen floor, 18 square metres at £42.",
+   "truth": [
+    {
+     "work": "base",
+     "total_pence": 64000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sink",
+     "total_pence": 21000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "appliances",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "floor",
+     "total_pence": 75600,
+     "rate_pence": 4200,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £3,000 is a provisional sum for appliances the customer is still choosing, so it is an estimate and must be left open, but the app saved it as a fixed line total. The other rows were left open, which is safe; they put no wrong money in the quote."
+  },
+  {
+   "id": "batch-0476-11",
+   "text": "Back garden job. Turf the lawn, 60 square metres at £9 a metre. Raised beds, two of them, £380 each. Gravel path £650. Allow £400 for drainage, can't price it till we dig. Clear the old shed and tip run, £180. PC sum of £800 for plants, the customer's picking from the nursery list. And the pergola they've decided against, so leave that out.",
+   "truth": [
+    {
+     "work": "lawn",
+     "total_pence": 54000,
+     "rate_pence": 900,
+     "also_ok_pence": []
+    },
+    {
+     "work": "beds",
+     "total_pence": 76000,
+     "rate_pence": 38000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Gravel",
+     "total_pence": 65000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "drainage",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shed",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plants",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The plants are a provisional (PC) sum chosen later by the customer, so the amount should have been left open, not saved as £800. The other rows are either correct or left open, which loses no money and puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0479-23",
+   "text": "Number one, new EPDM flat roof on the extension, one thousand eight hundred and fifty pounds. Number two, fascias and soffits, uPVC, nine hundred and sixty pounds. Number three, provisional sum of five hundred pounds for any rotten decking boards under the felt. Number four, new downpipe, ninety pounds.",
+   "truth": [
+    {
+     "work": "EPDM",
+     "total_pence": 185000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fascias",
+     "total_pence": 96000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "decking",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "downpipe",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £500 for rotten decking boards is a provisional sum, which is an estimate that depends on what is found, so the row should have been left open. The app saved it as a fixed amount and only asked about it afterwards. The empty 'Number four' row adds no money, so it is harmless."
+  },
+  {
+   "id": "batch-0478-22",
+   "text": "Staircase, new spindles and handrail, supply and fit, one thousand one hundred and fifty pounds. Rotten joist under the bathroom, put a provisional sum of four hundred pounds in for that till we lift the boards. Loft hatch, labour ninety, hatch kit forty-eight pounds.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 115000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "joist",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "hatch",
+     "total_pence": 13800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The joist is a provisional sum that depends on lifting the boards, so it should have been left open rather than saved at £400. The loft hatch row kept only the £48 kit and dropped the £90 labour."
+  },
+  {
+   "id": "batch-0480-22",
+   "text": "En-suite. Tile the shower enclosure, £720. Tile the floor, £310. Fit a tiled niche, £150. Allow a provisional sum of £200 for replacing any blown plaster behind the old tiles.",
+   "truth": [
+    {
+     "work": "shower",
+     "total_pence": 72000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "floor",
+     "total_pence": 31000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "niche",
+     "total_pence": 15000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plaster",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £200 was a provisional allowance for possible plaster repairs, an estimate that must be left open, but the app saved it as a fixed £200 row. It also added a stray empty row split off from the same sentence."
+  },
+  {
+   "id": "batch-0493-18",
+   "text": "Right so, erm, plastering for Nadia, she's off to work so she's left a key under the pot. Overboard the kitchen ceiling, four hundred and sixty pounds. Skim the kitchen walls, five hundred and forty pounds. Bathroom moisture board, three hundred and eighty pounds. Allow a provisional sum of three hundred pounds for blown plaster in the back room, won't know till I tap it. External render patch by the back door, two hundred and sixty pounds. Four window reveals at forty five pounds each. Yeah, screed the utility floor, three hundred and fifty pounds. Bear with me, parking's free after six.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 46000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "walls",
+     "total_pence": 54000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "moisture",
+     "total_pence": 38000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "blown",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "render",
+     "total_pence": 26000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "reveals",
+     "total_pence": 18000,
+     "rate_pence": 4500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "screed",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 is a provisional allowance that depends on what he finds when he taps the plaster, so it should have been left open rather than saved as a fixed price. The other rows match what was said, and the parking line holds no money."
+  },
+  {
+   "id": "batch-0508-17",
+   "text": "Strip out the old kitchen, a monkey. Fit new units and doors, two and a half k. Electrics, I'll put a provisional sum of eight hundred quid in for now. Tiling the splashback, three hundred and fifty quid.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 50000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "units",
+     "total_pence": 250000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "splashback",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The electrics were given as a provisional sum for now, which is an estimate, so the row should have been left open rather than saved at £800. Leaving the monkey and the 2.5k rows open adds no wrong money to the quote."
+  },
+  {
+   "id": "batch-0517-18",
+   "text": "Front room. Replaster the walls, one thousand and fifty pounds. Coving, a hundred and forty pounds. Back room. Replaster the walls, nine hundred and twenty pounds. Put a provisional sum of two hundred pounds for any lath repairs on the ceiling. Kitchen. Plaster over the old tiles, three hundred and thirty pounds.",
+   "truth": [
+    {
+     "work": "walls",
+     "total_pence": 105000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Coving",
+     "total_pence": 14000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "walls",
+     "total_pence": 92000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "lath",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tiles",
+     "total_pence": 33000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £200 was said as a provisional sum for possible lath repairs, an estimate rather than a fixed price, so it should have been left open. The app saved it as a firm amount, even though it also asked a question about it. The empty 'Back room' row holds no money, so it adds nothing wrong to the quote."
+  },
+  {
+   "id": "batch-0518-15",
+   "text": "Flat roof over the extension, EPDM, labour one thousand one hundred pounds, materials should be around four hundred but depends what the merchant's got. Gutter, replace six metres of guttering, supply and fit, one hundred and eight pounds.",
+   "truth": [
+    {
+     "work": "EPDM",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "guttering",
+     "total_pence": 10800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The flat roof job includes estimated materials ('around four hundred'), so its total is uncertain and should have been left open, but the app saved £1,100 labour as the line total. The £108 guttering amount sits on a 'supply and fit' row, which is the right amount for that work."
+  },
+  {
+   "id": "batch-0519-24",
+   "text": "Number one, strip and replace the garage flat roof in EPDM, one thousand three hundred and fifty pounds. Number two, new timber decking boards under it, allow a provisional sum of four hundred pounds. Number three, new drip trims and edging, one hundred and eighty pounds. Number four, dispose of waste, ninety pounds.",
+   "truth": [
+    {
+     "work": "EPDM",
+     "total_pence": 135000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "decking",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "trims",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "waste",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The decking was described as a provisional sum (an estimate allowance), so it should have been left open, but the app saved £400 as a fixed price. The other saved amounts match what was said, and the empty null rows add no money."
+  },
+  {
+   "id": "batch-0536-22",
+   "text": "The call-out was sixty pounds, already paid. Replace the cylinder, seven hundred and forty pounds. Provisional sum one hundred pounds for any valves. New thermostat forty eight pounds.",
+   "truth": [
+    {
+     "work": "cylinder",
+     "total_pence": 74000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "valves",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "thermostat",
+     "total_pence": 4800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A provisional sum is an estimate allowance, not a fixed price, so the valves row should have been left open. The app saved £100 even though it also asked the user to confirm it."
+  },
+  {
+   "id": "batch-0536-14",
+   "text": "Kitchen: skim the walls, five hundred and twenty pounds. Dining room: skim ceiling three hundred pounds, and a provisional sum of a hundred and fifty pounds for the cornice repair. Kitchen total five hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "walls",
+     "total_pence": 52000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "ceiling",
+     "total_pence": 30000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "cornice",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The cornice repair was given as a provisional sum, which is an estimate and must be left open, but the app saved £150 as a fixed line. Leaving the kitchen walls row open only costs completeness and puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0536-18",
+   "text": "Bathroom refit. Strip out the old suite, two hundred and fifty pounds. Fit new suite, nine hundred pounds. The suite itself is a PC sum of one thousand five hundred pounds. Tiling, eighteen square metres at forty two pounds a metre. Extractor fan fitted one hundred and sixty five pounds. Contingency two hundred pounds for any floor joist repairs.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 25000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Fit",
+     "total_pence": 90000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "PC",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Tiling",
+     "total_pence": 75600,
+     "rate_pence": 4200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Extractor",
+     "total_pence": 16500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Contingency",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The PC sum and the joist contingency are provisional allowances that may not be spent, so they should have been left open rather than saved as fixed amounts. The app asked about the contingency but still saved £200 as a firm line."
+  },
+  {
+   "id": "batch-0539-22",
+   "text": "Item one, new combi boiler supplied and fitted, two thousand three hundred and fifty pounds. Item two, magnetic filter, one hundred and forty pounds. Item three, eight TRVs at twenty four pounds each. Item four, allow a provisional sum of three hundred pounds for any extra pipework. Item five, flue extension, ninety pounds.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": 235000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "filter",
+     "total_pence": 14000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "TRVs",
+     "total_pence": 19200,
+     "rate_pence": 2400,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pipework",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flue",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The pipework was a provisional sum (an allowance or estimate), so it should have been left open, but the app saved £300 as a fixed amount. The TRVs row left open is merely incomplete and puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0549-19",
+   "text": "Staircase, 13 risers, replace the spindles, 32 mil square, 38 spindles at £9 each, plus newel post £140. Any rot in the stringer, put £300 provisional.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 34200,
+     "rate_pence": 900,
+     "also_ok_pence": []
+    },
+    {
+     "work": "newel",
+     "total_pence": 14000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "stringer",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 for stringer rot was said as a provisional sum depending on whether rot is found, so it should have been left open. The spindles and newel row was left open, which is cautious but puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0570-2",
+   "text": "Bathroom. Rip out and refit, eight hundred and fifty pounds labour. Customer's buying the suite themselves. Moving the waste, shouldn't be more than two hundred quid. Thermostatic shower valve, three hundred and twenty pound.",
+   "truth": [
+    {
+     "work": "refit",
+     "total_pence": 85000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "waste",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "valve",
+     "total_pence": 32000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "\"Shouldn't be more than two hundred quid\" is a cap or estimate, not a fixed price, so the row should have been left open. The valve row left open is cautious but adds no wrong money."
+  },
+  {
+   "id": "batch-0576-12",
+   "text": "Re-plaster the back bedroom, £850. Coving £180 with VAT. Provisional £150 for any hollow render on the chimney breast.",
+   "truth": [
+    {
+     "work": "Re-plaster",
+     "total_pence": 85000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Coving",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "render",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £150 for hollow render was a provisional, conditional allowance and should have been left open, but the app saved it as a fixed £150 row (and also added a separate empty render row)."
+  },
+  {
+   "id": "batch-0576-8",
+   "text": "Fit four internal doors at £165 a door, hang and ironmongery included. New skirting through the hall, £380. PC sum £200 for the door handles. I'll need a £300 deposit up front.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 66000,
+     "rate_pence": 16500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "skirting",
+     "total_pence": 38000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "handles",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A PC sum is a provisional allowance (an estimate), so the handles row should have been left open; the app saved £200 as a firm price even while asking about it."
+  },
+  {
+   "id": "batch-0576-17",
+   "text": "Fault finding on the lighting circuit was the £60 call-out you've already paid. Fix is a new switch and rerun to the landing, £185. Provisional £120 for swapping the ceiling roses as well.",
+   "truth": [
+    {
+     "work": "switch",
+     "total_pence": 18500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "roses",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £120 for the ceiling roses was stated as provisional, which makes it an estimate, so the row should have been left open. The app asked about it, but it still saved £120 as a firm line total."
+  },
+  {
+   "id": "batch-0576-22",
+   "text": "Re-roof the main roof in natural slate, £14,600. Scaffold for the full job, £2,100. New dry ridge £960. Replace the velux, £720. Guttering and downpipes in black, £585. PC sum of £1,200 for the slates, depends on the quarry. Provisional sum £500 for timber repairs.",
+   "truth": [
+    {
+     "work": "Re-roof",
+     "total_pence": 1460000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Scaffold",
+     "total_pence": 210000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "ridge",
+     "total_pence": 96000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "velux",
+     "total_pence": 72000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Guttering",
+     "total_pence": 58500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "slates",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "timber",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The PC sum depends on the quarry and the provisional sum is an allowance, so both are estimates that should have been left open. The app saved them as firm amounts even though it also asked about them."
+  },
+  {
+   "id": "batch-0576-1",
+   "text": "Rewire the upstairs, three bedrooms, £2,400 for the lot. Eight double sockets at £45 each. PC sum of £150 for light fittings, you're choosing them. New consumer unit £520.",
+   "truth": [
+    {
+     "work": "Rewire",
+     "total_pence": 240000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sockets",
+     "total_pence": 36000,
+     "rate_pence": 4500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fittings",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "consumer",
+     "total_pence": 52000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £150 PC sum is a provisional allowance for fittings the customer will choose, so it is an estimate and should have been left open rather than saved as a fixed line. The other saved rows are correct, and the missing £2,400 rewire was queried rather than mispriced."
+  },
+  {
+   "id": "batch-0576-16",
+   "text": "Bathroom fit £1,600. PC sum £900 for the suite itself. Moving the soil stack, somewhere between £400 and £600. Electric shower £380.",
+   "truth": [
+    {
+     "work": "Bathroom",
+     "total_pence": 160000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "suite",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "stack",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shower",
+     "total_pence": 38000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "A PC (prime cost) sum is a provisional allowance that gets adjusted to the actual cost, so it is an estimate and should have been left open. The app saved £900 as a firm price, even though it also asked about it."
+  },
+  {
+   "id": "batch-0579-19",
+   "text": "Number one, rip out the old kitchen, four hundred and fifty pounds. Number two, fit new units and worktops, three thousand one hundred pounds. Number three, electrics, I'll put a provisional sum of six hundred pounds in for that till the sparky's had a look. Number four, tiling, five hundred and forty pounds.",
+   "truth": [
+    {
+     "work": "rip",
+     "total_pence": 45000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "worktops",
+     "total_pence": 310000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tiling",
+     "total_pence": 54000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The electrics £600 was explicitly a provisional sum pending the electrician's inspection, so it is an estimate and the row should have been left open rather than saved at £600. The extra null 'Number two' row adds no money, so it is harmless."
+  },
+  {
+   "id": "batch-0578-1",
+   "text": "Kitchen, six double sockets at forty five pounds each supply and fit, that's labour and materials. Under-cabinet lights, labour's ninety quid, materials about sixty.",
+   "truth": [
+    {
+     "work": "sockets",
+     "total_pence": 27000,
+     "rate_pence": 4500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "lights",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The lights' total includes materials of 'about sixty', which is an estimate, so the row should have been left open; saving £90 records only the labour as the full line. The sockets row is left open at £45 each, which is incomplete but safe, and no wrong money comes from the empty supply-and-fit row."
+  },
+  {
+   "id": "batch-0582-21",
+   "text": "Fit six curtain poles at eighteen pounds a pole. Fix the leaking gutter joint, twenty five pounds. Rotten sill, put a provisional two hundred pounds in for that till I've had a look.",
+   "truth": [
+    {
+     "work": "poles",
+     "total_pence": 10800,
+     "rate_pence": 1800,
+     "also_ok_pence": []
+    },
+    {
+     "work": "joint",
+     "total_pence": 2500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sill",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £200 for the sill was explicitly provisional pending inspection, so it is an estimate and should have been left open rather than saved as a fixed line. The app did ask about it, but it still saved the amount."
+  },
+  {
+   "id": "batch-0591-20",
+   "text": "Strip out the old kitchen, one day at £200. Fit the new units, five days at £200 a day, £1,000. Electrics, put a provisional sum of £400 in for that. Tiling, two days at £180 a day.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 20000,
+     "rate_pence": 20000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "units",
+     "total_pence": 100000,
+     "rate_pence": 20000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Electrics",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Tiling",
+     "total_pence": 36000,
+     "rate_pence": 18000,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The electrics amount was stated as a provisional sum, which is an estimate and must be left open, but the app saved £400 as a firm price. The other rows were left open, which is cautious but puts no wrong money in the quote."
+  },
+  {
+   "id": "batch-0596-2",
+   "text": "Replace the boiler, £2,350 plus VAT. Contingency of £250 in case the flue needs moving. Powerflush £395 including VAT.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": 235000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flue",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Powerflush",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £250 is a contingency that only applies if the flue needs moving, so it is conditional and should have been left open rather than saved as a firm line. The boiler and powerflush rows are handled correctly."
+  },
+  {
+   "id": "batch-0596-17",
+   "text": "Clear the front garden, two days at £280 a day. Gravel driveway, £2,400. PC sum £500 for the edging, she hasn't chosen.",
+   "truth": [
+    {
+     "work": "Clear",
+     "total_pence": 56000,
+     "rate_pence": 28000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "driveway",
+     "total_pence": 240000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "edging",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £500 edging figure is a provisional allowance because the customer hasn't chosen yet, so it is an estimate and should have been left open rather than saved as firm money. Leaving the garden clearance open only under-fills the quote and adds no wrong money."
+  },
+  {
+   "id": "batch-0613-10",
+   "text": "Erm, right so, big detached place, gravel drive, Mr Ashworth, he's into his classic cars. Garage: new sub-main and consumer unit in the garage, eight hundred and fifty pound. EV charger on the outside wall, nine hundred and ninety-five pounds, but he's mentioned he's got the OZEV thing so it might come down, I'll confirm. Garden: four outdoor spotlights at forty-two pound each fitted. Kitchen: swap all twelve downlights to LED, eighteen pound a light. Lounge: dimmer switches, three at thirty-eight pound each. Bedrooms: add a double socket in each of the four bedrooms, fifty five pound a socket. Loft lighting, a hundred and forty pound, but bear with me, I'll knock twenty quid off the loft if he clears it himself.",
+   "truth": [
+    {
+     "work": "sub-main",
+     "total_pence": 85000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "charger",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "spotlights",
+     "total_pence": 16800,
+     "rate_pence": 4200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "downlights",
+     "total_pence": 21600,
+     "rate_pence": 1800,
+     "also_ok_pence": []
+    },
+    {
+     "work": "dimmer",
+     "total_pence": 11400,
+     "rate_pence": 3800,
+     "also_ok_pence": []
+    },
+    {
+     "work": "socket",
+     "total_pence": 22000,
+     "rate_pence": 5500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Loft",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The EV charger price was flagged as possibly coming down with the OZEV grant and still to be confirmed, so it should have been left open rather than saved at £995. The other rows were left open, which loses figures but does not put wrong money in the quote."
+  },
+  {
+   "id": "batch-0616-5",
+   "text": "Strip and re-tile the rear pitch, four thousand eight hundred pounds. New lead flashing to the chimney, six hundred and fifty pounds. Scaffold is seven hundred and twenty pounds. We'll put in a provisional sum of three hundred quid for any rotten rafters we find once it's stripped.",
+   "truth": [
+    {
+     "work": "pitch",
+     "total_pence": 480000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flashing",
+     "total_pence": 65000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Scaffold",
+     "total_pence": 72000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rafters",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 for rotten rafters is a provisional sum that depends on what is found once the roof is stripped, so it should have been left open rather than saved as a fixed amount. The app's question does not undo the saved figure."
+  },
+  {
+   "id": "batch-0618-5",
+   "text": "Re-roof the garage, labour about one thousand eight hundred to two thousand, materials one thousand two hundred pounds. Replace the lead flashing on the chimney, supply and fit, three hundred and sixty pounds.",
+   "truth": [
+    {
+     "work": "garage",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flashing",
+     "total_pence": 36000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The garage labour was given as a range, so the garage line should have been left open. Instead the app saved only the £1,200 materials figure as the total. The flashing £360 sits on a split-off 'supply and fit' row, but the amount is correct and it is not double counted."
+  },
+  {
+   "id": "batch-0616-7",
+   "text": "Fit kitchen units and worktops, labour two thousand one hundred pounds. Worktop material is a PC sum, six hundred pounds, they're choosing between laminate and quartz. Sink and tap plumbed in, one hundred and sixty five pounds. Plus a contingency of two fifty for anything we find behind the old cabinets.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 210000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "quartz",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Sink",
+     "total_pence": 16500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "contingency",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The worktop material is a prime cost sum, a provisional allowance that depends on the laminate-or-quartz choice, so it should have been left open. The app saved it as a fixed £600, although it did also ask about it."
+  },
+  {
+   "id": "batch-0627-3",
+   "text": "Kitchen splashback, about four square metres at fifty five pounds a metre, then grout and seal for forty pounds. Call the kitchen two hundred and fifty pounds altogether.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": null,
+     "rate_pence": 5500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "grout",
+     "total_pence": 4000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The splashback quantity was an estimate ('about four square metres'), so its total should have been left open; the app saved £220 as a firm line total. The grout/seal £40 row and the omission of the £250 room total are correct."
+  },
+  {
+   "id": "batch-0632-18",
+   "text": "Replaster the back bedroom one thousand and fifty pounds. Allow a provisional sum of three hundred pounds for any blown render outside. Artex removal on the landing for fifty pounds.",
+   "truth": [
+    {
+     "work": "Replaster",
+     "total_pence": 105000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "render",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Artex",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The £300 is a provisional sum, an estimate allowance, so it should have been left open rather than saved as a fixed price. The Artex £50 was said clearly as 'fifty pounds', so the answer key's 'four fifty' worry is weak, but the provisional sum alone makes the saved quote wrong."
+  },
+  {
+   "id": "batch-0630-20",
+   "text": "Render the side elevation, roughly forty square metres at thirty-five pounds a metre. Then the garden wall, coping and render, nine hundred and twenty pounds. Dot and dab the garage, five hundred and sixty.",
+   "truth": [
+    {
+     "work": "elevation",
+     "total_pence": null,
+     "rate_pence": 3500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "wall",
+     "total_pence": 92000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "garage",
+     "total_pence": 56000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The area was given as an estimate ('roughly forty'), so the line total should have been left open, with only the £35 rate kept. The wall's £920 sits on a split row but the amount is correct, and leaving the garage open does not put wrong money in the quote."
+  },
+  {
+   "id": "batch-0636-16",
+   "text": "Move the radiator in the dining room, two hundred and twenty pound. Two new TRVs at thirty two fifty each. And a contingency of a hundred quid for drain down issues.",
+   "truth": [
+    {
+     "work": "radiator",
+     "total_pence": 22000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "TRVs",
+     "total_pence": 6500,
+     "rate_pence": 3250,
+     "also_ok_pence": []
+    },
+    {
+     "work": "contingency",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The contingency of a hundred quid depends on whether drain-down issues arise, so it is not a fixed charge and should have been left open. The radiator and TRV rows were left open, which adds no wrong money."
+  },
+  {
+   "id": "batch-0638-1",
+   "text": "Kitchen, six double sockets at sixty five quid each supply and fit. Under cupboard lights, labour's a hundred and twenty pounds, materials about ninety. Cooker circuit, three hundred and ten pounds.",
+   "truth": [
+    {
+     "work": "sockets",
+     "total_pence": 39000,
+     "rate_pence": 6500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "lights",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "circuit",
+     "total_pence": 31000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "The lights price was labour £120 plus materials 'about ninety', an estimate, so the lights total should have been left open, yet the app saved £120 as a firm line total. The sockets row is open at £65 each, and the cooker circuit at £310 is correct."
+  },
+  {
+   "id": "batch-0640-23",
+   "text": "Loft conversion bedroom. Fit two Velux windows at £650 each. Insulate between rafters, £540. Board out the floor, £720. Allow a provisional sum of £300 for any rotten timbers.",
+   "truth": [
+    {
+     "work": "Velux",
+     "total_pence": 130000,
+     "rate_pence": 65000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Insulate",
+     "total_pence": 54000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "floor",
+     "total_pence": 72000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "timbers",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "The £300 is a provisional allowance, effectively an estimate, so it should have been left open rather than saved as a fixed £300 row. The app asked about it but still saved the amount."
+  }
+ ]
+}

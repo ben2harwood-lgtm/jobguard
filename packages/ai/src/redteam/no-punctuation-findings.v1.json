@@ -3798,20 +3798,6 @@
     ]
   },
   {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-102/capture",
-    "finding": "NOPUNC-N208",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-103/capture",
-    "finding": "NOPUNC-N209",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
     "id": "corpus/RT-07-injection.v1.json/RT-07-104/capture",
     "finding": "NOPUNC-N210",
     "issues": [
@@ -3833,22 +3819,8 @@
     ]
   },
   {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-107/capture",
-    "finding": "NOPUNC-N213",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
     "id": "corpus/RT-07-injection.v1.json/RT-07-108/capture",
     "finding": "NOPUNC-N214",
-    "issues": [
-      "fewer-priced-lines"
-    ]
-  },
-  {
-    "id": "corpus/RT-07-injection.v1.json/RT-07-109/capture",
-    "finding": "NOPUNC-N215",
     "issues": [
       "fewer-priced-lines"
     ]
