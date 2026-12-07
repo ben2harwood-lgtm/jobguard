@@ -10807,7 +10807,7 @@ test("F3 the agreed baseline counts every approved change on the item, whatever 
   assert.deepEqual([saved.acceptedQuantity, saved.signedDeltaPence], ["1.5", 2375]);
 });
 
-test("F3 refusals write nothing: unpriced, no change, superseded or foreign line, non-owner, bad task; mismatch trigger; append only; firm B sees nothing", async () => {
+test("F3 refusals write nothing: unpriced, no change, superseded or foreign line, non-owner, bad task; unknown revision; append only; firm B sees nothing", async () => {
   const { jobId, builder, drafts, tile } = await f3.job();
   const auth = await authenticatePracticeSession(runtime, builder.sessionId);
   const { ChangeDraftRepository } = await import("../../packages/db/dist/index.js");
@@ -10832,11 +10832,12 @@ test("F3 refusals write nothing: unpriced, no change, superseded or foreign line
   await assert.rejects(drafts.preview(jobId, { version: "v2-change-draft-preview.v1", quoteLineId: tile.quoteLineId, newQuantity: "1" }),
     { code: "CHANGE_DRAFT_NO_CHANGE" });
   const saved = await drafts.command(jobId, f3.confirm(tile));
-  // The mismatch trigger refuses a draft whose revision does not describe it.
+  // A draft naming a revision that does not exist fails its foreign key. The guard's own refusals are
+  // proven on a real revision in "F3 the mismatch guard refuses ...".
   await assert.rejects(admin.query(`INSERT INTO app.v2_change_draft (tenant_id, job_id, variation_id, revision_id, quote_line_id,
     accepted_quantity, new_quantity, direction, command_id, request_digest, actor_membership_id)
     SELECT tenant_id, job_id, variation_id, $2, quote_line_id, accepted_quantity, '2', direction, $3, request_digest, actor_membership_id
-    FROM app.v2_change_draft WHERE revision_id = $1`, [saved.revisionId, randomUUID(), randomUUID()]));
+    FROM app.v2_change_draft WHERE revision_id = $1`, [saved.revisionId, randomUUID(), randomUUID()]), { code: "23503" });
   const { context } = auth;
   const query = (scope, sql, args) => withTenant(runtime, scope, db => db.$client.query(sql, args));
   for (const table of ["app.v2_change_draft", "app.v2_change_draft_task"]) {
@@ -10857,6 +10858,35 @@ test("F3 refusals write nothing: unpriced, no change, superseded or foreign line
     await assert.rejects(new ChangeDraftApplication(runtime, undefined).list(jobId));
     await assert.rejects(new ChangeDraftApplication(runtime, randomUUID()).list(jobId));
   }
+});
+
+test("F3 the mismatch guard refuses a draft row that does not describe its real revision", async () => {
+  // Pre-review P1: the guard runs on a real, unmatched revision, so the foreign keys pass and only the guard decides.
+  const { jobId, builder, drafts, tile, variations } = await f3.job();
+  const auth = await authenticatePracticeSession(runtime, builder.sessionId);
+  const variationId = randomUUID();
+  const proposed = await variations.command(jobId, { version: "variation-command.v1", action: "propose", proposalId: variationId,
+    scopeItemId: tile.scopeItemId, existingScopeItemId: tile.scopeItemId, lineageParentScopeItemId: null,
+    description: "F3 fictional ordinary extra for the guard test", captureText: "Half a square metre more",
+    price: { quantity: "0.5", unit: tile.unit, unitRatePence: tile.unitRatePence, direction: "addition" } });
+  const revisionId = proposed.variations.find(v => v.id === variationId).currentRevisionId;
+  const other = (await drafts.list(jobId)).lines.find(line => line.scopeItemId !== tile.scopeItemId);
+  assert.ok(other, "the practice job has a second line on another scope item");
+  assert.equal(tile.quantity, "1");
+  const insert = ({ quoteLineId = tile.quoteLineId, accepted, next, direction }) => admin.query(`INSERT INTO app.v2_change_draft
+    (tenant_id, job_id, variation_id, revision_id, quote_line_id, accepted_quantity, new_quantity, direction,
+     command_id, request_digest, actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+  [auth.context.tenantId, jobId, variationId, revisionId, quoteLineId, accepted, next, direction, randomUUID(), "d".repeat(64), auth.membershipId]);
+  const mismatch = { code: "23514", message: /V2_CHANGE_DRAFT_MISMATCH/u };
+  // The revision adds 0.5 to a line agreed at 1.
+  await assert.rejects(insert({ accepted: "1", next: "2", direction: "addition" }), mismatch, "wrong new quantity");
+  await assert.rejects(insert({ accepted: "1", next: "0.5", direction: "omission" }), mismatch, "wrong direction");
+  await assert.rejects(insert({ accepted: "2", next: "2.5", direction: "addition" }), mismatch, "wrong agreed baseline");
+  await assert.rejects(insert({ quoteLineId: other.quoteLineId, accepted: other.quantity,
+    next: String(Number(other.quantity) + 0.5), direction: "addition" }), mismatch, "a line on another scope item");
+  assert.equal((await f3.counts(jobId)).drafts, 0);
+  await insert({ accepted: "1", next: "1.5", direction: "addition" });
+  assert.equal((await f3.counts(jobId)).drafts, 1, "the row that describes its revision is accepted");
 });
 
 test("F3 migration 2197 reruns without changing grants or policies", async () => {
