@@ -316,10 +316,10 @@ export function rateAfter(after: string): RegExpExecArray | null {
   return rateQualifier.exec(after);
 }
 // The other end of a range or alternative said after the amount: "£400 to £500", "fifty pounds or sixty".
-const rangePhrase = `(?:\\d[\\d,.]*|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12})`;
+const rangePhrase = `(?:\\d[\\d,.]*|(?:${gluedNumber}|a|${numberWord})(?:[\\s-]+(?:(?:and|an['’]?)\\s+)?(?:${gluedNumber}|${numberWord}|hundred|hunner|thousand)){0,12})`;
 // Only an amount counts as the other end: "to a high standard" or "to one coat" is not a range. A bare number counts
 // at the end of the clause or before the total words ("five hundred pounds or six for the whole job").
-const rangeAfter = new RegExp(`^\\s*(?:-|–|—|to|or)\\s*(?:£\\d|${rangePhrase}\\s*(?:pounds|quid|k|grand|hundred|thousand)(?![\\p{L}])|${rangePhrase}\\s*(?:$|(?=(?:for|all in|in total|altogether)(?![\\p{L}]))))`, "iu");
+const rangeAfter = new RegExp(`^\\s*(?:-|–|—|to|or)\\s*(?:£\\d|${rangePhrase}\\s*(?:pounds|quid|k|grand|hundred|hunner|thousand)(?![\\p{L}])|${rangePhrase}\\s*(?:$|(?=(?:for|all in|in total|altogether)(?![\\p{L}]))))`, "iu");
 // A hedge word qualifying the amount itself: "about 500", "roughly £500", "500 or so". "Tile around the bath" is a place.
 const hedgeWords = "about|around|roughly|approximately|approx|say|reckon|maybe|give or take|call it|ballpark|somewhere near|in the region of|circa|probably|(?:an?\\s+)?estimate(?:d)?(?:\\s+of)?|(?:a\\s+)?budget of|allow|allowance(?: of)?|provisionally";
 const hedgeBefore = new RegExp(`\\b(?:${hedgeWords})\\.?[\\s,]*$`, "iu");

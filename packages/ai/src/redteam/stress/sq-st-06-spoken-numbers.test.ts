@@ -105,6 +105,10 @@ describe("SQ-ST-06 glued amounts read like spaced ones", () => {
     "Fit the door for fourhundred to fivehundred pounds.", "Fit the door for fivehundred to fourhundred pounds.",
     "Fit the door for fourhundred or fivehundred pounds.", "Fit the door for fourhunner to fivehunner pounds.",
     "Fit the door for four hundred to fivehundred pounds.", "Fit the door for fourhundred - fivehundred pounds.",
+    // Desktop review #1307 round 3: the trailing end may be dialect or glued, with the currency said only on the first.
+    "Fit the door for two hunner pounds or three hunner.", "Fit the door for two hunner pounds to three hunner.",
+    "Fit the door for twohundred pounds or threehundred.", "Fit the door for a hunner pounds or a hunner an' fifty.",
+    "Fit the door for £200 or three hunner.", "Fit the door for two hunner quid or threehunner.",
   ])("leaves a glued range open: %s", async text => {
     const got = await savedQuote(text);
     expect(got.lines.map(line => line.total)).toEqual([null]);
