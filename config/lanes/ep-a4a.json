@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-a4a": {
+      "branches": [
+        "claude/ep-a4a-41auxy"
+      ],
+      "note": "EP-A4a: freeze the contractor authority model (roles, permissions, matrix, scope shape, every contractorPermits decision, principal types). Tests and a fixture only; no behaviour change, no migration.",
+      "allow": [
+        "docs/contracts/contractor-authority-freeze-v1.md",
+        "packages/core/src/contractor-authority-grid.ts",
+        "packages/core/src/contractor-authority-freeze.test.ts",
+        "packages/core/src/contractor-authority-freeze-v1.json",
+        "apps/api/src/contractor/authority-principal-freeze.test.ts"
+      ]
+    }
+  }
+}
