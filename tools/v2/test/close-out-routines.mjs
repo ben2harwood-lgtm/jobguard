@@ -6,21 +6,22 @@ import { mainDefinition } from "./main-routines.mjs";
 
 const practice = "'11111111-1111-4111-8111-111111111111'::uuid";
 /** A V2 close-out transaction: the signed-in person's own linked credential, set only by V2's close-out commands,
- * is a live credential of this transaction's firm. Main's commands never set it. */
-export const v2CloseOutCredential = "app.v2_work_plan_editor(nullif(current_setting('app.v2_practice_credential',true),''))";
+ * is a live credential of this transaction's firm held by an owner (app.v2_close_out_owner, 2201). Main's commands
+ * never set it. */
+export const v2CloseOutOwner = "app.v2_close_out_owner()";
 /**
  * "not the demo database" becomes "not the demo database, and not the V2 database for the practice tenant". A
  * session-path routine (`session`) also needs a V2 close-out transaction; the worker's routines have no session.
  */
 const refuse = (tenant, { distinct = false, session = true } = {}) => {
   const not = distinct ? " IS DISTINCT FROM " : "<>";
-  const credential = session ? ` OR ${v2CloseOutCredential} IS NULL` : "";
+  const credential = session ? ` OR NOT ${v2CloseOutOwner}` : "";
   return [`current_database()${not}'jobguard_synthetic_demo'`,
     `(current_database()${not}'jobguard_synthetic_demo' AND (current_database()${not}'jobguard_v2_local' OR ${tenant} IS DISTINCT FROM ${practice}${credential}))`];
 };
 /** "the demo database" (these two already require the practice tenant beside it) also allows a V2 close-out transaction. */
 const allow = ["current_database()='jobguard_synthetic_demo'",
-  `(current_database()='jobguard_synthetic_demo' OR (current_database()='jobguard_v2_local' AND ${v2CloseOutCredential} IS NOT NULL))`];
+  `(current_database()='jobguard_synthetic_demo' OR (current_database()='jobguard_v2_local' AND ${v2CloseOutOwner}))`];
 
 /** 2201: what the final account, its lock, Final Check and the final invoice reach. */
 export const finalCheckRoutines = {
