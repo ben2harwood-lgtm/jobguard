@@ -10,8 +10,6 @@
         "packages/ai/src/redteam/stress/saved.ts",
         "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.test.ts",
         "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.v1.json",
-        "packages/ai/src/redteam/corpus/RT-11-totals-currency-units.v1.json",
-        "docs/testing/spoken-quote-hardening/FINDINGS.md",
         "docs/fixtures/ai/golden-run.v1.json"
       ]
     }

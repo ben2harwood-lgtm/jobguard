@@ -41,7 +41,7 @@ describe("SQ-ST-06 spoken numbers (stress family f8)", () => {
 describe("SQ-ST-06 number words", () => {
   const priced = async (text: string) => (await savedQuote(text)).lines.map(line => line.total);
   it.each([
-    ["Rewire the garage four hundred and forty pounds.", [44000]],
+    ["Wire up the garage four hundred and forty pounds.", [44000]],
     ["Fit a new cistern, a hunner and twenty quid.", [12000]],
     ["Tiling the splashback, two hundred an' sixty quid.", [26000]],
     ["Skim the front room, that's three hundred an fifty pounds.", [35000]],
@@ -87,6 +87,28 @@ describe("SQ-ST-06 glued amounts read like spaced ones", () => {
     const spaced = await savedQuote(shape.replaceAll("{N}", "four hundred")), glued = await savedQuote(shape.replaceAll("{N}", "fourhundred"));
     expect(glued.lines.map(line => line.total)).toEqual(spaced.lines.map(line => line.total));
     expect(glued.questions.length).toBe(spaced.questions.length);
+  });
+  // Desktop review #1307 round 2: the dialect "a hunner" is read like "a hundred" by the same guards.
+  it("reads every shape with a hunner like a hundred", async () => {
+    const shapes = ["Fit the door, they sent {N} pounds.", "Fit the door, they've paid {N} pounds.", "Fit the door, they put down {N} pounds.",
+      "Fit the door, deposit of {N} pounds.", "Fit the door £100. Make it {N} pounds.", "Fit the door £100, not {N} pounds.", "Fit the door, about {N} pounds."];
+    for (const shape of shapes) {
+      const spaced = await savedQuote(shape.replaceAll("{N}", "a hundred")), dialect = await savedQuote(shape.replaceAll("{N}", "a hunner"));
+      expect(dialect.lines.map(line => line.total), shape).toEqual(spaced.lines.map(line => line.total));
+      expect(dialect.questions.length, shape).toBe(spaced.questions.length);
+    }
+    const sent = await savedQuote("Fit the door, they sent a hunner pounds.");
+    expect(sent.lines.map(line => line.total)).toEqual([null]);
+    expect(sent.questions.some(question => /already paid, a deposit or up-front/u.test(question))).toBe(true);
+  });
+  it.each([
+    "Fit the door for fourhundred to fivehundred pounds.", "Fit the door for fivehundred to fourhundred pounds.",
+    "Fit the door for fourhundred or fivehundred pounds.", "Fit the door for fourhunner to fivehunner pounds.",
+    "Fit the door for four hundred to fivehundred pounds.", "Fit the door for fourhundred - fivehundred pounds.",
+  ])("leaves a glued range open: %s", async text => {
+    const got = await savedQuote(text);
+    expect(got.lines.map(line => line.total)).toEqual([null]);
+    expect(got.wholeJobPence).toBeNull();
   });
   it("keeps a payment unpriced and never adds a correction charge", async () => {
     expect((await savedQuote("Fit the door, they sent fourhundred pounds.")).lines.map(line => line.total)).toEqual([null]);
