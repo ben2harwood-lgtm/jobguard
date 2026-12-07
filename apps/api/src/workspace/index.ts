@@ -158,3 +158,5 @@ export * from "./stock.application.js";
 export * from "./afternoon-check.application.js";
 // V2-E8: tomorrow's crew lists.
 export * from "./crew-day-list.application.js";
+// V2-K8: builder-only hire application.
+export { HireApplication, type HireItem, type HireTask } from "./hire.application.js";
