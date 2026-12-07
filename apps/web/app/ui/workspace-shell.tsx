@@ -1,4 +1,5 @@
 "use client";
+import { V2JobProfit } from "./v2-job-profit";
 import { SimulationFeeStatements } from "./simulation-fee-statements";
 import { PracticeFacts } from "./practice-facts";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -119,6 +120,7 @@ export function WorkspaceShell({jobId,initialPricing=false,designed=false}:{jobI
    <PracticeJourney jobId={jobId} status={capture.status} onSavedLabel={setCompletionLabel} onNavigate={navigateSection}/>
    </>)}
    <JobParties designed={designed} jobId={jobId}/>
+   <V2JobProfit key={`profit:${jobId}`} jobId={jobId}/>
    {/* The same saved status removes pre-live proof and enables the editor proof slot. */}
    <section id="scope" tabIndex={-1}><div id="quote" tabIndex={-1}><ReviewProposal designed={designed} key={jobId} result={capture} initialPricing={pricing} sectionNavigationKey={fragment} sectionView={fragment==="#scope"?"scope":pricing?"pricing":undefined} proofStage={hasStartedWork(capture.status)?undefined:null} beforeProof={<><JobWorkState jobId={jobId}/><JobDiary key={`diary:${jobId}`} jobId={jobId} extrasHref="#variations-title"/><CustomerMessages key={`messages:${jobId}`} jobId={jobId}/></>} beforeInvoices={<FinalCheckReveal jobId={jobId}/>} practiceTools={null} onSnapshot={acceptSnapshot} onScope={snapshot=>{if(snapshot.jobId!==currentJobId.current)return;acceptSnapshot(snapshot);setFragment("#scope");history.replaceState(null,"",`${location.pathname}${location.search}#scope`);}} back={()=>location.assign("/jobs")}/></div></section>
    {legacy(<>
