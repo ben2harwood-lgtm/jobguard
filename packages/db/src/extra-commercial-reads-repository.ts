@@ -70,7 +70,9 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     WHERE s.tenant_id=$1 AND s.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR s.variation_id=$3)`, "t.variation_id,t.id"],
   ["bindings", `SELECT b.variation_id,b.id,b.logical_revision,b.source_kind,b.sor_revision_id,b.actor_membership_id,b.server_recorded_at,
      coalesce(s.net_pence,r.signed_delta_pence) net_pence,coalesce(v2.server_recorded_at,p.server_recorded_at) basis_at,
-     coalesce(v2.pricing_basis,p.pricing_basis) basis_kind,v2.quote_method basis_method,v2.sor_version_id basis_sor_version_id,v2.sor_code basis_sor_code
+     coalesce(v2.pricing_basis,p.pricing_basis) basis_kind,v2.quote_method basis_method,v2.sor_version_id basis_sor_version_id,v2.sor_code basis_sor_code,
+     v2.coverage basis_coverage,v2.unit basis_unit,v2.instructed_quantity basis_instructed_quantity,v2.claimed_quantity basis_claimed_quantity,v2.priced_quantity basis_priced_quantity,
+     v2.adjustment_numerator::text basis_adjustment_numerator,v2.adjustment_denominator::text basis_adjustment_denominator,v2.net_pence basis_net_pence
     FROM app.extra_approval_revision_binding b
     LEFT JOIN app.extra_sor_revision s ON(s.tenant_id,s.id)=(b.tenant_id,b.sor_revision_id)
     LEFT JOIN app.variation_revision r ON(r.tenant_id,r.job_id,r.id)=(b.tenant_id,b.job_id,b.variation_revision_id)
@@ -174,6 +176,23 @@ function derivationInvoice(facts: Row[], m: Row) {
     .sort((a, b) => ((a.recorded_us as string) < (b.recorded_us as string) ? -1 : (a.recorded_us as string) > (b.recorded_us as string) ? 1 : 0) || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
 }
 
+/**
+ * The claimed figures for the extra as it is priced now: the current binding's v2 rate-code basis (a free-text extra priced
+ * against a selected code, or a revision that changed the quantity), else the SOR revision the current binding prices, else
+ * the extra's original SOR capture. The same rule as the rate item, so `claimed` and `rateItem` describe one price.
+ */
+function claimedOf(current: Row | undefined, sor: Row[]) {
+  if (current?.basis_sor_code) return { coverage: current.basis_coverage, rateCode: current.basis_sor_code, unit: current.basis_unit,
+    instructedQuantity: current.basis_instructed_quantity ?? null, claimedQuantity: current.basis_claimed_quantity, pricedQuantity: current.basis_priced_quantity,
+    adjustment: { numerator: String(current.basis_adjustment_numerator), denominator: String(current.basis_adjustment_denominator) }, netPence: Number(current.basis_net_pence) };
+  // A current price that is neither a rate-code basis nor an SOR revision (a surveyor quote) has no claimed figures: the original
+  // capture is no longer the price.
+  if (current && current.source_kind !== "server_sor") return null;
+  const s = (current?.sor_revision_id ? sor.find(x => x.id === current.sor_revision_id) : undefined) ?? sor[0];
+  return s ? { coverage: s.coverage, rateCode: s.sor_code, unit: s.unit, instructedQuantity: s.instructed_quantity ?? null, claimedQuantity: s.claimed_quantity, pricedQuantity: s.quantity,
+    adjustment: { numerator: String(s.adjustment_numerator), denominator: String(s.adjustment_denominator) }, netPence: Number(s.net_pence) } : null;
+}
+
 async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], extra: string | null) {
   const raw = (await db.$client.query<{ facts: Record<string, Row[]> }>(FACTS_STATEMENT, [tenant, jobs, extra])).rows[0]!.facts;
   const set = (name: string) => revive(raw[name] ?? []);
@@ -201,7 +220,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
       const ownMatches = lineMatches.filter(m => derivationInvoice(billingFacts, m) === m.fact_id);
       const lineAllocations = allocations.filter(a => ownMatches.some(m => a.run_job_id === m.job_id && a.run_source === m.source
         && a.run_invoice_number === m.invoice_number && a.external_invoice_line_id === m.external_invoice_line_id));
-      return { row: e, id, jobId: e.job_id as string, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null,
+      return { row: e, id, jobId: e.job_id as string, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null, claimed: claimedOf(current, sr.get(id) ?? []),
         requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [], evidence: re.get(r.id as string) ?? null }) as Row & { steps: Row[]; escalations: Row[]; evidence: Row | null }), links: lk.get(id) ?? [],
         entitlement: en.get(id)?.[0] ?? null, decisions: de.get(id) ?? [],
         duplicateLinks: duplicateLinks.filter(l => l.duplicate_id === id || l.canonical_id === id),
@@ -367,7 +386,7 @@ export class ExtraCommercialReadRepository {
   /** F1: what was ordered against what is claimed, the rate item, versions, duplicates; S2 fields are explicit not_recorded. */
   async entitlementContext(context: VerifiedTenantContext, session: string, jobId: string, extraId: string, options: { clientContractId?: string } = {}) {
     return this.read(context, session, "entitlement_context", jobId, extraId, async (_db, scope, facts) => {
-      const e = facts.extras[0]!, binding = e.bindings.at(-1) ?? null, s = e.sor, item = e.rateItem, contract = e.contract;
+      const e = facts.extras[0]!, binding = e.bindings.at(-1) ?? null, item = e.rateItem, contract = e.contract;
       if (!contract) throw new ExtraCommercialReadError("NOT_FOUND");
       const state = entitlementState(e), latestRequest = e.requests.at(-1) ?? null;
       const groups = scope.jobs.find(j => j.jobId === e.jobId)!.duplicateGroups.filter(g => g.extras.some(x => x.extraId === e.id));
@@ -375,8 +394,7 @@ export class ExtraCommercialReadRepository {
         version: "extra-entitlement-context.v1", environment: "synthetic_demo", jobId: e.jobId, extraId: e.id,
         extra: { description: e.row.description, rateCode: e.row.sor_code ?? null, raisedAt: iso(e.row.raised_at) },
         originOrder: orderRevision(e, "originRevision"), currentOrder: orderRevision(e, "currentRevision"), orderRevisionCurrent: e.row.origin_revision_id === e.row.current_revision_id,
-        claimed: s ? { coverage: s.coverage, rateCode: s.sor_code, unit: s.unit, instructedQuantity: s.instructed_quantity ?? null, claimedQuantity: s.claimed_quantity, pricedQuantity: s.quantity,
-          adjustment: { numerator: String(s.adjustment_numerator), denominator: String(s.adjustment_denominator) }, netPence: Number(s.net_pence) } : notRecorded("CC-S1"),
+        claimed: e.claimed ?? notRecorded("CC-S1"),
         rateItem: item ? { rateListVersionId: item.version_id, rateListReference: item.reference, effectiveFrom: item.effective_from, code: item.code, description: item.description, unit: item.unit, ratePence: Number(item.rate_pence) } : null,
         contract: { clientContractId: contract.contract_id, versionId: contract.id, revision: Number(contract.revision), ruleVersionId: contract.rule_version_id, ruleRevision: Number(contract.rule_revision) },
         currentBinding: binding ? { bindingId: binding.id, logicalRevision: Number(binding.logical_revision), sourceKind: binding.source_kind, netPence: num(binding.net_pence), basis: basis(binding) } : null,
