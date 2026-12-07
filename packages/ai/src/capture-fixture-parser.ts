@@ -1289,7 +1289,12 @@ const partBefore = new RegExp(`(?<![\\p{L}])(?:${partStrong}(?:\\s{1,3}(?:is|are
 const partAfter = new RegExp(`${partFigure}\\s{1,3}(?:for\\s+(?:the\\s+)?)?(?:parts|materials|labou?r|in\\s+fittings|for\\s+clips)(?![\\p{L}])`, "giu");
 // A row that begins with a part: "labour's £3,200", "paint's on me at £95", "and materials £40".
 const partLead = new RegExp(`^[\\s,]{0,4}(?:(?:and|plus|then)\\s{1,3})?(?:${partBefore.source}|${partAfter.source})`, "iu");
-const partWord = new RegExp(`(?<![\\p{L}])(?:${partStrong}|${partNoun})(?![\\p{L}])`, "iu");
+const partStrongWord = new RegExp(`(?<![\\p{L}])${partStrong}(?![\\p{L}])`, "iu");
+const partNounWord = new RegExp(`(?<![\\p{L}])${partNoun}(?![\\p{L}])`, "iu");
+// A part word in a price's own clause: labour, materials or parts anywhere; a part noun only after the clause's first
+// word, which is the work verb in "then paint wall £300" (a job of its own, not the paint).
+const partSaid = (clause: string) => partStrongWord.test(clause)
+  || partNounWord.test(clause.replace(/^[\s,.;:]*(?:(?:then|and|so|also|next|plus)\s+)*[\p{L}'’-]+/iu, ""));
 const wholeSaid = new RegExp(`(?:\\bso(?:\\s+that['’]?s)?|\\btotal(?:\\s+of)?|\\ball\\s+told|\\btogether|\\bcomes\\s+to|\\bmaking)[\\s,]+(?:it['’]?s\\s+|that['’]?s\\s+)?$`, "iu");
 const figureWords = new RegExp(`(?<![\\p{L}\\d])${partFigure}`, "giu");
 function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, lines: L[],
@@ -1324,23 +1329,31 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     const sentenceStart = Math.max((ends.filter(end => end < from).at(-1) ?? -1) + 1, from - 300, earlier);
     const to = Math.min(sentenceEnd, nextStart ?? text.length, span.end + 300);
     const window = text.slice(sentenceStart, to), at = sentenceStart;
-    spokenCorrection.lastIndex = 0;
-    if (spokenCorrection.test(window) || !partBefore.test(window) && !partAfter.test(window)) { partBefore.lastIndex = 0; partAfter.lastIndex = 0; return; }
+    if (!partBefore.test(window) && !partAfter.test(window)) { partBefore.lastIndex = 0; partAfter.lastIndex = 0; return; }
     partBefore.lastIndex = 0; partAfter.lastIndex = 0;
+    // Desktop review #1314 P1-3: a correction inside the parts ("labour £120, paint's £40, sorry £50") never leaves one
+    // half saved; the line stays open (and no stated whole is promoted).
+    spokenCorrection.lastIndex = 0;
+    const corrected = spokenCorrection.test(window);
+    spokenCorrection.lastIndex = 0;
     // Pre-review #1314 P1-1: this row's own price must itself be said as a part ("labour £540"); a row priced as a whole
     // ("fit outside light £120") next to another job's parts keeps its own price and never takes their whole.
     const own = { start: span.start - at, end: span.end - at };
     const saidBefore = amounts(window.slice(0, own.start)).reduce((last, amount) => Math.max(last, amount.index + amount.text.length), 0);
     if (![...window.matchAll(partBefore), ...window.matchAll(partAfter)].some(match => match.index <= own.start && match.index + match[0].length >= own.end)
-      && !partWord.test(window.slice(saidBefore, own.end))) return;
+      && !partSaid(window.slice(saidBefore, own.end))) return;
     // Two figures at least: a part and something else (another part, or a price).
     const figures = [...window.matchAll(figureWords)].filter(match => /\d|pounds?|quid|hundred|thousand|grand|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/iu.test(match[0]));
     // "plus a few quid for clips", "materials I'll price when I've measured": a part said without a figure counts too.
     const unpriced = /\b(?:a\s+few\s+(?:quid|pounds|bob)|a\s+bit\s+(?:extra|more|on\s+top))\b/iu.test(window)
       || new Set([...window.matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
-    if (figures.length < 2 && !unpriced) return;
+    if (figures.length < 2 && !unpriced && !corrected) return;
     const said = amounts(window);
-    const whole = said.filter(amount => amount.pence !== null && amount.index >= from - at && wholeSaid.test(window.slice(Math.max(0, amount.index - 30), amount.index))
+    // Desktop review #1314 P1-1: a whole is a line total, so a row with its own count ("two doors at £50 each") stays open.
+    const counted = line.quantity.value !== null && Number(line.quantity.value) !== 1;
+    const whole = corrected || counted ? undefined : said.filter(amount => amount.pence !== null && amount.index >= from - at
+      // Desktop review #1314 P1-2: the shared amount guards (minimum, rates, conditions …) apply to a stated whole too.
+      && !saidAmountOpen(window.slice(0, amount.index), window.slice(amount.index + amount.text.length)) && wholeSaid.test(window.slice(Math.max(0, amount.index - 30), amount.index))
       && said.every(other => other === amount || other.pence === null || other.pence < amount.pence!)
       // "so £2,190, but I'll knock ten percent off": a whole said with a discount, condition or estimate stays open.
       // Pre-review #1314 P2-2: "£420 labour plus £85 paint, so £505" is a whole; "plus", VAT or a deposit only after it is not.

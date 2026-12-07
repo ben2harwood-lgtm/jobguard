@@ -60,6 +60,27 @@ describe("SQ-ST-07 part price rules", () => {
     for (const whole of [80000, 16000, 50000, 27000, 47000]) expect(got.totals).not.toContain(whole);
   });
 
+  // Desktop review #1314: a counted row, a qualified whole and a correction inside the parts all stay open.
+  it.each([
+    "Paint the kitchen labour £120, paint's £40, so £160 minimum. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, sorry £50. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, so £160 a day. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, so £160 if they want gloss. Paint the hall, a hundred pounds.",
+  ])("leaves the parts open: %s", async text => {
+    expect((await read(text)).totals).toEqual([null, null, 10000]);
+  });
+
+  it("never multiplies a stated whole by a row's own count", async () => {
+    const got = await savedQuote("Paint two doors at £50 each, paint's £20, so £120. Paint the hall, a hundred pounds.");
+    expect(got.lines.map(line => line.total)).not.toContain(24000);
+    expect(got.lines.map(line => line.total)).toContain(10000);
+    expect(got.lines.find(line => /paint's/u.test(line.description))?.total ?? null).toBeNull();
+  });
+
+  it("saves a plain stated whole as the line total", async () => {
+    expect((await read("Paint the kitchen labour £120, paint's £40, so £160. Paint the hall, a hundred pounds.")).totals).toEqual([16000, null, 10000]);
+  });
+
   it.each([
     ["Fit the architrave, labour only, £120. Paint the hall, a hundred pounds.", 12000],
     ["Supply and fit the radiator, £300. Paint the hall, a hundred pounds.", 30000],
