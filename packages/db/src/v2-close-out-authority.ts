@@ -39,14 +39,14 @@ export function v2CloseOutPool(pool: Pool, credential: string): Pool {
 }
 
 /**
- * On jobguard_v2_local, main's final-account lock and lock-bound invoice refuse (42501) unless the transaction
- * carries a live linked credential of this firm, which only V2's close-out sets. On any other database it never
+ * On jobguard_v2_local, main's final-account lock, lock-bound invoice and Final Check request refuse (42501) unless
+ * the transaction carries a live linked credential of this firm held by an owner (app.v2_close_out_owner, 2201),
+ * which only V2's close-out sets. On any other database it never
  * refuses and runs nothing but `current_database()`.
  */
 export async function assertV2CloseOutOnV2Database(client: Pick<PoolClient, "query">): Promise<void> {
   const v2 = (await client.query<{ v2: boolean }>("SELECT current_database()='jobguard_v2_local' AS v2")).rows[0]?.v2 === true;
   if (!v2) return;
-  const allowed = (await client.query<{ ok: boolean }>(
-    "SELECT app.v2_work_plan_editor(nullif(current_setting('app.v2_practice_credential',true),'')) IS NOT NULL AS ok")).rows[0]?.ok === true;
+  const allowed = (await client.query<{ ok: boolean }>("SELECT app.v2_close_out_owner() AS ok")).rows[0]?.ok === true;
   if (!allowed) throw Object.assign(new Error("FORBIDDEN"), { code: "42501" });
 }

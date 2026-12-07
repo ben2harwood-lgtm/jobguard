@@ -10712,10 +10712,13 @@ test("Q74 parity: the live V2 catalog holds main's bodies with only the predicat
   const resolver = await q74Catalog("app.v2_job_proof_session_digest");
   assert.deepEqual([resolver.owner, resolver.prosecdef, resolver.proconfig, resolver.acl],
     ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"], "{jobguard_migration=X/jobguard_migration}"]);
+  const owner = await q74Catalog("app.v2_close_out_owner");
+  assert.deepEqual([owner.owner, owner.prosecdef, owner.proconfig, owner.acl], ["jobguard_migration", true,
+    ["search_path=pg_catalog, pg_temp"], "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"]);
 });
 
 test("Q74: 2201 does nothing outside the V2 database and is safe to run twice", async () => {
-  const names = [...Object.keys(q74Routines), q74Proof.name, "app.v2_job_proof_session_digest"];
+  const names = [...Object.keys(q74Routines), q74Proof.name, "app.v2_job_proof_session_digest", "app.v2_close_out_owner"];
   const before = await Promise.all(names.map(q74Catalog));
   await admin.query(q74Sql);
   await admin.query(q74Sql);
@@ -10817,6 +10820,32 @@ test("Q74 authority: main's build, lock, statement and Final Check refuse the V2
     });
     if (refused) await assert.rejects(read, { code: "42501" }, label); else await read;
   }
+});
+
+test("Q74 owner only: a linked member who isn't an owner can't close out, and nothing is written", async () => {
+  const { app, draftJob, sessionId, account } = await q74ReadyToLock();
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const credential = createHash("sha256").update(sessionId).digest("hex");
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [credential]);
+  const owner = () => withTenant(runtime, context, async ({ $client: client }) => {
+    await client.query("SELECT set_config('app.v2_practice_credential', $1, true)", [credential]);
+    return (await client.query("SELECT app.v2_close_out_owner() AS ok")).rows[0].ok;
+  }).then(value => value, error => error);
+  assert.equal(await owner(), true);
+  const before = { money: await k5bMoney(draftJob), effects: await effectCounts() };
+  await admin.query("UPDATE app.membership SET role = 'finance' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  try {
+    const outcome = await owner();
+    assert.ok(outcome === false || outcome instanceof Error, `a non-owner's credential: ${outcome}`);
+    await assert.rejects(app.closeOut.command(draftJob, q74LockCommand(account)));
+    await assert.rejects(app.closeOut.command(draftJob, { version: "final-account.assemble.v1", commandId: randomUUID(),
+      expectedRevision: account.revision }));
+    assert.deepEqual({ money: await k5bMoney(draftJob), effects: await effectCounts() }, before);
+  } finally {
+    await admin.query("UPDATE app.membership SET role = 'owner' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  }
+  assert.equal(await owner(), true, "restored");
 });
 
 test("Q74 firm B gets 404 on the close-out route and nothing is written; a customer or a signed-in person outside practice gets 401", async () => {

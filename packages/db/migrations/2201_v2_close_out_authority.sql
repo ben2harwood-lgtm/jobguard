@@ -12,7 +12,8 @@
 -- digest and re-checks it through lp6, which refuses a namespace by design ("NON-CREDENTIALS", 0741). V2's
 -- resolver takes no namespace on trust: it needs the signed-in person's own linked credential, set for this
 -- transaction only by V2's close-out commands, which must pass app.v2_work_plan_editor (a live linked credential
--- of this firm) and match the transaction's firm key. A namespace digest alone, or no credential, is refused.
+-- of this firm held by an owner, app.v2_close_out_owner) and match the transaction's firm key. A namespace digest
+-- alone, no credential, or a non-owner's credential is refused.
 -- Main's commands never set it, so main's final account, lock and proof commands still refuse a V2 session.
 -- Parity, catalog and authority tests: "Q74" in tools/v2/seed.integration.test.mjs; the bodies come from
 -- tools/v2/test/close-out-routines.mjs. Main's databases: a no-op. Main's migration files are not changed.
@@ -27,6 +28,25 @@ BEGIN
     RETURN;
   END IF;
 
+  -- V2's close-out authority: this transaction carries a linked credential (set only by V2's close-out) that is a
+  -- live credential of this firm (app.v2_work_plan_editor). That is an owner's by construction: main's
+  -- app.linked_practice_parent (reached through linked_practice_authority) refuses a credential unless its identity
+  -- membership and its app.membership row are role 'owner', not revoked and not expired (0765). Close-out, lock, the
+  -- Final Check request and issue so follow main's owner rule; the seed test "Q74 owner only" proves a demoted
+  -- member is refused. Runtime may ask it.
+CREATE OR REPLACE FUNCTION app.v2_close_out_owner() RETURNS boolean
+ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE credential text:=nullif(current_setting('app.v2_practice_credential',true),'');
+BEGIN
+ IF current_database()<>'jobguard_v2_local' OR credential IS NULL OR credential !~ '^[0-9a-f]{64}$' THEN RETURN false; END IF;
+ RETURN app.v2_work_plan_editor(credential) IS NOT NULL;
+EXCEPTION WHEN invalid_authorization_specification THEN RETURN false;
+END
+$$;
+  ALTER FUNCTION app.v2_close_out_owner() OWNER TO jobguard_migration;
+  REVOKE ALL ON FUNCTION app.v2_close_out_owner() FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_close_out_owner() TO jobguard_runtime;
+
   -- V2's proof session digest. Owned by jobguard_migration, which owns job_proof_authority; nobody else may run it.
 CREATE OR REPLACE FUNCTION app.v2_job_proof_session_digest() RETURNS text
  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -34,7 +54,7 @@ DECLARE b jsonb:=app.bound_context_reader(); credential text:=nullif(current_set
 BEGIN
  IF current_database()<>'jobguard_v2_local' OR b IS NULL
   OR (b->>'tenant_id')::uuid IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid
-  OR credential IS NULL OR credential !~ '^[0-9a-f]{64}$' OR app.v2_work_plan_editor(credential) IS NULL
+  OR NOT app.v2_close_out_owner()
  THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  SELECT x.owner_digest INTO d FROM app.linked_practice_authority(credential) x;
  IF d IS NULL OR app.current_firm_profile_key() IS DISTINCT FROM 'practice:'||d THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
@@ -55,7 +75,7 @@ BEGIN
   OR c-ARRAY['version','action','commandId','includesElectricalWork']<>'{}'::jsonb
   OR c->>'commandId' IS NULL OR c->>'commandId' !~ '^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$' OR jsonb_typeof(c->'includesElectricalWork') IS DISTINCT FROM 'boolean'
  THEN RAISE EXCEPTION 'INVALID_COMMAND' USING ERRCODE='22023'; END IF;
- IF (current_database()<>'jobguard_synthetic_demo' AND (current_database()<>'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid OR app.v2_work_plan_editor(nullif(current_setting('app.v2_practice_credential',true),'')) IS NULL)) THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF (current_database()<>'jobguard_synthetic_demo' AND (current_database()<>'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_close_out_owner())) THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  cid:=(c->>'commandId')::uuid; c:=jsonb_set(c,'{commandId}',to_jsonb(cid::text)); digest:=app.final_lock_hash(jsonb_build_object('jobId',j,'actorId',a,'command',c));
  PERFORM pg_advisory_xact_lock(hashtextextended('watchdog-command-id:'||t::text||':'||cid::text,0));
  SELECT * INTO prior FROM app.command_receipt WHERE tenant_id=t AND command_id=cid;
@@ -111,7 +131,7 @@ DECLARE t uuid:=(b->>'tenant_id')::uuid; a uuid:=(b->>'actor_id')::uuid; practic
 BEGIN
  IF b IS NULL OR t IS NULL OR a IS NULL OR j IS NULL
   OR b IS DISTINCT FROM app.bound_context_reader()
-  OR (current_database() IS DISTINCT FROM 'jobguard_synthetic_demo' AND (current_database() IS DISTINCT FROM 'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid OR app.v2_work_plan_editor(nullif(current_setting('app.v2_practice_credential',true),'')) IS NULL))
+  OR (current_database() IS DISTINCT FROM 'jobguard_synthetic_demo' AND (current_database() IS DISTINCT FROM 'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_close_out_owner()))
   OR current_setting('transaction_isolation') IS DISTINCT FROM 'read committed'
   OR NOT pg_has_role(session_user,'jobguard_runtime','USAGE')
   OR t IS DISTINCT FROM nullif(current_setting('app.tenant_id',true),'')::uuid
@@ -271,7 +291,7 @@ BEGIN
  party_snapshot:=app.require_current_job_parties(p_tenant,p_job);
  -- Resolve only after authorization, ownership, gates and replay returns.
  IF p_tenant='11111111-1111-4111-8111-111111111111'::uuid
-  AND (current_database()='jobguard_synthetic_demo' OR (current_database()='jobguard_v2_local' AND app.v2_work_plan_editor(nullif(current_setting('app.v2_practice_credential',true),'')) IS NOT NULL)) THEN
+  AND (current_database()='jobguard_synthetic_demo' OR (current_database()='jobguard_v2_local' AND app.v2_close_out_owner())) THEN
   -- Only a protected blank-firm binding can supply a saved name.
   IF app.current_firm_profile_key() IS NOT NULL THEN
    issuer_name:=coalesce(app.job_saved_firm_name(p_job),'Fictional Builder Ltd');
@@ -448,7 +468,7 @@ BEGIN
  IF (lp5_claim->>'kind')='replay' THEN PERFORM app.final_check_require_invoice_actor(p_tenant,p_job,p_actor); RETURN (lp5_claim->'result'); END IF;
  -- Resolve only after authorization, ownership, gates and replay returns.
  IF p_tenant='11111111-1111-4111-8111-111111111111'::uuid
-  AND (current_database()='jobguard_synthetic_demo' OR (current_database()='jobguard_v2_local' AND app.v2_work_plan_editor(nullif(current_setting('app.v2_practice_credential',true),'')) IS NOT NULL)) THEN
+  AND (current_database()='jobguard_synthetic_demo' OR (current_database()='jobguard_v2_local' AND app.v2_close_out_owner())) THEN
   -- Only a protected blank-firm binding can supply a saved name.
   IF app.current_firm_profile_key() IS NOT NULL THEN
    issuer_name:=coalesce(app.job_saved_firm_name(p_job),'Fictional Builder Ltd');
