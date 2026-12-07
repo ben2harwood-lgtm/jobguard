@@ -46,16 +46,25 @@ export class SwapTellApplication {
     const replayed = await this.swaps.replay(context, jobId, this.sessionId, commandId, digest);
     if (replayed) return replayed;
 
-    const { plan, swap: proposal, edits } = await this.check.proposeSwap(jobId,
-      { version: "v2-afternoon-check-swap.v1", ...swap }, now);
-    const task = (scopeItemId: string, key: string) => plan.tasks.find(entry => entry.scopeItemId === scopeItemId && entry.key === key);
-    const moved = task(swap.scopeItemId, swap.taskKey);
-    const brought = task(proposal.withScopeItemId, proposal.withTaskKey);
-    if (!moved || !brought) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
-    return this.swaps.apply(context, jobId, this.sessionId, {
-      commandId, digest, quoteRevisionId: plan.quoteRevisionId, planVersion: swap.planVersion, edits,
-      trades: [...new Set([moved.trade, brought.trade])],
-      broughtForward: { scopeItemId: brought.scopeItemId, taskKey: brought.key, title: brought.title, date: proposal.toDate },
-    });
+    try {
+      const { plan, swap: proposal, edits } = await this.check.proposeSwap(jobId,
+        { version: "v2-afternoon-check-swap.v1", ...swap }, now);
+      const task = (scopeItemId: string, key: string) => plan.tasks.find(entry => entry.scopeItemId === scopeItemId && entry.key === key);
+      const moved = task(swap.scopeItemId, swap.taskKey);
+      const brought = task(proposal.withScopeItemId, proposal.withTaskKey);
+      if (!moved || !brought) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
+      return await this.swaps.apply(context, jobId, this.sessionId, {
+        commandId, digest, quoteRevisionId: plan.quoteRevisionId, planVersion: swap.planVersion, edits,
+        trades: [...new Set([moved.trade, brought.trade])],
+        broughtForward: { scopeItemId: brought.scopeItemId, taskKey: brought.key, title: brought.title, date: proposal.toDate },
+      });
+    } catch (error) {
+      // The same command racing itself: the other request may have applied this swap between our replay read and the
+      // check. Its record, read again, is the answer; without one the refusal stands.
+      if (!(error instanceof WorkPlanError)) throw error;
+      const applied = await this.swaps.replay(context, jobId, this.sessionId, commandId, digest);
+      if (applied) return applied;
+      throw error;
+    }
   }
 }

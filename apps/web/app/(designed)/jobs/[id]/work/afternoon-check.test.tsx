@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCheckView, isTold, toldText } from "./afternoon-check";
+import { isCheckView, isTold, toldLink, toldText } from "./afternoon-check";
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const scopeItemId = "00000000-0000-4000-8000-000000000010";
@@ -35,5 +35,13 @@ describe("V2-E6 apply and tell", () => {
     expect(toldText(told)).toBe("Swapped. 1 crew brief updated. The customer was asked how to get in on 11 Dec (practice catcher only).");
     expect(toldText({ ...told, outcome: { ...told.outcome, briefs: [], briefsLeft: 2, access: { asked: false } } }))
       .toBe("Swapped. 2 trades still need a brief made. The customer has no practice email, so access for 11 Dec is listed as an open question for you to chase.");
+  });
+
+  it("keeps the customer's practice reply link from the first apply, and nothing else", () => {
+    const path = "/reply/abcdefghijklmnopqrstuvwxyz0123456789-_ABCDE";
+    expect(toldLink({ ...told, replyPath: path })).toBe(path);
+    expect(toldLink(told)).toBeNull();
+    for (const replyPath of ["https://example.com/reply/abcdefghijklmnopqrstuvwxyz", "/reply/short", "/reply/../jobs/x?y=abcdefghijklmnop", 5])
+      expect(toldLink({ ...told, replyPath })).toBeNull();
   });
 });

@@ -31,6 +31,11 @@ export function isTold(value: unknown): value is Told {
     && typeof body.outcome.access?.asked === "boolean";
 }
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+/** The customer's reply link, as the route returns it on the first apply (a replay has none: only its hash is stored). */
+export function toldLink(value: unknown) {
+  const path = (value as { replyPath?: unknown } | null)?.replyPath;
+  return typeof path === "string" && /^\/reply\/[A-Za-z0-9_-]{16,}$/.test(path) ? path : null;
+}
 export function toldText({ workday, outcome }: Told) {
   const { briefs, briefsLeft, access } = outcome;
   return ["Swapped.",
@@ -49,7 +54,7 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   const [view, setView] = useState<CheckView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [told, setTold] = useState<string | null>(null);
+  const [told, setTold] = useState<{ text: string; link: string | null } | null>(null);
   const reads = useRef(0);
   const pending = useRef<{ key: string; commandId: string } | null>(null);
   const path = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/afternoon-check`;
@@ -94,8 +99,8 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
         pending.current = null;
         setProblem(null);
         const body: unknown = await response.json().catch(() => null);
-        setTold(isTold(body) ? toldText(body) : "Swapped.");
-        // The plan card and the crew briefs reread the plan; this card rereads the check.
+        setTold({ text: isTold(body) ? toldText(body) : "Swapped.", link: toldLink(body) });
+        // The plan card and the crew briefs reread the plan, the replies card rereads its questions; this card rereads the check.
         for (const name of [PLAN_SAVED_EVENT, JOB_SAVED_EVENT]) window.dispatchEvent(new CustomEvent(name, { detail: { jobId } }));
       } else {
         // A refusal is final for this command; a server failure keeps it so the retry is the same command.
@@ -116,7 +121,9 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   return <Card title="Tomorrow" {...sub !== undefined && { sub }} id="afternoon-check">
     <div className="card-body" data-testid="afternoon-check">
       {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
-      {told && <div role="status" data-testid="swap-told"><Note>{told}</Note></div>}
+      {told && <div role="status" data-testid="swap-told"><Note>{told.text}</Note>
+        {told.link && <p>Practice only: <a href={told.link} target="_blank" rel="noreferrer" data-testid="swap-told-link">open the
+          customer&apos;s reply page</a>.</p>}</div>}
       {view && !view.planMade && <p>Make the plan first, then tomorrow&apos;s tasks show here.</p>}
       {view?.planMade && view.tasks.length === 0 && <p>No tasks are planned for {day(view.workday)}.</p>}
       {view && view.tasks.length > 0 && <ul className="list">

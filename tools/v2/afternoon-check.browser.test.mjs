@@ -121,6 +121,13 @@ for (const width of [360, 1280]) {
       // only on the customer's access answer the swap just asked for, and the hall has moved on.
       await expect(card.getByTestId("swap-told")).toContainText("Swapped.");
       await expect(card.getByTestId("swap-told")).toContainText("access");
+      // The reply link the swap made is shown once, on the first apply, when the customer has a practice email.
+      const told = await saved.json();
+      const shownLink = card.getByTestId("swap-told-link");
+      if (told.outcome.access.asked) {
+        await expect(shownLink).toHaveAttribute("href", told.replyPath);
+        assert.match(told.replyPath, /^\/reply\/[A-Za-z0-9_-]{43}$/u);
+      } else await expect(shownLink).toHaveCount(0);
       await expect(rows).toHaveCount(1, { timeout: 30_000 });
       await expect(rows.first()).toContainText(job.shelf.title);
       await expect(rows.first()).toContainText(`Waiting to confirm access: We now plan ${job.shelf.title}`);

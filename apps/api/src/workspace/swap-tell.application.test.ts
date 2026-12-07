@@ -72,6 +72,19 @@ describe("V2-E6 apply and tell application (fake repositories)", () => {
     expect(apply).toHaveBeenCalledTimes(2);
   });
 
+  it("answers a retry that lost the race to its own first request with that request's record, not a conflict", async () => {
+    // A finds no record; B applies the swap; A's check then sees the moved plan (version 5) and refuses it.
+    replay.mockResolvedValueOnce(null).mockResolvedValueOnce({ commandId, replayed: true, workday: "2026-12-11", outcome: {} } as never);
+    vi.mocked(WorkPlanRepository.prototype.readCurrent).mockResolvedValue({ jobId: job, quoteRevisionId, version: 5, scopeItems: [],
+      unplanned: [], tasks: [task(tiling, "tile", "tiling", "2026-12-15"), task(painting, "skirting", "decorating", "2026-12-11")] } as never);
+    await expect(app().apply(job, command, now)).resolves.toMatchObject({ replayed: true });
+    expect(replay).toHaveBeenCalledTimes(2);
+    expect(apply).not.toHaveBeenCalled();
+    // With no record behind it, the refusal stands.
+    replay.mockResolvedValue(null);
+    await expect(app().apply(job, command, now)).rejects.toMatchObject({ code: "WORK_PLAN_VERSION_CONFLICT" });
+  });
+
   it("is local V2 practice only", async () => {
     vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
     await expect(app().apply(job, command, now)).rejects.toMatchObject({ code: "SYNTHETIC_MODE_REQUIRED" });

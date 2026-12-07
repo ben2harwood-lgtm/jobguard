@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { appendAuditBatch } from "./audit.js";
+import { appendAuditBatch, type AuditEventInput } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { CrewBriefRepository } from "./v2-crew-brief-repository.js";
 import { FactReplyError, FactReplyRepository } from "./v2-fact-reply-repository.js";
@@ -36,6 +36,30 @@ export class SwapTellError extends Error {
 type Row = { jobId: string; requestDigest: string; actor: string; workday: string; outcome: SwapTellOutcome };
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+
+type Held = { database: TenantTransaction; mark: () => number; drop: (mark: number) => void; events: AuditEventInput[] };
+/**
+ * Audit-last across the parts (desktop Codex P1 on #1297): the plan, brief, fact and reply repositories each append
+ * their audit event as they go. Given this database, those appends are held, already checked by appendAuditBatch,
+ * and the caller appends them once after every domain write and lock, so the tenant's audit head row stays the
+ * transaction's final lock. Every other statement goes straight to the transaction's own client.
+ */
+function holdAudits(database: TenantTransaction): Held {
+  const events: AuditEventInput[] = [];
+  const client = database.$client;
+  const query = (...args: unknown[]) => {
+    const [sql, params] = args as [unknown, unknown[] | undefined];
+    if (typeof sql === "string" && sql.includes("FROM app.append_audit($1::jsonb)")) {
+      events.push(...JSON.parse(String(params?.[0])) as AuditEventInput[]);
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    }
+    return (client.query as (...a: unknown[]) => unknown)(...args);
+  };
+  const heldClient = new Proxy(client, { get: (target, key) => key === "query" ? query
+    : (value => typeof value === "function" ? value.bind(target) : value)(Reflect.get(target, key)) });
+  const held = new Proxy(database, { get: (target, key) => key === "$client" ? heldClient : Reflect.get(target, key) });
+  return { database: held, events, mark: () => events.length, drop: mark => { events.length = mark; } };
+}
 // "Friday 11 December 2026", built from parts: ICU versions differ on the comma after the weekday.
 const longDate = (date: string) => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric",
@@ -83,50 +107,60 @@ export class SwapTellRepository {
       await $client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2177))", [`${context.tenantId}:${plan.commandId}`]);
       const prior = await this.prior($client, context.tenantId, jobId, actor, plan.commandId, plan.digest);
       if (prior) return prior;
+      // Every part's audit event is held and appended last, after the request, the record and their job-row FK locks.
+      const held = holdAudits(database);
+      const done = await (async (): Promise<{ result: SwapTellReceipt; last: AuditEventInput[] }> => {
+        const tx = held.database;
+        const edits = await this.plans.editTogetherIn(tx, context.tenantId, jobId, sessionId, plan.edits);
+        const briefs: SwapTellOutcome["briefs"] = [];
+        for (const trade of plan.trades) {
+          const brief = await this.briefRepository.refreshIn(tx, context, jobId, sessionId, trade, randomUUID());
+          if (brief) briefs.push({ trade, version: brief.version });
+        }
+        const ask = plan.broughtForward;
+        const fact = await this.facts.commandIn(tx, context, jobId, sessionId, { version: "v2-open-fact-command.v1",
+          action: "log", commandId: randomUUID(), scopeItemId: ask.scopeItemId,
+          planTask: { quoteRevisionId: plan.quoteRevisionId, taskKey: ask.taskKey }, owner: { kind: "customer" },
+          neededBy: ask.date, detail: { kind: "access", need: accessQuestion(ask.date, ask.title) } });
+        const access: SwapTellOutcome["access"] = { factId: fact.factId, requestId: null, asked: false };
+        // The question goes through E2's own request: the job's customer record, practice addresses only. A job with no
+        // such address keeps the open fact for the builder to chase; the swap and briefs still stand.
+        const beforeAsk = held.mark();
+        await $client.query("SAVEPOINT v2_swap_tell_ask");
+        try {
+          const requested = await this.replies.commandIn(tx, context, jobId, sessionId, {
+            version: "v2-fact-reply-command.v1", action: "request", commandId: randomUUID(), factId: fact.factId,
+            expectedFactVersion: fact.version, recipient: { kind: "customer" }, options: null, allowOther: false,
+            expiresInDays: 3 });
+          await $client.query("RELEASE SAVEPOINT v2_swap_tell_ask");
+          sent = requested.sent;
+          Object.assign(access, { requestId: requested.receipt.id, asked: true });
+        } catch (error) {
+          await $client.query("ROLLBACK TO SAVEPOINT v2_swap_tell_ask");
+          held.drop(beforeAsk);
+          const missing = error instanceof FactReplyError
+            && (error.code === "REPLY_RECIPIENT_INVALID" || error.code === "REPLY_RECIPIENT_MISMATCH");
+          if (!missing) throw error;
+          access.notAsked = "customer_address_missing";
+        }
 
-      const edits = await this.plans.editTogetherIn(database, context.tenantId, jobId, sessionId, plan.edits);
-      const briefs: SwapTellOutcome["briefs"] = [];
-      for (const trade of plan.trades) {
-        const brief = await this.briefRepository.refreshIn(database, context, jobId, sessionId, trade, randomUUID());
-        if (brief) briefs.push({ trade, version: brief.version });
-      }
-      const ask = plan.broughtForward;
-      const fact = await this.facts.commandIn(database, context, jobId, sessionId, { version: "v2-open-fact-command.v1",
-        action: "log", commandId: randomUUID(), scopeItemId: ask.scopeItemId,
-        planTask: { quoteRevisionId: plan.quoteRevisionId, taskKey: ask.taskKey }, owner: { kind: "customer" },
-        neededBy: ask.date, detail: { kind: "access", need: accessQuestion(ask.date, ask.title) } });
-      const access: SwapTellOutcome["access"] = { factId: fact.factId, requestId: null, asked: false };
-      // The question goes through E2's own request: the job's customer record, practice addresses only. A job with no
-      // such address keeps the open fact for the builder to chase; the swap and briefs still stand.
-      await $client.query("SAVEPOINT v2_swap_tell_ask");
-      try {
-        const requested = await this.replies.commandIn(database, context, jobId, sessionId, {
-          version: "v2-fact-reply-command.v1", action: "request", commandId: randomUUID(), factId: fact.factId,
-          expectedFactVersion: fact.version, recipient: { kind: "customer" }, options: null, allowOther: false,
-          expiresInDays: 3 });
-        await $client.query("RELEASE SAVEPOINT v2_swap_tell_ask");
-        sent = requested.sent;
-        Object.assign(access, { requestId: requested.receipt.id, asked: true });
-      } catch (error) {
-        await $client.query("ROLLBACK TO SAVEPOINT v2_swap_tell_ask");
-        if (!(error instanceof FactReplyError && (error.code === "REPLY_RECIPIENT_INVALID" || error.code === "REPLY_RECIPIENT_MISMATCH"))) throw error;
-        access.notAsked = "customer_address_missing";
-      }
-
-      const outcome: SwapTellOutcome = { edits: edits.map(edit => ({ commandId: edit.commandId, version: edit.version })),
-        briefs, briefsLeft: plan.trades.length - briefs.length, access };
-      await $client.query(`INSERT INTO app.v2_swap_tell (tenant_id, job_id, command_id, request_digest, quote_revision_id,
-        plan_version, workday, outcome, actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
-      [context.tenantId, jobId, plan.commandId, plan.digest, plan.quoteRevisionId, plan.planVersion, ask.date,
-        JSON.stringify(outcome), actor]);
-      // Ids and counts only: no question, title, trade name or address enters the chain.
-      await appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
-        eventType: "v2_swap_tell.applied", subjectType: "job", subjectRef: jobId.toLowerCase(), payload: {
-          references: { commandId: plan.commandId, quoteRevisionId: plan.quoteRevisionId, planVersion: String(plan.planVersion),
-            briefCount: String(briefs.length), briefsLeft: String(outcome.briefsLeft), factId: fact.factId,
-            asked: String(access.asked), ...(access.requestId && { requestId: access.requestId }) },
-          hashes: { request: plan.digest }, classifications: { action: "operational" } } }]);
-      return { commandId: plan.commandId, replayed: false, workday: ask.date, outcome };
+        const outcome: SwapTellOutcome = { edits: edits.map(edit => ({ commandId: edit.commandId, version: edit.version })),
+          briefs, briefsLeft: plan.trades.length - briefs.length, access };
+        await $client.query(`INSERT INTO app.v2_swap_tell (tenant_id, job_id, command_id, request_digest, quote_revision_id,
+          plan_version, workday, outcome, actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
+        [context.tenantId, jobId, plan.commandId, plan.digest, plan.quoteRevisionId, plan.planVersion, ask.date,
+          JSON.stringify(outcome), actor]);
+        // Ids and counts only: no question, title, trade name or address enters the chain.
+        return { result: { commandId: plan.commandId, replayed: false, workday: ask.date, outcome }, last: [{ id: randomUUID(),
+          version: "audit.v1", actorRef: `membership:${actor}`,
+          eventType: "v2_swap_tell.applied", subjectType: "job", subjectRef: jobId.toLowerCase(), payload: {
+            references: { commandId: plan.commandId, quoteRevisionId: plan.quoteRevisionId, planVersion: String(plan.planVersion),
+              briefCount: String(briefs.length), briefsLeft: String(outcome.briefsLeft), factId: fact.factId,
+              asked: String(access.asked), ...(access.requestId && { requestId: access.requestId }) },
+            hashes: { request: plan.digest }, classifications: { action: "operational" } } }] };
+      })();
+      await appendAuditBatch(database, [...held.events, ...done.last]);
+      return done.result;
     });
     // After commit, once: the reply link's metadata to the local catcher, and the path to the builder's screen only.
     if (!sent) return receipt;

@@ -5907,6 +5907,35 @@ test("E6: a failure anywhere rolls back the swap, the briefs and the question to
   assert.equal((await apps.swapTell.apply(jobId, command, e6Now)).replayed, false);
 });
 
+test("E6: every part's audit event is appended once, last, after all the swap's domain writes and locks", async () => {
+  // Audit-last (desktop Codex P1, #1297): the plan edits, briefs, fact and request each audit; held until the record
+  // is written, so the tenant's audit head row is the last lock and a job-row FK lock never waits behind it.
+  const fixture = await e6Fixture();
+  const statements = [];
+  const recording = { async connect() {
+    const client = await runtime.connect();
+    const query = client.query.bind(client);
+    client.query = (sql, ...rest) => { statements.push(typeof sql === "string" ? sql : sql?.text ?? ""); return query(sql, ...rest); };
+    const release = client.release.bind(client);
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  }, query: runtime.query.bind(runtime) };
+  const swapTell = new SwapTellApplication(recording, fixture.apps.afternoonCheck, fixture.sessionId);
+  const receipt = await swapTell.apply(fixture.jobId, fixture.command, e6Now);
+  assert.equal(receipt.outcome.access.asked, true);
+  const swap = statements.lastIndexOf(statements.find(sql => sql.includes("INSERT INTO app.v2_swap_tell")));
+  const audits = statements.map((sql, index) => sql.includes("app.append_audit(") ? index : -1).filter(index => index >= 0);
+  const last = audits.at(-1);
+  assert.ok(swap >= 0 && last > swap, "the one audit append comes after the swap record");
+  const tellAudits = audits.filter(index => index > statements.findIndex(sql => sql.includes("pg_advisory_xact_lock(hashtextextended($1, 2177))")));
+  assert.deepEqual(tellAudits, [last], "the swap's transaction appends audit exactly once");
+  const after = statements.slice(last + 1).filter(sql => !/^\s*(COMMIT|RESET|DISCARD|SELECT set_config)/iu.test(sql));
+  assert.deepEqual(after, [], "nothing but the commit follows the audit append");
+  const types = (await admin.query("SELECT event_type FROM app.audit_event WHERE lower(subject_ref) = $1",
+    [fixture.jobId.toLowerCase()])).rows.map(row => row.event_type);
+  for (const type of ["v2_swap_tell.applied", "v2.fact_reply.requested", "v2_open_fact.log"]) assert.ok(types.includes(type), type);
+});
+
 test("E6: another firm can't apply or replay a swap on this firm's job", async () => {
   const ours = await e6Fixture();
   const outsider = await signIn("second-builder");
