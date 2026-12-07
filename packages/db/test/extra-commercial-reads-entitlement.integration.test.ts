@@ -112,7 +112,7 @@ describe("a flagged extra (#1152 item 2)", () => {
     const a = await item(older.extraId), b = await item(newer.extraId);
     expect(a).toMatchObject({ state: "held_unclear", stateSince: await decidedAt(older.extraId) });
     expect(b).toMatchObject({ state: "held_unclear", stateSince: await decidedAt(newer.extraId) });
-    expect(a!.ageSeconds).toBeLessThanOrEqual(b!.ageSeconds);
+    expect(a!.ageSeconds).toBeLessThan(b!.ageSeconds);
     const order = (await reads().workList(sur.ctx, sur.id, { version: "extra-work-list-query.v1", states: ["held_unclear"] })).items.map(i => i.extraId);
     expect(order.indexOf(newer.extraId)).toBeLessThan(order.indexOf(older.extraId));
   });

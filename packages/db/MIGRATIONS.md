@@ -1442,6 +1442,17 @@ row; every price before 0790 has none and reads as before. `app.xa_price_v2` is 
 `docs/contracts/extra-entitlement-v1.md` section 10. Forward fix only: a corrective migration can revoke
 the writer's grant while keeping the rows.
 
+### 0803 — client entitlement projection follows the request's price (Enterprise R1 F, RED client-facing read)
+
+`0803_extra_client_rate_basis.sql` replaces `identity.extra_customer_entitlement` (latest body 0787) with the same
+signature, owner, search path and ACL (EXECUTE for `jobguard_identity` only). One change: when the request's binding has
+a v2 rate-code basis (`app.extra_pricing_basis`, `extra-pricing-basis.v2`, `server_sor`), `claimed` and `rateItem` are
+read from it (code, unit, quantities, stored rate) instead of reading `not_recorded`; otherwise as before. This is a
+free-text extra priced with `price-extra.v2` against a selected code, a v2 revision or a held-price correction. Same refusals,
+locks and authority checks; the client still never sees the net. `app.extra_pricing_basis` already has the 0787
+`lp11_extra_customer_read` policy, so no grant or policy changes. Contract: `docs/contracts/extra-commercial-reads-v1.md`.
+Forward fix only: a corrective migration can restore the 0787 body.
+
 ### 0796 — #1186 round 6: withdraw the request on screen (Enterprise R1 F, RED approval authority)
 
 `0796_extra_withdraw_request.sql` adds the writer `app.xa_withdraw_request` (SECURITY DEFINER, LP-6d prefix,
