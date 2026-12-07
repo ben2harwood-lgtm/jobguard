@@ -79,7 +79,7 @@ Rules for query parameters:
 - the origin and current order revision, with lines (rate code, unit, exact quantity, rate);
 - `orderRevisionCurrent`.
 
-**Claimed figures.** `claimed` comes from `app.extra_sor_revision`, which holds coverage, instructed, claimed and priced quantities, the adjustment and the net amount. This exists for server-priced (SOR) extras. For ordinary extras it is `not_recorded(CC-S1)`. Pricing basis v2 is part of CC-S1.
+**Claimed figures.** `claimed` (coverage, instructed, claimed and priced quantities, the adjustment and the net amount) describes the extra as it is priced now, by the same rule as `rateItem`: the current binding's v2 rate-code basis (`app.extra_pricing_basis`, for a free-text extra priced against a selected code or a v2 revision), else the `app.extra_sor_revision` row the current binding prices, else (when the extra has no price binding yet) its original SOR capture. A current surveyor quote, or an extra with none of these, reads `not_recorded(CC-S1)`. The client projection (below) is not changed yet. Pricing basis v2 is part of CC-S1.
 
 **Rate item and versions.**
 
