@@ -78,13 +78,15 @@ export class MaterialCostRepository {
         WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3)`, [context.tenantId, jobId, accepted.revisionId]);
       if (done) return this.view(client, context.tenantId, jobId, accepted.revisionId);
 
-      const { rows: lines } = await client.query<AcceptedBookLine>(`
+      const { rows: stored } = await client.query<Omit<AcceptedBookLine, "unitRatePence"> & { unitRatePence: string }>(`
         SELECT l.id AS "quoteLineId", l.scope_item_id AS "scopeItemId", l.description, l.quantity_decimal AS quantity, l.unit,
-          coalesce(l.category, '') AS trade, l.unit_rate_pence::int AS "unitRatePence"
+          coalesce(l.category, '') AS trade, l.unit_rate_pence::text AS "unitRatePence"
         FROM app.quote_line l
         WHERE (l.tenant_id, l.job_id, l.quote_revision_id) = ($1, $2, $3)
           AND l.included AND l.rate_provenance = 'price_book' AND l.unit_rate_pence IS NOT NULL
         ORDER BY l.ordinal`, [context.tenantId, jobId, accepted.revisionId]);
+      // A bigint price beyond any book rate still compares exactly: quote prices stay under 1e12 pence, a safe integer.
+      const lines: AcceptedBookLine[] = stored.map(line => ({ ...line, unitRatePence: Number(line.unitRatePence) }));
       // The firm's book as it stood when the accepted revision was made: each rate at its latest revision by then.
       const { rows: book } = await client.query<PriceBookRate>(`
         SELECT "rateId", revision, kind, name, trade, unit, "pencePerUnit", "markupBasisPoints" FROM (
