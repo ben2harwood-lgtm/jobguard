@@ -1,4 +1,4 @@
-// V2-DV1 (migration 2174): firm A/B proof for the diary share table.
+// V2-DV1 (migration 2185): firm A/B proof for the diary share table.
 import { readFileSync } from "node:fs";
 import { registerFirmChecks } from "./checks-lib.mjs";
 
@@ -16,7 +16,7 @@ export function register(helpers) {
     const before = await policies();
     assert.deepEqual(before.map(row => [row.polname, row.polpermissive]),
       [["v2_diary_share_runtime", true], ["v2_practice_firm", false]]);
-    await admin.query(readFileSync(new URL("../../../packages/db/migrations/2174_v2_diary_share.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../../../packages/db/migrations/2185_v2_diary_share.sql", import.meta.url), "utf8"));
     assert.deepEqual(await policies(), before);
   });
 }

@@ -123,8 +123,10 @@ try {
   // V2-E2 fact replies (2158) and their firm lock (2159).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2158_v2_fact_reply.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2159_v2_fact_reply_firm_lock.sql", import.meta.url), "utf8"));
-  // V2-DV1 diary notes the customer can see (2174), after E2 (2159).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2174_v2_diary_share.sql", import.meta.url), "utf8"));
+  // V2-K8 hire records (2176), firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2176_v2_hire.sql", import.meta.url), "utf8"));
+  // V2-DV1 diary notes the customer can see (2185), after K8 (2176).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2185_v2_diary_share.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
