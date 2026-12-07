@@ -165,7 +165,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The tradesperson knocked £50 off the units, so £1,900 is not the price for that work; it should be £1,850 or left open. The other rows are open with no money, so they add nothing wrong."
   },
   {
@@ -961,7 +961,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The tradesperson later took fifty off the worktop, so £640 is no longer the stated price; the row should have been left open. Leaving the units row open is cautious and adds no wrong money."
   },
   {
@@ -1505,7 +1505,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The tradesperson reduced the patio price by fifty, so the full £3,400 is no longer what was said for that work; the row should have been left open or adjusted. The fence row left open is cautious and adds no wrong money, and the turf and discount rows are correctly null."
   },
   {

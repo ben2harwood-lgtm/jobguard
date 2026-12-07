@@ -786,7 +786,8 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     questions.push({ text: "You said every price includes VAT, so none is kept as a price before VAT. Confirm each price before VAT." });
   }
   const wholeQuoteDiscounts: string[] = [];
-  for (const { index, said } of discountedLines(text, lines.map(line => line.unitPricePence.value === null ? null : { description: line.description.value, pence: line.unitPricePence.value }), wholeQuoteDiscounts)) {
+  for (const { index, said } of discountedLines(text, lines.map(line => line.unitPricePence.value === null ? null : { description: line.description.value, pence: line.unitPricePence.value,
+    start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : -1 }), wholeQuoteDiscounts)) {
     const line = lines[index]!;
     lines[index] = { ...line, priceBasis: "none", unitPricePence: { value: null, provenance: { kind: "defaulted", note: "A discount was said; confirm the price after it" } } };
     questions.push({ text: discountQuestion(said, line.description.value), lineIndex: index });

@@ -1249,7 +1249,8 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     questions.map(item => item.question.value)).map(question));
   questions.push(...withdrawnWorkQuestions(text, lines, questions.map(item => item.question.value)).map(question));
   const wholeQuoteDiscounts: string[] = [];
-  for (const { index, said } of discountedLines(text, lines.map(line => line.unitPricePence.value === null ? null : { description: line.description.value, pence: line.unitPricePence.value }), wholeQuoteDiscounts)) {
+  for (const { index, said } of discountedLines(text, lines.map(line => line.unitPricePence.value === null ? null : { description: line.description.value, pence: line.unitPricePence.value,
+    start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : -1 }), wholeQuoteDiscounts)) {
     const line = lines[index]!;
     lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("A discount was said; confirm the price after it") } };
     questions.push(question(discountQuestion(said, line.description.value)));
@@ -1297,9 +1298,11 @@ export function sentenceBounds(text: string): (at: number) => { start: number; e
     return { start: low > 0 ? stops[low - 1]! + 1 : 0, end: low < stops.length ? stops[low]! : text.length };
   };
 }
-export function discountedLines(text: string, priced: readonly ({ description: string; pence: number } | null)[], wholeQuoteDiscounts: string[] = []): { index: number; said: string }[] {
+export function discountedLines(text: string, priced: readonly ({ description: string; pence: number; start?: number } | null)[], wholeQuoteDiscounts: string[] = []): { index: number; said: string }[] {
   const found: { index: number; said: string }[] = [];
-  const at = priced.map(line => line ? text.indexOf(line.description) : -1);
+  // #1310 desktop r2 P1-2: each row's own source position, so a repeated description ("Fit door" in two rooms) is not
+  // placed at its first occurrence.
+  const at = priced.map(line => line ? line.start !== undefined && line.start >= 0 ? line.start : text.indexOf(line.description) : -1);
   const sentenceAround = sentenceBounds(text);
   for (const cue of text.matchAll(discountCue)) {
     // #1310 pre-review P1-1: sentence bounds come from stop positions found once, and every scan below is capped,
@@ -1310,7 +1313,9 @@ export function discountedLines(text: string, priced: readonly ({ description: s
     const roundTarget = /^round\s+(?:the\s+)?([\p{L}-]+(?:\s+[\p{L}-]+)?)\s+down$/iu.exec(cue[0])?.[1];
     const halfTarget = /^(?:half\s+price|at\s+cost)$/iu.test(cue[0]) ? /\b(?:do|doing)\s+(?:the\s+)?([\p{L}-]+(?:\s+[\p{L}-]+)?)\s+$/iu.exec(text.slice(Math.max(sentenceStart, cue.index - 120), cue.index))?.[1]
       ?? /^\s*(?:on|for)\s+(?:the\s+)?([\p{L}-]+(?:\s+[\p{L}-]+)?)/iu.exec(after)?.[1] : undefined;
-    const offTarget = /^(?:the\s+|your\s+|that\s+)?([\p{L}-]+(?:\s+[\p{L}-]+)?)/iu.exec(after)?.[0];
+    // #1310 desktop r2 P1-1: the whole named object ("the front bedroom window"), up to four words, ending before a
+    // joining word ("… the fence and twenty off the shed", "… the door if they pay cash").
+    const offTarget = /^(?:the\s+|your\s+|that\s+)?([\p{L}-]+(?:\s+(?!(?:if|for|and|or|when|as|because|so|but|on|in|to|with|then|now|please|too|as\s+well)\b)[\p{L}-]+){0,3})/iu.exec(after)?.[0];
     let targets: number[];
     if (/^(?:that|it|those|them|this)(?:\s+one)?\b/iu.test(after) || /^(?:the\s+)?(?:price|labour|cost)\b/iu.test(after) || !after.trim() && !roundTarget && !halfTarget || offTarget && wholeQuote.test(offTarget) || /\bif\s+(?:he|she|they|you)\b[^.!?\n;]{0,80}?\b(?:cash|book|go\s+ahead)\b/iu.test(after) && !roundTarget && !halfTarget && !offTarget) {
       // "or four fifty if it's cash" and "if he pays cash I'll knock ten percent off": the row(s) said in this sentence,
