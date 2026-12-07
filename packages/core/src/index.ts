@@ -200,3 +200,4 @@ export * from "./price-book.js";
 
 // V2-K10: builder-only recorded job profit.
 export * from "./v2-job-profit.js";
+export * from "./v2-daywork.js";

@@ -10625,6 +10625,141 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
+// V2-F7 (Q125, migration 2199): a daywork sheet. Each saved version is the next priced revision of the sheet's own
+// extra, and the customer approves that exact version by link (Q99's customer-authenticated extra approval).
+test("F7 daywork sheet: penny-exact versions become one extra the customer approves by exact version, and firm B sees nothing", async () => {
+  const a = await q99Linked();
+  const builder = await signIn("builder");
+  const daywork = body => request(`/api/jobs/${a.job}/daywork`, { cookies: builder.cookies, ...(body && { body }) });
+  const sheet = { workDate: "2026-12-07",
+    labour: [{ who: "Fictional joiner", hours: "7.5", ratePence: 3250 }, { who: "Fictional labourer", hours: "0.25", ratePence: 1999 }],
+    materials: [{ description: "Fictional timber", quantity: "3", unit: "length", unitPricePence: 1234 },
+      { description: "Fictional screws", quantity: "1.5", unit: "box", unitPricePence: 333 }] };
+  const create = { version: "v2-daywork-command.v1", action: "create", commandId: randomUUID(), sheet };
+  // Not before the job is live: a quoting or accepted job takes no daywork.
+  assert.equal((await json(await daywork(create), 409)).code, "DAYWORK_JOB_NOT_LIVE");
+  const view = await json(await q99Read(a.cookie, a.job));
+  await json(await q99Accept(a.cookie, view));
+  await json(await request(`/api/jobs/${a.job}/quotes/activation`, { cookies: builder.cookies, csrf: builder.csrfToken, body: switchLive() }));
+  const approvedAdditions = async () => (await json(await request(`/api/jobs/${a.job}/variations`, { cookies: builder.cookies }))).approvedAdditionsPence;
+  const additionsBefore = await approvedAdditions();
+
+  // Version 1: 7.5 h × £32.50 = £243.75, 0.25 h × £19.99 = £5.00 (half-even, as an extra's line), 3 × £12.34 = £37.02,
+  // 1.5 × £3.33 = £5.00: labour £248.75 + materials £42.02 = £290.77, the same to the penny everywhere it shows.
+  const first = await json(await daywork(create));
+  assert.deepEqual([first.current.version, first.current.labourPence, first.current.materialsPence, first.current.totalPence, first.state],
+    [1, 24875, 4202, 29077, "waiting_for_customer"]);
+  assert.deepEqual(first.current.labour.map(line => line.pence), [24375, 500]);
+  const { rows: [one] } = await admin.query(`SELECT r.revision, r.signed_delta_pence::int AS delta, r.unit_rate_pence::int AS rate, r.unit,
+      r.quantity_decimal::text AS quantity, r.content_hash, r.description, v.state, w.content_hash AS sheet_hash, w.total_pence::int AS total
+    FROM app.v2_daywork_sheet s JOIN app.variation v ON (v.tenant_id, v.id) = (s.tenant_id, s.variation_id)
+    JOIN app.variation_revision r ON (r.tenant_id, r.id) = (v.tenant_id, v.current_revision_id)
+    JOIN app.v2_daywork_sheet_version w ON (w.tenant_id, w.revision_id) = (r.tenant_id, r.id) WHERE s.id = $1`, [first.id]);
+  assert.deepEqual([one.revision, one.delta, one.rate, one.unit, Number(one.quantity), one.state, one.total], [1, 29077, 29077, "daywork sheet", 1, "priced", 29077]);
+  assert.equal(one.content_hash, one.sheet_hash, "the extra's revision carries the sheet version's own hash");
+  assert.equal(one.description, "Daywork 2026-12-07, sheet version 1: labour 7.75 h £248.75, materials £42.02, total £290.77");
+  // The customer sees the same figure and hash on their link.
+  const read = async () => json(await request("/api/customer-portal/variations/read", { cookies: a.cookie,
+    body: { version: "customer-variations-read.v1", jobId: a.job } }));
+  const shownOne = (await read()).variations.find(item => item.id === first.variationId);
+  assert.deepEqual([shownOne.revision, shownOne.hash, shownOne.amount.pence], [1, one.content_hash, 29077]);
+  // An exact retry replays; nothing new is written.
+  assert.equal((await json(await daywork(create))).replayed, true);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_revision WHERE variation_id = $1", [first.variationId])).rows[0].n, 1);
+  assert.equal((await json(await daywork({ ...create, sheet: { ...sheet, note: "Fictional change" } }), 409)).code, "DAYWORK_COMMAND_CONFLICT");
+
+  // Version 2 adds an hour; version 1 is now stale for the customer and for the builder.
+  const revise = { version: "v2-daywork-command.v1", action: "revise", commandId: randomUUID(), sheetId: first.id, expectedVersion: 1,
+    sheet: { ...sheet, labour: [...sheet.labour, { who: "Fictional joiner", hours: "1", ratePence: 3250 }] } };
+  const second = await json(await daywork(revise));
+  assert.deepEqual([second.current.version, second.current.totalPence], [2, 32327]);
+  assert.equal((await json(await daywork({ ...revise, commandId: randomUUID() }), 409)).code, "DAYWORK_VERSION_CONFLICT");
+  assert.equal((await json(await daywork({ ...revise, commandId: randomUUID(), expectedVersion: 2,
+    sheet: { ...revise.sheet, workDate: "2026-12-08" } }), 400)).code, "DAYWORK_INVALID", "one sheet is one day");
+  const shownTwo = (await read()).variations.find(item => item.id === first.variationId);
+  assert.deepEqual([shownTwo.revision, shownTwo.amount.pence], [2, 32327]);
+  const approve = (target, expectedJobRevision) => request("/api/customer-portal/variation-approvals", { cookies: a.cookie, body: {
+    version: "customer-portal-approval.v1", commandId: randomUUID(), jobId: a.job, expectedJobRevision,
+    target: { kind: "variation", id: target.id, revision: target.revision, hash: target.hash, amount: target.amount } } });
+  const jobRevision = (await read()).jobRevision;
+  assert.equal((await approve(shownOne, jobRevision)).status, 401, "the customer can't approve the stale version 1");
+  // The builder can't approve a sheet's extra, nor re-price it outside the sheet.
+  const variations = async body => request(`/api/jobs/${a.job}/variations`, { cookies: builder.cookies, body });
+  assert.notEqual((await variations({ version: "variation-command.v1", action: "approve", variationId: first.variationId,
+    revisionId: second.current.revisionId, approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" })).status, 200);
+  assert.notEqual((await variations({ version: "variation-command.v1", action: "revise", variationId: first.variationId,
+    revisionId: randomUUID(), expectedRevisionId: second.current.revisionId, description: "Fictional re-price",
+    price: { quantity: "1", unit: "daywork sheet", unitRatePence: 1, direction: "addition" } })).status, 200);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_revision WHERE variation_id = $1", [first.variationId])).rows[0].n, 2);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_approval WHERE variation_id = $1", [first.variationId])).rows[0].n, 0);
+  // A version row that doesn't describe its extra's revision to the penny is refused, even for the owner.
+  await assert.rejects(admin.query(`INSERT INTO app.v2_daywork_sheet_version (tenant_id, firm_key, job_id, sheet_id, version, revision_id, command_id,
+      request_digest, work_date, labour, materials, labour_pence, materials_pence, total_pence, content_hash, actor_membership_id)
+    SELECT tenant_id, firm_key, job_id, sheet_id, 3, revision_id, $2, request_digest, work_date, labour, materials, labour_pence,
+      materials_pence + 1, total_pence + 1, content_hash, actor_membership_id FROM app.v2_daywork_sheet_version WHERE sheet_id = $1 AND version = 2`,
+  [first.id, randomUUID()]), /V2_DAYWORK_MISMATCH/);
+
+  // The customer approves version 2 exactly: the sheet is approved and the extra counts once, at exactly its total.
+  const approved = await json(await approve(shownTwo, jobRevision));
+  assert.equal(approved.method, "customer_authenticated");
+  const listed = (await json(await daywork())).sheets.find(item => item.id === first.id);
+  assert.deepEqual([listed.state, listed.approvedVersion, listed.current.version], ["approved_by_customer", 2, 2]);
+  assert.equal(await approvedAdditions(), additionsBefore + 32327);
+  assert.equal((await json(await daywork({ ...revise, commandId: randomUUID(), expectedVersion: 2 }), 409)).code, "DAYWORK_CLOSED");
+  assert.equal(await approvedAdditions(), additionsBefore + 32327);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.audit_event WHERE event_type = 'v2.daywork.saved' AND subject_ref = $1", [a.job])).rows[0].n, 2);
+
+  // Append only, for runtime and the owner.
+  await assert.rejects(admin.query("UPDATE app.v2_daywork_sheet_version SET note = 'x' WHERE sheet_id = $1", [first.id]));
+  await assert.rejects(admin.query("DELETE FROM app.v2_daywork_sheet WHERE id = $1", [first.id]));
+  // Firm B: no list, no command, no rows, no insert.
+  const other = await signIn("second-builder");
+  assert.equal((await request(`/api/jobs/${a.job}/daywork`, { cookies: other.cookies })).status, 404);
+  assert.equal((await request(`/api/jobs/${a.job}/daywork`, { cookies: other.cookies, body: { ...revise, commandId: randomUUID(), expectedVersion: 2 } })).status, 404);
+  const secondFirm = await authenticatePracticeSession(runtime, other.sessionId);
+  const { rows: [owned] } = await admin.query(`SELECT tenant_id, firm_key, job_id, variation_id, work_date::text, created_by
+    FROM app.v2_daywork_sheet WHERE id = $1`, [first.id]);
+  await withTenant(runtime, secondFirm.context, async db => {
+    for (const table of ["v2_daywork_sheet", "v2_daywork_sheet_version"]) {
+      assert.equal((await db.$client.query(`SELECT * FROM app.${table} WHERE job_id = $1`, [a.job])).rowCount, 0, `${table} hidden from firm B`);
+    }
+    // Firm B writing a sheet onto firm A's job, under firm A's key or its own, is refused.
+    for (const firmKey of [owned.firm_key, (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k]) {
+      await db.$client.query("SAVEPOINT f7_foreign");
+      await assert.rejects(db.$client.query(`INSERT INTO app.v2_daywork_sheet (tenant_id, firm_key, job_id, id, variation_id, work_date, created_by)
+        VALUES ($1, $2, $3, gen_random_uuid(), $4, $5, $6)`,
+      [owned.tenant_id, firmKey, owned.job_id, owned.variation_id, owned.work_date, owned.created_by]));
+      await db.$client.query("ROLLBACK TO SAVEPOINT f7_foreign");
+    }
+  });
+});
+
+test("F7 migration 2199 reruns without changing its policies, grants or triggers", async () => {
+  const state = async () => (await admin.query(`SELECT
+    (SELECT jsonb_agg(jsonb_build_array(polrelid::regclass::text, polname, polpermissive, pg_get_expr(polqual, polrelid)) ORDER BY polrelid::regclass::text, polname)
+      FROM pg_policy WHERE polrelid = ANY (ARRAY['app.v2_daywork_sheet', 'app.v2_daywork_sheet_version']::regclass[])) policies,
+    (SELECT jsonb_agg(jsonb_build_array(table_name, grantee, privilege_type) ORDER BY table_name, grantee, privilege_type)
+      FROM information_schema.role_table_grants WHERE table_schema = 'app' AND table_name LIKE 'v2\\_daywork%') grants,
+    (SELECT jsonb_agg(jsonb_build_array(tgrelid::regclass::text, tgname) ORDER BY tgrelid::regclass::text, tgname) FROM pg_trigger
+      WHERE tgname LIKE 'v2\\_daywork%') triggers`)).rows[0];
+  const before = await state();
+  assert.deepEqual(before.triggers, [["app.v2_daywork_sheet", "v2_daywork_sheet_immutable"], ["app.v2_daywork_sheet_version", "v2_daywork_sheet_version_immutable"],
+    ["app.v2_daywork_sheet_version", "v2_daywork_version_check"], ["app.variation_approval", "v2_daywork_extra_approval"],
+    ["app.variation_revision", "v2_daywork_extra_revision"]]);
+  assert.deepEqual([...new Set(before.grants.filter(([, grantee]) => grantee === "jobguard_runtime").map(([, , privilege]) => privilege))].sort(), ["INSERT", "SELECT"]);
+  // Owner-only routines with a fixed search_path, no PUBLIC or runtime EXECUTE, each returning at once outside V2.
+  const { rows } = await admin.query(`SELECT p.proname, p.prosecdef, p.proconfig, p.proowner::regrole::text AS owner,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime,
+      CASE WHEN p.proacl IS NULL THEN true ELSE EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee = 0) END AS public, p.prosrc
+    FROM pg_proc p WHERE p.oid = ANY (ARRAY['app.v2_daywork_version_check()', 'app.v2_daywork_extra_guard()']::regprocedure[]) ORDER BY p.proname`);
+  for (const row of rows) {
+    assert.deepEqual([row.prosecdef, row.proconfig, row.owner, row.runtime, row.public], [false, ["search_path=pg_catalog, pg_temp"], "jobguard_migration", false, false], row.proname);
+    assert.match(row.prosrc, /^\s*(DECLARE[^\n]*\n)?BEGIN\n IF current_database\(\) <> 'jobguard_v2_local' THEN RETURN/u, row.proname);
+  }
+  await admin.query(readFileSync(new URL("./migrations/2199_v2_daywork_sheet.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await state(), before);
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
