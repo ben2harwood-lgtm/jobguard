@@ -259,7 +259,9 @@ async function importFixture({ admin }, context, jobId, sourceJob, digest) {
 // fixture (desktop P1 on 539c9ffd): an invoice anchored on one job with lines for others under the anchor's client
 // contract, stored as cb_ingest/cb_derive store a mixed-job invoice (fenced on V2): the fact's composition names
 // every line's job, each match keeps its actual line_job_id, and the allocation run projects every line's amounts.
-async function mixedInvoice({ admin, withTenant }, context, anchor, lineFixtures, invoice) {
+// matches: false stores the invoice with its composition only (as a quarantined import keeps it), so the composition
+// half of v2_billing_invoice_visible is proved without any billing_line_match row.
+async function mixedInvoice({ admin, withTenant }, context, anchor, lineFixtures, invoice, { matches = true } = {}) {
   return withTenant(admin, context, async db => {
     const sql = (text, values) => db.$client.query(text, values);
     const put = inserter(sql, context.tenantId);
@@ -279,7 +281,7 @@ async function mixedInvoice({ admin, withTenant }, context, anchor, lineFixtures
       composition: { declared: total, lines } });
     await put("billing_fact", { id: fact, job_id: anchor.jobId, client_contract_id: anchor.contract, import_id: imported,
       source: status.event.source, source_event_id: fact, invoice_number: invoice, payload: status.event, payload_hash: status.hash, match_valid: true });
-    for (const each of lines) {
+    for (const each of matches ? lines : []) {
       await put("billing_line_match", { id: randomUUID(), job_id: anchor.jobId, client_contract_id: anchor.contract, fact_id: fact,
         external_invoice_line_id: each.externalInvoiceLineId, export_line_id: each.match.exportLineId, line_job_id: each.match.jobId });
     }
@@ -326,6 +328,9 @@ export function register(helpers) {
     const sameLine = await contractorFixture(helpers, context.firmA, digests[0], { billed: false, shared: sameAnchor.shared });
     await importFixture(helpers, context.firmA, sameLine.jobId, sameAnchor.jobId, digests[0]);
     const cross = await mixedInvoice(helpers, context.firmA, crossAnchor, [crossAnchor, crossLine], "FL-2-CROSS");
+    // Pre-review P2: the same cross-firm invoice with no match rows, under another invoice number.
+    const unmatched = await mixedInvoice(helpers, context.firmA, crossAnchor, [crossAnchor, crossLine], "FL-2-CROSS-UNMATCHED",
+      { matches: false });
     const same = await mixedInvoice(helpers, context.firmA, sameAnchor, [sameAnchor, sameLine], "FL-2-SAME");
 
     const { rows: [own] } = await withTenant(runtime, context.firmA, db => db.$client.query(
@@ -340,7 +345,7 @@ export function register(helpers) {
     const moneyJob = await helpers.acceptedJob();
     await v1Activation(helpers, context.firmA, moneyJob);
     await moneyFixture(helpers, context.firmA, moneyJob);
-    return { context, fixtures, imported: imported.jobId, cross, same, v3Job: own.id, moneyJob };
+    return { context, fixtures, imported: imported.jobId, cross, unmatched, same, v3Job: own.id, moneyJob };
   })();
 
   test("FL-2: populated positive controls for every family, both practice firms use runtime", async () => {
@@ -392,7 +397,7 @@ export function register(helpers) {
   });
 
   test("FL-2: a mixed-job invoice is visible only to a firm that sees every job it represents", async () => {
-    const { context, cross, same } = await prepare();
+    const { context, cross, unmatched, same } = await prepare();
     const invoiceRows = async (scope, { fact, run }) => Object.fromEntries(await Promise.all([
       ["app.billing_fact", "id", fact], ["app.billing_line_match", "fact_id", fact], ["app.billing_quarantine", "fact_id", fact],
       ["app.billing_allocation_run", "id", run], ["app.billing_application_event", "run_id", run],
@@ -405,6 +410,11 @@ export function register(helpers) {
     // Anchored on firm A's job with a line on firm B's job: neither firm reads any of it.
     for (const [name, firm] of [["firm A", context.firmA], ["firm B", context.firmB], ["firm B's real company", context.firmBReal]]) {
       assert.deepEqual(await invoiceRows(firm, cross), none, `${name} reads part of a cross-firm invoice`);
+    }
+    // With no match rows, the composition alone names firm B's job: still no firm reads any of it.
+    assert.deepEqual(await invoiceRows(null, unmatched), { ...whole, "app.billing_line_match": 0 }, "the unmatched invoice is stored");
+    for (const [name, firm] of [["firm A", context.firmA], ["firm B", context.firmB], ["firm B's real company", context.firmBReal]]) {
+      assert.deepEqual(await invoiceRows(firm, unmatched), none, `${name} reads part of an unmatched cross-firm invoice`);
     }
     // Two of firm A's jobs (its session job and its imported job): firm A reads all of it, firm B none.
     assert.deepEqual(await invoiceRows(context.firmA, same), whole, "firm A reads its own two-job invoice");
