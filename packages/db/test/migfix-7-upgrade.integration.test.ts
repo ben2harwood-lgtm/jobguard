@@ -466,6 +466,10 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const operativeAccessSql = await readFile(new URL("../migrations/0797_operative_access_codes.sql", import.meta.url), "utf8");
   for (const match of operativeAccessSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // C4 hardening (0802) succeeds identity.operative_issue_code / operative_redeem_begin / operative_site_session_end; catalogue metadata is checked above.
+  const operativeHardeningSql = await readFile(new URL("../migrations/0802_operative_access_hardening.sql", import.meta.url), "utf8");
+  for (const match of operativeHardeningSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // C4b lock order (0801) succeeds identity.operative_revoke_access (locks linked practice sessions before revoking); catalogue metadata is checked above.
   const operativeLockSql = await readFile(new URL("../migrations/0801_operative_site_lock_order.sql", import.meta.url), "utf8");
   for (const match of operativeLockSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
