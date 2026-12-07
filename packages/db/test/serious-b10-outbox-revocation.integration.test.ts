@@ -89,14 +89,18 @@ describe("SERIOUS-B10 outbox revocation", () => {
     expect(await state(f, queued.action.id)).toBe("cancelled");
   });
 
-  it.each(["authorization", "membership"] as const)("leaves work pending, undelivered, after direct %s revocation (ruling 85 covers contractor-command revocation only)", async kind => {
+  it.each(["authorization", "membership"] as const)("cancels work, undelivered and audited, at the next claim after direct %s revocation (C2, 0798: work that can never run is cancelled)", async kind => {
     const f = await fixture(h), queued = await approvedAction(f);
     if (kind === "authorization") await h.admin.query("UPDATE app.action_authorization SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", [f.principal.tenantId, queued.action.authorizationId]);
     else await h.admin.query("UPDATE app.membership SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", [f.principal.tenantId, f.principal.membershipId]);
-    await expect(queued.execute()).resolves.toBeUndefined();
+    const before = await auditRows(h, f.principal.tenantId);
+    await expect(queued.execute()).resolves.toMatchObject({ kind: "cancelled", code: "AUTHORIZATION_REVOKED" });
     expect(queued.deliver).not.toHaveBeenCalled();
     expect(await queued.attempts()).toBe(0);
-    expect(await state(f, queued.action.id)).toBe("pending");
+    expect(await state(f, queued.action.id)).toBe("cancelled");
+    const after = await auditRows(h, f.principal.tenantId);
+    expect(after).toHaveLength(before.length + 1);
+    expect(after.at(-1)).toMatchObject({ event_type: "outbox.authorization_revoked", subject_ref: queued.action.id, actor_ref: "system:outbox", payload: { references: { outcome: "cancelled", code: "AUTHORIZATION_REVOKED" } } });
   });
 
   it("a contractor revocation in flight when dispatch starts is seen after the seed-54 lock: nothing is delivered", async () => {
