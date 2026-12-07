@@ -130,10 +130,11 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     AND NOT EXISTS(SELECT 1 FROM app.billing_allocation_run n WHERE n.tenant_id=r.tenant_id AND n.predecessor_id=r.id)`, "t.id"],
   ["allocations", `SELECT a.id,a.run_id,a.export_line_id,a.source_ref,a.rule,a.matched_extra_numerator::text n,a.matched_extra_denominator::text d,
      NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current,
-     r.server_recorded_at run_at,coalesce(r.projection->'held','[]'::jsonb) run_held,r.job_id run_job_id,r.source run_source,r.invoice_number run_invoice_number,a.external_invoice_line_id
+     r.server_recorded_at run_at,to_char(r.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') run_us,coalesce(r.projection->'held','[]'::jsonb) run_held,r.job_id run_job_id,r.source run_source,r.invoice_number run_invoice_number,a.external_invoice_line_id
     FROM app.contractor_receipt_line_allocation a JOIN app.billing_allocation_run r ON(r.tenant_id,r.id)=(a.tenant_id,a.run_id)
     WHERE a.tenant_id=$1 AND (r.job_id,r.source,r.invoice_number,a.external_invoice_line_id) IN(SELECT job_id,source,invoice_number,external_invoice_line_id FROM matches)`, "t.run_id,t.id"],
   ["billing_facts", `SELECT f.id,f.job_id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at,
+     to_char(f.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') recorded_us,
      f.payload->>'reconciliationId' reconciliation_id,f.payload->>'originalEventId' original_event_id,
      (SELECT coalesce(jsonb_agg(x->>'externalInvoiceLineId'),'[]'::jsonb) FROM jsonb_array_elements(coalesce(f.payload->'lineAdjustments','[]'::jsonb)) x) adjusted_lines
     FROM app.billing_fact f
@@ -155,20 +156,22 @@ function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[]) {
     return lineMatches.some(m => m.source_event_id === f.original_event_id && (f.adjusted_lines as string[]).includes(m.external_invoice_line_id as string));
   // The allocator records a movement under its reconciliation id (a movement without one is held and never allocated). The
   // observation must also have been accepted by that allocation run: recorded before it and not among the facts it held (a
-  // later observation reusing the id with different money is a conflict the importer holds).
+  // later observation reusing the id with different money is a conflict the importer holds). Times compare at the database's microsecond
+  // precision (recorded_us, run_us): a JavaScript Date keeps only milliseconds.
   return f.reconciliation_id !== null && lineAllocations.some(a => a.source_ref === f.reconciliation_id
-    && (f.server_recorded_at as Date).getTime() <= (a.run_at as Date).getTime()
+    && (f.recorded_us as string) <= (a.run_us as string)
     && !(a.run_held as { sourceEventId: string }[]).some(h => h.sourceEventId === f.source_event_id));
 }
 
 /**
  * The invoice fact a run's projected amounts were derived from. A fresh derivation needs exactly one valid invoice observation;
  * once a competing one arrives every later run only carries the earlier amounts forward. So the amounts belong to the earliest
- * valid invoice observation, and a line matched through any other observation has no projected amounts.
+ * valid invoice observation, and a line matched through any other observation has no projected amounts. Ordered at microsecond
+ * precision, so two observations within one millisecond are not left to the id tie-break.
  */
 function derivationInvoice(facts: Row[], m: Row) {
   return facts.filter(f => f.fact_type === "invoiced" && f.match_valid === true && f.job_id === m.job_id && f.source === m.source && f.invoice_number === m.invoice_number)
-    .sort((a, b) => (a.server_recorded_at as Date).getTime() - (b.server_recorded_at as Date).getTime() || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
+    .sort((a, b) => ((a.recorded_us as string) < (b.recorded_us as string) ? -1 : (a.recorded_us as string) > (b.recorded_us as string) ? 1 : 0) || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
 }
 
 async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], extra: string | null) {
