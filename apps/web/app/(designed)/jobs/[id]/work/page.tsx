@@ -1,5 +1,6 @@
 import { V2CalendarFeed } from "../../../../ui/v2-calendar-feed";
 import { RamsLink } from "../rams/rams-link";
+import { V2HireItems } from "../../../../ui/v2-hire-items";
 import { DesignedJob } from "../../../jobs-screens";
 import { WorkspaceShell } from "../../../../ui/workspace-shell";
 import { WorkPlan } from "./work-plan";
@@ -14,5 +15,5 @@ export const metadata = { title: "JobGuard · Job work" };
 // The existing job workspace (quote, proof, extras, materials, final bill), hosted in the design.
 export default async function JobWorkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <DesignedJob jobId={id} tab="work" plan={process.env.JOBGUARD_LOCAL_V2 === "1" ? <><WorkPlan key={id} jobId={id}/><AfternoonCheck key={`tomorrow:${id}`} jobId={id}/><Measurements key={`measurements:${id}`} jobId={id}/></> : undefined}><WorkspaceShell designed jobId={id}/>{process.env.JOBGUARD_LOCAL_V2 === "1" && <Legacy label="Risk assessment" cards><RamsLink jobId={id}/></Legacy>}{process.env.JOBGUARD_ENV === "synthetic_demo" && <Legacy label="Merchant order" cards><MerchantOrder key={id} jobId={id}/></Legacy>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <Legacy label="Calendar feed" cards><V2CalendarFeed key={`calendar-${id}`} jobId={id}/></Legacy>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <Briefs key={id} jobId={id}/>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <V2FactReplies jobId={id}/>}</DesignedJob>;
+  return <DesignedJob jobId={id} tab="work" plan={process.env.JOBGUARD_LOCAL_V2 === "1" ? <><WorkPlan key={id} jobId={id}/><AfternoonCheck key={`tomorrow:${id}`} jobId={id}/><Measurements key={`measurements:${id}`} jobId={id}/></> : undefined}><WorkspaceShell designed jobId={id}/>{process.env.JOBGUARD_LOCAL_V2 === "1" && <Legacy label="Risk assessment" cards><RamsLink jobId={id}/></Legacy>}{process.env.JOBGUARD_ENV === "synthetic_demo" && <Legacy label="Merchant order" cards><MerchantOrder key={id} jobId={id}/></Legacy>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <Legacy label="Calendar feed" cards><V2CalendarFeed key={`calendar-${id}`} jobId={id}/></Legacy>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <Briefs key={id} jobId={id}/>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <V2FactReplies jobId={id}/>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <Legacy label="Hire" cards><V2HireItems key={`hire-${id}`} jobId={id}/></Legacy>}</DesignedJob>;
 }
