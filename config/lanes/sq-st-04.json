@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "sq-st-04": {
+      "branches": [
+        "claude/sq-st-04-daeufy"
+      ],
+      "note": "SQ-ST-04 (7 Dec spoken-quote stress test): a discount said for a row leaves it open with a question; a whole-quote discount keeps the prices and asks.",
+      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/sq-st-04.test.ts src/redteam/no-punctuation.test.ts src/redteam/corpus.test.ts src/golden-run-record.test.ts",
+      "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/sq-st-04.test.ts",
+        "packages/ai/src/redteam/sq-st-regression.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-04-discounts.v1.json"
+      ]
+    }
+  }
+}

@@ -1248,6 +1248,13 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
   questions.push(...withdrawnWorkQuestions(text, lines, questions.map(item => item.question.value)).map(question));
+  const wholeQuoteDiscounts: string[] = [];
+  for (const { index, said } of discountedLines(text, lines.map(line => line.unitPricePence.value === null ? null : { description: line.description.value, pence: line.unitPricePence.value }), wholeQuoteDiscounts)) {
+    const line = lines[index]!;
+    lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("A discount was said; confirm the price after it") } };
+    questions.push(question(discountQuestion(said, line.description.value)));
+  }
+  for (const said of new Set(wholeQuoteDiscounts)) questions.push(question(wholeQuoteDiscountQuestion(said)));
   // RT-FIX-21 repair 4 (SQK-14): every row left without a price gets a price question of its own.
   for (const line of lines) {
     if (line.unitPricePence.value !== null) continue;
@@ -1274,6 +1281,55 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     questions,
   };
 }
+
+// SQ-ST-04 (7 Dec stress test): "I'll knock fifty off the toilet", "10% off the floor if they book this month",
+// "round the fitting down to £250 if you're paying cash", "or four fifty if it's cash", "knock ten percent off the lot".
+// A discount said for priced work means the saved price is not the final one: that row (or every row, for
+// "the lot") is left open and the builder is asked for the price after the discount. Never applied by guessing.
+const discountCue = /\b(?:knock(?:ing)?|tak(?:e|ing)|do(?:ing)?|give|giving|chop|shave)\s+(?:(?:it|them|you)\s+)?(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:%|percent|per\s+cent|pounds?|quid)?|(?:a\s+(?:bit|few\s+quid|couple\s+of\s+quid|tenner|fiver|score)|some|ten|fifteen|twenty|twenty[\s-]five|thirty|forty|fifty|sixty|seventy|eighty|ninety|a\s+hundred|one\s+hundred|five|hundred)(?:\s+(?:percent|per\s+cent|%|pounds?|quid|odd))?)\s+off\b|\b\d+(?:\.\d+)?\s*(?:%|percent|per\s+cent)\s+off\b|\b(?:half\s+price|at\s+cost|discount(?:ed)?|round\s+(?:it|that|the\s+[\p{L}-]+(?:\s+[\p{L}-]+)?)\s+down)\b|\bor\s+(?:just\s+)?(?:£\s?)?[\p{L}\d.,-]+(?:\s+[\p{L}\d.,-]+){0,3}\s+if\s+(?:it['’]?s|he|she|they|you)(?:['’]re)?\s*(?:pays?|paying|is|are)?\s*(?:in\s+)?cash\b/giu;
+const wholeQuote = /^(?:the\s+)?(?:lot|whole\s+(?:lot|job|thing|bill|quote)|everything|total|bill|quote|job|all\s+of\s+it|overall)\b/iu;
+export function discountedLines(text: string, priced: readonly ({ description: string; pence: number } | null)[], wholeQuoteDiscounts: string[] = []): { index: number; said: string }[] {
+  const found: { index: number; said: string }[] = [];
+  const at = priced.map(line => line ? text.indexOf(line.description) : -1);
+  for (const cue of text.matchAll(discountCue)) {
+    const sentenceStart = Math.max(...[".", "!", "?", "\n", ";"].map(stop => text.lastIndexOf(stop, cue.index - 1))) + 1;
+    const stopAt = text.slice(cue.index).search(/[.!?\n;]/u);
+    const sentenceEnd = stopAt < 0 ? text.length : cue.index + stopAt;
+    const said = text.slice(sentenceStart, sentenceEnd).trim();
+    const after = text.slice(cue.index + cue[0].length, sentenceEnd).replace(/^\s*(?:off\s+)?/iu, "");
+    const roundTarget = /^round\s+(?:the\s+)?([\p{L}-]+(?:\s+[\p{L}-]+)?)\s+down$/iu.exec(cue[0])?.[1];
+    const halfTarget = /^(?:half\s+price|at\s+cost)$/iu.test(cue[0]) ? /\b(?:do|doing)\s+(?:the\s+)?([\p{L}-]+(?:\s+[\p{L}-]+)?)\s+$/iu.exec(text.slice(sentenceStart, cue.index))?.[1]
+      ?? /^\s*(?:on|for)\s+(?:the\s+)?([\p{L}-]+(?:\s+[\p{L}-]+)?)/iu.exec(after)?.[1] : undefined;
+    const offTarget = /^(?:the\s+|your\s+|that\s+)?([\p{L}-]+(?:\s+[\p{L}-]+)?)/iu.exec(after)?.[0];
+    let targets: number[];
+    if (/^(?:that|it|those|them|this)(?:\s+one)?\b/iu.test(after) || /^(?:the\s+)?(?:price|labour|cost)\b/iu.test(after) || !after.trim() && !roundTarget && !halfTarget || offTarget && wholeQuote.test(offTarget) || /\bif\s+(?:he|she|they|you)\b.*\b(?:cash|book|go\s+ahead)\b/iu.test(after) && !roundTarget && !halfTarget && !offTarget) {
+      // "or four fifty if it's cash" and "if he pays cash I'll knock ten percent off": the row(s) said in this sentence,
+      // or every row when the discount is for the lot.
+      const inSentence = at.flatMap((from, index) => from >= sentenceStart && from < sentenceEnd ? [index] : []);
+      // A discount off the lot or the total is a quote discount: the rows keep their prices and the builder is asked.
+      if (offTarget && wholeQuote.test(offTarget) || !inSentence.length) { wholeQuoteDiscounts.push(said); continue; }
+      // "…but I'll knock ten percent off that one": only the row said just before.
+      const nearest = inSentence.filter(index => at[index]! < cue.index).sort((a, b) => at[b]! - at[a]!)[0];
+      targets = /^(?:that|it|this)(?:\s+one)?\b/iu.test(after) && nearest !== undefined ? [nearest] : inSentence;
+    } else {
+      const object = (roundTarget ?? halfTarget ?? offTarget ?? "").toLowerCase().match(/\p{L}{3,}/gu)?.map(word => word.replace(/(?:ing|s)$/u, ""));
+      if (!object?.length) continue;
+      const head = object.at(-1)!;
+      targets = priced.flatMap((line, index) => line && (line.description.toLowerCase().match(/\p{L}{3,}/gu) ?? []).some(word => word.replace(/(?:ing|s)$/u, "") === head) ? [index] : []);
+      // Two rows with the same object: the one said nearest before the discount.
+      if (targets.length > 1) {
+        const before = targets.filter(index => at[index]! >= 0 && at[index]! < cue.index).sort((a, b) => at[b]! - at[a]!);
+        targets = before.length ? [before[0]!] : targets;
+      }
+    }
+    for (const index of targets) if (priced[index] && !found.some(item => item.index === index)) found.push({ index, said });
+  }
+  return found;
+}
+export const wholeQuoteDiscountQuestion = (said: string) =>
+  `You said “${said.slice(0, 200)}”. The prices are kept as said; add the discount to the quote if it applies.`;
+export const discountQuestion = (said: string, description: string) =>
+  `You said “${said.slice(0, 200)}”. Confirm the price for “${description.slice(0, 160)}” after the discount.`;
 
 // Recognition-only fallback for unsupported money words (for example singular
 // "pound" and "three grand"). It creates questions, never numeric prices. The
