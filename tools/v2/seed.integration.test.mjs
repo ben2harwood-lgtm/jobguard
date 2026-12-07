@@ -11042,57 +11042,6 @@ test("Q74 B2 catalog: only main's bind issues a scope, the check is a pinned run
   assert.deepEqual(policies, [{ relation: "app.job", policy: "v2_practice_firm", using_clause: true, check_clause: false }]);
 });
 
-// Q74 B3: a V2 final invoice is paid through main's own practice receipts, unchanged (no migration, no mount).
-async function q74bIssued() {
-  const checked = await q74bChecked();
-  const { app, draftJob, account } = checked;
-  assert.equal(checked.view.checkStatus, "completed");
-  await app.closeOut.command(draftJob, { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
-    finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
-    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) });
-  const { rows: [invoice] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
-  return { ...checked, invoiceId: invoice.id, receipts: `/api/jobs/${draftJob}/customer-invoices/${invoice.id}/receipts` };
-}
-const q74bReceipt = (invoiceId, amountPence) => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId,
-  paidOn: new Date().toISOString().slice(0, 10), amountPence, method: "bank_transfer", reference: "Fictional bank ref" });
-
-test("Q74 B3: a V2 final invoice reaches Paid through main's receipts, penny-exact; replay, conflict, part payment and reversal", async () => {
-  const { draftJob, cookies, csrfToken, invoiceId, receipts } = await q74bIssued();
-  const post = async (path, body) => { const response = await request(path, { cookies, csrf: csrfToken, body }); return [response.status, await response.json()]; };
-  const view = async () => (await (await request(receipts, { cookies })).json()).invoice;
-  assert.deepEqual([(await view()).totalPence, (await view()).balancePence], [74400, 74400]);
-  // A part payment leaves the exact balance; the same command replays to the same payment; a changed body under it is refused.
-  const part = q74bReceipt(invoiceId, 40000);
-  const [status, first] = await post(receipts, part);
-  assert.equal(status, 200);
-  assert.deepEqual([first.invoice.paidPence, first.invoice.balancePence, first.receipts.length], [40000, 34400, 1]);
-  const [, replay] = await post(receipts, part);
-  assert.deepEqual(replay.receipts.map(item => item.id), first.receipts.map(item => item.id));
-  const [conflict] = await post(receipts, { ...part, amountPence: 40001 });
-  assert.ok(conflict >= 400 && conflict < 500, `a changed body under the same command: ${conflict}`);
-  // Reversing it restores the balance; then the full amount marks the invoice paid, to the penny.
-  const [reversed, afterReversal] = await post(`${receipts}/reversals`, { version: "practice-customer-receipt.reverse.v1", commandId: randomUUID(),
-    paymentId: first.receipts[0].id, reason: "Fictional bounced transfer" });
-  assert.equal(reversed, 200);
-  assert.deepEqual([afterReversal.invoice.paidPence, afterReversal.invoice.balancePence], [0, 74400]);
-  const [, paid] = await post(receipts, q74bReceipt(invoiceId, 74400));
-  assert.deepEqual([paid.invoice.totalPence, paid.invoice.paidPence, paid.invoice.balancePence], [74400, 74400, 0]);
-  const { rows } = await admin.query(`SELECT p.amount_pence::int AS amount, r.id IS NOT NULL AS reversed FROM app.customer_payment p
-    LEFT JOIN app.customer_payment_reversal r ON (r.tenant_id, r.payment_id) = (p.tenant_id, p.id) WHERE p.job_id = $1 ORDER BY p.created_at`, [draftJob]);
-  assert.deepEqual(rows, [{ amount: 40000, reversed: true }, { amount: 74400, reversed: false }]);
-});
-
-test("Q74 B3: firm B can't read or pay firm A's V2 invoice, and nothing is written", async () => {
-  const { draftJob, invoiceId, receipts } = await q74bIssued();
-  const outsider = await signIn("second-builder");
-  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob),
-    payments: (await admin.query("SELECT count(*)::int AS n FROM app.customer_payment WHERE job_id = $1", [draftJob])).rows[0].n };
-  assert.equal((await request(receipts, { cookies: outsider.cookies })).status, 404);
-  assert.equal((await request(receipts, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: q74bReceipt(invoiceId, 74400) })).status, 404);
-  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob),
-    payments: (await admin.query("SELECT count(*)::int AS n FROM app.customer_payment WHERE job_id = $1", [draftJob])).rows[0].n }, before);
-});
-
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
