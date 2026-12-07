@@ -11,10 +11,11 @@ import { rethrowJobWorkState } from "./job-work-state-sources.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { BuilderCaptureError, VariationRevisionConflict, captureCommandFailure, insertPricedVariation,
   logBuilderExtraIn } from "./variation-repository.js";
-import { splashbackDecoratingTemplate } from "./v2-splashback-decorating-template.js";
+import { workPlanTemplates } from "./v2-work-plan-templates.js";
 import { WorkPlanError, WorkPlanRepository } from "./v2-work-plan-repository.js";
 
-const titles = new Map<string, string>(splashbackDecoratingTemplate.tasks.map(entry => [entry.key, entry.title]));
+// Task titles from every plan template (trades.v1 for new plans, splashback-decorating.v1 for older ones).
+const titles = new Map<string, string>([...workPlanTemplates.values()].flatMap(template => template.tasks.map(entry => [entry.key, entry.title] as const)));
 
 const uuid = z.guid({ error: "Invalid uuid" });
 const quantity = z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/u);

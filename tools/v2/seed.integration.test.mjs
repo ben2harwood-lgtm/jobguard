@@ -10687,8 +10687,11 @@ test("F3 done when: 1 to 1.25 drafts price, +60 min and materials; one priced va
   const preview = await drafts.preview(jobId, { version: "v2-change-draft-preview.v1", quoteLineId: tile.quoteLineId, newQuantity: "1.25" });
   assert.deepEqual([preview.delta, preview.direction, preview.previewPence], ["0.25", "addition", 2375]);
   assert.deepEqual(preview.priceProposal, { quantity: "0.25", unit: "item", unitRatePence: 9500 });
-  const grout = preview.tasks.find(task => task.taskKey === "tile-splashback");
-  assert.deepEqual([grout.title, grout.proposedMinutes, grout.materialNeeds], ["Fit and grout the splashback", 60, ["Tiles", "Adhesive", "Grout"]]);
+  // New plans use trades.v1 (V2-SQ-F): the Tiling line's tasks are "Prepare the surface" (60 min) and "Tile and grout" (240 min).
+  const grout = preview.tasks.find(task => task.taskKey === "tiling-tile");
+  assert.deepEqual([grout.title, grout.proposedMinutes, grout.materialNeeds], ["Tile and grout", 60, ["Tiles", "Adhesive", "Grout"]]);
+  const prepare = preview.tasks.find(task => task.taskKey === "tiling-prepare");
+  assert.deepEqual([prepare.title, prepare.proposedMinutes, prepare.materialNeeds], ["Prepare the surface", 15, ["Primer"]]);
   assert.deepEqual(await f3.counts(jobId), { variations: 0, drafts: 0 }, "a preview writes nothing");
   const command = f3.confirm(tile, { tasks: preview.tasks.map(({ taskKey, proposedMinutes }) => ({ taskKey, proposedMinutes })) });
   const saved = await drafts.command(jobId, command);
@@ -10716,11 +10719,11 @@ test("F3 done when: 1 to 1.25 drafts price, +60 min and materials; one priced va
   assert.equal(agreed.method, "customer_authenticated");
   assert.equal((await variations.get(jobId)).variations.find(row => row.id === saved.variationId).state, "approved");
   const planBefore = await app.workPlan.read(jobId, planQuery);
-  const groutBefore = planBefore.tasks.find(task => task.key === "tile-splashback" && task.scopeItemId === tile.scopeItemId);
+  const groutBefore = planBefore.tasks.find(task => task.key === "tiling-tile" && task.scopeItemId === tile.scopeItemId);
   const added = await drafts.command(jobId, { version: "v2-change-draft-command.v1", action: "add_time", revisionId: saved.revisionId });
   assert.deepEqual([added.state, added.timeOnPlan], ["approved", true]);
   const planAfter = await app.workPlan.read(jobId, planQuery);
-  assert.equal(planAfter.tasks.find(task => task.key === "tile-splashback" && task.scopeItemId === tile.scopeItemId).durationMinutes,
+  assert.equal(planAfter.tasks.find(task => task.key === "tiling-tile" && task.scopeItemId === tile.scopeItemId).durationMinutes,
     groutBefore.durationMinutes + 60);
   // A second press adds nothing.
   await drafts.command(jobId, { version: "v2-change-draft-command.v1", action: "add_time", revisionId: saved.revisionId });
@@ -10752,7 +10755,7 @@ test("F3 revise makes a new revision and draft; the customer can't agree the old
     description: "F3 fictional revised splashback", tasks: [] });
   assert.equal(revised.revision, 2);
   assert.equal(revised.signedDeltaPence, 4750);
-  assert.equal(revised.tasks.find(task => task.taskKey === "tile-splashback").proposedMinutes, 120);
+  assert.equal(revised.tasks.find(task => task.taskKey === "tiling-tile").proposedMinutes, 120);
   const rows = (await drafts.list(jobId)).drafts;
   assert.deepEqual(rows.map(row => [row.revision, row.current]), [[1, false], [2, true]]);
   await assert.rejects(drafts.command(jobId, { version: "v2-change-draft-command.v1", action: "revise", commandId: randomUUID(),
