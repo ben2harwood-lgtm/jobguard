@@ -1,5 +1,5 @@
 {
-  "migration": "0803_extra_rejection_note_floor.sql",
+  "migration": "0804_extra_rejection_note_floor.sql",
   "lp0": [
     {
       "section": "routines",

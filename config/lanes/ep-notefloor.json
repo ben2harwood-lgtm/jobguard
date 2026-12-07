@@ -5,13 +5,13 @@
       "branches": [
         "claude/ep-notefloor-s2upkz"
       ],
-      "note": "Migration 0803: app.xa_rejection_note_valid refuses what the core rejectionNoteV1 refuses (Unicode blanks, zero-width-only notes, U+061C). Same signature, owner, ACL. Proof, MIGRATIONS.md, upgrade-test registrations, a SQL/core parity test.",
+      "note": "Migration 0804: app.xa_rejection_note_valid refuses what the core rejectionNoteV1 refuses (Unicode blanks, zero-width-only notes, U+061C). Same signature, owner, ACL. Proof, MIGRATIONS.md, upgrade-test registrations, a SQL/core parity test.",
       "allow": [
         "packages/db/MIGRATIONS.md",
-        "packages/db/migrations/0803_extra_rejection_note_floor.sql",
+        "packages/db/migrations/0804_extra_rejection_note_floor.sql",
         "packages/db/test/extra-evidence-rejection.integration.test.ts",
         "packages/db/test/migfix-7-upgrade.integration.test.ts",
-        "packages/db/test/migration-proofs/0803_extra_rejection_note_floor.proof.json",
+        "packages/db/test/migration-proofs/0804_extra_rejection_note_floor.proof.json",
         "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts",
         "packages/db/test/purchase-order-audit.integration.test.ts"
       ]
