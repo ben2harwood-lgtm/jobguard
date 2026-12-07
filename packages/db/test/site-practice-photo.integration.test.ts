@@ -1,12 +1,13 @@
 import { testActorContext } from "./tenant-context-test-utils.js";
 // C4c (plan #1290): the generated practice photo for any synthetic company, gated by contractor_job_allowed(member,'extra.log',job).
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SiteExtraRepository, SitePracticePhotoError, attachSitePracticePhoto, type AuthenticatedMembership } from "../src/index.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { EvidenceService, SiteExtraRepository, SitePracticePhotoError, attachSitePracticePhoto, type AuthenticatedMembership } from "../src/index.js";
 import { cluster, siteFixture, command, v3, shownFor, evidenceCounts, type Cluster, type SiteFixture } from "./site-extra-evidence-fixtures.js";
 let c: Cluster, repo: SiteExtraRepository;
 beforeAll(async () => { c = await cluster(); repo = new SiteExtraRepository(c.runtime); }, 90_000);
 afterAll(async () => { await c?.close(); });
+afterEach(() => { vi.restoreAllMocks(); });
 const errorOf = (work: Promise<unknown>) => work.then(() => { throw new Error("unexpected success"); }, e => e as Error);
 const attach = async (f: SiteFixture, member: AuthenticatedMembership, jobId: string) =>
  attachSitePracticePhoto(c.runtime, await testActorContext(c.admin, f.ctx, member), member.membershipId, jobId);
@@ -44,5 +45,29 @@ describe("C4c site practice photo", () => {
   await attach(f, member, f.jobId);
   await command(c, f, { kind: "team.move", membershipId: member.membershipId, fromTeamId: f.demo.teamId, toTeamId: f.otherDemo.teamId });
   await refusedWithoutWrites(f, member, f.jobId);
+ }, 120_000);
+ it("[C4c-4] cover lost after the pre-check: the begin transaction's gate refuses and writes no upload", async () => {
+  const f = await siteFixture(c), member = f.members.operative.member, real = EvidenceService.prototype.beginUpload;
+  vi.spyOn(EvidenceService.prototype, "beginUpload").mockImplementation(async function (this: EvidenceService, ...args: Parameters<EvidenceService["beginUpload"]>) {
+   await command(c, f, { kind: "team.move", membershipId: member.membershipId, fromTeamId: f.demo.teamId, toTeamId: f.otherDemo.teamId });
+   return real.apply(this, args);
+  });
+  const before = await evidenceCounts(c, f), error = await errorOf(attach(f, member, f.jobId));
+  expect((error as SitePracticePhotoError).code).toBe("NOT_FOUND");
+  // The team.move itself writes a command receipt; the photo writes nothing.
+  const after = await evidenceCounts(c, f);
+  expect([after.evidence_upload, after.evidence_object]).toEqual([before.evidence_upload, before.evidence_object]);
+ }, 120_000);
+
+ it("[C4c-5] cover lost between begin and finalize: the finalize gate refuses and no evidence object is written", async () => {
+  const f = await siteFixture(c), member = f.members.operative.member, real = EvidenceService.prototype.finalize;
+  vi.spyOn(EvidenceService.prototype, "finalize").mockImplementation(async function (this: EvidenceService, ...args: Parameters<EvidenceService["finalize"]>) {
+   await command(c, f, { kind: "team.move", membershipId: member.membershipId, fromTeamId: f.demo.teamId, toTeamId: f.otherDemo.teamId });
+   return real.apply(this, args);
+  });
+  const before = await evidenceCounts(c, f), error = await errorOf(attach(f, member, f.jobId));
+  expect(error).toBeInstanceOf(SitePracticePhotoError);
+  // The begun upload stays (unusable: no evidence object, so no log can cite it); see the PR body.
+  expect((await evidenceCounts(c, f)).evidence_object).toBe(before.evidence_object);
  }, 120_000);
 });
