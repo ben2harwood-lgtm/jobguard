@@ -6118,10 +6118,11 @@ test("V2-E7: the reminders route refuses no session, an invalid session and the 
   }
   const outsider = await signIn("second-builder");
   assert.deepEqual(await json(await httpRequest(path, { cookies: outsider.cookies }), 404), { code: "NOT_FOUND" });
-  // POST without the configured origin is refused before anything runs.
+  // POST without the configured origin is refused before anything runs. The web proxy refuses it first
+  // (ORIGIN_FORBIDDEN); the route's own ORIGIN_REFUSED check stays behind it and is covered by its route test.
   const refused = await fetch(origin + path, { method: "POST", headers: { origin: "https://elsewhere.invalid",
     "content-type": "application/json", cookie: cookies }, body: JSON.stringify(reminderCommand()) });
-  assert.deepEqual([refused.status, await refused.json()], [403, { code: "ORIGIN_REFUSED" }]);
+  assert.deepEqual([refused.status, await refused.json()], [403, { code: "ORIGIN_FORBIDDEN" }]);
 });
 
 test("V2-E7: reminders stay disabled outside local V2", async () => {
