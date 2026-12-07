@@ -58,6 +58,16 @@ export class AfternoonCheckApplication {
   }
 
   async applySwap(jobId: string, input: AfternoonCheckSwapCommand, now: Date = new Date()) {
+    const { context, edits } = await this.proposeSwap(jobId, input, now);
+    return this.plans.editTogether(context, jobId, this.sessionId!, edits);
+  }
+
+  /**
+   * The swap the check still proposes, as two work-plan edits, after the same checks applySwap makes. V2-E6 applies
+   * them with the briefs and the customer's question in one transaction.
+   */
+  async proposeSwap(jobId: string, input: AfternoonCheckSwapCommand, now: Date = new Date()): Promise<{ context: VerifiedTenantContext;
+    plan: WorkPlan; swap: NonNullable<AfternoonCheck["tasks"][number]["swap"]>; edits: WorkPlanEdit[] }> {
     const context = (await this.authorize(jobId)).context;
     const parsed = afternoonCheckSwapV1.safeParse(input);
     if (!parsed.success) throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
@@ -75,10 +85,10 @@ export class AfternoonCheckApplication {
       return { version: "work-plan-edit.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId, expectedVersion,
         scopeItemId, taskKey: key, ...(variationRevisionId && { variationRevisionId }), changes: { scheduledDate } };
     };
-    return this.plans.editTogether(context, jobId, this.sessionId, [
+    return { context, plan, swap, edits: [
       edit(swap.withScopeItemId, swap.withTaskKey, command.planVersion, swap.toDate),
       edit(command.scopeItemId, command.taskKey, command.planVersion + 1, swap.fromDate),
-    ]);
+    ] };
   }
 
   private async compute(context: VerifiedTenantContext, jobId: string, now: Date): Promise<{ view: AfternoonCheckView; plan: WorkPlan | null }> {

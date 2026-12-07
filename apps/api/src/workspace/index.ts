@@ -156,3 +156,5 @@ export * from "./friday-update.application.js";
 export * from "./stock.application.js";
 // V2-E4: afternoon check.
 export * from "./afternoon-check.application.js";
+// V2-E6: apply and tell.
+export * from "./swap-tell.application.js";

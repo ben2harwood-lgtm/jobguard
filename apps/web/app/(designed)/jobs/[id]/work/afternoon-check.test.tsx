@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCheckView } from "./afternoon-check";
+import { isCheckView, isTold, toldText } from "./afternoon-check";
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const scopeItemId = "00000000-0000-4000-8000-000000000010";
@@ -17,5 +17,23 @@ describe("V2-E4 Tomorrow card", () => {
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], swap: { fromDate: "2026-12-14" } }] }, jobId)).toBe(false);
     expect(isCheckView({ ...view, quoteRevisionId: 5 }, jobId)).toBe(false);
     expect(isCheckView(null, jobId)).toBe(false);
+  });
+});
+
+describe("V2-E6 apply and tell", () => {
+  const told = { commandId: "00000000-0000-4000-8000-0000000000c1", replayed: false, workday: "2026-12-11",
+    outcome: { edits: [], briefs: [{ trade: "Tiling", version: 2 }], briefsLeft: 0, access: { factId: scopeItemId, requestId: scopeItemId, asked: true } } };
+
+  it("reads only the swap-tell receipt's shape", () => {
+    expect(isTold(told)).toBe(true);
+    expect(isTold({ ...told, outcome: { ...told.outcome, access: {} } })).toBe(false);
+    expect(isTold({ ...told, workday: 5 })).toBe(false);
+    expect(isTold(null)).toBe(false);
+  });
+
+  it("says what was told, in counts, and what is left for the builder", () => {
+    expect(toldText(told)).toBe("Swapped. 1 crew brief updated. The customer was asked how to get in on 11 Dec (practice catcher only).");
+    expect(toldText({ ...told, outcome: { ...told.outcome, briefs: [], briefsLeft: 2, access: { asked: false } } }))
+      .toBe("Swapped. 2 trades still need a brief made. The customer has no practice email, so access for 11 Dec is listed as an open question for you to chase.");
   });
 });
