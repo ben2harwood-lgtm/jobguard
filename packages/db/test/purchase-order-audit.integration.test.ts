@@ -76,7 +76,7 @@ beforeAll(async () => {
         "_operative_access_hardening.sql",
         // 0803 replaces the 0787 client entitlement routine (LP-11 customer scope), so it is deferred with 0787.
         "_extra_client_rate_basis.sql",
-        // 0803 (C4b lock order) replaces a 0797 routine and reads the 0798 link table, so it is deferred with them.
+        // 0804 (C4b lock order) replaces a 0797 routine and reads the 0798 link table, so it is deferred with them.
         "_operative_site_lock_order.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);

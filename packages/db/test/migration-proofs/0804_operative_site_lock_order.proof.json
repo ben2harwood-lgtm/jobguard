@@ -1,5 +1,5 @@
 {
-  "migration": "0803_operative_site_lock_order.sql",
+  "migration": "0804_operative_site_lock_order.sql",
   "lp0": [
     {
       "section": "routines",
