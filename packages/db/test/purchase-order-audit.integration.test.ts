@@ -74,7 +74,7 @@ beforeAll(async () => {
         "_operative_site_session.sql",
         // 0802 (C4 hardening) replaces 0797/0798 routines, so it is deferred with them.
         "_operative_access_hardening.sql",
-        // 0799 replaces the 0787 client entitlement routine (LP-11 customer scope), so it is deferred with 0787.
+        // 0803 replaces the 0787 client entitlement routine (LP-11 customer scope), so it is deferred with 0787.
         "_extra_client_rate_basis.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);

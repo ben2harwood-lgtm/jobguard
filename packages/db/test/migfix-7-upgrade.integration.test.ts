@@ -470,8 +470,8 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const operativeHardeningSql = await readFile(new URL("../migrations/0802_operative_access_hardening.sql", import.meta.url), "utf8");
   for (const match of operativeHardeningSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
-  // 0799 succeeds the client entitlement projection (claimed and rate item from the request's v2 rate-code basis); catalogue metadata is checked above.
-  const clientRateSql = await readFile(new URL("../migrations/0799_extra_client_rate_basis.sql", import.meta.url), "utf8");
+  // 0803 succeeds the client entitlement projection (claimed and rate item from the request's v2 rate-code basis); catalogue metadata is checked above.
+  const clientRateSql = await readFile(new URL("../migrations/0803_extra_client_rate_basis.sql", import.meta.url), "utf8");
   for (const match of clientRateSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.

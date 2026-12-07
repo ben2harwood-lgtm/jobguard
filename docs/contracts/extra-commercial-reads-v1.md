@@ -211,7 +211,7 @@ The data comes from `identity.extra_customer_entitlement`. Only `jobguard_identi
 The projection contains only:
 
 - `orderLines`: the origin order revision's lines;
-- `claimed`: coverage, code, unit and quantities of the request's own price, never its net: since 0799 the v2 rate-code basis on the request's binding when it has one, otherwise the SOR revision a server_sor binding names, or `not_recorded(CC-S1)` (a surveyor quote);
+- `claimed`: coverage, code, unit and quantities of the request's own price, never its net: since 0803 the v2 rate-code basis on the request's binding when it has one, otherwise the SOR revision a server_sor binding names, or `not_recorded(CC-S1)` (a surveyor quote);
 - `rateItem`: code, unit and stored rate from the same price, or `not_recorded(CC-S1)`;
 - `inclusionRule`: `not_recorded(CC-S2)`;
 - `decision`: since EP-CC-S2a, `{ status: "recorded", outcome, reasonCode }` for the decision valid for the request's binding and the order's current revision, else `{ status: "none" }`; never the rationale;

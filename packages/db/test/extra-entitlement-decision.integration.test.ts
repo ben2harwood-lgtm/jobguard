@@ -364,7 +364,7 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     expect(await outcome(s.requestId)).toMatchObject({ kind: "approved", actor_kind: "client_approver" });
   });
 
-  it("0799: shows the client the claim and rate item of a v2 rate-code price on a free-text extra, as the contractor reads them", async () => {
+  it("0803: shows the client the claim and rate item of a v2 rate-code price on a free-text extra, as the contractor reads them", async () => {
     const a = await job(), extraId = await raiseOn(c, w, a.jobId);
     const priced = await repo.priceExtra(await as(surveyor()), surveyor(), { version: "price-extra.v2", commandId: randomUUID(), jobId: a.jobId, extraId,
       basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "300" } });
@@ -377,7 +377,7 @@ describe("an unflagged extra (coded new item, contract says no)", () => {
     const basis = (await q(`SELECT coverage,unit,rate_pence FROM app.extra_pricing_basis WHERE tenant_id=$1 AND binding_id=$2 AND basis_version='extra-pricing-basis.v2'`,
       [w.p.tenantId, s.bindingId]))[0]!;
     const seen = await (await clientLink(s)).entitlement();
-    // Before 0799 both read not_recorded: the binding has a v2 basis, not an SOR revision.
+    // Before 0803 both read not_recorded: the binding has a v2 basis, not an SOR revision.
     expect(seen.claimed).toEqual({ coverage: basis.coverage, rateCode: "CLEAR-GUTTER", unit: basis.unit, instructedQuantity: null, claimedQuantity: "300", pricedQuantity: "300" });
     expect(seen.rateItem).toEqual({ code: "CLEAR-GUTTER", unit: basis.unit, ratePence: Number(basis.rate_pence) });
     expect(seen).not.toHaveProperty("claimed.netPence");
