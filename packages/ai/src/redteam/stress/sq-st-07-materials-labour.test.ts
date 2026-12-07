@@ -88,3 +88,23 @@ describe("SQ-ST-07 part price rules", () => {
     expect((await read(text)).totals).toContain(pence);
   });
 });
+
+// Desktop review #1314 round 2: a whole said with VAT is gross, so it stays open and asked; a clause led by a work verb
+// ("and fit the radiator £300") is a job of its own and keeps its price next to another job's parts.
+describe("SQ-ST-07 desktop review round 2", () => {
+  const totals = async (text: string) => (await savedQuote(text)).lines.map(line => line.total);
+  it.each([
+    "Paint the kitchen labour £120, paint's £40, with VAT it comes to £192. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, so £160 including VAT. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, inc VAT that's £192. Paint the hall, a hundred pounds.",
+  ])("never saves a VAT-inclusive whole as the net price: %s", async text => {
+    expect(await totals(text)).toEqual([null, null, 10000]);
+  });
+  it.each([
+    "Paint the kitchen labour £120, paint's £40, so £160 and fit the radiator £300.",
+    "Paint the kitchen labour £120, paint's £40, so £160 and then fit the radiator £300.",
+  ])("keeps the adjacent job's own price: %s", async text => {
+    expect(await totals(text)).toEqual([16000, null, 30000]);
+  });
+});
+

@@ -1293,8 +1293,14 @@ const partStrongWord = new RegExp(`(?<![\\p{L}])${partStrong}(?![\\p{L}])`, "iu"
 const partNounWord = new RegExp(`(?<![\\p{L}])${partNoun}(?![\\p{L}])`, "iu");
 // A part word in a price's own clause: labour, materials or parts anywhere; a part noun only after the clause's first
 // word, which is the work verb in "then paint wall £300" (a job of its own, not the paint).
-const partSaid = (clause: string) => partStrongWord.test(clause)
-  || partNounWord.test(clause.replace(/^[\s,.;:]*(?:(?:then|and|so|also|next|plus)\s+)*[\p{L}'’-]+/iu, ""));
+// Desktop review #1314 round 2: a clause led by a work verb ("and fit the radiator £300") is a job of its own, so a bare
+// part noun in it is the job's object, never a part of an earlier price.
+const partSaid = (clause: string) => {
+  if (partStrongWord.test(clause)) return true;
+  const own = clause.split(/[,;](?!\d{3})/u).at(-1)!.replace(/^[\s.:]*(?:(?:then|and|so|also|next|plus)\s+)*/iu, "");
+  if (workClause(own, true)) return false;
+  return partNounWord.test(clause.replace(/^[\s,.;:]*(?:(?:then|and|so|also|next|plus)\s+)*[\p{L}'’-]+/iu, ""));
+};
 const wholeSaid = new RegExp(`(?:\\bso(?:\\s+that['’]?s)?|\\btotal(?:\\s+of)?|\\ball\\s+told|\\btogether|\\bcomes\\s+to|\\bmaking)[\\s,]+(?:it['’]?s\\s+|that['’]?s\\s+)?$`, "iu");
 const figureWords = new RegExp(`(?<![\\p{L}\\d])${partFigure}`, "giu");
 function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, lines: L[],
@@ -1358,6 +1364,8 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       // "so £2,190, but I'll knock ten percent off": a whole said with a discount, condition or estimate stays open.
       // Pre-review #1314 P2-2: "£420 labour plus £85 paint, so £505" is a whole; "plus", VAT or a deposit only after it is not.
       && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or)\b/iu.test(window.slice(Math.max(0, amount.index - 30), amount.index))
+      // Desktop review #1314 round 2: "with VAT it comes to £192" is a gross figure; a whole said with VAT stays open.
+      && !/\bvat\b|\bv\.\s?a\.\s?t\b/iu.test(window.slice(0, amount.index)) && !grossVatBefore.test(window.slice(0, amount.index))
       && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|deposit)\b/iu.test(window.slice(amount.index + amount.text.length))).at(-1);
     for (const [other, row] of out.entries()) {
       // An earlier row this function already settled keeps its answer.
