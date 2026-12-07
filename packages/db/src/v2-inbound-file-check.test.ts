@@ -50,6 +50,35 @@ describe("K6B forwarded file checks", () => {
     const broken = Buffer.from(`%PDF-1.5\n4 0 obj << /Type /ObjStm /Filter /LZWDecode >> stream\nnot deflate data\nendstream endobj\n${page}\n%%EOF`, "latin1");
     expect(checkForwardedFile("application/pdf", broken)).toMatchObject({ ok: false, reason: /could not be checked/u });
   });
+  it("checks a file of many tiny streams quickly, and refuses one with more than it can check", () => {
+    const streams = (n: number) => pdf(`${page}\n${"9 0 obj << >> stream\n\nendstream endobj\n".repeat(n)}`);
+    let started = performance.now();
+    expect(checkForwardedFile("application/pdf", streams(15000))).toMatchObject({ ok: true });
+    expect(performance.now() - started).toBeLessThan(3000);
+    started = performance.now();
+    expect(checkForwardedFile("application/pdf", streams(250000))).toMatchObject({ ok: false, reason: /more than we can check/u });
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+  it("keeps a real-shaped object stream followed by a cross-reference stream", () => {
+    const xref = deflateSync(Buffer.from([1, 0, 16, 0, 1, 0, 99, 0, 2, 0, 4, 0]));
+    const packed = deflateSync(Buffer.from("<< /Producer (fictional) >>", "latin1"));
+    const file = Buffer.concat([Buffer.from(`%PDF-1.5\n4 0 obj << /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Length ${packed.length} >> stream\n`, "latin1"),
+      packed, Buffer.from(`\nendstream\nendobj\n${page}`, "latin1"),
+      Buffer.from(`\n5 0 obj << /Type /XRef /Filter /FlateDecode /DecodeParms << /Columns 4 /Predictor 12 >> /Length ${xref.length} >> stream\n`, "latin1"),
+      xref, Buffer.from("\nendstream\nendobj\nstartxref\n0\n%%EOF\n", "latin1")]);
+    expect(checkForwardedFile("application/pdf", file)).toMatchObject({ ok: true, pages: 1 });
+  });
+  it("sees an object stream behind nested /DecodeParms and refuses one that isn't plain Flate", () => {
+    const hex = Buffer.from("<< /OpenAction 6 0 R >>", "latin1").toString("hex");
+    const hexed = pdf(`4 0 obj << /Type /ObjStm /DecodeParms << /Predictor 1 >> /Filter /ASCIIHexDecode /N 1 /First 0 >> stream\n${hex}>\nendstream endobj\n${page}`);
+    expect(checkForwardedFile("application/pdf", hexed)).toMatchObject({ ok: false, reason: /could not be checked/u });
+    const chained = pdf(`4 0 obj << /Type /ObjStm /Filter [/ASCII85Decode /FlateDecode] >> stream\nzz\nendstream endobj\n${page}`);
+    expect(checkForwardedFile("application/pdf", chained)).toMatchObject({ ok: false, reason: /could not be checked/u });
+    const packed = deflateSync(Buffer.from("<< /JS (x) >>", "latin1"));
+    const nested = Buffer.concat([Buffer.from(`%PDF-1.5\n4 0 obj << /Type /ObjStm /DecodeParms << /Columns 1 >> /Filter [/FlateDecode] >> stream\n`, "latin1"),
+      packed, Buffer.from(`\nendstream endobj\n${page}\n%%EOF`, "latin1")]);
+    expect(checkForwardedFile("application/pdf", nested)).toMatchObject({ ok: false, reason: /active content \(\/JS\)/u });
+  });
   it("does not mistake longer names for active ones", () => {
     expect(checkForwardedFile("application/pdf", pdf(`${page} << /JSONData 1 /AAPL 2 /Launcher 3 >>`))).toMatchObject({ ok: true });
   });

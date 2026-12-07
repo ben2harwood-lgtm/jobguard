@@ -20,6 +20,18 @@ supplier_fact_revision. They were waiting in FL-5; firm-lock/pending/FL-5.json k
 the rest of that slice. Policies are created only when missing; no grants or main
 policies change.
 
+Q124 (folded in): K10 counts only ready supplier documents and main has no held-to-ready
+rule, so three V2-only trigger routines (each returns at once outside jobguard_v2_local;
+owner jobguard_migration; search_path pg_catalog, pg_temp; no PUBLIC or runtime EXECUTE):
+- v2_forwarded_revision_firm, BEFORE INSERT on supplier_fact_revision as the inserting
+  role: a revision of a forwarded document needs a live member (firm_profile_access) of
+  the firm whose inbox filed it, else V2_FORWARDED_DOCUMENT_FIRM (42501).
+- v2_forwarded_document_typed, AFTER INSERT, SECURITY DEFINER: a manual_transcription
+  revision moves that forwarded document from held (K6B reason) to ready, same transaction.
+- v2_forwarded_document_guard, BEFORE UPDATE OR DELETE on supplier_document: refuses every
+  other change to a forwarded-mail document, even by the owner (V2_FORWARDED_DOCUMENT_IMMUTABLE).
+Other suppliers' documents and main's rules are untouched.
+
 Bytes at rest: packages/storage V2EncryptedFiles seals each file with its own random
 AES-256-GCM data key, wrapped by the local key .jobguard/v2/file-key (0600, created by
 the launcher, never committed). A missing or loosened key refuses the file; there is

@@ -5,11 +5,13 @@
       "branches": [
         "claude/project-thread-trp08u-q123"
       ],
-      "note": "RED Q123 K6B forwarded merchant files. Migration 2198 (register). The practice catcher takes one PDF/JPEG/PNG/WebP file (10 MB) as base64; checks it; seals it with AES-256-GCM under a per-file key wrapped by the local .jobguard/v2/file-key (0600, made by the launcher); files it as main's held supplier document plus version 1 and one empty proposal, so main's confirm takes typed figures (manual_transcription). Firm-locks the five supplier document tables it writes (moved out of FL-5). Mounts: one export line each in packages/storage/src/index.ts and packages/db/src/index.ts; one bootstrap line; fileKey() in local-targets.mjs and one start.mjs call; K6A's repository, application, route, tray and browser test; seed cases before SX.",
+      "note": "RED Q123 K6B forwarded merchant files. Migration 2198 (register). The practice catcher takes one PDF/JPEG/PNG/WebP file (10 MB) as base64; checks it; seals it with AES-256-GCM under a per-file key wrapped by the local .jobguard/v2/file-key (0600, made by the launcher); files it as main's held supplier document plus version 1 and one empty proposal, so main's confirm takes typed figures (manual_transcription). Firm-locks the five supplier document tables it writes (moved out of FL-5). Mounts: one export line each in packages/storage/src/index.ts and packages/db/src/index.ts; one bootstrap line; fileKey() in local-targets.mjs and one start.mjs call; K6A's repository, application, route, tray and browser test; seed cases before SX. Q124 (folded in): V2-gated triggers move a forwarded document held to ready when main's confirm records a manual_transcription revision from its own firm, and refuse every other change to it. Main's supplier fact editor lets a forwarded file's one 'type the figures' issue confirm as manual_transcription.",
       "allow": [
         "apps/api/src/v2-inbound-mail.application.ts",
         "apps/web/app/(designed)/inbound-mail/tray.tsx",
         "apps/web/app/api/v2/inbound-mail/route.ts",
+        "apps/web/app/ui/supplier-fact-editor.test.ts",
+        "apps/web/app/ui/supplier-fact-editor.tsx",
         "packages/db/migration-notes/2198_v2_inbound_attachment.md",
         "packages/db/src/v2-inbound-file-check.test.ts",
         "packages/db/src/v2-inbound-file-check.ts",

@@ -10174,7 +10174,7 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
 
 // V2-K6B (Q123, migration 2198): a forwarded merchant file is checked, kept encrypted under the local file key,
 // filed to a job as a held supplier document with no figures, and typed in through main's manual_transcription confirm.
-test("K6B keeps a forwarded file encrypted, files it held with no figures, confirms it by typing, and hides it from firm B", async t => {
+test("K6B keeps a forwarded file encrypted, files it held with no figures, counts it once typed in, and hides it from firm B", async t => {
   const { chmodSync, lstatSync, readdirSync: listDir, renameSync } = await import("node:fs");
   const { dirname, join } = await import("node:path");
   const previous = { v2: process.env.JOBGUARD_LOCAL_V2, dir: process.env.JOBGUARD_V2_STORAGE_DIR };
@@ -10278,13 +10278,75 @@ test("K6B keeps a forwarded file encrypted, files it held with no figures, confi
   assert.equal((await admin.query("SELECT count(*)::int n FROM app.supplier_document WHERE job_id=$1 AND content_hash=$2", [jobId, sha(bytes)])).rows[0].n, 1);
 
   // Typed in: main's confirm asks how the figures were checked, then records them as entered by the builder.
+  // Q124: that typed confirm moves the document from held to ready, so K10 counts it: exactly once, by the typed figure.
+  const costs = async () => BigInt((await json(await request(`/api/jobs/${jobId}/profit-so-far`, { cookies: firstSession.cookies }))).recordedCosts.pence);
+  const costsBefore = await costs();
   const typed = { version: "supplier-fact-correction.v1", documentId, documentType: "invoice", quantity: "2", unitPricePence: 4500, netPence: 9000, expectedRevision: 0 };
   await assert.rejects(workspace.supplierDocuments.confirm(jobId, { ...typed, commandId: randomUUID() }), /SOURCE_DISPOSITION_REQUIRED/);
-  await workspace.supplierDocuments.confirm(jobId, { ...typed, commandId: randomUUID(), disposition: "manual_transcription" });
+  assert.equal(await costs(), costsBefore, "a refused confirm counts nothing");
+  const confirmed = { ...typed, commandId: randomUUID(), disposition: "manual_transcription" };
+  await workspace.supplierDocuments.confirm(jobId, confirmed);
   const { rows: [fact] } = await admin.query("SELECT * FROM app.supplier_fact_revision WHERE document_id=$1", [documentId]);
   assert.deepEqual([fact.revision, fact.origin, fact.disposition, fact.net_pence, String(Number(fact.quantity_decimal))], [1, "entered_by_you", "manual_transcription", "9000", "2"]);
-  const view = await workspace.supplierDocuments.view(jobId);
-  assert.equal(view.state.documents.find(d => d.id === documentId).status, "held");
+  const readyRow = async () => (await admin.query("SELECT status, hold_reason FROM app.supplier_document WHERE id=$1", [documentId])).rows[0];
+  assert.deepEqual(await readyRow(), { status: "ready", hold_reason: null });
+  assert.equal((await workspace.supplierDocuments.view(jobId)).state.documents.find(d => d.id === documentId).status, "ready");
+  assert.equal(await costs(), costsBefore + 9000n, "K10 counts the typed invoice once, at exactly the typed figure");
+  await workspace.supplierDocuments.confirm(jobId, confirmed);
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.supplier_fact_revision WHERE document_id=$1", [documentId])).rows[0].n, 1, "a replay adds no revision");
+  assert.equal(await costs(), costsBefore + 9000n, "a replay counts nothing twice");
+  // A typed correction replaces the figure; K10 still counts the document once, at its latest figure.
+  await workspace.supplierDocuments.confirm(jobId, { ...typed, quantity: "2", unitPricePence: 5000, netPence: 10000, expectedRevision: 1,
+    commandId: randomUUID(), disposition: "manual_transcription" });
+  assert.equal(await costs(), costsBefore + 10000n);
+  // A forwarded document takes only that one change: it can't go back to held or be removed, even by the owner.
+  await assert.rejects(admin.query("UPDATE app.supplier_document SET status='held', hold_reason='x' WHERE id=$1", [documentId]), /V2_FORWARDED_DOCUMENT_IMMUTABLE/);
+  await assert.rejects(admin.query("DELETE FROM app.supplier_document WHERE id=$1", [documentId]), /V2_FORWARDED_DOCUMENT_IMMUTABLE/);
+  // A forwarded invoice not yet typed stays held and counts nothing.
+  const waitingFile = await forward(pdf());
+  const { documentId: waitingDocument } = await repo.command(auth, command({ action: "file", itemId: waitingFile.itemId, jobId, documentType: "invoice" }));
+  assert.equal((await admin.query("SELECT status FROM app.supplier_document WHERE id=$1", [waitingDocument])).rows[0].status, "held");
+  assert.equal(await costs(), costsBefore + 10000n);
+  // Checked against the source is not typed in: that forwarded invoice stays held and counts nothing.
+  await workspace.supplierDocuments.confirm(jobId, { ...typed, documentId: waitingDocument, commandId: randomUUID(), disposition: "source_verified" });
+  assert.deepEqual(await admin.query("SELECT status, hold_reason FROM app.supplier_document WHERE id=$1", [waitingDocument]).then(r => r.rows[0]),
+    { status: "held", hold_reason: "Forwarded file: check and type the figures" });
+  assert.equal(await costs(), costsBefore + 10000n);
+  // A held document that didn't come by forwarded mail is main's, and a typed confirm leaves it held.
+  const intakeCount = (await admin.query("SELECT count(*)::int n FROM app.supplier_document_intake WHERE job_id=$1", [jobId])).rows[0].n;
+  const { documentId: merchantHeld } = await workspace.supplierDocuments.intake(jobId, { version: "supplier-document-intake.v1",
+    commandId: randomUUID(), fixtureId: "merchant-schema-drift", channel: "picker", expectedRevision: intakeCount });
+  assert.equal((await admin.query("SELECT status FROM app.supplier_document WHERE id=$1", [merchantHeld])).rows[0].status, "held");
+  // Main writes no proposal for a held merchant file, so give it one (copied from the forwarded placeholder) to confirm against.
+  await admin.query(`INSERT INTO app.supplier_fact_proposal SELECT (jsonb_populate_record(NULL::app.supplier_fact_proposal,
+    to_jsonb(p) || jsonb_build_object('id', gen_random_uuid(), 'document_id', $2::uuid, 'document_version_id',
+      (SELECT v.id FROM app.supplier_document_version v WHERE v.document_id = $2::uuid ORDER BY v.version LIMIT 1)))).* FROM app.supplier_fact_proposal p WHERE p.document_id = $1`,
+    [waitingDocument, merchantHeld]);
+  await workspace.supplierDocuments.confirm(jobId, { ...typed, documentId: merchantHeld, commandId: randomUUID(), disposition: "manual_transcription" });
+  assert.equal((await admin.query("SELECT status FROM app.supplier_document WHERE id=$1", [merchantHeld])).rows[0].status, "held");
+  assert.equal(await costs(), costsBefore + 10000n);
+  // A revision of a forwarded document from outside its firm raises and moves nothing: with no firm bound (the owner),
+  // and from firm B, whose job lock also hides the job.
+  const revisionSql = `INSERT INTO app.supplier_fact_revision(id,tenant_id,job_id,document_id,proposal_id,command_id,revision,actor_ref,document_type,
+    quantity_decimal,unit_price_pence,net_pence,origin,disposition,payload_hash) SELECT $1,p.tenant_id,p.job_id,p.document_id,p.id,$2,1,'member:synthetic-builder',
+    'invoice',1,1,1,'entered_by_you','manual_transcription',repeat('b',64) FROM app.supplier_fact_proposal p WHERE p.document_id=$3`;
+  const { rows: [placeholder] } = await admin.query("SELECT tenant_id, job_id, id FROM app.supplier_fact_proposal WHERE document_id=$1", [waitingDocument]);
+  await assert.rejects(admin.query(revisionSql, [randomUUID(), randomUUID(), waitingDocument]), /V2_FORWARDED_DOCUMENT_FIRM/);
+  await withTenant(runtime, second.context, async db => {
+    await db.$client.query("SAVEPOINT k6b_cross_revision");
+    await assert.rejects(db.$client.query(`INSERT INTO app.supplier_fact_revision(id,tenant_id,job_id,document_id,proposal_id,command_id,revision,actor_ref,
+      document_type,quantity_decimal,unit_price_pence,net_pence,origin,disposition,payload_hash)
+      VALUES($1,$2,$3,$4,$5,$6,1,'member:synthetic-builder','invoice',1,1,1,'entered_by_you','manual_transcription',repeat('b',64))`,
+      [randomUUID(), placeholder.tenant_id, placeholder.job_id, waitingDocument, placeholder.id, randomUUID()]), /row-level security|V2_FORWARDED_DOCUMENT_FIRM/);
+    await db.$client.query("ROLLBACK TO SAVEPOINT k6b_cross_revision");
+  });
+  assert.equal((await admin.query("SELECT status FROM app.supplier_document WHERE id=$1", [waitingDocument])).rows[0].status, "held");
+  assert.equal(await costs(), costsBefore + 10000n);
+  // Any other direct change of a forwarded document is refused too, not only a move back to held.
+  // (The owner could still make the one allowed move by hand, held to ready, which is why runtime has no UPDATE at all.)
+  await assert.rejects(admin.query("UPDATE app.supplier_document SET status='ready', hold_reason=NULL, content_hash=repeat('c',64) WHERE id=$1", [waitingDocument]), /V2_FORWARDED_DOCUMENT_IMMUTABLE/);
+  await assert.rejects(admin.query("UPDATE app.supplier_document SET hold_reason='Something else' WHERE id=$1", [waitingDocument]), /V2_FORWARDED_DOCUMENT_IMMUTABLE/);
+  await assert.rejects(admin.query("UPDATE app.supplier_document SET document_number='X-1' WHERE id=$1", [documentId]), /V2_FORWARDED_DOCUMENT_IMMUTABLE/);
 
   // Firm B sees none of it: not the document, its version, its proposal, its typed figures or the attachment.
   await withTenant(runtime, second.context, async db => {
@@ -10325,8 +10387,26 @@ test("K6B migration 2198 reruns without changing its policies, the supplier firm
       FROM pg_policy WHERE polrelid = ANY (ARRAY['app.v2_inbound_attachment', 'app.supplier_document', 'app.supplier_document_version',
         'app.supplier_document_intake', 'app.supplier_fact_proposal', 'app.supplier_fact_revision']::regclass[])) policies,
     (SELECT jsonb_agg(jsonb_build_array(grantee, privilege_type) ORDER BY grantee, privilege_type) FROM information_schema.role_table_grants
-      WHERE table_schema='app' AND table_name='v2_inbound_attachment') grants`)).rows[0];
+      WHERE table_schema='app' AND table_name='v2_inbound_attachment') grants,
+    (SELECT jsonb_agg(jsonb_build_array(tgrelid::regclass::text, tgname) ORDER BY tgname) FROM pg_trigger WHERE tgname LIKE 'v2\\_forwarded\\_%') triggers`)).rows[0];
   const before = await state();
+  assert.deepEqual(before.triggers, [["app.supplier_document", "v2_forwarded_document_guard"], ["app.supplier_fact_revision", "v2_forwarded_document_typed"],
+    ["app.supplier_fact_revision", "v2_forwarded_revision_firm"]]);
+  // Q124's routines: owner-only with a fixed search_path, no EXECUTE for PUBLIC or runtime; only the move runs as the owner.
+  const { rows: routines } = await admin.query(`SELECT p.proname, p.prosecdef, p.proconfig, p.proowner::regrole::text owner,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') runtime,
+      CASE WHEN p.proacl IS NULL THEN true ELSE EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee = 0) END public
+    FROM pg_proc p WHERE p.oid = ANY (ARRAY['app.v2_forwarded_document_typed()', 'app.v2_forwarded_revision_firm()',
+      'app.v2_forwarded_document_guard()']::regprocedure[]) ORDER BY p.proname`);
+  assert.deepEqual(routines.map(r => [r.proname, r.prosecdef, r.proconfig, r.owner, r.runtime, r.public]), [
+    ["v2_forwarded_document_guard", false, ["search_path=pg_catalog, pg_temp"], "jobguard_migration", false, false],
+    ["v2_forwarded_document_typed", true, ["search_path=pg_catalog, pg_temp"], "jobguard_migration", false, false],
+    ["v2_forwarded_revision_firm", false, ["search_path=pg_catalog, pg_temp"], "jobguard_migration", false, false]]);
+  // Each one returns at once outside the rehearsal database.
+  for (const { proname } of routines) {
+    const { rows: [{ src }] } = await admin.query("SELECT prosrc src FROM pg_proc WHERE oid = $1::regprocedure", [`app.${proname}()`]);
+    assert.match(src, /^\s*(DECLARE[^\n]*\n)?BEGIN\n IF current_database\(\) <> 'jobguard_v2_local' THEN RETURN/u, proname);
+  }
   await admin.query(readFileSync(new URL("./migrations/2198_v2_inbound_attachment.sql", import.meta.url), "utf8"));
   assert.deepEqual(await state(), before);
 });

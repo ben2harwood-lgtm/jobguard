@@ -39,27 +39,52 @@ function activeName(text: string): string | null {
   return null;
 }
 
+// A stream's dictionary is read back to its own "N G obj" header, within a bounded window, so nested
+// dictionaries such as /DecodeParms don't hide /Type /ObjStm and the look-back never grows with the file.
+const dictionaryWindow = 4096;
+const maxStreams = 20000;
+const filterEntry = /\/Filter\s*(\[[^\]]*\]|\/[^\s/<>[\](){}%]+)/u;
+
+function streamDictionary(text: string, streamAt: number): string {
+  const from = Math.max(0, streamAt - dictionaryWindow);
+  const header = text.lastIndexOf("obj", streamAt);
+  return text.slice(header >= from ? header : from, streamAt);
+}
+
+/** An object stream is read only when it is plain or plain Flate; anything else can't be checked. */
+function readableObjectStream(dictionary: string): boolean {
+  const filter = dictionary.match(filterEntry);
+  if (!filter) return true;
+  const names = [...filter[1]!.matchAll(nameToken)].map(match => decodeName(match[1]!));
+  return names.length === 1 && names[0] === "FlateDecode";
+}
+
 /** Every stream body that inflates, so dictionaries packed in object streams are checked too (total output capped). */
 function inflatedStreams(text: string, bytes: Buffer): { texts: string[]; unreadableObjectStream: boolean; tooLarge: boolean } {
   const texts: string[] = [];
-  let unreadableObjectStream = false, total = 0;
+  let unreadableObjectStream = false, total = 0, count = 0;
   const pattern = /stream\r?\n/gu;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     const start = match.index + match[0].length;
     const end = text.indexOf("endstream", start);
     if (end < 0) break;
-    const dictionaryStart = text.lastIndexOf("<<", match.index);
-    const dictionary = dictionaryStart >= 0 ? text.slice(dictionaryStart, match.index) : "";
-    const objectStream = /\/Type\s*\/ObjStm/u.test(dictionary);
-    try {
-      const out = inflateSync(bytes.subarray(start, end), { maxOutputLength: 32 * 1024 * 1024 });
-      total += out.length;
-      if (total > 64 * 1024 * 1024) return { texts, unreadableObjectStream, tooLarge: true };
-      texts.push(out.toString("latin1"));
-    } catch {
-      if (objectStream) unreadableObjectStream = true;
+    if (++count > maxStreams) return { texts, unreadableObjectStream, tooLarge: true };
+    const dictionary = streamDictionary(text, match.index);
+    const objectStream = /\/Type\s*\/ObjStm\b/u.test(dictionary);
+    if (objectStream && !readableObjectStream(dictionary)) {
+      unreadableObjectStream = true;
+    } else {
+      try {
+        const out = inflateSync(bytes.subarray(start, end), { maxOutputLength: 32 * 1024 * 1024 });
+        total += out.length;
+        if (total > 64 * 1024 * 1024) return { texts, unreadableObjectStream, tooLarge: true };
+        texts.push(out.toString("latin1"));
+      } catch {
+        if (objectStream && /\/Filter/u.test(dictionary)) unreadableObjectStream = true;
+      }
     }
-    pattern.lastIndex = end;
+    // Step past "endstream" itself, so its own "stream\n" is never read as the start of another stream.
+    pattern.lastIndex = end + "endstream".length;
   }
   return { texts, unreadableObjectStream, tooLarge: false };
 }

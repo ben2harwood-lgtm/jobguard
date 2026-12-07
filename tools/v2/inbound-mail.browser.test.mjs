@@ -154,5 +154,27 @@ for(const width of [360,1280])test(`K6A tray, K6B files and manual dismissal at 
   await expect(kept.getByText("Filed",{exact:true})).toBeVisible();
   await expect(kept.getByRole("link",{name:"Type the figures from this file"})).toBeVisible();
   assert.equal(await main.evaluate(element=>element.scrollWidth<=element.clientWidth && element.getBoundingClientRect().right<=innerWidth),true);
+  // The link leads to the job's supplier documents, where the builder types the figures and confirms them.
+  await kept.getByRole("link",{name:"Type the figures from this file"}).click();
+  const forwardedFacts=page.locator("article.supplier-facts").filter({hasText:"Forwarded file. Download it from the mail tray"});
+  const confirmedFacts=forwardedFacts.filter({has:page.getByTestId("supplier-confirmed-revision")});
+  const open=forwardedFacts.filter({hasNot:page.getByTestId("supplier-confirmed-revision")});
+  // The job may hold other forwarded files still waiting; the one just filed is the newest, so it is listed last.
+  await expect(open.last()).toBeVisible({timeout:60000});
+  const openBefore=await open.count(), confirmedBefore=await confirmedFacts.count();
+  const typing=open.last();
+  const confirmButton=typing.getByRole("button",{name:"Confirm supplier document"});
+  await expect(confirmButton).toBeDisabled();
+  await typing.getByLabel("Quantity").fill("2");
+  await typing.getByLabel("Unit price (£)").fill("45.00");
+  await typing.getByLabel("Net total (£)").fill("90.00");
+  await expect(confirmButton).toBeEnabled();
+  await confirmButton.click();
+  await expect(confirmedFacts).toHaveCount(confirmedBefore+1,{timeout:60000});
+  await page.reload();
+  await expect(confirmedFacts).toHaveCount(confirmedBefore+1,{timeout:60000});
+  await expect(open).toHaveCount(openBefore-1);
+  await expect(confirmedFacts.last().getByText("Entered by you",{exact:true})).toBeVisible();
+  await expect(confirmedFacts.last().getByTestId("supplier-invoice-net")).toHaveText("£90.00");
  }finally{await context.close();}
 });
