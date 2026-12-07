@@ -40,3 +40,13 @@ describe("SQ-ST-05 changed prices ask; other remarks change nothing", () => {
     for (const row of await prices(text)) for (const value of kept) expect(row).toContain(value);
   });
 });
+
+// #1315 pre-review P1-1: a long run-on correction still gives a question inside the 500-character limit.
+it("SQ-ST-05 a long correction sentence keeps the question within 500 characters", async () => {
+  const text = `Combi boiler swap in the upstairs airing cupboard with a new magnetic filter and a smart thermostat in the lounge, £2,600. Hang on, £2,800, it's the bigger model${" and the customer wants it all finished before the family come over for christmas".repeat(6)}. Power flush, £350.`;
+  const proposal = await extractCaptureFixture(sourceId, text, "sq-st-05-long");
+  const reader = readSpokenJob(sourceId, text);
+  for (const question of [...proposal.questions.map(item => item.question.value), ...reader.questions.map(item => item.text)]) expect(question.length).toBeLessThanOrEqual(500);
+  expect(proposal.lines.map(line => line.unitPricePence.value)).not.toContain(260000);
+  expect(reader.lines.map(line => line.unitPricePence.value)).not.toContain(260000);
+});

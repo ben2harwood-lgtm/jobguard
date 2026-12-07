@@ -1591,5 +1591,9 @@ function spokenRunPence(said: string): number | undefined {
   const lead = unitWord.indexOf(head!) + 1 || (/^(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)$/u.test(head!) ? ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"].indexOf(head!) + 10 : 0);
   return lead && rest !== null && rest !== undefined && Number(rest) < 100 ? (lead * 100 + Number(rest)) * 100 : undefined;
 }
-export const revisedPriceQuestion = (said: string, description: string) =>
-  `A spoken correction was made: “${said.slice(0, 400)}”. Confirm the price for “${description.slice(0, 160)}”.`;
+// #1315 pre-review P1-1: a question is at most 500 characters in both schemas, so the quote is cut first.
+export const revisedPriceQuestion = (said: string, description: string) => {
+  const named = description.slice(0, 160);
+  const room = 500 - `A spoken correction was made: “”. Confirm the price for “${named}”.`.length;
+  return `A spoken correction was made: “${said.length > room ? `${said.slice(0, room - 1)}…` : said}”. Confirm the price for “${named}”.`;
+};
