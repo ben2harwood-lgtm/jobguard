@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-watchdog-timeout": {
+      "branches": [
+        "codex/sandbox/v2-watchdog-timeout"
+      ],
+      "note": "Test-only: the CH-2 whole-source watchdog scan test gets a 60 s timeout. It reads every apps/api and packages/db source file and now runs past vitest's 5 s default on CI (5.1 s to 5.7 s on #1286 and #1288). No product change.",
+      "allow": [
+        "apps/api/src/watchdog-registry.test.ts"
+      ]
+    }
+  }
+}

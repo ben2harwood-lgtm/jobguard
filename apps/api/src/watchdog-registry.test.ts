@@ -367,7 +367,7 @@ describe("CH-2 command coverage and lock order", () => {
     expect(found.length).toBeGreaterThan(25);
     assertClassified(found, jobMutationRegistry);
     expect(found.sort()).toEqual([...new Set(Object.keys(jobMutationRegistry).filter(key => key.startsWith("nest:")).map(key => key.replace(/#[^#]+$/u, "")))].sort());
-  });
+  }, 60_000); // Reads and scans every API and db source file: it grows with the codebase and outran the 5 s default on CI.
   it("new public mutations in watchdog modules cannot omit classification and the guard", async () => {
     for(const file of new Set(watchdogCommandGuards.map(entry=>entry.file))) {
       const source=await readFile(new URL(`packages/db/src/${file}`,root),"utf8");
