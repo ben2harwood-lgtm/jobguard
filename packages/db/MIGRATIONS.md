@@ -1520,10 +1520,11 @@ the grant while keeping the links.
 
 ### 0801 — C4b lock order: sign-out-everywhere cannot deadlock a practice revoke (Enterprise R1 C, RED identity)
 
-`0801_operative_site_lock_order.sql` replaces `identity.operative_revoke_access` only (same signature, owner and
-ACL). Before it revokes a code-only user's identity sessions, it locks every live contractor practice session
-linked to them (0798), in `session_id` order. `identity.operative_sign_out_everywhere` seals its own audit after
+`0801_operative_site_lock_order.sql` replaces `identity.operative_revoke_access` and `identity.operative_codes_on_sso`
+(same signatures, owners and ACLs). Before either revokes operative identity sessions, it locks every live
+contractor practice session linked to them (0798), in `session_id` order. `identity.operative_sign_out_everywhere` seals its own audit after
 that call, and 0798's deferred trigger revokes the practice sessions only at COMMIT, so before 0801 the audit head
 was locked before the practice rows. A concurrent contractor practice revoke locks the practice row first and
-then the audit head, so the two could deadlock and roll one back. Member removal and the SSO/SCIM block reach
-the same routine. Forward fix only: a corrective migration can restore the 0797 body.
+then the audit head, so the two could deadlock and roll one back. Member removal, contractor revocation and SCIM
+deactivation reach the first routine; the SSO-required, SSO emergency and SCIM enable commands (which also seal an
+audit before COMMIT) reach the second. Forward fix only: a corrective migration can restore the 0797 bodies.

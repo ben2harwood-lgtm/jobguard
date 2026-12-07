@@ -41,6 +41,49 @@
         ],
         "staticCalls": []
       }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.operative_codes_on_sso()",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [
+          "identity.operative_code_block",
+          "identity.session"
+        ],
+        "staticCalls": [
+          "identity.operative_revoke_access"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.operative_codes_on_sso()",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [
+          "identity.operative_code_block",
+          "identity.session"
+        ],
+        "staticCalls": [
+          "identity.operative_revoke_access"
+        ]
+      }
     }
   ],
   "upgrade": [],
