@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4c-plan": {
+      "branches": [
+        "claude/ep-c4c-plan-41auxy"
+      ],
+      "note": "Enterprise R1 C4c plan: site photo evidence for a company with real sign-in (contractor-session practice photo feeding photoEvidenceId). Docs only.",
+      "allow": [
+        "docs/planning/enterprise-r1-c4c-site-photo-plan.md"
+      ]
+    }
+  }
+}
