@@ -79,7 +79,9 @@ const TAR_IDS = [
   ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"],
   ["GHSA-xm6h-2993-3ch9", "high", ">=8.0.0"],
   ["GHSA-9hmx-4f52-v64x", "high", ">=8.0.0"],
-  ["GHSA-9239-v992-p74f", "high", ">=8.0.0"]
+  ["GHSA-9239-v992-p74f", "high", ">=8.0.0"],
+  ["GHSA-5qxq-cgm8-6j7r", "high", ">=8.0.0"],
+  ["GHSA-343g-5v7x-x325", "high", ">=8.0.0"]
 ];
 test("allowlist contains exactly the approved, dated exceptions", () => {
   assert.deepEqual(AUDIT_EXCEPTIONS, [{
@@ -269,7 +271,7 @@ test("a second minimatch path, or a tar path outside @expo/cli, is not waived", 
   const elsewhere = { ...tarAll()[0], findings: [{ version: "7.5.22", paths: ["apps__mobile>expo>other-expo-package>tar"] }] };
   assert.equal(assessFindings([elsewhere], crossSpawnDate()).code, 1);
 });
-test("all twenty-one tar advisories apply together with the others, and an unlisted tar advisory still fails", () => {
+test("all twenty-three tar advisories apply together with the others, and an unlisted tar advisory still fails", () => {
   const crossSpawn2 = { ...crossSpawn(), github_advisory_id: "GHSA-m6qr-m48x-3xhh", severity: "high" };
   const crossSpawn3 = { ...crossSpawn(), github_advisory_id: "GHSA-w3gc-668g-rf8f", severity: "high", patched_versions: ">=7.1.1" };
   const minimatch = { github_advisory_id: "GHSA-3924-r96c-gp9w", module_name: "minimatch", severity: "low", patched_versions: ">=11.0.10",
@@ -277,7 +279,7 @@ test("all twenty-one tar advisories apply together with the others, and an unlis
   const all = [crossSpawn(), crossSpawn2, crossSpawn3, minimatch, ...tarAll()];
   const result = assessFindings(all, crossSpawnDate());
   assert.equal(result.code, 0);
-  assert.match(result.message, /25 named exceptions applied/u);
+  assert.match(result.message, /27 named exceptions applied/u);
   const extra = { ...tarAll()[0], github_advisory_id: "GHSA-new-new-new1" };
   assert.equal(assessFindings([...all, extra], crossSpawnDate()).code, 1);
   assert.equal(assessFindings(all, new Date("2026-12-15T00:00:00Z")).code, 1);
