@@ -23,7 +23,6 @@
         "apps/web/app/ui/v2-snag-register-label.test.tsx",
         "apps/web/app/ui/v2-snag-register-label.ts",
         "apps/web/app/ui/v2-snag-register.tsx",
-        "config/lanes/v2-g1.json",
         "packages/core/src/index.ts",
         "packages/core/src/snag.test.ts",
         "packages/core/src/snag.ts",
