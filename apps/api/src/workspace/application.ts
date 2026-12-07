@@ -53,6 +53,7 @@ import { QuoteAddLineApplication } from "./quote-add-line.application.js";
 // V2-E5A
 import { PlanClashApplication } from "./plan-clashes.application.js";
 import { OpenFactApplication } from "./open-fact.application.js";
+import { FactReplyApplication } from "./fact-reply.application.js";
 import { ChoiceAllowanceApplication } from "./choice-allowance.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
 import { RecoveryApplication } from "./recovery.application.js";
@@ -152,6 +153,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     afternoonCheck: new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
+    // V2-E2 replies by link.
+    factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
     // V2-E9 customer choices and allowances.
     choiceAllowances: new ChoiceAllowanceApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,

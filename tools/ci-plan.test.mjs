@@ -22,6 +22,17 @@ test("drafts run quick checks only", () => {
     { mode: "quick", runDb: false, runWeb: false, runSeed: false });
 });
 
+test("a draft with the full-ci label is planned like a ready pull request", () => {
+  assert.deepEqual(strip(planCi({ ...ready, draft: true, fullCi: true, files: ["packages/db/migrations/2091.sql"] })),
+    { mode: "full", runDb: true, runWeb: true, runSeed: true });
+  assert.deepEqual(strip(planCi({ ...ready, draft: true, fullCi: true, files: ["docs/planning/x.md"] })),
+    { mode: "docs", runDb: false, runWeb: false, runSeed: false });
+  // Unknown files still fail closed, and the label never changes a ready or unknown-state run.
+  assert.equal(planCi({ ...ready, draft: true, fullCi: true, files: [] }).mode, "full");
+  assert.equal(planCi({ ...ready, draft: undefined, fullCi: true, files: ["README.md"] }).mode, "full");
+  assert.equal(planCi({ ...ready, draft: true, fullCi: false, files: ["packages/db/migrations/2091.sql"] }).mode, "quick");
+});
+
 test("every code, contract or fixture change runs everything, Markdown read by tests included", () => {
   for (const file of [
     "apps/web/app/api/jobs/[id]/notice-fixtures/route.ts", "apps/web/app/page.tsx", "apps/mobile/src/capture.js",
