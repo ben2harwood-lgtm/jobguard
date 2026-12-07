@@ -31,6 +31,8 @@ describe("SQ-ST-03 hand cases", () => {
     ["Exterior, front of the house masonry paint, nine hundred pounds, or maybe one thousand one hundred, depends on the scaffold. Paint the front door, seventy pounds.", 90000, [7000]],
     // #1316 desktop P1: a named allowance binds to its clause's price however long the words between.
     ["Allow a provisional sum for replacing the rotten joists under the kitchen floor, £500. Paint the gate £70.", 50000, [7000]],
+    // #1316 desktop r4 P1: an unresolved final price still asks ("£300, final price" asking is LATER, as before).
+    ["Paint the gate for £300, final price will be confirmed after inspection. Fit the fence for £70.", 30000, [7000]],
     ["Between two and three hundred pounds to paint the hall. Fit the gate £70.", 20000, [7000]],
     // #1316 desktop r2 P1: a trailing named allowance after a short connector.
     ["Paint the gate for £300, as a provisional sum. Fit the fence for £70.", 30000, [7000]],
@@ -53,8 +55,7 @@ describe("SQ-ST-03 hand cases", () => {
     ["Paint the wall between two windows, £300. Fit the gate £70.", [30000, 7000]],
     // #1316 desktop r2 P2: a range of coats is not a money range.
     ["Paint the hall, between two and three coats, £300. Fit the gate £70.", [30000, 7000]],
-    // #1316 desktop r3 P2s: "final price" said as fixed, and a minimum number of coats.
-    ["Paint the gate for £300, final price. Fit the fence for £70.", [30000, 7000]],
+    // #1316 desktop r3 P2: a minimum number of coats.
     ["Paint the hall, at least two coats, £300. Fit the gate £70.", [30000, 7000]],
     ["Paint the outside of the house, front and back, two thousand two hundred and fifty pounds, plus allow a hundred and twenty-five for timber repairs on the sills. Paint the gate, £60.", [225000]],
   ])("keeps: %s", async (text, kept) => {
