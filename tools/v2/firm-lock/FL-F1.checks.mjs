@@ -1,4 +1,4 @@
-// V2-F1 (migration 2178): firm A/B proof for the task progress table.
+// V2-F1 (migration 2187): firm A/B proof for the task progress table.
 import { registerFirmChecks } from "./checks-lib.mjs";
 
 export const families = { "v2 task progress": [["app.v2_task_progress", "job_id"]] };

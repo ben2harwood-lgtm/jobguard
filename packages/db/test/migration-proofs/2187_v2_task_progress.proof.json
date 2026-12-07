@@ -1,5 +1,5 @@
 {
-  "migration": "2178_v2_task_progress.sql",
+  "migration": "2187_v2_task_progress.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []
