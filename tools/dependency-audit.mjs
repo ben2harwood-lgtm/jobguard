@@ -28,7 +28,9 @@ const TAR_ADVISORIES = [
   ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"],
   ["GHSA-xm6h-2993-3ch9", "high", ">=8.0.0"],
   ["GHSA-9hmx-4f52-v64x", "high", ">=8.0.0"],
-  ["GHSA-9239-v992-p74f", "high", ">=8.0.0"]
+  ["GHSA-9239-v992-p74f", "high", ">=8.0.0"],
+  ["GHSA-5qxq-cgm8-6j7r", "high", ">=8.0.0"],
+  ["GHSA-343g-5v7x-x325", "high", ">=8.0.0"]
 ];
 const tarException = ([advisory, severity, patched]) => Object.freeze({
   advisory,
