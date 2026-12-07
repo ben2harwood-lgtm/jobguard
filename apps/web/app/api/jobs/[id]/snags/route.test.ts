@@ -31,7 +31,7 @@ describe("QW-4 snag routes",()=>{
   cookie.mockReturnValue(undefined);failure.mockReturnValue({status:401,body:{code:"UNAUTHENTICATED"}});
   for(const response of [await snags.GET(new Request("https://fictional.invalid/"),params),await snags.POST(post({}),params),await events.POST(post({}),snagParams),await photos.POST(post({}),snagParams)])expect(response.status).toBe(401);
   cookie.mockReturnValue({value:"session"});failure.mockReturnValue({status:403,body:{code:"SYNTHETIC_MODE_REQUIRED"}});
-  for(const [env,value] of [["JOBGUARD_LOCAL_V2","0"],["JOBGUARD_ENV","pilot_no_charge"]]){
+  for(const [env,value] of [["JOBGUARD_LOCAL_V2","0"],["JOBGUARD_ENV","pilot_no_charge"]] as const){
    vi.stubEnv("JOBGUARD_LOCAL_V2","1");vi.stubEnv(env,value);
    for(const response of [await snags.GET(new Request("https://fictional.invalid/"),params),await snags.POST(post({}),params),await events.POST(post({}),snagParams),await photos.POST(post({}),snagParams)])expect(response.status).toBe(403);
   }
