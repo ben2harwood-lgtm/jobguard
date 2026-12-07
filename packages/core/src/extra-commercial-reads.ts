@@ -252,6 +252,37 @@ export const extraWorkListV1 = z.object({ version: z.literal("extra-work-list.v1
   items: z.array(extraWorkListItemV1) }).strict();
 
 // ---------------------------------------------------------------------------------------------------------------
+// Claim search (F5 "searchable"): every extra on the caller's covered jobs, open or closed, so a disputed or paid extra can be
+// found and its claim record opened. Same callers and scope as the claim record; the same filters as the work list, plus status.
+
+export const extraClaimSearchStatusesV1 = ["open", "closed", "all"] as const;
+export const extraClaimSearchQueryV1 = z.object({
+  version: z.literal("extra-claim-search-query.v1"),
+  /** Default "all". */
+  status: z.enum(extraClaimSearchStatusesV1).optional(),
+  orderReference: z.string().trim().min(1).max(100).optional(),
+  rateCode: z.string().trim().min(1).max(80).optional(),
+  clientContractId: uuid.optional(),
+  teamId: uuid.optional(),
+  /** Inclusive bounds on when the extra was raised (server time). */
+  raisedFrom: instant.optional(),
+  raisedTo: instant.optional(),
+  /** Newest first; at most this many items (default 50). `truncated` says when more matched. */
+  limit: z.number().int().min(1).max(200).optional(),
+}).strict().refine(q => !q.raisedFrom || !q.raisedTo || Date.parse(q.raisedFrom) <= Date.parse(q.raisedTo), "raisedFrom after raisedTo");
+export type ExtraClaimSearchQuery = z.infer<typeof extraClaimSearchQueryV1>;
+const claimSearchBase = {
+  jobId: uuid, extraId: uuid, description: z.string().max(500), orderReference: z.string(), rateCode: z.string().nullable(),
+  clientContractId: uuid, teamId: uuid.nullable(), raisedAt: instant,
+};
+export const extraClaimSearchItemV1 = z.discriminatedUnion("open", [
+  z.object({ ...claimSearchBase, open: z.literal(true), state: z.enum(extraWorkStatesV1), nextAction: z.enum(extraWorkActionsV1) }).strict(),
+  z.object({ ...claimSearchBase, open: z.literal(false), closedReason: z.enum(extraClosedReasonsV1) }).strict(),
+]);
+export const extraClaimSearchV1 = z.object({ version: z.literal("extra-claim-search.v1"), environment: z.literal("synthetic_demo"), generatedAt: instant,
+  truncated: z.boolean(), items: z.array(extraClaimSearchItemV1) }).strict();
+
+// ---------------------------------------------------------------------------------------------------------------
 // Asked against approved (F2).
 
 export const askedRequestInputV1 = z.object({

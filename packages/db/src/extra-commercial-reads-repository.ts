@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import {
   ExtraCommercialReadError, askedAgainstApprovedSummary, claimExportCanonicalJson, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
-  extraEntitlementContextV1, extraWorkListQueryV1, extraWorkListV1, notDisclosed, notRecorded, addExactPence, compareExactPence, exactPence, parseExactPence,
+  extraEntitlementContextV1, extraWorkListQueryV1, extraWorkListV1, extraClaimSearchQueryV1, extraClaimSearchV1, notDisclosed, notRecorded, addExactPence, compareExactPence, exactPence, parseExactPence,
   serializeExactPence, type ExactPence, type ExtraCommercialRead, type ExtraWorkInput,
 } from "@jobguard/core";
 import { withTenant, InvalidTenantContextError, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
@@ -427,6 +427,38 @@ export class ExtraCommercialReadRepository {
       }
       items.sort((x, y) => x.precedence - y.precedence || y.ageSeconds - x.ageSeconds || (x.extraId < y.extraId ? -1 : 1));
       return extraWorkListV1.parse({ version: "extra-work-list.v1", environment: "synthetic_demo", generatedAt: now.toISOString(), items });
+    });
+  }
+
+  /** F5 search: every extra on the caller's covered jobs, open or closed, newest first, so any extra's claim record can be found.
+   * Same callers and scope as the claim record; the work list's filters plus status and a limit. Never searches resident contact. */
+  async claimSearch(context: VerifiedTenantContext, session: string, rawQuery: unknown) {
+    const parsed = extraClaimSearchQueryV1.safeParse(rawQuery);
+    if (!parsed.success) throw new ExtraCommercialReadError("INVALID_QUERY");
+    const f = parsed.data, status = f.status ?? "all", limit = f.limit ?? 50;
+    return this.read(context, session, "claim_record", null, null, async (db, scope, facts) => {
+      const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
+      const items = [];
+      for (const e of facts.extras) {
+        const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
+        const raised = e.row.raised_at as Date;
+        if (f.orderReference !== undefined && e.row.order_reference !== f.orderReference) continue;
+        if (f.rateCode !== undefined && e.row.sor_code !== f.rateCode) continue;
+        if (f.clientContractId !== undefined && e.row.contract_id !== lc(f.clientContractId)) continue;
+        if (f.teamId !== undefined && team !== lc(f.teamId)) continue;
+        if (f.raisedFrom !== undefined && raised < new Date(f.raisedFrom)) continue;
+        if (f.raisedTo !== undefined && raised > new Date(f.raisedTo)) continue;
+        const input = workInput(e, scope);
+        input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
+        const c = classifyExtraWork(input);
+        if ((status === "open" && !c.open) || (status === "closed" && c.open)) continue;
+        const base = { jobId: e.jobId, extraId: e.id, description: e.row.description, orderReference: e.row.order_reference, rateCode: e.row.sor_code ?? null,
+          clientContractId: e.row.contract_id, teamId: team, raisedAt: iso(raised) };
+        items.push(c.open ? { ...base, open: true as const, state: c.state, nextAction: c.nextAction } : { ...base, open: false as const, closedReason: c.closedReason });
+      }
+      items.sort((x, y) => (x.raisedAt < y.raisedAt ? 1 : x.raisedAt > y.raisedAt ? -1 : x.extraId < y.extraId ? -1 : 1));
+      return extraClaimSearchV1.parse({ version: "extra-claim-search.v1", environment: "synthetic_demo", generatedAt: now.toISOString(),
+        truncated: items.length > limit, items: items.slice(0, limit) });
     });
   }
 
