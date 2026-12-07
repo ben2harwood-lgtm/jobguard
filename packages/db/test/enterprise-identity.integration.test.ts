@@ -394,7 +394,7 @@ describe("ENT-10a / actual PostgreSQL identity trust boundary", () => {
     const fake: OutboundAdapter = { name: "fake_capture", supportsProviderDeduplication: false, deliver: async () => { calls++; return { kind: "succeeded", providerReference: "synthetic:unexpected" }; }, reconcile: async () => "unknown" };
     await new ActionExecutor(runtime, new Map([[fake.name, fake]]), { emit: () => undefined }).execute(testTenantContext(member.tenantId), action.id);
     expect(calls).toBe(0);
-    // C2 (0798): work whose authorizing membership was revoked can never run, so the next claim cancels it (never delivered).
+    // C2 (0799): work whose authorizing membership was revoked can never run, so the next claim cancels it (never delivered).
     expect((await admin.query("SELECT status FROM app.action_outbox WHERE tenant_id=$1 AND id=$2", [member.tenantId, action.id])).rows[0].status).toBe("cancelled");
     expect((await admin.query("SELECT count(*)::int n FROM app.action_attempt WHERE tenant_id=$1 AND action_id=$2", [member.tenantId, action.id])).rows[0].n).toBe(0);
   });
