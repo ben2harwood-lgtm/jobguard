@@ -158,6 +158,52 @@ describe("CH-3b PostgreSQL guarantees", () => {
       { proname: "valid_contractor_resident", prosecdef: false, proconfig: pinned, runtime: true, infrastructure: false },
     ]);
   });
+  it("C5 customer link: another company, every role without organisation.manage and an admin scoped away from the client's branch get the unknown-client answer and write nothing", async () => {
+    const a = await setup(), b = await setup();
+    const code = (p: Promise<unknown>): Promise<string> => p.then(() => "ok", (e: { code?: string }) => String(e.code));
+    const counts = async () => (await admin.query(`SELECT t.id, (SELECT count(*) FROM app.contractor_client_customer x WHERE x.tenant_id=t.id)::int links,
+      (SELECT count(*) FROM app.command_receipt x WHERE x.tenant_id=t.id AND x.command_type='contractor_parties.link')::int receipts,
+      (SELECT count(*) FROM app.audit_event x WHERE x.tenant_id=t.id AND x.event_type='contractor.parties.customer_linked')::int audits
+      FROM unnest($1::uuid[]) t(id) ORDER BY t.id`, [[a.p.tenantId, b.p.tenantId]])).rows;
+    const before = await counts();
+    const link = (actor: AuthenticatedMembership, client = a.client) => code(parties.linkCustomer(actor, client, linkInput(a.customer.revisionId!)));
+    // Another company's owner names this company's client, with its own customer revision and with this company's.
+    for (const revision of [b.customer.revisionId!, a.customer.revisionId!]) {
+      expect(await code(parties.linkCustomer(b.p, a.client, linkInput(revision))), "another company").toBe("NOT_FOUND");
+      expect(await code(parties.linkCustomer(b.p, randomUUID(), linkInput(revision))), "unknown client").toBe("NOT_FOUND");
+    }
+    // A forged context (company B's member presented with company A's tenant) is refused before any write.
+    expect(await code(parties.linkCustomer({ ...b.p, tenantId: a.p.tenantId }, a.client, linkInput(a.customer.revisionId!))), "forged tenant").not.toBe("ok");
+    const invite = async (role: string, scope: { kind: string; id: string }) => {
+      const id = randomUUID();
+      await command(a.p, { kind: "member.invite", id, role, email: `${id}@fictional.invalid`, scope, clientId: role === "client_approver" ? a.client : null, contractId: null });
+      return memberSessionPrincipal(admin, runtime, a.p.tenantId, id);
+    };
+    // Same company, every role without organisation.manage (tenant scope where allowed): the unknown-client answer.
+    for (const role of contractorRoles.filter(r => r !== "owner" && r !== "admin")) {
+      const actor = await invite(role, role === "client_approver" ? { kind: "client", id: a.client } : role === "operative" ? { kind: "team", id: a.v.teams[0]!.id } : { kind: "tenant", id: a.p.tenantId });
+      expect([role, await link(actor), await link(actor, randomUUID())]).toEqual([role, "NOT_FOUND", "NOT_FOUND"]);
+    }
+    // Same company, admins scoped away from the client's branch (Neon r1 on #1266): another branch in the same region, another
+    // region and its branch, and a team of another branch. Each gets the unknown-client answer.
+    const branch1 = a.v.teams[0]!.branch_id as string;
+    const region1 = (await query(a.p)).units.find(u => u.id === branch1)!.parent_id!;
+    const unit = async (unitKind: "region" | "branch", parentId: string) => (await command(a.p, { kind: "unit.create", unitKind, parentId, name: `Fictional ${unitKind}` })).id as string;
+    const branch2 = await unit("branch", region1), region2 = await unit("region", a.p.tenantId), branch3 = await unit("branch", region2);
+    const team2 = (await command(a.p, { kind: "team.create", branchId: branch2, name: "Fictional team two" })).id as string;
+    for (const [name, scope] of [["another branch", { kind: "branch", id: branch2 }], ["another region", { kind: "region", id: region2 }],
+      ["another region's branch", { kind: "branch", id: branch3 }], ["another branch's team", { kind: "team", id: team2 }]] as const) {
+      const actor = await invite("admin", scope);
+      expect([name, await link(actor), await link(actor, randomUUID())]).toEqual([name, "NOT_FOUND", "NOT_FOUND"]);
+    }
+    expect(await counts()).toEqual(before);
+    // Controls: an admin of the client's own branch links (the only write); one of its region then passes authority and meets the existing link.
+    expect(await link(await invite("admin", { kind: "branch", id: branch1 }))).toBe("ok");
+    expect(await link(await invite("admin", { kind: "region", id: region1 }))).toBe("COMMAND_CONFLICT");
+    const after = await counts(), own = (rows: typeof before) => rows.find(r => r.id === a.p.tenantId)!, theirs = (rows: typeof before) => rows.find(r => r.id === b.p.tenantId);
+    expect(own(after)).toEqual({ ...own(before), links: own(before).links + 1, receipts: own(before).receipts + 1, audits: own(before).audits + 1 });
+    expect(theirs(after)).toEqual(theirs(before));
+  }, 180000);
   it("denies foreign tenant/job, revoked membership, unlinked client and wrong payer without effects", async () => {
     const a = await setup(), b = await setup(); await parties.linkCustomer(a.p, a.client, linkInput(a.customer.revisionId!));
     for (const input of [{ ...a.input, jobId: b.job }, { ...a.input, payingPartyRevisionId: b.customer.revisionId }]) await expect(parties.bind(a.p, input)).rejects.toMatchObject({ code: input.jobId === b.job ? "NOT_FOUND" : "PARTY_NOT_FOUND" });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1, rejectionNoteV1,
+  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1, extraClaimSearchQueryV1, extraClaimSearchItemV1, rejectionNoteV1,
   ExtraCommercialReadError, claimExportCanonicalJson, extraWorkActionWritersV1, clientEntitlementInputV1, extraWorkActionsV1, type ExtraWorkAction, type ExtraWorkInput,
 } from "./extra-commercial-reads.js";
 import { contractorPermissionMatrix, type ContractorRole } from "./contractor.js";
@@ -317,6 +317,19 @@ describe("read roles and queries", () => {
     const started = performance.now();
     expect(ok("x".repeat(5_000_000))).toBe(false);
     expect(performance.now() - started).toBeLessThan(200);
+  });
+  it("claim search accepts only the stated filters and a bounded limit, and an item is open with a state or closed with a reason", () => {
+    expect(extraClaimSearchQueryV1.safeParse({ version: "extra-claim-search-query.v1", status: "closed", orderReference: "WO-1", rateCode: "R1", clientContractId: member,
+      teamId: pricer, raisedFrom: "2026-11-01T00:00:00Z", raisedTo: "2026-11-30T00:00:00Z", limit: 200 }).success).toBe(true);
+    for (const extra of [{ tenantId: member }, { residentEmail: "x@y.invalid" }, { states: ["rejected"] }, { status: "everything" }, { limit: 0 }, { limit: 201 }, { limit: 1.5 },
+      { limit: "10" }, { raisedFrom: "2026-12-01T00:00:00Z", raisedTo: "2026-11-01T00:00:00Z" }])
+      expect(extraClaimSearchQueryV1.safeParse({ version: "extra-claim-search-query.v1", ...extra }).success, JSON.stringify(extra)).toBe(false);
+    const base = { jobId: member, extraId: pricer, description: "Fictional", orderReference: "WO-1", rateCode: null, clientContractId: member, teamId: null, raisedAt: "2026-11-01T00:00:00.000Z" };
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: true, state: "rejected", nextAction: "revise" }).success).toBe(true);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: false, closedReason: "paid" }).success).toBe(true);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: false, state: "rejected", nextAction: "revise" }).success).toBe(false);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: true, closedReason: "paid" }).success).toBe(false);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: false, closedReason: "paid", netPence: 100 }).success).toBe(false);
   });
   it("the client projection input carries no amount, actor or tenant", () => {
     const ok = { version: "extra-customer.v1", action: "entitlement", jobId: member, requestId: pricer };
