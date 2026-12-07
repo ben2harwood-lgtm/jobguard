@@ -34,6 +34,8 @@ describe("SQ-ST-03 hand cases", () => {
     ["Between two and three hundred pounds to paint the hall. Fit the gate £70.", 20000, [7000]],
     // #1316 desktop r2 P1: a trailing named allowance after a short connector.
     ["Paint the gate for £300, as a provisional sum. Fit the fence for £70.", 30000, [7000]],
+    // #1316 desktop r3 P1: the allowance's amount after character 300 of a long row.
+    [`Fit the kitchen worktop, a provisional sum for ${"the solid oak worktop with mitred joints, undermount sink cut-out, hob cut-out and drainer grooves, ".repeat(3)}£500. Paint the gate £70.`, 50000, [7000]],
   ])("asks: %s", async (text, open, kept) => {
     for (const output of await read(text)) {
       expect(output.prices).not.toContain(open);
@@ -51,6 +53,9 @@ describe("SQ-ST-03 hand cases", () => {
     ["Paint the wall between two windows, £300. Fit the gate £70.", [30000, 7000]],
     // #1316 desktop r2 P2: a range of coats is not a money range.
     ["Paint the hall, between two and three coats, £300. Fit the gate £70.", [30000, 7000]],
+    // #1316 desktop r3 P2s: "final price" said as fixed, and a minimum number of coats.
+    ["Paint the gate for £300, final price. Fit the fence for £70.", [30000, 7000]],
+    ["Paint the hall, at least two coats, £300. Fit the gate £70.", [30000, 7000]],
     ["Paint the outside of the house, front and back, two thousand two hundred and fifty pounds, plus allow a hundred and twenty-five for timber repairs on the sills. Paint the gate, £60.", [225000]],
   ])("keeps: %s", async (text, kept) => {
     // Capture keeps them; Reader A already left some of these open before SQ-ST-03, which is unchanged.
