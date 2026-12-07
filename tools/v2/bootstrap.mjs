@@ -95,8 +95,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
   // V2-E3: separate stock deliveries (2126), after D3 material lines.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2126_v2_stock.sql", import.meta.url), "utf8"));
-  // V2-F1: builder-recorded trade progress (2167), after the work plan and scope identity.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2167_v2_task_progress.sql", import.meta.url), "utf8"));
+  // V2-F1: builder-recorded trade progress (2178), after the work plan and scope identity.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2178_v2_task_progress.sql", import.meta.url), "utf8"));
   // V2-D4 crew brief firm lock (2060).
   await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
   // V2-Q92 the firm's price book (2095), after the firm lock.
@@ -125,6 +125,8 @@ try {
   // V2-E2 fact replies (2158) and their firm lock (2159).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2158_v2_fact_reply.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2159_v2_fact_reply_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-K8 hire records (2176), firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2176_v2_hire.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
