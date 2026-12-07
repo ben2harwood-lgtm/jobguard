@@ -123,6 +123,9 @@ try {
   // V2-E2 fact replies (2158) and their firm lock (2159).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2158_v2_fact_reply.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2159_v2_fact_reply_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-E7 fact reminders (2151) and their firm lock (2166).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2151_v2_fact_reminder.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("./migrations/2166_v2_fact_reminder_firm_lock.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
