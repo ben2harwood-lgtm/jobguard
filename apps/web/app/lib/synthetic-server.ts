@@ -1,5 +1,7 @@
 import "server-only";
 import { enforcePracticePair } from "./linked-practice-entry";
+// V2 routes take the pairing check from here, so route tests that mock this module never load server-only code.
+export { enforcePracticePair };
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { closeOutboundWorkerPool, authenticatePracticeSession, isBlankPracticeCompanyForContext, PracticeAccessError, RequestBindingRefusedError, withTenant } from "@jobguard/db";

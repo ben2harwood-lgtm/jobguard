@@ -10,6 +10,8 @@ export * from "./site-attendance.application.js";
 export * from "./quote-add-line.application.js";
 // V2-E5A
 export * from "./plan-clashes.application.js";
+export * from "./open-fact.application.js";
+export * from "./fact-reply.application.js";
 export * from "./contracts.js";
 export * from "./workspace.service.js";
 export * from "./workspace-session.js";
@@ -148,3 +150,13 @@ export { ConnectorPromotionApplication } from "../connectors/promotion.applicati
 export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.js";
 // V2-K2A: builder-only calendar link application.
 export { CalendarFeedApplication, type CalendarFeed } from "./calendar-feed.application.js";
+// V2-K3: independent entry point; no changes to other packet applications.
+export * from "./friday-update.application.js";
+// V2-K6A: request-scoped practice inbound catcher.
+export { V2InboundMailApplication } from "../v2-inbound-mail.application.js";
+// V2-E3: stock position.
+export * from "./stock.application.js";
+// V2-E4: afternoon check.
+export * from "./afternoon-check.application.js";
+// V2-K8: builder-only hire application.
+export { HireApplication, type HireItem, type HireTask } from "./hire.application.js";

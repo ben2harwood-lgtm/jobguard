@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ci-seed-timeout-v2": {
+      "branches": [
+        "claude/ci-seed-timeout-v2"
+      ],
+      "note": "CI-only stopgap: raise the v2-seed job limit from 45 to 90 minutes (6 Dec 2026). The seed suite takes about 27 min on v2/main and #948 adds about 12, so every V2 PR would soon hit the 45-minute limit. Real fix (sharding the stateful suite) is a separate plan.",
+      "allow": [
+        ".github/workflows/ci.yml"
+      ]
+    }
+  }
+}
