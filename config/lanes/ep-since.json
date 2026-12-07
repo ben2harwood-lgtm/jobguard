@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-since": {
+      "branches": [
+        "claude/ep-since-s2upkz"
+      ],
+      "note": "#1166 desktop Codex P2 6: the work list's stateSince (and so age and queue order) also counts entitlement decision times, so a fresh decision on an old extra restarts its age. One line in the work-list read plus a db test.",
+      "allow": [
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads-entitlement.integration.test.ts"
+      ]
+    }
+  }
+}

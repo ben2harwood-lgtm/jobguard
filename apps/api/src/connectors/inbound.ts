@@ -56,6 +56,18 @@ export async function boundedRefusalNote(note: () => Promise<void>, budgetMs = R
   try { await Promise.race([Promise.resolve().then(note).catch(() => undefined), timeout]); }
   finally { clearTimeout(timer); }
 }
+/** EP-D6b: at most `capacity` refusal notes wait for their pool at once; past that a note is dropped, never queued,
+ * so a refusal flood cannot pile up behind a small log pool (#1252 Codex P2, #1255 Neon LATER). A slot frees when
+ * its note settles, whether it succeeded or failed. */
+export class RefusalNoteCapacity {
+  private pending = 0;
+  constructor(readonly capacity = 32) {}
+  async run(write: () => Promise<void>): Promise<void> {
+    if (this.pending >= this.capacity) return;
+    this.pending++;
+    try { await write(); } finally { this.pending--; }
+  }
+}
 export interface ConnectorRefusalLog {
   note(bindingId: string, databaseToken: string, record: ConnectorRefusalRecordV1): Promise<void>;
 }
@@ -137,11 +149,16 @@ export class PostgresConnectorIntake implements ConnectorIntake {
   }
 }
 
-/** EP-D6b: the refusal log over the same jobguard_connector pool, in its own statement (own transaction), so a
- * refused stage's rollback cannot take the row with it. Errors are the caller's to swallow. */
+/** EP-D6b: the refusal log over a jobguard_connector pool, in its own statement (own transaction), so a
+ * refused stage's rollback cannot take the row with it. Errors are the caller's to swallow. Notes past the
+ * waiting capacity are dropped, as on the machine log. */
 export class PostgresConnectorRefusalLog implements ConnectorRefusalLog {
-  constructor(private readonly pool: Pick<Pool, "query">) {}
+  private readonly slots: RefusalNoteCapacity;
+  constructor(private readonly pool: Pick<Pool, "query">, capacity = 32) { this.slots = new RefusalNoteCapacity(capacity); }
   async note(bindingId: string, databaseToken: string, record: ConnectorRefusalRecordV1): Promise<void> {
+    await this.slots.run(() => this.write(bindingId, databaseToken, record));
+  }
+  private async write(bindingId: string, databaseToken: string, record: ConnectorRefusalRecordV1): Promise<void> {
     await this.pool.query("SELECT connector.note_refusal($1::uuid,$2::text,$3::jsonb)", [bindingId, databaseToken, JSON.stringify(connectorRefusalRecordV1.parse(record))]);
   }
 }
