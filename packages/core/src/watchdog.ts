@@ -183,6 +183,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/friday-update": "pre_live_allowed",
   // V2-K8: practice hire records; the repository has no live-job guard and sends, books or charges nothing.
   "/api/jobs/[id]/hires": "pre_live_allowed",
+  // V2-F3: a change draft is a priced proposal, not site work.
+  "/api/jobs/[id]/change-drafts": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance/disposition": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance": "pre_live_allowed",
   "/api/jobs/[id]/quotes/activation": "pre_live_allowed",

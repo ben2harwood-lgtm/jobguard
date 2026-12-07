@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-f3": {
+      "branches": [
+        "claude/project-thread-trp08u-q122"
+      ],
+      "note": "RED Q122 V2-F3 change draft (rebuilt from #995 on v2/main; #995 superseded): one new quantity on an accepted quote line drafts the price (an existing-scope variation through main's own path), extra time and material needs. Migration 2197 (was 2031). No dependency on F6 #923 (superseded): the customer agrees the exact version through Q99's customer-authenticated approval, or the builder records it in Extras. F3 mount, owned by main: packages/db/src/variation-repository.ts logBuilderExtra body moved into exported logBuilderExtraIn so a change draft joins its transaction; captureCommandFailure exported; behaviour unchanged. One export line each in packages/core/src/index.ts, packages/db/src/index.ts and apps/api/src/workspace/index.ts; one registry line in packages/core/src/watchdog.ts; one bootstrap line; the _v2_change_draft.sql stem and one table-absent check in purchase-order-audit; work/page.tsx one V2-only link; seed cases before SX.",
+      "allow": [
+        "apps/api/src/v2-change-draft.application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/api/jobs/[id]/change-drafts/route.test.ts",
+        "apps/web/app/api/jobs/[id]/change-drafts/route.ts",
+        "apps/web/app/lib/v2-change-draft-server.ts",
+        "apps/web/app/ui/v2-change-draft-label.test.tsx",
+        "apps/web/app/ui/v2-change-draft-label.ts",
+        "apps/web/app/(designed)/jobs/[id]/changes/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/changes/view.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "packages/core/src/index.ts",
+        "packages/core/src/v2-change-draft.test.ts",
+        "packages/core/src/v2-change-draft.ts",
+        "packages/core/src/watchdog.ts",
+        "packages/db/migration-notes/2197_v2_change_draft.md",
+        "packages/db/migrations/2197_v2_change_draft.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-change-draft-repository.ts",
+        "packages/db/src/variation-repository.ts",
+        "packages/db/test/migration-proofs/2197_v2_change_draft.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/FL-F3.checks.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
