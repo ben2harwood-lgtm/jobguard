@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Pool } from "pg";
 import { connectorRefusalRecordV1, type ConnectorRefusalReason, type ConnectorRefusalRecordV1 } from "@jobguard/core";
-import { boundedRefusalNote, connectorInputV1, ConnectorInputError, type ConnectorInput } from "./inbound.js";
+import { boundedRefusalNote, connectorInputV1, ConnectorInputError, RefusalNoteCapacity, type ConnectorInput } from "./inbound.js";
 
 const fixture = z.string().regex(/^fixture:[a-z0-9_-]{1,112}$(?![\s\S])/u);
 const capability = z.enum(["work_order", "billing_status", "materials_issue"]);
@@ -107,13 +107,11 @@ export class PostgresMachineStore implements MachineStore {
 }
 /** EP-D6b: the machine refusal log over the same jobguard_machine pool, in its own statement (own transaction). */
 export class PostgresMachineRefusalLog implements MachineRefusalLog {
-  private pending = 0;
+  private readonly slots: RefusalNoteCapacity;
   /** At most `capacity` notes wait for the pool at once; past that a note is dropped, never queued (#1252 Codex P2). */
-  constructor(private readonly pool: Pick<Pool, "query">, private readonly capacity = 32) {}
+  constructor(private readonly pool: Pick<Pool, "query">, capacity = 32) { this.slots = new RefusalNoteCapacity(capacity); }
   async note(connectionId: string, token: string, record: ConnectorRefusalRecordV1): Promise<void> {
-    if (this.pending >= this.capacity) return;
-    this.pending++;
-    try { await this.write(connectionId, token, record); } finally { this.pending--; }
+    await this.slots.run(() => this.write(connectionId, token, record));
   }
   private async write(connectionId: string, token: string, record: ConnectorRefusalRecordV1): Promise<void> {
     await this.pool.query("SELECT connector.machine_note_refusal($1::uuid,$2::text,$3::jsonb)", [connectionId, token, JSON.stringify(connectorRefusalRecordV1.parse(record))]);

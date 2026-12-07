@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-wtest": {
+      "branches": [
+        "claude/ep-wtest-s2upkz"
+      ],
+      "note": "#1264 Neon LATER: approvals screen test for a logged extra (no request yet) whose withdrawal reason must not be sent once a refresh shows its first request; a direct press on the unbound button posts nothing. Test only.",
+      "allow": [
+        "apps/web/app/approvals/extras/extra-approvals.test.tsx"
+      ]
+    }
+  }
+}
