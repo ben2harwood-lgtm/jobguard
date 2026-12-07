@@ -1,5 +1,5 @@
 {
-  "migration": "2179_v2_crew_day_list.sql",
+  "migration": "2188_v2_crew_day_list.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []
