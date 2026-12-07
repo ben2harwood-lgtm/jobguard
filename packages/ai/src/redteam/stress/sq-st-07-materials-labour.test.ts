@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { savedQuote, type StressCase } from "./saved.js";
 import { extractCaptureFixture } from "../../capture.js";
 
-// SQ-ST-07: a materials or labour half is never saved as the whole line. When the builder says the whole
-// ("so three ninety all in") that figure is the line total; otherwise the line stays open and the builder is asked
-// for the whole price. Every case of the 7 Dec stress family f9 is checked in with its transcript and answer:
+// SQ-ST-07: a materials or labour half is never saved as the whole line. The line stays open and the builder is asked
+// for the whole price, also when a whole is said after the parts ("so £160"): which work that covers is confirmed by
+// the builder (desktop review round 7, narrowed). Every case of the 7 Dec stress family f9 is checked in with its transcript and answer:
 // 30 confirmed and 6 debatable.
 type Case = StressCase & { family: "app_wrong" | "debatable" };
 const cases = JSON.parse(readFileSync(new URL("./sq-st-07-materials-labour.v1.json", import.meta.url), "utf8")) as Case[];
@@ -78,8 +78,10 @@ describe("SQ-ST-07 part price rules", () => {
     expect(got.lines.find(line => /paint's/u.test(line.description))?.total ?? null).toBeNull();
   });
 
-  it("saves a plain stated whole as the line total", async () => {
-    expect((await read("Paint the kitchen labour £120, paint's £40, so £160. Paint the hall, a hundred pounds.")).totals).toEqual([16000, null, 10000]);
+  // Desktop review #1314 round 7, narrowed: a whole said after the parts is not promoted either; the builder confirms it.
+  it("leaves a stated whole after the parts open and asks", async () => {
+    const got = await read("Paint the kitchen labour £120, paint's £40, so £160. Paint the hall, a hundred pounds.");
+    expect(got.totals).toEqual([null, null, 10000]);
   });
 
   it.each([
@@ -105,7 +107,7 @@ describe("SQ-ST-07 desktop review round 2", () => {
     "Paint the kitchen labour £120, paint's £40, so £160 and fit the radiator £300.",
     "Paint the kitchen labour £120, paint's £40, so £160 and then fit the radiator £300.",
   ])("keeps the adjacent job's own price: %s", async text => {
-    expect(await totals(text)).toEqual([16000, null, 30000]);
+    expect(await totals(text)).toEqual([null, null, 30000]);
   });
 });
 
@@ -164,5 +166,14 @@ describe("SQ-ST-07 desktop review round 5", () => {
     const proposal = await extractCaptureFixture("s", text, "sq-st-07-emoji");
     for (const question of proposal.questions) expect(question.question.value.length).toBeLessThanOrEqual(500);
     expect(proposal.lines.map(line => line.unitPricePence.value)).not.toContain(16000);
+  });
+});
+
+// Desktop review #1314 round 7: a named multi-room total never becomes one line's price.
+describe("SQ-ST-07 desktop review round 7", () => {
+  it("never promotes a total naming other work", async () => {
+    const got = await savedQuote("Paint the hall £340. Paint the kitchen labour £120, paint’s £40, so for the kitchen and hall it comes to £500.");
+    expect(got.lines.map(line => line.total)).not.toContain(50000);
+    expect(got.lines.map(line => line.total)).toContain(34000);
   });
 });
