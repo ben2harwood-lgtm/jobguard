@@ -188,11 +188,15 @@ describe("continuous spoken quotes", () => {
       ["paint the walls", "1", "item", null]]);
     expect(result.questions.map(q => q.question.value)).toContain("You said “eight hundred pounds for the whole job”. Add a price to each line, or put it on one line.");
   });
-  it("keeps a price for several items as the line price and asks about it", () => {
+  // SQ-ST-09 (coordinator ruling, 7 Dec): a count with no each, per or lot word is never read either way; it asks.
+  it("opens a price for several items and asks whether it is each or for all", () => {
     const text = "strip out the old kitchen fit six base units for six hundred pounds";
     const result = citations(text);
-    expect(rows(text)).toEqual([["strip out the old kitchen", "1", "item", null], ["fit six base units", "1", "item", 60000]]);
-    expect(result.questions.map(q => q.question.value)).toContain("Check “fit six base units”: six hundred pounds is kept as the price for the whole line, not for each.");
+    expect(rows(text)).toEqual([["strip out the old kitchen", "1", "item", null], ["fit six base units", "1", "item", null]]);
+    expect(result.questions.map(q => q.question.value)).toContain("Check “fit six base units for six hundred pounds”: is six hundred pounds each or for all six? Confirm before quoting.");
+    expect(result.questions.map(q => q.question.value).filter(q => /Which work is this price for/u.test(q))).toEqual([]);
+    const pair = "strip out the old kitchen fit two base units for six hundred pounds the pair";
+    expect(rows(pair)[1]![3]).toBe(60000);
   });
   // Independent check, 26 Nov: these two read as £50 and £20 before, with no question.
   it("reads a price each as the unit price for the spoken count", () => {
