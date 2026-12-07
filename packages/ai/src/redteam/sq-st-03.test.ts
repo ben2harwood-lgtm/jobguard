@@ -32,6 +32,8 @@ describe("SQ-ST-03 hand cases", () => {
     // #1316 desktop P1: a named allowance binds to its clause's price however long the words between.
     ["Allow a provisional sum for replacing the rotten joists under the kitchen floor, £500. Paint the gate £70.", 50000, [7000]],
     ["Between two and three hundred pounds to paint the hall. Fit the gate £70.", 20000, [7000]],
+    // #1316 desktop r2 P1: a trailing named allowance after a short connector.
+    ["Paint the gate for £300, as a provisional sum. Fit the fence for £70.", 30000, [7000]],
   ])("asks: %s", async (text, open, kept) => {
     for (const output of await read(text)) {
       expect(output.prices).not.toContain(open);
@@ -47,6 +49,8 @@ describe("SQ-ST-03 hand cases", () => {
     ["Insulation between the rafters, nine hundred and sixty pounds. Fit the loft hatch, £180.", [96000, 18000]],
     // #1316 desktop P2: "between two windows" is a place, not a range.
     ["Paint the wall between two windows, £300. Fit the gate £70.", [30000, 7000]],
+    // #1316 desktop r2 P2: a range of coats is not a money range.
+    ["Paint the hall, between two and three coats, £300. Fit the gate £70.", [30000, 7000]],
     ["Paint the outside of the house, front and back, two thousand two hundred and fifty pounds, plus allow a hundred and twenty-five for timber repairs on the sills. Paint the gate, £60.", [225000]],
   ])("keeps: %s", async (text, kept) => {
     // Capture keeps them; Reader A already left some of these open before SQ-ST-03, which is unchanged.
