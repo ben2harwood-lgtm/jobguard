@@ -262,6 +262,7 @@ export * from "./v2-work-plan-templates.js";
 // V2-G2 handover pack versions and V2-G3 release.
 export * from "./v2-handover-repository.js";
 export * from "./v2-handover-release-repository.js";
+export * from "./v2-review-request-repository.js";
 
 // V2-SQ-A practice Sent list (read only).
 export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";
