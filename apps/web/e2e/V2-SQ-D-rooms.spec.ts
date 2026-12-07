@@ -6,8 +6,9 @@ import { openCapture } from "./helpers/capture-journey";
 // `category` are stored: empty rooms and "check" marks are session-only, so the reload checks rooms, order, prices
 // and the total, and sees the one-price room as its single combined row.
 test.setTimeout(120_000);
-const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds and in the hallway paint the walls six hundred pounds";
-const sockets = "move two sockets"; // RT-FIX-21: the reader keeps "ninety pounds" out of the row's words.
+const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds for both and in the hallway paint the walls six hundred pounds";
+const sockets = "move two sockets"; // RT-FIX-21: the reader keeps "ninety pounds" out of the row's words. SQ-ST-09: "for both" says the
+// price is for the pair; without it a count and a price ask each or for all.
 
 test("rooms: headings, a move and back, one price for the bathroom, and the same after a reload", async ({ page }) => {
   await openCapture(page);
