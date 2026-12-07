@@ -3633,6 +3633,12 @@ test("D4 (2200): the job-row lock is an owner-only definer that refuses another 
   assert.deepEqual(await catalog(), expected, "no PUBLIC, worker or shadow execute; only the runtime brief path");
   await admin.query(d4Sql);
   assert.deepEqual(await catalog(), expected, "rerunning 2200 replaces the function in place");
+  // The definer copies app.job's v2_practice_firm rule (2135); a change to that rule must revisit 2200.
+  const { rows: [policy] } = await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS qual FROM pg_policy
+    WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`);
+  for (const part of ["practice_session_digest", "provenance", "v2_firm_owns_imported_job"]) {
+    assert.ok(policy.qual.includes(part), `app.job's firm rule still has ${part}: ${policy.qual}`);
+  }
 
   const outsider = await signIn("second-builder");
   const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
@@ -3723,6 +3729,38 @@ test("D4 (2200): closures racing brief generation never deadlock, and a brief ei
   } finally {
     await holder.end();
     await d4Reopen();
+  }
+});
+
+// Pre-review P2: the customer's quote page (identity.customer_portal_quote) locks the job FOR UPDATE and then the quote
+// draft FOR SHARE. Generation takes the job first too, so the two queue on the job and never hold each other's lock.
+test("D4 (2200): generation and the customer quote page take the job before the draft, so they never deadlock", async () => {
+  const { crewBriefs, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const expectedVersion = (await latest())?.version ?? 0;
+  const holder = d4Holder();
+  const db = await holder.connect();
+  try {
+    const pid = await d4HoldJob(db);
+    const generating = crewBriefs.generate(jobId, command("tiler", { expectedVersion }));
+    const settled = generating.then(() => "settled", () => "settled");
+    let blocked = false;
+    for (let tries = 0; tries < 100 && !blocked; tries++) {
+      blocked = (await admin.query("SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", [pid])).rowCount > 0;
+      if (!blocked && await Promise.race([settled, new Promise(resolve => setTimeout(resolve, 100, "waiting"))]) === "settled") break;
+    }
+    assert.ok(blocked, "generation waits on the job row before it touches the draft");
+    await db.query("SET LOCAL lock_timeout = '2s'");
+    await db.query("SELECT 1 FROM app.quote_draft WHERE job_id = $1 FOR SHARE", [jobId]);
+    await db.query("COMMIT");
+    const brief = await generating;
+    assert.equal(brief.version, expectedVersion + 1, "the brief lands once the customer page commits");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+    await holder.end();
   }
 });
 

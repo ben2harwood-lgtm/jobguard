@@ -21,9 +21,13 @@ bound to a practice firm, and the job passes app.job's v2_practice_firm rule
 is never locked, not even briefly. The repository maps the refusal to the same
 NOT_FOUND it gives for an invisible job.
 
-Lock order: generation keeps quote_draft FOR UPDATE first, then the job FOR
-SHARE. Neither cancellation nor closure locks quote_draft, so the order cannot
-invert. Customer acceptance (2103) takes job FOR SHARE, which does not conflict.
+Lock order: generation takes the job FOR SHARE first, then quote_draft FOR
+UPDATE. The customer's quote page (identity.customer_portal_quote, 2103 and
+main 0545) takes the job FOR UPDATE and then quote_draft FOR SHARE, so the
+draft-first order would deadlock with it. Cancellation and closure never lock
+quote_draft. Quote saves lock quote_draft and then take only KEY SHARE on the
+job through their foreign keys, which FOR SHARE does not block, and no path
+locks quote_draft and then updates the job row.
 
 Expand-only: one function, no table, data or policy change. Rerunning
 bootstrap replaces the function in place. Forward fix preferred. To roll back,
@@ -31,4 +35,5 @@ drop the function after reverting the repository call; nothing else uses it.
 
 Seed proof: catalog (definer, fixed search_path, grants), idempotent rerun,
 second-firm refusal without a lock, and a closure racing generation (waits,
-then refuses) with no deadlock.
+then refuses) with no deadlock, and the customer's quote-page lock order
+(job, then draft) running against generation without a deadlock.
