@@ -257,6 +257,7 @@ export * from "./v2-hire.js";
 export * from "./v2-hire-repository.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
+export * from "./v2-crew-cost-rate-repository.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
 // V2-K10: read-only builder budget.

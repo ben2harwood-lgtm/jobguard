@@ -47,6 +47,7 @@ import { WorkPlanApplication } from "./work-plan.application.js";
 import { MeasurementApplication } from "./measurement.application.js";
 import { MaterialsApplication } from "./materials.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
+import { CrewCostRateApplication } from "./crew-cost-rate.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
 import { PriceBookApplication } from "./price-book.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
@@ -158,7 +159,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
     // V2-E2 replies by link.
     factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
-    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,
+    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, crewCostRates: new CrewCostRateApplication(dependencies.pool, dependencies.sessionId), priceBook, siteAttendance, quoteLines,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
     view: (jobId:string,query:unknown) => commercialIntegrityV3.view(dependencies.sessionId,jobId,query),

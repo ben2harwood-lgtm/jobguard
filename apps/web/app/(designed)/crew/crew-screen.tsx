@@ -2,6 +2,7 @@
 
 import { Card, Empty, Note, Screen, Shell } from "../designed-ui";
 import { CrewAddForm, CrewProvider, useCrewContacts } from "./crew-contacts";
+import { CrewCostRates } from "./crew-cost-rates";
 
 // V2-C3C-UI: "Your crew". The people who fix, check and do the work, so the work plan and snags can name them.
 export function CrewList() {
@@ -15,6 +16,7 @@ export function CrewList() {
     {!!crew?.length && <div className="card-body crew-panel"><ul className="crew-list" aria-label="Crew">
       {crew.map(contact => <li key={contact.crewId}><strong>{contact.displayName}</strong><span>{contact.trade}</span></li>)}
     </ul></div>}
+    <CrewCostRates/>
     <div className="card-body">
       <h3>Add someone</h3>
       <CrewAddForm/>

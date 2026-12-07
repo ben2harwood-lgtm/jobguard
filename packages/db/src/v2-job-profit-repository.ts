@@ -1,8 +1,10 @@
 import type { Pool } from "pg";
-import { v2JobProfit } from "@jobguard/core";
+import { v2ExpectedLabour, v2JobProfit } from "@jobguard/core";
 import { PracticeAccessError, practiceOwnedJobsSql } from "./practice-session.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 import { approvedExtrasTotalSql } from "./v2-approved-extras.js";
+import { currentCrewDayRates } from "./v2-crew-cost-rate-repository.js";
+import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 
 /**
  * Read one statement snapshot of builder-owned commercial records, never findings.
@@ -42,7 +44,13 @@ export class V2JobProfitRepository {
         WHERE j.tenant_id=$1 AND j.id=$2`, [context.tenantId, jobId, actor.digest]);
       const row = result.rows[0];
       if (!row) throw new PracticeAccessError("NOT_FOUND");
-      return v2JobProfit(row.quoted, row.extras, row.costs);
+      // Q129 (DF-4): the current plan's assigned crew-days at the firm's own day-rates, in the same snapshot. Read only
+      // after the owner check above, so crew and customers never reach a rate. No plan, or no dated crew, adds nothing.
+      const plan = await new WorkPlanRepository(this.pool).readCurrentIn(db.$client, context.tenantId, jobId);
+      const tasks = plan?.tasks ?? [];
+      const crew = [...new Set(tasks.flatMap(task => task.assigneeRef && task.scheduledDate ? [task.assigneeRef.toLowerCase()] : []))];
+      const labour = v2ExpectedLabour(tasks, await currentCrewDayRates(db.$client, crew));
+      return v2JobProfit(row.quoted, row.extras, row.costs, labour);
     });
   }
 }
