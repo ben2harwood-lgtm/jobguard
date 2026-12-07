@@ -30,6 +30,8 @@ const finalizeReply = z.object({ jobId: z.guid(), scopeItemId: z.guid().nullable
 const refusal = z.object({ outcome: z.enum(["conflict", "rejected", "retry"]) }).strict();
 // One bounded inline attachment fits at most three chunks. Use binary bytes on the injected port.
 const chunkBytes = 32 * 1024;
+/** EP-A4b: the evidence upload wire, FROZEN at v1 (docs/contracts/phone-command-freeze-v1.md; phone-wire-freeze.test.ts). */
+export const nativeCaptureWireV1 = Object.freeze({ input, beginReply, statusReply, checkedStatus, appendReply, finalizeReply, refusal, chunkBytes });
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 function decode(base64: string) {
  const length = base64.length * 3 / 4 - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);

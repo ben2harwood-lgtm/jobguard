@@ -48,8 +48,8 @@ export function ExtraApprovals() {
   };
   // A committed correction hides its form for the superseded request even if the reload that follows fails.
   const [corrected, setCorrected] = useState<Record<string, string>>({});
-  // A withdrawal reason belongs to the request on screen when it was chosen (null for a logged extra): a refresh that brings another request clears it.
-  const [withdrawFor, setWithdrawFor] = useState<Record<string, string | null>>({});
+  // A withdrawal reason is kept with the request on screen when it was chosen (null for a logged extra), in one draft: a refresh that brings another request clears it.
+  const [withdrawDraft, setWithdrawDraft] = useState<Record<string, { reasonCode: string; requestId: string | null }>>({});
   const correctionChanged = (x: Extra) => { const b = correctBasis[x.extraId]; return !!b && (b.requestId !== x.requestId || b.workOrderRevisionId !== x.workOrderRevisionId); };
   // The surveyor's own measure, as the v2 basis takes it: a positive decimal with up to 12 whole and 6 fractional digits (a 10.5 m claim is valid).
   const measureText = (q: string) => /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/u.test(q) && /[1-9]/u.test(q) ? q : null;
@@ -197,11 +197,11 @@ export function ExtraApprovals() {
         </div>}
         {["supervisor", "surveyor", "commercial_manager"].includes(role) && ["logged", "awaiting_approval"].includes(x.state) && <div>
           {(() => {
-            const chosen = reason[`withdraw-${x.extraId}`], bound = x.extraId in withdrawFor && withdrawFor[x.extraId] === x.requestId, current = bound ? chosen : undefined;
+            const draft = withdrawDraft[x.extraId], chosen = draft?.reasonCode, bound = !!draft && draft.requestId === x.requestId, current = bound ? chosen : undefined;
             return <>
               {chosen && !bound && <p role="alert" data-testid="withdraw-request-changed">The approval request changed since you chose a reason. Check what is shown now, then choose the reason again.</p>}
-              <div className={styles.row}><label htmlFor={`withdraw-${x.extraId}`}>Reason for withdrawal</label><select id={`withdraw-${x.extraId}`} required value={current ?? ""} onChange={e => { setReason({ ...reason, [`withdraw-${x.extraId}`]: e.target.value }); setWithdrawFor({ ...withdrawFor, [x.extraId]: x.requestId }); }}><option value="">Choose a reason</option><option value="not_done">Not done</option><option value="raised_in_error">Raised in error</option><option value="resident_cancelled">Resident cancelled</option><option value="already_on_order">Already on order</option><option value="included_in_rate">Included in the rate</option></select></div>
-              <button disabled={busy || !current} onClick={() => { if (!busy && current) void run(x, "withdraw", { reasonCode: current, requestId: withdrawFor[x.extraId] }); }}>Withdraw this extra</button>
+              <div className={styles.row}><label htmlFor={`withdraw-${x.extraId}`}>Reason for withdrawal</label><select id={`withdraw-${x.extraId}`} required value={current ?? ""} onChange={e => setWithdrawDraft({ ...withdrawDraft, [x.extraId]: { reasonCode: e.target.value, requestId: x.requestId } })}><option value="">Choose a reason</option><option value="not_done">Not done</option><option value="raised_in_error">Raised in error</option><option value="resident_cancelled">Resident cancelled</option><option value="already_on_order">Already on order</option><option value="included_in_rate">Included in the rate</option></select></div>
+              <button disabled={busy || !current} onClick={() => { if (!busy && draft && current) void run(x, "withdraw", { reasonCode: current, requestId: draft.requestId }); }}>Withdraw this extra</button>
             </>;
           })()}
         </div>}

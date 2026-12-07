@@ -471,6 +471,28 @@ describe("correcting a held price", () => {
     withdrawButton().props.onClick!(); await settle();
     expect(f.posts.at(-1)).toEqual({ url: "/api/northside/extras/extra-a/withdraw", body: expect.objectContaining({ reasonCode: "raised_in_error", requestId: "extra-a-request-2" }) });
   });
+  it("a reason chosen for a logged extra (no request yet) is not sent once a refresh shows its first request (#1264 Neon LATER)", async () => {
+    let priced = false;
+    const quiet = { needsReprice: false, orderChangedSincePrice: false };
+    const logged = held(null, { ...quiet, state: "logged", requestId: null, nextStepIndex: null, nextStepRole: null });
+    const f = await open(() => priced ? held(null, quiet) : logged, "surveyor", [{ ok: false, status: 409, code: "STALE_REVISION" }]);
+    const withdrawButton = () => nodes(render()).find(n => n.type === "button" && text(n) === "Withdraw this extra")!;
+    nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "not_done" } });
+    expect(withdrawButton().props.disabled).toBe(false);
+    // The extra was priced meanwhile: the withdraw names no request, is refused as stale, and the reload shows the first request.
+    priced = true;
+    withdrawButton().props.onClick!(); await settle();
+    expect(f.posts).toEqual([{ url: "/api/northside/extras/extra-a/withdraw", body: expect.objectContaining({ reasonCode: "not_done", requestId: null }) }]);
+    expect(withdrawButton().props.disabled).toBe(true);
+    expect(nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props).toMatchObject({ value: "" });
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "withdraw-request-changed"))).toContain("choose the reason again");
+    // A direct press on the unbound button sends nothing.
+    withdrawButton().props.onClick!(); await settle();
+    expect(f.posts).toHaveLength(1);
+    nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "raised_in_error" } });
+    withdrawButton().props.onClick!(); await settle();
+    expect(f.posts.at(-1)).toEqual({ url: "/api/northside/extras/extra-a/withdraw", body: expect.objectContaining({ reasonCode: "raised_in_error", requestId: "extra-a-request" }) });
+  });
   it("a cleared hold (INVALID_TRANSITION) reloads, and the obsolete control goes away (desktop review P2-4)", async () => {
     let needs = true;
     const f = await open(() => held("rejected", { needsReprice: needs }), "surveyor", [{ ok: false, status: 409, code: "INVALID_TRANSITION" }]);

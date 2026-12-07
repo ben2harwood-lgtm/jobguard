@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { z } from "zod";
-import { EvidenceError, ResumableEvidenceError, ResumableEvidenceService, WatchdogError, withTenant } from "@jobguard/db";
+import { ContractorRepository, EvidenceError, ResumableEvidenceError, ResumableEvidenceService, WatchdogError, contractorSessionContext, withTenant, type VerifiedTenantContext } from "@jobguard/db";
 import { JobWorkStateError } from "@jobguard/core";
 import { AuthError, rolePermits } from "./auth/auth-provider.js";
 import type { IdentityApplication } from "./auth/identity.application.js";
@@ -9,7 +9,8 @@ import { resolveVerifiedTenantContext, type TenantRequestCredentials } from "./a
 const maxInlineBytes = 98_304; // The existing 131072-character base64 attachment limit.
 const identity = { version: z.literal("native-capture-upload.v1"), uploadId: z.guid(), jobId: z.guid() };
 const time = z.number().int().nonnegative().max(8_640_000_000_000_000);
-const request = z.discriminatedUnion("action", [
+/** EP-A4b: the server side of the frozen phone evidence wire (apps/mobile/src/phone-wire-freeze-v1.json). */
+export const nativeCaptureRequestV1 = z.discriminatedUnion("action", [
  z.object({ ...identity, action: z.literal("begin"), scopeItemId: z.guid().nullable(), capturedAtMs: time,
   clientSha256: z.string().regex(/^[0-9a-f]{64}$/u), expiresAtMs: time, byteLength: z.number().int().min(1).max(maxInlineBytes),
   contentType: z.enum(["image/png", "image/jpeg", "image/webp", "audio/wav"]) }).strict(),
@@ -20,28 +21,48 @@ const request = z.discriminatedUnion("action", [
  z.object({ ...identity, action: z.literal("finalize"), commandId: z.guid() }).strict(),
 ]);
 
-/** Dark, in-process synthetic transport seam. The server caller owns request credentials. */
+/** Dark synthetic transport. The identity path stays in-process; the contractor path is served by NativeCaptureController. */
+/** The application's own request parser, for contract tests of the published schema. */
+export const parseNativeCaptureRequest = (raw: unknown) => nativeCaptureRequestV1.parse(raw);
 export class NativeCaptureUploadApplication {
  private readonly service: ResumableEvidenceService;
- constructor(private readonly pool: Pool, private readonly identity: IdentityApplication, private readonly enabled = false) {
+ constructor(private readonly pool: Pool, private readonly identity: IdentityApplication | undefined, private readonly enabled = false) {
   this.service = new ResumableEvidenceService(pool, enabled);
  }
 
  async transfer(rawCredentials: TenantRequestCredentials, raw: unknown) {
   if (!this.enabled || process.env.JOBGUARD_ENV !== "synthetic_demo") throw new ResumableEvidenceError("DISABLED");
+  const identity = this.identity; if (!identity) throw new ResumableEvidenceError("DISABLED");
   const credentials = { ...rawCredentials };
-  const input = request.parse(raw);
-  const context = await resolveVerifiedTenantContext(this.identity.provider, credentials, this.identity.allowedOrigin);
-  const principal = await this.identity.principal(credentials.sessionToken);
-  const member = await this.identity.provider.findMembership(principal, context.tenantId);
+  const input = nativeCaptureRequestV1.parse(raw);
+  const context = await resolveVerifiedTenantContext(identity.provider, credentials, identity.allowedOrigin);
+  const principal = await identity.principal(credentials.sessionToken);
+  const member = await identity.provider.findMembership(principal, context.tenantId);
   if (!member || !rolePermits(member.role, "job:update")) throw new AuthError("TENANT_FORBIDDEN");
-  const actor = { membershipId: member.id, identityUserId: principal.identityUserId };
+  return this.run(context, { membershipId: member.id, identityUserId: principal.identityUserId }, input);
+ }
+
+ /** E-b (plan #1271 G3): the contractor phone's path. The persisted contractor practice session (the same `jg_session` the
+  * contractor note route takes, including code-signed operatives) names the member; its own verified context is used whole. */
+ async transferAsContractor(sessionId: string | undefined, raw: unknown) {
+  if (!this.enabled || process.env.JOBGUARD_ENV !== "synthetic_demo") throw new ResumableEvidenceError("DISABLED");
+  const session = z.guid().safeParse(sessionId);
+  if (!session.success) throw new AuthError("UNAUTHENTICATED");
+  const input = nativeCaptureRequestV1.parse(raw);
+  const member = await new ContractorRepository(this.pool).resolveSession(session.data);
+  const context: VerifiedTenantContext = await contractorSessionContext(this.pool, session.data);
+  if (context.tenantId.toLowerCase() !== member.tenantId.toLowerCase()) throw new AuthError("UNAUTHENTICATED");
+  // Contractor jobs only: a small-builder job needs the identity path's job:update role (pre-review P2-3).
+  return this.run(context, { membershipId: member.membershipId, identityUserId: member.identityUserId }, input, true);
+ }
+
+ private async run(context: VerifiedTenantContext, actor: { membershipId: string; identityUserId: string }, input: z.infer<typeof nativeCaptureRequestV1>, contractorOnly = false) {
   const access = { version: "resumable-evidence.v1" as const, actorMembershipId: actor.membershipId,
    jobId: input.jobId, uploadId: input.uploadId };
   const permitted = await withTenant(this.pool, context, async db => (await db.$client.query(`
    SELECT 1 FROM app.job_commercial_track WHERE tenant_id=$1 AND job_id=$2 AND environment='synthetic_demo'
-   AND (job_track='small_builder' OR app.contractor_job_allowed($3,'extra.log',job_id))`,
-  [context.tenantId, input.jobId, actor.membershipId])).rowCount);
+   AND ((job_track='small_builder' AND NOT $4) OR (job_track<>'small_builder' AND app.contractor_job_allowed($3,'extra.log',job_id)))`,
+  [context.tenantId, input.jobId, actor.membershipId, contractorOnly])).rowCount);
   if (!permitted) throw new ResumableEvidenceError("NOT_FOUND");
   try {
    switch (input.action) {
