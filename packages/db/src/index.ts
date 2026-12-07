@@ -263,6 +263,7 @@ export * from "./v2-work-plan-templates.js";
 export * from "./v2-handover-repository.js";
 export * from "./v2-handover-release-repository.js";
 export * from "./v2-review-request-repository.js";
+export * from "./v2-aftercare-repository.js";
 
 // V2-SQ-A practice Sent list (read only).
 export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";

@@ -131,6 +131,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2163_v2_handover_release_stop.sql", import.meta.url), "utf8"));
   // V2-G8 one review request a week after the handover release (2164), after 2163.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2164_v2_review_request.sql", import.meta.url), "utf8"));
+  // V2-G9 aftercare check-up offers at 6 and 12 months after the handover release (2165), after 2164.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2165_v2_aftercare_offer.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
