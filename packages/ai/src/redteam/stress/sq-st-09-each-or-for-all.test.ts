@@ -95,3 +95,32 @@ describe("SQ-ST-09 in both readers (desktop review #1311)", () => {
     expect(got.questions.join(" / ")).not.toMatch(/each or for/u);
   });
 });
+
+// Desktop review #1311 round 2: "all together" is a lot word only where it is said with the price (at the start of the
+// clause or next to the amount), never as part of the work ("wired all together"); a job of its own is any work clause
+// ("move", "swap"); and "two coats" or "2 gang" is a size, never a count.
+describe("SQ-ST-09 desktop review round 2", () => {
+  it.each(["Fit three lights wired all together, £120. Paint the hall, £100."])("asks in both readers: %s", async text => {
+    const got = await savedQuote(text);
+    expect(got.lines.map(line => line.total)).not.toContain(12000);
+    const job = readSpokenJob("s", text);
+    expect(JSON.stringify(job.questions)).toMatch(/each or for all/u);
+    expect(job.lines.map(line => line.unitPricePence.value)).not.toContain(12000);
+  });
+  // Reader A offering "wired altogether, £120" as the whole-job price is on base too (LATER, not this packet).
+  it("never saves the work's own altogether as a lot price", async () => {
+    expect((await savedQuote("Fit three lights wired altogether, £120. Paint the hall, £100.")).lines.map(line => line.total)).not.toContain(12000);
+  });
+  it.each([
+    ["Fit three lights, all together £120.", 12000],
+    ["Fit three lights, £120 all together.", 12000],
+    ["Fit three lights, three hundred pounds all together.", 30000],
+    ["Move two sockets, then paint the hall for £100.", 10000],
+    ["Paint two coats, £300.", 30000],
+    ["Fit 2 gang socket, £60.", 6000],
+    ["Paint the walls two coats, £300.", 30000],
+  ] as const)("keeps the price: %s", async (text, pence) => {
+    expect((await savedQuote(text)).lines.map(line => line.total)).toContain(pence);
+  });
+});
+
