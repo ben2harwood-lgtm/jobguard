@@ -11056,16 +11056,20 @@ async function q74bIssued() {
 const q74bReceipt = (invoiceId, amountPence) => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId,
   paidOn: new Date().toISOString().slice(0, 10), amountPence, method: "bank_transfer", reference: "Fictional bank ref" });
 
-test("Q74 B3: a V2 final invoice reaches Paid through main's receipts, penny-exact; replay, conflict, part payment and reversal", async () => {
+test("Q74 B3: a V2 final invoice reaches Paid through main's receipts, penny-exact, and the money tab shows it; replay, conflict, part payment, overpayment and reversal", async () => {
   const { draftJob, cookies, csrfToken, invoiceId, receipts } = await q74bIssued();
   const post = async (path, body) => { const response = await request(path, { cookies, csrf: csrfToken, body }); return [response.status, await response.json()]; };
   const view = async () => (await (await request(receipts, { cookies })).json()).invoice;
+  // The money tab's job list derives its payment label from main's invoice facts (deriveJobPaymentState).
+  const listed = async () => (await json(await request(jobsPath, { cookies }))).jobs.find(job => job.id === draftJob)?.customerPayment;
+  assert.equal(await listed(), "due");
   assert.deepEqual([(await view()).totalPence, (await view()).balancePence], [74400, 74400]);
   // A part payment leaves the exact balance; the same command replays to the same payment; a changed body under it is refused.
   const part = q74bReceipt(invoiceId, 40000);
   const [status, first] = await post(receipts, part);
   assert.equal(status, 200);
   assert.deepEqual([first.invoice.paidPence, first.invoice.balancePence, first.receipts.length], [40000, 34400, 1]);
+  assert.equal(await listed(), "part_paid");
   const [, replay] = await post(receipts, part);
   assert.deepEqual(replay.receipts.map(item => item.id), first.receipts.map(item => item.id));
   const [conflict] = await post(receipts, { ...part, amountPence: 40001 });
@@ -11076,10 +11080,20 @@ test("Q74 B3: a V2 final invoice reaches Paid through main's receipts, penny-exa
   assert.equal(reversed, 200);
   assert.deepEqual([afterReversal.invoice.paidPence, afterReversal.invoice.balancePence], [0, 74400]);
   const [, paid] = await post(receipts, q74bReceipt(invoiceId, 74400));
-  assert.deepEqual([paid.invoice.totalPence, paid.invoice.paidPence, paid.invoice.balancePence], [74400, 74400, 0]);
+  assert.deepEqual([paid.invoice.totalPence, paid.invoice.paidPence, paid.invoice.balancePence, paid.invoice.customerCreditPence],
+    [74400, 74400, 0, 0]);
+  assert.equal(await listed(), "settled", "the money tab shows the job paid");
+  // Main's rule on paying more than the balance: it is recorded and shown as customer credit, never a negative balance.
+  // Reversing it takes the credit away again; the invoice stays paid to the penny.
+  const [, over] = await post(receipts, q74bReceipt(invoiceId, 100));
+  assert.deepEqual([over.invoice.paidPence, over.invoice.balancePence, over.invoice.customerCreditPence], [74500, 0, 100]);
+  const [, back] = await post(`${receipts}/reversals`, { version: "practice-customer-receipt.reverse.v1", commandId: randomUUID(),
+    paymentId: over.receipts.at(-1).id, reason: "Fictional duplicate transfer returned" });
+  assert.deepEqual([back.invoice.paidPence, back.invoice.balancePence, back.invoice.customerCreditPence], [74400, 0, 0]);
+  assert.equal(await listed(), "settled");
   const { rows } = await admin.query(`SELECT p.amount_pence::int AS amount, r.id IS NOT NULL AS reversed FROM app.customer_payment p
     LEFT JOIN app.customer_payment_reversal r ON (r.tenant_id, r.payment_id) = (p.tenant_id, p.id) WHERE p.job_id = $1 ORDER BY p.created_at`, [draftJob]);
-  assert.deepEqual(rows, [{ amount: 40000, reversed: true }, { amount: 74400, reversed: false }]);
+  assert.deepEqual(rows, [{ amount: 40000, reversed: true }, { amount: 74400, reversed: false }, { amount: 100, reversed: true }]);
 });
 
 test("Q74 B3: firm B can't read or pay firm A's V2 invoice, and nothing is written", async () => {
