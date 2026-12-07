@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { rejectionNoteV1 } from "@jobguard/core";
 import { ExtraApprovalRepository, ExtraCommercialReadRepository, verifiedTenantContextFromMembership, type AuthenticatedMembership } from "../src/index.js";
 import { digestOf } from "./contractor-practice-session-fixtures.js";
 import { approveInput, chainWorld, cluster, emailOf, newJob, newToken, raiseOn, submitted, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
@@ -147,6 +148,11 @@ describe("rejection reasons and notes", () => {
     const valid = async (note: string) => (await q("SELECT app.xa_rejection_note_valid($1) v", [note]))[0].v as boolean;
     for (const bad of ["", "   ", "\t\n \r\f\v", "x".repeat(501), "Ten metres\u0007", "a\u007Fb", "a\u0085b", "Price \u202Eesimorp", "a\u2066b", "a\u200Fb"]) expect(await valid(bad), JSON.stringify(bad)).toBe(false);
     for (const good of ["Measured 6 m.\nNot 10 m.", "\tIndented", "x".repeat(500), "Prix \u00e0 revoir"]) expect(await valid(good), JSON.stringify(good)).toBe(true);
+    // 0803: the database rule is the core rule (rejectionNoteV1): Unicode blanks, zero-width-only notes and U+061C are refused too.
+    for (const bad of ["\u00A0\u3000", "\u200B\u200D", "\uFEFF \u2028", "\u1680\u205F\u2060", "a\u061Cb", "\u2000\u200A\u202F\u2029"]) expect(await valid(bad), JSON.stringify(bad)).toBe(false);
+    for (const good of ["Prix\u00A0\u00e0 revoir", "\u3000Indented", "\u{1F600}".repeat(500), "a\u200Bb"]) expect(await valid(good), JSON.stringify(good)).toBe(true);
+    const parity = ["", " ", "\u00A0", "\u200C", "ok", "\u0085", "a\u202Ab", "\u{1F600}".repeat(501), "x".repeat(500), "\u3000\u3000x", "\uFEFFnote", "a\u2067b", "\r\n"];
+    for (const note of parity) expect(await valid(note), JSON.stringify(note)).toBe(rejectionNoteV1.safeParse(note).success);
     expect(await code(c.admin.query("INSERT INTO app.extra_rejection_note(tenant_id,request_id,command_id,reason_code,note) VALUES($1,$2,$3,'not_agreed',$4)",
       [w.p.tenantId, s.requestId, randomUUID(), "\t \n"]))).not.toBe("ok");
     // The database refuses the same thing on its own.
