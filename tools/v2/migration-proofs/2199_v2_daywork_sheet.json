@@ -1,0 +1,15 @@
+{
+  "migration": "tools/v2/migrations/2199_v2_daywork_sheet.sql",
+  "scope": "Dedicated local V2 bootstrap only; absent from shared migrate()",
+  "tables": ["v2_daywork_sheet", "v2_daywork_sheet_version"],
+  "required": {
+    "owner": "jobguard_migration",
+    "rls": "enabled and forced; bound tenant and practice current_firm_profile_key",
+    "firmLock": "restrictive v2_practice_firm requires a visible app.job row (FL-F7)",
+    "grants": "runtime SELECT/INSERT only; UPDATE/DELETE refused by grant and immutable trigger",
+    "routines": "v2_daywork_version_check and v2_daywork_extra_guard: owner jobguard_migration, fixed search_path, EXECUTE revoked from PUBLIC and jobguard_runtime, V2-gated",
+    "money": "a version equals its extra revision to the penny and by content hash; only a customer_authenticated approval of a sheet's extra is accepted"
+  },
+  "executableProof": "tools/v2/seed.integration.test.mjs: F7 daywork sheet versions, stale and closed refusals, customer approval by exact version, second firm sees nothing; F7 migration 2199 rerun",
+  "executionStatus": "Run locally on the checked V2 PostgreSQL server"
+}

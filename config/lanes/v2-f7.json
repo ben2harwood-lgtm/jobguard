@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-f7": {
+      "branches": [
+        "claude/project-thread-trp08u-q125"
+      ],
+      "note": "RED money. Q125 F7 daywork sheets: migration 2199; each sheet version is the next priced revision of its own extra, approved by the customer through Q99.",
+      "allow": [
+        "apps/api/src/auth/index.ts",
+        "apps/api/src/auth/v2-customer-daywork.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/daywork.application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/api/customer-portal/daywork/read/route.ts",
+        "apps/web/app/api/jobs/[id]/daywork/route.ts",
+        "apps/web/app/customer/extras/extras.test.tsx",
+        "apps/web/app/customer/extras/extras.tsx",
+        "apps/web/app/ui/v2-daywork.test.tsx",
+        "apps/web/app/ui/v2-daywork.tsx",
+        "apps/web/proxy.test.ts",
+        "apps/web/proxy.ts",
+        "packages/core/src/index.ts",
+        "packages/core/src/v2-daywork.test.ts",
+        "packages/core/src/v2-daywork.ts",
+        "packages/core/src/watchdog.ts",
+        "packages/db/migration-notes/2199_v2_daywork_sheet.md",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-daywork-repository.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/FL-F7.checks.mjs",
+        "tools/v2/migration-proofs/2199_v2_daywork_sheet.json",
+        "tools/v2/migrations/2199_v2_daywork_sheet.sql",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

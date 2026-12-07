@@ -255,6 +255,7 @@ export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash,
 // V2-K8: builder-only hire records.
 export * from "./v2-hire.js";
 export * from "./v2-hire-repository.js";
+export * from "./v2-daywork-repository.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
 // V2-Q92 price book.

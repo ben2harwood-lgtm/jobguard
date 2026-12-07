@@ -8,6 +8,7 @@ import { StockApplication } from "./stock.application.js";
 import { AfternoonCheckApplication } from "./afternoon-check.application.js";
 // V2-K8
 import { HireApplication } from "./hire.application.js";
+import { DayworkApplication } from "./daywork.application.js";
 import { CommercialIntegrityV3Application } from "../commercial-integrity-v3.application.js";
 import { PaymentFeeApplication } from "../payment-fee.application.js";
 import { OidcApplication } from "../auth/sso/oidc.application.js";
@@ -154,6 +155,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     afternoonCheck: new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId),
     // V2-K8: no outbound actions.
     hires: new HireApplication(dependencies.pool, dependencies.sessionId),
+    // V2-F7: daywork sheets; the customer approves each exact version by link.
+    daywork: new DayworkApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
     // V2-E2 replies by link.
