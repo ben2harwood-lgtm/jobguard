@@ -394,10 +394,10 @@
         "total_pence": 15000
       }
     ],
-    "owner": "SQ-ST-06",
+    "owner": "LATER-glued",
     "laterWrong": [],
     "neverSaved": [],
-    "why": "The app saved only the £150 landing row, giving it a description that swallowed the stairwell. The stairwell's £400 is missing from the quote. That is a missing amount rather than a wrong saved figure, and the app's question does not clearly recover it as a separate line."
+    "why": "The app saved only the £150 landing row, giving it a description that swallowed the stairwell. The stairwell's £400 is missing from the quote. That is a missing amount rather than a wrong saved figure, and the app's question does not clearly recover it as a separate line. Narrowed (desktop round 3 ruling): run-together amounts (\"fourhundred\") stay unread and open as on v2/main; reading them waits for the shared spoken-number grammar (LATER). The stairwell's £400 is still missing, never saved wrong."
   },
   {
     "id": "batch-0438-17",

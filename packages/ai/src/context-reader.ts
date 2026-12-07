@@ -468,9 +468,8 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
 }
 
 // ---- Room and whole-job prices -----------------------------------------------------------------------------------
-// SQ-ST-06: the same said forms the capture reader reads ("a thousand an' forty-five quid", "a hunner", "fourhundred").
-const gluedNumber = `${numberWord}(?:hundred|hunner|thousand)`;
-const priceNear = new RegExp(`£?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?:\\s*(?:grand|k|pounds|quid))?|(?:${gluedNumber}|a|${numberWord})(?:[\\s-]+(?:(?:and|an['’]?)\\s+)?(?:${gluedNumber}|${numberWord}|hundred|hunner|thousand)){0,12}\\s+(?:pounds|quid|grand)`, "giu");
+// SQ-ST-06: the same said forms the capture reader reads ("a thousand an' forty-five quid", "a hunner").
+const priceNear = new RegExp(`£?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?:\\s*(?:grand|k|pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:(?:and|an['’]?)\\s+)?(?:${numberWord}|hundred|hunner|thousand)){0,12}\\s+(?:pounds|quid|grand)`, "giu");
 type TotalPrice = { start: number; end: number; pence: number | null; room: string | null; text: string; clauseStart: number; clauseEnd: number; tail: string;
   /** Where the spoken total starts and ends ("the bathroom all in 4500"); line words are cut before it. */
   phraseStart: number; phraseEnd: number };
