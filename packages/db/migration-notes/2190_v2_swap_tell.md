@@ -1,4 +1,4 @@
-# 2177 · V2-E6 apply and tell (RED)
+# 2190 · V2-E6 apply and tell (RED)
 
 V2 bootstrap applies this after E2 (2158/2159). Like the other V2 migrations, it does nothing unless both the
 dedicated jobguard_v2_local database and the V2 firm policy exist. Ordinary fresh or upgraded databases gain no table,

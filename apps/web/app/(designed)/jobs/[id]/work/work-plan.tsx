@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
+import { CrewAddForm, CrewProvider, useCrewContacts } from "../../../crew/crew-contacts";
 import { PlanClashWarning } from "./plan-clash-warning";
 
 // Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
@@ -37,7 +38,7 @@ export function notPlannedReason(item: Pick<NotPlannedExtra, "reason" | "plannin
     ? "Approved at £0, so it was taken out of the plan: approve a priced revision to plan it"
     : "Approved at £0, so the plan cannot tell if it adds or removes work: approve a priced revision to plan it";
 }
-type TaskChanges = Partial<Pick<Task, "position" | "durationMinutes" | "trade" | "scheduledDate" | "assignee">>;
+type TaskChanges = Partial<Pick<Task, "position" | "durationMinutes" | "trade" | "scheduledDate" | "assignee" | "assigneeRef">>;
 type EditableTask = Pick<Task, "title" | "key" | "scopeItemId"> &
   Partial<Pick<Task, "trade" | "position" | "durationMinutes" | "scheduledDate" | "assignee" | "assigneeRef">>;
 type Problem = { message: string; reload?: boolean };
@@ -60,15 +61,53 @@ async function requestPlan<T>(path: string, body?: unknown): Promise<T> {
 }
 
 // The assignee goes only when the user changed it, so a linked crew member stays assigned.
+// V2-C3C-UI: a crew member picked in the crew picker goes as assigneeRef, which replaces free text;
+// a task has one assignment, so the two are never sent together. No picker in the form means no crew change.
 export function editFields(fields: FormData, task: EditableTask): TaskChanges {
   const assignee = String(fields.get("assignee") ?? "").trim();
+  const crew = fields.has("assigneeRef") ? String(fields.get("assigneeRef")) : undefined;
+  const typed = assignee !== (task.assignee ?? "").trim();
   return {
     position: Number(fields.get("position")),
     trade: String(fields.get("trade")).trim(),
     durationMinutes: Number(fields.get("duration")),
     scheduledDate: String(fields.get("day")) || null,
-    ...(assignee !== (task.assignee ?? "").trim() && { assignee: assignee || null }),
+    ...(crew && crew !== task.assigneeRef ? { assigneeRef: crew }
+      : typed ? { assignee: assignee || null }
+      : crew === "" && task.assigneeRef ? { assigneeRef: null } : {}),
   };
+}
+
+// The firm's crew, read once and shared with "Your crew", so someone added here is offered at once.
+export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | null | undefined; disabled: boolean }) {
+  const { crew, failed, complete, reload } = useCrewContacts();
+  const [selected, setSelected] = useState(assigneeRef ?? "");
+  const [adding, setAdding] = useState(false);
+  // An assigned crew member is shown even while the list loads or has failed (pre-review P2), never "No crew member".
+  const unknown = assigneeRef && !crew?.some(contact => contact.crewId === assigneeRef);
+  return <div className="crew-picker form">
+    {/* Disabled until the full crew has loaded, so a partial list never clears a crew assignment. */}
+    <label>Crew member<select name="assigneeRef" value={selected} disabled={disabled || !complete}
+      onChange={event => setSelected(event.currentTarget.value)}>
+      <option value="">No crew member (type a name below)</option>
+      {crew?.map(contact => <option key={contact.crewId} value={contact.crewId}>{contact.displayName} · {contact.trade}</option>)}
+      {unknown && <option value={assigneeRef}>Crew member assigned</option>}
+    </select></label>
+    {/* Desktop Codex P2 (04c7fa275): a disabled select is left out of the form, so someone added here while the
+        list is still loading (or failed) is carried by a hidden field instead, and the task save includes them. */}
+    {!disabled && !complete && selected !== (assigneeRef ?? "") && <input type="hidden" name="assigneeRef" value={selected}/>}
+    {failed && <p role="status">Your crew could not load. The task keeps its crew member.{" "}
+      <button type="button" className="btn small" onClick={reload}>Try again</button></p>}
+    {adding
+      ? <CrewAddForm onSaved={contact => { setSelected(contact.crewId); setAdding(false); }} onCancel={() => setAdding(false)}/>
+      : <div className="form-actions"><button type="button" className="btn small" disabled={disabled} onClick={() => setAdding(true)}>Add someone</button></div>}
+  </div>;
+}
+
+// The crew member's name on a task, from the shared crew list.
+function CrewName({ crewId }: { crewId: string }) {
+  const { crew } = useCrewContacts();
+  return <>{crew?.find(contact => contact.crewId === crewId)?.displayName ?? "Crew member assigned"}</>;
 }
 
 // An approved extra's edit names the approved revision it was planned from.
@@ -96,6 +135,7 @@ function TaskForm({ task, positions, busy, save, cancel }: {
       <label>Assignee<input name="assignee" defaultValue={task.assignee ?? ""} maxLength={100}
         placeholder={task.assigneeRef ? "Crew member assigned" : undefined}/></label>
     </fieldset>
+    <CrewPicker assigneeRef={task.assigneeRef} disabled={busy}/>
     <div className="form-actions">
       <button type="button" className="btn" onClick={cancel} disabled={busy}>Cancel</button>
       <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save task"}</button>
@@ -253,7 +293,9 @@ export function WorkPlan({ jobId }: { jobId: string }) {
           onClick={() => { if (!plan) return; setEditing({ id: taskId(task), version: plan.version, revision: plan.variationRevisions?.[task.scopeItemId] }); setNotice(""); setProblem(null); }}>{action}</button>;
   }
 
-  return <Card title="Plan" id="work-plan">
+  // One crew list per work plan screen (desktop Codex P1): a different job's plan, or the same job after a
+  // reload, reads the signed-in firm's crew afresh, and nothing from an earlier screen or firm is kept.
+  return <CrewProvider><Card title="Plan" id="work-plan">
     {problem && <div className="card-body" role="alert"><Note tone="warning">{problem.message}
       {problem.reload && <div className="form-actions"><button type="button" className="btn small" onClick={reload}>Reload plan</button></div>}
     </Note></div>}
@@ -275,7 +317,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         plan.changes.changed.some(row => taskId(row.after) === taskId(task));
       return <article className="card-body" key={taskId(task)}>
         <h3>{task.position}. {task.title}</h3>
-        <p>{task.trade} · {task.durationMinutes} min{plan.templateKey === "trades.v1" ? " (Typical time, change to suit)" : ""} · {shortDate(task.scheduledDate ?? "") || "Day to set"}{task.assignee ? ` · ${task.assignee}` : task.assigneeRef ? " · Crew member assigned" : ""}</p>
+        <p>{task.trade} · {task.durationMinutes} min{plan.templateKey === "trades.v1" ? " (Typical time, change to suit)" : ""} · {shortDate(task.scheduledDate ?? "") || "Day to set"}{task.assignee ? ` · ${task.assignee}` : task.assigneeRef ? <> · <CrewName crewId={task.assigneeRef}/></> : ""}</p>
         <div className="job-caption">
           <Tag tone={task.scheduledDate ? "green" : "amber"}>{task.scheduledDate ? "Scheduled" : "Planned"}</Tag>
           {changed && <Tag tone="amber">Changed since last quote revision</Tag>}
@@ -304,5 +346,5 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         <p>{notPlannedReason(item)}</p>
       </article>)}
     </div>}
-  </Card>;
+  </Card></CrewProvider>;
 }
