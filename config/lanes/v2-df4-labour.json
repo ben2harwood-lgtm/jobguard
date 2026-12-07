@@ -11,6 +11,7 @@
         "packages/db/migration-notes/2204_v2_crew_cost_rate.md",
         "packages/db/test/migration-proofs/2204_v2_crew_cost_rate.proof.json",
         "packages/db/src/v2-crew-cost-rate-repository.ts",
+        "packages/db/src/v2-crew-cost-rate-repository.test.ts",
         "packages/db/src/v2-job-profit-repository.ts",
         "packages/db/src/index.ts",
         "packages/core/src/v2-job-profit.ts",

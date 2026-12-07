@@ -28,7 +28,11 @@ export class CrewCostRateError extends Error {
 const columns = `crew_id AS "crewId", revision, day_rate_pence::int AS "dayRatePence", recorded_at AS "recordedAt"`;
 
 /** The current day-rate of each crew record of the bound firm, as whole-pence strings, for exact sums. */
-export async function currentCrewDayRates(client: Pick<PoolClient, "query">, crewIds: readonly string[]): Promise<Map<string, string>> {
+const crewUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** Current day rates by crew id. A plan assignee that is not a crew record id has no rate (it shows as unrated), never an error. */
+export async function currentCrewDayRates(client: Pick<PoolClient, "query">, assignees: readonly string[]): Promise<Map<string, string>> {
+  const crewIds = assignees.filter(ref => crewUuid.test(ref));
   if (!crewIds.length) return new Map();
   const { rows } = await client.query<{ crew_id: string; pence: string }>(`
     SELECT DISTINCT ON (crew_id) crew_id, day_rate_pence::text AS pence FROM app.v2_crew_cost_rate
