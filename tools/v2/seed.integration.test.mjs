@@ -10648,8 +10648,8 @@ const q73LockRow = `INSERT INTO app.final_account_lock (tenant_id,job_id,id,fina
   FROM app.job WHERE id=$1`;
 // Test administrator fixture only: replica role skips the foreign keys and triggers that tie the row to a real final
 // account, which V2 cannot build yet. `guard` runs the V2 lock path's guard first in the same transaction.
-async function q73FixtureLock(jobId, guard) {
-  const client = await admin.connect();
+async function q73FixtureLock(jobId, guard, pool = admin) {
+  const client = await pool.connect();
   try {
     await client.query("BEGIN");
     if (guard) await guard(client);
@@ -10689,28 +10689,88 @@ test("Q73 after the final account locks, a new stage draft is refused FINAL_ACCO
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n, 1);
 });
 
-// Q73 plan check, condition 1: a stage draft and the lock started together on two connections, five times. The lock
-// side runs the V2 lock path's guard first, then the fixture lock row, in one transaction. Exactly one wins each time.
-test("Q73 race: a stage draft and the lock started together, five times; exactly one succeeds each time", async () => {
-  const { assertNoLiveStageDraft } = await import("../../packages/db/dist/index.js");
-  for (let round = 0; round < 5; round += 1) {
-    const { app, draftJob } = await k5bSchedule(q73Triggers);
-    const command = await k5bDraft(draftJob, 0);
-    const [drafted, locked] = await Promise.allSettled([app.paymentSchedule.set(draftJob, command),
-      q73FixtureLock(draftJob, client => assertNoLiveStageDraft(client, DEMO_TENANT_ID, draftJob))]);
-    const { rows: [state] } = await admin.query(`SELECT
-      (SELECT count(*)::int FROM app.v2_stage_invoice_draft WHERE job_id=$1) AS drafts,
-      (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks`, [draftJob]);
-    if (drafted.status === "fulfilled") {
-      assert.equal(locked.status, "rejected", `round ${round}: both succeeded`);
-      assert.equal(locked.reason.code, "V2_STAGE_DRAFT_OPEN", `round ${round}`);
-      assert.deepEqual(state, { drafts: 1, locks: 0 }, `round ${round}`);
-    } else {
-      assert.equal(drafted.reason.code, "FINAL_ACCOUNT_LOCKED", `round ${round}`);
-      assert.equal(locked.status, "fulfilled", `round ${round}: neither succeeded`);
-      assert.deepEqual(state, { drafts: 0, locks: 1 }, `round ${round}`);
-    }
+// Q73 plan check, condition 1, made deterministic (pre-review P2-2): each side is held at K5B-1's locks until the
+// other is seen waiting on them in pg_locks, so the test fails if the guard stops taking those locks. The held
+// transactions and the observer use their own administrator pool: the shared one has a single connection.
+const { assertNoLiveStageDraft: q73Guard } = await import("../../packages/db/dist/index.js");
+async function q73Pool(work) {
+  const pool = new Pool({ connectionString: migrationUrl, max: 3 });
+  try { return await work(pool); } finally { await pool.end(); }
+}
+async function q73Waiting(pool, pattern, count = 1) {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const { rows: [row] } = await pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE wait_event_type = 'Lock' AND query ~ $1`, [pattern]);
+    if (row.n >= count) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
   }
+  assert.fail(`nothing waited on ${pattern}`);
+}
+async function q73State(jobId) {
+  return (await admin.query(`SELECT (SELECT count(*)::int FROM app.v2_stage_invoice_draft WHERE job_id=$1) AS drafts,
+    (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks`, [jobId])).rows[0];
+}
+
+test("Q73 race, lock first: a stage draft waits behind the lock's guard, then refuses FINAL_ACCOUNT_LOCKED", async () => {
+  const { app, draftJob } = await k5bSchedule(q73Triggers);
+  const command = await k5bDraft(draftJob, 0);
+  await q73Pool(async pool => {
+    const lock = await pool.connect();
+    try {
+      await lock.query("BEGIN");
+      await q73Guard(lock, DEMO_TENANT_ID, draftJob);
+      const drafted = app.paymentSchedule.set(draftJob, command).then(() => "drafted", error => error.code);
+      await q73Waiting(pool, "quote_draft");
+      await lock.query("SET LOCAL session_replication_role = replica");
+      await lock.query(q73LockRow, [draftJob]);
+      await lock.query("COMMIT");
+      assert.equal(await drafted, "FINAL_ACCOUNT_LOCKED");
+    } catch (error) { await lock.query("ROLLBACK"); throw error; } finally { lock.release(); }
+  });
+  assert.deepEqual(await q73State(draftJob), { drafts: 0, locks: 1 });
+});
+
+test("Q73 race, draft first: the lock's guard waits behind a stage draft, then refuses V2_STAGE_DRAFT_OPEN", async () => {
+  const { app, draftJob } = await k5bSchedule(q73Triggers);
+  const command = await k5bDraft(draftJob, 0);
+  await q73Pool(async pool => {
+    const hold = await pool.connect();
+    try {
+      // Hold the schedule lock so the draft stops inside K5B-1's lock(), holding the quote draft row.
+      await hold.query("BEGIN");
+      await hold.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${DEMO_TENANT_ID}`]);
+      const drafted = app.paymentSchedule.set(draftJob, command).then(() => "drafted", error => error.code);
+      await q73Waiting(pool, "pg_advisory_xact_lock");
+      const locked = q73FixtureLock(draftJob, client => q73Guard(client, DEMO_TENANT_ID, draftJob), pool)
+        .then(() => "locked", error => error.code);
+      await q73Waiting(pool, "quote_draft");
+      await hold.query("COMMIT");
+      assert.equal(await drafted, "drafted");
+      assert.equal(await locked, "V2_STAGE_DRAFT_OPEN");
+    } catch (error) { await hold.query("ROLLBACK"); throw error; } finally { hold.release(); }
+  });
+  assert.deepEqual(await q73State(draftJob), { drafts: 1, locks: 0 });
+});
+
+// Pre-review P2-1: a customer reading or accepting the quote takes the job FOR UPDATE and then the quote draft
+// FOR SHARE. The guard's FOR SHARE on the quote draft must not block that, or the two would deadlock once the lock
+// takes the job.
+test("Q73 the lock's guard does not block a customer quote read's job-then-quote-draft locks", async () => {
+  const { draftJob } = await k5bSchedule(q73Triggers);
+  await q73Pool(async pool => {
+    const guard = await pool.connect(), customer = await pool.connect();
+    try {
+      await guard.query("BEGIN");
+      await q73Guard(guard, DEMO_TENANT_ID, draftJob);
+      await customer.query("BEGIN");
+      await customer.query("SET LOCAL lock_timeout = '2s'");
+      await customer.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [draftJob]);
+      await customer.query("SELECT 1 FROM app.quote_draft WHERE job_id = $1 FOR SHARE", [draftJob]);
+    } finally {
+      await customer.query("ROLLBACK"); await guard.query("ROLLBACK");
+      customer.release(); guard.release();
+    }
+  });
 });
 
 // must stay the last test: it signs the cached builder out

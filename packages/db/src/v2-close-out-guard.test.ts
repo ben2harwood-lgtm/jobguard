@@ -42,7 +42,7 @@ describe("V2-G6 close-out guards", () => {
     const { client, sql } = fakeClient({ live: 1 });
     await expect(assertNoLiveStageDraft(client, tenant, job)).rejects.toMatchObject({ code: "V2_STAGE_DRAFT_OPEN" });
     expect(sql[1]).toContain("FROM app.quote_draft");
-    expect(sql[1]).toContain("FOR UPDATE");
+    expect(sql[1]).toContain("FOR SHARE");
     expect(sql[2]).toContain("pg_advisory_xact_lock");
     expect(sql[3]).toContain("v2_stage_invoice_draft_withdrawal");
   });

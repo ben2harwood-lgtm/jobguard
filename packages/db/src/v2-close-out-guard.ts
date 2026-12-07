@@ -5,10 +5,13 @@ const v2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_E
 
 /**
  * K5B-1's lock order, taken first: the job's quote draft row, then the tenant's schedule lock. A stage draft and the
- * final-account lock for the same job therefore run one after the other.
+ * final-account lock for the same job therefore run one after the other. The quote draft row is taken FOR SHARE: it
+ * still waits for K5B-1's FOR UPDATE, and it doesn't block a customer's quote read or acceptance, which take the job
+ * FOR UPDATE and then the quote draft FOR SHARE (a FOR UPDATE here would close that cycle into a deadlock once the
+ * lock below takes the job).
  */
 async function scheduleLock(client: PoolClient, tenantId: string, jobId: string) {
-  await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [tenantId, jobId]);
+  await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR SHARE", [tenantId, jobId]);
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`v2-schedule:${tenantId}`]);
 }
 
