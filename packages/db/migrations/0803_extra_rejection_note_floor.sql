@@ -13,7 +13,7 @@ BEGIN;
 
 CREATE OR REPLACE FUNCTION app.xa_rejection_note_valid(p_note text) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
  SELECT coalesce(char_length(p_note) BETWEEN 1 AND 500
-  AND p_note !~ '^[\u0009-\u000D    -‍    ⁠　﻿]*$'
-  AND p_note !~ '[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]',false)
+  AND p_note !~ '^[\u0009-\u000D \u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]*$'
+  AND p_note !~ '[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]',false)
 $$;
 COMMIT;
