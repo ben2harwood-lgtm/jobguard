@@ -260,7 +260,17 @@ export class CrewBriefRepository {
   }
 
   private async requireJob(client: PoolClient, tenantId: string, jobId: string, lock = false) {
-    if (lock) await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [tenantId, jobId]);
+    if (lock) {
+      await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [tenantId, jobId]);
+      // D4 (2200): hold the job row FOR SHARE until commit. A cancelled acceptance or a closure takes it FOR UPDATE,
+      // so it either waits for this brief, or commits first and every read below sees it. The quote draft is locked
+      // first, as quote saves lock it before they touch the job; neither cancellation nor closure locks the draft.
+      try { await client.query("SELECT app.v2_job_share_lock($1, $2)", [tenantId, jobId]); }
+      catch (error) {
+        if ((error as { code?: string }).code === "42501") throw new PracticeAccessError("NOT_FOUND");
+        throw error;
+      }
+    }
     const { rowCount } = await client.query("SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)", [tenantId, jobId]);
     if (!rowCount) throw new PracticeAccessError("NOT_FOUND");
   }

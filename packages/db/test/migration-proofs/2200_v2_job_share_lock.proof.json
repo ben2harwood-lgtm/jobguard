@@ -1,0 +1,6 @@
+{
+  "migration": "2200_v2_job_share_lock.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -134,6 +134,8 @@ try {
   // V2-E7 fact reminders (2191) and their firm lock (2192).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2191_v2_fact_reminder.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2192_v2_fact_reminder_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-D4 crew-brief job-row lock (2200): a firm-checked FOR SHARE definer for brief generation.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2200_v2_job_share_lock.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
