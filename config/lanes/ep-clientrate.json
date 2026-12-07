@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-clientrate": {
+      "branches": [
+        "claude/ep-clientrate-s2upkz"
+      ],
+      "note": "Migration 0803: identity.extra_customer_entitlement (client approver's entitlement projection) reads claimed and rateItem from the request binding's v2 rate-code basis when it has one, as the contractor context does (#1276), instead of not_recorded. Same signature, owner, ACL and checks; no net shown. Proof, MIGRATIONS.md, upgrade-test registrations, contract lines, one client-path test.",
+      "allow": [
+        "docs/contracts/extra-commercial-reads-v1.md",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/migrations/0803_extra_client_rate_basis.sql",
+        "packages/db/test/extra-entitlement-decision.integration.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "packages/db/test/migration-proofs/0803_extra_client_rate_basis.proof.json",
+        "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts",
+        "packages/db/test/purchase-order-audit.integration.test.ts"
+      ]
+    }
+  }
+}
