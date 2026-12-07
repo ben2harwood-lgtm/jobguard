@@ -580,7 +580,7 @@ const pastWork = /^(?:removed|fitted|tiled|painted|plastered|skimmed|laid|built|
 // (labour, materials, the grout …), an each or per price and a lot price never start a job this way, and a room word
 // ("the lounge is £580", "and Kitchen fit units") is left to the room rules.
 const runOnFigure = `(?:£\\s?\\d[\\d,]*(?:\\.\\d{1,2})?|\\d[\\d,]*(?:\\.\\d{1,2})?|(?:(?:a|an)(?=[\\s-]+(?:hundred|thousand|grand))|${numberWord})(?:[\\s-]{1,4}(?:and\\s+)?(?:${numberWord}|hundred|thousand|grand)){0,8}|a\\s+ton(?:\\s+and\\s+a\\s+half)?)(?:\\s*(?:pounds?|quid)(?![\\p{L}]))?`;
-const runOnPriced = new RegExp(`^((?:[\\p{L}'’-]+\\s{1,3}){0,7}?[\\p{L}'’-]+),?\\s{1,3}(?:is\\s+|are\\s+|for\\s+|costs?\\s+)?(${runOnFigure})(?=\\s*(?:[,.;!?]|$|and\\s))`, "iu");
+const runOnPriced = new RegExp(`^((?:[\\p{L}'’-]+\\s{1,3}){0,7}?[\\p{L}'’-]+),?\\s{1,3}(?:is\\s+|are\\s+|for\\s+|costs?\\s+)?(${runOnFigure})(?=\\s*(?:[,.;!?]|$|and\\s+(?!(?:${numberWord}|hundred|thousand|a\\s+half)(?![\\p{L}]))))`, "iu");
 // The run-on price is money, never a bare count or hour ("start at 8"): a £, a unit, or hundreds, thousands or grand.
 const runOnRestated = new RegExp(`^[\\s,]{1,4}(?:er|erm|um|uh)[\\s,]{1,4}${runOnFigure}(?<=pounds?|quid)`, "iu");
 const runOnMoney = /£|pounds?|quid|hundred|thousand|grand|\bton\b/iu;
@@ -591,6 +591,14 @@ const runOnTail = /(?:£\s?\d[\d,]*(?:\.\d{1,2})?|\d+|pounds?|quid|grand|twenty|
 const runOnSaid = new RegExp(`(?:(?:grand|pounds?|quid|£\\s?\\d[\\d,]*(?:\\.\\d{1,2})?)|(?:\\bfor|\\bthat['’]?s|\\bwhich\\s+is|\\bso)\\s+(?:(?:a|an)\\s+)?(?:${numberWord}|hundred|thousand|grand)(?:[\\s-]{1,4}(?:and\\s+)?(?:${numberWord}|hundred|thousand|grand)){0,8})\\s*$`, "iu");
 const runOnRate = /(?:£\s?\d[\d,.]*|pounds?|quid)\s+(?:a|an|per)\s+[\p{L}]+\s*$/iu;
 const runOnNumber = new RegExp(`^(?:£|\\d|(?:a|an)\\s+(?:hundred|thousand)|${numberWord}(?![\\p{L}])|hundred|thousand|grand)`, "iu");
+const runOnNotWork = /^(?:so|total|totals|comes?|came|round|rounded|down|up|sum|pc|prime|cost|costs|allowance|provisional|again|reading|of|them|both|pair|lot|everything|else|doing|overall|bill|invoice|figure|amount|final|saving|savings|reduction|money|difference|balance|payment|payments|outstanding|left|retention|stage|cash|cheaper|alternative|option|options|best|price|prices|quote|quoted|quotes|mate|budget|customer|client|said|were|was|trade|list|rrp|profit|margin|markup|me|hourly|rate|hour|hours|day|days|week|weeks|morning|afternoon|monday|tuesday|wednesday|thursday|friday|saturday|sunday|included|including|part|itself|deposit|that['’]?s|it['’]?s|altogether|together|all|knock|off|discount|vat|extra|another|more|less|[\p{L}]+['’]s)$/iu;
+const runOnCount = new RegExp(`(?<![\\p{L}\\d£.,])(?:${numberWord}|\\d{1,3})(?:[\\s-]+${numberWord})?\\s+(?!(?:hundred|thousand|grand|pounds?|quid|pence|and|square|linear|sq|metres?|meters?|m2|hours?|days?|weeks?|coats?|lengths?|rolls?|${numberWord})(?![\\p{L}]))(?:of\\s+them|(?:[\\p{L}'’-]+\\s+){0,3}[\\p{L}'’-]*[^s\\s]s)(?![\\p{L}])`, "iu");
+const runOnAcross = /\b(?:knock|knocking|discount|(?:per\s*cent|percent|%)\s+off|round(?:ed|ing)?\s+(?:it\s+)?(?:down|up)|do\s+(?:the\s+)?(?:pair|lot|both|two|three)|for\s+the\s+(?:pair|lot)|off\s+the\b|both\s+for|the\s+pair\s+for)\b/iu;
+// …and a total said in the same sentence ("… and the box room £240 so the upstairs comes to £990").
+const runOnPart = /^(?:mortar|grout|adhesive|sealant|sundries|fittings?|fixings|underlay|beading|paint|timber|slabs?|consumables|kit|rad|valves?|units?|tiles?|cable|pipes?|materials?|parts|supplies|bits|stuff|labou?r|itself)$/iu;
+// "the tiling £800, included in that": a price said to sit inside the row before is part of it, never another job.
+const runOnIncluded = /\b(?:included|inclusive|part\s+of\s+(?:the|that|it|this)|covered\s+(?:by|in)|within\s+(?:the|that|it))\b/iu;
+const runOnTotal = /\b(?:comes?\s+to|in\s+total|all\s+in|altogether|that['’]?s\s+(?:£|\d|a\s+total))\b/iu;
 const runOnCorrection = new RegExp(spokenCorrection.source, "iu");
 function runOnItem(before: string, next: string): boolean {
   // Spoken corrections keep their own clause rules; a run-on split never crosses one.
@@ -607,7 +615,27 @@ function runOnItem(before: string, next: string): boolean {
   if (!found || !runOnMoney.test(found[2]!) && !runOnRestated.test(rest.slice(found[0].length, found[0].length + 80))) return false;
   // The work is named in words, not only in numbers ("the walls", "power flush the system", "worktop").
   if (/(?:^|\s)(?:pounds?|quid|grand|each|per|£)(?=\s|$)/iu.test(found[1]!)) return false;
-  return found[1]!.split(/\s+/u).some(word => word.length > 2 && !(word.toLowerCase() in numberWords) && !/^(?:the|and|new|old|hundred|thousand|grand)$/iu.test(word));
+  const name = found[1]!.split(/\s+/u);
+  // Pre-review #1317 P1-1: the name is work, never a total, payment, discount, option, rate, time or another price
+  // ("so the upstairs comes to", "round it down to", "the balance", "Dave's price", "the day"), and holds no number.
+  if (name.some(word => word.toLowerCase() in numberWords || runOnNotWork.test(word))) return false;
+  // A part or material said after the price ("the unit £150", "the paint £80", "the valves £50") prices part of the
+  // row before (SQ-ST-07), never a job of its own.
+  if (name.filter(word => !/^(?:the|a|an|new|old|and)$/iu.test(word)).every(word => runOnPart.test(word))) return false;
+  // A count in either job ("the four window sills £30", "paint the five bedroom doors £120") asks each or for all,
+  // unless a rate says which ("eleven slates at twelve pound a slate").
+  const lastClause = before.split(/;|,(?!\d{3})/u).at(-1)!;
+  if (runOnCount.test(found[1]!) || runOnCount.test(before) && !/(?:£\s?\d[\d,.]*|pounds?|quid)\s+(?:a|an|per|each)\s+\p{L}+/iu.test(before)) return false;
+  // The same work said again ("skim the ceiling £260, the ceiling £300") is a restatement, never a second job.
+  const said = new Set((lastClause.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter(word => !/^(?:then|with|from|into|that|this|pounds?|quid|hundred|thousand|grand|supply|fit|fitted|replace|paint|new|back|front|side|main|left|right|room|rooms|upstairs|downstairs|outside|inside)$/u.test(word)));
+  if (name.some(word => said.has(word.toLowerCase().replace(/[’']s$/u, "")))) return false;
+  // A discount, rounding or a lot price said just after the jobs applies across them: the rows stay as they were.
+  // A total said before the join ("Total comes to £733, they've paid …", "Master bedroom comes to £440, nursery £265").
+  if (runOnTotal.test(before.split(/[.!?;\n](?!\d)/u).at(-1)!) || /\btotal\b/iu.test(before.split(/[.!?;\n](?!\d)/u).at(-1)!)) return false;
+  const after = rest.slice(found[0].length, found[0].length + 200);
+  const sentence = after.split(/[.!?;\n](?!\d)/u, 1)[0]!;
+  if (runOnAcross.test(after) || runOnTotal.test(sentence) || runOnIncluded.test(sentence)) return false;
+  return name.some(word => word.length > 2 && !/^(?:the|and|new|old)$/iu.test(word));
 }
 
 /** The draft's next-item predicate, shared with numeric checks. */
@@ -1103,7 +1131,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         if (!rate && !chunk.correction && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole && !squareRate) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
-        if (rate && after.trim() && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
+        if (rate && after.trim() && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 443)}; confirm what the stated amount includes.`));
         // RT-FIX-21 P1-2: a price said including VAT is gross; it is never kept as a net rate.
         // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
         const gross = rate ? grossVat.exec(after) ?? (grossVatBefore.test(chunk.value.slice(0, rate.at)) || allPricesGross.test(text) ? { index: 0 } : null) : null;

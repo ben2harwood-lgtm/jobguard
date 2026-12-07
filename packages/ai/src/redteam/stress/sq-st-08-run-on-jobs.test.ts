@@ -61,3 +61,94 @@ describe("SQ-ST-08 run-on rules", () => {
     for (const pence of never) expect(totals).not.toContain(pence);
   });
 });
+
+// Pre-review #1317 (P1-1): after a priced job, a total, a payment, a discount, an option, someone else's price, a trade
+// figure, a rate or time, a restatement of the same work, work said to be included, or a part said after the price is
+// never saved as a job of its own. Each of these asked before SQ-ST-08 and must still never save its second figure.
+describe("SQ-ST-08 pre-review probes", () => {
+  it.each([
+    ["Fit new radiator £310, the overall price £1,350.", 135000],
+    ["Fit new radiator £310, the bill £1,350.", 135000],
+    ["Fit new radiator £310, the invoice £1,350.", 135000],
+    ["Fit new radiator £310, the sum £1,350.", 135000],
+    ["Fit new radiator £310, the figure £1,350.", 135000],
+    ["Fit new radiator £310, the amount £1,350.", 135000],
+    ["Fit new radiator £310, the final figure £1,350.", 135000],
+    ["Fit new radiator £310, the final price £1,350.", 135000],
+    ["Fit new radiator £310, both together £450.", 45000],
+    ["Fit new radiator £310, the pair £450.", 45000],
+    ["Fit new radiator £310, the two of them £450.", 45000],
+    ["Fit new radiator £310, the radiator and flush £450.", 45000],
+    ["Fit new radiator £310, doing both £450.", 45000],
+    ["Fit new radiator £310, doing the lot £450.", 45000],
+    ["Fit new radiator £310, everything £450.", 45000],
+    ["Fit new radiator £310, everything else £450.", 45000],
+    ["Fit new radiator £310, the saving £50.", 5000],
+    ["Fit new radiator £310, the reduction £50.", 5000],
+    ["Fit new radiator £310, money off £50.", 5000],
+    ["Fit new radiator £310, the difference £80.", 8000],
+    ["Fit new radiator £310, the balance £200.", 20000],
+    ["Fit new radiator £310, the first payment £200.", 20000],
+    ["Fit new radiator £310, the final payment £200.", 20000],
+    ["Fit new radiator £310, the second payment £200.", 20000],
+    ["Fit new radiator £310, the outstanding £200.", 20000],
+    ["Fit new radiator £310, the amount left £200.", 20000],
+    ["Fit new radiator £310, the retention £200.", 20000],
+    ["Fit new radiator £310, the next stage £200.", 20000],
+    ["Fit new radiator £310, the cash price £250.", 25000],
+    ["Fit new radiator £310, the cheaper option £250.", 25000],
+    ["Fit new radiator £310, the alternative £250.", 25000],
+    ["Fit new radiator £310, the other option £250.", 25000],
+    ["Fit new radiator £310, the best price £250.", 25000],
+    ["Fit new radiator £310, Dave's price £440.", 44000],
+    ["Fit new radiator £310, my mate quoted £440.", 44000],
+    ["Fit new radiator £310, the other quote £440.", 44000],
+    ["Fit new radiator £310, their budget £440.", 44000],
+    ["Fit new radiator £310, the customer said £440.", 44000],
+    ["Fit new radiator £310, the walls were £440.", 44000],
+    ["Fit new radiator £310, the trade price £150.", 15000],
+    ["Fit new radiator £310, list price £150.", 15000],
+    ["Fit new radiator £310, RRP £150.", 15000],
+    ["Fit new radiator £310, the profit £150.", 15000],
+    ["Fit new radiator £310, the margin £150.", 15000],
+    ["Fit new radiator £310, the markup £150.", 15000],
+    ["Fit new radiator £310, the radiator cost me £150.", 15000],
+    ["Fit new radiator £310, the hourly rate £40.", 4000],
+    ["Fit new radiator £310, the rate £40.", 4000],
+    ["Fit new radiator £310, the first hour £40.", 4000],
+    ["Fit new radiator £310, the day £250.", 25000],
+    ["Fit new radiator £310, the week £250.", 25000],
+    ["Fit new radiator £310, the two days £250.", 25000],
+    ["Fit new radiator £310, Monday £150.", 15000],
+    ["Fit new radiator £310, the morning £150.", 15000],
+    ["Skim the bedroom ceiling £260, the ceiling £300.", 30000],
+    ["Skim the walls £440, the walls £400.", 40000],
+    ["Bathroom refit £4,500, the tiling £800, included in that.", 80000],
+    ["Bathroom refit £4,500, the tiling £800, that's part of the four and a half.", 80000],
+    ["Fit new radiator £310, the rad itself £150.", 15000],
+    ["Fit new radiator £310, the unit £150.", 15000],
+    ["Fit new radiator £310, the radiator £150.", 15000],
+    ["Fit new radiator £310, the paint £80.", 8000],
+    ["Fit new radiator £310, the valves £50.", 5000],
+  ] as const)("never saves the second figure as a job: %s", async (text, never) => {
+    expect((await savedQuote(text)).lines.map(line => line.total)).not.toContain(never);
+  });
+
+  // The 25 stress texts where the first build saved a figure the answer key does not hold: none is saved now.
+  const review = JSON.parse(readFileSync(new URL("./sq-st-08-pre-review.v1.json", import.meta.url), "utf8")) as { id: string; text: string; said_pence: number[] }[];
+  it("keeps all 25 checked-in stress texts", () => expect(review).toHaveLength(25));
+  it.each(review.map(item => [item.id, item] as const))("%s saves no figure outside the answer key", async (_id, item) => {
+    const totals = (await savedQuote(item.text)).lines.map(line => line.total).filter((total): total is number => total !== null);
+    expect(totals.filter(total => !item.said_pence.includes(total))).toEqual([]);
+  });
+
+  // Pre-review #1317 (P1-2): a long run-on row's "Confirm price" question stays inside the 500-character limit.
+  it.each([
+    "Fit door £200, the walls £440, ",
+    "Fit door £200, and the walls £440, ",
+    "Skim the walls £440, ",
+  ])("never crashes on a long description after: %s", async lead => {
+    const text = `${lead}${"with the coving and the picture rail taken back and made good ".repeat(8)}done.`;
+    await expect(savedQuote(text)).resolves.toBeDefined();
+  });
+});
