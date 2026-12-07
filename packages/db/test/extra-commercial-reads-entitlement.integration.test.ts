@@ -188,19 +188,43 @@ describe("grants (0789)", () => {
   });
 
   it("called by the runtime for another company's extra, the four routines read nothing: the same answer as for ids that do not exist (#1166 LATER 3)", async () => {
-    const s = await quoted(23000), other = await chainWorld(c), outsider = other.members.surveyor.member;
-    const call = (ctx: Parameters<typeof withTenant>[1], i: { tenant: string; jobId: string; extraId: string; bindingId: string }) => withTenant(c.runtime, ctx, async db =>
+    type Ids = { tenant: string; jobId: string; extraId: string; bindingId: string };
+    const call = (ctx: Parameters<typeof withTenant>[1], i: Ids) => withTenant(c.runtime, ctx, async db =>
       (await db.$client.query(`SELECT app.xa_entitlement_flags($1,$2,$3,$4) flags,app.xa_entitlement_valid_outcome($1,$2,$3,$4) valid,
         app.xa_entitlement_needs_reprice($1,$2,$3,$4) reprice,app.xa_entitlement_inherited_outcome($1,$2,$3,$4) inherited`, [i.tenant, i.jobId, i.extraId, i.bindingId])).rows[0]);
-    const ids = { tenant: w.p.tenantId, jobId: s.jobId, extraId: s.extraId, bindingId: s.bindingId };
-    // Control: the owning company's runtime call sees the flags.
-    const own = await call(await as(surveyor()), ids);
-    expect(own.flags).toEqual(expect.arrayContaining(["no_rate_code", "manual_price"]));
+    const ids = (x: { jobId: string; extraId: string; bindingId: string }): Ids => ({ tenant: w.p.tenantId, jobId: x.jobId, extraId: x.extraId, bindingId: x.bindingId });
+    // Positive controls (Neon on #1283): extras whose owning company sees a non-empty answer from each routine.
+    // 1. Flags: a quoted free-text extra is flagged no_rate_code and manual_price.
+    const flagged = ids(await quoted(23000));
+    // 2. A valid decision, then 3. an inherited one: decided unclear, rejected, revised; the new binding inherits the unclear outcome.
+    await contract(null);
+    const held = await coded("CLEAR-GUTTER", "2");
+    await decide(held, "unclear", "needs_client_instruction");
+    const decided = ids(held);
+    const r = (await q("SELECT revision_hash,net_pence FROM app.extra_approval_request WHERE id=$1", [held.requestId]))[0];
+    await repo.rejectExtra(await as(sup()), sup(), { version: "reject-extra.v1", commandId: randomUUID(), jobId: held.jobId, requestId: held.requestId, stepIndex: 0,
+      revisionHash: String(r.revision_hash), netPence: Number(r.net_pence), reasonCode: "price_not_agreed" });
+    const revised = await repo.reviseExtra(await as(surveyor()), surveyor(), { version: "revise-extra.v2", commandId: randomUUID(), jobId: held.jobId, extraId: held.extraId,
+      basis: { kind: "server_sor", sorCode: "CLEAR-GUTTER", claimedQuantity: "1" }, reason: "response_to_rejection", answersRequestId: held.requestId });
+    const inheriting = { ...decided, bindingId: String(revised.bindingId) };
+    // 4. Reprice: the order's claimed line rises after pricing, so the submitted price no longer matches the current order.
+    const stale = await coded("REPAIR-DOOR", "3");
+    await decide(stale, "additional", "quantity_exceeds_order");
+    await reimport(stale.n, { lines: [{ clientLineReference: "L1", sorCode: "REPAIR-DOOR", quantity: "3" }, ...(demoRow(w.demo, stale.n).lines as unknown[]).slice(1)] });
+    const repriced = ids(stale);
+
+    const own = async (i: Ids) => call(await as(surveyor()), i);
+    expect((await own(flagged)).flags).toEqual(expect.arrayContaining(["no_rate_code", "manual_price"]));
+    expect((await own(decided)).valid).toBe("unclear");
+    expect((await own(inheriting)).inherited).toBe("unclear");
+    expect((await own(repriced)).reprice).toBe(true);
+
+    const other = await chainWorld(c), outsider = other.members.surveyor.member;
     const outside = await testActorContext(c.admin, await other.ctx, outsider);
     const missing = await call(outside, { tenant: w.p.tenantId, jobId: randomUUID(), extraId: randomUUID(), bindingId: randomUUID() });
-    for (const target of [ids, { ...ids, tenant: other.p.tenantId }]) expect(await call(outside, target), JSON.stringify(target)).toEqual(missing);
-    expect(missing.flags ?? []).toEqual([]);
-    expect(missing.valid).toBeNull();
-    expect(missing.inherited).toBeNull();
+    expect({ flags: missing.flags ?? [], valid: missing.valid, reprice: missing.reprice, inherited: missing.inherited }).toEqual({ flags: [], valid: null, reprice: false, inherited: null });
+    // The other company's session, naming the owner's tenant or its own, reads none of it.
+    for (const target of [flagged, decided, inheriting, repriced].flatMap(i => [i, { ...i, tenant: other.p.tenantId }]))
+      expect(await call(outside, target), JSON.stringify(target)).toEqual(missing);
   });
 });
