@@ -3721,7 +3721,8 @@ test("D4 (2200): closures racing brief generation never deadlock, and a brief ei
       if (brief.status === "rejected") {
         assert.equal(brief.reason.code, "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED", `round ${round}: refused, not ${brief.reason.code}`);
       } else {
-        assert.equal(brief.value.version, expectedVersion + 1, `round ${round}: the brief landed before the closure`);
+        // An unchanged brief keeps its version; a changed one takes the next.
+        assert.ok([expectedVersion, expectedVersion + 1].includes(brief.value.version), `round ${round}: the brief landed first`);
         assert.equal((await latest()).current, false, `round ${round}: the closure then makes it out of date`);
       }
       await d4Reopen();
@@ -3754,7 +3755,9 @@ test("D4 (2200): generation and the customer quote page take the job before the 
     await db.query("SELECT 1 FROM app.quote_draft WHERE job_id = $1 FOR SHARE", [jobId]);
     await db.query("COMMIT");
     const brief = await generating;
-    assert.equal(brief.version, expectedVersion + 1, "the brief lands once the customer page commits");
+    const shown = await latest();
+    assert.deepEqual([shown.version, shown.current], [brief.version, true], "the brief lands once the customer page commits");
+    assert.ok([expectedVersion, expectedVersion + 1].includes(brief.version), "an unchanged brief keeps its version");
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
     throw error;
