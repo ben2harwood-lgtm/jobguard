@@ -71,7 +71,9 @@ beforeAll(async () => {
         // 0795 (EP-D6b refusal log) replaces the 0793 read and uses the LP-11 policy tenant, so it is deferred with 0793.
         "_connector_refusal_log.sql",
         // 0798 (C4b operative site session) links 0797 operative sessions and uses LP-11 audit scopes, so it is deferred with 0792.
-        "_operative_site_session.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_operative_site_session.sql",
+        // 0801 (C4b lock order) replaces a 0797 routine and reads the 0798 link table, so it is deferred with them.
+        "_operative_site_lock_order.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);
   await admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [DEMO_TENANT_ID]);

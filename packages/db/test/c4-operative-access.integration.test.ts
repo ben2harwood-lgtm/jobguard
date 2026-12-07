@@ -487,3 +487,24 @@ it("C4b: the link refuses outside the redeem transaction, twice, for a non-code 
   expect((await db.owner.query("SELECT has_function_privilege('public','identity.operative_site_session(uuid,uuid)','EXECUTE') can")).rows[0].can).toBe(false);
   await expect(db.runtime.query("SELECT * FROM identity.operative_site_session")).rejects.toMatchObject({ code: "42501" });
 });
+
+it("C4b lock order (0801): sign-out-everywhere locks the linked practice session before it seals its audit, not at commit", async () => {
+  const o = await member(), a = await add(o, "A");
+  const r = await redeemLinked(a.code.selector, a.code.secret);
+  const practice = (await db.owner.query("SELECT p.session_id FROM identity.operative_site_session l JOIN control_plane.contractor_practice_session p ON p.session_digest=l.practice_session_digest WHERE l.identity_session_id=$1", [r.session])).rows[0].session_id as string;
+  const c1 = await db.identity.connect();
+  try {
+    await c1.query("BEGIN");
+    // The owner's call has returned, so its audit seal (and the audit head lock) is done; COMMIT has not run.
+    await c1.query("SELECT identity.operative_sign_out_everywhere($1,$2,$3)", [o.digest, o.tenant, a.result.membershipId]);
+    // A contractor practice revoke takes this row first, then the audit head. Holding the row already means
+    // the deferred revocation at commit never takes a practice lock after the audit head (no deadlock).
+    const probe = await db.owner.connect();
+    try {
+      await probe.query("BEGIN");
+      await expect(probe.query("SELECT 1 FROM control_plane.contractor_practice_session WHERE session_id=$1 FOR UPDATE NOWAIT", [practice])).rejects.toMatchObject({ code: "55P03" });
+    } finally { await probe.query("ROLLBACK").catch(() => undefined); probe.release(); }
+    await c1.query("COMMIT");
+  } catch (e) { await c1.query("ROLLBACK").catch(() => undefined); throw e; } finally { c1.release(); }
+  expect(await sitePractice(r.site!)).toEqual([]);
+});
