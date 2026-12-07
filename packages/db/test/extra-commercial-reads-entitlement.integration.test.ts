@@ -102,6 +102,20 @@ describe("a flagged extra (#1152 item 2)", () => {
       { decisionNumber: 2, outcome: "additional", reasonCode: "not_on_order", bindingId: s.bindingId }]);
   });
 
+  it("a fresh decision restarts the item's age, so an older extra decided later lists after one decided earlier (#1166 desktop P2 6)", async () => {
+    const older = await quoted(23100), newer = await quoted(23200);
+    await decide(newer, "unclear", "needs_client_instruction");
+    // Ages are whole seconds: keep the two decisions in different seconds so the order is not a tie broken by id.
+    await new Promise(r => setTimeout(r, 1_100));
+    await decide(older, "unclear", "needs_client_instruction");
+    const decidedAt = async (extraId: string) => ((await q("SELECT decided_at FROM app.extra_entitlement_decision WHERE variation_id=$1 ORDER BY decision_number DESC LIMIT 1", [extraId]))[0].decided_at as Date).toISOString();
+    const a = await item(older.extraId), b = await item(newer.extraId);
+    expect(a).toMatchObject({ state: "held_unclear", stateSince: await decidedAt(older.extraId) });
+    expect(b).toMatchObject({ state: "held_unclear", stateSince: await decidedAt(newer.extraId) });
+    expect(a!.ageSeconds).toBeLessThanOrEqual(b!.ageSeconds);
+    const order = (await reads().workList(sur.ctx, sur.id, { version: "extra-work-list-query.v1", states: ["held_unclear"] })).items.map(i => i.extraId);
+    expect(order.indexOf(newer.extraId)).toBeLessThan(order.indexOf(older.extraId));
+  });
   it("an included decision offers withdrawal", async () => {
     const s = await quoted(9000);
     await decide(s, "included_in_rate", "same_as_ordered_item");
