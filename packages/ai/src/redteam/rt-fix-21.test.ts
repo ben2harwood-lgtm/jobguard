@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calculateNetLine, money, parseQuantity } from "@jobguard/core";
 import { extractCaptureFixture } from "../capture.js";
-import { allPricesGross, groupCount, parseCaptureFixture, paymentWords, saysPriceNumber } from "../capture-fixture-parser.js";
+import { allPricesGross, groupCount, parseCaptureFixture, paymentWords, saysMany, saysPriceNumber } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
 // RT-FIX-21 (V2 spoken-quote hardening for the voice demo). Each case failed before its fix.
@@ -598,7 +598,12 @@ describe("RT-FIX-21 reader fail-safe round", () => {
     const commas = "1,".repeat(25000), started = cpuMs();
     for (const check of [(t: string) => paymentWords.test(t), (t: string) => allPricesGross.test(t), (t: string) => saysPriceNumber(t), (t: string) => groupCount.test(t)]) check(commas);
     expect(cpuMs() - started).toBeLessThan(500);
-    const hostile = ["£1 including VAT ".repeat(3000), "inc VAT ".repeat(6000), "VAT is ".repeat(7000), "eighty including ".repeat(3000), "gave ".repeat(10000), "x3 ".repeat(15000)];
+    // SQ-ST-09 pre-review P1-1: the count reader's trailing strip and lookbehinds stay linear.
+    const counting = cpuMs();
+    for (const text of [`${" ".repeat(50_000)}x`, `Fit three doors${", at".repeat(12_000)}`]) saysMany(text);
+    expect(cpuMs() - counting).toBeLessThan(500);
+    const hostile = ["£1 including VAT ".repeat(3000), "inc VAT ".repeat(6000), "VAT is ".repeat(7000), "eighty including ".repeat(3000), "gave ".repeat(10000), "x3 ".repeat(15000),
+      `Fit three doors${", at".repeat(12000)} x £40`, `Fit three doors${" ".repeat(50000)}£40`];
     for (const text of hostile) {
       const start = cpuMs();
       for (const read of Object.values(all)) { try { read(text); } catch { /* row limit */ } }
@@ -657,7 +662,11 @@ describe("RT-FIX-21 fail-safe round 3: pre-review examples", () => {
     "P1-4: work wording after a money verb keeps its price: %j", (text, pence) => {
       const job = readSpokenJob("s", text);
       // SQ-ST-09: a count with no each or lot word ("4 downlights £200") asks each or for all instead of keeping it.
-      if (/\b(?:4|3)\s/u.test(text)) expect(JSON.stringify(job.questions)).toMatch(/each or for all/u);
+      if (/\b(?:4|3)\s/u.test(text)) {
+        expect(JSON.stringify(job.questions)).toMatch(/each or for all/u);
+        expect(job.lines.map(line => line.unitPricePence.value)).not.toContain(pence);
+        expect(parseCaptureFixture("s", text).lines.map(line => line.unitPricePence.value)).not.toContain(pence);
+      }
       else expect(priced(job)).toContain(pence);
       expect(JSON.stringify(job.questions)).not.toMatch(/already paid/u);
       expect(paymentWords.test(text)).toBe(false);

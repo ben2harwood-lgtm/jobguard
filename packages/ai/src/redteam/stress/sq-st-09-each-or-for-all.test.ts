@@ -47,6 +47,10 @@ describe("SQ-ST-09 count rules", () => {
     ["Smoke alarms, three, interlinked, £55 supply and fit.", "each or for all"],
     ["Garden, two outside lights, supply and fit, ninety pounds.", "each or for all"],
     ["Paint the four bedroom doors, eighty pounds.", "each or for all"],
+    // Pre-review #1311 P1-2: "total", "together" and "set" inside the work are not lot words.
+    ["Fit three total blackout blinds, forty quid.", "each or for all"],
+    ["Fit two radiators and pipe them together, £300.", "each or for all"],
+    ["Fit three blinds in the set of rooms, forty quid.", "each or for all"],
   ])("asks and keeps no price: %s", async (text, asked) => {
     const got = await read(text);
     expect(got.totals).toEqual([...got.totals.slice(0, -1).map(() => null), 10000]);
@@ -63,6 +67,13 @@ describe("SQ-ST-09 count rules", () => {
     ["At 12 Orchard Road paint the lounge £300.", 30000],
     ["Item two, move the washing machine feed, a hundred and ten pounds.", 11000],
     ["Paint the grade 2 listed house £300.", 30000],
+    // Coordinator ruling (pre-review #1311): "all three" is a lot word, so the price is the line total with no ask.
+    ["Fit all three doors, £300.", 30000],
+    ["Fit a 2 gang socket, £60.", 6000],
+    ["Hang a 4 panel door, £120.", 12000],
+    // Pre-review #1311 P2: priced twins of the moved RV-01 pins.
+    ["Paint walls £200 if dry, then fit the door £300.", 30000],
+    ["Move two sockets £300 for both.", 30000],
   ] as const)("keeps the price when it says which: %s", async (text, pence) => {
     expect((await read(text)).totals).toContain(pence);
   });
