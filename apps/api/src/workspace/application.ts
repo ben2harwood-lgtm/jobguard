@@ -6,6 +6,8 @@ import { CalendarFeedApplication } from "./calendar-feed.application.js";
 // V2-E3: stock position.
 import { StockApplication } from "./stock.application.js";
 import { AfternoonCheckApplication } from "./afternoon-check.application.js";
+// V2-K8
+import { HireApplication } from "./hire.application.js";
 import { CommercialIntegrityV3Application } from "../commercial-integrity-v3.application.js";
 import { PaymentFeeApplication } from "../payment-fee.application.js";
 import { OidcApplication } from "../auth/sso/oidc.application.js";
@@ -53,6 +55,7 @@ import { QuoteAddLineApplication } from "./quote-add-line.application.js";
 // V2-E5A
 import { PlanClashApplication } from "./plan-clashes.application.js";
 import { OpenFactApplication } from "./open-fact.application.js";
+import { FactReplyApplication } from "./fact-reply.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
 import { RecoveryApplication } from "./recovery.application.js";
 import { DecisionsApplication } from "../decisions/decisions.application.js";
@@ -149,8 +152,12 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     stock: new StockApplication(dependencies.pool, dependencies.sessionId),
     // V2-E4: read-only afternoon check; its swap is two ordinary work-plan edits.
     afternoonCheck: new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId),
+    // V2-K8: no outbound actions.
+    hires: new HireApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
+    // V2-E2 replies by link.
+    factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),

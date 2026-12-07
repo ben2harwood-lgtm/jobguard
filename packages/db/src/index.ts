@@ -27,6 +27,7 @@ export * from "./v2-measurement-repository.js";
 export * from "./v2-crew-brief-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
 export * from "./v2-open-fact-repository.js";
+export * from "./v2-fact-reply-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";
@@ -251,6 +252,9 @@ export { approvedExtrasTotal, approvedExtrasTotalSql } from "./v2-approved-extra
 // Q06 V2-K9 RAMS draft (separate registration block).
 export { RamsRepository } from "./v2-rams-repository.js";
 export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
+// V2-K8: builder-only hire records.
+export * from "./v2-hire.js";
+export * from "./v2-hire-repository.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
 // V2-Q92 price book.

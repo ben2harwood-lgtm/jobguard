@@ -166,6 +166,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "nest:/jobs/:id/rams": "pre_live_allowed",
   "/api/jobs/[id]/practice-feed": "pre_live_allowed",
   "/api/jobs/[id]/practice-facts": "pre_live_allowed",
+  // V2 practice replies to open questions: no money, scope, order or send; usable before the job goes live.
+  "/api/jobs/[id]/fact-replies": "pre_live_allowed",
   "/api/jobs/[id]/prevention-checks/[action]": "pre_live_allowed",
   // Practice forecasts are operational inputs, available before the job goes live.
   "/api/jobs/[id]/exposure-schedule": "pre_live_allowed",
@@ -179,6 +181,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/calendar-feeds": "pre_live_allowed",
   // V2-K3: practice Friday update; the "send" writes the local catcher row only, never a real message.
   "/api/jobs/[id]/friday-update": "pre_live_allowed",
+  // V2-K8: practice hire records; the repository has no live-job guard and sends, books or charges nothing.
+  "/api/jobs/[id]/hires": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance/disposition": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance": "pre_live_allowed",
   "/api/jobs/[id]/quotes/activation": "pre_live_allowed",
