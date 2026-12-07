@@ -5,9 +5,10 @@
  * on V2 every photo source came back unsupported and Final Check never completed.
  *
  * On the V2 database this swaps exactly that clause for V2's: the practice tenant, a linked namespace, and
- * app.v2_practice_namespace_live (migration 2203): the namespace's own owner session is live (not revoked, not
- * expired) and is the transaction's firm. The job's firm and the photo's firm already equal it through the V2
- * firm policies on app.job and the evidence tables. On every other database the text is returned unchanged.
+ * app.v2_observation_job (migration 2203): this transaction holds main's observation scope for exactly this job and
+ * its practice digest, and that digest is a live linked namespace (its owner session not revoked, not expired). The
+ * same test admits the job row through app.job's V2 firm policy, and the evidence policies reach it from there. On
+ * every other database the text is returned unchanged.
  */
 export const MAIN_PHOTO_SOURCE_GATE = `            AND current_database()='jobguard_synthetic_demo' AND tr.job_track='small_builder' AND tr.environment='synthetic_demo'
             AND j.provenance<>'imported'
@@ -16,7 +17,7 @@ export const MAIN_PHOTO_SOURCE_GATE = `            AND current_database()='jobgu
 export const V2_PHOTO_SOURCE_GATE = `            AND current_database()='jobguard_v2_local' AND tr.job_track='small_builder' AND tr.environment='synthetic_demo'
             AND j.provenance<>'imported' AND j.tenant_id='11111111-1111-4111-8111-111111111111'::uuid
             AND j.practice_session_digest IS NOT NULL
-            AND app.v2_practice_namespace_live(j.practice_session_digest::text)`;
+            AND app.v2_observation_job(j.tenant_id, j.id, j.practice_session_digest::text)`;
 
 type Client = { query: (text: string) => Promise<{ rows: Array<{ v2?: boolean }> }> };
 

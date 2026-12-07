@@ -10864,7 +10864,7 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
   assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before);
 });
 
-// Q74 V2-G6A B2 (2203): main's Final Check worker reads a V2 job's completion photo through V2's live-namespace check,
+// Q74 V2-G6A B2 (2203): main's Final Check worker reads a V2 job and its completion photo under its observation scope,
 // so the check completes and the final invoice is issued through main's own code, penny-exact.
 async function q74bChecked() {
   const ready = await q74ReadyToLock();
@@ -10899,37 +10899,124 @@ test("Q74 B2 done when: Final Check completes on a V2 job and the final invoice 
   assert.deepEqual(after, [{ id: invoices[0].id, pdf_sha256: invoices[0].pdf_sha256 }]);
 });
 
-test("Q74 B2: only a live namespace of the transaction's own firm passes; revoked, expired or another firm's do not", async () => {
-  const { draftJob, sessionId } = await q74ReadyToLock();
-  const { context } = await authenticatePracticeSession(runtime, sessionId);
-  const { rows: [{ digest: own }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [draftJob]);
+// One runtime transaction holding main's observation scope the way app.lp11_bind_observation_read leaves it (this
+// transaction's id, this session's user, one job and its practice digest). The scope row is written by the test's
+// administrator because main issues it only through the shadow worker's single-use permit.
+async function q74bUnderScope(scope, read) {
+  const client = await runtime.connect();
+  let xid;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO_TENANT_ID]);
+    const { rows: [held] } = await client.query("SELECT pg_current_xact_id()::text AS xid, session_user::text AS reader");
+    xid = held.xid;
+    if (scope) {
+      await admin.query(`INSERT INTO control_plane.lp11_observation_scope (transaction_id, tenant_id, job_id, practice_digest, reader, expires_at)
+        VALUES ($1::xid8, $2, $3, $4, $5, clock_timestamp() + $6::interval)`,
+        [xid, DEMO_TENANT_ID, scope.job, scope.digest, held.reader, scope.expires ?? "1 minute"]);
+    }
+    return await read(client, xid);
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    client.release();
+    if (xid) await admin.query("DELETE FROM control_plane.lp11_observation_scope WHERE transaction_id = $1::xid8", [xid]);
+  }
+}
+const q74bVisible = async (client, ids) =>
+  (await client.query("SELECT id FROM app.job WHERE id = ANY($1::uuid[]) ORDER BY id", [ids])).rows.map(row => row.id);
+
+test("Q74 B2: an observation scope shows the worker only its own job, in its own transaction, while the namespace is live; it writes nothing", async () => {
+  const { draftJob: jobX } = await q74ReadyToLock();
+  const { draftJob: jobY } = await k5bSchedule(q74Triggers);
+  const { rows: [{ digest: own }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [jobX]);
   await signIn("second-builder");
-  const { rows: [other] } = await admin.query(
+  const { rows: [firmB] } = await admin.query(
     "SELECT owner_digest AS digest FROM control_plane.identity_practice_namespace WHERE owner_digest <> $1 LIMIT 1", [own]);
-  assert.ok(other, "a second firm's namespace exists");
-  const live = digest => withTenant(runtime, context, async ({ $client: client }) =>
-    (await client.query("SELECT app.v2_practice_namespace_live($1) AS live", [digest])).rows[0].live);
-  assert.equal(await live(own), true);
-  assert.equal(await live(other.digest), false, "another firm's namespace");
-  assert.equal(await live("0".repeat(64)), false, "no such namespace");
+  assert.ok(firmB, "a second firm's namespace exists");
+  // Firm B's job: a bare copy of job X's row under firm B's namespace. The administrator writes it with triggers off
+  // (it is a fixture row only, removed below); nothing here reads money.
+  const jobB = randomUUID();
+  const asFixture = async (sql, params) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query(sql, params);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await asFixture(`INSERT INTO app.job SELECT * FROM jsonb_populate_record(NULL::app.job,
+    (SELECT to_jsonb(j) || jsonb_build_object('id', $2::uuid, 'practice_session_digest', $3::text) FROM app.job j WHERE j.id = $1))`,
+    [jobX, jobB, firmB.digest]);
+  const all = [jobX, jobY, jobB].sort();
+  const evidence = async client => (await client.query("SELECT count(*)::int AS n FROM app.evidence_object WHERE job_id = $1", [jobX])).rows[0].n;
+
+  // No scope: the runtime without a firm binding sees none of the three practice jobs.
+  assert.deepEqual(await q74bUnderScope(null, client => q74bVisible(client, all)), [], "no scope");
+  // Job X's scope: job X and its evidence, and nothing of firm A's other job or firm B's.
+  assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own }, async client => {
+    assert.ok(await evidence(client) > 0, "job X's evidence is readable under its scope");
+    // A second session of the same login, in its own transaction, can't ride this scope.
+    const other = await runtime.connect();
+    try {
+      await other.query("BEGIN");
+      await other.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO_TENANT_ID]);
+      await other.query("SELECT pg_current_xact_id()");
+      assert.deepEqual(await q74bVisible(other, all), [], "another session");
+      assert.equal(await evidence(other), 0, "another session's evidence");
+    } finally { await other.query("ROLLBACK"); other.release(); }
+    return q74bVisible(client, all);
+  }), [jobX], "job X's scope");
+  // A scope for job Y, or for firm B's job, never shows job X; a scope naming job X under firm B's digest shows nothing.
+  assert.deepEqual(await q74bUnderScope({ job: jobY, digest: own }, client => q74bVisible(client, [jobX, jobB])), [], "job Y's scope");
+  assert.deepEqual(await q74bUnderScope({ job: jobB, digest: firmB.digest }, async client => {
+    assert.equal(await evidence(client), 0, "firm B's scope reads no firm A evidence");
+    return q74bVisible(client, [jobX, jobY]);
+  }), [], "firm B's scope");
+  assert.deepEqual(await q74bUnderScope({ job: jobX, digest: firmB.digest }, client => q74bVisible(client, all)), [], "job X under firm B's digest");
+  assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own, expires: "-1 second" }, client => q74bVisible(client, all)), [], "an expired scope");
+
+  // Nothing can be written under a scope: app.job's WITH CHECK still needs the firm's own binding.
+  const before = (await admin.query("SELECT to_jsonb(j) AS row FROM app.job j WHERE id = $1", [jobX])).rows[0].row;
+  await q74bUnderScope({ job: jobX, digest: own }, async client => {
+    const outcome = await client.query("UPDATE app.job SET status = status WHERE id = $1", [jobX]).then(result => result.rowCount, error => error);
+    assert.ok(outcome === 0 || outcome?.code === "42501", `a write under the scope: ${outcome?.code ?? outcome}`);
+  });
+  assert.deepEqual((await admin.query("SELECT to_jsonb(j) AS row FROM app.job j WHERE id = $1", [jobX])).rows[0].row, before);
+
+  // A revoked or expired namespace (its owner session) shows nothing, even with job X's own scope.
   const { rows: [saved] } = await admin.query("SELECT revoked_at, expires_at FROM control_plane.practice_session WHERE token_digest = $1", [own]);
   try {
-    // An expired or revoked owner session either can't bind the transaction at all, or the check answers false.
-    const refused = async label => {
-      const outcome = await live(own).then(value => value, error => error);
-      assert.ok(outcome === false || outcome instanceof Error, `${label}: ${outcome}`);
-    };
     await admin.query("UPDATE control_plane.practice_session SET expires_at = clock_timestamp() - interval '1 second' WHERE token_digest = $1", [own]);
-    await refused("expired");
+    assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own }, client => q74bVisible(client, all)), [], "an expired namespace");
     await admin.query("UPDATE control_plane.practice_session SET expires_at = $2, revoked_at = clock_timestamp() WHERE token_digest = $1", [own, saved.expires_at]);
-    await refused("revoked");
+    assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own }, client => q74bVisible(client, all)), [], "a revoked namespace");
   } finally {
     await admin.query("UPDATE control_plane.practice_session SET revoked_at = $2, expires_at = $3 WHERE token_digest = $1", [own, saved.revoked_at, saved.expires_at]);
+    await asFixture("DELETE FROM app.job WHERE id = $1", [jobB]);
   }
-  assert.equal(await live(own), true, "restored");
-  // Only the runtime may run it, and nobody else by default.
-  const { rows: [{ acl }] } = await admin.query("SELECT proacl::text AS acl FROM pg_proc WHERE oid = 'app.v2_practice_namespace_live(text)'::regprocedure");
-  assert.equal(acl, "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}");
+  assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own }, client => q74bVisible(client, all)), [jobX], "restored");
+});
+
+test("Q74 B2 catalog: only main's bind issues a scope, the check is a pinned runtime-only definer, and only app.job's USING widens", async () => {
+  const table = "control_plane.lp11_observation_scope";
+  for (const privilege of ["INSERT", "UPDATE", "DELETE"]) {
+    assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', $1, $2) AS ok", [table, privilege])).rows[0].ok, false, privilege);
+  }
+  const { rows: issuers } = await admin.query(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc p
+    WHERE p.prosrc ~* '(insert\\s+into|update)\\s+control_plane\\.lp11_observation_scope' ORDER BY 1`);
+  assert.deepEqual(issuers.map(row => row.fn), ["app.lp11_bind_observation_read(uuid,uuid,text)"]);
+  const { rows: [fn] } = await admin.query(`SELECT p.provolatile AS volatility, p.prosecdef AS definer, p.proconfig AS config,
+    pg_get_userbyid(p.proowner) AS owner, p.proacl::text AS acl, p.prosrc AS src
+    FROM pg_proc p WHERE p.oid = 'app.v2_observation_job(uuid, uuid, text)'::regprocedure`);
+  assert.deepEqual([fn.volatility, fn.definer, fn.config, fn.owner, fn.acl], ["s", true, ["search_path=pg_catalog, pg_temp"],
+    "jobguard_migration", "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"]);
+  assert.match(fn.src, /current_database\(\)='jobguard_v2_local'/, "false off the V2 database");
+  const { rows: policies } = await admin.query(`SELECT polrelid::regclass::text AS relation, polname AS policy,
+    pg_get_expr(polqual, polrelid) ~ 'v2_observation_job' AS using_clause,
+    coalesce(pg_get_expr(polwithcheck, polrelid), '') ~ 'v2_observation_job' AS check_clause
+    FROM pg_policy WHERE pg_get_expr(polqual, polrelid) ~ 'v2_observation_job'
+      OR coalesce(pg_get_expr(polwithcheck, polrelid), '') ~ 'v2_observation_job'`);
+  assert.deepEqual(policies, [{ relation: "app.job", policy: "v2_practice_firm", using_clause: true, check_clause: false }]);
 });
 
 // must stay the last test: it signs the cached builder out
