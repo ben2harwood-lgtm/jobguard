@@ -125,6 +125,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2159_v2_fact_reply_firm_lock.sql", import.meta.url), "utf8"));
   // V2-K8 hire records (2176), firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2176_v2_hire.sql", import.meta.url), "utf8"));
+  // V2-K6A inbound fixture routing (2184), after K8 2176; app.v2_inbound_item locks its firm_key (FL-K6).
+  await client.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   // V2-E8: tomorrow's crew lists, sent to the local catcher only (2188).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2188_v2_crew_day_list.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
