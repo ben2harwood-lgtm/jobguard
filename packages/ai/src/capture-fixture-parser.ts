@@ -126,6 +126,9 @@ export const numberWords: Record<string, number> = { zero: 0, one: 1, two: 2, th
   ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const numberWord = `(?:${Object.keys(numberWords).sort((a, b) => b.length - a.length).join("|")})`;
+// SQ-ST-06: "fourhundred", "twothousand": a number glued to hundred or thousand. Every guard that reads a spoken
+// amount (payments, corrections) accepts it too (desktop review #1307 P1-1/P1-2).
+const gluedNumber = `${numberWord}(?:hundred|hunner|thousand)`;
 // A number word, digit, fraction or multiplier next to an amount, with only "and", "a", "an", "of", hyphens or spaces between.
 const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|hunner|thousand|won(?!['’]t)|million|billion|trillion|grand|k|point|half|halves|quarters?|thirds?|couple|few|dozen|score)(?![\\p{L}]))`;
 /** RT-FIX-21 repair 3: a clause that says the work is not being done (or is the customer's own job). */
@@ -149,7 +152,7 @@ export const ownWithdrawal = /\bno\s+(?:£\s?)?\d[\d,.]*(?:\s*(?:pounds|quid))?\
 // "handing me", "gave £100"); "given the access", "wired and tested" and "left handed door" stay work.
 // Pre-review 7310926890 P1-4: only us/me/over or a money amount ("giving them two coats", "wiring 4 downlights" stay work);
 // 7311344930 P1-2: him/her/them/you/through/across count when an amount follows straight after ("gave you £500").
-export const paymentWords = new RegExp(String.raw`\b(?:already\s+paid|paid|pays?\s+(?:us|me|you)|deposit|down\s+payment|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?:gave|given|giving|handed|handing|transferr?(?:ed|ing)|wired|wiring|sent|sending)\s+(?:(?:us|me|over)\b|(?:him|her|them|you|through|across)\s+(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b))|hand(?:ed|ing)?\s+over\b|stump(?:ed|ing)?\s+up|chipped\s+in|fork(?:ed|ing)\s+out|cough(?:ed|ing)\s+up|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?<![\d,.£])(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:pounds|quid))\s+down\b`, "iu");
+export const paymentWords = new RegExp(String.raw`\b(?:already\s+paid|paid|pays?\s+(?:us|me|you)|deposit|down\s+payment|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money|(?:(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${gluedNumber}(?![\p{L}]))|${numberWord}\s+(?:quid|pounds?)\b)|(?:gave|given|giving|handed|handing|transferr?(?:ed|ing)|wired|wiring|sent|sending)\s+(?:(?:us|me|over)\b|(?:him|her|them|you|through|across)\s+(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${gluedNumber}(?![\p{L}]))|${numberWord}\s+(?:quid|pounds?)\b)|(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:(?:a|${numberWord})\s+(?:hundred|thousand|grand|quid|pounds?)\b|${gluedNumber}(?![\p{L}]))|${numberWord}\s+(?:quid|pounds?)\b))|hand(?:ed|ing)?\s+over\b|stump(?:ed|ing)?\s+up|chipped\s+in|fork(?:ed|ing)\s+out|cough(?:ed|ing)\s+up|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?<![\d,.£])(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:pounds|quid))\s+down\b`, "iu");
 /** A said total ("That's £855 for the kitchen", "The whole job comes to £800"): never another line. */
 // RT-FIX-21 repair 5 (#1132 P1-4): a room as the subject ("Kitchen comes to £500") is a said total too.
 export const saidTotal = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total|(?:the\s+)?${roomPart})\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b`, "iu");
@@ -166,10 +169,10 @@ const ordinaryMakeThat = new RegExp(`^make\\s+that(?=${makeThatWork})`, "iu");
 /** RT-FIX-19 repair: work said as not being done, in a structured ITEM line. */
 const itemWithdrawn = /^(?:(?:we|they|i)(?:['’]re|['’]ll|['’]m)?\s+)?(?:(?:are|am|will)\s+)?(?:not|don['’]?t|do\s+not|won['’]?t|no\s+longer|never)\b|\b(?:not\s+doing|no\s+longer\s+doing|leave\s+(?:the|that|it|them)\s+out)\b|\b(?:customer|client|homeowner|owner)\b[^|]{0,80}\b(?:themselves|himself|herself)\b/iu;
 export const spokenCorrection = new RegExp(
-  `\\b(?:(?:no[\\s,]+)?make\\s+(?:that(?=\\s)|it(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}|with\\b|without\\b|including\\b|excluding\\b)))` +
+  `\\b(?:(?:no[\\s,]+)?make\\s+(?:that(?=\\s)|it(?=\\s+(?:£?\\d|${gluedNumber}(?![\\p{L}])|${numberWord}(?![\\p{L}])|a[\\s-]+${unreadNumber}|with\\b|without\\b|including\\b|excluding\\b)))` +
   `|oh[\\s,]+it['’]?s|it['’]?s\\s+actually` +
   `|actually|sorry|i\\s+mean(?:t)?|hang\\s+on|wait|nah|nope|no(?!\\s+(?:vat|more|less|charge)\\b)(?!\\s+(?:£\\s?)?\\d[\\d,.]*(?:\\s*(?:pounds|quid))?\\s+for\\s+(?:that|it|this|those|them)\\b)` +
-  `|${withdrawal.source}|start\\s+again|correction|not(?=\\s+(?:£?\\d|${numberWord}(?![\\p{L}])))` +
+  `|${withdrawal.source}|start\\s+again|correction|not(?=\\s+(?:£?\\d|${gluedNumber}(?![\\p{L}])|${numberWord}(?![\\p{L}])))` +
   `|(?:change|revise|replace)\\s+(?:(?:that|the|first)\\s+)*(?:price|figure|amount|first\\s+item|room)\\b|change\\s+the\\s+first\\s+item|change\\s+that\\s+to|revise\\b[^.;!?\\r\\n]{0,60}?\\bprice|the\\b[^.;!?\\r\\n]{0,60}?\\bfigure\\s+was\\s+wrong` +
   `|that\\s+(?:should\\s+be|was\\s+euros|figure\\s+is\\s+a\\s+credit)` +
   `|(?:do\\s+not|don't)\\s+(?:use|bother)|we\\s+are\\s+not\\s+doing|leave\\b[^.;!?\\r\\n]{0,60}?\\bout|cannot\\s+give\\s+a\\s+figure` +
@@ -230,7 +233,6 @@ export const correctionQuestion = (words: string) => `A spoken correction was ma
 // SQ-ST-06: dialect and run-together forms of the same words are read as them: "a hunner and twenty" is "a hundred and
 // twenty", "two hundred an' sixty" joins with "and", and "fourhundred" is "four hundred". "n" and "&" still stay open (SQK-10).
 const hundredWord = "(?:hundred|hunner)";
-const gluedNumber = `${numberWord}(?:hundred|hunner|thousand)`;
 const spokenJoin = "(?:and|an['’]?)";
 const spokenAmount = new RegExp(`(?<![\\p{L}\\p{N}])(?:${gluedNumber}|a|${numberWord})(?:[\\s-]+(?:${spokenJoin}\\s+)?(?:${gluedNumber}|${numberWord}|${hundredWord}|thousand)){0,12}\\s+(?:pounds|quid)(?:\\s+(?:and\\s+)?${numberWord}(?:[\\s-]+${numberWord})?\\s+(?:pence|p))?(?![\\p{L}\\p{N}])`, "giu");
 // Pence left over once every amount is read ("£20 and 50p"), or a number right after an amount ("20 pounds 50").

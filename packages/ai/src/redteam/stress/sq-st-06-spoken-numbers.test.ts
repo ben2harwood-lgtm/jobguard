@@ -71,3 +71,25 @@ describe("SQ-ST-06 number words", () => {
     expect(got.wholeJobPence).toBe(104500);
   });
 });
+
+// Desktop review #1307 P1-1/P1-2: a glued amount ("fourhundred") is read exactly like the spaced one by every guard,
+// so a payment stays unpriced and "make it fourhundred pounds" is a correction, never another priced line.
+describe("SQ-ST-06 glued amounts read like spaced ones", () => {
+  it.each([
+    "Fit the door, they sent {N} pounds.", "Fit the door £100. Make it {N} pounds.", "Fit the door, about {N} pounds.",
+    "Fit the door, between three and {N} pounds.", "Fit the door, deposit of {N} pounds.", "Fit the door £100, not {N} pounds.",
+    "Fit the door, call it {N} pounds.", "Fit the doors, {N} pounds each.", "Lay the floor, {N} pounds a metre.", "Fit the door {N} pounds total.",
+    "Fit the door {N} pounds plus VAT.", "Fit the door, allow {N} pounds.", "Fit the door, roughly {N} pounds.", "Fit the door {N} pounds, sorry five hundred.",
+    "Fit the door {N} pounds, scratch that.", "We're not fitting the door for {N} pounds.", "Paid {N} pounds up front, fit the door £300.",
+    "Fit the door, {N} pounds or so.", "Fit the door, {N} pounds minimum.", "Fit the door, up to {N} pounds.", "Fit the door, {N} pounds if they want it.",
+    "Fit the door, {N} pounds, they gave us {N} pounds.", "Fit the door, {N} pounds a day.", "Paint the hall for {N} pounds, the whole job comes to {N} pounds.",
+  ])("%s", async shape => {
+    const spaced = await savedQuote(shape.replaceAll("{N}", "four hundred")), glued = await savedQuote(shape.replaceAll("{N}", "fourhundred"));
+    expect(glued.lines.map(line => line.total)).toEqual(spaced.lines.map(line => line.total));
+    expect(glued.questions.length).toBe(spaced.questions.length);
+  });
+  it("keeps a payment unpriced and never adds a correction charge", async () => {
+    expect((await savedQuote("Fit the door, they sent fourhundred pounds.")).lines.map(line => line.total)).toEqual([null]);
+    expect((await savedQuote("Fit the door £100. Make it fourhundred pounds.")).lines.map(line => line.total)).toEqual([null]);
+  });
+});
