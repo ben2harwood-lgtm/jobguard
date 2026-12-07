@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
-import { CrewAddForm, CrewProvider, useCrewContacts } from "../../../crew/crew-contacts";
-import { PlanClashWarning, clashesFor, usePlanClashes } from "./plan-clash-warning";
+import { CrewAddForm, CrewProvider, awayOn, useCrewContacts } from "../../../crew/crew-contacts";
+import { PlanClashWarning, awayFor, clashesFor, usePlanClashes } from "./plan-clash-warning";
 
 // Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
 export const PLAN_SAVED_EVENT = "v2-plan-saved";
@@ -84,8 +84,9 @@ export function editFields(fields: FormData, task: EditableTask): TaskChanges {
 }
 
 // The firm's crew, read once and shared with "Your crew", so someone added here is offered at once.
-export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | null | undefined; disabled: boolean }) {
-  const { crew, failed, complete, reload } = useCrewContacts();
+export function CrewPicker({ assigneeRef, disabled, day = "" }: { assigneeRef?: string | null | undefined; disabled: boolean;
+  day?: string }) {
+  const { crew, availability, failed, complete, reload } = useCrewContacts();
   const [selected, setSelected] = useState(assigneeRef ?? "");
   const [adding, setAdding] = useState(false);
   // An assigned crew member is shown even while the list loads or has failed (pre-review P2), never "No crew member".
@@ -101,12 +102,20 @@ export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | n
     {/* Desktop Codex P2 (04c7fa275): a disabled select is left out of the form, so someone added here while the
         list is still loading (or failed) is carried by a hidden field instead, and the task save includes them. */}
     {!disabled && !complete && selected !== (assigneeRef ?? "") && <input type="hidden" name="assigneeRef" value={selected}/>}
+    {/* DF-3: a warning only, while picking; the task still saves. */}
+    <CrewAwayNote away={selected ? awayOn(availability?.find(row => row.crewId === selected), day) : null}/>
     {failed && <p role="status">Your crew could not load. The task keeps its crew member.{" "}
       <button type="button" className="btn small" onClick={reload}>Try again</button></p>}
     {adding
       ? <CrewAddForm onSaved={contact => { setSelected(contact.crewId); setAdding(false); }} onCancel={() => setAdding(false)}/>
       : <div className="form-actions"><button type="button" className="btn small" disabled={disabled} onClick={() => setAdding(true)}>Add someone</button></div>}
   </div>;
+}
+
+function CrewAwayNote({ away }: { away: "day_off" | "not_working_day" | null }) {
+  if (!away) return null;
+  return <p role="note" data-testid="crew-away-note">{away === "day_off" ? "They have that day off." :
+    "That isn't one of their working days."} You can still give them the task.</p>;
 }
 
 // The crew member's name on a task, from the shared crew list.
@@ -129,6 +138,7 @@ function TaskForm({ task, positions, busy, save, cancel }: {
   task: EditableTask; positions: number; busy: boolean;
   save: (changes: TaskChanges) => void; cancel: () => void;
 }) {
+  const [day, setDay] = useState(task.scheduledDate ?? "");
   return <form className="form" onSubmit={event => { event.preventDefault(); save(editFields(new FormData(event.currentTarget), task)); }}>
     <fieldset disabled={busy} className="field-pair" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <label>Trade<input name="trade" defaultValue={task.trade} maxLength={100} required/></label>
@@ -136,11 +146,11 @@ function TaskForm({ task, positions, busy, save, cancel }: {
         {Array.from({ length: positions }, (_, i) => <option key={i}>{i + 1}</option>)}
       </select></label>
       <label>Duration (minutes)<input name="duration" type="number" min={1} max={2147483647} defaultValue={task.durationMinutes} required/></label>
-      <label>Day<input name="day" type="date" defaultValue={task.scheduledDate ?? ""}/></label>
+      <label>Day<input name="day" type="date" defaultValue={task.scheduledDate ?? ""} onChange={event => setDay(event.currentTarget.value)}/></label>
       <label>Assignee<input name="assignee" defaultValue={task.assignee ?? ""} maxLength={100}
         placeholder={task.assigneeRef ? "Crew member assigned" : undefined}/></label>
     </fieldset>
-    <CrewPicker assigneeRef={task.assigneeRef} disabled={busy}/>
+    <CrewPicker assigneeRef={task.assigneeRef} disabled={busy} day={day}/>
     <div className="form-actions">
       <button type="button" className="btn" onClick={cancel} disabled={busy}>Cancel</button>
       <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save task"}</button>
@@ -345,7 +355,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
           {changed && <Tag tone="amber">Changed since last quote revision</Tag>}
           {task.needsReview && <Tag tone="amber">Review previous edits</Tag>}
         </div>
-        <PlanClashWarning clashes={clashesFor(clashView, task)}/>{/* E5A mount: warning only */}
+        <PlanClashWarning clashes={clashesFor(clashView, task)} away={awayFor(clashView, task)}/>{/* E5A mount: warning only; DF-3 adds away */}
         {taskEditor(task)}
       </article>;
     })}

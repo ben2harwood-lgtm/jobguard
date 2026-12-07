@@ -9,7 +9,9 @@ import "./crew.css";
 export type CrewContact = { crewId: string; revision: number; displayName: string; trade: string; phone: string; email: string | null };
 // complete: a full read of the signed-in firm's crew has landed. Until then the list holds at most the
 // contacts saved since the read started, and the picker stays disabled.
-type CrewState = { crew?: CrewContact[]; failed: boolean; complete: boolean };
+// DF-3: a crew record's working days (1 = Monday) and days off. A crew record with none set is never away.
+export type CrewAvailability = { crewId: string; revision: number; workingDays: number[]; daysOff: string[] };
+type CrewState = { crew?: CrewContact[]; availability?: CrewAvailability[]; failed: boolean; complete: boolean };
 
 export const CREW_PATH = "/api/v2-backend/crew";
 const byName = (a: CrewContact, b: CrewContact) => a.displayName.localeCompare(b.displayName) || a.crewId.localeCompare(b.crewId);
@@ -24,6 +26,7 @@ export class CrewStore {
   private generation = 0;
   // Contacts saved since the current read started, so the read can't drop them.
   private savedSince: CrewContact[] = [];
+  private availabilitySince: CrewAvailability[] = [];
   private readonly listeners = new Set<() => void>();
   constructor(private readonly request: typeof fetch = (input, init) => fetch(input, init)) {}
 
@@ -42,12 +45,16 @@ export class CrewStore {
     if (this.loading) return this.loading;
     const mine = ++this.generation;
     this.savedSince = [];
+    this.availabilitySince = [];
     this.publish({ failed: false, complete: false });
     this.loading = this.request(CREW_PATH, { cache: "no-store" })
       .then(async response => {
         if (!response.ok) throw new Error(String(response.status));
-        const { crew } = await response.json() as { crew: CrewContact[] };
-        if (mine === this.generation) this.publish({ crew: merged(crew, this.savedSince), failed: false, complete: true });
+        const { crew, availability } = await response.json() as { crew: CrewContact[]; availability?: CrewAvailability[] };
+        if (mine === this.generation) {
+          this.publish({ crew: merged(crew, this.savedSince), failed: false, complete: true,
+            availability: newest(availability ?? [], this.availabilitySince) });
+        }
       })
       .catch(() => { if (mine === this.generation) this.publish({ ...this.state, failed: true, complete: false }); })
       .finally(() => { if (mine === this.generation) this.loading = null; });
@@ -63,6 +70,12 @@ export class CrewStore {
   saved(contact: CrewContact) {
     if (!this.state.complete) this.savedSince = merged(this.savedSince, [contact]);
     this.publish({ ...this.state, crew: merged(this.state.crew, [contact]) });
+  }
+
+  /** DF-3: saved availability (or the import's working days) shows at once, like a saved contact. */
+  availabilitySaved(rows: CrewAvailability[]) {
+    if (!this.state.complete) this.availabilitySince = newest(this.availabilitySince, rows);
+    this.publish({ ...this.state, availability: newest(this.state.availability ?? [], rows) });
   }
 
   /** The screen has gone: no reply that is still in flight may land. */
@@ -91,7 +104,8 @@ export function useCrewContacts() {
   const store = useCrewStore();
   const current = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   useEffect(() => { store.ensureLoaded(); }, [store]);
-  return { ...current, reload: () => void store.load(), saved: (contact: CrewContact) => store.saved(contact) };
+  return { ...current, reload: () => void store.load(), saved: (contact: CrewContact) => store.saved(contact),
+    availabilitySaved: (rows: CrewAvailability[]) => store.availabilitySaved(rows) };
 }
 
 // The newest revision of each contact, so a read that started before a save never drops or undoes it.
@@ -99,6 +113,20 @@ function merged(current: CrewContact[] | undefined, incoming: CrewContact[]) {
   const rows = new Map((current ?? []).map(row => [row.crewId, row]));
   for (const row of incoming) if ((rows.get(row.crewId)?.revision ?? 0) <= row.revision) rows.set(row.crewId, row);
   return [...rows.values()].sort(byName);
+}
+
+function newest(current: CrewAvailability[], incoming: CrewAvailability[]) {
+  const rows = new Map(current.map(row => [row.crewId, row]));
+  for (const row of incoming) if ((rows.get(row.crewId)?.revision ?? 0) <= row.revision) rows.set(row.crewId, row);
+  return [...rows.values()];
+}
+
+/** DF-3, the client copy of crewAway: why someone is away on a YYYY-MM-DD day, or null. None set is never away. */
+export function awayOn(availability: Pick<CrewAvailability, "workingDays" | "daysOff"> | null | undefined, day: string) {
+  if (!availability || !/^\d{4}-\d{2}-\d{2}$/u.test(day)) return null;
+  if (availability.daysOff.includes(day)) return "day_off" as const;
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
+  return availability.workingDays.includes(weekday) ? null : "not_working_day" as const;
 }
 
 // The CHECK on app.v2_crew_contact (and crew-contact.v1) refuses a real-looking phone or email.

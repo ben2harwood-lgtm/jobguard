@@ -11,7 +11,7 @@ import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, statesPrice } from ".
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 // V2-C3C
-import { CrewContactRepository } from "../../packages/db/dist/index.js";
+import { CrewAvailabilityRepository, CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-F8
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
@@ -10635,6 +10635,209 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+// V2-DF-3 (Q128, migration 2202): crew working days and days off, the crew import, and the plan's away warning.
+const daysTable = "app.v2_crew_availability";
+const daysCommand = (crewId, changes = {}) => ({ version: "crew-availability.v1", commandId: randomUUID(), crewId,
+  expectedRevision: 0, workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-03-03"], ...changes });
+const daysEvents = async crewId => (await admin.query(`SELECT tenant_id, actor_ref, event_type, payload FROM app.audit_event
+  WHERE subject_type = 'crew_contact' AND subject_ref = $1 AND event_type = 'v2.crew_availability.recorded' ORDER BY sequence`,
+[crewId])).rows;
+
+test("DF-3: crew working days are forced to their own firm, in the shared practice tenant and the second firm's real tenant", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const mine = await crewApp(owner.sessionId).record(crewCommand());
+  const days = await crewApp(owner.sessionId).recordAvailability(daysCommand(mine.crewId));
+  assert.deepEqual([days.revision, days.workingDays, days.daysOff], [1, [1, 2, 3, 4, 5], ["2027-03-03"]]);
+  const { rows: [acl] } = await admin.query(`SELECT
+    relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_identity',oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+    has_table_privilege('jobguard_worker',oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_infrastructure',oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access,
+    EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = oid AND p.polname = 'v2_practice_firm' AND NOT p.polpermissive) AS firm_lock
+    FROM pg_class WHERE oid=$1::regclass`, [daysTable]);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+    identity_access: false, worker_access: false, infra_access: false, firm_lock: true });
+
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(shared.tenantId, DEMO_TENANT_ID, "both firms' practice sessions share one backing tenant");
+  const { rows: [row] } = await admin.query(`SELECT tenant_id, firm_key FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]);
+  assert.ok(!(await crewApp(outsider.sessionId).listAvailability({ version: "crew-availability-query.v1" }))
+    .some(entry => entry.crewId === mine.crewId));
+  for (const scope of [shared, outsider.realContext]) {
+    const query = (sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+    assert.equal((await query(`SELECT * FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 0);
+    assert.equal((await query(`SELECT * FROM ${daysTable}`)).rows.filter(r => r.firm_key === row.firm_key).length, 0);
+    await assert.rejects(query(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
+      working_days, days_off, actor_membership_id) VALUES ($1, $2, $3, 2, 1, $4, '{1}', '{}', $5)`,
+    [row.tenant_id, row.firm_key, mine.crewId, randomUUID(), days.actorMembershipId]), { code: "42501", message: /row-level security/u });
+    await assert.rejects(query(`UPDATE ${daysTable} SET days_off = '{}' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+    await assert.rejects(query(`DELETE FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  }
+  // In its own firm's name, the second firm still can't give the first firm's crew record days: the foreign key needs
+  // a crew record in the same firm. Through the application it reads as not found, never revealed.
+  await assert.rejects(withTenant(runtime, shared, async db => {
+    const { rows: [{ key }] } = await db.$client.query("SELECT app.current_firm_profile_key() AS key");
+    return db.$client.query(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, command_id, working_days,
+      days_off, actor_membership_id) VALUES ($1, $2, $3, 1, $4, '{1}', '{}', $5)`,
+    [DEMO_TENANT_ID, key, mine.crewId, randomUUID(), days.actorMembershipId]);
+  }), { code: "23503" });
+  for (const expectedRevision of [0, 1]) {
+    await assert.rejects(crewApp(outsider.sessionId).recordAvailability(daysCommand(mine.crewId, { expectedRevision })),
+      { code: "CREW_AVAILABILITY_CREW_NOT_FOUND" });
+  }
+  const { rows } = await admin.query(`SELECT revision FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]);
+  assert.deepEqual(rows, [{ revision: 1 }]);
+  // The owner's own firm sees its row; the runtime still cannot change it.
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const own = (sql, params) => withTenant(runtime, context, db => db.$client.query(sql, params));
+  assert.equal((await own(`SELECT * FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 1);
+  await assert.rejects(own(`UPDATE ${daysTable} SET days_off = '{}' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  // The database refuses a weekday outside 1 to 7 even when the application check is bypassed.
+  await assert.rejects(own(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
+    working_days, days_off, actor_membership_id) VALUES ($1, $2, $3, 2, 1, $4, '{0,8}', '{}', $5)`,
+  [DEMO_TENANT_ID, row.firm_key, mine.crewId, randomUUID(), days.actorMembershipId]), { code: "23514" });
+});
+
+test("audit-chain: packages/db/src/v2-crew-availability-repository.ts#CrewAvailabilityRepository.record", async () => {
+  const owner = await signIn("builder");
+  const crew = crewApp(owner.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const contact = await crew.record(crewCommand());
+  const command = daysCommand(contact.crewId, { workingDays: [5, 1, 3], daysOff: ["2027-04-02", "2027-03-03"] });
+  const saved = await crew.recordAvailability(command);
+  assert.deepEqual([saved.workingDays, saved.daysOff], [[1, 3, 5], ["2027-03-03", "2027-04-02"]], "stored sorted");
+  const [event, ...extra] = await daysEvents(contact.crewId);
+  assert.equal(extra.length, 0, "audit-chain: event");
+  assert.equal(event.tenant_id, DEMO_TENANT_ID);
+  assert.equal(event.actor_ref, `membership:${saved.actorMembershipId}`);
+  assert.deepEqual(event.payload.references, { ...event.payload.references, commandId: command.commandId,
+    crewId: contact.crewId, expectedRevision: "0", revision: "1" });
+  assert.match(event.payload.hashes.availability, /^[a-f0-9]{64}$/u);
+  assert.doesNotMatch(JSON.stringify(event.payload), /2027-0|workingDays|daysOff/u, "no days in the payload");
+
+  assert.deepEqual(await crew.recordAvailability(command), saved);
+  await Promise.all([crew.recordAvailability(command), crew.recordAvailability(command)]);
+  assert.equal((await daysEvents(contact.crewId)).length, 1, "audit-chain: replay");
+  await assert.rejects(crew.recordAvailability({ ...command, daysOff: [] }), { code: "CREW_AVAILABILITY_COMMAND_CONFLICT" });
+  await assert.rejects(crew.recordAvailability(daysCommand(contact.crewId)), { code: "CREW_AVAILABILITY_VERSION_CONFLICT" });
+  for (const bad of [{ workingDays: [0] }, { workingDays: [1, 1] }, { daysOff: ["2027-02-30"] }, { daysOff: ["2027-03-03", "2027-03-03"] }]) {
+    await assert.rejects(crew.recordAvailability(daysCommand(contact.crewId, { expectedRevision: 1, ...bad })),
+      { code: "CREW_AVAILABILITY_INVALID" });
+  }
+  const next = daysCommand(contact.crewId, { expectedRevision: 1, daysOff: [] });
+  await assert.rejects(new CrewAvailabilityRepository(failingAuditPool(runtime)).record(context, owner.sessionId, next),
+    { code: "FORCED" });
+  const { rows: [{ count }] } = await admin.query(`SELECT count(*)::int AS count FROM ${daysTable} WHERE command_id = $1`,
+    [next.commandId]);
+  assert.equal(count, 0, "audit-chain: rollback");
+  assert.equal((await daysEvents(contact.crewId)).length, 1, "audit-chain: rollback");
+  const changed = await crew.recordAvailability(next);
+  assert.deepEqual([changed.revision, changed.daysOff], [2, []]);
+  const listed = (await crew.listAvailability({ version: "crew-availability-query.v1" })).filter(row => row.crewId === contact.crewId);
+  assert.deepEqual(listed.map(row => row.revision), [2], "the list shows the newest revision only");
+  assert.equal((await daysEvents(contact.crewId)).length, 2);
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("DF-3: a crew list is checked without saving, then added once; unreadable rows are left open and never guessed", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const path = "/api/v2-backend/crew/import";
+  // Phones unique to this run, so earlier tests' crew never match.
+  const suffix = () => String(100 + Math.floor(Math.random() * 900));
+  const [p1, p2, p3] = [suffix(), suffix(), suffix()].map(n => `01632 960${n}`);
+  const already = await crewApp(owner.sessionId).record(crewCommand({ phone: `020 7946 0${suffix()}` }));
+  const text = ["Name,Trade,Phone,Email,Working days", `Ida Fictional,Tiler,${p1},ida@crew.jobguard-v2.invalid,Mon-Fri`,
+    `Ben Fictional,Joiner,${p2},,`, "Cal Fictional,Plumber,07911 123456,,", `Dee Fictional,Plasterer,${p3},,most days`,
+    `Eve Fictional,Tiler,${p1},,`, `Fay Fictional,Sparky,${already.phone},,`].join("\n");
+  const before = await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`);
+  const preview = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  assert.deepEqual(preview.rows.map(row => [row.line, row.status, row.reason ?? row.displayName]), [[2, "ready", "Ida Fictional"],
+    [3, "ready", "Ben Fictional"], [4, "open", "phone"], [5, "open", "working_days"], [6, "open", "repeated_phone"],
+    [7, "open", "already_on_crew"]]);
+  assert.deepEqual((await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`)).rows, before.rows, "checking writes nothing");
+  // The other firm doesn't see this firm's crew: the same row is ready to add for them.
+  const theirs = await json(await request(path, { cookies: outsider.cookies, body: { version: "crew-import-preview.v1", text } }));
+  assert.equal(theirs.rows.find(row => row.line === 7).status, "ready");
+
+  const command = { version: "crew-import.v1", commandId: randomUUID(), text };
+  const added = await json(await request(path, { cookies: owner.cookies, body: command }), 201);
+  assert.deepEqual(added.rows.map(row => [row.line, row.status]), [[2, "imported"], [3, "imported"], [4, "open"], [5, "open"],
+    [6, "open"], [7, "open"]]);
+  const [ida, ben] = added.rows;
+  const { rows: contacts } = await admin.query(`SELECT crew_id::text, display_name, phone, email FROM ${crewTable}
+    WHERE crew_id = ANY($1::uuid[]) ORDER BY display_name`, [[ida.crewId, ben.crewId]]);
+  assert.deepEqual(contacts.map(row => [row.display_name, row.email]), [["Ben Fictional", null], ["Ida Fictional", "ida@crew.jobguard-v2.invalid"]]);
+  const { rows: days } = await admin.query(`SELECT crew_id::text, working_days::int[] AS days FROM ${daysTable} WHERE crew_id = ANY($1::uuid[])`,
+    [[ida.crewId, ben.crewId]]);
+  assert.deepEqual(days, [{ crew_id: ida.crewId, days: [1, 2, 3, 4, 5] }], "only a row with working days gets them");
+  assert.equal((await crewEvents(ida.crewId)).length, 1);
+  assert.equal((await daysEvents(ida.crewId)).length, 1);
+
+  // A retry replays: the same records, no new rows or events, and the imported rows are not "already on your crew".
+  assert.deepEqual(await json(await request(path, { cookies: owner.cookies, body: command }), 201), added);
+  assert.equal((await crewEvents(ida.crewId)).length, 1);
+  assert.equal((await daysEvents(ida.crewId)).length, 1);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${crewTable} WHERE phone = $1`, [p1.replace(/\s/gu, "")])).rows[0].n, 1);
+  // The same id with a changed row is a different import.
+  assert.equal((await json(await request(path, { cookies: owner.cookies,
+    body: { ...command, text: text.replace("Ida Fictional,Tiler", "Ida Fictional,Roofer") } }), 409)).code, "CREW_IMPORT_COMMAND_CONFLICT");
+  // A new import of the same list now leaves the added people for the builder to check.
+  const again = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  assert.deepEqual(again.rows.slice(0, 2).map(row => row.reason), ["already_on_crew", "already_on_crew"]);
+  // The other firm can add the same people to its own crew without touching or seeing this firm's records.
+  const outsiderAdded = await json(await request(path, { cookies: outsider.cookies, body: { ...command, commandId: randomUUID() } }), 201);
+  assert.equal(outsiderAdded.rows.filter(row => row.status === "imported").length, 3);
+  assert.ok(!(await crewApp(outsider.sessionId).list({ version: "crew-contact-query.v1" })).some(row => row.crewId === ida.crewId));
+  assert.equal((await json(await request(path, { cookies: owner.cookies,
+    body: { version: "crew-import-preview.v1", text: Array.from({ length: 202 }, () => "a,b,07700900123").join("\n") } }), 400)).code,
+  "CREW_IMPORT_TOO_MANY_ROWS");
+  assert.equal((await json(await request(path, { body: command }), 401)).code, "UNAUTHENTICATED");
+  // The crew read carries each person's days for the picker.
+  const listed = await json(await request("/api/v2-backend/crew", { cookies: owner.cookies }));
+  assert.deepEqual(listed.availability.find(row => row.crewId === ida.crewId).workingDays, [1, 2, 3, 4, 5]);
+});
+
+test("DF-3: the plan's check says when the assigned crew member is off, and never for someone with no days set", async () => {
+  const { sessionId, cookies } = await signIn("builder");
+  const crew = crewApp(sessionId);
+  const tia = await crew.record(crewCommand({ displayName: "Tia Fictional" }));
+  const kit = await crew.record(crewCommand({ displayName: "Kit Fictional", phone: "07700900789" }));
+  // 2027-03-03 is a Wednesday, 2027-03-06 a Saturday.
+  const booked = await bookedPlan(tia.crewId, "2027-03-03");
+  const away = async () => (await clashApp(sessionId).read(booked.draftJob)).tasks;
+  assert.deepEqual(await away(), [], "no days set: never away");
+  await crew.recordAvailability(daysCommand(tia.crewId));
+  const before = await writeCounts();
+  assert.deepEqual(await away(), [{ scopeItemId: booked.task.scopeItemId, taskKey: booked.task.key, scheduledDate: "2027-03-03",
+    clashes: [], away: "day_off" }]);
+  assert.deepEqual(await writeCounts(), before, "the check still writes nothing");
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-06" }));
+  assert.equal((await away())[0].away, "not_working_day");
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-04" }));
+  assert.deepEqual(await away(), []);
+  // A warning only: the plan still saves the day off, and the HTTP check carries the same answer.
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-03" }));
+  const overHttp = await json(await request(`/api/v2-backend/jobs/${booked.draftJob}/plan-clashes`, { cookies }));
+  assert.equal(overHttp.tasks[0].away, "day_off");
+  // Reassigning to someone with no days set clears it.
+  await booked.edit(planEdit(await booked.read(), booked.task, { assigneeRef: kit.crewId }));
+  assert.deepEqual(await away(), []);
+  // A clash and a day off on the same task come back as one row.
+  await crew.recordAvailability(daysCommand(kit.crewId));
+  await bookedPlan(kit.crewId, "2027-03-03");
+  const [row, ...rest] = await away();
+  assert.equal(rest.length, 0);
+  assert.equal(row.away, "day_off");
+  assert.equal(row.clashes.length, 1);
+});
+
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,

@@ -1,0 +1,107 @@
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CrewPicker } from "../jobs/[id]/work/work-plan";
+import { AVAILABILITY_PATH, AvailabilitySaveError, availabilityCommand, availabilityRefusal, availabilitySummary,
+  saveAvailability } from "./crew-availability";
+import { CREW_PATH, CrewContext, CrewStore, awayOn, type CrewContact } from "./crew-contacts";
+import { IMPORT_PATH, ImportError, ImportRows, sendImport, type ImportResult } from "./crew-import";
+import { CrewList } from "./crew-screen";
+
+const jordan: CrewContact = { crewId: "00000000-0000-4000-8000-000000000021", revision: 1, displayName: "Jordan Fictional",
+  trade: "Electrician", phone: "07700900123", email: null };
+const weekdays = { crewId: jordan.crewId, revision: 1, workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-01-05"] };
+const request = vi.fn<typeof fetch>();
+let store: CrewStore;
+const show = (node: React.ReactNode) => renderToStaticMarkup(<CrewContext.Provider value={store}>{node}</CrewContext.Provider>);
+
+beforeEach(() => { request.mockReset(); vi.stubGlobal("fetch", request); vi.stubGlobal("React", React); store = new CrewStore(request); });
+afterEach(() => vi.unstubAllGlobals());
+
+describe("V2-DF-3 crew working days and days off", () => {
+  it("says why someone is away on a day, and never when nothing is set", () => {
+    expect(awayOn(weekdays, "2027-01-04")).toBeNull();
+    expect(awayOn(weekdays, "2027-01-05")).toBe("day_off");
+    expect(awayOn(weekdays, "2027-01-09")).toBe("not_working_day");
+    expect(awayOn(undefined, "2027-01-09")).toBeNull();
+    expect(awayOn(weekdays, "")).toBeNull();
+  });
+
+  it("summarises the days under a name", () => {
+    expect(availabilitySummary(undefined, "2027-01-01")).toBe("Working days not set");
+    expect(availabilitySummary(weekdays, "2027-01-01")).toBe("Mon, Tue, Wed, Thu, Fri · 1 day off coming up");
+    expect(availabilitySummary(weekdays, "2027-02-01")).toBe("Mon, Tue, Wed, Thu, Fri");
+    expect(availabilitySummary({ ...weekdays, workingDays: [1, 2, 3, 4, 5, 6, 7], daysOff: [] }, "2027-01-01")).toBe("Every day");
+  });
+
+  it("sends crew-availability.v1 sorted, and a retry of the same days keeps its commandId", async () => {
+    expect(availabilityCommand(jordan.crewId, 1, { workingDays: [5, 1], daysOff: ["2027-02-01", "2027-01-05"] }, "c"))
+      .toEqual({ version: "crew-availability.v1", commandId: "c", crewId: jordan.crewId, expectedRevision: 1,
+        workingDays: [1, 5], daysOff: ["2027-01-05", "2027-02-01"] });
+    const pending = { current: null as { payload: string; commandId: string } | null };
+    request.mockResolvedValueOnce(Response.json({ code: "CREW_AVAILABILITY_UNAVAILABLE" }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(weekdays, { status: 201 }));
+    const draft = { workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-01-05"] };
+    await expect(saveAvailability(jordan.crewId, 0, draft, pending)).rejects.toBeInstanceOf(AvailabilitySaveError);
+    expect(await saveAvailability(jordan.crewId, 0, draft, pending)).toEqual(weekdays);
+    const [first, second] = request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(first.commandId).toBe(second.commandId);
+    expect(request.mock.calls[0]![0]).toBe(AVAILABILITY_PATH);
+    expect(pending.current).toBeNull();
+    expect(availabilityRefusal("CREW_AVAILABILITY_CREW_NOT_FOUND")).toMatch(/Nothing was saved\.$/u);
+    expect(availabilityRefusal(undefined)).toMatch(/connection/u);
+  });
+
+  it("keeps each crew record's newest days from the crew read and from saves", async () => {
+    request.mockResolvedValueOnce(Response.json({ crew: [jordan], availability: [weekdays] }));
+    await store.load();
+    expect(store.snapshot().availability).toEqual([weekdays]);
+    store.availabilitySaved([{ ...weekdays, revision: 2, daysOff: [] }]);
+    store.availabilitySaved([weekdays]);
+    expect(store.snapshot().availability).toEqual([{ ...weekdays, revision: 2, daysOff: [] }]);
+    expect(request).toHaveBeenCalledWith(CREW_PATH, { cache: "no-store" });
+    // An older server without availability still loads the crew.
+    request.mockResolvedValueOnce(Response.json({ crew: [jordan] }));
+    await store.load();
+    expect(store.snapshot()).toMatchObject({ complete: true, availability: [] });
+  });
+
+  it("the crew list shows each person's days, and the picker warns about a day off without blocking", async () => {
+    request.mockResolvedValueOnce(Response.json({ crew: [jordan], availability: [weekdays] }));
+    await store.load();
+    const list = show(<CrewList/>);
+    expect(list).toContain("Mon, Tue, Wed, Thu, Fri");
+    expect(list).toContain("Working days and days off");
+    expect(list).toContain("Add your crew from a list");
+    expect(show(<CrewPicker assigneeRef={jordan.crewId} disabled={false} day="2027-01-05"/>)).toContain("They have that day off.");
+    expect(show(<CrewPicker assigneeRef={jordan.crewId} disabled={false} day="2027-01-09"/>)).toContain("working days");
+    expect(show(<CrewPicker assigneeRef={jordan.crewId} disabled={false} day="2027-01-04"/>)).not.toContain("crew-away-note");
+    expect(show(<CrewPicker assigneeRef={null} disabled={false} day="2027-01-05"/>)).not.toContain("crew-away-note");
+  });
+});
+
+describe("V2-DF-3 crew import", () => {
+  const result: ImportResult = { version: "crew-import-result.v1", confirmed: false, rows: [
+    { line: 1, status: "ready", displayName: "Jordan Fictional", trade: "Electrician", workingDays: [1, 2, 3, 4, 5] },
+    { line: 2, status: "open", reason: "phone", text: "Al, Joiner, 07911 123456" }] };
+
+  it("checks the list without adding, and adds under one commandId", async () => {
+    request.mockImplementation(async () => Response.json(result));
+    expect(await sendImport("text")).toEqual(result);
+    expect(JSON.parse(String(request.mock.calls[0]![1]?.body))).toEqual({ version: "crew-import-preview.v1", text: "text" });
+    await sendImport("text", "c");
+    expect(JSON.parse(String(request.mock.calls[1]![1]?.body))).toEqual({ version: "crew-import.v1", commandId: "c", text: "text" });
+    expect(request.mock.calls[0]![0]).toBe(IMPORT_PATH);
+    request.mockResolvedValueOnce(Response.json({ code: "CREW_IMPORT_TOO_MANY_ROWS" }, { status: 400 }));
+    await expect(sendImport("text")).rejects.toEqual(new ImportError("CREW_IMPORT_TOO_MANY_ROWS"));
+  });
+
+  it("shows ready rows and the rows left open with their line and reason", () => {
+    const html = renderToStaticMarkup(<ImportRows result={result}/>);
+    expect(html).toContain("1 ready to add. 1 left for you to check.");
+    expect(html).toContain("Line 2");
+    expect(html).toContain("made-up practice number");
+    expect(renderToStaticMarkup(<ImportRows result={{ ...result, confirmed: true, rows: [{ ...result.rows[0]!, status: "imported" } as ImportResult["rows"][number]] }}/>))
+      .toContain("Added 1 person to your crew.");
+  });
+});

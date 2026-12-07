@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-df3-crew-availability": {
+      "branches": [
+        "codex/sandbox/v2-df3-crew-availability"
+      ],
+      "note": "RED Q128 V2-DF-3 crew import and availability. Builders paste or upload a CSV crew list (preview, then confirm; unreadable rows are left open, never guessed; one commandId replays) and record each crew record's working days and days off. The plan's clash check and the crew picker warn (never block) when the assigned crew member is off. Migration 2202 adds app.v2_crew_availability (append-only revisions, FORCE RLS keyed by tenant and bound firm, restrictive v2_practice_firm lock, FK to the firm's own crew record). Base v2/main. Local V2 only.",
+      "allow": [
+        "apps/api/src/workspace/crew-contact.application.ts",
+        "apps/web/app/(designed)/crew/crew-availability.tsx",
+        "apps/web/app/(designed)/crew/crew-contacts.tsx",
+        "apps/web/app/(designed)/crew/crew-days.test.tsx",
+        "apps/web/app/(designed)/crew/crew-import.tsx",
+        "apps/web/app/(designed)/crew/crew-screen.tsx",
+        "apps/web/app/(designed)/crew/crew.css",
+        "apps/web/app/(designed)/jobs/[id]/work/plan-clash-warning.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/plan-clash-warning.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.tsx",
+        "apps/web/app/api/v2-backend/crew/availability/route.ts",
+        "apps/web/app/api/v2-backend/crew/crew-access.ts",
+        "apps/web/app/api/v2-backend/crew/import/route.test.ts",
+        "apps/web/app/api/v2-backend/crew/import/route.ts",
+        "apps/web/app/api/v2-backend/crew/route.test.ts",
+        "apps/web/app/api/v2-backend/crew/route.ts",
+        "packages/db/migration-notes/2202_v2_crew_availability.md",
+        "packages/db/migrations/2202_v2_crew_availability.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-crew-availability-repository.ts",
+        "packages/db/src/v2-crew-contact-repository.ts",
+        "packages/db/src/v2-crew-import.test.ts",
+        "packages/db/src/v2-crew-import.ts",
+        "packages/db/src/v2-plan-clashes.test.ts",
+        "packages/db/src/v2-plan-clashes.ts",
+        "packages/db/test/migration-proofs/2202_v2_crew_availability.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/practice-catalog.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

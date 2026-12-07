@@ -1,0 +1,106 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Note } from "../designed-ui";
+import { useCrewContacts } from "./crew-contacts";
+
+// V2-DF-3: paste rows from a spreadsheet, or choose a CSV file, check what would be added, then add them.
+export const IMPORT_PATH = "/api/v2-backend/crew/import";
+type ImportRow =
+  | { line: number; status: "ready" | "imported"; displayName: string; trade: string; workingDays: number[] | null }
+  | { line: number; status: "open"; reason: string; text: string };
+export type ImportResult = { version: "crew-import-result.v1"; confirmed: boolean; rows: ImportRow[] };
+
+export const openReasons: Record<string, string> = {
+  name: "No name",
+  trade: "No trade",
+  phone: "The phone isn't a made-up practice number (07700 900xxx, 01632 960xxx or 020 7946 0xxx)",
+  email: "The email doesn't end in .invalid",
+  working_days: "Working days not understood (try Mon-Fri, or Mon, Wed, Fri)",
+  columns: "The columns can't be read (name, trade, phone, then email and working days if you have them)",
+  repeated_phone: "The same phone is on an earlier row",
+  already_on_crew: "Someone with this phone is already on your crew",
+};
+export const importRefusals: Record<string, string> = {
+  CREW_IMPORT_TOO_MANY_ROWS: "That's more than 200 people. Split the list and add it in parts. Nothing was added.",
+  CREW_IMPORT_INVALID: "The list couldn't be read. Nothing was added.",
+  CREW_IMPORT_COMMAND_CONFLICT: "Your crew changed in another window. Check the list again. Nothing was added.",
+  FORBIDDEN: "Only the signed-in builder can add crew. Reload the page and check you are signed in. Nothing was added.",
+  UNAUTHENTICATED: "You are signed out. Sign in again to add crew. Nothing was added.",
+};
+const refusal = (code: string | undefined) =>
+  (code && importRefusals[code]) || "The list couldn't be checked. Check your connection and try again. Nothing was added.";
+
+export class ImportError extends Error {}
+
+/** Checks the text (writes nothing), or adds its readable rows under one commandId, so a retry replays. */
+export async function sendImport(text: string, commandId?: string): Promise<ImportResult> {
+  const body = commandId ? { version: "crew-import.v1", commandId, text } : { version: "crew-import-preview.v1", text };
+  const response = await fetch(IMPORT_PATH, { method: "POST", cache: "no-store", headers: { "content-type": "application/json" },
+    body: JSON.stringify(body) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.version !== "crew-import-result.v1") throw new ImportError(data?.code);
+  return data as ImportResult;
+}
+
+export function ImportRows({ result }: { result: ImportResult }) {
+  const ready = result.rows.filter((row): row is Extract<ImportRow, { status: "ready" | "imported" }> => row.status !== "open");
+  const open = result.rows.filter((row): row is Extract<ImportRow, { status: "open" }> => row.status === "open");
+  return <div data-testid="crew-import-rows">
+    <p role="status">{result.confirmed ? `Added ${ready.length} ${ready.length === 1 ? "person" : "people"} to your crew.`
+      : `${ready.length} ready to add.`}{open.length ? ` ${open.length} left for you to check.` : ""}</p>
+    {!!ready.length && <ul className="crew-list" aria-label={result.confirmed ? "Added" : "Ready to add"}>
+      {ready.map(row => <li key={row.line}><strong>{row.displayName}</strong><span>{row.trade}</span>
+        {row.workingDays && <span>Working days set</span>}</li>)}
+    </ul>}
+    {!!open.length && <ul className="crew-list" aria-label="Left for you to check">
+      {open.map(row => <li key={row.line}><strong>Line {row.line}</strong>
+        <span>{openReasons[row.reason] ?? "Can't be read"}</span><code>{row.text}</code></li>)}
+    </ul>}
+  </div>;
+}
+
+export function CrewImport() {
+  const [text, setText] = useState("");
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [checked, setChecked] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const pending = useRef<{ text: string; commandId: string } | null>(null);
+  const { reload } = useCrewContacts();
+  const ready = result && !result.confirmed && checked === text ? result.rows.filter(row => row.status === "ready").length : 0;
+
+  async function run(confirm: boolean) {
+    setBusy(true);
+    setProblem("");
+    try {
+      if (confirm && pending.current?.text !== text) pending.current = { text, commandId: crypto.randomUUID() };
+      const next = await sendImport(text, confirm ? pending.current!.commandId : undefined);
+      setResult(next);
+      setChecked(text);
+      if (confirm) { pending.current = null; reload(); }
+    } catch (error) {
+      setProblem(refusal(error instanceof ImportError ? error.message : undefined));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="crew-panel form" role="group" aria-label="Add your crew from a list">
+    <label>Paste from a spreadsheet, or choose a CSV file. One person per line: name, trade, phone, then email and
+      working days if you have them.
+      <textarea rows={6} value={text} disabled={busy} maxLength={20000} placeholder={"Jordan Fictional, Electrician, 07700 900123, , Mon-Fri"}
+        onChange={event => { setText(event.currentTarget.value); setResult(null); }}/></label>
+    <label>CSV file<input type="file" accept=".csv,text/csv,text/plain" disabled={busy}
+      onChange={event => { const file = event.currentTarget.files?.[0];
+        if (file) void file.text().then(value => { setText(value.slice(0, 20000)); setResult(null); }); }}/></label>
+    {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
+    {result && <ImportRows result={result}/>}
+    <div className="form-actions">
+      <button type="button" className="btn" disabled={busy || !text.trim()} onClick={() => void run(false)}>
+        {busy && !ready ? "Checking…" : "Check the list"}</button>
+      <button type="button" className="btn primary" disabled={busy || !ready} onClick={() => void run(true)}>
+        {busy && ready ? "Adding…" : `Add ${ready || ""} to crew`.replace("  ", " ")}</button>
+    </div>
+  </div>;
+}

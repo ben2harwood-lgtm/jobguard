@@ -257,6 +257,9 @@ export * from "./v2-hire.js";
 export * from "./v2-hire-repository.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
+// V2-DF-3: crew working days, days off and the crew import.
+export * from "./v2-crew-availability-repository.js";
+export * from "./v2-crew-import.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
 // V2-K10: read-only builder budget.
