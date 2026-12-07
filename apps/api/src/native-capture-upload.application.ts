@@ -9,7 +9,8 @@ import { resolveVerifiedTenantContext, type TenantRequestCredentials } from "./a
 const maxInlineBytes = 98_304; // The existing 131072-character base64 attachment limit.
 const identity = { version: z.literal("native-capture-upload.v1"), uploadId: z.guid(), jobId: z.guid() };
 const time = z.number().int().nonnegative().max(8_640_000_000_000_000);
-const request = z.discriminatedUnion("action", [
+/** EP-A4b: the server side of the frozen phone evidence wire (apps/mobile/src/phone-wire-freeze-v1.json). */
+export const nativeCaptureRequestV1 = z.discriminatedUnion("action", [
  z.object({ ...identity, action: z.literal("begin"), scopeItemId: z.guid().nullable(), capturedAtMs: time,
   clientSha256: z.string().regex(/^[0-9a-f]{64}$/u), expiresAtMs: time, byteLength: z.number().int().min(1).max(maxInlineBytes),
   contentType: z.enum(["image/png", "image/jpeg", "image/webp", "audio/wav"]) }).strict(),
@@ -22,7 +23,7 @@ const request = z.discriminatedUnion("action", [
 
 /** Dark synthetic transport. The identity path stays in-process; the contractor path is served by NativeCaptureController. */
 /** The application's own request parser, for contract tests of the published schema. */
-export const parseNativeCaptureRequest = (raw: unknown) => request.parse(raw);
+export const parseNativeCaptureRequest = (raw: unknown) => nativeCaptureRequestV1.parse(raw);
 export class NativeCaptureUploadApplication {
  private readonly service: ResumableEvidenceService;
  constructor(private readonly pool: Pool, private readonly identity: IdentityApplication | undefined, private readonly enabled = false) {
@@ -33,7 +34,7 @@ export class NativeCaptureUploadApplication {
   if (!this.enabled || process.env.JOBGUARD_ENV !== "synthetic_demo") throw new ResumableEvidenceError("DISABLED");
   const identity = this.identity; if (!identity) throw new ResumableEvidenceError("DISABLED");
   const credentials = { ...rawCredentials };
-  const input = request.parse(raw);
+  const input = nativeCaptureRequestV1.parse(raw);
   const context = await resolveVerifiedTenantContext(identity.provider, credentials, identity.allowedOrigin);
   const principal = await identity.principal(credentials.sessionToken);
   const member = await identity.provider.findMembership(principal, context.tenantId);
@@ -47,7 +48,7 @@ export class NativeCaptureUploadApplication {
   if (!this.enabled || process.env.JOBGUARD_ENV !== "synthetic_demo") throw new ResumableEvidenceError("DISABLED");
   const session = z.guid().safeParse(sessionId);
   if (!session.success) throw new AuthError("UNAUTHENTICATED");
-  const input = request.parse(raw);
+  const input = nativeCaptureRequestV1.parse(raw);
   const member = await new ContractorRepository(this.pool).resolveSession(session.data);
   const context: VerifiedTenantContext = await contractorSessionContext(this.pool, session.data);
   if (context.tenantId.toLowerCase() !== member.tenantId.toLowerCase()) throw new AuthError("UNAUTHENTICATED");
@@ -55,7 +56,7 @@ export class NativeCaptureUploadApplication {
   return this.run(context, { membershipId: member.membershipId, identityUserId: member.identityUserId }, input, true);
  }
 
- private async run(context: VerifiedTenantContext, actor: { membershipId: string; identityUserId: string }, input: z.infer<typeof request>, contractorOnly = false) {
+ private async run(context: VerifiedTenantContext, actor: { membershipId: string; identityUserId: string }, input: z.infer<typeof nativeCaptureRequestV1>, contractorOnly = false) {
   const access = { version: "resumable-evidence.v1" as const, actorMembershipId: actor.membershipId,
    jobId: input.jobId, uploadId: input.uploadId };
   const permitted = await withTenant(this.pool, context, async db => (await db.$client.query(`
