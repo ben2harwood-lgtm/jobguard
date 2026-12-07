@@ -525,6 +525,7 @@ it("0802: revoking an identity session with no linked practice session commits a
   await tx(c => c.query("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE id=$1", [o.sessionId]), db.owner);
   expect((await db.owner.query("SELECT revoked_at IS NOT NULL r FROM identity.session WHERE id=$1", [o.sessionId])).rows[0].r).toBe(true);
   expect((await db.owner.query("SELECT count(*)::int n FROM control_plane.contractor_practice_session WHERE revoked_at IS NOT NULL")).rows[0].n).toBe(before);
+});
 
 it("C4b lock order (0803): sign-out-everywhere locks the linked practice session before it seals its audit, not at commit", async () => {
   const o = await member(), a = await add(o, "A");
