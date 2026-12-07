@@ -2,7 +2,8 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ExtraApprovalRepository, type AuthenticatedMembership } from "../src/index.js";
+import { ExtraApprovalRepository, ExtraCommercialReadRepository, verifiedTenantContextFromMembership, type AuthenticatedMembership } from "../src/index.js";
+import { digestOf } from "./contractor-practice-session-fixtures.js";
 import { approveInput, chainWorld, cluster, emailOf, newJob, newToken, raiseOn, submitted, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 import { invalidate, photo } from "./site-extra-evidence-fixtures.js";
 import { decideV1, latestDecisionOf, orderRevisionOf } from "./extra-price-v2-fixtures.js";
@@ -16,7 +17,7 @@ const surveyor = () => w.members.surveyor.member, sup = () => w.members.supervis
 const q = async (sql: string, args: unknown[] = []) => (await c.admin.query(sql, args)).rows;
 const evidence = async (s: { jobId: string; extraId: string }, by = sup()) =>
   repo.requestEvidence(await as(by), by, { version: "extra-request-evidence-query.v1", jobId: s.jobId, extraId: s.extraId }) as Promise<{
-    requests: { requestId: string; evidence: { status: string; items?: { ordinal: number; role: string; evidenceId: string; sha256: string }[] }; rejection?: { reasonCode: string; note: string | null } }[] }>;
+    requests: { requestId: string; evidence: { status: string; items?: { ordinal: number; role: string; evidenceId: string; sha256: string; invalidated: { reasonCode: string; invalidatedAt: string } | null }[] }; rejection?: { reasonCode: string; note: string | null } }[] }>;
 const rejectV2 = async (s: { jobId: string; extraId: string; requestId: string; hash: string; net: number }, step: number, reasonCode: string, note?: string, commandId = randomUUID()) =>
   repo.rejectExtra(await as(sup()), sup(), { ...approveInput(s, step), commandId, version: "reject-extra.v2", extraId: s.extraId, reasonCode, ...(note === undefined ? {} : { note }) });
 /** A submitted extra whose binding has its `additional` decision where the fixture price did not already record one. */
@@ -61,7 +62,7 @@ describe("the request's evidence list", () => {
   it("records the evidence current when the request opened, keyed by the request, and never changes", async () => {
     const s = await withEvidence(40000);
     const first = (await evidence(s)).requests;
-    expect(first).toEqual([{ requestId: s.requestId, requestRevision: 1, evidence: { status: "recorded", items: [{ ordinal: 1, role: "basis_evidence", evidenceId: s.evidence.id, sha256: s.evidence.sha256 }] } }]);
+    expect(first).toEqual([{ requestId: s.requestId, requestRevision: 1, evidence: { status: "recorded", items: [{ ordinal: 1, role: "basis_evidence", evidenceId: s.evidence.id, sha256: s.evidence.sha256, invalidated: null }] } }]);
     // The request hash is unchanged by the list.
     expect((await q("SELECT revision_hash FROM app.extra_approval_request WHERE id=$1", [s.requestId]))[0].revision_hash).toBe(s.hash);
     // Immutable, even for the database owner's session.
@@ -79,6 +80,21 @@ describe("the request's evidence list", () => {
     const both = (await evidence(s)).requests;
     expect(both[0]).toEqual({ ...first[0], rejection: { reasonCode: "insufficient_evidence", note: "Need a photo of the finished work." } });
     expect(both[1]).toEqual({ requestId: String(revised.requestId), requestRevision: 2, evidence: { status: "recorded", items: [] } });
+  });
+
+  it("marks an item invalidated after the request recorded it, with the reason and time, on the approver's list and the entitlement context", async () => {
+    const s = await withEvidence(40000);
+    await invalidate(c, w, s.evidence.id);
+    const row = (await q("SELECT reason_code,to_char(invalidated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') at FROM app.evidence_invalidation WHERE evidence_id=$1", [s.evidence.id]))[0]!;
+    const invalidated = { reasonCode: row.reason_code, invalidatedAt: row.at };
+    // The recorded item stays (id and hash as recorded); it now says it is no longer current.
+    expect((await evidence(s)).requests[0]!.evidence).toEqual({ status: "recorded",
+      items: [{ ordinal: 1, role: "basis_evidence", evidenceId: s.evidence.id, sha256: s.evidence.sha256, invalidated }] });
+    const member = surveyor(), id = randomUUID();
+    await c.admin.query(`INSERT INTO control_plane.contractor_practice_session(session_id,tenant_id,membership_id,identity_user_id,session_digest,created_at,expires_at)
+      SELECT $1,$2,$3,$4,$5,r.t,r.t+interval '7 days' FROM (SELECT clock_timestamp() t) r`, [id, member.tenantId, member.membershipId, member.identityUserId, digestOf(id)]);
+    const ctx = await new ExtraCommercialReadRepository(c.runtime).entitlementContext(verifiedTenantContextFromMembership(member, { kind: "contractor_practice", credential: id }), id, s.jobId, s.extraId);
+    expect(ctx.requestEvidence).toMatchObject({ status: "recorded", items: [{ evidenceId: s.evidence.id, invalidated }] });
   });
 
   it("leaves out invalidated evidence, reads `not_recorded` for a request with no stored list, and is refused to another company's member", async () => {

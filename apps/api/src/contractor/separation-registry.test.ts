@@ -88,6 +88,7 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   "POST /api/contractor/clients/[clientId]/customer-link": { company: customerLink, scope: customerLink },
   "POST /api/contractor/dashboard": { company: dashboard, scope: dashboardScope },
   "GET /api/contractor/extra-work-list": { company: commercialReads, scope: commercialReads },
+  "GET /api/contractor/extra-claim-search": { company: commercialReads, scope: commercialReads },
   [`GET ${J}/assignments`]: { company: assignments, scope: schedulingScope },
   [`GET ${J}/billing`]: { company: sep("C5-G6 billing read"), scope: wide(financeOnly) },
   // download reads through BillingRepository.read, so the read proof covers it.
