@@ -129,6 +129,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   // Q74 V2-G6A (2201): main's close-out routines, with only their database-name predicate widened, and V2's proof resolver.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2201_v2_close_out_authority.sql", import.meta.url), "utf8"));
+  // Q74 V2-G6A B2 (2203): the live-namespace check V2's Final Check photo source read uses.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2203_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

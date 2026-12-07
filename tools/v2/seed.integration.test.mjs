@@ -10835,6 +10835,74 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
   assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before);
 });
 
+// Q74 V2-G6A B2 (2203): main's Final Check worker reads a V2 job's completion photo through V2's live-namespace check,
+// so the check completes and the final invoice is issued through main's own code, penny-exact.
+async function q74bChecked() {
+  const ready = await q74ReadyToLock();
+  const { app, draftJob, account } = ready;
+  const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
+  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  let view;
+  for (let tries = 0; tries < 90; tries += 1) {
+    view = await app.closeOut.read(draftJob);
+    if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  return { ...ready, locked, view };
+}
+
+test("Q74 B2 done when: Final Check completes on a V2 job and the final invoice is quote + £240 + VAT to the penny", async () => {
+  const { app, draftJob, account, view } = await q74bChecked();
+  assert.equal(view.checkStatus, "completed");
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
+    issuedOn: new Date().toISOString().slice(0, 10) };
+  await app.closeOut.command(draftJob, issue);
+  const { rows: invoices } = await admin.query(`SELECT id, net_pence::int AS net, tax_pence::int AS tax, total_pence::int AS total,
+    pdf_sha256, final_account_revision_id FROM app.customer_invoice WHERE job_id = $1`, [draftJob]);
+  assert.equal(invoices.length, 1);
+  assert.deepEqual([invoices[0].net, invoices[0].tax, invoices[0].total], [62000, 12400, 74400]);
+  assert.equal(invoices[0].final_account_revision_id, account.id);
+  // The same command replays to the same invoice; a changed body under its id is refused; nothing new is written.
+  await app.closeOut.command(draftJob, issue);
+  await assert.rejects(app.closeOut.command(draftJob, { ...issue, recipient: "other@example.invalid" }));
+  const { rows: after } = await admin.query("SELECT id, pdf_sha256 FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  assert.deepEqual(after, [{ id: invoices[0].id, pdf_sha256: invoices[0].pdf_sha256 }]);
+});
+
+test("Q74 B2: only a live namespace of the transaction's own firm passes; revoked, expired or another firm's do not", async () => {
+  const { draftJob, sessionId } = await q74ReadyToLock();
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const { rows: [{ digest: own }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [draftJob]);
+  await signIn("second-builder");
+  const { rows: [other] } = await admin.query(
+    "SELECT owner_digest AS digest FROM control_plane.identity_practice_namespace WHERE owner_digest <> $1 LIMIT 1", [own]);
+  assert.ok(other, "a second firm's namespace exists");
+  const live = digest => withTenant(runtime, context, async ({ $client: client }) =>
+    (await client.query("SELECT app.v2_practice_namespace_live($1) AS live", [digest])).rows[0].live);
+  assert.equal(await live(own), true);
+  assert.equal(await live(other.digest), false, "another firm's namespace");
+  assert.equal(await live("0".repeat(64)), false, "no such namespace");
+  const { rows: [saved] } = await admin.query("SELECT revoked_at, expires_at FROM control_plane.practice_session WHERE token_digest = $1", [own]);
+  try {
+    // An expired or revoked owner session either can't bind the transaction at all, or the check answers false.
+    const refused = async label => {
+      const outcome = await live(own).then(value => value, error => error);
+      assert.ok(outcome === false || outcome instanceof Error, `${label}: ${outcome}`);
+    };
+    await admin.query("UPDATE control_plane.practice_session SET expires_at = clock_timestamp() - interval '1 second' WHERE token_digest = $1", [own]);
+    await refused("expired");
+    await admin.query("UPDATE control_plane.practice_session SET expires_at = $2, revoked_at = clock_timestamp() WHERE token_digest = $1", [own, saved.expires_at]);
+    await refused("revoked");
+  } finally {
+    await admin.query("UPDATE control_plane.practice_session SET revoked_at = $2, expires_at = $3 WHERE token_digest = $1", [own, saved.revoked_at, saved.expires_at]);
+  }
+  assert.equal(await live(own), true, "restored");
+  // Only the runtime may run it, and nobody else by default.
+  const { rows: [{ acl }] } = await admin.query("SELECT proacl::text AS acl FROM pg_proc WHERE oid = 'app.v2_practice_namespace_live(text)'::regprocedure");
+  assert.equal(acl, "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}");
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
