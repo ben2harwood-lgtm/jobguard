@@ -1,4 +1,4 @@
-// V2-E9 (migration 2181): firm A/B proof for the choice allowance tables.
+// V2-E9 (migration 2196): firm A/B proof for the choice allowance tables.
 import { readFileSync } from "node:fs";
 import { registerFirmChecks } from "./checks-lib.mjs";
 
@@ -17,7 +17,7 @@ export function register(helpers) {
     const policies = async () => (await admin.query(
       "SELECT polrelid::regclass::text AS t, pg_get_expr(polqual, polrelid) AS q FROM pg_policy WHERE polname = 'v2_practice_firm' ORDER BY 1")).rows;
     const before = await policies();
-    await admin.query(readFileSync(new URL("../migrations/2181_v2_choice_allowance_firm_lock.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../migrations/2196_v2_choice_allowance_firm_lock.sql", import.meta.url), "utf8"));
     assert.deepEqual(await policies(), before);
   });
 }

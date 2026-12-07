@@ -1,6 +1,6 @@
 {
   "packet": "V2-E9 (customer choices and allowances) firm lock, after Q35 / V2-FL-1",
-  "migration": "2181_v2_choice_allowance_firm_lock.sql",
+  "migration": "2196_v2_choice_allowance_firm_lock.sql",
   "database": "jobguard_v2_local",
   "tables": [
     "app.v2_choice_allowance",
