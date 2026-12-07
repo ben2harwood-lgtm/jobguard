@@ -1,4 +1,4 @@
-# 2166 · V2 reminders for unanswered replies
+# 2178 · V2 reminders for unanswered replies
 
 The checked V2 bootstrap applies this migration after 2158 (E2 replies) and its firm lock 2159. The
 shared runner leaves databases without the V2 name, the firm policy or E2's

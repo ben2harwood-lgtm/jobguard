@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "dep-forge-v2": {
+      "branches": [
+        "claude/dep-forge-v2"
+      ],
+      "note": "Dependency fix: override node-forge to 1.4.4 (GHSA-w73w-hhm4-q25p; the fix is now past the 14-day release-age rule) and drop its audit exception, which was due to expire 10 Dec 2026.",
+      "allow": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "tools/dependency-audit.mjs",
+        "tools/dependency-audit.test.mjs"
+      ]
+    }
+  }
+}
