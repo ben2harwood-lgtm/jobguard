@@ -5,7 +5,7 @@ const gate = vi.hoisted(() => vi.fn());
 const gateKey = Symbol.for("jobguard.v2.practiceGate");
 import { config, proxy } from "./proxy";
 
-const portalActions = ["issue", "revoke", "signin", "signout", "read", "messages", "quote", "quote-accept", "stages", "stage-acknowledge", "variations/read", "variation-approvals", "extra-approvals", "practice-pay-now"];
+const portalActions = ["issue", "revoke", "signin", "signout", "read", "messages", "quote", "quote-accept", "stages", "stage-acknowledge", "variations/read", "variation-approvals", "extra-approvals", "practice-pay-now", "daywork/read"];
 const request = (path: string, cookie?: string, method = "GET") => new NextRequest(`https://jobguard.example.invalid${path}`, {
   method,
   headers: cookie === undefined ? {} : { cookie },

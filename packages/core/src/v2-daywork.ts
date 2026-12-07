@@ -82,3 +82,18 @@ export const dayworkCommandV1 = z.discriminatedUnion("action", [
     expectedVersion: z.number().int().positive(), sheet: z.unknown() }).strict(),
 ]);
 export type DayworkCommand = z.infer<typeof dayworkCommandV1>;
+
+/** What the customer reads for each priced daywork extra: every line of the exact sheet version that approval binds. */
+export const customerDayworkViewV1 = z.object({
+  version: z.literal("v2-customer-daywork.v1"),
+  jobId: z.guid(),
+  sheets: z.array(z.object({
+    variationId: z.guid(), revision: z.number().int().positive(), hash: z.string().regex(/^[0-9a-f]{64}$/u),
+    sheetVersion: z.number().int().positive(), workDate: isoDate,
+    labour: z.array(dayworkLabourV1.extend({ pence: pence(1_000_000_000_000) })),
+    materials: z.array(dayworkMaterialV1.extend({ pence: pence(1_000_000_000_000) })),
+    note: z.string().nullable(), labourPence: pence(1_000_000_000_000), materialsPence: pence(1_000_000_000_000),
+    totalPence: pence(1_000_000_000_000),
+  })),
+});
+export type CustomerDayworkView = z.infer<typeof customerDayworkViewV1>;

@@ -25,6 +25,15 @@ Triggers (invoker, fixed search_path, EXECUTE revoked from PUBLIC and runtime):
 - `v2_daywork_extra_approval` refuses any approval of a sheet's extra that isn't
   customer_authenticated, so a builder can't approve their own sheet.
 
+Customer read: `identity.v2_customer_daywork` (owner jobguard_migration, definer,
+fixed search_path, EXECUTE for jobguard_identity only, refused outside V2) makes
+main's customer_variation session calls, then returns every line of the sheet
+version whose hash and revision are the extra's current ones. A SELECT-only
+`v2_customer_read` policy for jobguard_migration is bound to
+`app.lp11_customer_tenant('variation_job', job_id)`, so it opens only that one
+customer's job inside their checked scope. The customer page shows those lines,
+and offers approval of a daywork extra only while they match its revision.
+
 Expand-only; no existing schema or data changes; rerun-safe. Forward fix
 preferred. To roll back, unmount the daywork card and route and keep the rows
 and audit history. No backfill.

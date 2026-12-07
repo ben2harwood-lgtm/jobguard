@@ -53,6 +53,11 @@ DO $$ DECLARE n text; BEGIN
    EXECUTE format('CREATE POLICY v2_practice_firm ON app.%I AS RESTRICTIVE FOR ALL TO jobguard_runtime
      USING (EXISTS (SELECT FROM app.job j WHERE (j.tenant_id, j.id) = (%I.tenant_id, %I.job_id)))', n, n, n);
   END IF;
+  -- The customer reads the exact sheet version they approve, inside Q99's bound customer scope for this one job.
+  IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = ('app.'||n)::regclass AND polname = 'v2_customer_read') THEN
+   EXECUTE format('CREATE POLICY v2_customer_read ON app.%I FOR SELECT TO jobguard_migration
+     USING (tenant_id = app.lp11_customer_tenant(''variation_job'', job_id))', n);
+  END IF;
   EXECUTE format('REVOKE ALL ON app.%I FROM PUBLIC', n);
   EXECUTE format('GRANT SELECT, INSERT ON app.%I TO jobguard_runtime', n);
   EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON app.%I FROM jobguard_runtime', n);
@@ -98,7 +103,8 @@ CREATE TRIGGER v2_daywork_version_check BEFORE INSERT ON app.v2_daywork_sheet_ve
 -- The extra belongs to its sheet. A revision of a sheet's extra must be one of the sheet's own versions, checked at
 -- commit, so main's own revise can't re-price a sheet behind the customer's back. And only the customer approves a
 -- sheet: a builder's own approval of a sheet's extra is refused. Both run as the inserting role: runtime sees its own
--- firm's sheets. The customer's approval runs in main's owner routine, which sees no sheet and is not refused.
+-- firm's sheets, and main's customer routine sees the one job's sheets through v2_customer_read, so its
+-- customer_authenticated approval passes.
 CREATE OR REPLACE FUNCTION app.v2_daywork_extra_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
@@ -123,4 +129,31 @@ CREATE CONSTRAINT TRIGGER v2_daywork_extra_revision AFTER INSERT ON app.variatio
 DROP TRIGGER IF EXISTS v2_daywork_extra_approval ON app.variation_approval;
 CREATE TRIGGER v2_daywork_extra_approval AFTER INSERT ON app.variation_approval
  FOR EACH ROW EXECUTE FUNCTION app.v2_daywork_extra_guard();
+-- The customer's read of every line of the exact sheet version behind each priced extra, through Q99's customer
+-- session checks (the same calls main's customer_variation read makes). Hash and revision match the extra's, so the
+-- lines shown are the ones that approval binds.
+CREATE OR REPLACE FUNCTION identity.v2_customer_daywork(t uuid, j uuid, c uuid, digest text) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+DECLARE result jsonb;
+BEGIN
+ IF current_database() <> 'jobguard_v2_local' THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE = '42501'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(t::text||':'||j::text, 387));
+ PERFORM app.lp11_open_customer_scope(t, j, c, digest, 'resolve');
+ PERFORM identity.customer_portal_use(t, j, c, digest, NULL, 'resolve');
+ PERFORM app.lp11_customer_operation('variation');
+ SELECT coalesce(jsonb_agg(jsonb_build_object('variationId', s.variation_id, 'revision', rev.revision, 'hash', rev.content_hash,
+   'sheetVersion', w.version, 'workDate', w.work_date::text, 'labour', w.labour, 'materials', w.materials, 'note', w.note,
+   'labourPence', w.labour_pence, 'materialsPence', w.materials_pence, 'totalPence', w.total_pence) ORDER BY w.work_date, s.variation_id), '[]'::jsonb)
+ INTO result
+ FROM app.v2_daywork_sheet s
+ JOIN app.variation var ON (var.tenant_id, var.job_id, var.id) = (s.tenant_id, s.job_id, s.variation_id)
+ JOIN app.variation_revision rev ON (rev.tenant_id, rev.job_id, rev.variation_id, rev.id) = (var.tenant_id, var.job_id, var.id, var.current_revision_id)
+ JOIN app.v2_daywork_sheet_version w ON (w.tenant_id, w.job_id, w.revision_id) = (rev.tenant_id, rev.job_id, rev.id)
+ WHERE s.tenant_id = t AND s.job_id = j AND var.state IN ('priced', 'approved') AND w.content_hash = rev.content_hash;
+ PERFORM app.lp11_close_customer_scope();
+ RETURN jsonb_build_object('version', 'v2-customer-daywork.v1', 'jobId', j, 'sheets', result);
+END $fn$;
+ALTER FUNCTION identity.v2_customer_daywork(uuid, uuid, uuid, text) OWNER TO jobguard_migration;
+REVOKE ALL ON FUNCTION identity.v2_customer_daywork(uuid, uuid, uuid, text) FROM PUBLIC, jobguard_runtime, jobguard_identity, jobguard_infrastructure;
+GRANT EXECUTE ON FUNCTION identity.v2_customer_daywork(uuid, uuid, uuid, text) TO jobguard_identity;
 COMMIT;

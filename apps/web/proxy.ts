@@ -6,7 +6,7 @@ export function proxy(request: NextRequest) {
   // customer or builder cookie left in the browser must not block it. Its route still checks the exact configured
   // origin and the token.
   if (request.method === "POST" && request.nextUrl.pathname === "/api/v2/replies") return NextResponse.next();
-  if (request.cookies.has("jobguard_customer") && !/^\/api\/customer-portal\/(?:issue|revoke|signin|signout|read|messages|quote|quote-accept|stages|stage-acknowledge|variations\/read|variation-approvals|extra-approvals|practice-pay-now)$/u.test(request.nextUrl.pathname)) {
+  if (request.cookies.has("jobguard_customer") && !/^\/api\/customer-portal\/(?:issue|revoke|signin|signout|read|messages|quote|quote-accept|stages|stage-acknowledge|variations\/read|variation-approvals|extra-approvals|practice-pay-now|daywork\/read)$/u.test(request.nextUrl.pathname)) {
     return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
   if (process.env.JOBGUARD_LOCAL_V2 === "1") return localV2PracticeGate(request).then(denied => denied ?? NextResponse.next());

@@ -30,6 +30,7 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   // rather than exposing the builder watchdog's status/409 diagnostics.
   "/api/customer-portal/variations/read": "pre_live_allowed",
   "/api/customer-portal/variation-approvals": "pre_live_allowed",
+  "/api/customer-portal/daywork/read": "pre_live_allowed",
   "nest:/customer-portal/variations/read": "pre_live_allowed",
   "nest:/customer-portal/variation-approvals": "pre_live_allowed",
   "/api/customer-portal/issue": "pre_live_allowed",

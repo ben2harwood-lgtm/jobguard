@@ -10663,6 +10663,17 @@ test("F7 daywork sheet: penny-exact versions become one extra the customer appro
     body: { version: "customer-variations-read.v1", jobId: a.job } }));
   const shownOne = (await read()).variations.find(item => item.id === first.variationId);
   assert.deepEqual([shownOne.revision, shownOne.hash, shownOne.amount.pence], [1, one.content_hash, 29077]);
+  // Before approving, the customer reads every line of the exact version that extra binds (Desktop Codex P1).
+  const lines = async () => (await json(await request("/api/customer-portal/daywork/read", { cookies: a.cookie,
+    body: { version: "customer-variations-read.v1", jobId: a.job } }))).sheets.find(item => item.variationId === first.variationId);
+  const linesOne = await lines();
+  assert.deepEqual([linesOne.revision, linesOne.hash, linesOne.sheetVersion, linesOne.totalPence], [1, one.content_hash, 1, 29077]);
+  assert.deepEqual(linesOne.labour.map(line => [line.who, line.hours, line.ratePence, line.pence]),
+    [["Fictional joiner", "7.5", 3250, 24375], ["Fictional labourer", "0.25", 1999, 500]]);
+  assert.deepEqual(linesOne.materials.map(line => [line.description, line.quantity, line.unit, line.unitPricePence, line.pence]),
+    [["Fictional timber", "3", "length", 1234, 3702], ["Fictional screws", "1.5", "box", 333, 500]]);
+  // Without the customer's own session there is nothing to read.
+  assert.equal((await request("/api/customer-portal/daywork/read", { body: { version: "customer-variations-read.v1", jobId: a.job } })).status, 401);
   // An exact retry replays; nothing new is written.
   assert.equal((await json(await daywork(create))).replayed, true);
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation_revision WHERE variation_id = $1", [first.variationId])).rows[0].n, 1);
@@ -10678,6 +10689,9 @@ test("F7 daywork sheet: penny-exact versions become one extra the customer appro
     sheet: { ...revise.sheet, workDate: "2026-12-08" } }), 400)).code, "DAYWORK_INVALID", "one sheet is one day");
   const shownTwo = (await read()).variations.find(item => item.id === first.variationId);
   assert.deepEqual([shownTwo.revision, shownTwo.amount.pence], [2, 32327]);
+  const linesTwo = await lines();
+  assert.deepEqual([linesTwo.revision, linesTwo.hash, linesTwo.sheetVersion, linesTwo.totalPence], [2, shownTwo.hash, 2, 32327]);
+  assert.equal(linesTwo.labour.length, 3, "the customer sees the added hour before approving version 2");
   const approve = (target, expectedJobRevision) => request("/api/customer-portal/variation-approvals", { cookies: a.cookie, body: {
     version: "customer-portal-approval.v1", commandId: randomUUID(), jobId: a.job, expectedJobRevision,
     target: { kind: "variation", id: target.id, revision: target.revision, hash: target.hash, amount: target.amount } } });
@@ -10756,6 +10770,20 @@ test("F7 migration 2199 reruns without changing its policies, grants or triggers
     assert.deepEqual([row.prosecdef, row.proconfig, row.owner, row.runtime, row.public], [false, ["search_path=pg_catalog, pg_temp"], "jobguard_migration", false, false], row.proname);
     assert.match(row.prosrc, /^\s*(DECLARE[^\n]*\n)?BEGIN\n IF current_database\(\) <> 'jobguard_v2_local' THEN RETURN/u, row.proname);
   }
+  // The customer read: owner-run, fixed search_path, EXECUTE for the identity role only, refused outside V2; and the
+  // only non-runtime policy is a SELECT bound to that one customer's job scope.
+  const { rows: [reader] } = await admin.query(`SELECT p.prosecdef, p.proconfig, p.proowner::regrole::text AS owner,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime, has_function_privilege('jobguard_identity', p.oid, 'EXECUTE') AS identity,
+      EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee = 0) AS public, p.prosrc
+    FROM pg_proc p WHERE p.oid = 'identity.v2_customer_daywork(uuid, uuid, uuid, text)'::regprocedure`);
+  assert.deepEqual([reader.prosecdef, reader.proconfig, reader.owner, reader.runtime, reader.identity, reader.public],
+    [true, ["search_path=pg_catalog, pg_temp"], "jobguard_migration", false, true, false]);
+  assert.match(reader.prosrc, /^\s*DECLARE[^\n]*\nBEGIN\n IF current_database\(\) <> 'jobguard_v2_local' THEN RAISE/u);
+  const { rows: customerPolicies } = await admin.query(`SELECT polrelid::regclass::text AS rel, polcmd, polroles::regrole[]::text[] AS roles,
+      pg_get_expr(polqual, polrelid) AS qual FROM pg_policy WHERE polname = 'v2_customer_read' ORDER BY 1`);
+  assert.deepEqual(customerPolicies.map(row => [row.rel, row.polcmd, row.roles]),
+    [["app.v2_daywork_sheet", "r", ["jobguard_migration"]], ["app.v2_daywork_sheet_version", "r", ["jobguard_migration"]]]);
+  for (const row of customerPolicies) assert.match(row.qual, /lp11_customer_tenant\('variation_job'::text, job_id\)/u);
   await admin.query(readFileSync(new URL("./migrations/2199_v2_daywork_sheet.sql", import.meta.url), "utf8"));
   assert.deepEqual(await state(), before);
 });

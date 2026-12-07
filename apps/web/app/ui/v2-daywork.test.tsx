@@ -1,5 +1,7 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { dayworkPounds, dayworkSheetFromDraft } from "./v2-daywork";
+import { DraftLock, dayworkPounds, dayworkSheetFromDraft } from "./v2-daywork";
 
 describe("V2 daywork card", () => {
   it("turns typed pounds into pence and drops empty rows", () => {
@@ -17,5 +19,12 @@ describe("V2 daywork card", () => {
   });
   it("shows pounds exactly", () => {
     expect([dayworkPounds(0), dayworkPounds(5), dayworkPounds(29077), dayworkPounds(123456789)]).toEqual(["£0.00", "£0.05", "£290.77", "£1,234,567.89"]);
+  });
+  // Desktop Codex P2: inputs, add-row buttons and Cancel can't change the draft while a save is in flight.
+  it("locks every draft control while saving and frees them after", () => {
+    const form = (busy: boolean) => renderToStaticMarkup(<DraftLock busy={busy}><input value="7.5" readOnly/><button type="button">Add hours</button>
+      <button type="button">Cancel</button></DraftLock>);
+    expect(form(true)).toMatch(/^<fieldset disabled=""/u);
+    expect(form(false)).not.toContain("disabled");
   });
 });

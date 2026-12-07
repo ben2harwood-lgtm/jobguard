@@ -35,6 +35,11 @@ export function dayworkSheetFromDraft(draft: Draft): { sheet: object } | { probl
   }
 }
 
+/** Everything that changes the draft is locked while it saves, so no edit is lost when the saved form clears. */
+export function DraftLock({ busy, children }: { busy: boolean; children: React.ReactNode }) {
+  return <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>{children}</fieldset>;
+}
+
 export function V2Daywork({ jobId }: { jobId: string }) {
   const [sheets, setSheets] = useState<DayworkSheetView[]>([]), [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -99,6 +104,7 @@ export function V2Daywork({ jobId }: { jobId: string }) {
       finally { setBusy(false); }
     })(); }}>
       <h3>{editing ? `Change daywork ${editing.workDate}` : "Record a day's work"}</h3>
+      <DraftLock busy={busy}>
       <label>Day<input style={control} type="date" required disabled={Boolean(editing)} value={draft.workDate}
         onChange={event => setDraft({ ...draft, workDate: event.target.value })}/></label>
       <fieldset><legend>Hours</legend>
@@ -121,6 +127,7 @@ export function V2Daywork({ jobId }: { jobId: string }) {
       <label>Note (optional)<input style={control} maxLength={500} value={draft.note} onChange={event => setDraft({ ...draft, note: event.target.value })}/></label>
       <button style={control} className="primary" disabled={busy || !loaded} type="submit">{editing ? "Save new version for the customer" : "Save daywork sheet"}</button>
       {editing && <button style={control} type="button" onClick={() => { setEditing(null); setDraft(blank()); }}>Cancel</button>}
+      </DraftLock>
     </form>
   </section>;
 }
