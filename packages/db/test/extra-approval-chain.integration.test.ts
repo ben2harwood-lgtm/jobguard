@@ -398,8 +398,8 @@ it.each(["pending", "retryable"])("LATER-SAFETY-36 cancels a %s send after its s
   }
   const calls = q.deliver.mock.calls.length, attempts = (await q.attempts()).length;
   await command(c, q.world, { kind: "grant.revoke", grantId: q.sender.grant });
-  // C2 (0803): lost authority is checked before the backoff, so a retryable send that is not yet due is cancelled at the
-  // next claim too (before 0803 it stayed retryable until its backoff ended). Nothing is delivered either way.
+  // C2 (0804): lost authority is checked before the backoff, so a retryable send that is not yet due is cancelled at the
+  // next claim too (before 0804 it stayed retryable until its backoff ended). Nothing is delivered either way.
   await expect(q.execute()).resolves.toBeUndefined();
   expect(await q.state()).toBe("cancelled");
   expect(q.deliver).toHaveBeenCalledTimes(calls);

@@ -168,11 +168,11 @@ describe("LP-10 real login authority", () => {
     expect(await complete(id, first.token)).toBe(false);
     expect((await admin.query("SELECT status FROM app.action_outbox WHERE id=$1", [id])).rows[0].status).toBe("outcome_unknown");
   });
-  it("directly revoked author cannot claim: the next claim cancels the action (C2, 0803)", async () => {
+  it("directly revoked author cannot claim: the next claim cancels the action (C2, 0804)", async () => {
     const { id } = await enqueue();
     await admin.query("UPDATE app.membership SET revoked_at=clock_timestamp() WHERE id=$1", [actor]);
     try {
-      // Before 0803 this stayed pending for ever; now work that can never run is cancelled at the next claim.
+      // Before 0804 this stayed pending for ever; now work that can never run is cancelled at the next claim.
       expect(await claim(id)).toEqual({ refused: true, code: "AUTHORIZATION_REVOKED" });
       expect((await admin.query("SELECT status FROM app.action_outbox WHERE id=$1", [id])).rows[0].status).toBe("cancelled");
       expect((await admin.query("SELECT count(*)::int n FROM app.action_attempt WHERE action_id=$1", [id])).rows[0].n).toBe(0);
@@ -198,7 +198,7 @@ describe("LP-10 real login authority", () => {
     const second = await claim(id); expect(second.attempt).toBe(2); expect(second.token).not.toBe(first.token);
     expect(await complete(id, first.token)).toBe(false); expect(await complete(id, second.token)).toBe(true);
   });
-  describe("C2 (0803): queued work that can never run is cancelled at the next claim", () => {
+  describe("C2 (0804): queued work that can never run is cancelled at the next claim", () => {
     const status = async (id: string) => (await admin.query("SELECT status FROM app.action_outbox WHERE id=$1", [id])).rows[0].status as string;
     const revokedAudits = async (id: string) => (await admin.query("SELECT count(*)::int n FROM app.audit_event WHERE subject_ref=$1 AND event_type='outbox.authorization_revoked'", [id])).rows[0].n as number;
     const attempts = async (id: string) => (await admin.query("SELECT count(*)::int n FROM app.action_attempt WHERE action_id=$1", [id])).rows[0].n as number;
