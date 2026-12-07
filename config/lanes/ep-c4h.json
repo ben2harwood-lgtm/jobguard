@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4h": {
+      "branches": [
+        "claude/ep-c4h-41auxy"
+      ],
+      "note": "EP-C4 hardening (#1213 Neon LATER 1-2, #1291 pre-review P2-2). Migration 0802 replaces identity.operative_issue_code (operative_roles feature recheck), identity.operative_redeem_begin (NULL ip limit refused) and identity.operative_site_session_end (early exit without a link). Same signatures, owners and ACLs.",
+      "allow": [
+        "packages/db/migrations/0802_operative_access_hardening.sql",
+        "packages/db/test/migration-proofs/0802_operative_access_hardening.proof.json",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/test/c4-operative-access.integration.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "packages/db/test/purchase-order-audit.integration.test.ts"
+      ]
+    }
+  }
+}

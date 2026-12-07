@@ -518,6 +518,9 @@ describe("approve -> duplicate -> unlink restores the effective state", () => {
     expect((await c.admin.query("SELECT kind FROM app.extra_event WHERE tenant_id=$1 AND variation_id=$2 ORDER BY sequence DESC LIMIT 1", [w.p.tenantId, s.extraId])).rows).toEqual([{ kind: "duplicate" }]);
     expect((await c.admin.query("SELECT app.xa_latest_kind($1,$2,$3) k", [w.p.tenantId, s.jobId, s.extraId])).rows).toEqual([{ k: "approved" }]);
     expect(await itemOf(fin, s.extraId)).toMatchObject({ state: "approved_not_exported", ownerRoles: ["finance"], nextAction: "export" });
+    // #1273 LATER: the unlink restored this state, so the item's age counts from the unlink, not from the earlier approval.
+    const unlinkedAt = (await c.admin.query("SELECT server_recorded_at FROM app.extra_duplicate_link WHERE tenant_id=$1 AND duplicate_id=$2 AND kind='unlink'", [w.p.tenantId, s.extraId])).rows[0].server_recorded_at as Date;
+    expect((await itemOf(fin, s.extraId))?.stateSince).toBe(unlinkedAt.toISOString());
     expect(await itemOf(fin, s.extraId, { states: ["approved_not_exported"] })).toBeDefined();
     const asked = await all(fin, s.jobId, s.extraId).asked();
     expect(asked).toMatchObject({ approvedNetPence: 40000, pendingNetPence: null });

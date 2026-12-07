@@ -22,6 +22,7 @@ vi.mock("react", async original => ({ ...await original<typeof React>(), ...hook
 // These panels own separate fetching and do not participate in pricing.
 vi.mock("./must-decide", () => ({ MustDecide: () => null }));
 vi.mock("./duplicate-candidates", () => ({ DuplicateCandidates: () => null }));
+vi.mock("./request-evidence", () => ({ RequestEvidence: () => null }));
 vi.mock("../../northside/northside-practice", () => ({ NorthsidePractice: () => null }));
 beforeEach(() => {
   hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
