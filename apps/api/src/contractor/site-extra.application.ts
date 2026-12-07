@@ -2,8 +2,8 @@ import { extraProceed } from "@jobguard/db";
 import { recordExtraProceedV1 } from "@jobguard/core";
 import type { Pool } from "pg";
 import { z } from "zod";
-import { parseOfflineIntentV1, SiteExtraError, logSiteExtraV1, logSiteExtraV3, logSiteExtraV4, siteExtraLoggedV4, siteExtraLoggedV1, siteExtraLoggedV3, siteExtraFailureV1, siteExtraHttpStatus, siteExtraContentSha256V1 } from "@jobguard/core";
-import { derivedUuid, ExtraApprovalError, ExtraApprovalRepository, ContractorEntitlementAuthorityRepository, ContractorRepository, SiteExtraRepository, WatchdogError, contractorSessionContext, type AuthenticatedMembership, type VerifiedTenantContext } from "@jobguard/db";
+import { parseOfflineIntentV1, sitePhotoRequestV1, sitePhotoV1, SiteExtraError, logSiteExtraV1, logSiteExtraV3, logSiteExtraV4, siteExtraLoggedV4, siteExtraLoggedV1, siteExtraLoggedV3, siteExtraFailureV1, siteExtraHttpStatus, siteExtraContentSha256V1 } from "@jobguard/core";
+import { derivedUuid, attachSitePracticePhoto, SitePracticePhotoError, ExtraApprovalError, ExtraApprovalRepository, ContractorEntitlementAuthorityRepository, ContractorRepository, SiteExtraRepository, WatchdogError, contractorSessionContext, type AuthenticatedMembership, type VerifiedTenantContext } from "@jobguard/db";
 import { workOrderPrincipalV1 } from "./work-order.contracts.js";
 import { recordSiteSupervisorQueryV1, siteSupervisorQueryV1, siteSupervisorQueriesV1, sorSiteExtraSubmittedV2, SorSiteExtraError, parseLogSorSiteExtra, parseOrderCheckQuery, parseSorItemsQuery, siteOrderCheckV1, siteSorItemsV1, siteSorRecentItemsV1, sorSiteExtraFailureV1, sorSiteExtraHttpStatus, sorSiteExtraLoggedV1 } from "@jobguard/core";
 import { SiteVisitRepository } from "@jobguard/db";
@@ -74,6 +74,30 @@ export class SiteExtraApplication {
   } catch (error) {
    if (error instanceof SiteExtraError || error instanceof WatchdogError) throw error;
    if ((error as { code?: string } | null)?.code === "UNAUTHENTICATED") throw new SiteExtraError("UNAUTHENTICATED");
+   throw new SiteExtraError("SITE_EXTRA_UNAVAILABLE");
+  }
+ }
+ /** C4c (plan #1290): the practice photo `/site/extra` attaches before a log, for any synthetic company, under the contractor
+  * practice session (a code-signed operative included). Same order as `log`: mode, principal, session, input, path, context;
+  * the job gate and the evidence steps are `attachSitePracticePhoto` (packages/db). Every job refusal answers NOT_FOUND. */
+ async attachPracticePhoto(principal: unknown, jobId: string, raw: unknown) {
+  assertSiteExtraMode();
+  const session = workOrderPrincipalV1.safeParse(principal); if (!session.success) throw new SiteExtraError("UNAUTHENTICATED");
+  try {
+   const member = await new ContractorRepository(this.pool).resolveSession(session.data.sessionId);
+   const body = sitePhotoRequestV1.safeParse(raw); if (!body.success) throw new SiteExtraError("INVALID_COMMAND");
+   const job = z.guid({ error: "Invalid uuid" }).safeParse(jobId);
+   if (!job.success) throw new SiteExtraError("NOT_FOUND");
+   if (body.data.jobId.toLowerCase() !== job.data.toLowerCase()) throw new SiteExtraError("INVALID_COMMAND");
+   await this.requireSiteOrigin(session.data.sessionId);
+   const context = await this.resolveContext(session.data.sessionId, member);
+   const photo = await attachSitePracticePhoto(this.pool, context, member.membershipId, job.data);
+   return sitePhotoV1.parse({ version: "site-photo.v1", environment: "synthetic_demo", realExternalActions: 0, ...photo,
+    shownContentSha256: siteExtraContentSha256V1({ jobId: job.data, description: body.data.description, note: body.data.note, photoSha256: photo.photoSha256 }) });
+  } catch (error) {
+   if (error instanceof SiteExtraError || error instanceof WatchdogError) throw error;
+   if ((error as { code?: string } | null)?.code === "UNAUTHENTICATED") throw new SiteExtraError("UNAUTHENTICATED");
+   if (error instanceof SitePracticePhotoError) throw new SiteExtraError("NOT_FOUND");
    throw new SiteExtraError("SITE_EXTRA_UNAVAILABLE");
   }
  }

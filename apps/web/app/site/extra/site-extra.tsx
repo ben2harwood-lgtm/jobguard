@@ -15,6 +15,11 @@ type Extra = { extraId: string; jobId: string; orderReference: string; descripti
 const workLabels = { not_started: "Not started", under_way: "Under way", finished: "Finished" } as const;
 const labels: Record<string, string> = { logged: "Logged - waiting for a price and approval", awaiting_approval: "Waiting for approval", approved: "Approved", rejected: "Not approved" };
 
+/** C4c: the Northside demo keeps its own photo route; any other company's session uses the contractor site-photo route. */
+export function sitePhotoRequest(northside: boolean, words: { jobId: string; description: string; note: string }): { url: string; body: string } {
+  return northside ? { url: "/api/northside/photo", body: JSON.stringify({ version: "northside-command.v1", ...words }) }
+    : { url: `/api/contractor/jobs/${encodeURIComponent(words.jobId)}/site-photo`, body: JSON.stringify({ version: "site-photo-request.v1", ...words }) };
+}
 /** The operative's extra form: description, practice photo, the resident's confirmation, then log. Mobile first, plain, labelled. */
 export function SiteExtra() {
   const [jobs, setJobs] = useState<Job[] | null>(null), [extras, setExtras] = useState<Extra[]>([]), [error, setError] = useState(""), [done, setDone] = useState(""), [busy, setBusy] = useState(false);
@@ -23,7 +28,7 @@ export function SiteExtra() {
   const attempt = useRef<string | null>(null), pending = useRef(false);
   const [sorCode, setSorCode] = useState(""), [quantity, setQuantity] = useState("1"), [visitId, setVisitId] = useState<string | null>(null);
   const [check, setCheck] = useState<SiteOrderCheck["orderCheck"] | null>(null);
-  const [operative, setOperative] = useState(false);
+  const [operative, setOperative] = useState(false), [northside, setNorthside] = useState(true);
   const [supervisor, setSupervisor] = useState(false), [queries, setQueries] = useState<Array<ReturnType<typeof siteSupervisorQueryV1.parse>>>([]), [queryReadError, setQueryReadError] = useState("");
   const [workStatus, setWorkStatus] = useState<"" | keyof typeof workLabels>("");
   const [workStatements, setWorkStatements] = useState<NonNullable<ReturnType<typeof siteSupervisorQueriesV1.parse>["workStatuses"]>>([]);
@@ -44,9 +49,12 @@ export function SiteExtra() {
     setLoadState("loading"); setError("");
     try {
       const [j, e] = await Promise.all([fetch("/api/contractor/site/jobs", { cache: "no-store" }), fetch("/api/northside/extras", { cache: "no-store" })]);
-      if (j.status === 401 || e.status === 401) throw new Error("Sign in to the practice first (open the practice hub).");
-      if (!j.ok || !e.ok) throw new Error(`Jobs and extras could not load (jobs: ${j.status}; extras: ${e.status}).`);
-      const jobsBody = await j.json(), extrasBody = await e.json();
+      if (j.status === 401) throw new Error("Sign in to the practice first (open the practice hub).");
+      // C4c: a signed-in member of a company other than the Northside demo has site jobs but no Northside extras list.
+      const northside = e.status !== 401;
+      if (!j.ok || (northside && !e.ok)) throw new Error(`Jobs and extras could not load (jobs: ${j.status}; extras: ${e.status}).`);
+      const jobsBody = await j.json(), extrasBody = northside ? await e.json() : { role: null, extras: [] };
+      setNorthside(northside);
       if (!Array.isArray(jobsBody.jobs) || !Array.isArray(extrasBody.extras)) throw new Error("Jobs and extras returned an unreadable response.");
       setSupervisor(extrasBody.role === "supervisor"); setOperative(extrasBody.role === "operative");
       setJobs(jobsBody.jobs.map((x: Job) => ({ jobId: x.jobId, reference: x.reference, openVisitId: x.openVisitId, lastCompletedVisit: x.lastCompletedVisit ?? null }))); setExtras(extrasBody.extras); setLoadState("ready");
@@ -74,7 +82,9 @@ export function SiteExtra() {
   async function attach() {
     setBusy(true); setError("");
     try {
-      const r = await fetch("/api/northside/photo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: "northside-command.v1", jobId, description: sorCode ? description : "Generated practice photo", note: sorCode ? note : "Attach a generated practice photo" }) });
+      const words = { jobId, description: sorCode ? description : "Generated practice photo", note: sorCode ? note : "Attach a generated practice photo" };
+      const request = sitePhotoRequest(northside, words);
+      const r = await fetch(request.url, { method: "POST", headers: { "content-type": "application/json" }, body: request.body });
       const body = await r.json(); if (!r.ok) throw new Error(`The practice photo could not be attached (${body.code}).`);
       // Free-text words stay on this device until Log extra. Bind the reviewed
       // field values to the returned photo hash; the log verifies it server-side.
@@ -129,7 +139,7 @@ export function SiteExtra() {
           <div className={styles.actions}><button disabled={busy || !confirmed || !workStatus} onClick={() => void log()}>Log extra</button></div></>}
     </section>}
     <section className={styles.card} aria-label="My extras"><h2>My extras</h2>
-      {loadState !== "ready" ? <p>{loadState === "loading" ? "Loading extras…" : "Extras are unavailable."}</p> : extras.length === 0 ? <p>None yet.</p> : <ul>{extras.map(x => <li key={x.extraId} data-testid="my-extra"><strong>{x.orderReference}</strong>: {x.description} <span className={styles.pill} data-testid="my-extra-state">{x.outcome ? labels[x.outcome] ?? x.outcome : labels[x.state] ?? x.state}</span>{x.quotedPence !== null && <> · price {pounds(x.quotedPence)}</>}{x.hasPhoto && " · photo"}{x.residentConfirmed && " · resident confirmed"}{supervisor && workStatements.filter(statement => statement.extraId === x.extraId).map(statement => <p key={statement.extraId}>Operative statement: {workLabels[statement.workStatus]} · operative {statement.operativeMembershipId} · recorded {statement.recordedAt}. Work timing and any preapproval breach remain separate; later approval does not erase a breach.</p>)}{(operative || supervisor) && <ExtraProceed jobId={x.jobId} extraId={x.extraId} canRecord={operative} />}</li>)}</ul>}
+      {loadState !== "ready" ? <p>{loadState === "loading" ? "Loading extras…" : "Extras are unavailable."}</p> : !northside ? <p data-testid="my-extras-elsewhere">Your logged extras are not listed on this screen yet.</p> : extras.length === 0 ? <p>None yet.</p> : <ul>{extras.map(x => <li key={x.extraId} data-testid="my-extra"><strong>{x.orderReference}</strong>: {x.description} <span className={styles.pill} data-testid="my-extra-state">{x.outcome ? labels[x.outcome] ?? x.outcome : labels[x.state] ?? x.state}</span>{x.quotedPence !== null && <> · price {pounds(x.quotedPence)}</>}{x.hasPhoto && " · photo"}{x.residentConfirmed && " · resident confirmed"}{supervisor && workStatements.filter(statement => statement.extraId === x.extraId).map(statement => <p key={statement.extraId}>Operative statement: {workLabels[statement.workStatus]} · operative {statement.operativeMembershipId} · recorded {statement.recordedAt}. Work timing and any preapproval breach remain separate; later approval does not erase a breach.</p>)}{(operative || supervisor) && <ExtraProceed jobId={x.jobId} extraId={x.extraId} canRecord={operative} />}</li>)}</ul>}
     </section>
     {supervisor && <section className={styles.card} aria-label="Supervisor questions"><h2>Questions on this job</h2>
       <p>These are within the order. No extra or price was created. Resolving questions is not available yet.</p>
