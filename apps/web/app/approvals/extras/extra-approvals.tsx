@@ -169,7 +169,8 @@ export function ExtraApprovals() {
         <p>{x.note}</p>
         <p><span className={styles.pill} data-testid="extra-state">{status}</span> {x.hasPhoto && "Photo attached · "}{x.residentConfirmed && "Resident confirmed · "}{(x.netPence ?? x.quotedPence) !== null && <span data-testid="extra-amount">{pounds((x.netPence ?? x.quotedPence)!)}</span>}</p>
         {x.steps.length > 0 && <ol className={styles.steps} data-testid="extra-steps">{x.steps.map(s => <li key={s.index}>{s.role.replace("_", " ")}: {s.done ? "done" : x.outcome ? "-" : "waiting"}</li>)}</ol>}
-        {x.requestId !== null && <RequestEvidence key={x.requestId} jobId={x.jobId} extraId={x.extraId} requestId={x.requestId} />}
+        {/* Finance holds a tenant-wide grant, not job cover, so the evidence read refuses it: no button it cannot use. */}
+        {x.requestId !== null && role !== "finance" && <RequestEvidence key={x.requestId} jobId={x.jobId} extraId={x.extraId} requestId={x.requestId} />}
         {role === "surveyor" && x.state === "logged" && x.quotedPence === null && rates[x.jobId] && <div>
           <div className={styles.row}><label htmlFor={`rate-${x.extraId}`}>Rate card item</label><select id={`rate-${x.extraId}`} value={card.code} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, code: e.target.value } })}>{rates[x.jobId]!.map(r => <option key={r.code} value={r.code}>{r.code} - {r.description} ({pounds(r.ratePence)} per {r.unit})</option>)}</select></div>
           <div className={styles.row}><label htmlFor={`qty-${x.extraId}`}>Quantity measured</label><input id={`qty-${x.extraId}`} inputMode="numeric" value={card.quantity} onChange={e => setPick({ ...pick, [x.extraId]: { ...card, quantity: e.target.value } })} /></div>
