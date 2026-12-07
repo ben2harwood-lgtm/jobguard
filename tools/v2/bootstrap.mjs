@@ -125,7 +125,9 @@ try {
   await client.query(readFileSync(new URL("./migrations/2159_v2_fact_reply_firm_lock.sql", import.meta.url), "utf8"));
   // V2-K8 hire records (2176), firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2176_v2_hire.sql", import.meta.url), "utf8"));
-  // V2-B1A walk session record (2186), after K8 2176; its firm lock follows FL-1's rule.
+  // V2-K6A inbound fixture routing (2184), after K8 2176; app.v2_inbound_item locks its firm_key (FL-K6).
+  await client.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
+  // V2-B1A walk session record (2186), after K6A 2184; its firm lock follows FL-1's rule.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2186_v2_walk_record.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
