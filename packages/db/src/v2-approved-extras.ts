@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 /**
  * V2-K5A-1: the one "approved extras total" rule. Each variation counts once, at its latest approved
  * revision, whatever its origin (including none). The approval must match its revision's id, number,
- * content hash and signed amount. $1 is the tenant, $2 the job. K10 switches to this in K5A-1-T.
+ * content hash and signed amount. $1 is the tenant, $2 the job. K10 job profit uses it too.
  */
 export const approvedExtrasTotalSql = `
   SELECT COALESCE(sum(latest.pence), 0)::bigint AS pence FROM (
