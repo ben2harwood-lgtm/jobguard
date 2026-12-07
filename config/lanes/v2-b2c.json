@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-b2c": {
+      "branches": [
+        "claude/project-thread-trp08u-b2c"
+      ],
+      "note": "V2-B2C (Q102): kill and resume an offline capture. Encrypted queue survives a kill, resumes from the server's offset, one restart for an expired session, can't-be-sent items kept until two confirmations. Synthetic adapter, camera held, no migration.",
+      "allow": [
+        "apps/mobile/src/capture-upload.ts",
+        "apps/mobile/src/encrypted-media.ts",
+        "apps/mobile/src/kill-resume.test.ts",
+        "packages/core/src/offline-capture.test.ts",
+        "packages/core/src/offline-capture.ts",
+        "packages/db/test/evidence.integration.test.ts"
+      ]
+    }
+  }
+}

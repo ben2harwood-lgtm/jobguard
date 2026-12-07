@@ -66,7 +66,7 @@ const supplierLineReplayCase = { key: "/api/jobs/[id]/supplier-lines", registry:
 // generic dispatcher. Its exact replay, changed-request conflict and cross-kind ID
 // conflicts execute in real-gap-proof-by-trade.integration.test.ts.
 const proofStatementReplayCase = { key: "proof.statement", registry: ["/api/jobs/[id]/proof#answer_statement", "command:proof.statement"] };
-// QW-4 snag commands (V2-G1, migration 2169) are answered once by their checked routines (app.snag_command) and the evidence finalize
+// QW-4 snag commands (V2-G1, migration 2182) are answered once by their checked routines (app.snag_command) and the evidence finalize
 // command; V2-G1 register commands answer once by command id in app.v2_snag_owner, app.v2_snag_event_person and app.v2_snag_agreed.
 // Both live only in the V2 database: exact replay and a changed-request conflict execute in tools/v2/seed.integration.test.mjs.
 const snagReplayCase = { key: "/api/jobs/[id]/snags", registry: ["/api/jobs/[id]/snags", "/api/jobs/[id]/snags/[snagId]/events", "/api/jobs/[id]/snags/[snagId]/photos",

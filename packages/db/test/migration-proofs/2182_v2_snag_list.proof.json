@@ -1,5 +1,5 @@
 {
-  "migration": "2170_v2_snag_register.sql",
+  "migration": "2182_v2_snag_list.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []

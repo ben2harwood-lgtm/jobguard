@@ -1,4 +1,4 @@
-# 2169 · V2 snag list
+# 2182 · V2 snag list
 
 Main's QW-4 snag list (0782, as of fba098467) on JobGuard Ultimate, without
 SYNC-1. The checked V2 bootstrap applies it after the V2 firm lock on `app.job`
@@ -22,7 +22,7 @@ changes:
    visible job, like 2126.
 3. Re-runnable: tables are `IF NOT EXISTS`, routines `CREATE OR REPLACE`, and
    policies and triggers are dropped before they are made. If main's 0782 later
-   reaches this database it runs first, and 2169 then only swaps the actor
+   reaches this database it runs first, and 2182 then only swaps the actor
    check and adds the firm lock.
 
 Row security is forced. The runtime reads only; every write is one of 0782's
