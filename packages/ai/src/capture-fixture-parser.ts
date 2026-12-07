@@ -1367,6 +1367,9 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       // Pre-review #1314 P2-2: "£420 labour plus £85 paint, so £505" is a whole; "plus", VAT or a deposit only after it is not.
       && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|balance|outstanding|remaining|owing|owed|due|paid|leaves?|left)\b/iu.test(window.slice(Math.max(0, amount.index - 30), amount.index))
       // Desktop review #1314 round 2: "with VAT it comes to £192" is a gross figure; a whole said with VAT stays open.
+      // Desktop review #1314 round 4: a deposit or payment said before it ("deposit £10, so £150 on completion") makes it
+      // a staged payment, never the work's whole.
+      && !paymentWords.test(window.slice(0, amount.index))
       && !/\bvat\b|\bv\.\s?a\.\s?t\b/iu.test(window.slice(0, amount.index)) && !grossVatBefore.test(window.slice(0, amount.index))
       && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|v\.\s?a\.\s?t|deposit|balance|outstanding|remaining|owing|owed|due|paid|left|to\s+pay)\b/iu.test(window.slice(amount.index + amount.text.length))).at(-1);
     for (const [other, row] of out.entries()) {
@@ -1378,10 +1381,12 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     out[index] = { ...line, unitPricePence: whole
       ? { value: whole.pence, provenance: extracted(at + whole.index, whole.text.length) }
       : { value: null, provenance: defaulted("Said in parts (labour, materials …); never one half") } };
-    const quoted = window.trim().slice(0, 400);
+    // Desktop review #1314 round 4: the excerpt is budgeted so the whole question fits the 500-character proposal limit.
+    const partsAsk = "”. That price is said in parts (labour, materials …): what is the whole price for this work? Confirm before quoting.";
+    const quoted = [...window.trim()].slice(0, 500 - "You said “".length - partsAsk.length).join("");
     if (!whole && !asked.has(quoted)) {
       asked.add(quoted);
-      ask(`You said “${quoted}”. That price is said in parts (labour, materials …): what is the whole price for this work? Confirm before quoting.`);
+      ask(`You said “${quoted}${partsAsk}`);
     }
   });
   return out;

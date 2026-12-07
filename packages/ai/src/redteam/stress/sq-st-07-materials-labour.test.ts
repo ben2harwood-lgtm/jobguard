@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { savedQuote, type StressCase } from "./saved.js";
+import { extractCaptureFixture } from "../../capture.js";
 
 // SQ-ST-07: a materials or labour half is never saved as the whole line. When the builder says the whole
 // ("so three ninety all in") that figure is the line total; otherwise the line stays open and the builder is asked
@@ -124,3 +125,24 @@ describe("SQ-ST-07 desktop review round 3", () => {
   });
 });
 
+// Desktop review #1314 round 4, narrowed: a deposit or payment said before a "so" figure makes it a staged payment,
+// never the whole; and a long part-price note still opens the draft (its question fits the 500-character limit).
+describe("SQ-ST-07 desktop review round 4", () => {
+  it.each([
+    "Paint the kitchen labour £120, paint's £40, deposit £10, so £150 on completion. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, they've paid £10, so £150. Paint the hall, a hundred pounds.",
+  ])("never promotes a staged payment: %s", async text => {
+    const got = await savedQuote(text);
+    expect(got.lines.map(line => line.total)).not.toContain(15000);
+    expect(got.lines.map(line => line.total)).toContain(10000);
+  });
+  it("opens a long part-price note with every question in the limit", async () => {
+    const spec = "with the walls washed down, every crack filled and sanded, the woodwork keyed and undercoated, the ceiling cut in, "
+      + "the radiators masked, the sockets and switches taped up, the floor sheeted wall to wall";
+    const text = `Paint the kitchen and the back hall ${spec} ${spec}, labour £520 and paint's £140 ${spec} ${spec}.`;
+    const proposal = await extractCaptureFixture("s", text, "sq-st-07-long");
+    expect(proposal.lines.length).toBeGreaterThan(0);
+    for (const question of proposal.questions) expect(question.question.value.length).toBeLessThanOrEqual(500);
+    expect(proposal.questions.some(question => /said in parts/u.test(question.question.value))).toBe(true);
+  });
+});
