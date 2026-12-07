@@ -124,3 +124,28 @@ describe("SQ-ST-09 desktop review round 2", () => {
   });
 });
 
+// Desktop review #1311 round 3: a count before a size in digits ("three 2 gang sockets") is a count, and a lot word that
+// describes the work ("between the pair of windows", "for both bedrooms") never says the price is for all of them.
+describe("SQ-ST-09 desktop review round 3", () => {
+  it.each([
+    ["Fit three 2 gang sockets for £60. Paint the hall for £100.", 6000],
+    ["Fit three shelves between the pair of windows for £120. Paint the hall for £100.", 12000],
+    ["Fit three shelves for both bedrooms for £120. Paint the hall for £100.", 12000],
+  ] as const)("asks in both readers: %s", async (text, pence) => {
+    const got = await savedQuote(text);
+    expect(got.lines.map(line => line.total)).toEqual([null, 10000]);
+    expect(got.questions.join(" / ")).toMatch(/each or for all/u);
+    const job = readSpokenJob("s", text);
+    expect(JSON.stringify(job.questions)).toMatch(/each or for all/u);
+    expect(job.lines.map(line => line.unitPricePence.value)).not.toContain(pence);
+  });
+  it.each([
+    ["Fit two radiators, £300 for the pair. Paint the hall for £100.", 30000],
+    ["Fit two radiators for the pair, £300. Paint the hall for £100.", 30000],
+    ["Fit two radiators for both of them £300. Paint the hall for £100.", 30000],
+    ["Fit a 2 gang socket for £60. Paint the hall for £100.", 6000],
+  ] as const)("keeps a price said for the lot or for one: %s", async (text, pence) => {
+    expect((await savedQuote(text)).lines.map(line => line.total)).toContain(pence);
+  });
+});
+
