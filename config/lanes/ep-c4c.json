@@ -21,7 +21,8 @@
         "apps/web/app/api/contractor/jobs/[id]/site-photo/route.ts",
         "apps/web/app/api/contractor/jobs/[id]/site-photo/route.test.ts",
         "apps/web/app/site/extra/site-extra.tsx",
-        "apps/web/app/site/extra/site-extra.test.tsx"
+        "apps/web/app/site/extra/site-extra.test.tsx",
+        "apps/web/e2e/ENT-3.spec.ts"
       ]
     }
   }
