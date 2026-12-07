@@ -1518,6 +1518,25 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
     while (low < high) { const mid = (low + high) >> 1; if (stopAt[mid]! < at) low = mid + 1; else high = mid; }
     return { start: low > 0 ? stopAt[low - 1]! + 1 : 0, end: low < stopAt.length ? stopAt[low]! : text.length };
   };
+  // #1315 desktop r3 P1-1: three-letter names count ("hob", "tap", "bin"); filler words do not.
+  const stem = (words: string) => (words.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(word => !revisedFiller.has(word)).map(word => word.replace(/(?:ing|s)$/u, ""));
+  // #1315 desktop r3 P1-2: a row's words include the room heading said just before it ("Kitchen. Fit door £100").
+  // Worked out once per row (long notes stay linear).
+  const ends = rows.map(line => line.start >= 0 ? line.start + line.description.length : -1);
+  const wordsOf = new Map<number, string[]>();
+  const order = rows.flatMap((line, at) => line.start >= 0 ? [at] : []).sort((a, b) => rows[a]!.start - rows[b]!.start);
+  const position = new Map(order.map((at, place) => [at, place]));
+  const rowWords = (at: number) => {
+    const cached = wordsOf.get(at);
+    if (cached) return cached;
+    const row = rows[at]!;
+    let before = -1;
+    for (const [other, line] of rows.entries()) if (line.start >= 0 && line.start < row.start && ends[other]! > before) before = ends[other]!;
+    const heading = text.slice(Math.max(before, row.start - 60, 0), row.start);
+    const words = [...stem(row.description), ...stem(heading.replace(/^[^.!?\n;]*[.!?\n;]?/u, before < 0 ? "$&" : ""))];
+    wordsOf.set(at, words);
+    return words;
+  };
   for (const cue of text.matchAll(revisedCue)) {
     // Linear on long notes: sentence bounds come from stop positions found once, and every slice is capped.
     const { start: sentenceStart, end: sentenceEnd } = sentenceOf(cue.index);
@@ -1530,11 +1549,13 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
     if (/^i['’]?ll\s+(?:have\s+to\s+)?check/iu.test(cue[0]) && !/^\W*(?:(?:my|the|on|with)\s+)*(?:price|prices|pricing|figure|figures|sheet|notes|list|book|rates?)\b/iu.test(after)
       && !/\bor\s+(?:was\s+it|is\s+it|maybe|say|more\s+like)\b/iu.test(text.slice(Math.max(sentenceStart, cue.index - 120), cue.index))) continue;
     // A changed price needs a new figure in the same clause; "or was it…" / "I'll check" is unsure on its own.
-    if (!unsure && !revisedNumber.test(after) && !amounts(after).length) continue;
+    // Read once per cue and reused (#1315 LATER: one amounts() scan per cue).
+    const afterAmounts = amounts(after.slice(0, 120));
+    if (!unsure && !revisedNumber.test(after) && !afterAmounts.length) continue;
     // #1315 desktop r2 P2: "Or maybe Tuesday" is unsure about something else; an "or…" cue needs a figure or a price word.
-    if (/^or\b/iu.test(cue[0]) && !revisedNumber.test(after) && !amounts(after).length && !/\b(?:price|figure|cost|quid|pounds?|grand)\b/iu.test(after)) continue;
+    if (/^or\b/iu.test(cue[0]) && !revisedNumber.test(after) && !afterAmounts.length && !/\b(?:price|figure|cost|quid|pounds?|grand)\b/iu.test(after)) continue;
     // The new figure follows the cue closely ("Sorry, three hundred and forty", "No sorry, materials one hundred and sixty").
-    const firstFigure = Math.min(...[after.search(revisedNumber), amounts(after)[0]?.index ?? -1].filter(at => at >= 0));
+    const firstFigure = Math.min(...[after.search(revisedNumber), afterAmounts[0]?.index ?? -1].filter(at => at >= 0));
     if (!unsure && (after.slice(0, firstFigure).match(/[\p{L}\d'’]+/gu)?.length ?? 0) > 8) continue;
     // "make it watertight for £250" is work; "make it £450" is a price. The new figure must come straight after.
     if (/^make\s+/iu.test(cue[0]) && !/^\s*(?:£|\d|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b)/iu.test(after)) continue;
@@ -1543,7 +1564,8 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
     // A discount is SQ-ST-04's, and "like I said" repeats the price.
     if (/\b(?:off|percent|per\s+cent|discount|like\s+i\s+said|as\s+i\s+said|same\s+as\s+before)\b|%/iu.test(after)) continue;
     if (newWorkAfterCue.test(after.slice(0, Math.max(0, after.search(revisedNumber))))) continue;
-    const said = text.slice(sentenceStart, sentenceEnd).trim();
+    // Capped around the cue: a run-on note can be one 50,000-character sentence.
+    const said = text.slice(Math.max(sentenceStart, cue.index - 400), Math.min(sentenceEnd, cue.index + 400)).trim();
     // Not a price change: a figure for the lot, a total worked out ("that's £475, call it £450"), "same price",
     // or a count or measure ("it's thirty metres, not forty").
     // #1315 desktop r3 P1-3: "Knock the kitchen door down to £90 all in" names its row, so "all in" does not make it the lot.
@@ -1561,26 +1583,20 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
       index = rows.findIndex(line => line.start >= 0 && label.test(text.slice(Math.max(0, line.start - 12), line.start + line.description.length)));
     } else {
       // The row said nearest before the cue (priced or not), whose own price is the last figure before the cue.
-      const nearest = rows.flatMap((line, at) => line.start >= 0 && line.start < cue.index ? [at] : []).sort((a, b) => rows[b]!.start - rows[a]!.start)[0];
+      // Rows in source order, found by binary search (linear on long notes).
+      let low = 0, high = order.length;
+      while (low < high) { const mid = (low + high) >> 1; if (rows[order[mid]!]!.start < cue.index) low = mid + 1; else high = mid; }
+      const nearest = low > 0 ? order[low - 1] : undefined;
       if (nearest === undefined) continue;
       index = nearest;
       const near = rows[nearest]!;
       // "Sorry, doors are £75 a door": the change names other work said earlier, not this row.
-      // #1315 desktop r3 P1-1: three-letter names count ("hob", "tap", "bin"); filler words do not.
-      const stem = (words: string) => (words.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(word => !revisedFiller.has(word)).map(word => word.replace(/(?:ing|s)$/u, ""));
-      // #1315 desktop r3 P1-2: a row's words include the room heading said just before it ("Kitchen. Fit door £100").
-      const rowWords = (at: number) => {
-        const row = rows[at]!;
-        const before = rows.map(line => line.start >= 0 && line.start < row.start ? line.start + line.description.length : -1).reduce((a, b) => Math.max(a, b), -1);
-        const heading = text.slice(Math.max(before, row.start - 60, 0), row.start);
-        return [...stem(row.description), ...stem(heading.replace(/^[^.!?\n;]*[.!?\n;]?/u, before < 0 ? "$&" : ""))];
-      };
       const named = stem(after.slice(0, Math.max(0, after.search(revisedNumber))) + " " + (near.start < sentenceStart ? text.slice(Math.max(sentenceStart, cue.index - 200), cue.index) : "") + " " + (/^knock\s+(?:the\s+)?(.+?)\s+down\s+to$/iu.exec(cue[0])?.[1] ?? ""));
       // #1315 desktop P1-1: "Knock the kitchen door down to £90" with a kitchen and a lounge door: the row that says
       // every named word wins over the nearest one; when no row says them all and several say some, nothing is guessed.
       // r2 P1-1: names are resolved before the nearest row's own checks, so an unpriced nearest row does not hide them.
-      const earlier = rows.flatMap((line, at) => line.start >= 0 && line.start < cue.index ? [at] : []);
-      const vocabulary = new Set(earlier.flatMap(at => rowWords(at)));
+      const earlier = named.length ? order.slice(0, low) : [];
+      const vocabulary = named.length ? new Set(earlier.flatMap(at => rowWords(at))) : new Set<string>();
       const saidWords = named.filter(word => vocabulary.has(word));
       // Rounding ("I'll round that down to nineteen hundred") changes the last figure said, never a row named further back.
       if (saidWords.length && !/^(?:(?:i['’]?ll\s+)?round|call\s+it)/iu.test(cue[0])) {
@@ -1596,7 +1612,8 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
       const row = rows[index]!;
       const between = cue.index - row.start <= 600 ? text.slice(row.start, cue.index) : "";
       // The target's price was said before the cue: the last figure in its own words up to the next row (or the cue).
-      const nextStart = rows.map(line => line.start).filter(start => start > row.start).reduce((a, b) => Math.min(a, b), cue.index);
+      const following = order[(position.get(index) ?? order.length) + 1];
+      const nextStart = following === undefined ? cue.index : Math.min(cue.index, rows[following]!.start);
       const own = text.slice(row.start, Math.min(nextStart, cue.index));
       const lastAmount = amounts(own).at(-1);
       const last = lastAmount?.pence;
@@ -1605,7 +1622,7 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
     }
     if (index === undefined || index < 0 || rows[index]!.pence === null) continue;
     // A repeat of the same price ("Item one again, that's three fifty for the doors") changes nothing.
-    const sayAgain = amounts(after).filter(amount => !/\bnot\s*$/iu.test(after.slice(0, amount.index))).map(amount => amount.pence);
+    const sayAgain = afterAmounts.filter(amount => !/\bnot\s*$/iu.test(after.slice(0, amount.index))).map(amount => amount.pence);
     const figures = sayAgain.length ? sayAgain : [spokenRunPence(after)];
     const kept = rows[index]!;
     if (figures.every(figure => figure === kept.pence || figure === kept.pence! * kept.count)) continue;
