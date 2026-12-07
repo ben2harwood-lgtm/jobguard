@@ -340,7 +340,7 @@ export class SiteExtraRepository {
  async sorItems(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, rawQuery: unknown): Promise<{ sorVersionId: string; items: Array<{ code: string; description: string; unit: string }>; truncated: boolean }> {
   const query = parseSorItemsQuery(rawQuery);
   if (!z.guid({ error: "Invalid uuid" }).safeParse(jobId).success) throw new SorSiteExtraError("NOT_FOUND");
-  const authority = await this.sorAuthority(context, actor, jobId);
+  const authority = await this.sorAuthority(context, actor, jobId, true);
   if ("code" in authority) throw new SorSiteExtraError(authority.code);
   const tenant = context.tenantId.toLowerCase();
   return withTenant(this.pool, context, async db => {
@@ -352,7 +352,7 @@ export class SiteExtraRepository {
  /** Recent codes belong to the authenticated actor, never to a request-selected membership. */
  async sorRecentItems(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string) {
   if (!z.guid({ error: "Invalid uuid" }).safeParse(jobId).success) throw new SorSiteExtraError("NOT_FOUND");
-  const authority = await this.sorAuthority(context, actor, jobId);
+  const authority = await this.sorAuthority(context, actor, jobId, true);
   if ("code" in authority) throw new SorSiteExtraError(authority.code);
   const tenant = context.tenantId.toLowerCase();
   return withTenant(this.pool, context, async db => {
@@ -365,7 +365,7 @@ export class SiteExtraRepository {
  async orderCheck(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, rawQuery: unknown): Promise<SiteOrderCheck["orderCheck"]> {
   const query = parseOrderCheckQuery(rawQuery);
   if (!z.guid({ error: "Invalid uuid" }).safeParse(jobId).success) throw new SorSiteExtraError("NOT_FOUND");
-  const authority = await this.sorAuthority(context, actor, jobId);
+  const authority = await this.sorAuthority(context, actor, jobId, true);
   if ("code" in authority) throw new SorSiteExtraError(authority.code);
   const tenant = context.tenantId.toLowerCase();
   return withTenant(this.pool, context, async db => {
