@@ -11169,6 +11169,38 @@ test("Q74-D: the record is append-only for the runtime, and another firm reads n
   assert.equal(seen, 0, "firm B");
 });
 
+test("Q74-D: a crew member of the same firm reads none of the close-out records through any route it has", async () => {
+  const { draftJob, sessionId, cookies, invoiceId, receipts } = await q74bIssued();
+  const events = await q74dEvents(draftJob);
+  assert.ok(events.length >= 3);
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [createHash("sha256").update(sessionId).digest("hex")]);
+  // The MON-8 operative guard refuses an operative outside the old demo database, so this stand-in role flip (and its
+  // undo) runs with the table's triggers off, as the K10 crew fixture does.
+  const setRole = async role => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role = $3 WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member, role]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  const paths = [`/api/jobs/${draftJob}/close-out/account`, `/api/jobs/${draftJob}/practice-feed`, `/api/jobs/${draftJob}/customer-invoices`,
+    receipts, `/api/jobs/${draftJob}/final-account`, `/api/jobs/${draftJob}/final-check`, "/api/contractor/audit-exports", jobsPath];
+  await setRole("operative");
+  try {
+    for (const path of paths) {
+      const body = await (await request(path, { cookies })).text();
+      assert.doesNotMatch(body, /v2\.close_out\./u, path);
+      assert.ok(!body.includes(held.member), `${path} names the person's membership`);
+    }
+  } finally {
+    await setRole("owner");
+  }
+  assert.equal((await request(receipts, { cookies })).status, 200, "restored");
+  assert.ok(invoiceId);
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
