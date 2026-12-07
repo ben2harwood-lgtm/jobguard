@@ -1,0 +1,6 @@
+{
+  "migration": "2205_v2_material_cost.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
