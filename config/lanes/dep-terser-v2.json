@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "dep-terser-v2": {
+      "branches": [
+        "claude/dep-terser-v2"
+      ],
+      "note": "Dependency fix: override terser to 5.51.3 (GHSA-6jpm-p5cq-9q44; the fix is now past the 14-day release-age rule) and drop its audit exception, which expired 6 Dec 2026. node-forge 1.4.4 is only old enough from 7 Dec 05:37 UTC, so its exception (to 10 Dec) stays for a follow-up.",
+      "allow": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "tools/dependency-audit.mjs",
+        "tools/dependency-audit.test.mjs"
+      ]
+    }
+  }
+}
