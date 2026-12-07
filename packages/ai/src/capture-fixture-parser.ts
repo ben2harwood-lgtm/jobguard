@@ -1283,10 +1283,13 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
 // then the stated whole is the line's price.
 const partFigure = `(?:£\\s?\\d[\\d,]*(?:\\.\\d{1,2})?|\\d[\\d,]*(?:\\.\\d{1,2})?|(?:(?:a|an)(?=[\\s-]+(?:hundred|thousand|grand))|one|${numberWord})(?:[\\s-]{1,4}(?:and\\s+|an['’]?\\s+)?(?:${numberWord}|hundred|thousand|grand)){0,8})(?:\\s*(?:pounds?|quid|p)(?![\\p{L}]))?`;
 const partStrong = "(?:labou?r(?:['’]s)?|materials?|parts)";
-const partNoun = "(?:the\\s+)?(?:mortar|grout|adhesive|sealant|sundries|fittings|underlay|beading|sand\\s+and\\s+cement|paint|timber|slabs|consumables|flue\\s+kit|rad|radiator|boiler|socket|fan|valve|laminate|porcelain|channel|unit|tap|laminate)";
+const partNoun = "(?:the\\s+)?(?:mortar|grout|adhesive|sealant|sundries|fittings|underlay|beading|sand\\s+and\\s+cement|paint|timber|slabs|consumables|flue\\s+kit|rad|radiator|boiler|socket|fan|valve|laminate|porcelain|channel|unit|tap)";
 // A noun is a part only when said as one: "the rad itself is £85", "paint's on me at £95", "mortar and that's £30".
 const partBefore = new RegExp(`(?<![\\p{L}])(?:${partStrong}(?:\\s{1,3}(?:is|are|at|of|about|say|could\\s+be)){0,3}|${partNoun}(?:['’]s|\\s+itself(?:\\s+is)?|\\s+(?:is|are)|\\s+and\\s+that['’]?s|\\s+and\\s+(?:sundries|fittings|beading|sealant|adhesive|sand))(?:\\s{1,3}(?:on\\s+me\\s+at|another|about|at)){0,3})[\\s,]{1,4}(?:another\\s+)?${partFigure}`, "giu");
 const partAfter = new RegExp(`${partFigure}\\s{1,3}(?:for\\s+(?:the\\s+)?)?(?:parts|materials|labou?r|in\\s+fittings|for\\s+clips)(?![\\p{L}])`, "giu");
+// A row that begins with a part: "labour's £3,200", "paint's on me at £95", "and materials £40".
+const partLead = new RegExp(`^[\\s,]{0,4}(?:(?:and|plus|then)\\s{1,3})?(?:${partBefore.source}|${partAfter.source})`, "iu");
+const partWord = new RegExp(`(?<![\\p{L}])(?:${partStrong}|${partNoun})(?![\\p{L}])`, "iu");
 const wholeSaid = new RegExp(`(?:\\bso(?:\\s+that['’]?s)?|\\btotal(?:\\s+of)?|\\ball\\s+told|\\btogether|\\bcomes\\s+to|\\bmaking)[\\s,]+(?:it['’]?s\\s+|that['’]?s\\s+)?$`, "iu");
 const figureWords = new RegExp(`(?<![\\p{L}\\d])${partFigure}`, "giu");
 function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, lines: L[],
@@ -1297,9 +1300,10 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
   const ends = [...text.matchAll(/[.!?;\n](?!\d)/gu)].map(match => match.index);
   const asked = new Set<string>();
   // A row that is only another part ("supply and apply, labour's £3,200"), with no spoken correction in it.
-  const partOnly = lines.map(row => { const head = row.description.value.slice(0, 60); spokenCorrection.lastIndex = 0;
-    const part = !spokenCorrection.test(row.description.value) && (partBefore.test(head) || partAfter.test(head));
-    partBefore.lastIndex = 0; partAfter.lastIndex = 0; spokenCorrection.lastIndex = 0; return part; });
+  // Pre-review #1314 P1-1: only a row that STARTS with a part is part-only ("tile the splashback labour £120" is work).
+  const partOnly = lines.map(row => { spokenCorrection.lastIndex = 0;
+    const part = !spokenCorrection.test(row.description.value) && partLead.test(row.description.value.slice(0, 200));
+    spokenCorrection.lastIndex = 0; return part; });
   out.forEach((line, index) => {
     const price = line.unitPricePence;
     const from = startOf(line);
@@ -1308,10 +1312,9 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     // The line's own words: from its description to the end of its sentence, never into the next row's words.
     const sentenceEnd = ends.find(end => end >= span.end) ?? text.length;
     // A following row that is only another part of this price ("paint's on me at £95", "so £635") stays in the window.
-    const fragment = (other: L) => partBefore.test(other.description.value) || partAfter.test(other.description.value)
+    const fragment = (other: L) => partLead.test(other.description.value.slice(0, 200))
       || /^\s*(?:plus|so|and|that['’]?s|labou?r|materials?|parts)\b/iu.test(other.description.value);
-    const next = out.slice(index + 1).find(other => { const start = startOf(other); partBefore.lastIndex = 0; partAfter.lastIndex = 0;
-      const stop = start !== null && start > from && !fragment(other); partBefore.lastIndex = 0; partAfter.lastIndex = 0; return stop; });
+    const next = out.slice(index + 1).find(other => { const start = startOf(other); return start !== null && start > from && !fragment(other); });
     const nextStart = next ? startOf(next)! : undefined;
     // Never back into an earlier row's words, unless that row is only another part ("labour's £3,200" before
     // "the paint and scaffold comes to £1,850, so £5,050 altogether"): the window starts after the last other row.
@@ -1324,6 +1327,12 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     spokenCorrection.lastIndex = 0;
     if (spokenCorrection.test(window) || !partBefore.test(window) && !partAfter.test(window)) { partBefore.lastIndex = 0; partAfter.lastIndex = 0; return; }
     partBefore.lastIndex = 0; partAfter.lastIndex = 0;
+    // Pre-review #1314 P1-1: this row's own price must itself be said as a part ("labour £540"); a row priced as a whole
+    // ("fit outside light £120") next to another job's parts keeps its own price and never takes their whole.
+    const own = { start: span.start - at, end: span.end - at };
+    const saidBefore = amounts(window.slice(0, own.start)).reduce((last, amount) => Math.max(last, amount.index + amount.text.length), 0);
+    if (![...window.matchAll(partBefore), ...window.matchAll(partAfter)].some(match => match.index <= own.start && match.index + match[0].length >= own.end)
+      && !partWord.test(window.slice(saidBefore, own.end))) return;
     // Two figures at least: a part and something else (another part, or a price).
     const figures = [...window.matchAll(figureWords)].filter(match => /\d|pounds?|quid|hundred|thousand|grand|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/iu.test(match[0]));
     // "plus a few quid for clips", "materials I'll price when I've measured": a part said without a figure counts too.
@@ -1331,10 +1340,12 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       || new Set([...window.matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
     if (figures.length < 2 && !unpriced) return;
     const said = amounts(window);
-    const whole = said.filter(amount => amount.pence !== null && wholeSaid.test(window.slice(Math.max(0, amount.index - 30), amount.index))
+    const whole = said.filter(amount => amount.pence !== null && amount.index >= from - at && wholeSaid.test(window.slice(Math.max(0, amount.index - 30), amount.index))
       && said.every(other => other === amount || other.pence === null || other.pence < amount.pence!)
       // "so £2,190, but I'll knock ten percent off": a whole said with a discount, condition or estimate stays open.
-      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|deposit)\b/iu.test(window.slice(Math.max(0, amount.index - 30), amount.index) + window.slice(amount.index + amount.text.length))).at(-1);
+      // Pre-review #1314 P2-2: "£420 labour plus £85 paint, so £505" is a whole; "plus", VAT or a deposit only after it is not.
+      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or)\b/iu.test(window.slice(Math.max(0, amount.index - 30), amount.index))
+      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|deposit)\b/iu.test(window.slice(amount.index + amount.text.length))).at(-1);
     for (const [other, row] of out.entries()) {
       // An earlier row this function already settled keeps its answer.
       if (other === index || other < index && row !== lines[other] || row.unitPricePence.value === null || row.unitPricePence.provenance.kind !== "extracted") continue;

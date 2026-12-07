@@ -45,6 +45,21 @@ describe("SQ-ST-07 part price rules", () => {
     expect(got.questions).toMatch(asked);
   });
 
+  // Pre-review #1314 P1-1: a job said next to another job's parts keeps its own price, never their whole.
+  it.each([
+    ["Bathroom tiling, labour £600, materials £200, total £800, then paint the landing £150.", 15000],
+    ["Tile the splashback labour £120 materials £40 so £160 and fit outside light £120", 12000],
+    ["Fit outside light £120 and tile the splashback labour £120 materials £40 so £160", 12000],
+    ["Tile the splashback, labour £120 and materials £40, so £160, and the hall paint's £90.", 9000],
+    ["Paint kitchen labour £300 and materials £200 so £500 total and paint the hall £400 total", 40000],
+    ["Fit new toilet £150, fit outside light £120, so £270 together, labour £200 materials £70.", 15000],
+    ["Fit new toilet £150, fit outside light £120, plus labour £200 for the bathroom, so £470 all in.", 15000],
+  ] as const)("never moves a stated whole onto another job: %s", async (text, pence) => {
+    const got = await read(text);
+    expect(got.totals).toContain(pence);
+    for (const whole of [80000, 16000, 50000, 27000, 47000]) expect(got.totals).not.toContain(whole);
+  });
+
   it.each([
     ["Fit the architrave, labour only, £120. Paint the hall, a hundred pounds.", 12000],
     ["Supply and fit the radiator, £300. Paint the hall, a hundred pounds.", 30000],
