@@ -384,10 +384,11 @@ describe("M3-5 native synthetic transfers on PostgreSQL", () => {
   const lease = new OfflineCaptureLease(() => 0);
   lease.confirmSignIn(Date.now());
   const auth = { assertCurrent: async () => { await identity.context(credentials); } };
-  const open = (transfer: (raw: unknown) => Promise<unknown>) => {
+  // V2-B2C: a run after a kill passes its own lease (nothing in memory survives a kill, the sign-in check included).
+  const open = (transfer: (raw: unknown) => Promise<unknown>, runLease = lease) => {
    const doc = new WorkspaceDocument(store, partition);
    const media = new EncryptedMediaStore(doc, vault, files, webCryptoMediaCipher(globalThis.crypto.subtle, a => globalThis.crypto.getRandomValues(a)),
-    lease, () => randomUUID(), async bytes => hash(bytes));
+    runLease, () => randomUUID(), async bytes => hash(bytes));
    return { media, driver: new NativeCaptureUpload(doc, auth, { transfer }, async bytes => hash(bytes), media),
     captures: new NativeCaptures(doc, auth, { sha256: async text => hash(Buffer.from(text)) }) };
   };
@@ -397,8 +398,93 @@ describe("M3-5 native synthetic transfers on PostgreSQL", () => {
   const shoot = (media: EncryptedMediaStore, bytes: Uint8Array) => media.capture({ version: "encrypted-photo-capture.v1", environment: "synthetic_demo",
    jobId, sessionId: partition.mobileSessionId, contentType: "image/jpeg", scopeItemId, requestedExpiresAtMs: Date.now() + 48 * 60 * 60 * 1000,
    deviceCapturedAtMs: 0, bytes });
-  return { scopeItemId, disk, keys, events, open, connect, jpeg, shoot, saved: () => JSON.parse(json) };
+  return { scopeItemId, disk, keys, events, open, connect, jpeg, shoot, saved: () => JSON.parse(json),
+   edit: (change: (data: any) => unknown) => { json = JSON.stringify(change(JSON.parse(json))); } }; // eslint-disable-line @typescript-eslint/no-explicit-any
  }
+
+ // V2-B2C (Q102): the app is killed mid-upload. Only the device's encrypted store (SQLCipher row, encrypted chunk files,
+ // key store) survives; a fresh run builds new adapters on it alone and resumes against the real resumable-evidence.v1 route.
+ const killedMidUpload = async (r: Awaited<ReturnType<typeof encryptedRig>>, bytes: Uint8Array, killAtAppend: number) => {
+  const send = r.connect();
+  let appends = 0;
+  const killed = r.open(async raw => (raw as { action: string }).action === "append" && ++appends === killAtAppend
+   ? new Promise<never>(() => undefined) // the process is gone: this call never returns
+   : send(raw));
+  const { mediaId } = await r.shoot(killed.media, bytes);
+  void killed.driver.transfer(mediaId);
+  const committed = (killAtAppend - 1) * 32_768;
+  await vi.waitFor(async () => expect(await send({ version: "native-capture-upload.v1", uploadId: mediaId, jobId, action: "status" }))
+   .toMatchObject({ status: { state: "pending", nextOffset: committed } }), { timeout: 60_000, interval: 100 });
+  expect(r.saved().captures[0].item).toMatchObject({ uploadId: mediaId, status: "uploading" });
+  expect(r.saved().media[0]).toMatchObject({ state: "stored", mediaId });
+  return { mediaId, committed };
+ };
+ // The evidence route's durable record of a finalization is its stored command result (one per confirmed object).
+ const finalizeRecords = async (tenantId: string, evidenceId: string) => (await admin.query<{ n: number }>(
+  "SELECT count(*)::int n FROM app.watchdog_command_result WHERE tenant_id=$1 AND result->>'evidenceId'=$2", [tenantId, evidenceId])).rows[0]!.n;
+
+ it("V2-B2C: killed mid-upload, a fresh run resumes from the server's offset and confirms one object; another firm can't resume it", async () => {
+  const r = await encryptedRig(), bytes = r.jpeg(10 * 32_768, 0x2c);
+  const { mediaId, committed } = await killedMidUpload(r, bytes, 4);
+  // Another firm can't see or move the session, and nothing changes for it.
+  const other = await signUp(), foreign = new NativeCaptureUploadApplication(runtime, other.identity, true);
+  const access = { version: "native-capture-upload.v1", uploadId: mediaId, jobId };
+  for (const action of [{ action: "status" }, { action: "append", offset: committed, bytes: bytes.slice(committed, committed + 32_768) },
+   { action: "finalize", commandId: r.saved().captures[0].upload.finalizeCommandId }])
+   await expect(foreign.transfer(other.credentials, { ...access, ...action })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // The fresh run has no sign-in check yet, so nothing is sent until it has one (decision 4).
+  const runLease = new OfflineCaptureLease(() => 0), resume = vi.fn(r.connect());
+  await expect(r.open(resume, runLease).driver.transfer(mediaId)).rejects.toMatchObject({ code: "SIGN_IN_CHECK_REQUIRED" });
+  expect(resume).not.toHaveBeenCalled();
+  runLease.confirmSignIn(Date.now());
+  const rows = await r.open(resume, runLease).driver.transfer(mediaId);
+  expect(rows[0]).toMatchObject({ uploadId: mediaId, status: "verified", isServerProof: true, jobId, scopeItemId: r.scopeItemId });
+  const calls = resume.mock.calls.map(([raw]) => raw as { action: string; offset?: number });
+  expect(calls[0]).toMatchObject({ action: "status", uploadId: mediaId });
+  expect(calls.some(call => call.action === "begin")).toBe(false);
+  const sent = calls.filter(call => call.action === "append");
+  expect(sent[0]!.offset).toBe(committed); // bytes before the server's confirmed offset are never sent again
+  expect(sent.map(call => call.offset)).toEqual([3, 4, 5, 6, 7, 8, 9].map(i => i * 32_768));
+  const evidence = await admin.query("SELECT id, job_id, sha256, byte_length FROM app.evidence_object WHERE tenant_id=$1 AND job_id=$2 AND sha256=$3",
+   [owner.member.tenantId, jobId, hash(bytes)]);
+  expect(evidence.rows).toEqual([{ id: mediaId, job_id: jobId, sha256: hash(bytes), byte_length: String(bytes.length) }]);
+  expect(await finalizeRecords(owner.member.tenantId, mediaId)).toBe(1);
+  expect(r.saved().media[0]).toMatchObject({ state: "verified_receipt", mediaId, serverVerification: { evidenceId: mediaId } });
+  expect(r.disk.size).toBe(0);
+  expect(r.keys.size).toBe(0);
+  const otherContext = await other.identity.context(other.credentials);
+  await withTenant(runtime, otherContext, async db => {
+   expect((await db.$client.query("SELECT 1 FROM app.evidence_object WHERE upload_id=$1", [mediaId])).rows).toEqual([]);
+   expect((await db.$client.query("SELECT 1 FROM app.audit_event WHERE subject_ref=$1 OR payload::text LIKE '%' || $1 || '%'", [mediaId])).rows).toEqual([]);
+  });
+ }, 180_000);
+
+ it("V2-B2C: a session the server expired while the app was dead restarts once for the same item and gives one object", async () => {
+  const r = await encryptedRig(), bytes = r.jpeg(4 * 32_768, 0x4d);
+  const { mediaId } = await killedMidUpload(r, bytes, 2);
+  // While the app is dead the session's expiry passes: the server row and the phone's copy of the expiry the server gave
+  // at begin both move back by the same amount (the test can't move the server's clock forward instead).
+  const shift = (await admin.query<{ ms: string }>(`UPDATE app.evidence_upload SET expires_at=clock_timestamp() - interval '1 second'
+   WHERE id=$1 RETURNING (extract(epoch FROM expires_at) * 1000)::bigint::text ms`, [mediaId])).rows[0]!.ms;
+  r.edit(data => { data.captures[0].upload.serverExpiresAtMs = Number(shift); return data; });
+  const resume = vi.fn(r.connect());
+  const rows = await r.open(resume).driver.transfer(mediaId);
+  expect(rows[0]).toMatchObject({ uploadId: mediaId, status: "verified", isServerProof: true });
+  const calls = resume.mock.calls.map(([raw]) => raw as { action: string; uploadId: string; offset?: number });
+  const restarted = calls.find(call => call.action === "begin")!.uploadId;
+  expect(restarted).not.toBe(mediaId);
+  expect(calls.map(call => [call.action, call.uploadId === mediaId ? "expired" : "restarted"])).toEqual([["status", "expired"],
+   ["begin", "restarted"], ["status", "restarted"], ...[0, 1, 2, 3].map(() => ["append", "restarted"]), ["finalize", "restarted"]]);
+  expect(calls.find(call => call.action === "append")!.offset).toBe(0);
+  const evidence = await admin.query("SELECT id FROM app.evidence_object WHERE tenant_id=$1 AND sha256=$2", [owner.member.tenantId, hash(bytes)]);
+  expect(evidence.rows).toEqual([{ id: restarted }]);
+  expect((await admin.query("SELECT state FROM app.evidence_upload WHERE id=$1", [mediaId])).rows).toEqual([{ state: "pending" }]);
+  expect(await finalizeRecords(owner.member.tenantId, restarted)).toBe(1);
+  expect(await finalizeRecords(owner.member.tenantId, mediaId)).toBe(0);
+  expect(r.saved().captures[0].item).toMatchObject({ uploadId: mediaId, serverUploadId: restarted, status: "verified" });
+  expect(r.saved().media[0]).toMatchObject({ state: "verified_receipt", mediaId, serverVerification: { evidenceId: restarted, sha256: hash(bytes) } });
+  expect(r.disk.size).toBe(0);
+ }, 180_000);
 
  it("F5 B2B: a 20 MiB encrypted photo resumes after an interruption and verifies once; the camera stays held", async () => {
   const r = await encryptedRig(), bytes = r.jpeg(MEDIA_MAX_BYTES, 0x5a);
