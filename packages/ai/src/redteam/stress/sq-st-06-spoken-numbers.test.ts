@@ -57,6 +57,10 @@ describe("SQ-ST-06 number words", () => {
     "Lead flashing round the chimney, four hundred and seventty-five pounds.",
     "Paint the hall a couple of hundred quid.",
     "Paint the hall a couple hundred pounds.",
+    // Desktop review #1307 round 4: a dialect join before "a" never drops the larger part.
+    "Fit the door for one thousand an' a hunner pounds.",
+    "Fit the door for one thousand an’ a hundred pounds.",
+    "Fit the door for two thousand an a hunner quid.",
     // SQK-10: "n" and "&" still stay open.
     "Skim the front room, that's three hundred n fifty pounds.",
   ])("leaves %s open", async text => {
