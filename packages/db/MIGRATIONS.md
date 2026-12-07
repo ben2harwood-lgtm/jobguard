@@ -1518,6 +1518,16 @@ one added audit-head policy, `lp11_operative_site_head` (`app.lp11_operative_sit
 invalidate-all all end site access too. Forward fix only: a corrective migration can drop the trigger and revoke
 the grant while keeping the links.
 
+### 0802 — C4 hardening: reissue entitlement, redeem limit, cheap end trigger (Enterprise R1 C, RED identity)
+
+`0802_operative_access_hardening.sql` replaces three routines with the same signatures, owners and ACLs.
+`identity.operative_issue_code` now checks `app.mon8_require_feature(owner,'operative_roles')`, as `operative_add` does,
+so no code is reissued after the company's operative entitlement ends. `identity.operative_redeem_begin` refuses a NULL
+`p_ip_limit` (NULL `NOT BETWEEN` is NULL, which skipped the per-address limit for a direct SQL caller; the app always
+sends 1..1000). `identity.operative_site_session_end` (0798's deferred trigger) returns at once when the revoked identity
+session has no linked practice session, before taking any lock. Forward fix only: a corrective migration can restore the
+0797/0798 bodies.
+
 ### 0799 — EP-C2 access removal: queued work that can never run is cancelled (Enterprise R1 C, RED)
 
 `0799_access_removal_claim.sql` replaces `app.claim_worker_action` only, with the same signature, owner,

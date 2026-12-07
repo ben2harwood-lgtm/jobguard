@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-claimed": {
+      "branches": [
+        "claude/ep-claimed-s2upkz"
+      ],
+      "note": "#1150 desktop LATER P2: the entitlement context's claimed figures follow the current price, by the same rule as rateItem (current binding's v2 rate-code basis, else the SOR revision the current binding prices, else the original capture), so claimed and rateItem describe one price. Reader-side only, no migration. The client projection (identity.extra_customer_entitlement, SQL) is LATER.",
+      "allow": [
+        "docs/contracts/extra-commercial-reads-v1.md",
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts"
+      ]
+    }
+  }
+}
