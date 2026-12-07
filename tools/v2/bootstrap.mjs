@@ -127,6 +127,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2176_v2_hire.sql", import.meta.url), "utf8"));
   // V2-K6A inbound fixture routing (2184), after K8 2176; app.v2_inbound_item locks its firm_key (FL-K6).
   await client.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
+  // V2-K6B forwarded merchant files (2198), after K6A 2184; the attachment reaches its firm through its inbox item.
+  await client.query(readFileSync(new URL("./migrations/2198_v2_inbound_attachment.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

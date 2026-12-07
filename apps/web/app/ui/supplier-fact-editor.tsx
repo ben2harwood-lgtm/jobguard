@@ -12,6 +12,9 @@ type Fact = {
   // row_to_json serializes numeric/bigint columns as JSON numbers.
   confirmed: null | { revision: number; quantity_decimal: string | number; unit_price_pence: string | number; net_pence: string | number; origin: string };
 };
+// Written by V2's forwarded-file filing (packages/db/src/v2-inbound-mail.ts).
+const forwardedFileRegion = "Whole forwarded file";
+const forwardedFileIssue = "Forwarded file: type the figures from the file";
 const pounds = (p: number | null) => p === null ? "—" : new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(p / 100);
 const inputPounds = (p: string | number | null) => {
   if (p === null) return "";
@@ -37,7 +40,10 @@ export function SupplierFactEditor({ jobId, fact }: { jobId: string; fact: Fact 
   } catch (cause) {
     validationError = cause instanceof Error ? cause.message : "Enter valid quantity and prices.";
   }
-  const issues = fact.issues.length > 0 || Boolean(validationError);
+  // A file forwarded to the practice inbox (V2) carries no figures: its one issue is "type them in", which typing
+  // the figures answers, so it confirms as a manual transcription. Every other issue still blocks confirmation.
+  const forwarded = fact.source_region === forwardedFileRegion && fact.issues.length > 0 && fact.issues.every(issue => issue === forwardedFileIssue);
+  const issues = (fact.issues.length > 0 && !forwarded) || Boolean(validationError);
   async function confirm() {
     if (issues || pricePence === null || netPence === null) return;
     setError("");
@@ -47,7 +53,7 @@ export function SupplierFactEditor({ jobId, fact }: { jobId: string; fact: Fact 
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ version: "supplier-fact-correction.v1", documentId: fact.document_id,
             commandId: crypto.randomUUID(), documentType: fact.document_type, quantity: q,
-            unitPricePence: pricePence, netPence, disposition: changed ? "source_verified" : undefined,
+            unitPricePence: pricePence, netPence, disposition: forwarded ? "manual_transcription" : changed ? "source_verified" : undefined,
             expectedRevision: fact.confirmed?.revision ?? 0 }),
         });
         if (!r.ok) throw new Error((await r.json()).code);
@@ -55,7 +61,7 @@ export function SupplierFactEditor({ jobId, fact }: { jobId: string; fact: Fact 
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not confirm supplier document"); }
   }
   return <article className="supplier-facts" aria-busy={busy}>
-    <div><h3>Original source</h3><pre>{fact.source_text}</pre><details><summary>Open source citation</summary>
+    <div><h3>Original source</h3><pre>{forwarded ? "Forwarded file. Download it from the mail tray to check it, then type its figures here." : fact.source_text}</pre><details><summary>Open source citation</summary>
       <p>Version {fact.version_id} · page {fact.source_page} · span {fact.span_start}–{fact.span_end} · region {fact.source_region}</p><code>{fact.source_hash}</code>
     </details></div>
     <div><h3>Editable facts</h3>
@@ -63,7 +69,7 @@ export function SupplierFactEditor({ jobId, fact }: { jobId: string; fact: Fact 
       <label>Unit price (£)<input disabled={busy} inputMode="decimal" value={price} onChange={e => { setPrice(e.target.value); setChanged(true); }} /></label>
       <label>Net total (£)<input disabled={busy} inputMode="decimal" value={net} onChange={e => { setNet(e.target.value); setChanged(true); }} /></label>
       <dl><dt>Quantity</dt><dd data-testid="supplier-line-quantity">{q}</dd><dt>Unit price</dt><dd data-testid="supplier-line-unit-price">{pounds(pricePence)}</dd><dt>Invoice net</dt><dd data-testid="supplier-invoice-net">{pounds(netPence)}</dd></dl>
-      {(changed || fact.confirmed?.origin === "entered_by_you") && <p>Entered by you</p>}
+      {(changed || forwarded || fact.confirmed?.origin === "entered_by_you") && <p>Entered by you</p>}
       {issues && <p>Check the source before confirming these figures</p>}
       {validationError && <p role="alert">{validationError}</p>}{error && <p role="alert">{error}</p>}
       <button className="primary" type="button" disabled={busy || issues} onClick={() => void confirm()}>Confirm supplier document</button>

@@ -2,31 +2,51 @@ import { randomBytes, randomUUID, createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { supplierFixtureIds } from "@jobguard/core";
+import { V2EncryptedFiles, V2FileKeyError } from "@jobguard/storage";
 import { appendAuditBatch } from "./audit.js";
+import { lockedSourceOfferSql, refuseLockedSourceOffer } from "./job-work-state-sources.js";
 import { practiceMaterialPool, type authenticatePracticeSession } from "./practice-session.js";
 import { SupplierDocumentRepository } from "./supplier-document-repository.js";
 import { withTenant, type TenantTransaction } from "./tenant-context.js";
+import { checkForwardedFile } from "./v2-inbound-file-check.js";
+import { requireLiveJob, runStoredCommand } from "./watchdog.js";
 
 const base = z.object({
   version: z.literal("v2-inbound-mail.v1"), commandId: z.guid(),
   expectedVersion: z.number().int().nonnegative(),
 }).strict();
 export const inboundAddressCommand = base;
+// K6B: one forwarded file may travel in the practice message as base64 (10 MB of bytes at most). Metadata-only
+// attachments still wait as before. No paths or URLs enter the practice catcher.
+const attachmentName = z.object({ name: z.string().max(200) }).strict();
+const attachmentFile = z.object({
+  name: z.string().trim().min(1).max(200), contentType: z.string().max(100),
+  data: z.string().max(13_981_020).regex(/^[A-Za-z0-9+/]*={0,2}$/u),
+}).strict();
+type AttachmentFile = z.infer<typeof attachmentFile>;
 export const inboundReceiveCommand = base.extend({
   recipient: z.email().max(200), messageId: z.string().min(1).max(200),
   sender: z.email().max(200), subject: z.string().max(500), body: z.string().max(10000),
   fixtureId: z.string().max(100).optional(),
-  // Metadata only. No attachment bytes, paths or URLs enter the practice catcher.
-  attachments: z.array(z.object({ name: z.string().max(200) }).strict()).max(20).default([]),
+  attachments: z.array(z.union([attachmentFile, attachmentName])).max(20).default([])
+    .refine(list => !list.some(entry => "data" in entry) || list.length === 1, "Forward one file per message"),
 });
 export const inboundItemCommand = base.extend({
   itemId: z.guid(), action: z.enum(["file", "dismiss"]), jobId: z.guid().optional(),
+  // K6B: what a forwarded file is filed as. Fixture mail keeps its fixture's own type.
+  documentType: z.enum(["invoice", "credit"]).optional(),
 }).superRefine((input, ctx) => {
   if (input.action === "file" && !input.jobId) ctx.addIssue({ code: "custom", message: "Choose a job", path: ["jobId"] });
 });
 // The authenticated practice session, as blank-practice-company.ts types it.
 type Principal = Awaited<ReturnType<typeof authenticatePracticeSession>>;
 type Item = { id: string; state: string; revision: number; fixture_id: string | null; job_id: string | null; document_id: string | null };
+type Attachment = { id: string; check_result: string; sha256: string; media_type: string; byte_length: number; page_count: number };
+type SealedFile = { name: string; declaredType: string; byteLength: number; sha256: string }
+  & ({ refused: string } | { refused: null; mediaType: string; pages: number; objectKey: string; versionId: string; wrappedKey: string });
+/** K6B: a filed forwarded file waits as held until the builder types its figures through the existing confirm. */
+export const forwardedFileHold = "Forwarded file: check and type the figures";
+export const forwardedFileIssue = "Forwarded file: type the figures from the file";
 export class InboundMailError extends Error {
   constructor(readonly code: "NOT_FOUND" | "V2_ONLY" | "STALE_INBOUND" | "IDEMPOTENCY_CONFLICT" | "NEEDS_K6B" | "ITEM_CLOSED") { super(code); }
 }
@@ -64,7 +84,7 @@ function intakePool(pool: Pool, db: TenantTransaction): Pool {
   } });
 }
 export class V2InboundMailRepository {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool, private readonly files: V2EncryptedFiles | undefined = V2EncryptedFiles.fromEnvironment()) {}
   private async transaction<T>(principal: Principal, work: (db: TenantTransaction) => Promise<T>) {
     requireV2Inbound();
     return withTenant(practiceMaterialPool(this.pool, principal.digest), principal.context, async db => {
@@ -96,7 +116,10 @@ export class V2InboundMailRepository {
   async view(principal: Principal) {
     return this.transaction(principal, async db => ({
       address: (await db.$client.query("SELECT address FROM app.v2_inbound_address")).rows[0]?.address ?? null,
-      items: (await db.$client.query(`SELECT id,sender,subject,received_at,state,fixture_id,job_id,document_id,revision,filed_by FROM app.v2_inbound_item ORDER BY received_at,id`)).rows,
+      items: (await db.$client.query(`SELECT i.id,i.sender,i.subject,i.received_at,i.state,i.fixture_id,i.job_id,i.document_id,i.revision,i.filed_by,
+        (SELECT jsonb_build_object('name',a.name,'mediaType',a.media_type,'byteLength',a.byte_length,'kept',a.check_result='kept','reason',a.refusal_reason)
+          FROM app.v2_inbound_attachment a WHERE a.tenant_id=i.tenant_id AND a.item_id=i.id) attachment
+        FROM app.v2_inbound_item i ORDER BY i.received_at,i.id`)).rows,
       jobs: (await db.$client.query("SELECT id,title FROM app.job WHERE status='live' ORDER BY title,id")).rows,
     }));
   }
@@ -130,18 +153,28 @@ export class V2InboundMailRepository {
         return duplicate;
       }
       if (input.expectedVersion !== 0) throw new InboundMailError("STALE_INBOUND");
-      const fixture = z.enum(supplierFixtureIds).safeParse(input.fixtureId);
-      const needsK6B = !fixture.success || input.attachments.length > 0;
+      const file = input.attachments.find((entry): entry is AttachmentFile => "data" in entry);
+      const fixture = file ? z.never().safeParse(input.fixtureId) : z.enum(supplierFixtureIds).safeParse(input.fixtureId);
+      const id = randomUUID(), attachmentId = randomUUID();
+      // A forwarded file is checked and sealed before its rows; a refused one keeps nothing and waits with its reason.
+      const sealed = file ? await this.seal(principal.context.tenantId, attachmentId, file) : null;
+      const needsK6B = sealed ? sealed.refused !== null : !fixture.success || input.attachments.length > 0;
       const candidates = (await db.$client.query<{ id: string; supplier: boolean }>(`SELECT j.id,EXISTS(
         SELECT 1 FROM app.material_requirement r JOIN app.merchant_sku s ON(s.tenant_id,s.id)=(r.tenant_id,r.sku_id)
         JOIN app.merchant m ON(m.tenant_id,m.id)=(s.tenant_id,s.merchant_id)
         WHERE (r.tenant_id,r.job_id)=(j.tenant_id,j.id) AND m.name='Fictional Teacup Tile Merchant') supplier
         FROM app.job j WHERE j.status='live'`)).rows;
-      const jobId = needsK6B ? null : practiceMailMatch(input,candidates);
-      const id = randomUUID();
+      // A forwarded file is never filed on its own: the builder chooses its job and what it is.
+      const jobId = needsK6B || sealed ? null : practiceMailMatch(input,candidates);
       await db.$client.query(`INSERT INTO app.v2_inbound_item(tenant_id,firm_key,id,message_id,message_hash,sender,subject,fixture_id,state)
         VALUES($1,app.current_firm_profile_key(),$2,$3,$4,$5,$6,$7,$8)`,
         [principal.context.tenantId,id,input.messageId,hash(message),input.sender,input.subject,fixture.success?fixture.data:null,needsK6B?"needs_k6b":"needs_job"]);
+      if (sealed) await db.$client.query(`INSERT INTO app.v2_inbound_attachment(tenant_id,firm_key,id,item_id,name,declared_type,byte_length,sha256,
+        check_result,refusal_reason,media_type,page_count,object_key,object_version,wrapped_key)
+        VALUES($1,app.current_firm_profile_key(),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [principal.context.tenantId,attachmentId,id,sealed.name,sealed.declaredType,sealed.byteLength,sealed.sha256,
+          sealed.refused===null?"kept":"refused",sealed.refused,
+          ...(sealed.refused===null?[sealed.mediaType,sealed.pages,sealed.objectKey,sealed.versionId,sealed.wrappedKey]:[null,null,null,null,null])]);
       // intake owns its own existing supplier_document.intake audit event. This
       // command adds exactly one v2.inbound.received event; both commit together.
       await this.reserve(db,principal,input.commandId,input,{itemId:id});
@@ -149,13 +182,64 @@ export class V2InboundMailRepository {
       return this.finish(db,principal,input.commandId,"received",id,{ itemId:id, state:filed?"filed":needsK6B?"needs_k6b":"needs_job", documentId:filed });
     });
   }
-  private async file(db: TenantTransaction, principal: Principal, itemId: string, jobId: string, revision: number) {
+  private async seal(tenantId: string, attachmentId: string, file: AttachmentFile): Promise<SealedFile> {
+    const bytes = Buffer.from(file.data, "base64");
+    const base = { name: file.name, declaredType: file.contentType, byteLength: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+    const check = checkForwardedFile(file.contentType, bytes);
+    if (!check.ok) return { ...base, refused: check.reason };
+    // Never plaintext: with no V2 file store or no usable key, the file is refused and nothing is written.
+    if (!this.files) return { ...base, refused: "File storage is not set up here, so the file was not kept" };
+    try {
+      const stored = await this.files.put(`v2-inbound/${tenantId}/${attachmentId}`, check.mediaType, bytes);
+      return { ...base, refused: null, mediaType: check.mediaType, pages: check.pages, objectKey: stored.objectKey, versionId: stored.versionId, wrappedKey: stored.wrappedKey };
+    } catch (error) {
+      if (error instanceof V2FileKeyError) return { ...base, refused: "The file key is missing or unsafe, so the file was not kept" };
+      throw error;
+    }
+  }
+  /** K6B filing: main's supplier document and its first version, written under main's own constraints, triggers,
+   * live-job check, locked-offer check, watchdog command claim and audit event type. The document waits as held with
+   * one empty proposal, so main's confirm (disposition manual_transcription) takes the builder's typed figures. */
+  private async fileForwarded(db: TenantTransaction, principal: Principal, itemId: string, attachment: Attachment, jobId: string, documentType: "invoice" | "credit") {
+    const tenantId = principal.context.tenantId;
+    await requireLiveJob(db, jobId);
+    const result = await runStoredCommand(db, { tenantId, jobId, kind: "supplier_document.intake", commandId: itemId,
+      request: { forwardedFile: attachment.id, sha256: attachment.sha256, documentType } }, { work: async () => {
+      if (documentType === "invoice") refuseLockedSourceOffer((await db.$client.query(
+        `SELECT $1::uuid tenant,${lockedSourceOfferSql("$2")} offer`, [tenantId, jobId])).rows[0]?.offer);
+      const prior = (await db.$client.query<{ id: string }>(`SELECT id FROM app.supplier_document WHERE tenant_id=$1 AND job_id=$2
+        AND supplier_context='forwarded-mail' AND document_type=$3 AND content_hash=$4`, [tenantId, jobId, documentType, attachment.sha256])).rows[0];
+      if (prior) return { documentId: prior.id, result: "duplicate" };
+      const documentId = randomUUID(), versionId = randomUUID();
+      await db.$client.query(`INSERT INTO app.supplier_document(id,tenant_id,job_id,supplier_context,document_type,document_number,content_hash,status,hold_reason)
+        VALUES($1,$2,$3,'forwarded-mail',$4,NULL,$5,'held',$6)`, [documentId, tenantId, jobId, documentType, attachment.sha256, forwardedFileHold]);
+      await db.$client.query(`INSERT INTO app.supplier_document_version(id,tenant_id,job_id,document_id,version,media_type,byte_length,content_hash,page_count)
+        VALUES($1,$2,$3,$4,1,$5,$6,$7,$8)`, [versionId, tenantId, jobId, documentId, attachment.media_type, attachment.byte_length, attachment.sha256, attachment.page_count]);
+      await db.$client.query(`INSERT INTO app.supplier_fact_proposal(id,tenant_id,job_id,document_id,document_version_id,revision,parser_version,source_hash,
+        document_type,quantity_decimal,unit_price_pence,net_pence,source_page,span_start,span_end,source_region,issues)
+        VALUES($1,$2,$3,$4,$5,1,'v2-forwarded-file.v1',$6,$7,NULL,NULL,NULL,1,0,0,'Whole forwarded file',$8::jsonb)`,
+        [randomUUID(), tenantId, jobId, documentId, versionId, attachment.sha256, documentType, JSON.stringify([forwardedFileIssue])]);
+      await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${principal.membershipId}`,
+        eventType: "supplier_document.intake", subjectType: "job", subjectRef: jobId,
+        payload: { references: { documentId }, hashes: { contentHash: attachment.sha256 }, classifications: { action: "operational" } } }]);
+      return { documentId, result: "held" };
+    } });
+    return result.documentId;
+  }
+  private async file(db: TenantTransaction, principal: Principal, itemId: string, jobId: string, revision: number, documentType: "invoice" | "credit" = "invoice") {
     const item = (await db.$client.query<Item>("SELECT * FROM app.v2_inbound_item WHERE id=$1 FOR UPDATE",[itemId])).rows[0];
     const job = (await db.$client.query("SELECT id FROM app.job WHERE id=$1 AND status='live'",[jobId])).rows[0];
     if (!item || !job) throw new InboundMailError("NOT_FOUND");
-    if (item.state === "needs_k6b" || !item.fixture_id) throw new InboundMailError("NEEDS_K6B");
+    const attachment = (await db.$client.query<Attachment>("SELECT * FROM app.v2_inbound_attachment WHERE item_id=$1",[itemId])).rows[0];
+    const kept = attachment?.check_result === "kept";
+    if (item.state === "needs_k6b" || (!item.fixture_id && !kept)) throw new InboundMailError("NEEDS_K6B");
     if (item.state !== "needs_job") throw new InboundMailError("ITEM_CLOSED");
     if (item.revision !== revision) throw new InboundMailError("STALE_INBOUND");
+    if (kept) {
+      const documentId = await this.fileForwarded(db, principal, itemId, attachment, jobId, documentType);
+      await db.$client.query(`UPDATE app.v2_inbound_item SET state='filed',job_id=$2,document_id=$3,filed_by=$4,revision=revision+1 WHERE id=$1`,[itemId,jobId,documentId,principal.membershipId]);
+      return documentId;
+    }
     const intakeRevision = Number((await db.$client.query("SELECT count(*) n FROM app.supplier_document_intake WHERE tenant_id=$1 AND job_id=$2",[principal.context.tenantId,jobId])).rows[0].n);
     const result = await new SupplierDocumentRepository(intakePool(this.pool,db)).intake(principal.context,jobId,{
       version:"supplier-document-intake.v1",commandId:itemId,fixtureId:z.enum(supplierFixtureIds).parse(item.fixture_id),
@@ -164,13 +248,25 @@ export class V2InboundMailRepository {
     await db.$client.query(`UPDATE app.v2_inbound_item SET state='filed',job_id=$2,document_id=$3,filed_by=$4,revision=revision+1 WHERE id=$1`,[itemId,jobId,result.documentId,principal.membershipId]);
     return result.documentId;
   }
+  /** K6B: the builder opens a kept file to type its figures. Read only: no audit, no state change. */
+  async download(principal: Principal, rawItemId: unknown) {
+    const itemId = z.guid().parse(rawItemId);
+    return this.transaction(principal, async db => {
+      const row = (await db.$client.query(`SELECT name,media_type,object_key,object_version,wrapped_key,sha256 FROM app.v2_inbound_attachment
+        WHERE item_id=$1 AND check_result='kept'`, [itemId])).rows[0];
+      if (!row || !this.files) throw new InboundMailError("NOT_FOUND");
+      const bytes = await this.files.read({ objectKey: row.object_key, versionId: row.object_version, wrappedKey: row.wrapped_key,
+        mediaType: row.media_type, sha256: row.sha256 });
+      return { name: row.name as string, mediaType: row.media_type as string, bytes };
+    });
+  }
   async command(principal: Principal, raw: unknown) {
     const input = inboundItemCommand.parse(raw);
     return this.transaction(principal, async db => {
       const replay=await this.replay(db,input.commandId,input); if(replay)return replay;
       await this.reserve(db,principal,input.commandId,input,{itemId:input.itemId});
       let documentId: string | null = null;
-      if(input.action==="file") documentId=await this.file(db,principal,input.itemId,input.jobId!,input.expectedVersion);
+      if(input.action==="file") documentId=await this.file(db,principal,input.itemId,input.jobId!,input.expectedVersion,input.documentType);
       else {
         const item=(await db.$client.query<Item>("SELECT * FROM app.v2_inbound_item WHERE id=$1 FOR UPDATE",[input.itemId])).rows[0];
         if(!item)throw new InboundMailError("NOT_FOUND");

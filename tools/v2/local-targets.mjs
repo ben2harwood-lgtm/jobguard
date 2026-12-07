@@ -46,6 +46,17 @@ export function authSecret() {
   return secret;
 }
 
+/** K6B: the local key that wraps each forwarded file's own key. Created once at 0600 beside the objects; never committed. */
+export function fileKey() {
+  checkDirectory(state, true);
+  const path = join(state, "file-key");
+  try { writeFileSync(path, randomBytes(32).toString("hex"), { flag: "wx", mode: 0o600 }); }
+  catch (error) { if (error.code !== "EEXIST") throw error; }
+  const info = lstatSync(path);
+  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw new Error("Invalid V2 file key");
+  return path;
+}
+
 export async function assertPostgresTarget(client, expectedId, embedded, name = database) {
   const { rows: [target] } = await client.query(`SELECT current_database() AS name,
     current_setting('data_directory') AS directory, inet_server_port() AS port,
