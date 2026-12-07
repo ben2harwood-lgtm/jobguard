@@ -1298,8 +1298,7 @@
         2000000
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-11-F047"
+    "status": "pass"
   },
   {
     "id": "RT-11-048",
@@ -1322,8 +1321,7 @@
         2000000
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-11-F048"
+    "status": "pass"
   },
   {
     "id": "RT-11-049",
@@ -1346,8 +1344,7 @@
         2000000
       ]
     },
-    "status": "open-finding",
-    "finding": "RT-11-F049"
+    "status": "pass"
   },
   {
     "id": "RT-11-050",
@@ -2720,8 +2717,7 @@
       "areaPrices": [],
       "wholeJobPricePence": null
     },
-    "status": "open-finding",
-    "finding": "RT-11-F104"
+    "status": "pass"
   },
   {
     "id": "RT-11-105",
@@ -2740,8 +2736,7 @@
       "areaPrices": [],
       "wholeJobPricePence": null
     },
-    "status": "open-finding",
-    "finding": "RT-11-F105"
+    "status": "pass"
   },
   {
     "id": "RT-11-106",

@@ -58,7 +58,7 @@ function explicit(candidates: Cell[], prefix: string): Cell | null {
 
 export const unpunctuatedSpeech = (text: string) => !/[!?;\r\n]|(?<!\d)[.,]|[.,](?!\d)/u.test(text);
 const workRoomPrefix = new RegExp(`^(?:in|on)\\s+(?:the\\s+)?${roomPart}\\s+(?=\\p{L})`, "iu");
-const workWord = /^(?:rip|remove|strip|take|clear|fit|install|supply|new|replace|tile|paint|plaster|skim|board|lay|hang|build|make|fix|repair|wire|plumb|test|prepare|protect|clean|seal|fill|sand|prime|connect|move|cut)\b/iu;
+const workWord = /^(?:rip|remove|strip|take|clear|fit|install|supply|new|replace|tile|paint|plaster|skim|board|lay|hang|build|make|fix|repair|wire|re-?wire|plumb|test|prepare|protect|clean|seal|fill|sand|prime|connect|move|cut)\b/iu;
 export const timing = /^(?:(?:should|will) take|takes?(?!\s+(?:down|out|up|off|away)\b)|timing|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:days?|weeks?))\b/iu;
 const overallPrice = /^(?:(?:should|will) be\s+)?(?:about|around|roughly|approximately)\s+(?:£?\d)/iu;
 // The splitter's spoken verbs count too, so a leading "decorate the bedroom …" is never mistaken for a title.
@@ -127,7 +127,7 @@ export const numberWords: Record<string, number> = { zero: 0, one: 1, two: 2, th
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const numberWord = `(?:${Object.keys(numberWords).sort((a, b) => b.length - a.length).join("|")})`;
 // A number word, digit, fraction or multiplier next to an amount, with only "and", "a", "an", "of", hyphens or spaces between.
-const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|thousand|million|billion|trillion|grand|k|point|half|halves|quarters?|thirds?|couple|few|dozen|score)(?![\\p{L}]))`;
+const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|hunner|thousand|won|million|billion|trillion|grand|k|point|half|halves|quarters?|thirds?|couple|few|dozen|score)(?![\\p{L}]))`;
 /** RT-FIX-21 repair 3: a clause that says the work is not being done (or is the customer's own job). */
 export const negatedWork = /^(?:(?:right|ok(?:ay)?|so|well|and|then|but|oh)\b[,\s]+)*(?:(?:we|they|i|you)(?:['’]re|['’]ll|['’]m)?\s+(?:are\s+|am\s+)?(?:not|don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|wont|will\s+not|aren['’]?t|needn['’]?t|shan['’]?t)\b|(?:don['’]?t|do\s+not|never\s+mind|not|no\s+need\s+to)\b|they\s+don['’]?t\s+want\s+us\s+to\b|leave\s+(?:the|that|those|it|them)\b|(?:the\s+)?(?:customer|client|homeowner|owner|they|she|he)\b[^.!?;]{0,80}\b(?:themselves|himself|herself)\b)/iu;
 /** RT-FIX-21 repair 4 (SQK-14): a number or currency said in a row's own words. */
@@ -227,14 +227,22 @@ export function startsWithCorrection(value: string): boolean {
 /** The same explicit question follows a correction through both draft readers. */
 export const correctionQuestion = (words: string) => `A spoken correction was made: “${words.slice(0, 380)}”. Check the item, room, quantity and price; is the work in or out?`;
 
-const spokenAmount = new RegExp(`(?<![\\p{L}\\p{N}])(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid)(?:\\s+(?:and\\s+)?${numberWord}(?:[\\s-]+${numberWord})?\\s+(?:pence|p))?(?![\\p{L}\\p{N}])`, "giu");
+// SQ-ST-06: dialect and run-together forms of the same words are read as them: "a hunner and twenty" is "a hundred and
+// twenty", "two hundred an' sixty" joins with "and", and "fourhundred" is "four hundred". "n" and "&" still stay open (SQK-10).
+const hundredWord = "(?:hundred|hunner)";
+const gluedNumber = `${numberWord}(?:hundred|hunner|thousand)`;
+const spokenJoin = "(?:and|an['’]?)";
+const spokenAmount = new RegExp(`(?<![\\p{L}\\p{N}])(?:${gluedNumber}|a|${numberWord})(?:[\\s-]+(?:${spokenJoin}\\s+)?(?:${gluedNumber}|${numberWord}|${hundredWord}|thousand)){0,12}\\s+(?:pounds|quid)(?:\\s+(?:and\\s+)?${numberWord}(?:[\\s-]+${numberWord})?\\s+(?:pence|p))?(?![\\p{L}\\p{N}])`, "giu");
 // Pence left over once every amount is read ("£20 and 50p"), or a number right after an amount ("20 pounds 50").
 const loosePence = new RegExp(`(?:^|[^\\p{L}])(?:pence|p)(?![\\p{L}\\p{N}])|\\d+p(?![\\p{L}\\p{N}])`, "iu");
 const numberAfter = new RegExp(`^\\s+(?:and\\s+)?(?:\\d|${numberWord}(?![\\p{L}]))`, "iu");
 /** Whole pounds from number words, or null when the words are not one well-formed amount. */
 export function spokenPounds(words: string): number | null {
   let totalValue = 0, group = 0, last: "unit" | "ten" | "hundred" | "thousand" | null = null;
-  for (const word of words.toLowerCase().replace(/\s+(?:pounds|quid)$/u, "").split(/[\s-]+/u)) {
+  const read = words.toLowerCase().replace(/\s+(?:pounds|quid)$/u, "")
+    .replace(new RegExp(`(?<![\\p{L}])(${numberWord})(hundred|hunner|thousand)(?![\\p{L}])`, "gu"), "$1 $2")
+    .replace(/(?<![\p{L}])hunner(?![\p{L}])/gu, "hundred").replace(/(?<![\p{L}])an['’]?(?=\s|$)/gu, "and");
+  for (const word of read.split(/[\s-]+/u)) {
     if (word === "and") { if (last !== "hundred" && last !== "thousand") return null; continue; }
     if (word === "a") { if (last !== null) return null; group = 1; last = "unit"; continue; }
     if (word === "hundred") { if ((last !== "unit" && last !== "ten") || group === 0 || group > 99) return null; group *= 100; last = "hundred"; continue; }
@@ -250,7 +258,8 @@ export function spokenPounds(words: string): number | null {
 export type Amount = { text: string; index: number; pence: number | null };
 // Correction splitting needs only token offsets, including open/rejected prices, not validation.
 const amountToken = new RegExp(`(?:${priceLiteral.source})|(?:${spokenAmount.source})`, "giu");
-const cappedRunBefore = new RegExp(`\\b(?:${numberWord}|hundred|thousand|a)[\\s-]+$`, "iu");
+const spokenAmountAll = new RegExp(spokenAmount.source, "giu");
+const cappedRunBefore = new RegExp(`\\b(?:${numberWord}|hundred|hunner|thousand|a)[\\s-]+$`, "iu");
 const partialSpokenBefore = /(?<=(?:\d|\b(?:point|million|billion|trillion|grand))[\s-]*)/iuy;
 export function amounts(said: string): Amount[] {
   // "Bedroom two £500": a numbered room's ordinal is never part of an amount nor beside one (V2-SQ-L). Same length.
@@ -266,7 +275,9 @@ export function amounts(said: string): Amount[] {
     partialSpokenBefore.lastIndex = match.index;
     // RT-FIX-21 repair 4: a number-word run longer than the read cap is never read from its tail ("a zero thousand … five
     // pounds" is not £5): a number word right before the match leaves the whole amount open.
-    const partial = partialSpokenBefore.test(value) || cappedRunBefore.test(value.slice(Math.max(0, match.index - 24), match.index));
+    // SQ-ST-06: "four hundred and seventty-five pounds": a word glued to the amount by a hyphen is part of it, unread.
+    const partial = partialSpokenBefore.test(value) || cappedRunBefore.test(value.slice(Math.max(0, match.index - 24), match.index))
+      || /\p{L}-$/u.test(value.slice(Math.max(0, match.index - 2), match.index));
     found.push({ text: match[0], index: match.index,
       pence: partial || pounds === null || pence === null || pence > 99 ? null : pounds * 100 + pence });
   }
@@ -592,6 +603,10 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     .map(match => ({ start: match.index, end: match.index + match[0].length }));
   const boundaryAmountStarts = new Map([...hideRoomNumbers(text).matchAll(boundaryPriceLiteral)]
     .map(match => [match.index + match[0].length, match.index]));
+  // SQ-ST-06: "rewire the garage four hundred and forty pounds": a said amount is never cut at its own "and" or comma.
+  // Only said (word) amounts: a figure like "£200\u200b," keeps its own separator rules.
+  const inAmount = new Uint8Array(text.length + 1);
+  for (const said of hideRoomNumbers(text).matchAll(spokenAmountAll)) inAmount.fill(1, said.index + 1, said.index + said[0].length);
   let amountIndex = 0;
   let spokenJoins = false;
   const add = (start: number, end: number) => {
@@ -697,7 +712,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       add(start, i); start = i + 1;
     } else {
       // RT-FIX-21 repair 3 (SQK-01): the comma inside "£1,500 all in" belongs to the amount.
-      const separator = points.has(i) || char === "," && /\d/u.test(text[i - 1] ?? "") && /^\d{3}(?!\d)/u.test(text.slice(i + 1, i + 5)) ? 0 : plainItemBoundary(text, i, start, isNext, recognition);
+      const separator = points.has(i) || inAmount[i] || char === "," && /\d/u.test(text[i - 1] ?? "") && /^\d{3}(?!\d)/u.test(text.slice(i + 1, i + 5)) ? 0 : plainItemBoundary(text, i, start, isNext, recognition);
       if (!awaitingCorrection && separator) {
         if (recognition.unpunctuated && /^\s+(?:and\s+then|then|next|also)\s+/iu.test(text.slice(i))) spokenJoins = true;
         add(start, i); start = i + separator; i = start - 1;
@@ -1278,7 +1293,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
 // Recognition-only fallback for unsupported money words (for example singular
 // "pound" and "three grand"). It creates questions, never numeric prices. The
 // word-chain bound prevents an unpriced number-word stream causing quadratic work.
-const mentionWord = `(?:${numberWord}|a|an|and|hundred|thousand|million|billion|half|quarter|point|dozen|couple)`;
+const mentionWord = `(?:${gluedNumber}|${numberWord}|a|an['’]|an|and|hundred|hunner|thousand|million|billion|half|quarter|point|dozen|couple)`;
 const moneyMention = new RegExp(`(?:[£€$][^\\s;!?|]+|(?:\\d[\\d,.]*|${mentionWord})(?:[\\s-]+${mentionWord}){0,25}\\s+(?:pounds?|quid|grand|euros?|dollars?|pence)(?![\\p{L}]))`, "giu");
 export function mentionedAmounts(text: string): Amount[] {
   const exact = amounts(text);

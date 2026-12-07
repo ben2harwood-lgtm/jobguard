@@ -1,0 +1,71 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { savedQuote, type StressCase } from "./saved.js";
+
+// SQ-ST-06: every app_wrong case of the 7 Dec stress family f8 (spoken numbers misheard or split), checked in with
+// its transcript and answer. A said amount is never cut at its own "and" ("a hundred an' sixty quid" is £160, not
+// £60), dialect forms read ("a hunner and twenty quid" is £120), and number words the reader cannot read leave the
+// row open ("won forty pounds", "seventty-five pounds"). Figures still wrong on these transcripts belong to the
+// packet named on each one (materials or labour halves, each or for all); they may only shrink, never grow.
+const cases = JSON.parse(readFileSync(new URL("./sq-st-06-spoken-numbers.v1.json", import.meta.url), "utf8")) as StressCase[];
+const sum = (item: StressCase) => item.truth.every(line => line.total_pence !== null)
+  ? item.truth.reduce((total, line) => total + line.total_pence!, 0) : null;
+
+describe("SQ-ST-06 spoken numbers (stress family f8)", () => {
+  it("keeps all 19 checked-in cases", () => expect(cases).toHaveLength(19));
+
+  it.each(cases.map(item => [item.id, item] as const))("%s", async (_id, item) => {
+    const got = await savedQuote(item.text);
+    const said = new Set(item.truth.flatMap(line => [line.total_pence, ...(line.also_ok_pence ?? [])]).filter(pence => pence !== null));
+    const later = item.laterWrong.map(wrong => wrong.pence);
+    // No saved figure outside the said line totals, except the ones a later packet owns.
+    const unsaid = got.lines.map(line => line.total).filter((total): total is number => total !== null && !said.has(total));
+    expect(unsaid.filter(total => !later.includes(total)), `${item.id}: saved figures that were never said`).toEqual([]);
+    for (const pence of item.neverSaved) expect(got.lines.map(line => line.total), `${item.id}: misread ${pence}`).not.toContain(pence);
+    for (const row of item.rows ?? []) {
+      const line = got.lines.find(line => line.description.toLowerCase().includes(row.words.toLowerCase()));
+      expect(line?.total, `${item.id}: ${row.words}`).toBe(row.pence);
+    }
+    // A whole-job price is only ever the one said, and only when it is the sum of the said lines.
+    if (got.wholeJobPence !== null) expect(got.wholeJobPence).toBe(sum(item));
+    if (item.owner === "SQ-ST-06") {
+      expect(item.laterWrong).toEqual([]);
+      // With every row priced the review shows the total as complete: it must not be short of what was said.
+      const known = item.truth.filter(line => line.total_pence !== null).reduce((total, line) => total + line.total_pence!, 0);
+      if (got.lines.length && got.lines.every(line => line.total !== null))
+        expect(got.lines.reduce((total, line) => total + line.total!, 0)).toBeGreaterThanOrEqual(known);
+    }
+  });
+});
+
+describe("SQ-ST-06 number words", () => {
+  const priced = async (text: string) => (await savedQuote(text)).lines.map(line => line.total);
+  it.each([
+    ["Rewire the garage four hundred and forty pounds.", [44000]],
+    ["Fit a new cistern, a hunner and twenty quid.", [12000]],
+    ["Tiling the splashback, two hundred an' sixty quid.", [26000]],
+    ["Skim the front room, that's three hundred an fifty pounds.", [35000]],
+    ["Paint the stairwell fourhundred pounds.", [40000]],
+    ["Tile the bathroom, a hunner an' fifty quid.", [15000]],
+    ["Hang the paper, a hundred an’ sixty quid. Paint the hall, a hundred pounds.", [16000, 10000]],
+    ["Fit three sockets, a hundred and twenty pounds. Then rewire the shed, two hundred and twenty pounds.", [12000, 22000]],
+  ] as const)("reads %s", async (text, pence) => expect(await priced(text)).toEqual(pence));
+
+  it.each([
+    "Front step tiles, won forty pounds.",
+    "Lead flashing round the chimney, four hundred and seventty-five pounds.",
+    "Paint the hall a couple of hundred quid.",
+    "Paint the hall a couple hundred pounds.",
+    // SQK-10: "n" and "&" still stay open.
+    "Skim the front room, that's three hundred n fifty pounds.",
+  ])("leaves %s open", async text => {
+    const got = await savedQuote(text);
+    expect(got.lines.map(line => line.total)).toEqual([null]);
+    expect(got.questions.length).toBeGreaterThan(0);
+  });
+
+  it("totals a whole job said with an' as the full figure", async () => {
+    const got = await savedQuote("Garage door, forty-five quid. That's the lot, comes to a thousand an' forty-five quid all in.");
+    expect(got.wholeJobPence).toBe(104500);
+  });
+});

@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-st06": {
+      "branches": ["claude/project-thread-2k8989-sq06"],
+      "note": "RED (AI capture) SQ-ST-06 spoken numbers (packet SQ-ST-stress-fixes-2026-12-07, Lane B): a said amount is never cut at its own and/an', dialect hunner and glued fourhundred read, unread number words leave the row open; Reader A's total reads the same forms. Stress family f8 checked in as a regression fixture. The golden record changes only its parser source hash; every metric and prediction is unchanged. RT-11-F047/048/049/104/105 now pass and close.",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/stress/saved.ts",
+        "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.test.ts",
+        "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.v1.json",
+        "packages/ai/src/redteam/corpus/RT-11-totals-currency-units.v1.json",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}
