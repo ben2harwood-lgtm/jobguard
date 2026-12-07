@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "lanes": {
+    "e2e-timeout-claude-e2e-timeout-fix-v2": {
+      "branches": ["claude/e2e-timeout-fix-v2"],
+      "note": "Playwright per-test timeout 120 s: journey tests take 20 to 35 s on hosted runners and hit the 30 s default.",
+      "test": "node --test tools/ci-workflow.test.mjs",
+      "allow": ["apps/web/playwright.config.ts"]
+    }
+  }
+}
