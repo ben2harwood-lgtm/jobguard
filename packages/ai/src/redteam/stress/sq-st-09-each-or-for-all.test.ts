@@ -149,3 +149,22 @@ describe("SQ-ST-09 desktop review round 3", () => {
   });
 });
 
+// Desktop review #1311 round 4 (narrowed, no new reading): a count said in digits before a size ("3 2 gang sockets")
+// is a count like "three", and "between them" is no longer a lot word, so placement wording leaves the price open.
+describe("SQ-ST-09 desktop review round 4", () => {
+  it.each([
+    ["Fit 3 2 gang sockets for £60. Paint the hall for £100.", 6000],
+    ["Fit 12 2 way switches for £60. Paint the hall for £100.", 6000],
+    ["Fit three shelves between them for £120. Paint the hall for £100.", 12000],
+  ] as const)("asks in both readers: %s", async (text, pence) => {
+    const got = await savedQuote(text);
+    expect(got.lines.map(line => line.total)).toEqual([null, 10000]);
+    expect(got.questions.join(" / ")).toMatch(/each or for all/u);
+    const job = readSpokenJob("s", text);
+    expect(JSON.stringify(job.questions)).toMatch(/each or for all/u);
+    expect(job.lines.map(line => line.unitPricePence.value)).not.toContain(pence);
+  });
+  it("keeps one digit-counted size priced", async () => {
+    expect((await savedQuote("Fit 1 2 gang socket for £60. Paint the hall for £100.")).lines.map(line => line.total)).toContain(6000);
+  });
+});
