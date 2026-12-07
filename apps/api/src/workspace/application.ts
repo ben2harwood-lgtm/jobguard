@@ -12,7 +12,8 @@ import { HireApplication } from "./hire.application.js";
 import { CommercialIntegrityV3Application } from "../commercial-integrity-v3.application.js";
 import { PaymentFeeApplication } from "../payment-fee.application.js";
 import { OidcApplication } from "../auth/sso/oidc.application.js";
-import { OidcRepository } from "@jobguard/db";
+import { OidcRepository, v2CloseOutPool } from "@jobguard/db";
+import { createHash } from "node:crypto";
 import { BusinessValueApplication } from "../value/value-business.application.js";
 import { ValueV3Application } from "../value/value-v3.application.js";
 import { ValueV3Reader } from "@jobguard/db";
@@ -106,7 +107,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const v2Proof = new V2ProofApplication(dependencies.pool, dependencies.sessionId);
   const fees = new FeeIllustrationApplication(dependencies.pool, dependencies.sessionId);
   const finalAccount = new FinalAccountApplication(dependencies.pool, dependencies.sessionId);
-  const customerInvoice = new CustomerInvoiceApplication(dependencies.pool, dependencies.sessionId);
+  // Q74-D: receipts carry the person's own linked credential, so on jobguard_v2_local the V2 record names them (empty elsewhere).
+  const customerInvoice = new CustomerInvoiceApplication(dependencies.sessionId ? v2CloseOutPool(dependencies.pool, createHash("sha256").update(dependencies.sessionId).digest("hex")) : dependencies.pool, dependencies.sessionId);
   const materials = new MaterialApplication(dependencies.pool, dependencies.sessionId);
   const businessValue = new BusinessValueApplication(dependencies.pool, dependencies.sessionId);
   const valueV3 = new ValueV3Application(dependencies.pool, dependencies.sessionId, new ValueV3Reader(dependencies.pool, dependencies.sessionId));

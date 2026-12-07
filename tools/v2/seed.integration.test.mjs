@@ -11107,6 +11107,68 @@ test("Q74 B3: firm B can't read or pay firm A's V2 invoice, and nothing is writt
     payments: (await admin.query("SELECT count(*)::int AS n FROM app.customer_payment WHERE job_id = $1", [draftJob])).rows[0].n }, before);
 });
 
+// Q74-D: main's close-out money rows keep the practice tenant's shared member; the V2 audit event written in the same
+// transaction is the record of who acted.
+const Q74D_EVENTS = ["v2.close_out.final_check_requested", "v2.close_out.invoice_recorded", "v2.close_out.lock_recorded", "v2.close_out.receipt_recorded"];
+const q74dEvents = async jobId => (await admin.query(`SELECT event_type AS type, actor_ref AS actor, payload->'references' AS refs
+  FROM app.audit_event WHERE subject_type = 'job' AND subject_ref = $1 AND event_type LIKE 'v2.close_out.%' ORDER BY event_type, sequence`,
+  [jobId])).rows;
+
+test("Q74-D: each V2 lock, Final Check request, final invoice and receipt records the real person once, in its own transaction", async () => {
+  const { app, draftJob, account, sessionId, cookies, csrfToken } = await q74ReadyToLock();
+  const { rows: [held] } = await admin.query("SELECT membership_id AS member FROM control_plane.identity_practice_credential WHERE token_digest = $1",
+    [createHash("sha256").update(sessionId).digest("hex")]);
+  const real = `membership:${held.member}`;
+  assert.notEqual(held.member, "d1500000-0000-4000-8000-000000000003", "the real person is not the shared practice member");
+  const lock = q74LockCommand(account);
+  await app.closeOut.command(draftJob, lock);
+  await app.closeOut.command(draftJob, lock);
+  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  for (let tries = 0; tries < 90 && (await app.closeOut.read(draftJob)).checkStatus !== "completed"; tries += 1) await new Promise(r => setTimeout(r, 2000));
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
+  await app.closeOut.command(draftJob, issue);
+  await app.closeOut.command(draftJob, issue);
+  const { rows: [invoice] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  const receipts = `/api/jobs/${draftJob}/customer-invoices/${invoice.id}/receipts`;
+  const pay = q74bReceipt(invoice.id, 74400);
+  assert.equal((await request(receipts, { cookies, csrf: csrfToken, body: pay })).status, 200);
+  assert.equal((await request(receipts, { cookies, csrf: csrfToken, body: pay })).status, 200, "replay");
+  // Refused commands record nothing: a changed body under a used command id, and a lock of an already locked account.
+  assert.ok((await request(receipts, { cookies, csrf: csrfToken, body: { ...pay, amountPence: 1 } })).status >= 400);
+  await assert.rejects(app.closeOut.command(draftJob, q74LockCommand(account)));
+
+  const { rows: [locked] } = await admin.query("SELECT id, locking_membership_id AS actor FROM app.final_account_lock WHERE job_id = $1", [draftJob]);
+  const { rows: payments } = await admin.query("SELECT id FROM app.customer_payment WHERE job_id = $1", [draftJob]);
+  assert.equal(payments.length, 1);
+  const events = await q74dEvents(draftJob);
+  assert.deepEqual(events.map(event => event.type), Q74D_EVENTS, "one event per money row, none for replays or refusals");
+  for (const event of events) {
+    assert.equal(event.actor, real, event.type);
+    assert.deepEqual([event.refs.membershipId, event.refs.jobId], [held.member, draftJob], event.type);
+  }
+  const byType = Object.fromEntries(events.map(event => [event.type, event.refs]));
+  assert.deepEqual([byType["v2.close_out.lock_recorded"].rowId, byType["v2.close_out.lock_recorded"].commandId], [locked.id, lock.commandId]);
+  assert.deepEqual([byType["v2.close_out.invoice_recorded"].rowId, byType["v2.close_out.invoice_recorded"].commandId], [invoice.id, issue.commandId]);
+  assert.deepEqual([byType["v2.close_out.receipt_recorded"].rowId, byType["v2.close_out.receipt_recorded"].commandId], [payments[0].id, pay.commandId]);
+  assert.ok(byType["v2.close_out.final_check_requested"].rowId, "the run's manifest");
+  // Main's rows still show the shared practice member: the V2 event is the record of who acted.
+  assert.equal(locked.actor, "d1500000-0000-4000-8000-000000000003");
+});
+
+test("Q74-D: the record is append-only for the runtime, and another firm reads none of it", async () => {
+  for (const privilege of ["UPDATE", "DELETE", "TRUNCATE"]) {
+    assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.audit_event', $1) AS ok", [privilege])).rows[0].ok, false, privilege);
+  }
+  const { draftJob } = await q74bIssued();
+  assert.ok((await q74dEvents(draftJob)).length >= 3, "the job has close-out records");
+  const outsider = await signIn("second-builder");
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const seen = await withTenant(runtime, context, async ({ $client: client }) => (await client.query(
+    "SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref = $1 AND event_type LIKE 'v2.close_out.%'", [draftJob])).rows[0].n);
+  assert.equal(seen, 0, "firm B");
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
