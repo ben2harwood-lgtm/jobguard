@@ -77,8 +77,10 @@ export class PlanClashRepository {
             WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'assigneeRef' = ANY($2::text[]))
         ORDER BY j.id
       `, [context.tenantId, crew]);
-      if (!booking.some(job => job.id === jobId)) return empty;
-      const candidates = booking.filter(job => job.id !== jobId);
+      // PostgreSQL answers ids in lower case; a valid mixed-case id names the same job.
+      const ownId = jobId.toLowerCase();
+      if (!booking.some(job => job.id === ownId)) return empty;
+      const candidates = booking.filter(job => job.id !== ownId);
       const others: OtherPlan[] = [];
       for (const job of candidates) {
         // A plan made from another template is not this screen's plan, so it is left out, not an error.
