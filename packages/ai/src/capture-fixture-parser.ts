@@ -1522,6 +1522,9 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
     if (/(?:;\s*|[.!?])$/u.test(text.slice(Math.max(0, cue.index - 3), cue.index))) continue;
     const after = text.slice(cue.index + cue[0].length, Math.min(sentenceEnd, cue.index + cue[0].length + 200));
     const unsure = /^(?:or|i['’]?ll)/iu.test(cue[0]);
+    // #1315 desktop P2-1: "I'll check the measurements" is not about the price; "I'll check my sheet" is.
+    if (/^i['’]?ll\s+(?:have\s+to\s+)?check/iu.test(cue[0]) && !/^\W*(?:(?:my|the|on|with)\s+)*(?:price|prices|pricing|figure|figures|sheet|notes|list|book|rates?)\b/iu.test(after)
+      && !/\bor\s+(?:was\s+it|is\s+it|maybe|say|more\s+like)\b/iu.test(text.slice(Math.max(sentenceStart, cue.index - 120), cue.index))) continue;
     // A changed price needs a new figure in the same clause; "or was it…" / "I'll check" is unsure on its own.
     if (!unsure && !revisedNumber.test(after) && !amounts(after).length) continue;
     // The new figure follows the cue closely ("Sorry, three hundred and forty", "No sorry, materials one hundred and sixty").
@@ -1539,7 +1542,7 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
     // or a count or measure ("it's thirty metres, not forty").
     if (/\b(?:lot|everything|all\s+told|all\s+in|total|altogether|whole|same\s+price)\b/iu.test(after)
       || /^(?:(?:i['’]?ll\s+)?round|call\s+it)/iu.test(cue[0]) && /\bthat['’]?s\b/iu.test(text.slice(Math.max(sentenceStart, cue.index - 200), cue.index))
-      || /^\W*(?:it['’]?s\s+|that['’]?s\s+)?[\p{L}\d-]+(?:\s+[\p{L}\d-]+)?\s+(?:square\s+|linear\s+)?(?:met(?:re|er)s?|m|feet|foot|doors?|tiles?|units?|windows?|radiators?|sockets?|lengths?|rolls?|bags?|hours?|days?|of\s+them|coats?)\b(?!\s*(?:at|for))/iu.test(after)) continue;
+      || /^\W*(?:it['’]?s\s+|that['’]?s\s+)?(?:\d[\d.,]*|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?)\s+(?:square\s+|linear\s+)?(?:met(?:re|er)s?|m|feet|foot|doors?|tiles?|units?|windows?|radiators?|sockets?|lengths?|rolls?|bags?|hours?|days?|of\s+them|coats?)\b(?!\s*(?:at|for))/iu.test(after)) continue;
     // "Item two again": the row said as that item; otherwise the priced row said nearest before the cue,
     // as long as its price was said before the cue too (the cue then changes that price).
     const item = /^item\s+([\p{L}\d]+)\s+again$/iu.exec(cue[0])?.[1] ?? (/^going\s+back\s+over\s+it$/iu.test(cue[0]) ? /^\s*,?\s*item\s+([\p{L}\d]+)/iu.exec(after)?.[1] : undefined);
@@ -1559,10 +1562,17 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
       // "Sorry, doors are £75 a door": the change names other work said earlier, not this row.
       const stem = (words: string) => (words.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map(word => word.replace(/(?:ing|s)$/u, ""));
       const named = stem(after.slice(0, Math.max(0, after.search(revisedNumber))) + " " + (row.start < sentenceStart ? text.slice(Math.max(sentenceStart, cue.index - 200), cue.index) : "") + " " + (/^knock\s+(?:the\s+)?(.+?)\s+down\s+to$/iu.exec(cue[0])?.[1] ?? ""));
-      const others = rows.flatMap((line, at) => at !== index && line.start >= 0 && line.start < cue.index && stem(line.description).some(word => named.includes(word)) ? [at] : []);
-      if (others.length && !stem(row.description).some(word => named.includes(word))) {
-        if (others.length !== 1) continue;
-        index = others[0]!;
+      // #1315 desktop P1-1: "Knock the kitchen door down to £90" with a kitchen and a lounge door: the row that says
+      // every named word wins over the nearest one; when no row says them all and several say some, nothing is guessed.
+      const earlier = rows.flatMap((line, at) => line.start >= 0 && line.start < cue.index ? [at] : []);
+      const vocabulary = new Set(earlier.flatMap(at => stem(rows[at]!.description)));
+      const said = named.filter(word => vocabulary.has(word));
+      if (said.length) {
+        const full = earlier.filter(at => said.every(word => stem(rows[at]!.description).includes(word)))
+          .sort((a, b) => rows[b]!.start - rows[a]!.start);
+        const some = earlier.filter(at => said.some(word => stem(rows[at]!.description).includes(word)));
+        if (full.length) index = full.includes(index!) ? index : full[0]!;
+        else if (some.length !== 1 || some[0] !== index) continue;
       }
     }
     if (index === undefined || index < 0 || rows[index]!.pence === null) continue;

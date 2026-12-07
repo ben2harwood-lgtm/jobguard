@@ -50,3 +50,21 @@ it("SQ-ST-05 a long correction sentence keeps the question within 500 characters
   expect(proposal.lines.map(line => line.unitPricePence.value)).not.toContain(260000);
   expect(reader.lines.map(line => line.unitPricePence.value)).not.toContain(260000);
 });
+
+// #1315 desktop round 1: a named change goes to the row it names in full; a remark that is not about money changes nothing.
+describe("SQ-ST-05 named targets and non-price remarks", () => {
+  it.each([
+    ["Fit kitchen door £100. Fit lounge door £200. Knock the kitchen door down to £90.", 10000, [20000]],
+  ])("asks for the named row: %s", async (text, open, kept) => {
+    for (const row of await prices(text)) {
+      expect(row).not.toContain(open);
+      for (const value of kept) expect(row).toContain(value);
+    }
+  });
+  it.each([
+    ["Fit door £100. I'll check the measurements. Paint the gate £60.", [10000, 6000]],
+    ["Hang the door £120, I'll check the hinges when I'm there. Paint the gate £60.", [12000, 6000]],
+  ])("keeps: %s", async (text, kept) => {
+    for (const row of await prices(text)) for (const value of kept) expect(row).toContain(value);
+  });
+});
