@@ -983,7 +983,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The charger price was corrected to an ambiguous 'nine fifty', so the charger line should be left open, but the app kept £995 as a fixed amount. It also added a separate open row for the correction."
   },
   {

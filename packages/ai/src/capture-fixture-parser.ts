@@ -1505,6 +1505,7 @@ export function unplacedAmountQuestions(text: string, prices: JobRecordProposal[
 const revisedCue = /\b(?:or\s+(?:was\s+it|is\s+it|maybe|say|more\s+like)|i['’]?ll\s+(?:have\s+to\s+)?check|(?:no\s+)?sorry|hang\s+on|hold\s+on|actually|oh\s+wait|wait|make\s+(?:it|that)|i\s+said\s+[\p{L}\d£,. -]{1,40}?\s+but|(?:i['’]?ll\s+)?round\s+(?:it|that)(?:\s+(?:down|up))?\s+to|knock\s+(?:the\s+)?[\p{L}-]+(?:\s+[\p{L}-]+)?\s+down\s+to|going\s+back\s+over\s+it|item\s+[\p{L}\d]+\s+again|no,?\s+it['’]?s)\b/giu;
 const revisedNumber = new RegExp(`(?:£\\s?\\d|\\b\\d{2,}|\\b(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|a\\s+hundred)\\b)`, "iu");
 const newWorkAfterCue = /\b(?:forgot|forgotten|missed|also|another|plus|add(?:ed)?|and\s+(?:the|a|an)\s+[\p{L}-]+\s+(?:is|at|for))\b/iu;
+const revisedFiller = new Set(["the", "and", "for", "off", "now", "its", "it's", "that", "this", "then", "was", "too", "but", "not", "one", "two", "six", "ten", "can", "you", "your", "our", "their", "with", "from", "pound", "pounds", "quid", "grand", "down", "make", "knock", "sorry", "actually", "wait", "said", "say", "all", "just", "also", "fit", "new", "per", "each", "into", "out", "let", "put", "get", "got", "yes", "yeah", "okay", "right", "well", "maybe", "hang", "hold", "check", "price", "call", "round"]);
 export function revisedPriceLines(text: string, rows: readonly { description: string; pence: number | null; count: number; start: number }[]): { index: number; said: string }[] {
   const found: { index: number; said: string }[] = [];
   const stops = /[.!?\n;]/u;
@@ -1545,7 +1546,8 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
     const said = text.slice(sentenceStart, sentenceEnd).trim();
     // Not a price change: a figure for the lot, a total worked out ("that's £475, call it £450"), "same price",
     // or a count or measure ("it's thirty metres, not forty").
-    if (/\b(?:lot|everything|all\s+told|all\s+in|total|altogether|whole|same\s+price)\b/iu.test(after)
+    // #1315 desktop r3 P1-3: "Knock the kitchen door down to £90 all in" names its row, so "all in" does not make it the lot.
+    if (!/^knock\s/iu.test(cue[0]) && /\b(?:lot|everything|all\s+told|all\s+in|total|altogether|whole|same\s+price)\b/iu.test(after)
       || /^(?:(?:i['’]?ll\s+)?round|call\s+it)/iu.test(cue[0]) && /\bthat['’]?s\b/iu.test(text.slice(Math.max(sentenceStart, cue.index - 200), cue.index))
       || /^\W*(?:it['’]?s\s+|that['’]?s\s+)?(?:\d[\d.,]*|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?)\s+(?:square\s+|linear\s+)?(?:met(?:re|er)s?|m|feet|foot|doors?|tiles?|units?|windows?|radiators?|sockets?|lengths?|rolls?|bags?|hours?|days?|of\s+them|coats?)\b(?!\s*(?:at|for))/iu.test(after)) continue;
     // "Item two again": the row said as that item; otherwise the priced row said nearest before the cue,
@@ -1562,18 +1564,27 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
       index = nearest;
       const near = rows[nearest]!;
       // "Sorry, doors are £75 a door": the change names other work said earlier, not this row.
-      const stem = (words: string) => (words.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map(word => word.replace(/(?:ing|s)$/u, ""));
+      // #1315 desktop r3 P1-1: three-letter names count ("hob", "tap", "bin"); filler words do not.
+      const stem = (words: string) => (words.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(word => !revisedFiller.has(word)).map(word => word.replace(/(?:ing|s)$/u, ""));
+      // #1315 desktop r3 P1-2: a row's words include the room heading said just before it ("Kitchen. Fit door £100").
+      const rowWords = (at: number) => {
+        const row = rows[at]!;
+        const before = rows.map(line => line.start >= 0 && line.start < row.start ? line.start + line.description.length : -1).reduce((a, b) => Math.max(a, b), -1);
+        const heading = text.slice(Math.max(before, row.start - 60, 0), row.start);
+        return [...stem(row.description), ...stem(heading.replace(/^[^.!?\n;]*[.!?\n;]?/u, before < 0 ? "$&" : ""))];
+      };
       const named = stem(after.slice(0, Math.max(0, after.search(revisedNumber))) + " " + (near.start < sentenceStart ? text.slice(Math.max(sentenceStart, cue.index - 200), cue.index) : "") + " " + (/^knock\s+(?:the\s+)?(.+?)\s+down\s+to$/iu.exec(cue[0])?.[1] ?? ""));
       // #1315 desktop P1-1: "Knock the kitchen door down to £90" with a kitchen and a lounge door: the row that says
       // every named word wins over the nearest one; when no row says them all and several say some, nothing is guessed.
       // r2 P1-1: names are resolved before the nearest row's own checks, so an unpriced nearest row does not hide them.
       const earlier = rows.flatMap((line, at) => line.start >= 0 && line.start < cue.index ? [at] : []);
-      const vocabulary = new Set(earlier.flatMap(at => stem(rows[at]!.description)));
+      const vocabulary = new Set(earlier.flatMap(at => rowWords(at)));
       const saidWords = named.filter(word => vocabulary.has(word));
-      if (saidWords.length) {
-        const full = earlier.filter(at => saidWords.every(word => stem(rows[at]!.description).includes(word)))
+      // Rounding ("I'll round that down to nineteen hundred") changes the last figure said, never a row named further back.
+      if (saidWords.length && !/^(?:(?:i['’]?ll\s+)?round|call\s+it)/iu.test(cue[0])) {
+        const full = earlier.filter(at => saidWords.every(word => rowWords(at).includes(word)))
           .sort((a, b) => rows[b]!.start - rows[a]!.start);
-        const some = earlier.filter(at => saidWords.some(word => stem(rows[at]!.description).includes(word)));
+        const some = earlier.filter(at => saidWords.some(word => rowWords(at).includes(word)));
         if (full.length) index = full.includes(nearest) ? nearest : full[0]!;
         else if (some.length !== 1 || some[0] !== nearest) continue;
       }

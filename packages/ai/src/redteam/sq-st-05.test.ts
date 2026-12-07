@@ -58,6 +58,11 @@ describe("SQ-ST-05 named targets and non-price remarks", () => {
     // r2 P1-1: an unpriced nearest row does not hide the named one; r2 P1-2: a decimal price is one sentence.
     ["Fit kitchen door £100. Fit lounge door. Knock the kitchen door down to £90.", 10000, []],
     ["Fit door £100.50. Knock the door down to £90. Paint the gate £60.", 10050, [6000]],
+    // r3: a three-letter name, a room heading said before the row, and "all in" after a named row.
+    ["Fit hob £100. Fit oven £200. Knock the hob down to £90.", 10000, [20000]],
+    ["Kitchen. Fit door £100. Lounge. Fit door £200. Knock the kitchen door down to £90.", 10000, [20000]],
+    ["Kitchen. Fit door £100. Lounge. Fit door £200. Knock the lounge door down to £90.", 20000, [10000]],
+    ["Fit kitchen door £100. Fit lounge door £200. Knock the kitchen door down to £90 all in.", 10000, [20000]],
   ])("asks for the named row: %s", async (text, open, kept) => {
     for (const row of await prices(text)) {
       expect(row).not.toContain(open);
