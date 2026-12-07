@@ -12,7 +12,7 @@
         "packages/ai/src/capture-fixture-parser.ts",
         "packages/ai/src/redteam/sq-st-01.test.ts",
         "packages/ai/src/redteam/sq-st-regression.ts",
-        "packages/ai/src/redteam/corpus/SQ-ST-01-said-totals.v1.json"
+        "packages/ai/src/redteam/sq-st/SQ-ST-01-said-totals.v1.json"
       ]
     }
   }
