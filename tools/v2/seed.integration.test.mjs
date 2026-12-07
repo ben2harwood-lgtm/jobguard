@@ -10639,6 +10639,8 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 const daysTable = "app.v2_crew_availability";
 const daysCommand = (crewId, changes = {}) => ({ version: "crew-availability.v1", commandId: randomUUID(), crewId,
   expectedRevision: 0, workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-03-03"], ...changes });
+// The crew record is the subject of both its contact and its days events.
+const contactEvents = async crewId => (await crewEvents(crewId)).filter(event => event.event_type === "v2.crew_contact.recorded");
 const daysEvents = async crewId => (await admin.query(`SELECT tenant_id, actor_ref, event_type, payload FROM app.audit_event
   WHERE subject_type = 'crew_contact' AND subject_ref = $1 AND event_type = 'v2.crew_availability.recorded' ORDER BY sequence`,
 [crewId])).rows;
@@ -10651,14 +10653,14 @@ test("DF-3: crew working days are forced to their own firm, in the shared practi
   assert.deepEqual([days.revision, days.workingDays, days.daysOff], [1, [1, 2, 3, 4, 5], ["2027-03-03"]]);
   const { rows: [acl] } = await admin.query(`SELECT
     relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
-    has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
-    has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
-    has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
-    has_table_privilege('jobguard_identity',oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
-    has_table_privilege('jobguard_worker',oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
-    has_table_privilege('jobguard_infrastructure',oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access,
-    EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = oid AND p.polname = 'v2_practice_firm' AND NOT p.polpermissive) AS firm_lock
-    FROM pg_class WHERE oid=$1::regclass`, [daysTable]);
+    has_table_privilege('jobguard_runtime',c.oid,'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime',c.oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',c.oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_identity',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+    has_table_privilege('jobguard_worker',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_infrastructure',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access,
+    EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'v2_practice_firm' AND NOT p.polpermissive) AS firm_lock
+    FROM pg_class c WHERE c.oid=$1::regclass`, [daysTable]);
   assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
     identity_access: false, worker_access: false, infra_access: false, firm_lock: true });
 
@@ -10777,12 +10779,12 @@ test("DF-3: a crew list is checked without saving, then added once; unreadable r
   const { rows: days } = await admin.query(`SELECT crew_id::text, working_days::int[] AS days FROM ${daysTable} WHERE crew_id = ANY($1::uuid[])`,
     [[ida.crewId, ben.crewId]]);
   assert.deepEqual(days, [{ crew_id: ida.crewId, days: [1, 2, 3, 4, 5] }], "only a row with working days gets them");
-  assert.equal((await crewEvents(ida.crewId)).length, 1);
+  assert.equal((await contactEvents(ida.crewId)).length, 1);
   assert.equal((await daysEvents(ida.crewId)).length, 1);
 
   // A retry replays: the same records, no new rows or events, and the imported rows are not "already on your crew".
   assert.deepEqual(await json(await request(path, { cookies: owner.cookies, body: command }), 201), added);
-  assert.equal((await crewEvents(ida.crewId)).length, 1);
+  assert.equal((await contactEvents(ida.crewId)).length, 1);
   assert.equal((await daysEvents(ida.crewId)).length, 1);
   assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${crewTable} WHERE phone = $1`, [p1.replace(/\s/gu, "")])).rows[0].n, 1);
   // The same id with a changed row is a different import.
