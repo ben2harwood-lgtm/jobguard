@@ -14,7 +14,7 @@ export class PaymentScheduleController {
     catch (error) {
       if (error instanceof PracticeAccessError) throw error;
       if (error instanceof PaymentScheduleError) {
-        throw new HttpException({code:error.code}, error.code === "SCHEDULE_STALE" || error.code === "SCHEDULE_REPLAY_CONFLICT" ? 409 : 400);
+        throw new HttpException({code:error.code}, error.code === "SCHEDULE_STALE" || error.code === "SCHEDULE_REPLAY_CONFLICT" || error.code === "FINAL_ACCOUNT_LOCKED" ? 409 : 400);
       }
       throw error;
     }

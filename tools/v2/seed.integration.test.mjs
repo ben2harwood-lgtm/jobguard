@@ -10633,6 +10633,86 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
+// V2-G6 guards (Q73, PR A of Q74's plan): main's final-account lock and K5B-1's stage drafts are serialised on
+// K5B-1's locks. While a stage draft is live the lock refuses V2_STAGE_DRAFT_OPEN; once the account is locked a new
+// draft refuses FINAL_ACCOUNT_LOCKED. Until Q74 lands, a V2 session cannot build a final account through main's path,
+// so the locked state here is a test-administrator fixture row.
+const q73Lock = () => ({ version: "final-account.lock.v1", commandId: randomUUID(), finalAccountRevisionId: randomUUID(),
+  expectedRevision: 0, declarationVersion: "final_account_declaration.v1" });
+const q73LockRow = `INSERT INTO app.final_account_lock (tenant_id,job_id,id,final_account_revision_id,baseline_quote_version_id,
+    capture_register_hash,line_set_hash,scope_disposition_hash,snapshot_digest,snapshot,declaration,declaration_version,
+    onboarding_terms_version,locking_membership_id,locked_at,command_id,audit_event_id)
+  SELECT tenant_id,id,gen_random_uuid(),gen_random_uuid(),coalesce(baseline_quote_version_id,accepted_quote_version_id),
+    repeat('a',64),repeat('b',64),repeat('c',64),repeat('d',64),'{}','I''ve reviewed the work and extras on this job and this is my complete final account.','final_account_declaration.v1',
+    'synthetic_final_check_terms.v1',gen_random_uuid(),clock_timestamp(),gen_random_uuid(),gen_random_uuid()
+  FROM app.job WHERE id=$1`;
+// Test administrator fixture only: replica role skips the foreign keys and triggers that tie the row to a real final
+// account, which V2 cannot build yet. `guard` runs the V2 lock path's guard first in the same transaction.
+async function q73FixtureLock(jobId, guard) {
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    if (guard) await guard(client);
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(q73LockRow, [jobId]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+}
+const q73Triggers = [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }];
+
+test("Q73 the lock refuses V2_STAGE_DRAFT_OPEN first while a stage draft is live, and writes nothing; withdrawn, it reaches main's lock", async () => {
+  const { app, draftJob, cookies, csrfToken } = await k5bSchedule(q73Triggers);
+  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
+  await assert.rejects(app.finalAccountLock.lock(draftJob, q73Lock()), { code: "V2_STAGE_DRAFT_OPEN" });
+  assert.equal((await json(await request(`/api/jobs/${draftJob}/final-account/lock`, { cookies, csrf: csrfToken, body: q73Lock() }), 409)).code,
+    "V2_STAGE_DRAFT_OPEN");
+  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before, "nothing written");
+  await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
+  // With the draft withdrawn the guard lets the call through to main's own lock, which still refuses a V2 session.
+  await assert.rejects(app.finalAccountLock.lock(draftJob, q73Lock()), error => error.code !== "V2_STAGE_DRAFT_OPEN");
+  assert.equal((await k5bMoney(draftJob)).locks, 0);
+});
+
+test("Q73 after the final account locks, a new stage draft is refused FINAL_ACCOUNT_LOCKED (409); a replay still returns", async () => {
+  const { app, draftJob, cookies, csrfToken } = await k5bSchedule(q73Triggers);
+  const command = await k5bDraft(draftJob, 0);
+  const made = await app.paymentSchedule.set(draftJob, command);
+  await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
+  await q73FixtureLock(draftJob);
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0)), { code: "FINAL_ACCOUNT_LOCKED" });
+  assert.equal((await json(await request(`/api/jobs/${draftJob}/payment-schedule`, { cookies, csrf: csrfToken, body: await k5bDraft(draftJob, 0) }), 409)).code,
+    "FINAL_ACCOUNT_LOCKED");
+  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before, "nothing written");
+  assert.equal((await app.paymentSchedule.set(draftJob, command)).draftNo, made.draftNo, "a replay of the earlier draft returns it");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_draft WHERE job_id=$1", [draftJob])).rows[0].n, 1);
+});
+
+// Q73 plan check, condition 1: a stage draft and the lock started together on two connections, five times. The lock
+// side runs the V2 lock path's guard first, then the fixture lock row, in one transaction. Exactly one wins each time.
+test("Q73 race: a stage draft and the lock started together, five times; exactly one succeeds each time", async () => {
+  const { assertNoLiveStageDraft } = await import("../../packages/db/dist/index.js");
+  for (let round = 0; round < 5; round += 1) {
+    const { app, draftJob } = await k5bSchedule(q73Triggers);
+    const command = await k5bDraft(draftJob, 0);
+    const [drafted, locked] = await Promise.allSettled([app.paymentSchedule.set(draftJob, command),
+      q73FixtureLock(draftJob, client => assertNoLiveStageDraft(client, DEMO_TENANT_ID, draftJob))]);
+    const { rows: [state] } = await admin.query(`SELECT
+      (SELECT count(*)::int FROM app.v2_stage_invoice_draft WHERE job_id=$1) AS drafts,
+      (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks`, [draftJob]);
+    if (drafted.status === "fulfilled") {
+      assert.equal(locked.status, "rejected", `round ${round}: both succeeded`);
+      assert.equal(locked.reason.code, "V2_STAGE_DRAFT_OPEN", `round ${round}`);
+      assert.deepEqual(state, { drafts: 1, locks: 0 }, `round ${round}`);
+    } else {
+      assert.equal(drafted.reason.code, "FINAL_ACCOUNT_LOCKED", `round ${round}`);
+      assert.equal(locked.status, "fulfilled", `round ${round}: neither succeeded`);
+      assert.deepEqual(state, { drafts: 0, locks: 1 }, `round ${round}`);
+    }
+  }
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
