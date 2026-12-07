@@ -49,6 +49,8 @@ describe("SQ-ST-06 number words", () => {
     ["Tile the bathroom, a hunner an' fifty quid.", [15000]],
     ["Hang the paper, a hundred an’ sixty quid. Paint the hall, a hundred pounds.", [16000, 10000]],
     ["Fit three sockets, a hundred and twenty pounds. Then rewire the shed, two hundred and twenty pounds.", [12000, 22000]],
+    // Pre-review P2: "won't" is not the misheard "won".
+    ["Fit the door three hundred pounds won't take long", [30000]],
   ] as const)("reads %s", async (text, pence) => expect(await priced(text)).toEqual(pence));
 
   it.each([
