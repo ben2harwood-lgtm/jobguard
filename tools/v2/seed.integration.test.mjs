@@ -5857,9 +5857,9 @@ test("E6: apply and tell moves both tasks, makes each affected brief again once 
   const link = await apps.factReplies.open(told.replyPath.slice("/reply/".length));
   assert.deepEqual([link.kind, link.recipient, link.status], ["access", "customer", "open"]);
   assert.equal(link.question, `We now plan ${shelfTask.title} on Friday 11 December 2026. How can we get in that day?`);
-  const { rows: [request] } = await admin.query(`SELECT contact_email, recipient_kind FROM app.v2_fact_reply_request
+  const { rows: [asked] } = await admin.query(`SELECT contact_email, recipient_kind FROM app.v2_fact_reply_request
     WHERE job_id = $1 AND id = $2`, [jobId, told.outcome.access.requestId]);
-  assert.deepEqual([request.contact_email, request.recipient_kind], ["customer@jobguard-v2.invalid", "customer"]);
+  assert.deepEqual([asked.contact_email, asked.recipient_kind], ["customer@jobguard-v2.invalid", "customer"]);
   // Ids and counts only on the swap's own event and record: no question, title, trade or address.
   const { rows: [event] } = await admin.query(`SELECT payload FROM app.audit_event WHERE subject_ref = $1
     AND event_type = 'v2_swap_tell.applied'`, [jobId]);
