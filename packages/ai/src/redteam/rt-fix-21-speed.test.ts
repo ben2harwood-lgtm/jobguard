@@ -14,6 +14,11 @@ describe("RT-FIX-21 speed at the input limit", () => {
     ["6 (repair 4): many 'for' clauses each before a whitespace run", fill("", "for Mr Example" + " ".repeat(400))],
     ["12: repeated total phrases in one clause", fill("", "Kitchen all in £500 and ")],
     ["12: repeated whole-job phrases", fill("", "for the whole job one ")],
+    // SQ-ST-08: the run-on job check after a priced clause.
+    ["SQ-ST-08: many run-on priced jobs", fill("", "fit the door £680, decking at the back £1,150, ")],
+    ["SQ-ST-08: run-on jobs said in number words", fill("", "the walls four hundred and forty, and the ceiling two grand, ")],
+    ["SQ-ST-08: long work names after a price", fill("Fit door £200, ", "and the very long name of a job here ")],
+    ["SQ-ST-08: rates and said wholes before joins", fill("", "slates at twelve pound a slate, that's two hundred, ")],
   ])("%s", (_name, text) => {
     expect(text.length).toBeLessThanOrEqual(50_000);
     for (const read of [parseCaptureFixture, readSpokenJob]) {

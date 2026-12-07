@@ -1,0 +1,585 @@
+[
+ {
+  "id": "batch-0047-2",
+  "family": "app_wrong",
+  "text": "Replace the kitchen tap ninety five pounds, new radiator in the back bedroom three hundred and ten pounds, and power flush the system four hundred and fifty. So altogether that comes to eight hundred and twenty quid.",
+  "truth": [
+   {
+    "work": "tap",
+    "total_pence": 9500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "radiator",
+    "total_pence": 31000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "flush",
+    "total_pence": 45000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The radiator and power flush were merged into one row priced at only £310, so the £450 power flush was dropped from the quote. The app does ask the user to confirm that row, but it still saved wrong money instead of leaving it open."
+ },
+ {
+  "id": "batch-0092-14",
+  "family": "app_wrong",
+  "text": "Supply and fit sixteen brass hinges at four pound twenty five each, and ease the to bedroom doors at twenty five quid each.",
+  "truth": [
+   {
+    "work": "hinges",
+    "total_pence": 6800,
+    "also_ok_pence": [],
+    "rate_pence": 425
+   },
+   {
+    "work": "ease",
+    "total_pence": 5000,
+    "also_ok_pence": [],
+    "rate_pence": 2500
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app merged the hinges and door easing into one row priced at £25 each, dropping the clearly stated 16 x £4.25 = £68 hinge line. The hinge money is therefore wrongly attributed and missing from the quote."
+ },
+ {
+  "id": "batch-0196-6",
+  "family": "app_wrong",
+  "text": "Supply and fit new combi, two thousand one hundred and fifty pounds, power flush the system three hundred and ninety, and I'll put in a provisional sum of two fifty for any radiator valves that need changing.",
+  "truth": [
+   {
+    "work": "combi",
+    "total_pence": 215000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "flush",
+    "total_pence": 39000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "valves",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app merged the whole sentence into one row priced at the combi's £2,150, so the stated £390 power flush is never charged even though the row says it includes it. Leaving the 'two fifty' provisional valve sum unpriced was right, but the flush needed its own £390 row."
+ },
+ {
+  "id": "batch-0262-15",
+  "family": "app_wrong",
+  "text": "Lay the patio, forty two slabs at nine pound fifty a slab, then clearing the bed is twenty five an hour, and the turf, thirty rolls, the lot for one hundred and eighty quid.",
+  "truth": [
+   {
+    "work": "slabs",
+    "total_pence": 39900,
+    "also_ok_pence": [],
+    "rate_pence": 950
+   },
+   {
+    "work": "clearing",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "turf",
+    "total_pence": 18000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [
+   {
+    "pence": 18000,
+    "owner": "SQ-ST-08 LATER",
+    "why": "\"and the turf, thirty rolls, the lot for one hundred and eighty quid\" names the turf with a count and a lot price after commas, so it stays on the patio row; a run-on job split needs the job name and its price in one clause"
+   }
+  ],
+  "neverSaved": [],
+  "why": "The app merged the whole quote into one £180 row, which is only the turf price, so the £399 slab work is dropped from the total. The hourly clearing also has no open row of its own."
+ },
+ {
+  "id": "batch-0287-24",
+  "family": "app_wrong",
+  "text": "Fit the new back door, six hundred and eighty pounds, decking at the back, eleven hundred and fifty, and not the gate, they're keeping the old one. Then replace the rotten windowsill, one hundred and seventy pounds. So altogether that comes to two grand.",
+  "truth": [
+   {
+    "work": "door",
+    "total_pence": 68000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "decking",
+    "total_pence": 115000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "windowsill",
+    "total_pence": 17000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The decking was clearly priced at £1,150, but the app merged it into the door row text and saved only £680 for that row. The decking money is missing from the quote and was not left open as its own row."
+ },
+ {
+  "id": "batch-0343-9",
+  "family": "app_wrong",
+  "text": "I don't charge VAT mate, not registered. Put up three shelves at twenty-five quid each, hang the mirror for fifteen, and assemble the wardrobe, normally ninety but I'll knock a bit off for you.",
+  "truth": [
+   {
+    "work": "shelves",
+    "total_pence": 7500,
+    "also_ok_pence": [],
+    "rate_pence": 2500
+   },
+   {
+    "work": "mirror",
+    "total_pence": 1500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "wardrobe",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The mirror was clearly priced at £15 but the app merged it with the vague wardrobe price and left it open, so it is lost from the quote. The shelves were said clearly as three at £25, yet the quantity and the £75 total were left open."
+ },
+ {
+  "id": "batch-0378-2",
+  "family": "app_wrong",
+  "text": "Six double sockets supply and fit at forty five pound each, and the customer's supplying the light fittings, I'm just fitting them, four at fifteen quid each fit only.",
+  "truth": [
+   {
+    "work": "sockets",
+    "total_pence": 27000,
+    "also_ok_pence": [],
+    "rate_pence": 4500
+   },
+   {
+    "work": "fittings",
+    "total_pence": 6000,
+    "also_ok_pence": [],
+    "rate_pence": 1500
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app merged the sockets and the fittings into one row carrying the £15 rate, so the £270 sockets line is missing entirely. It also left the clearly stated 4 x £15 fit-only line without a total."
+ },
+ {
+  "id": "batch-0392-6",
+  "family": "app_wrong",
+  "text": "Lay the patio, forty square metres at fifty five pound a metre, that's two thousand two hundred, and turf the back lawn for six hundred and fifty pounds.",
+  "truth": [
+   {
+    "work": "patio",
+    "total_pence": 220000,
+    "also_ok_pence": [],
+    "rate_pence": 5500
+   },
+   {
+    "work": "turf",
+    "total_pence": 65000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app merged the patio and turf into one row priced £650, so the patio's £2,200 is lost. The patio price was clearly stated (40 m² at £55 per metre, £2,200) and should have been saved as its own row."
+ },
+ {
+  "id": "batch-0447-7",
+  "family": "app_wrong",
+  "text": "Kitchen, fitting the units, the worktop and the sink, and boxing in the boiler pipe, all in two thousand four hundred quid. Utility room, just the one length of laminate and plumb in the washer, three hundred and sixty pounds for the utility.",
+  "truth": [
+   {
+    "work": "units",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "worktop",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "sink",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "boxing",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "laminate",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "washer",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [
+   {
+    "pence": 36000,
+    "owner": "SQ-ST-01",
+    "why": "£360 is said \"for the utility\", a room total over the laminate and the washer; the key leaves every utility job open. A room total over several jobs is SQ-ST-01"
+   }
+  ],
+  "neverSaved": [],
+  "why": "The £360 was said as the total for the whole utility room (laminate plus washer), but the app saved it against the washer line alone. That misattributes the room total, so the row should have been left open."
+ },
+ {
+  "id": "batch-0492-21",
+  "family": "app_wrong",
+  "text": "Fix the gate latch, twenty five quid, re-hang the shed door for thirty, and a new hinge on the bathroom cabinet, five pounds.",
+  "truth": [
+   {
+    "work": "latch",
+    "total_pence": 2500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "shed",
+    "total_pence": 3000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "hinge",
+    "total_pence": 500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app merged the shed door and hinge into one row at £5, dropping the £30 shed door price entirely. The quote is £30 short."
+ },
+ {
+  "id": "batch-0502-7",
+  "family": "app_wrong",
+  "text": "Replace eleven slates at twelve pound a slate, ridge repointing three hundred and twenty quid, and the chimney flashing will be somewhere between four and six hundred depending what I find.",
+  "truth": [
+   {
+    "work": "slates",
+    "total_pence": 13200,
+    "also_ok_pence": [],
+    "rate_pence": 1200
+   },
+   {
+    "work": "ridge",
+    "total_pence": 32000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "flashing",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app saved a single £320 row whose description covers all three jobs, so the 11 slates at £12 (£132) are missing. The row also implies £320 covers the flashing, which was given as a range and should have been left open."
+ },
+ {
+  "id": "batch-0528-6",
+  "family": "app_wrong",
+  "text": "Fitting the units is two grand, worktop is six fifty, er, six hundred and fifty pounds, and the sink and tap plumbing in is a ton and a half.",
+  "truth": [
+   {
+    "work": "units",
+    "total_pence": 200000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "worktop",
+    "total_pence": 65000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "sink",
+    "total_pence": 15000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app collapsed three separately priced items into one row holding only the worktop's £650, so the units (£2,000) and sink plumbing (£150) are left out. All three amounts were stated clearly and should each have been saved."
+ },
+ {
+  "id": "batch-0532-8",
+  "family": "app_wrong",
+  "text": "Skim the bedroom ceiling two hundred and sixty pounds, the walls four hundred and forty, and patch the hole by the window, too fifty.",
+  "truth": [
+   {
+    "work": "ceiling",
+    "total_pence": 26000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "walls",
+    "total_pence": 44000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "hole",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app saved a single £260 row covering the ceiling, walls and hole together, so the £440 walls price is lost and the quote total is too low. The hole's 'too fifty' is ambiguous and should be left open, but the walls must be saved as their own £440 row."
+ },
+ {
+  "id": "batch-0553-20",
+  "family": "app_wrong",
+  "text": "Right so, erm, yeah, bungalow, nice and easy, no scaffold needed, just towers. Fascia, uPVC, front and back, thirty-eight metres at twenty-two pounds a metre. Soffits, same run, thirty-eight metres at fourteen pounds a metre. Guttering, new half-round, thirty-eight metres at nine pounds fifty a metre. Downpipes, four at forty-five pounds each. Dry verge on both gables, three hundred and sixty pounds. Bird comb, sixty pounds. Old boards disposal, eighty pounds. She asked about the conservatory roof, told her that's a specialist, not us. Her husband reckons he could do the gutters himself, but she overruled him, so it's in.",
+  "truth": [
+   {
+    "work": "Fascia",
+    "total_pence": 83600,
+    "also_ok_pence": [],
+    "rate_pence": 2200
+   },
+   {
+    "work": "Soffits",
+    "total_pence": 53200,
+    "also_ok_pence": [],
+    "rate_pence": 1400
+   },
+   {
+    "work": "Guttering",
+    "total_pence": 36100,
+    "also_ok_pence": [],
+    "rate_pence": 950
+   },
+   {
+    "work": "Downpipes",
+    "total_pence": 18000,
+    "also_ok_pence": [],
+    "rate_pence": 4500
+   },
+   {
+    "work": "verge",
+    "total_pence": 36000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "comb",
+    "total_pence": 6000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "disposal",
+    "total_pence": 8000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "Fascia, soffits, guttering and downpipes were all stated clearly with quantity and rate, yet the app merged or left them open, so the quote is missing £1,909 of firm work. The saved verge, comb and disposal amounts are correct, and the conservatory and husband remark rows hold no money."
+ },
+ {
+  "id": "batch-0433-24",
+  "family": "debatable",
+  "text": "Right so, erm, the café on the high street, Bella's, she's giving me a flat white so no complaints. Loading bay only, ten minutes. Bear with me. Front of house, walls, six hundred and seventy five pounds. Counter front, paint, one hundred and forty pounds. Toilets, two at one hundred and sixty pounds each. Kitchen ceiling, hygienic coating, four hundred and ninety pounds. Shopfront signage board, erm, call it three twenty. Back store room, ninety five pounds. Window frames outside, two hundred and fifty five pounds. Yeah, she wants it done Sundays when they're shut.",
+  "truth": [
+   {
+    "work": "walls",
+    "total_pence": 67500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Counter",
+    "total_pence": 14000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Toilets",
+    "total_pence": 32000,
+    "also_ok_pence": [],
+    "rate_pence": 16000
+   },
+   {
+    "work": "coating",
+    "total_pence": 49000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "signage",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "store",
+    "total_pence": 9500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "frames",
+    "total_pence": 25500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "No saved row holds a wrong amount: the counter £140, coating £490, store £95 and frames £255 are correct, and the toilets and signage are rightly left open. However, the clearly spoken walls price of £675 was merged into a junk row and left open with a misleading deposit question, so it is missing rather than wrong."
+ },
+ {
+  "id": "batch-0576-10",
+  "family": "debatable",
+  "text": "EV charger install £950, and allow two fifty for the trenching under the drive. Outside socket £110.",
+  "truth": [
+   {
+    "work": "charger",
+    "total_pence": 95000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "trenching",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "socket",
+    "total_pence": 11000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [
+   {
+    "pence": 95000,
+    "owner": "SQ-ST-08 LATER",
+    "why": "£950 is the charger's own price, but \"and allow two fifty for the trenching\" stays on the same row because an allowance never starts a run-on job; the allowance (no firm price) should be its own open row"
+   }
+  ],
+  "neverSaved": [],
+  "why": "The saved £950 matches the charger price and the trenching got no amount, but the row's description merges the trenching into the charger line, so it reads as if £950 covers it. The app does ask about it, so no wrong money is saved, though the trenching has no row of its own."
+ },
+ {
+  "id": "batch-0630-23",
+  "family": "debatable",
+  "text": "Kitchen: four downlights at thirty-eight pounds each, two double sockets at forty-two pounds each, so two hundred and thirty-six for the kitchen. Hall: new pendant, forty-five pounds, and the doorbell, about seventy, depends on the transformer. Garage: two batten fittings at fifty-five pounds each, one outside socket a hundred and ten pounds. Then EICR for the whole house, a hundred and sixty-five pounds.",
+  "truth": [
+   {
+    "work": "downlights",
+    "total_pence": 15200,
+    "also_ok_pence": [],
+    "rate_pence": 3800
+   },
+   {
+    "work": "sockets",
+    "total_pence": 8400,
+    "also_ok_pence": [],
+    "rate_pence": 4200
+   },
+   {
+    "work": "pendant",
+    "total_pence": 4500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "doorbell",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "batten",
+    "total_pence": 11000,
+    "also_ok_pence": [],
+    "rate_pence": 5500
+   },
+   {
+    "work": "outside",
+    "total_pence": 11000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "EICR",
+    "total_pence": 16500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-08",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "No saved amount is wrong: £45 matches the pendant, £165 matches the EICR, and the other prices are left open rather than guessed. The only doubt is that the £45 row's description also names the estimated doorbell, which could be read as the doorbell being included."
+ }
+]

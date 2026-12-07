@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-st08": {
+      "branches": ["claude/project-thread-2k8989-sq08"],
+      "note": "RED (AI capture) SQ-ST-08 run-on jobs (packet SQ-ST-stress-fixes-2026-12-07, Lane B): after a clause that ends on its own price, a comma or 'and' then a named job with its own money price starts a new row, so no job's price is dropped or moved onto another job's row. Parts, totals, allowances, corrections and room-led clauses never split this way. Stress family f10 (14 confirmed + 3 debatable) checked in as a regression fixture. The golden record changes only its parser source hash.",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/redteam/rt-fix-21-speed.test.ts",
+        "packages/ai/src/redteam/stress/saved.ts",
+        "packages/ai/src/redteam/stress/sq-st-08-run-on-jobs.test.ts",
+        "packages/ai/src/redteam/stress/sq-st-08-run-on-jobs.v1.json",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}

@@ -481,11 +481,15 @@ export function plainItemBoundary(text: string, i: number, start: number,
   // £40 each") starts the next item, so each job gets its own row. "plus VAT" / "plus materials" never do.
   if ((char === "," || /\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ")) && i > start) {
     const join = pricedJoin.exec(text.slice(i, i + 40));
-    if (join && (recognition ? recognition.pricedBetween(start, i) : amounts(text.slice(start, i)).length > 0)) {
+    // SQ-ST-08: a clause ending on a money word ("the units is two grand") holds a price too.
+    if (join && ((recognition ? recognition.pricedBetween(start, i) : amounts(text.slice(start, i)).length > 0)
+      || /^\p{L}/u.test(text.slice(i + join[0].length, i + join[0].length + 1))
+        && (runOnSaid.test(text.slice(Math.max(start, i - 80), i)) || runOnRate.test(text.slice(Math.max(start, i - 80), i))) && runOnItem(text.slice(Math.max(start, i - 80), i), nextAt(i + join[0].length)))) {
       const next = nextAt(i + join[0].length);
       // RT-FIX-19 round 9 merge (round 10 rules): never inside a cancellation's list of names ("… cancel the door and the roof then …").
       const inCancelList = cancelListContinues(text, i, start, join[0], next);
-      if (!inCancelList && !startsWithCorrection(next) && !notAnItem.test(next) && !/^(?:then|next)\b/iu.test(next) && (isNext(next, i + join[0].length) || ellipticalItem.test(next))) return join[0].length;
+      if (!inCancelList && !startsWithCorrection(next) && !notAnItem.test(next) && !/^(?:then|next)\b/iu.test(next) && (isNext(next, i + join[0].length) || ellipticalItem.test(next)
+        || /^\p{L}/u.test(text.slice(i + join[0].length, i + join[0].length + 1)) && runOnItem(text.slice(Math.max(start, i - 80), i), next))) return join[0].length;
     }
   }
   // Room joins belong to the following work, never the previous description. Only
@@ -569,6 +573,42 @@ const pricedJoin = new RegExp(String.raw`^(?:,\s*(?:${pricedJoinWord}\s+)?|\s+${
 const notAnItem = /^(?:the\s+)?(?:vat|materials?|parts|labou?r|extras?|delivery|disposal|fees?|costs?|expenses|tax|a\s+half|half|fifty\s+pence|\d+\s*p\b)\b/iu;
 const ellipticalItem = new RegExp(`^(?:a|an|\\d+|${numberWord}(?:[\\s-]+${numberWord})?)\\s+(?!(?:day|days|week|weeks|hour|hours|month|months|metre|metres|meter|meters|square|linear|piece|pair|visit|room)\\b)(?:new\\s+|old\\s+)?[\\p{L}'’-]+(?:\\s+[\\p{L}'’-]+){0,2}\\s+(?:for|at)\\s+(?:£|\\d|(?:a|${numberWord})\\s+(?:hundred|thousand|grand)\\b|${numberWord}(?:[\\s-]+${numberWord})*\\s+(?:pounds|quid)\\b)`, "iu");
 const pastWork = /^(?:removed|fitted|tiled|painted|plastered|skimmed|laid|built|replaced|repaired|rewired|installed|hung|stripped|ripped|sanded|primed|decorated|rendered|boarded|sealed|supplied)\s+(?:the|a|an|new|old|six|two|three|four|\p{L}+)\b/iu;
+
+// SQ-ST-08: run-on jobs. After a clause that ends on its own price ("new radiator in the back bedroom £310"), a comma
+// and a named piece of work with its own firm price ("and power flush the system four hundred and fifty", "the walls
+// £440", "worktop is six fifty") is the next job, never folded into the row before. A total, an estimate, a part
+// (labour, materials, the grout …), an each or per price and a lot price never start a job this way, and a room word
+// ("the lounge is £580", "and Kitchen fit units") is left to the room rules.
+const runOnFigure = `(?:£\\s?\\d[\\d,]*(?:\\.\\d{1,2})?|\\d[\\d,]*(?:\\.\\d{1,2})?|(?:(?:a|an)(?=[\\s-]+(?:hundred|thousand|grand))|${numberWord})(?:[\\s-]{1,4}(?:and\\s+)?(?:${numberWord}|hundred|thousand|grand)){0,8}|a\\s+ton(?:\\s+and\\s+a\\s+half)?)(?:\\s*(?:pounds?|quid)(?![\\p{L}]))?`;
+const runOnPriced = new RegExp(`^((?:[\\p{L}'’-]+\\s{1,3}){0,7}?[\\p{L}'’-]+),?\\s{1,3}(?:is\\s+|are\\s+|for\\s+|costs?\\s+)?(${runOnFigure})(?=\\s*(?:[,.;!?]|$|and\\s))`, "iu");
+// The run-on price is money, never a bare count or hour ("start at 8"): a £, a unit, or hundreds, thousands or grand.
+const runOnRestated = new RegExp(`^[\\s,]{1,4}(?:er|erm|um|uh)[\\s,]{1,4}${runOnFigure}(?<=pounds?|quid)`, "iu");
+const runOnMoney = /£|pounds?|quid|hundred|thousand|grand|\bton\b/iu;
+const runOnStop = new RegExp(`^(?:(?:so|that['’]?s|that|this|which|let['’]?s|no|sorry|actually|wait|make|scratch|excluding|except|exclude|not|without|stage|payment|balance|paid|making|makes|comes|total|altogether|all|in|plus|including|inc|incl|ex|excl|vat|allow|provisional|about|around|roughly|approx|call|maybe|or|but|if|depending|between|somewhere|normally|say|er|erm|um|uh|each|per|for|at|to|on|with|just|only|cash|deposit|discount|less|minus|off|half|another|extra|then|next|and)\\b|(?:the\\s+)?(?:labou?r|materials?|parts|mortar|grout|adhesive|sealant|sundries|fittings|underlay|beading|consumables|skip|scaffold(?:ing)?)(?![\\p{L}])|the\\s+lot\\b|the\\s+whole\\b|(?:the\\s+)?(?:fitting|supplying)(?:['’]s)?\\b|(?:fit|supply)\\s+only\\b|(?:the\\s+)?${roomPart}(?![\\p{L}]))`, "iu");
+const runOnTail = /(?:£\s?\d[\d,]*(?:\.\d{1,2})?|\d+|pounds?|quid|grand|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\s*$/iu;
+// SQ-ST-08: a clause that ends on a price said without a unit ("for thirty", "that's two thousand two hundred", "two
+// grand") or on a rate ("at twelve pound a slate") holds a price for the run-on check.
+const runOnSaid = new RegExp(`(?:(?:grand|pounds?|quid|£\\s?\\d[\\d,]*(?:\\.\\d{1,2})?)|(?:\\bfor|\\bthat['’]?s|\\bwhich\\s+is|\\bso)\\s+(?:(?:a|an)\\s+)?(?:${numberWord}|hundred|thousand|grand)(?:[\\s-]{1,4}(?:and\\s+)?(?:${numberWord}|hundred|thousand|grand)){0,8})\\s*$`, "iu");
+const runOnRate = /(?:£\s?\d[\d,.]*|pounds?|quid)\s+(?:a|an|per)\s+[\p{L}]+\s*$/iu;
+const runOnNumber = new RegExp(`^(?:£|\\d|(?:a|an)\\s+(?:hundred|thousand)|${numberWord}(?![\\p{L}])|hundred|thousand|grand)`, "iu");
+const runOnCorrection = new RegExp(spokenCorrection.source, "iu");
+function runOnItem(before: string, next: string): boolean {
+  // Spoken corrections keep their own clause rules; a run-on split never crosses one.
+  if (runOnCorrection.test(before) || runOnCorrection.test(next.slice(0, 160))) return false;
+  if (!runOnTail.test(before) && !runOnRate.test(before) && !runOnSaid.test(before)) return false;
+  // A part price ("labour £2,400, cable and accessories £600") is one job said in parts (SQ-ST-07), never two jobs.
+  if (/(?:^|[^\p{L}])(?:labou?r|materials?|parts|itself|supply\s+only|fit\s+only)(?![\p{L}])/iu.test(before.split(/;|,(?!\d{3})/u).at(-1)!)) return false;
+  const item = /^(?:and[\s,]+(?:(?:um|er|erm|uh)[\s,]+)?)?/iu.exec(next)![0];
+  const rest = next.slice(item.length);
+  // "three hundred and twenty pounds": a number word after the join continues the amount, it never names work.
+  if (runOnStop.test(rest) || runOnNumber.test(rest)) return false;
+  const found = runOnPriced.exec(rest);
+  // "worktop is six fifty, er, six hundred and fifty pounds": a figure restated with its unit after a filler is money too.
+  if (!found || !runOnMoney.test(found[2]!) && !runOnRestated.test(rest.slice(found[0].length, found[0].length + 80))) return false;
+  // The work is named in words, not only in numbers ("the walls", "power flush the system", "worktop").
+  if (/(?:^|\s)(?:pounds?|quid|grand|each|per|£)(?=\s|$)/iu.test(found[1]!)) return false;
+  return found[1]!.split(/\s+/u).some(word => word.length > 2 && !(word.toLowerCase() in numberWords) && !/^(?:the|and|new|old|hundred|thousand|grand)$/iu.test(word));
+}
 
 /** The draft's next-item predicate, shared with numeric checks. */
 export function plainNextItem(next: string, isWork: (value: string, alreadyVisible?: boolean) => boolean,
