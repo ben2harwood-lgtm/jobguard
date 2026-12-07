@@ -13,6 +13,7 @@
         "packages/db/test/enterprise-identity.integration.test.ts",
         "packages/db/test/lp7-member-administration.integration.test.ts",
         "packages/db/test/serious-b10-outbox-revocation.integration.test.ts",
+        "packages/db/test/real-journey-practice-send.integration.test.ts",
         "packages/db/test/access-removal.integration.test.ts",
         "packages/db/test/lp-10-worker-login.integration.test.ts",
         "packages/db/test/scim-deactivation-access.integration.test.ts",
