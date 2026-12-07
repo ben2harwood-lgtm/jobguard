@@ -1322,14 +1322,31 @@ export function discountedLines(text: string, priced: readonly ({ description: s
       const nearest = inSentence.filter(index => at[index]! < cue.index).sort((a, b) => at[b]! - at[a]!)[0];
       targets = /^(?:that|it|this)(?:\s+one)?\b/iu.test(after) && nearest !== undefined ? [nearest] : inSentence;
     } else {
-      const object = (roundTarget ?? halfTarget ?? offTarget ?? "").toLowerCase().match(/\p{L}{3,}/gu)?.map(word => word.replace(/(?:ing|s)$/u, ""));
+      const object = (roundTarget ?? halfTarget ?? offTarget ?? "").toLowerCase().match(/\p{L}{3,}/gu)?.filter(word => !/^(?:the|your|that|this|our|their|his|her|for|and)$/u.test(word)).map(word => word.replace(/(?:ing|s)$/u, ""));
       if (!object?.length) continue;
       const head = object.at(-1)!;
-      targets = priced.flatMap((line, index) => line && (line.description.toLowerCase().match(/\p{L}{3,}/gu) ?? []).some(word => word.replace(/(?:ing|s)$/u, "") === head) ? [index] : []);
-      // Two rows with the same object: the one said nearest before the discount.
-      if (targets.length > 1) {
-        const before = targets.filter(index => at[index]! >= 0 && at[index]! < cue.index).sort((a, b) => at[b]! - at[a]!);
-        targets = before.length ? [before[0]!] : targets;
+      const rowWords = (line: { description: string }) => (line.description.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map(word => word.replace(/(?:ing|s)$/u, ""));
+      targets = priced.flatMap((line, index) => line && rowWords(line).includes(head) ? [index] : []);
+      // #1310 desktop P1-1: "£10 off the front door" with a front and a back door: every said word must match, so the
+      // back door is never chosen. The same work said twice: the one said nearest before the discount. Rows that
+      // share the head word but none says all of it: each is left open and asked, never guessed.
+      // A row whose label left the object out ("Plinth and cornice, supply and fit, £190"): the one row whose own
+      // sentence says every word of it.
+      if (!targets.length) {
+        const cueSentence = sentenceAround(cue.index).start;
+        const said = priced.flatMap((line, index) => {
+          if (!line || at[index]! < 0) return [];
+          const own = sentenceAround(at[index]!);
+          if (own.start === cueSentence) return [];
+          const words = (text.slice(own.start, own.end).toLowerCase().match(/\p{L}{3,}/gu) ?? []).map(word => word.replace(/(?:ing|s)$/u, ""));
+          return object.every(word => words.includes(word)) ? [index] : [];
+        });
+        if (said.length === 1) targets = said;
+      }
+      const whole = targets.filter(index => object.every(word => rowWords(priced[index]!).includes(word)));
+      if (whole.length) {
+        const before = whole.filter(index => at[index]! >= 0 && at[index]! < cue.index).sort((a, b) => at[b]! - at[a]!);
+        targets = whole.length > 1 && before.length ? [before[0]!] : whole;
       }
     }
     for (const index of targets) if (priced[index] && !found.some(item => item.index === index)) found.push({ index, said });

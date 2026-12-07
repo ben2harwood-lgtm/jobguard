@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { extractCaptureFixture } from "../capture.js";
+import { readSpokenJob } from "../context-reader.js";
 import { loadSqSt, wrongFigures } from "./sq-st-regression.js";
 
 // SQ-ST-04 (7 Dec stress test, app_wrong-f5): a discount said for one row ("£20 off the tiling", "half price on the gate")
@@ -10,5 +12,24 @@ describe("SQ-ST-04 a discounted row never keeps its pre-discount price", () => {
     const wrong = await wrongFigures(item);
     if (item.status === "open-finding") expect(wrong, `${item.id} now passes: change its status to pass`).not.toEqual([]);
     else expect(wrong).toEqual([]);
+  });
+});
+
+// #1310 desktop P1-1: the discount goes to the row it names in full; unaffected rows keep their prices.
+describe("SQ-ST-04 the discounted row is the one named", () => {
+  const sourceId = "00000000-0000-4000-8000-000000000001";
+  it.each([
+    // The discount clause itself stays an open row, as before this change.
+    ["Fit front door £100. Fit back door £200. Knock £10 off the front door.", [null, 20000, null]],
+    ["Fit back door £200. Fit front door £100. Knock £10 off the front door.", [20000, null, null]],
+    ["Fit front door £100. Fit back door £200. Knock £10 off the back door.", [10000, null, null]],
+    ["Fit new toilet £380. Fit basin £150. I'll knock fifty off the toilet.", [null, 15000, null]],
+  ])("%s", async (text, prices) => {
+    const proposal = await extractCaptureFixture(sourceId, text, "sq-st-04-named");
+    const reader = readSpokenJob(sourceId, text);
+    expect(proposal.lines.map(line => line.unitPricePence.value)).toEqual(prices);
+    expect(reader.lines.map(line => line.unitPricePence.value)).toEqual(prices);
+    expect(proposal.questions.map(item => item.question.value).join("\n")).toMatch(/after the discount/u);
+    expect(reader.questions.map(item => item.text).join("\n")).toMatch(/after the discount/u);
   });
 });
