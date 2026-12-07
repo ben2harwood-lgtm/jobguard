@@ -1,4 +1,4 @@
-// V2-E7 (migration 2167): firm A/B proof for the reminder tables.
+// V2-E7 (migration 2175): firm A/B proof for the reminder tables.
 import { readFileSync } from "node:fs";
 import { registerFirmChecks } from "./checks-lib.mjs";
 
@@ -19,7 +19,7 @@ export function register(helpers) {
     const policies = async () => (await admin.query(
       "SELECT polrelid::regclass::text AS t, pg_get_expr(polqual, polrelid) AS q FROM pg_policy WHERE polname = 'v2_practice_firm' ORDER BY 1")).rows;
     const before = await policies();
-    await admin.query(readFileSync(new URL("../migrations/2167_v2_fact_reminder_firm_lock.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../migrations/2175_v2_fact_reminder_firm_lock.sql", import.meta.url), "utf8"));
     assert.deepEqual(await policies(), before);
   });
 }
