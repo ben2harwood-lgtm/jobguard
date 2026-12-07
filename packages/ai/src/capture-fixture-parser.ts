@@ -1547,7 +1547,9 @@ export function revisedPriceLines(text: string, rows: readonly { description: st
     // Not a price change: a figure for the lot, a total worked out ("that's £475, call it £450"), "same price",
     // or a count or measure ("it's thirty metres, not forty").
     // #1315 desktop r3 P1-3: "Knock the kitchen door down to £90 all in" names its row, so "all in" does not make it the lot.
-    if (!/^knock\s/iu.test(cue[0]) && /\b(?:lot|everything|all\s+told|all\s+in|total|altogether|whole|same\s+price)\b/iu.test(after)
+    // Narrowed (#1315 desktop r4 P2): only a knock-down that names a row ("the kitchen door"), never "it" or "the lot".
+    const namedKnock = /^knock\s+(?:the\s+)?(?!(?:it|that|this|them|everything|lot|all)\b)/iu.test(cue[0]) && !/\b(?:lot|everything|altogether|total)\b/iu.test(after);
+    if (!namedKnock && /\b(?:lot|everything|all\s+told|all\s+in|total|altogether|whole|same\s+price)\b/iu.test(after)
       || /^(?:(?:i['’]?ll\s+)?round|call\s+it)/iu.test(cue[0]) && /\bthat['’]?s\b/iu.test(text.slice(Math.max(sentenceStart, cue.index - 200), cue.index))
       || /^\W*(?:it['’]?s\s+|that['’]?s\s+)?(?:\d[\d.,]*|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?)\s+(?:square\s+|linear\s+)?(?:met(?:re|er)s?|m|feet|foot|doors?|tiles?|units?|windows?|radiators?|sockets?|lengths?|rolls?|bags?|hours?|days?|of\s+them|coats?)\b(?!\s*(?:at|for))/iu.test(after)) continue;
     // "Item two again": the row said as that item; otherwise the priced row said nearest before the cue,
