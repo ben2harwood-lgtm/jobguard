@@ -1,5 +1,5 @@
 {
-  "migration": "2147_v2_diary_share.sql",
+  "migration": "2174_v2_diary_share.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []

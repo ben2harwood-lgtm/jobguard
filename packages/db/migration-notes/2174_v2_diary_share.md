@@ -1,6 +1,6 @@
-# 2147 · V2 diary notes the customer can see
+# 2174 · V2 diary notes the customer can see
 
-The checked V2 bootstrap applies 2147 after 2145. The shared runner leaves
+The checked V2 bootstrap applies 2174 after 2159. The shared runner leaves
 databases without the dedicated V2 database name, the firm policy or main's
 diary table untouched.
 
@@ -21,3 +21,4 @@ For a forward fix, add a subsequent V2 migration and keep the rows.
 
 Renumbered 2036 -> 2144 on 6 Dec 2026 (register; base highest 2137, K3 is 2142). Rebuilt on K3 from DV1's own commits only. 2001's restrictive `v2_practice_firm` rule is folded in (as 2047, 2125 and 2142 add it), so a second practice firm sharing the backing tenant reads and writes none of the first firm's marks; the FL-DV1 firm check proves it.
 Renumbered 2144 -> 2147 on 6 Dec 2026 after LP11 (2145) landed; K6A holds 2146. SQL bytes unchanged.
+Renumbered 2147 -> 2174 on 7 Dec 2026 after E2 (2158/2159) landed on v2/main. SQL bytes unchanged.
