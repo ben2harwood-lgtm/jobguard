@@ -108,3 +108,19 @@ describe("SQ-ST-07 desktop review round 2", () => {
   });
 });
 
+// Desktop review #1314 round 3: "inc. VAT" and "V.A.T." are not sentence ends, so the gross check sees them; a balance,
+// outstanding or remaining amount is never the work's whole.
+describe("SQ-ST-07 desktop review round 3", () => {
+  it.each([
+    "Paint the kitchen labour £120, paint's £40, so £160 inc. VAT. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, so £160 including V.A.T. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, so £160 incl. VAT. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, so £150 balance. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, so the balance is £150. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, so £150 outstanding. Paint the hall, a hundred pounds.",
+    "Paint the kitchen labour £120, paint's £40, so £150 left to pay. Paint the hall, a hundred pounds.",
+  ])("leaves the line open: %s", async text => {
+    expect((await savedQuote(text)).lines.map(line => line.total)).toEqual([null, null, 10000]);
+  });
+});
+

@@ -1308,7 +1308,8 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
   ask: (question: string) => void): L[] {
   const out = [...lines];
   const startOf = (line: L) => line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : null;
-  const ends = [...text.matchAll(/[.!?;\n](?!\d)/gu)].map(match => match.index);
+  // Desktop review #1314 round 3: "inc. VAT", "excl. VAT" and "V.A.T." are one phrase, never a sentence end.
+  const ends = [...text.matchAll(/(?<!\b(?:inc|incl|excl|approx|v|v\.\s?a))\.(?!\d)|[!?;\n]/giu)].map(match => match.index);
   const asked = new Set<string>();
   // A row that is only another part ("supply and apply, labour's £3,200"), with no spoken correction in it.
   // Pre-review #1314 P1-1: only a row that STARTS with a part is part-only ("tile the splashback labour £120" is work).
@@ -1362,11 +1363,12 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       && !saidAmountOpen(window.slice(0, amount.index), window.slice(amount.index + amount.text.length)) && wholeSaid.test(window.slice(Math.max(0, amount.index - 30), amount.index))
       && said.every(other => other === amount || other.pence === null || other.pence < amount.pence!)
       // "so £2,190, but I'll knock ten percent off": a whole said with a discount, condition or estimate stays open.
+      // Desktop review #1314 round 3: a balance, an outstanding or remaining amount or a payment is never the work's whole.
       // Pre-review #1314 P2-2: "£420 labour plus £85 paint, so £505" is a whole; "plus", VAT or a deposit only after it is not.
-      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or)\b/iu.test(window.slice(Math.max(0, amount.index - 30), amount.index))
+      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|balance|outstanding|remaining|owing|owed|due|paid|leaves?|left)\b/iu.test(window.slice(Math.max(0, amount.index - 30), amount.index))
       // Desktop review #1314 round 2: "with VAT it comes to £192" is a gross figure; a whole said with VAT stays open.
       && !/\bvat\b|\bv\.\s?a\.\s?t\b/iu.test(window.slice(0, amount.index)) && !grossVatBefore.test(window.slice(0, amount.index))
-      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|deposit)\b/iu.test(window.slice(amount.index + amount.text.length))).at(-1);
+      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|v\.\s?a\.\s?t|deposit|balance|outstanding|remaining|owing|owed|due|paid|left|to\s+pay)\b/iu.test(window.slice(amount.index + amount.text.length))).at(-1);
     for (const [other, row] of out.entries()) {
       // An earlier row this function already settled keeps its answer.
       if (other === index || other < index && row !== lines[other] || row.unitPricePence.value === null || row.unitPricePence.provenance.kind !== "extracted") continue;
