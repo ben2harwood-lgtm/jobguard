@@ -59,6 +59,22 @@ describe("K6B forwarded file checks", () => {
     expect(checkForwardedFile("application/pdf", streams(250000))).toMatchObject({ ok: false, reason: /more than we can check/u });
     expect(performance.now() - started).toBeLessThan(3000);
   });
+  it("checks 19,000 header-less streams spread over almost 10 MB within about a second", () => {
+    const gap = " ".repeat(480);
+    const file = pdf(`${page}\n${`${gap}stream\n\nendstream\n`.repeat(19000)}`);
+    expect(file.length).toBeGreaterThan(9 * 1024 * 1024);
+    const started = performance.now();
+    expect(checkForwardedFile("application/pdf", file)).toMatchObject({ ok: true });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it("refuses 19,000 broken Flate streams spread over almost 10 MB within about a second", () => {
+    const gap = " ".repeat(470);
+    const file = pdf(`${page}\n${`9 0 obj << /Filter /FlateDecode >>${gap}stream\nxx\nendstream\n`.repeat(19000)}`);
+    expect(file.length).toBeGreaterThan(9 * 1024 * 1024);
+    const started = performance.now();
+    expect(checkForwardedFile("application/pdf", file)).toMatchObject({ ok: false, reason: /more than we can check/u });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
   it("keeps a real-shaped object stream followed by a cross-reference stream", () => {
     const xref = deflateSync(Buffer.from([1, 0, 16, 0, 1, 0, 99, 0, 2, 0, 4, 0]));
     const packed = deflateSync(Buffer.from("<< /Producer (fictional) >>", "latin1"));

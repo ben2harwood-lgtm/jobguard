@@ -43,26 +43,32 @@ function activeName(text: string): string | null {
 // dictionaries such as /DecodeParms don't hide /Type /ObjStm and the look-back never grows with the file.
 const dictionaryWindow = 4096;
 const maxStreams = 20000;
+// Each Flate stream costs one inflate, even a broken one; a real invoice has far fewer than this.
+const maxFlateStreams = 5000;
 const filterEntry = /\/Filter\s*(\[[^\]]*\]|\/[^\s/<>[\](){}%]+)/u;
 
 function streamDictionary(text: string, streamAt: number): string {
-  const from = Math.max(0, streamAt - dictionaryWindow);
-  const header = text.lastIndexOf("obj", streamAt);
-  return text.slice(header >= from ? header : from, streamAt);
+  // Search only inside the window: lastIndexOf on the whole text would walk back to the start when there is no header.
+  const window = text.slice(Math.max(0, streamAt - dictionaryWindow), streamAt);
+  const header = window.lastIndexOf("obj");
+  return header >= 0 ? window.slice(header) : window;
 }
+
+const filterNames = (dictionary: string): string[] | null => {
+  const filter = dictionary.match(filterEntry);
+  return filter ? [...filter[1]!.matchAll(nameToken)].map(match => decodeName(match[1]!)) : null;
+};
 
 /** An object stream is read only when it is plain or plain Flate; anything else can't be checked. */
 function readableObjectStream(dictionary: string): boolean {
-  const filter = dictionary.match(filterEntry);
-  if (!filter) return true;
-  const names = [...filter[1]!.matchAll(nameToken)].map(match => decodeName(match[1]!));
-  return names.length === 1 && names[0] === "FlateDecode";
+  const names = filterNames(dictionary);
+  return names === null || (names.length === 1 && names[0] === "FlateDecode");
 }
 
 /** Every stream body that inflates, so dictionaries packed in object streams are checked too (total output capped). */
 function inflatedStreams(text: string, bytes: Buffer): { texts: string[]; unreadableObjectStream: boolean; tooLarge: boolean } {
   const texts: string[] = [];
-  let unreadableObjectStream = false, total = 0, count = 0;
+  let unreadableObjectStream = false, total = 0, count = 0, flate = 0;
   const pattern = /stream\r?\n/gu;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     const start = match.index + match[0].length;
@@ -73,14 +79,16 @@ function inflatedStreams(text: string, bytes: Buffer): { texts: string[]; unread
     const objectStream = /\/Type\s*\/ObjStm\b/u.test(dictionary);
     if (objectStream && !readableObjectStream(dictionary)) {
       unreadableObjectStream = true;
-    } else {
+    } else if (filterNames(dictionary)?.includes("FlateDecode")) {
+      // Only a Flate stream can be read; trying every other stream would cost a failed inflate each.
+      if (++flate > maxFlateStreams) return { texts, unreadableObjectStream, tooLarge: true };
       try {
         const out = inflateSync(bytes.subarray(start, end), { maxOutputLength: 32 * 1024 * 1024 });
         total += out.length;
         if (total > 64 * 1024 * 1024) return { texts, unreadableObjectStream, tooLarge: true };
         texts.push(out.toString("latin1"));
       } catch {
-        if (objectStream && /\/Filter/u.test(dictionary)) unreadableObjectStream = true;
+        if (objectStream) unreadableObjectStream = true;
       }
     }
     // Step past "endstream" itself, so its own "stream\n" is never read as the start of another stream.
