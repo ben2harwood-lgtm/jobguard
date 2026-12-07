@@ -72,6 +72,8 @@ beforeAll(async () => {
         "_connector_refusal_log.sql",
         // 0798 (C4b operative site session) links 0797 operative sessions and uses LP-11 audit scopes, so it is deferred with 0792.
         "_operative_site_session.sql",
+        // 0802 (C4 hardening) replaces 0797/0798 routines, so it is deferred with them.
+        "_operative_access_hardening.sql",
         // 0799 replaces the 0787 client entitlement routine (LP-11 customer scope), so it is deferred with 0787.
         "_extra_client_rate_basis.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);

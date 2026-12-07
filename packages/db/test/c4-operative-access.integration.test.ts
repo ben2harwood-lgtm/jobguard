@@ -487,3 +487,42 @@ it("C4b: the link refuses outside the redeem transaction, twice, for a non-code 
   expect((await db.owner.query("SELECT has_function_privilege('public','identity.operative_site_session(uuid,uuid)','EXECUTE') can")).rows[0].can).toBe(false);
   await expect(db.runtime.query("SELECT * FROM identity.operative_site_session")).rejects.toMatchObject({ code: "42501" });
 });
+
+async function endOperativeEntitlement(tenant: string) {
+  const c = await db.owner.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
+    await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,54))", [tenant]);
+    await c.query("INSERT INTO app.contractor_agreement_status_revision(tenant_id,id,assignment_id,revision,status,schema_version,environment,fictional_source) SELECT tenant_id,$2,assignment_id,revision+1,'inactive',schema_version,environment,$3 FROM app.contractor_agreement_status_revision WHERE tenant_id=$1 ORDER BY revision DESC LIMIT 1", [tenant, randomUUID(), `fictional-fixture:${randomUUID()}`]);
+    await c.query("COMMIT");
+  } catch (error) { await c.query("ROLLBACK"); throw error; } finally { c.release(); }
+}
+
+it("0802: a code is reissued only while the company's operative entitlement is live", async () => {
+  const o = await member(), k = await add(o, "Kofi");
+  const live = await issue(o, k.result.membershipId);
+  expect(live.result).toMatchObject({ version: "operative-access-result.v1", membershipId: k.result.membershipId });
+  await endOperativeEntitlement(o.tenant);
+  const before = (await db.owner.query("SELECT count(*)::int n FROM identity.operative_access_code WHERE membership_id=$1", [k.result.membershipId])).rows[0].n;
+  await expect(issue(o, k.result.membershipId)).rejects.toMatchObject({ code: "42501" });
+  expect((await db.owner.query("SELECT count(*)::int n FROM identity.operative_access_code WHERE membership_id=$1", [k.result.membershipId])).rows[0].n).toBe(before);
+  // The code issued while live still redeems (ending the entitlement stops new codes; access removal is C2's job).
+  expect((await redeem(live.code.selector, live.code.secret)).outcome).toBe("session");
+});
+
+it("0802: redeem begin refuses a NULL per-address limit instead of skipping it", async () => {
+  const o = await member(), k = await add(o, "Kofi"), from = ip();
+  await expect(tx(c => c.query("SELECT * FROM identity.operative_redeem_begin($1,$2,NULL)", [k.code.selector, from])))
+    .rejects.toMatchObject({ message: expect.stringContaining("OPERATIVE_REDEEM_REFUSED") });
+  expect((await db.owner.query("SELECT count(*)::int n FROM identity.operative_redeem_window WHERE ip_digest=$1", [from])).rows[0].n).toBe(0);
+  expect((await redeem(k.code.selector, k.code.secret, from)).outcome).toBe("session");
+});
+
+it("0802: revoking an identity session with no linked practice session commits and touches no practice row", async () => {
+  const o = await member();
+  const before = (await db.owner.query("SELECT count(*)::int n FROM control_plane.contractor_practice_session WHERE revoked_at IS NOT NULL")).rows[0].n;
+  await tx(c => c.query("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE id=$1", [o.sessionId]), db.owner);
+  expect((await db.owner.query("SELECT revoked_at IS NOT NULL r FROM identity.session WHERE id=$1", [o.sessionId])).rows[0].r).toBe(true);
+  expect((await db.owner.query("SELECT count(*)::int n FROM control_plane.contractor_practice_session WHERE revoked_at IS NOT NULL")).rows[0].n).toBe(before);
+});
