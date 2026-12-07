@@ -351,7 +351,8 @@ export class ExtraApprovalRepository {
         if (!extra) throw new ExtraApprovalError("NOT_FOUND");
         const rows = (await db.$client.query<{ request_id: string; request_revision: number; item_count: number | null; items: unknown; outcome: string | null; reason_code: string | null; note: string | null }>(
           `SELECT q.id request_id,q.request_revision,l.item_count,
-            coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256) ORDER BY e.ordinal)
+            coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256,
+              'invalidated',(SELECT jsonb_build_object('reasonCode',i.reason_code,'invalidatedAt',to_char(i.invalidated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) FROM app.evidence_invalidation i WHERE (i.tenant_id,i.evidence_id)=(e.tenant_id,e.evidence_id))) ORDER BY e.ordinal)
              FROM app.extra_request_evidence e WHERE (e.tenant_id,e.request_id)=(q.tenant_id,q.id)),'[]'::jsonb) items,
             o.kind outcome,o.reason_code,n.note
            FROM app.extra_approval_request q
