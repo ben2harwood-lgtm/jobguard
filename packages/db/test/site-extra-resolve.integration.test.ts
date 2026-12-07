@@ -1,9 +1,10 @@
 // E-a (Enterprise R1 E1–E3 plan G2): the phone resolves its own logged note to the extra and its scope item.
 // Real PostgreSQL. Made-up data only.
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SiteExtraError } from "@jobguard/core";
 import { SiteExtraRepository } from "../src/index.js";
+import { RequestBindingRefusedError } from "../src/request-binding-error.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { cluster, siteFixture, input, command, type SiteFixture } from "./site-extra-fixtures.js";
 import type { Cluster } from "./extra-fixtures.js";
@@ -60,5 +61,33 @@ describe("E-a resolve a logged site extra by its command id", () => {
     await expect(resolve(f, operative, f.jobId, mine.commandId)).resolves.toMatchObject({ extraId: mine.variationId });
     await command(c, f, { kind: "team.move", membershipId: operative.membershipId, fromTeamId: f.demo.teamId, toTeamId: f.otherDemo.teamId });
     await notFound(f, operative, f.jobId, mine.commandId, "moved to another team");
+  });
+
+  for (const loss of ["revoked", "expired"] as const) it(`a ${loss} member gets the same NOT_FOUND`, async () => {
+    const f = await siteFixture(c), operative = f.members.operative.member, mine = await log(f, operative);
+    const reference = await notFound(f, operative, f.jobId, randomUUID(), "unknown command");
+    if (loss === "revoked") await command(c, f, { kind: "membership.revoke", membershipId: operative.membershipId });
+    else await c.admin.query("UPDATE app.membership SET expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND id=$2", [f.p.tenantId, operative.membershipId]);
+    const error = await repo.resolveByCommand(await testActorContext(c.admin, f.ctx, operative).catch(() => f.ctx), operative, f.jobId, mine.commandId)
+      .then(() => { throw new Error(`unexpected success: ${loss}`); }, e => e as SiteExtraError);
+    expect(error).toEqual(reference);
+  });
+
+  it("a request-binding refusal (removed member, live session) is NOT_FOUND, not a retryable error", async () => {
+    const f = await siteFixture(c), operative = f.members.operative.member, mine = await log(f, operative);
+    const spy = vi.spyOn(repo as unknown as { precheck: (...args: unknown[]) => unknown }, "precheck").mockRejectedValueOnce(new RequestBindingRefusedError());
+    try { await notFound(f, operative, f.jobId, mine.commandId, "binding refused"); } finally { spy.mockRestore(); }
+  });
+
+  it("malformed ids are NOT_FOUND, never a database error", async () => {
+    const f = await siteFixture(c), operative = f.members.operative.member, mine = await log(f, operative);
+    await notFound(f, operative, "not-a-uuid", mine.commandId, "malformed job id");
+    await notFound(f, operative, f.jobId, "not-a-uuid", "malformed command id");
+  });
+
+  it("a job no longer live still resolves the member's own note", async () => {
+    const f = await siteFixture(c), operative = f.members.operative.member, mine = await log(f, operative);
+    await c.admin.query("UPDATE app.job SET status='invoiced' WHERE tenant_id=$1 AND id=$2", [f.p.tenantId, f.jobId]);
+    await expect(resolve(f, operative, f.jobId, mine.commandId)).resolves.toMatchObject({ extraId: mine.variationId });
   });
 });

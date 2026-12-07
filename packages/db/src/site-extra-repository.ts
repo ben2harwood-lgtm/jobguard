@@ -46,6 +46,7 @@ const answerEvidence = z.object({ decision: z.enum(["accepted", "photo_refused",
 const answerRecord = z.object({ outcome: z.enum(["recorded", "existing", "refused", "conflict"]), reason_code: z.string(), content_sha256: z.string().regex(/^[0-9a-f]{64}$/u).nullable(), document_sha256: z.string().regex(/^[0-9a-f]{64}$/u).nullable() }).strict();
 const photoRefusal: EvidenceRefusal = { code: "PHOTO_NOT_ACCEPTED", reason: "photo_not_accepted" }, mismatchRefusal: EvidenceRefusal = { code: "CONFIRMATION_MISMATCH", reason: "confirmation_mismatch" };
 type Gate = { raise: { evidenceId?: string; residentConfirmationEvidenceId?: string }; evidence?: EvidenceFacts };
+const RESOLVE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export class SiteExtraRepository {
  constructor(private readonly pool: Pool) {}
  private async precheck(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, siteVisitId?: string, retained = false, replayCommandId?: string): Promise<Authority> {
@@ -220,6 +221,17 @@ export class SiteExtraRepository {
  * same pre-check as logging (a removed member is refused; a job no longer live still resolves); then only an origin raised by this member under this command.
  * Every refusal, including another company, another job, someone else's command and lost cover, is the same NOT_FOUND. */
  async resolveByCommand(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, commandId: string): Promise<{ extraId: string; scopeItemId: string }> {
+  // Malformed ids are the same NOT_FOUND, never a raw PostgreSQL 22P02.
+  if (!RESOLVE_UUID.test(jobId) || !RESOLVE_UUID.test(commandId)) throw new SiteExtraError("NOT_FOUND");
+  try {
+   return await this.resolveOwnCommand(context, actor, jobId, commandId);
+  } catch (error) {
+   // A removed or expired member whose session is still live is refused by the request binding: the same NOT_FOUND, not a retryable 503.
+   if (error instanceof RequestBindingRefusedError || error instanceof InvalidTenantContextError) throw new SiteExtraError("NOT_FOUND");
+   throw error;
+  }
+ }
+ private async resolveOwnCommand(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, commandId: string): Promise<{ extraId: string; scopeItemId: string }> {
   const authority = await this.sorAuthority(context, actor, jobId);
   if ("code" in authority) throw new SiteExtraError("NOT_FOUND");
   const row = await withTenant(this.pool, context, async db => (await db.$client.query<{ extra_id: string; scope_item_id: string }>(
