@@ -9,6 +9,8 @@
 -- observation scope for exactly job j of the practice tenant (main's app.lp11_observation_tenant, both by job and by
 -- practice digest), the job's practice digest d is the scope's, and d is a live linked namespace (its own owner
 -- session synthetic, not revoked, not expired). It reads no app table, so it can sit in app.job's policy.
+-- It is false in any transaction that also holds an lp6 request binding: a request reads only through its own firm
+-- (main's bind already returns early under a binding; this keeps the two from ever combining).
 --
 -- Only app.job's v2_practice_firm USING clause widens, by OR-ing that test into its practice arm; WITH CHECK is
 -- unchanged, so nothing can be written under a scope (the observation read is READ ONLY too). Every other V2 firm
@@ -29,6 +31,7 @@ BEGIN
    LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     SELECT current_database()='jobguard_v2_local'
      AND t='11111111-1111-4111-8111-111111111111'::uuid AND j IS NOT NULL AND d ~ '^[0-9a-f]{64}$'
+     AND NOT app.lp11_request_binding_present()
      AND app.lp11_observation_tenant(j,NULL,false) IS NOT DISTINCT FROM t
      AND app.lp11_observation_tenant(NULL,d,true) IS NOT DISTINCT FROM t
      AND EXISTS(SELECT 1 FROM control_plane.identity_practice_namespace n

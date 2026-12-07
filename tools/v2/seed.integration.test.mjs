@@ -10975,13 +10975,36 @@ test("Q74 B2: an observation scope shows the worker only its own job, in its own
   assert.deepEqual(await q74bUnderScope({ job: jobX, digest: firmB.digest }, client => q74bVisible(client, all)), [], "job X under firm B's digest");
   assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own, expires: "-1 second" }, client => q74bVisible(client, all)), [], "an expired scope");
 
-  // Nothing can be written under a scope: app.job's WITH CHECK still needs the firm's own binding.
+  // Nothing can be written or locked under a scope: UPDATE, DELETE and SELECT FOR UPDATE each touch no row or are
+  // refused, inside one savepoint each, and job X is unchanged (DELETE is judged by USING alone, so it is the real test).
   const before = (await admin.query("SELECT to_jsonb(j) AS row FROM app.job j WHERE id = $1", [jobX])).rows[0].row;
   await q74bUnderScope({ job: jobX, digest: own }, async client => {
-    const outcome = await client.query("UPDATE app.job SET status = status WHERE id = $1", [jobX]).then(result => result.rowCount, error => error);
-    assert.ok(outcome === 0 || outcome?.code === "42501", `a write under the scope: ${outcome?.code ?? outcome}`);
+    assert.deepEqual(await q74bVisible(client, [jobX]), [jobX], "the scope reads job X");
+    for (const [label, sql] of [["update", "UPDATE app.job SET status = status WHERE id = $1"], ["delete", "DELETE FROM app.job WHERE id = $1"],
+      ["lock", "SELECT id FROM app.job WHERE id = $1 FOR UPDATE"]]) {
+      await client.query("SAVEPOINT q74b_write");
+      const outcome = await client.query(sql, [jobX]).then(result => result.rowCount, error => error);
+      await client.query("ROLLBACK TO SAVEPOINT q74b_write");
+      assert.ok(outcome === 0 || outcome?.code === "42501", `${label} under the scope: ${outcome?.code ?? outcome}`);
+    }
   });
   assert.deepEqual((await admin.query("SELECT to_jsonb(j) AS row FROM app.job j WHERE id = $1", [jobX])).rows[0].row, before);
+
+  // A scope never combines with a request binding: firm B's bound request holding job X's scope still can't see job X.
+  const outsider = await signIn("second-builder");
+  const { context: firmBContext } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  let boundXid;
+  try {
+    assert.deepEqual(await withTenant(runtime, firmBContext, async ({ $client: client }) => {
+      const { rows: [held] } = await client.query("SELECT pg_current_xact_id()::text AS xid, session_user::text AS reader");
+      boundXid = held.xid;
+      await admin.query(`INSERT INTO control_plane.lp11_observation_scope (transaction_id, tenant_id, job_id, practice_digest, reader, expires_at)
+        VALUES ($1::xid8, $2, $3, $4, $5, clock_timestamp() + interval '1 minute')`, [held.xid, DEMO_TENANT_ID, jobX, own, held.reader]);
+      return q74bVisible(client, [jobX, jobY]);
+    }), [], "firm B's binding with job X's scope");
+  } finally {
+    if (boundXid) await admin.query("DELETE FROM control_plane.lp11_observation_scope WHERE transaction_id = $1::xid8", [boundXid]);
+  }
 
   // A revoked or expired namespace (its owner session) shows nothing, even with job X's own scope.
   const { rows: [saved] } = await admin.query("SELECT revoked_at, expires_at FROM control_plane.practice_session WHERE token_digest = $1", [own]);
@@ -11017,6 +11040,57 @@ test("Q74 B2 catalog: only main's bind issues a scope, the check is a pinned run
     FROM pg_policy WHERE pg_get_expr(polqual, polrelid) ~ 'v2_observation_job'
       OR coalesce(pg_get_expr(polwithcheck, polrelid), '') ~ 'v2_observation_job'`);
   assert.deepEqual(policies, [{ relation: "app.job", policy: "v2_practice_firm", using_clause: true, check_clause: false }]);
+});
+
+// Q74 B3: a V2 final invoice is paid through main's own practice receipts, unchanged (no migration, no mount).
+async function q74bIssued() {
+  const checked = await q74bChecked();
+  const { app, draftJob, account } = checked;
+  assert.equal(checked.view.checkStatus, "completed");
+  await app.closeOut.command(draftJob, { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
+    finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
+    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) });
+  const { rows: [invoice] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  return { ...checked, invoiceId: invoice.id, receipts: `/api/jobs/${draftJob}/customer-invoices/${invoice.id}/receipts` };
+}
+const q74bReceipt = (invoiceId, amountPence) => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId,
+  paidOn: new Date().toISOString().slice(0, 10), amountPence, method: "bank_transfer", reference: "Fictional bank ref" });
+
+test("Q74 B3: a V2 final invoice reaches Paid through main's receipts, penny-exact; replay, conflict, part payment and reversal", async () => {
+  const { draftJob, cookies, csrfToken, invoiceId, receipts } = await q74bIssued();
+  const post = async (path, body) => { const response = await request(path, { cookies, csrf: csrfToken, body }); return [response.status, await response.json()]; };
+  const view = async () => (await (await request(receipts, { cookies })).json()).invoice;
+  assert.deepEqual([(await view()).totalPence, (await view()).balancePence], [74400, 74400]);
+  // A part payment leaves the exact balance; the same command replays to the same payment; a changed body under it is refused.
+  const part = q74bReceipt(invoiceId, 40000);
+  const [status, first] = await post(receipts, part);
+  assert.equal(status, 200);
+  assert.deepEqual([first.invoice.paidPence, first.invoice.balancePence, first.receipts.length], [40000, 34400, 1]);
+  const [, replay] = await post(receipts, part);
+  assert.deepEqual(replay.receipts.map(item => item.id), first.receipts.map(item => item.id));
+  const [conflict] = await post(receipts, { ...part, amountPence: 40001 });
+  assert.ok(conflict >= 400 && conflict < 500, `a changed body under the same command: ${conflict}`);
+  // Reversing it restores the balance; then the full amount marks the invoice paid, to the penny.
+  const [reversed, afterReversal] = await post(`${receipts}/reversals`, { version: "practice-customer-receipt.reverse.v1", commandId: randomUUID(),
+    paymentId: first.receipts[0].id, reason: "Fictional bounced transfer" });
+  assert.equal(reversed, 200);
+  assert.deepEqual([afterReversal.invoice.paidPence, afterReversal.invoice.balancePence], [0, 74400]);
+  const [, paid] = await post(receipts, q74bReceipt(invoiceId, 74400));
+  assert.deepEqual([paid.invoice.totalPence, paid.invoice.paidPence, paid.invoice.balancePence], [74400, 74400, 0]);
+  const { rows } = await admin.query(`SELECT p.amount_pence::int AS amount, r.id IS NOT NULL AS reversed FROM app.customer_payment p
+    LEFT JOIN app.customer_payment_reversal r ON (r.tenant_id, r.payment_id) = (p.tenant_id, p.id) WHERE p.job_id = $1 ORDER BY p.created_at`, [draftJob]);
+  assert.deepEqual(rows, [{ amount: 40000, reversed: true }, { amount: 74400, reversed: false }]);
+});
+
+test("Q74 B3: firm B can't read or pay firm A's V2 invoice, and nothing is written", async () => {
+  const { draftJob, invoiceId, receipts } = await q74bIssued();
+  const outsider = await signIn("second-builder");
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob),
+    payments: (await admin.query("SELECT count(*)::int AS n FROM app.customer_payment WHERE job_id = $1", [draftJob])).rows[0].n };
+  assert.equal((await request(receipts, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(receipts, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: q74bReceipt(invoiceId, 74400) })).status, 404);
+  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob),
+    payments: (await admin.query("SELECT count(*)::int AS n FROM app.customer_payment WHERE job_id = $1", [draftJob])).rows[0].n }, before);
 });
 
 // must stay the last test: it signs the cached builder out
