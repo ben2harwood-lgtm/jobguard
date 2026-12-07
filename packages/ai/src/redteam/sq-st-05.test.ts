@@ -55,6 +55,9 @@ it("SQ-ST-05 a long correction sentence keeps the question within 500 characters
 describe("SQ-ST-05 named targets and non-price remarks", () => {
   it.each([
     ["Fit kitchen door £100. Fit lounge door £200. Knock the kitchen door down to £90.", 10000, [20000]],
+    // r2 P1-1: an unpriced nearest row does not hide the named one; r2 P1-2: a decimal price is one sentence.
+    ["Fit kitchen door £100. Fit lounge door. Knock the kitchen door down to £90.", 10000, []],
+    ["Fit door £100.50. Knock the door down to £90. Paint the gate £60.", 10050, [6000]],
   ])("asks for the named row: %s", async (text, open, kept) => {
     for (const row of await prices(text)) {
       expect(row).not.toContain(open);
@@ -64,6 +67,8 @@ describe("SQ-ST-05 named targets and non-price remarks", () => {
   it.each([
     ["Fit door £100. I'll check the measurements. Paint the gate £60.", [10000, 6000]],
     ["Hang the door £120, I'll check the hinges when I'm there. Paint the gate £60.", [12000, 6000]],
+    // r2 P2: "or maybe Tuesday" is about the day, not the price.
+    ["Fit door £100. Or maybe Tuesday. Paint gate £60.", [10000, 6000]],
   ])("keeps: %s", async (text, kept) => {
     for (const row of await prices(text)) for (const value of kept) expect(row).toContain(value);
   });
