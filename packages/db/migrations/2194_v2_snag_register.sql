@@ -1,4 +1,4 @@
--- Q53 / V2-G1 (migration 2183). The snag register beside main's QW-4 snag list: a crew owner, which
+-- Q53 / V2-G1 (migration 2194). The snag register beside main's QW-4 snag list: a crew owner, which
 -- person fixed and checked each snag, and "agreed to leave open at handover".
 -- Main's snag tables and routines are unchanged.
 BEGIN;

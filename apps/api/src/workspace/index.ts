@@ -155,6 +155,8 @@ export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.
 export { CalendarFeedApplication, type CalendarFeed } from "./calendar-feed.application.js";
 // V2-K3: independent entry point; no changes to other packet applications.
 export * from "./friday-update.application.js";
+// V2-K6A: request-scoped practice inbound catcher.
+export { V2InboundMailApplication } from "../v2-inbound-mail.application.js";
 // V2-E3: stock position.
 export * from "./stock.application.js";
 // V2-E4: afternoon check.
