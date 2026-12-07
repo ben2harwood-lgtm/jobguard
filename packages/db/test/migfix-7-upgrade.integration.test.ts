@@ -460,6 +460,10 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const withdrawRequestSql = await readFile(new URL("../migrations/0796_extra_withdraw_request.sql", import.meta.url), "utf8");
   for (const match of withdrawRequestSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // C4 (0797, was 0792) succeeds the membership readers (code-only operatives have no email; a code session yields only its bound membership); catalogue metadata is checked above.
+  const operativeAccessSql = await readFile(new URL("../migrations/0797_operative_access_codes.sql", import.meta.url), "utf8");
+  for (const match of operativeAccessSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // EP-C2 (0794) supersedes app.claim_worker_action (removal checks before the backoff); catalogue metadata is in the 0794 proof.
   const accessRemovalSql = await readFile(new URL("../migrations/0794_access_removal_claim.sql", import.meta.url), "utf8");
   for (const match of accessRemovalSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-wdraft": {
+      "branches": [
+        "claude/ep-wdraft-s2upkz"
+      ],
+      "note": "#1190 desktop Codex LATER: the approvals screen keeps the withdrawal reason and the request id it was chosen against in one draft object per extra, instead of two state maps kept in step. Same behaviour: a refresh that brings another request clears the reason and shows the changed-request notice.",
+      "allow": [
+        "apps/web/app/approvals/extras/extra-approvals.tsx"
+      ]
+    }
+  }
+}
