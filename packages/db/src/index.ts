@@ -286,3 +286,4 @@ export * from "./v2-friday-update-repository.js";
 export { V2InboundMailRepository, InboundMailError, requireV2Inbound } from "./v2-inbound-mail.js";
 // V2-E3: stock position.
 export * from "./v2-stock-repository.js";
+export { assertV2CloseOutOnV2Database, v2CloseOutPool } from "./v2-close-out-authority.js";

@@ -316,6 +316,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "command:rate.suggestion_accept": "pre_live_allowed",
   "/api/jobs/[id]/rate-suggestions": "pre_live_allowed",
   "/api/jobs/[id]/final-account/lock": "post_live_billing",
+  // Q74 V2-G6A: V2's close-out reaches main's same final-account, lock, Final Check and invoice methods.
+  "/api/jobs/[id]/close-out/account": "post_live_billing",
   "nest:/jobs/:id/final-account/lock": "post_live_billing",
   "/api/jobs/[id]/final-account/dispositions": "post_live_billing",
   "nest:/jobs/:id/final-account/dispositions": "post_live_billing",

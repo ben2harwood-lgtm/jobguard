@@ -10633,6 +10633,208 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
+// Q74 V2-G6A (2201): a V2 builder closes the account through main's own final account, proof statement, terms,
+// dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
+const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody } = await import("./test/close-out-routines.mjs");
+const q74Sql = readFileSync(new URL("../../packages/db/migrations/2201_v2_close_out_authority.sql", import.meta.url), "utf8");
+// Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2201 (7 Dec).
+const q74Authority = {
+  "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"],
+  "app.company_final_check_authority": ["jobguard_migration", false, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_migration=X/jobguard_migration}"],
+  "app.lp11_bind_shadow_job": ["jobguard_session_lookup", true, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_session_lookup=X/jobguard_session_lookup,jobguard_shadow=X/jobguard_session_lookup,jobguard_migration=X/jobguard_session_lookup}"],
+  "app.lp11_lock_practice_approval": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_session_lookup=X/jobguard_migration}"],
+  "app.issue_practice_customer_invoice": ["jobguard_migration", true, ["search_path=pg_catalog, app"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"],
+  "app.issue_lock_bound_customer_invoice": ["jobguard_migration", true, ["search_path=pg_catalog, app"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"],
+  "app.job_proof_authority": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_migration=X/jobguard_migration}"],
+};
+const q74Catalog = async name => (await admin.query(`SELECT p.prosrc, p.proowner::regrole::text AS owner, p.prosecdef, p.proconfig,
+  p.proacl::text AS acl FROM pg_proc p WHERE p.oid = $1::regproc`, [name])).rows[0];
+const q74Triggers = [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }];
+const q74Account = async (app, jobId, expectedRevision, commandId = randomUUID()) => (await app.closeOut.command(jobId,
+  { version: "final-account.assemble.v1", commandId, expectedRevision })).account;
+const q74LockCommand = account => ({ version: "final-account.lock.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+  expectedRevision: account.revision, declarationVersion: "final_account_declaration.v1" });
+
+// Accepted 4 x £95 quote, one extra approved for £240, the deposit's stage draft drafted then withdrawn, and the
+// account built through V2's close-out with the proof statement and the completion photo in place.
+async function q74ReadyToLock() {
+  const fixture = await k5bSchedule(q74Triggers);
+  const { app, draftJob, cookies } = fixture;
+  const proposalId = randomUUID();
+  const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
+    scopeItemId: randomUUID(), existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional extra socket",
+    captureText: "Fictional extra socket requested", price: { quantity: "1", unit: "item", unitRatePence: 24000, direction: "addition" } });
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve", variationId: proposalId,
+    revisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId, approvalId: randomUUID(),
+    attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
+  let account = await q74Account(app, draftJob, 0);
+  await app.closeOut.command(draftJob, { version: "practice-proof-command.v1", action: "answer_statement", commandId: randomUUID(),
+    includesElectricalWork: false });
+  account = await q74Account(app, draftJob, account.revision);
+  for (const finding of account.findings.filter(item => item.code === "mandatory_proof_missing")) {
+    const [scopeItemId, kind] = finding.subjectRef.split(":");
+    assert.equal(kind, "completion_photo");
+    const started = await auth1Proof(draftJob, { cookies }, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+    const verified = await auth1Proof(draftJob, { cookies }, auth1Command("finalize", { uploadId: started.upload.id,
+      objectVersionId: started.upload.objectVersionId }));
+    await auth1Proof(draftJob, { cookies }, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  }
+  account = await q74Account(app, draftJob, account.revision);
+  await app.closeOut.command(draftJob, { version: "final-check-terms.accept.v1", commandId: randomUUID(),
+    termsVersion: "synthetic_final_check_terms.v1" });
+  for (const line of account.lines.filter(item => item.kind === "baseline")) {
+    await app.closeOut.command(draftJob, { version: "final-account.disposition.v1", commandId: randomUUID(),
+      scopeItemId: line.scopeItemId, disposition: "done" });
+  }
+  return { ...fixture, account };
+}
+
+test("Q74 parity: the live V2 catalog holds main's bodies with only the predicate or the proof resolver changed, and main's owners and grants", async () => {
+  for (const [name, pair] of Object.entries(q74Routines)) {
+    const live = await q74Catalog(name);
+    assert.equal(live.prosrc, expectedCloseOutBody(name, pair), name);
+    assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q74Authority[name], name);
+  }
+  const proof = await q74Catalog(q74Proof.name);
+  assert.equal(proof.prosrc, expectedCloseOutBody(q74Proof.name, q74Proof.pair, q74Proof.count));
+  assert.deepEqual([proof.owner, proof.prosecdef, proof.proconfig, proof.acl], q74Authority[q74Proof.name]);
+  // Main's own resolver is untouched; V2's runs for its owner only.
+  assert.equal((await q74Catalog("app.job_proof_session_digest")).prosrc, mainDefinition("app.job_proof_session_digest").body);
+  const resolver = await q74Catalog("app.v2_job_proof_session_digest");
+  assert.deepEqual([resolver.owner, resolver.prosecdef, resolver.proconfig, resolver.acl],
+    ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"], "{jobguard_migration=X/jobguard_migration}"]);
+});
+
+test("Q74: 2201 does nothing outside the V2 database and is safe to run twice", async () => {
+  const names = [...Object.keys(q74Routines), q74Proof.name, "app.v2_job_proof_session_digest"];
+  const before = await Promise.all(names.map(q74Catalog));
+  await admin.query(q74Sql);
+  await admin.query(q74Sql);
+  assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
+  const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
+  await admin.query(`CREATE DATABASE ${probe}`);
+  try {
+    const outside = new Pool({ connectionString: Object.assign(new URL(migrationUrl), { pathname: `/${probe}` }).href, max: 1 });
+    try {
+      await outside.query("CREATE SCHEMA app; CREATE TABLE app.job (id uuid)");
+      await outside.query(q74Sql);
+      assert.equal((await outside.query("SELECT count(*)::int AS n FROM pg_proc WHERE prosrc LIKE '%jobguard_v2_local%'")).rows[0].n, 0);
+    } finally { await outside.end(); }
+  } finally { await admin.query(`DROP DATABASE ${probe}`); }
+});
+
+test("Q74 done when: V2 builds, locks and requests Final Check through main's own code; quote + £240, penny-exact", async () => {
+  const { app, draftJob, cookies, csrfToken } = await q74ReadyToLock();
+  const view = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies }));
+  const { account } = view;
+  assert.equal(account.issueBlocked, false);
+  assert.deepEqual([account.totals.net.pence, account.totals.tax.pence, account.totals.total.pence], [62000, 12400, 74400]);
+  // The account's variation lines are exactly the approved extras total (K5A-1's one rule): £240.
+  const { approvedExtrasTotalSql } = await import("../../packages/db/dist/index.js");
+  const { rows: [{ tenant_id: q74Tenant }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [draftJob]);
+  const { rows: [extrasTotal] } = await admin.query(approvedExtrasTotalSql, [q74Tenant, draftJob]);
+  assert.equal(Number(extrasTotal.pence), 24000, "approvedExtrasTotal");
+  assert.equal(account.lines.filter(line => line.kind === "variation").reduce((sum, line) => sum + line.netPence, 0), 24000);
+  // Main's computation, not a copy: the revision the V2 route built is main's final_account_revision row.
+  const { rows: [revision] } = await admin.query("SELECT source_hash FROM app.final_account_revision WHERE id = $1", [account.id]);
+  assert.equal(revision.source_hash, account.sourceHash);
+  const lock = q74LockCommand(account);
+  const locked = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: lock }));
+  assert.equal(locked.finalAccountRevisionId, account.id);
+  // Replay returns the same lock; the same command id with a different body is a conflict; a new command is refused.
+  assert.equal((await app.closeOut.command(draftJob, lock)).id, locked.id);
+  await assert.rejects(app.closeOut.command(draftJob, { ...lock, expectedRevision: account.revision + 1 }), error => /IDEMPOTENCY|CONFLICT/u.test(error.code ?? error.message));
+  assert.equal((await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
+    body: q74LockCommand(account) }), 409)).code, "FINAL_ACCOUNT_ALREADY_LOCKED");
+  const run = await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  assert.equal(run.state, "requested");
+  assert.equal(run.lockId, locked.id);
+  const after = await app.closeOut.read(draftJob);
+  assert.equal(after.lock.id, locked.id);
+  // B1 stops here: the Final Check worker can't yet read a V2 photo (B2), so the final invoice is refused, not issued.
+  await assert.rejects(app.closeOut.command(draftJob, { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
+    finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
+    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) }), { code: "FINAL_CHECK_NOT_COMPLETE" });
+  assert.equal((await k5bMoney(draftJob)).invoices, 0);
+});
+
+test("Q74 replay and conflict: building, the statement, terms and dispositions replay and refuse a changed body", async () => {
+  const { app, draftJob } = await k5bSchedule(q74Triggers);
+  // Main's build is guarded by the revision, not a command id: a build against a revision that has moved is stale.
+  const first = await q74Account(app, draftJob, 0);
+  await assert.rejects(q74Account(app, draftJob, 0), /STALE_FINAL_ACCOUNT_REVISION/u);
+  await assert.rejects(q74Account(app, draftJob, first.revision + 5), /STALE_FINAL_ACCOUNT_REVISION/u);
+  const statement = { version: "practice-proof-command.v1", action: "answer_statement", commandId: randomUUID(), includesElectricalWork: false };
+  const answered = await app.closeOut.command(draftJob, statement);
+  assert.deepEqual(await app.closeOut.command(draftJob, statement), answered);
+  await assert.rejects(app.closeOut.command(draftJob, { ...statement, includesElectricalWork: true }));
+  const terms = { version: "final-check-terms.accept.v1", commandId: randomUUID(), termsVersion: "synthetic_final_check_terms.v1" };
+  const accepted = await app.closeOut.command(draftJob, terms);
+  assert.deepEqual(await app.closeOut.command(draftJob, terms), accepted);
+  // Main's generated-proof fixture and any other command stay out of V2's close-out.
+  for (const raw of [auth1Command("select_generated", { scopeItemId: randomUUID(), fixture: "completion-photo" }), { version: "nope" }]) {
+    await assert.rejects(app.closeOut.command(draftJob, raw), { code: "CLOSE_OUT_COMMAND_INVALID" });
+  }
+});
+
+test("Q74 authority: main's build, lock, statement and Final Check refuse the V2 session (42501); V2's resolver needs the person's own credential", async () => {
+  const { app, draftJob, cookies, csrfToken, sessionId, account } = await q74ReadyToLock();
+  await assert.rejects(app.finalAccount.build(draftJob, { version: "final-account.assemble.v1", commandId: randomUUID(),
+    expectedRevision: account.revision }), { code: "42501" });
+  await assert.rejects(app.finalAccountLock.lock(draftJob, q74LockCommand(account)), { code: "42501" });
+  // Main's lock route keeps its own mapping of an authority refusal (400 FORBIDDEN).
+  const mainLock = await request(`/api/jobs/${draftJob}/final-account/lock`, { cookies, csrf: csrfToken, body: q74LockCommand(account) });
+  assert.deepEqual([mainLock.status, (await mainLock.json()).code], [400, "FORBIDDEN"]);
+  await assert.rejects(app.proof.command(draftJob, { version: "practice-proof-command.v1", action: "answer_statement",
+    commandId: randomUUID(), includesElectricalWork: false }), error => ["FORBIDDEN", "42501"].includes(error.code));
+  assert.equal((await k5bMoney(draftJob)).locks, 0);
+  await app.closeOut.command(draftJob, q74LockCommand(account));
+  const beforeRun = await effectCounts();
+  // Main's Final Check request refuses too: the 42501 refusal, in main's own mapping of it.
+  await assert.rejects(app.finalCheck.requestRun(draftJob, { version: "final-check-run.request.v1" }), { code: "FINAL_CHECK_FORBIDDEN" });
+  const mainRun = await request(`/api/jobs/${draftJob}/final-check/runs`, { cookies, csrf: csrfToken, body: { version: "final-check-run.request.v1" } });
+  assert.equal(mainRun.status, 403);
+  assert.deepEqual(await effectCounts(), beforeRun, "main's refused run request wrote nothing");
+  // The resolver straight: no credential, the firm's namespace digest, or another firm's credential all refuse.
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const { rows: [{ digest: namespace }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [draftJob]);
+  const outsider = await signIn("second-builder");
+  const credential = id => createHash("sha256").update(id).digest("hex");
+  for (const [label, value, refused] of [["none", null, true], ["namespace", namespace, true],
+    ["other firm", credential(outsider.sessionId), true], ["own", credential(sessionId), false]]) {
+    const read = withTenant(runtime, context, async ({ $client: client }) => {
+      if (value) await client.query("SELECT set_config('app.v2_practice_credential', $1, true)", [value]);
+      return (await client.query("SELECT app.read_job_proof_statement($1, NULL) AS r", [draftJob])).rows[0].r;
+    });
+    if (refused) await assert.rejects(read, { code: "42501" }, label); else await read;
+  }
+});
+
+test("Q74 firm B gets 404 on the close-out route and nothing is written; a customer or a signed-in person outside practice gets 401", async () => {
+  const { draftJob, account } = await q74ReadyToLock();
+  const outsider = await signIn("second-builder");
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
+  assert.equal((await request(path, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(path, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: q74LockCommand(account) })).status, 404);
+  await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).closeOut.command(draftJob,
+    q74LockCommand(account)), { code: "NOT_FOUND" });
+  const builder = await signIn("builder");
+  for (const cookie of [builder.signedIn, "jobguard_customer=not-a-builder"]) {
+    assert.equal((await request(path, { cookies: cookie })).status, 401);
+  }
+  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before);
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {

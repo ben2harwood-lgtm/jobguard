@@ -1,0 +1,51 @@
+// Q74 V2-G6A: main's close-out routines that 2201 (Final Check and invoice) re-installs in the V2 database only.
+// Each body is main's latest, read from main's own migration files, with only its database-name predicate widened
+// to the V2 database and there only to the shared practice tenant. The parity tests and the migrations both lean
+// on this list, so neither can drift from main without a test failing.
+import { mainDefinition } from "./main-routines.mjs";
+
+const practice = "'11111111-1111-4111-8111-111111111111'::uuid";
+/** A V2 close-out transaction: the signed-in person's own linked credential, set only by V2's close-out commands,
+ * is a live credential of this transaction's firm. Main's commands never set it. */
+export const v2CloseOutCredential = "app.v2_work_plan_editor(nullif(current_setting('app.v2_practice_credential',true),''))";
+/**
+ * "not the demo database" becomes "not the demo database, and not the V2 database for the practice tenant". A
+ * session-path routine (`session`) also needs a V2 close-out transaction; the worker's routines have no session.
+ */
+const refuse = (tenant, { distinct = false, session = true } = {}) => {
+  const not = distinct ? " IS DISTINCT FROM " : "<>";
+  const credential = session ? ` OR ${v2CloseOutCredential} IS NULL` : "";
+  return [`current_database()${not}'jobguard_synthetic_demo'`,
+    `(current_database()${not}'jobguard_synthetic_demo' AND (current_database()${not}'jobguard_v2_local' OR ${tenant} IS DISTINCT FROM ${practice}${credential}))`];
+};
+/** "the demo database" (these two already require the practice tenant beside it) also allows a V2 close-out transaction. */
+const allow = ["current_database()='jobguard_synthetic_demo'",
+  `(current_database()='jobguard_synthetic_demo' OR (current_database()='jobguard_v2_local' AND ${v2CloseOutCredential} IS NOT NULL))`];
+
+/** 2201: what the final account, its lock, Final Check and the final invoice reach. */
+export const finalCheckRoutines = {
+  "app.answer_job_proof_statement": refuse("t"),
+  "app.company_final_check_authority": refuse("t", { distinct: true }),
+  "app.lp11_bind_shadow_job": refuse("t", { session: false }),
+  "app.lp11_lock_practice_approval": refuse("requested_tenant", { session: false }),
+  "app.issue_practice_customer_invoice": allow,
+  "app.issue_lock_bound_customer_invoice": allow,
+};
+/** 2201's one change to job_proof_authority: the session digest comes from V2's resolver, never from lp6. */
+export const proofAuthority = { name: "app.job_proof_authority",
+  pair: ["app.job_proof_session_digest()", "app.v2_job_proof_session_digest()"], count: 2 };
+
+/** What the V2 body must be: main's latest body with only `pair` swapped, `count` times. */
+export function expectedCloseOutBody(name, [from, to], count = 1) {
+  const { body } = mainDefinition(name);
+  if (body.split(from).length !== count + 1) throw new Error(`${name}: main's predicate must appear exactly ${count} time(s)`);
+  return body.split(from).join(to);
+}
+
+/** The full CREATE OR REPLACE statement a migration carries: main's header and body, the body changed as above. */
+export function closeOutStatement(name, pair, count = 1) {
+  const { header, statement, body, file } = mainDefinition(name);
+  const tail = statement.slice(header.length + body.length);
+  return { file, sql: header.replace(/^CREATE (?:OR REPLACE )?FUNCTION/u, "CREATE OR REPLACE FUNCTION") +
+    expectedCloseOutBody(name, pair, count) + tail };
+}
