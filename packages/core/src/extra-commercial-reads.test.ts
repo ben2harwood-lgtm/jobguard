@@ -314,9 +314,15 @@ describe("read roles and queries", () => {
     // A lone surrogate cannot be stored by PostgreSQL.
     for (const lone of ["note \uD800", "\uDC00 note"]) expect(ok(lone), JSON.stringify(lone)).toBe(false);
     // An oversized note is refused by its UTF-16 length before any per-character work, quickly.
-    const started = performance.now();
-    expect(ok("x".repeat(5_000_000))).toBe(false);
+    // Build the note first so only the check is timed.
+    const huge = "x".repeat(5_000_000), started = performance.now();
+    expect(ok(huge)).toBe(false);
     expect(performance.now() - started).toBeLessThan(200);
+    // 499 emoji and two letters are exactly 1,000 UTF-16 units but 501 code points: the length bound passes and the code-point count refuses it.
+    const boundary = "\u{1F600}".repeat(499) + "xx";
+    expect(boundary.length).toBe(1000);
+    expect(ok(boundary)).toBe(false);
+    expect(ok("\u{1F600}".repeat(499) + "x")).toBe(true);
   });
   it("claim search accepts only the stated filters and a bounded limit, and an item is open with a state or closed with a reason", () => {
     expect(extraClaimSearchQueryV1.safeParse({ version: "extra-claim-search-query.v1", status: "closed", orderReference: "WO-1", rateCode: "R1", clientContractId: member,
