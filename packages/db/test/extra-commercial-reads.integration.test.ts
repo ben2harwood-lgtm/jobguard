@@ -36,6 +36,7 @@ const all = (s: S, jobId: string, extraId: string, options: { clientContractId?:
   claim: () => reads().claimRecord(s.ctx, s.id, jobId, extraId, options),
   export: () => reads().claimExport(s.ctx, s.id, jobId, extraId, options),
   list: (q: Record<string, unknown> = {}) => reads().workList(s.ctx, s.id, { version: "extra-work-list-query.v1", ...q }),
+  search: (q: Record<string, unknown> = {}) => reads().claimSearch(s.ctx, s.id, { version: "extra-claim-search-query.v1", ...q }),
 });
 const itemOf = async (s: S, extraId: string, q: Record<string, unknown> = {}) => (await all(s, "", "").list(q)).items.find(i => i.extraId === extraId);
 
@@ -184,6 +185,36 @@ describe("acceptance families 1-3 on stored rows", () => {
   });
 });
 
+describe("claim search (F5): every extra, open or closed, newest first", () => {
+  it("finds a withdrawn extra the work list no longer shows, filters by status and order, and limits with truncated", async () => {
+    const w = await chainWorld(c), sur = await session(w.members.surveyor.member), fin = await session(w.members.finance.member);
+    const open = await submitted(c, w, 40000), gone = await submitted(c, w, 41000);
+    await approvals().withdrawExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member,
+      { version: "withdraw-extra.v1", commandId: randomUUID(), jobId: gone.jobId, extraId: gone.extraId, requestId: gone.requestId, reasonCode: "not_done" });
+    const r = all(sur, "", "");
+    expect((await r.list()).items.some(i => i.extraId === gone.extraId)).toBe(false);
+    const found = await r.search();
+    expect(found).toMatchObject({ version: "extra-claim-search.v1", environment: "synthetic_demo", truncated: false });
+    const mine = found.items.filter(i => [open.extraId, gone.extraId].includes(i.extraId));
+    expect(mine.map(i => i.extraId)).toEqual([gone.extraId, open.extraId]);
+    expect(mine[0]).toMatchObject({ jobId: gone.jobId, open: false, closedReason: "withdrawn" });
+    expect(mine[0]).not.toHaveProperty("state");
+    expect(mine[1]).toMatchObject({ jobId: open.jobId, open: true, state: "waiting_for_contractor_approval", nextAction: "approve_or_reject" });
+    const ids = async (q: Record<string, unknown>) => (await r.search(q)).items.map(i => i.extraId);
+    expect(await ids({ status: "open" })).toContain(open.extraId);
+    expect(await ids({ status: "open" })).not.toContain(gone.extraId);
+    expect(await ids({ status: "closed" })).toEqual([gone.extraId]);
+    const order = mine[1]!.orderReference;
+    expect(await ids({ orderReference: order })).toEqual([open.extraId]);
+    const all1 = await r.search({ limit: 1 });
+    expect(all1.items).toHaveLength(1);
+    expect(all1.truncated).toBe(true);
+    expect(all1.items[0]!.extraId).toBe(found.items[0]!.extraId);
+    // Finance reads claim records, so it can search them too; the result is the same scope.
+    expect((await all(fin, "", "").search()).items.map(i => i.extraId)).toEqual(found.items.map(i => i.extraId));
+  });
+});
+
 describe("credits, reversals and part payments", () => {
   it("reads part paid with the exact balance after a part payment, an extra-line credit and a payment reversal", async () => {
     const b = await billingWorld(c, 24000);
@@ -257,6 +288,29 @@ describe("credits, reversals and part payments", () => {
     expect(await code(all(fin, b.s.jobId, b.s.extraId).entitlement())).toBe("PERMISSION_DENIED");
   }, 240_000);
 
+  it("compares billing times at the database's microsecond precision, not a millisecond Date", async () => {
+    const b = await billingWorld(c, 24000), fin = { id: b.session, ctx: b.ctx }, jobId = b.s.jobId;
+    const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
+    const payment = b.event("paid", { sourceEventId: "payment", effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 124000, vatPence: 24800, grossPence: 148800 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment]));
+    const paid = (await c.admin.query<{ id: string }>(`SELECT id FROM app.billing_fact WHERE job_id=$1 AND source_event_id='payment'`, [jobId])).rows[0]!.id;
+    const refs = async () => (await all(fin, jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref);
+    expect(await refs()).toContain(paid);
+    // Within one millisecond: every allocation run 100 µs into it, the payment observation 900 µs into it, so after every run. No run
+    // can have accepted a payment recorded after it; a millisecond comparison would call them equal and show the payment as allocated.
+    const ms = (await c.admin.query<{ t: Date }>(`SELECT date_trunc('milliseconds',max(server_recorded_at)) t FROM app.billing_allocation_run WHERE job_id=$1`, [jobId])).rows[0]!.t;
+    // The rows are immutable to every role; the fixture moves their times with triggers off, in one admin transaction.
+    const admin = await c.admin.connect();
+    try {
+      await admin.query("BEGIN");
+      await admin.query("SET LOCAL session_replication_role=replica");
+      await admin.query(`UPDATE app.billing_allocation_run SET server_recorded_at=$2::timestamptz+interval '100 microseconds' WHERE job_id=$1`, [jobId, ms]);
+      await admin.query(`UPDATE app.billing_fact SET server_recorded_at=$2::timestamptz+interval '900 microseconds' WHERE id=$1`, [paid, ms]);
+      await admin.query("COMMIT");
+    } finally { admin.release(); }
+    expect(await refs()).not.toContain(paid);
+  }, 240_000);
+
   it("round 4: a competing invoice observation for a second extra lends it none of the first extra's amounts, and a held payment observation stays out of history", async () => {
     const b = await billingWorld(c, 24000), fin = { id: b.session, ctx: b.ctx }, jobId = b.s.jobId;
     const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
@@ -300,6 +354,21 @@ describe("credits, reversals and part payments", () => {
     expect(refs).toContain(ids["payment"]!.id);
     expect(refs).not.toContain(ids["payment-dup"]!.id);
     expect(refs).not.toContain(ids["invoice-2"]!.id);
+    // Microsecond order, not the id tie-break: both invoice observations moved into one millisecond, the one with the LARGER id first, so a
+    // millisecond comparison (equal) would fall to the id order and pick the other. The earlier observation owns the projected amounts.
+    const [earlier, later] = [ids["invoice"]!, ids["invoice-2"]!].sort((x, y) => (x.id < y.id ? 1 : -1));
+    const ms = (await c.admin.query<{ t: Date }>(`SELECT date_trunc('milliseconds',min(server_recorded_at)) t FROM app.billing_fact WHERE job_id=$1`, [jobId])).rows[0]!.t;
+    const retime = await c.admin.connect();
+    try {
+      await retime.query("BEGIN");
+      await retime.query("SET LOCAL session_replication_role=replica");
+      await retime.query(`UPDATE app.billing_fact SET server_recorded_at=$2::timestamptz+interval '100 microseconds' WHERE id=$1`, [earlier.id, ms]);
+      await retime.query(`UPDATE app.billing_fact SET server_recorded_at=$2::timestamptz+interval '900 microseconds' WHERE id=$1`, [later.id, ms]);
+      await retime.query("COMMIT");
+    } finally { retime.release(); }
+    const owner = earlier.source_event_id === "invoice" ? b.s.extraId : extra2, other = owner === b.s.extraId ? extra2 : b.s.extraId;
+    expect((await all(fin, jobId, owner).claim()).billing.invoiceLines, "the earlier observation's extra keeps the amounts").toHaveLength(1);
+    expect((await all(fin, jobId, other).claim()).billing.invoiceLines, "the later observation's extra has none").toEqual([]);
   }, 240_000);
 });
 
@@ -313,6 +382,7 @@ describe("wrong company, contract or team is refused on every read", () => {
       const r = all(o, s.jobId, s.extraId);
       for (const read of [r.entitlement, r.asked, r.claim, r.export]) expect(await code(read())).toBe("NOT_FOUND");
       expect((await r.list()).items.some(i => i.extraId === s.extraId)).toBe(false);
+      expect((await r.search()).items.some(i => i.extraId === s.extraId)).toBe(false);
     }
     // The wrong-team supervisor still reads its own team's job (the scope is per grant, not a blanket refusal).
     const own = await session(w.members.supervisor.member);
@@ -325,6 +395,8 @@ describe("wrong company, contract or team is refused on every read", () => {
     const sup = await session(w.members.supervisor.member), r = all(sup, s.jobId, s.extraId, { clientContractId: randomUUID() });
     for (const read of [r.entitlement, r.asked, r.claim, r.export]) expect(await code(read())).toBe("NOT_FOUND");
     expect((await r.list({ clientContractId: randomUUID() })).items).toEqual([]);
+    expect((await r.search({ clientContractId: randomUUID() })).items).toEqual([]);
+    expect((await r.search({ clientContractId: w.demo.contractId })).items.some(i => i.extraId === s.extraId)).toBe(true);
     expect((await r.list({ clientContractId: w.demo.contractId })).items.some(i => i.extraId === s.extraId)).toBe(true);
     const right = all(sup, s.jobId, s.extraId, { clientContractId: w.demo.contractId });
     expect(await code(right.asked())).toBe("ok");
@@ -335,7 +407,7 @@ describe("wrong company, contract or team is refused on every read", () => {
   it("refuses the operative, read-only, owner and the client approver on every read, and a revoked grant", async () => {
     for (const m of [w.members.operative.member, w.members.read_only.member, w.members.client_approver.member, w.members.owner.member]) {
       const r = all(await session(m), s.jobId, s.extraId);
-      for (const read of [r.entitlement, r.asked, r.claim, r.export, () => r.list()]) expect(await code(read()), m.membershipId).toBe("PERMISSION_DENIED");
+      for (const read of [r.entitlement, r.asked, r.claim, r.export, () => r.list(), () => r.search()]) expect(await code(read()), m.membershipId).toBe("PERMISSION_DENIED");
     }
     const sur = await session(w.members.surveyor.member);
     expect(await code(all(sur, s.jobId, s.extraId).asked())).toBe("ok");
@@ -343,6 +415,7 @@ describe("wrong company, contract or team is refused on every read", () => {
     const r = all(sur, s.jobId, s.extraId);
     for (const read of [r.entitlement, r.asked, r.claim, r.export]) expect(await code(read())).toBe("NOT_FOUND");
     expect((await r.list()).items).toEqual([]);
+    expect((await r.search()).items).toEqual([]);
   });
 
   it("refuses malformed identifiers and widened queries before reading", async () => {
@@ -350,11 +423,14 @@ describe("wrong company, contract or team is refused on every read", () => {
     expect(await code(reads().claimRecord(sup.ctx, sup.id, "not-a-uuid", s.extraId))).toBe("INVALID_QUERY");
     expect(await code(reads().workList(sup.ctx, sup.id, { version: "extra-work-list-query.v1", residentEmail: "x@y.invalid" }))).toBe("INVALID_QUERY");
     expect(await code(reads().workList(sup.ctx, randomUUID(), { version: "extra-work-list-query.v1" }))).not.toBe("ok");
+    for (const q of [{ residentEmail: "x@y.invalid" }, { status: "everything" }, { limit: 0 }, { limit: 201 }, { raisedFrom: "2026-12-02T00:00:00.000Z", raisedTo: "2026-12-01T00:00:00.000Z" }])
+      expect(await code(reads().claimSearch(sup.ctx, sup.id, { version: "extra-claim-search-query.v1", ...q })), JSON.stringify(q)).toBe("INVALID_QUERY");
+    expect(await code(reads().claimSearch(sup.ctx, randomUUID(), { version: "extra-claim-search-query.v1" }))).not.toBe("ok");
   });
 
   it("never returns resident contact, capture text or a client recipient", async () => {
     const sup = await session(w.members.supervisor.member), r = all(sup, s.jobId, s.extraId);
-    const text = JSON.stringify([await r.entitlement(), await r.asked(), await r.claim(), await r.export(), await r.list()]);
+    const text = JSON.stringify([await r.entitlement(), await r.asked(), await r.claim(), await r.export(), await r.list(), await r.search()]);
     const resident = (await c.admin.query("SELECT capture_text FROM app.variation WHERE id=$1", [s.extraId])).rows[0].capture_text as string;
     expect(text).not.toContain(resident);
     expect(text).not.toMatch(/@[^"]*\.invalid/u);

@@ -17,13 +17,15 @@ const dbTests = new URL("packages/db/test/", root);
 const p = (file: string, test: string): Proof => ({ file: `${file}.test.ts`, test });
 const wide = (why: string) => ({ tenantWide: why });
 const LATER = "follow-ups/jobguard-1196-later-2026-12-04.md";
-const gap = (why: string): Gap => ({ gap: `${why} (LATER: ${LATER})` });
+/** Kept for the next recorded hole: adding one is a review decision that also updates the gap list below. */
+export const gap = (why: string): Gap => ({ gap: `${why} (LATER: ${LATER})` });
 
 // Shared proofs, named once.
 const sep = (test: string) => p("enterprise-separation.integration", test);
 const audit = p("audit-export.integration", "exports one tenant only, including shared-user tenants");
 const auditRoles = p("audit-export.integration", "allows only current tenant-wide owner/admin and durably audits every other role");
 const connectorLists = p("connector-exceptions.integration", "shows each list only to its tenant-wide role, never another company's rows, and refuses a caller with neither role");
+const customerLink = p("contractor-parties.integration", "C5 customer link: another company, every role without organisation.manage and an admin scoped away from the client's branch get the unknown-client answer and write nothing");
 const commercialReads = p("extra-commercial-reads.integration", "refuses another company's session, another team's supervisor and another branch's surveyor");
 const dashboard = p("enterprise-dashboard.integration", "[E9-12 E9-15] revocation takes effect on the next request and a session cannot choose a foreign context");
 const dashboardScope = p("enterprise-dashboard.integration", "[E9-09 E9-10 E9-11 E9-13] applies covering dashboard grants and tenant scope before all output");
@@ -83,9 +85,10 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   "POST /api/contractor/audit-exports": { company: audit, scope: auditRoles },
   "POST /api/contractor/baseline": { company: baseline, scope: baseline },
   "POST /api/contractor/baseline/compare": { company: baseline, scope: baseline },
-  "POST /api/contractor/clients/[clientId]/customer-link": { company: gap("no test has another company name this company's clientId to linkCustomer; DW2 proves the contract FK, not the route answer"), scope: gap("linkCustomer has no wrong-scope proof yet; DW3 challenges bind and readResident, not linkCustomer") },
+  "POST /api/contractor/clients/[clientId]/customer-link": { company: customerLink, scope: customerLink },
   "POST /api/contractor/dashboard": { company: dashboard, scope: dashboardScope },
   "GET /api/contractor/extra-work-list": { company: commercialReads, scope: commercialReads },
+  "GET /api/contractor/extra-claim-search": { company: commercialReads, scope: commercialReads },
   [`GET ${J}/assignments`]: { company: assignments, scope: schedulingScope },
   [`GET ${J}/billing`]: { company: sep("C5-G6 billing read"), scope: wide(financeOnly) },
   // download reads through BillingRepository.read, so the read proof covers it.
@@ -203,10 +206,8 @@ describe("EP-C5 contractor route separation registry", () => {
     const gaps = Object.entries(separationRegistry).flatMap(([route, e]) => [["company", e.company], ["scope", e.scope]].filter(([, s]) => isGap(s as Gap)).map(([side]) => `${side} ${route}`));
     for (const [route, e] of Object.entries(separationRegistry)) for (const side of [e.company, e.scope]) if (isGap(side)) expect(side.gap, route).toContain(LATER);
     // Adding a gap is a review decision: update this list in the same change, and remove a line when its proof lands.
-    expect(gaps.sort()).toEqual([
-      "company POST /api/contractor/clients/[clientId]/customer-link",
-      "scope POST /api/contractor/clients/[clientId]/customer-link",
-    ]);
+    // All known gaps are closed (customer-link by contractor-parties C5, 6 Dec 2026). A new gap needs a review decision.
+    expect(gaps.sort()).toEqual([]);
   });
 
   it("refuses an unlisted route, a stale entry and a proof title that is not a test", async () => {
