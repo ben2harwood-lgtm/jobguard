@@ -10633,6 +10633,107 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
+// Q104A (Ben's step 3, January): one V2 practice job from typed quote towards Paid, through the API and repository
+// routes: typed quote, saved revision, the customer accepts the exact version by link (Q99), work plan, live, and the
+// K5B-1 deposit draft. Every figure is checked to the penny; the second firm sees and writes nothing; nothing leaves
+// the local catcher. Issue and Paid are not reachable on V2 yet (named blockers on the PR): issuing a stage draft is
+// K5B-2, which waits on the VAT and numbering choices, and main's final-account assembly is refused on a V2 practice
+// session (REQUEST_BINDING_REFUSED), which is the G6 close-out piece. When those land, this test carries on from here.
+test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and deposit draft, penny-exact, firm B sees nothing, catcher only", async () => {
+  const outboxBefore = (await admin.query("SELECT coalesce(max(created_at), '-infinity') AS at FROM app.action_outbox")).rows[0].at;
+  // 1-2. A typed quote of four lines at £95.00, saved as a revision: £380.00 net, £76.00 VAT, £456.00.
+  const plan = await draftForPlan();
+  const job = plan.draftJob;
+  const { sessionId, cookies, csrfToken } = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const parties = await app.parties.view({ sessionId }, job);
+  await app.parties.command({ sessionId }, job, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: parties.jobRevision, expectedBindingId: null, customer: q99Customer, customerRef: null,
+    site: { version: "site.v1", addressLines: ["12 Make-Believe Row"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const saved = (await app.quote.get(job)).revisions.at(-1);
+  assert.deepEqual(saved.lines.map(line => [Number(line.quantity), line.unitRatePence]), Array(4).fill([1, 9500]));
+  assert.deepEqual([saved.netPence, saved.taxPence, saved.totalPence], [38000, 7600, 45600], "the saved revision to the penny");
+  const { view: preview } = await app.quote.preview(job, { version: "quote-preview-command.v1", recipient: q99Customer.email });
+  await app.quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: preview.documentId,
+    contentHash: preview.contentHash, recipient: q99Customer.email });
+  const delivered = await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, { cookies,
+    body: { version: "quote-execute-command.v1", documentId: preview.documentId, mode: "success" } }));
+  assert.equal(delivered.status, "simulated_delivery");
+
+  // 3. The customer signs in by link, reads that exact version and accepts it: authenticated, not the builder's word.
+  const { rows: [{ customer_id: customerId, tenant_id: tenantId }] } = await admin.query(`SELECT b.customer_id, b.tenant_id
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [job]);
+  const issued = await json(await q99Issue({ job, tenantId, customerId, documentId: preview.documentId, cookies }));
+  const customer = await q99SignIn(q99Credential(issued.path));
+  assert.equal(customer.status, 200);
+  const shown = await json(await q99Read(customer.cookie, job));
+  assert.deepEqual([shown.quote.hash, shown.quote.revision], [preview.contentHash, 1]);
+  const accepted = await json(await q99Accept(customer.cookie, shown));
+  assert.deepEqual([accepted.method, accepted.target.hash, accepted.target.revision], ["customer_authenticated", preview.contentHash, 1]);
+  const acceptance = await json(await request(`/api/jobs/${job}/quotes/acceptance`, { cookies }));
+  assert.equal(acceptance.jobStatus, "accepted");
+  assert.equal(acceptance.activeAcceptance.documentHash, preview.contentHash);
+  assert.deepEqual([acceptance.currentDocument.netPence, acceptance.currentDocument.totalPence, acceptance.activeAcceptance.totalPence],
+    [38000, 45600, 45600], "the accepted quote to the penny");
+
+  // 4. The work plan is the accepted revision's: one task per accepted line.
+  const workPlan = await plan.read();
+  assert.ok([saved.id, saved.quoteRevisionId].includes(workPlan.quoteRevisionId), "the plan is the accepted revision's");
+  assert.equal(workPlan.scopeItems.length, 4);
+  // Live, through the practice switch (no charge).
+  await json(await request(`/api/jobs/${job}/quotes/activation`, { cookies, csrf: csrfToken, body: switchLive() }));
+  assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [job])).rows[0].status, "live");
+
+  // 5. A 30/40/30 schedule with the deposit due on acceptance: £114.00 + £152.00 + £114.00 = the quote's £380.00 net.
+  const empty = await app.paymentSchedule.read(job);
+  await app.paymentSchedule.set(job, k5Command(empty, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]));
+  const schedule = await app.paymentSchedule.read(job);
+  const stages = schedule.schedule.stages.map(stage => k5Pence(stage.amount));
+  assert.deepEqual(stages, [11400n, 15200n, 11400n]);
+  assert.equal(stages.reduce((sum, pence) => sum + pence, 0n), BigInt(acceptance.currentDocument.netPence));
+  await assertScheduleAddsUp(schedule);
+  const [frozen] = await k5bFrozen(job, 0);
+  const draft = await json(await request(`/api/jobs/${job}/payment-schedule`, { cookies, csrf: csrfToken, body: await k5bDraft(job, 0) }));
+  assert.deepEqual([draft.draftNo, k5Pence(draft.amount), BigInt(frozen.amount), draft.basis, draft.label],
+    [1, 11400n, 11400n, "net", "Draft · not an invoice · not sent"]);
+  assert.equal((await app.paymentSchedule.read(job)).schedule.stages[0].drafts[0].amount, "114.00", "the screen shows the drafted figure");
+  // A draft is not an invoice: no invoice, payment, journal or lock exists for the job.
+  const money = await k5bMoney(job);
+  assert.deepEqual([money.invoices, money.locks, money.invoice_events], [0, 0, 0]);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_payment WHERE job_id = $1", [job])).rows[0].n, 0);
+
+  // The second firm can't read or write any of it.
+  const other = await signIn("second-builder");
+  for (const path of ["quotes/acceptance", "payment-schedule", "work-state"]) {
+    assert.ok([403, 404].includes((await request(`/api/jobs/${job}/${path}`, { cookies: other.cookies })).status), path);
+  }
+  assert.ok([403, 404].includes((await request(`/api/jobs/${job}/payment-schedule`, { cookies: other.cookies, csrf: other.csrfToken,
+    body: await k5bDraft(job, 0) })).status));
+  const secondFirm = await authenticatePracticeSession(runtime, other.sessionId);
+  await withTenant(runtime, secondFirm.context, async db => {
+    for (const table of ["job", "v2_payment_schedule", "v2_payment_stage_due"]) {
+      const column = table === "job" ? "id" : "job_id";
+      assert.equal((await db.$client.query(`SELECT 1 FROM app.${table} WHERE ${column} = $1`, [job])).rowCount, 0, `${table} hidden from firm B`);
+    }
+  });
+  assert.equal((await app.paymentSchedule.read(job)).schedule.stages[0].drafts.length, 1, "firm B's attempt wrote nothing");
+
+  // Catcher only: everything this journey queued went to a fake adapter at a .invalid address, and none of it charged.
+  await settleQueue();
+  const { rows: sent } = await admin.query("SELECT adapter, recipient, amount_pence FROM app.action_outbox WHERE created_at > $1", [outboxBefore]);
+  assert.ok(sent.length > 0, "the quote and the customer's link were queued");
+  for (const row of sent) {
+    assert.match(row.adapter, /^fake_/u, `${row.adapter} is a local fake`);
+    assert.match(row.recipient, /@[a-z0-9.-]+\.invalid"?\]?$/u);
+    assert.equal(row.amount_pence, null);
+  }
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
