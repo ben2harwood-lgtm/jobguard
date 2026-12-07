@@ -386,3 +386,104 @@ it("spent redeem window rows expire for every address, not just the one redeemin
   for (let i = 0; i < 2; i++) await redeem(part(8), "WRONGWRONGWR", now, 3);
   expect((await redeem(part(8), "WRONGWRONGWR", now, 3)).outcome).toBe("rate_limited");
 });
+
+// ---- C4b (0798): the redeem transaction also mints a linked contractor practice session ----
+async function redeemLinked(selector: string, secret: string, prior: string | null = null) {
+  return tx(async c => {
+    const r = await redeemIn(c, selector, secret, ip(), 10, prior);
+    if (r.outcome !== "session") return { ...r, site: null as string | null };
+    const site = randomUUID();
+    await c.query("SELECT identity.operative_site_session($1,$2)", [r.session, site]);
+    return { ...r, site };
+  });
+}
+/** The contractor practice session as the site routes resolve it (one live row or none). */
+const sitePractice = async (site: string) => (await db.owner.query("SELECT * FROM app.contractor_practice_session_live($1)", [site])).rows;
+
+it("C4b: redeem links one practice session to the operative's own membership with the identity session's expiry", async () => {
+  const o = await member(), k = await add(o, "Kofi");
+  const r = await redeemLinked(k.code.selector, k.code.secret);
+  expect(r.outcome).toBe("session");
+  expect((await sitePractice(r.site!)).map(x => [x.tenant_id, x.membership_id, x.identity_user_id])).toEqual([[o.tenant, k.result.membershipId, await userOf(k.result.membershipId)]]);
+  const expiries = (await db.owner.query(`SELECT s.expires_at=p.expires_at same FROM identity.operative_site_session l
+    JOIN identity.session s ON s.id=l.identity_session_id JOIN control_plane.contractor_practice_session p ON p.session_digest=l.practice_session_digest
+    WHERE l.identity_session_id=$1`, [r.session])).rows;
+  expect(expiries).toEqual([{ same: true }]);
+  // The contractor site routes' own resolver (startLp0Database runs in synthetic_demo).
+  const { contractorSessionContext } = await import("../src/contractor-session-context.js");
+  expect((await contractorSessionContext(db.runtime, r.site!)).tenantId).toBe(o.tenant);
+});
+
+it("C4b: every way the identity session ends also ends the practice session", async () => {
+  const o = await member();
+  const a = await add(o, "A"), b = await add(o, "B"), c = await add(o, "C"), d = await add(o, "D");
+  const [ra, rb, rc, rd] = [await redeemLinked(a.code.selector, a.code.secret), await redeemLinked(b.code.selector, b.code.secret),
+    await redeemLinked(c.code.selector, c.code.secret), await redeemLinked(d.code.selector, d.code.secret)];
+  for (const r of [ra, rb, rc, rd]) expect(await sitePractice(r.site!)).toHaveLength(1);
+  await ownerCall("operative_sign_out_everywhere", o, a.result.membershipId);
+  expect(await sitePractice(ra.site!)).toEqual([]);
+  // Phone sign-out: the identity provider's own statement, as jobguard_identity.
+  await db.identity.query("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE token_digest=$1 AND revoked_at IS NULL", [rb.token]);
+  expect(await sitePractice(rb.site!)).toEqual([]);
+  await tx(cl => cl.query("SELECT identity.member_remove($1,$2,$3)", [o.digest,o.tenant,c.result.membershipId]));
+  expect(await sitePractice(rc.site!)).toEqual([]);
+  await db.owner.query("SELECT identity.operative_codes_invalidate_all()");
+  expect(await sitePractice(rd.site!)).toEqual([]);
+  // Each revocation carries its audit event in the tenant chain (required at commit by 0765).
+  const audited = (await db.owner.query(`SELECT count(*)::int n FROM app.audit_event e JOIN control_plane.contractor_practice_session p
+    ON e.subject_ref=p.session_id::text AND e.tenant_id=p.tenant_id WHERE e.event_type='contractor.practice_session.revoked' AND p.session_digest=ANY(
+    SELECT l.practice_session_digest FROM identity.operative_site_session l WHERE l.identity_session_id=ANY($1::uuid[]))`, [[ra.session, rb.session, rc.session, rd.session]])).rows[0].n;
+  expect(audited).toBe(4);
+});
+
+it("C4b: one sign-out that ends two linked phones revokes both at commit, each audited, and leaves no revocation scope rows", async () => {
+  const o = await member(), a = await add(o, "A");
+  const first = await redeemLinked(a.code.selector, a.code.secret);
+  const second = await issue(o, a.result.membershipId), other = await redeemLinked(second.code.selector, second.code.secret);
+  expect([await sitePractice(first.site!), await sitePractice(other.site!)].map(r => r.length)).toEqual([1, 1]);
+  // One statement revokes both identity sessions; the revocation runs at commit (deferred constraint trigger).
+  expect((await db.owner.query("SELECT tgdeferrable,tginitdeferred FROM pg_trigger WHERE tgname='operative_site_session_end'")).rows).toEqual([{ tgdeferrable: true, tginitdeferred: true }]);
+  await tx(cl => cl.query("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL", [[first.session, other.session]]));
+  expect([await sitePractice(first.site!), await sitePractice(other.site!)]).toEqual([[], []]);
+  const audited = (await db.owner.query(`SELECT count(*)::int n FROM app.audit_event e JOIN control_plane.contractor_practice_session p
+    ON e.subject_ref=p.session_id::text AND e.tenant_id=p.tenant_id JOIN identity.operative_site_session l ON p.session_digest=l.practice_session_digest
+    WHERE e.event_type='contractor.practice_session.revoked' AND l.identity_session_id=ANY($1::uuid[])`, [[first.session, other.session]])).rows[0].n;
+  expect(audited).toBe(2);
+  expect((await db.owner.query("SELECT count(*)::int n FROM control_plane.lp11_practice_revoke_audit")).rows[0].n).toBe(0);
+});
+
+it("C4b: a replacing redeem on a shared phone ends the prior operative's practice session; the new one is live", async () => {
+  const o = await member(), a = await add(o, "A"), b = await add(o, "B");
+  const ra = await redeemLinked(a.code.selector, a.code.secret);
+  const rb = await redeemLinked(b.code.selector, b.code.secret, ra.token!);
+  expect(rb.outcome).toBe("session");
+  expect(await sitePractice(ra.site!)).toEqual([]);
+  expect((await sitePractice(rb.site!)).map(x => x.membership_id)).toEqual([b.result.membershipId]);
+});
+
+it("C4b: the link refuses outside the redeem transaction, twice, for a non-code session, and for other roles", async () => {
+  const o = await member(), a = await add(o, "A");
+  const plain = await redeem(a.code.selector, a.code.secret);
+  // A code session redeemed in an earlier transaction cannot be linked later.
+  await expect(tx(c => c.query("SELECT identity.operative_site_session($1,$2)", [plain.session, randomUUID()]))).rejects.toMatchObject({ code: "42501" });
+  // A no-op update by the identity role gives that older session a current xmin, but its code was not consumed here.
+  await expect(tx(async c => {
+    expect((await c.query("UPDATE identity.session SET revoked_at=revoked_at WHERE id=$1", [plain.session])).rowCount).toBe(1);
+    await c.query("SELECT identity.operative_site_session($1,$2)", [plain.session, randomUUID()]);
+  })).rejects.toMatchObject({ code: "42501" });
+  expect((await db.owner.query("SELECT count(*)::int n FROM identity.operative_site_session WHERE identity_session_id=$1", [plain.session])).rows[0].n).toBe(0);
+  // An ordinary (email) identity session is not a code session.
+  await expect(tx(c => c.query("SELECT identity.operative_site_session($1,$2)", [o.sessionId, randomUUID()]))).rejects.toMatchObject({ code: "42501" });
+  const again = await issue(o, a.result.membershipId);
+  await expect(tx(async c => {
+    const r = await redeemIn(c, again.code.selector, again.code.secret);
+    await c.query("SELECT identity.operative_site_session($1,$2)", [r.session, randomUUID()]);
+    await c.query("SELECT identity.operative_site_session($1,$2)", [r.session, randomUUID()]);
+  })).rejects.toMatchObject({ code: "42501" });
+  const grants = (await db.owner.query(`SELECT r.rolname, has_function_privilege(r.oid,'identity.operative_site_session(uuid,uuid)','EXECUTE') can
+    FROM pg_roles r WHERE r.rolname IN ('jobguard_identity','jobguard_runtime','jobguard_worker','jobguard_infrastructure') ORDER BY 1`)).rows;
+  expect(grants).toEqual([{ rolname: "jobguard_identity", can: true }, { rolname: "jobguard_infrastructure", can: false },
+    { rolname: "jobguard_runtime", can: false }, { rolname: "jobguard_worker", can: false }]);
+  expect((await db.owner.query("SELECT has_function_privilege('public','identity.operative_site_session(uuid,uuid)','EXECUTE') can")).rows[0].can).toBe(false);
+  await expect(db.runtime.query("SELECT * FROM identity.operative_site_session")).rejects.toMatchObject({ code: "42501" });
+});

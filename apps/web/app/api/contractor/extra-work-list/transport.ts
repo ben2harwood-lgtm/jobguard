@@ -42,3 +42,15 @@ export function workListQuery(request: Request): Record<string, unknown> {
  }
  return query;
 }
+const SEARCH = ["status", "orderReference", "rateCode", "clientContractId", "teamId", "raisedFrom", "raisedTo", "limit"] as const;
+/** Claim-search filters from the query string: each at most once, unknown keys refused; `limit` is read as a whole number. */
+export function claimSearchQuery(request: Request): Record<string, unknown> {
+ const params = new URL(request.url).searchParams;
+ const query: Record<string, unknown> = { version: "extra-claim-search-query.v1" };
+ for (const key of new Set(params.keys())) {
+  if (!(SEARCH as readonly string[]).includes(key) || params.getAll(key).length !== 1) throw new ExtraCommercialReadError("INVALID_QUERY");
+  const value = params.get(key)!;
+  query[key] = key === "limit" ? (/^[0-9]{1,4}$/u.test(value) ? Number(value) : value) : value;
+ }
+ return query;
+}

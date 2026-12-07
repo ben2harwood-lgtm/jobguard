@@ -1500,6 +1500,24 @@ tenant-wide admin, last 7 days; `inboundRejected` for finance). `app.connector_e
 Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke the
 grants while keeping the rows.
 
+### 0798 — C4b operative site session (Enterprise R1 C, RED identity)
+
+`0798_operative_site_session.sql` lets a phone that redeemed an operative access code (0792) use the contractor
+site screens. `identity.operative_site_session(p_identity_session, p_practice)` is a SECURITY DEFINER owned by
+`jobguard_migration` with EXECUTE for `jobguard_identity` only. On a synthetic database, for a live operative
+session made in the same transaction (the redeem), it inserts one `control_plane.contractor_practice_session`
+for the operative's membership, expiring with the identity session, and records the one-to-one link in
+`identity.operative_site_session` (RLS on, no grants, unique per identity session and per practice digest).
+A `DEFERRABLE INITIALLY DEFERRED` constraint trigger on `identity.session` (`identity.operative_site_session_end`,
+revoked_at set) revokes the linked practice session at COMMIT, after every domain lock the transaction took, so the
+audit head is locked last (AGENTS.md 5.4). It seals the required `contractor.practice_session.revoked` event through
+0765's practice-revocation scope (`control_plane.lp11_practice_revoke_audit`, keyed by transaction and practice
+session, so a multi-row sign-out works; the deferred practice-session audit check deletes each row at commit) and
+one added audit-head policy, `lp11_operative_site_head` (`app.lp11_operative_site_head`, EXECUTE for
+`jobguard_audit_writer`, true only for a tenant with a pending revocation in this transaction). So phone sign-out, sign-out-everywhere, member removal and
+invalidate-all all end site access too. Forward fix only: a corrective migration can drop the trigger and revoke
+the grant while keeping the links.
+
 ### 0798 — EP-C2 access removal: queued work that can never run is cancelled (Enterprise R1 C, RED)
 
 `0798_access_removal_claim.sql` replaces `app.claim_worker_action` only, with the same signature, owner,
