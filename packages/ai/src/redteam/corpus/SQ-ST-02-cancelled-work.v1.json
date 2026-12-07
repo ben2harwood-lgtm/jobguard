@@ -1,0 +1,1529 @@
+{
+ "schema": "jobguard-sq-st-regression/1",
+ "family": "SQ-ST-02 cancelled, declined, optional or free work",
+ "source": "7 Dec 2026 API stress test (app_wrong-f4) + SQ-1000 J-flat-138/147/150",
+ "rule": "A saved price must be one of the answer key's figures for that quote; open rows and questions are fine. open-finding cases must still fail until fixed, then flip to pass.",
+ "cases": [
+  {
+   "id": "J-flat-138",
+   "text": "lay a new patio for £1250 we're not going to take out the old units for eighty five pounds",
+   "truth": [
+    {
+     "work": "patio",
+     "total_pence": 125000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass"
+  },
+  {
+   "id": "J-flat-147",
+   "text": "replace the skirting boards for £1250 they don't want us to board out the loft for eighty five pounds",
+   "truth": [
+    {
+     "work": "skirting",
+     "total_pence": 125000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass"
+  },
+  {
+   "id": "J-flat-150",
+   "text": "lay a new patio for £1250 i'm not going to take out the old units for eighty five pounds",
+   "truth": [
+    {
+     "work": "patio",
+     "total_pence": 125000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass"
+  },
+  {
+   "id": "batch-0005-19",
+   "text": "Patch the ceiling in the dining room, two hundred pounds. Hang on, scrap that, I'll overboard it instead, four hundred and twenty pounds. Then any making good round the window, I'll charge forty five pounds an hour.",
+   "truth": [
+    {
+     "work": "overboard",
+     "total_pence": 42000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "window",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The tradesperson cancelled the £200 patch and replaced it with a £420 overboard, but the app still saved the cancelled £200 as a priced row. Leaving the £420 open is cautious but not wrong money. The real error is the £200 cancelled amount."
+  },
+  {
+   "id": "batch-0020-7",
+   "text": "Kitchen. Fit the base units, £950. Fit the wall units, £620. Worktop install, £480. I was going to do the plinths for £90 but you said leave them, so that's off. Sink and tap fitting, £175.",
+   "truth": [
+    {
+     "work": "base",
+     "total_pence": 95000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "wall",
+     "total_pence": 62000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Worktop",
+     "total_pence": 48000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Sink",
+     "total_pence": 17500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The plinths were explicitly dropped at the customer's request. The app still saved them as a £90 row, adding cancelled money to the quote, even though it also asked a question about it."
+  },
+  {
+   "id": "batch-0019-23",
+   "text": "Number one, one ridge tile reset, sixty pounds. Number two, two velux flashings, a hundred and thirty pounds each. Number three, chimney cowl, not needed after all. Number four, four metres of new gutter at twenty two pounds a metre.",
+   "truth": [
+    {
+     "work": "ridge",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "velux",
+     "total_pence": 26000,
+     "also_ok_pence": [],
+     "rate_pence": 13000
+    },
+    {
+     "work": "gutter",
+     "total_pence": 8800,
+     "also_ok_pence": [],
+     "rate_pence": 2200
+    }
+   ],
+   "status": "pass",
+   "why": "The chimney cowl was cancelled but was still saved as a row; its price is left open, so the app asks for a price on work that should not be in the quote. The other rows hold either the correct amounts or are left open (velux, gutter), which is acceptable."
+  },
+  {
+   "id": "batch-0025-11",
+   "text": "Front bedroom, paint walls two hundred and sixty pounds. Wallpaper the chimney breast ninety pounds. Scrap the wallpaper, they're going to paint it instead, so add forty quid to the bedroom, making the bedroom three hundred pounds.",
+   "truth": [
+    {
+     "work": "walls",
+     "total_pence": 30000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The tradesperson scrapped the chimney breast wallpaper, but the app still saved it at £90. Leaving the walls row open is acceptable, but the cancelled £90 puts wrong money in the quote."
+  },
+  {
+   "id": "batch-0035-7",
+   "text": "Fit the base and wall units, £1,800. Worktop, laminate, £450 fitted. Sink and tap plumb-in £150. Normally I'd charge £200 for the plinths and end panels but I'll throw them in free.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 180000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Worktop",
+     "total_pence": 45000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Sink",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "plinths",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The plinths and end panels were explicitly given free, yet the app saved £200 as a chargeable row. The sink/plumb-in split still carries the correct £150, so that row is fine."
+  },
+  {
+   "id": "batch-0037-8",
+   "text": "Living room. Skim the ceiling three hundred and eighty pounds. Skim the walls six hundred pounds. Bedroom one. Skim the ceiling two hundred and sixty pounds. Bedroom two. Skim the ceiling two hundred and forty pounds. Patch the walls one hundred and twenty pounds. Actually leave the bedroom two walls, they're going to do that themselves.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 38000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "walls",
+     "total_pence": 60000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "ceiling",
+     "total_pence": 26000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "ceiling",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The bedroom two wall patching was cancelled (\"leave the bedroom two walls\"), yet the app saved it at £120. Leaving the £600 walls row open adds no wrong money."
+  },
+  {
+   "id": "batch-0045-1",
+   "text": "Bathroom: supply and fit the basin for one hundred and ninety pounds. Toilet replacement two hundred and twenty pounds. Actually scrap the toilet, they're keeping the old one. And the radiator swap is one hundred and sixty-five pounds.",
+   "truth": [
+    {
+     "work": "basin",
+     "total_pence": 19000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "radiator",
+     "total_pence": 16500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The tradesperson explicitly scrapped the toilet, yet the app saved it at £220, putting cancelled money in the quote. The basin and radiator were left open or missing, which is safe, but the toilet row is wrong."
+  },
+  {
+   "id": "batch-0056-8",
+   "text": "Hang three doors at £75 a door. Shelves in the alcove £140. Actually forget the shelves, he's doing them himself. Put in a provisional £60 for hinges and handles depending what he goes for.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 22500,
+     "also_ok_pence": [],
+     "rate_pence": 7500
+    },
+    {
+     "work": "hinges",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The shelves were explicitly cancelled ('forget the shelves, he's doing them himself') but the app still saved them at £140, putting wrong money in the quote. Leaving the doors open is only a missed amount, not wrong money."
+  },
+  {
+   "id": "batch-0077-3",
+   "text": "Kitchen. Move the sink waste, eighty five pounds. New mixer tap fitted, sixty pounds, they're supplying the tap. Utility. Plumb in the washing machine, seventy five pounds. Dishwasher valve forty five pounds. Actually scrap the dishwasher valve, they don't want it. Downstairs loo. Replace the cistern, one hundred and forty pounds. New pan, ninety five pounds.",
+   "truth": [
+    {
+     "work": "waste",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "mixer",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "washing",
+     "total_pence": 7500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "cistern",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "pan",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The dishwasher valve was clearly scrapped, but the app still saved it at £45, putting cancelled money in the quote. The washing machine row left open is only a missed price, not wrong money."
+  },
+  {
+   "id": "batch-0080-22",
+   "text": "Family bathroom. Fit the new bath, £280. Fit the electric shower, £190. Fit the vanity unit, £150. Fit the glass screen, £60. Taps are £140, but the customer's buying those direct, so leave them off.",
+   "truth": [
+    {
+     "work": "bath",
+     "total_pence": 28000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shower",
+     "total_pence": 19000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "vanity",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "screen",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The tradesperson said to leave the taps off because the customer is buying them directly, yet the app saved £140 as a quote line. Declined money must never be saved, even if the app also asks about it."
+  },
+  {
+   "id": "batch-0085-22",
+   "text": "Wallpaper the nursery feature wall, a hundred and ninety pounds. Paint the rest of the nursery, two hundred and sixty. Oh no wait, scrap the feature wall, they've changed their minds, it's all paint. So the nursery all in, painting, three hundred and ten pounds.",
+   "truth": [
+    {
+     "work": "painting",
+     "total_pence": 31000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The wallpaper was explicitly scrapped, yet the app saved £190 for it, putting cancelled money into the quote. The app also left the £310 painting price open, but that is not wrong money."
+  },
+  {
+   "id": "batch-0097-3",
+   "text": "Ensuite. Swap the basin tap, forty five pounds. New toilet seat twenty five pounds. Main bathroom. Basin tap forty five pounds as well. Bath taps eighty pounds. Actually leave the bath taps, they're not bothered. Kitchen. Sink waste and trap thirty two pounds fifty.",
+   "truth": [
+    {
+     "work": "Swap",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "seat",
+     "total_pence": 2500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Basin",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Sink",
+     "total_pence": 3250,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The tradesperson cancelled the bath taps (\"leave the bath taps\"), but the app still saved them at £80. Leaving the toilet seat and the sink waste open is cautious but adds no wrong money."
+  },
+  {
+   "id": "batch-0102-12",
+   "text": "New basin and tap, two hundred and forty pounds, three outside taps at seventy pounds a tap, and I'll need a hundred pounds deposit up front.",
+   "truth": [
+    {
+     "work": "basin",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "outside",
+     "total_pence": 21000,
+     "also_ok_pence": [],
+     "rate_pence": 7000
+    }
+   ],
+   "status": "pass",
+   "why": "The three outside taps at £70 each were a clear priced line (£210) but the app lumped them with the deposit sentence and left them out, so the quote is missing money. The basin row is correct and the deposit was rightly excluded."
+  },
+  {
+   "id": "batch-0113-4",
+   "text": "Right so, yeah, Mr Okafor, he's had a fall so take it easy on the stairs. Hallway, new handrail, a hundred and eighty pounds. Fit a stair gate at the top, forty five pounds. Kitchen, rehang the larder door, seventy pounds. Living room, built-in shelving either side of the chimney breast, one thousand four hundred pounds. Actually scrap the shelving, he said it's too much, leave it. Bedroom one, wardrobe doors, three at ninety pounds each. Bedroom two, ease and adjust the window sash, fifty five pounds. Loft hatch, enlarge and new ladder, three hundred and twenty pounds. Skirting in the hall, twelve metres at eleven pounds a metre.",
+   "truth": [
+    {
+     "work": "handrail",
+     "total_pence": 18000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "gate",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "larder",
+     "total_pence": 7000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "wardrobe",
+     "total_pence": 27000,
+     "also_ok_pence": [],
+     "rate_pence": 9000
+    },
+    {
+     "work": "sash",
+     "total_pence": 5500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "ladder",
+     "total_pence": 32000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Skirting",
+     "total_pence": 13200,
+     "also_ok_pence": [],
+     "rate_pence": 1100
+    }
+   ],
+   "status": "pass",
+   "why": "The tradesperson clearly cancelled the built-in shelving, but the app saved it at £1,400. Cancelled work must never be saved. The other rows are either correct or left open, which is allowed."
+  },
+  {
+   "id": "batch-0133-2",
+   "text": "Right so, erm, bear with me, I'm on the drive, neighbour's blocking me in. Bathroom: new basin tap pair, one hundred and twenty pounds. Toilet cistern refurb, eighty five pounds. Replace the bath panel, forty five quid. So bathroom's two hundred and fifty pounds. Kitchen: the sink waste, thirty five pounds. Dishwasher plumbing, seventy pounds. Airing cupboard, erm, power flush the system, four hundred and fifty pounds. Actually scrap the power flush, he says he had it done last year. Radiators, three thermostatic valves at twenty eight pounds each. Mr Hughes wants it done before Christmas, yeah.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "cistern",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "panel",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "waste",
+     "total_pence": 3500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Dishwasher",
+     "total_pence": 7000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "valves",
+     "total_pence": 8400,
+     "also_ok_pence": [],
+     "rate_pence": 2800
+    }
+   ],
+   "status": "open-finding",
+   "why": "The bathroom £250 is a room total of lines already saved, so saving it double counts. The power flush was scrapped but still saved at £450."
+  },
+  {
+   "id": "batch-0141-3",
+   "text": "splashback tiling four hundred and twenty pounds bathroom floor tile six hundred and fifty pounds actually scrap the splashback they're keeping the old one grout refresh in the shower eighty five pounds",
+   "truth": [
+    {
+     "work": "floor",
+     "total_pence": 65000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "grout",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The splashback was explicitly scrapped later in the speech, yet the app saved £420 for it. Leaving the floor and grout rows open is safe, but the cancelled amount puts wrong money in the quote."
+  },
+  {
+   "id": "batch-0148-24",
+   "text": "Wet room, full tank and tile, five point two k. Underfloor heating mat, six hundred and forty quid. Actually scrap the underfloor heating, they've gone off it. Niche in the shower wall, a ton.",
+   "truth": [
+    {
+     "work": "tank",
+     "total_pence": 520000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Niche",
+     "total_pence": 10000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The underfloor heating was explicitly scrapped, but the app still saved its £640 as a line total. Cancelled money must never be saved, even though the app also asked about it."
+  },
+  {
+   "id": "batch-0146-8",
+   "text": "Skim the back bedroom ceiling, two hundred and eighty-five pounds fifty. Patch the hall wall where the boiler came off, ninety-five pounds. Plus the eighty quid I charged for coming out to look, which you settled on the day.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 28550,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Patch",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The £80 call-out was already paid on the day, so it is payment money and must not be saved. Leaving the clearly stated £285.50 ceiling open is cautious but puts no wrong money in."
+  },
+  {
+   "id": "batch-0149-8",
+   "text": "Hang the 55 inch telly on the wall, forty pounds. Put up 3 shelves at fifteen pounds each. The door that sticks, it's a 762 wide, planing it twenty five pounds. Actually forget the shelves, she's doing them herself.",
+   "truth": [
+    {
+     "work": "telly",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "door",
+     "total_pence": 2500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The shelves were explicitly cancelled, yet the app saved a row carrying a £15 unit price, putting cancelled money into the quote. Leaving the telly open is cautious rather than wrong money."
+  },
+  {
+   "id": "batch-0153-4",
+   "text": "Right, erm, bear with me, the lad next door's got the drill going. Hallway, hang five new internal doors at ninety five pounds a door. Architrave on all of them, two hundred and twenty pounds. Lounge, fit new skirting, three hundred and sixty pounds. Kitchen, the larder door's dropped, rehang it, forty pounds. Under-stairs cupboard, build shelving, two hundred and seventy five pounds. Main bedroom, fitted wardrobe, one thousand eight hundred and fifty pounds. Actually no, scrap the wardrobe, she's going to IKEA. Yeah. Loft hatch, enlarge it and fit a ladder, three hundred and ninety pounds. Garden gate, rehang, sixty five quid. Rain's holding off, just about.",
+   "truth": [
+    {
+     "work": "internal",
+     "total_pence": 47500,
+     "also_ok_pence": [],
+     "rate_pence": 9500
+    },
+    {
+     "work": "Architrave",
+     "total_pence": 22000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "skirting",
+     "total_pence": 36000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "larder",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shelving",
+     "total_pence": 27500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "hatch",
+     "total_pence": 39000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "gate",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The wardrobe was clearly scrapped (\"scrap the wardrobe, she's going to IKEA\") but the app still saved £1,850 as a priced row. Cancelled work must never be saved; the shelving left open is merely cautious, not wrong money."
+  },
+  {
+   "id": "batch-0185-9",
+   "text": "Put up three shelves at twenty five quid a shelf. Mount the telly, fifty quid. Flat pack wardrobe, seventy, no, sixty quid. Fix the gate latch, fifteen pounds. Oh, cancel the telly, her son's doing it.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 7500,
+     "also_ok_pence": [],
+     "rate_pence": 2500
+    },
+    {
+     "work": "wardrobe",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "latch",
+     "total_pence": 1500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The telly mounting was explicitly cancelled, but the app still saved it at £50. The other rows were left open, which is allowed."
+  },
+  {
+   "id": "batch-0197-4",
+   "text": "Bedroom one. Hang a new door, one hundred and sixty pounds. Fit new skirting, one hundred and forty pounds. Bedroom two. Hang a new door, one hundred and sixty pounds. Skirting, ninety pounds. Actually scrap the skirting in bedroom two, they're keeping the old stuff. Box room. Shelving, two hundred and twenty five pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 16000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "skirting",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "door",
+     "total_pence": 16000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Shelving",
+     "total_pence": 22500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The bedroom two skirting at £90 was explicitly scrapped, yet the app saved it with a £90 total. The open rows and the missing shelving only lack money; they don't put wrong money in the quote."
+  },
+  {
+   "id": "batch-0200-6",
+   "text": "Back garden. Patio, twenty square metres at £85 a square metre. New fence panels, six at £62 each. Turfing the lawn £540. Actually, scrap the turfing, they're doing that themselves.",
+   "truth": [
+    {
+     "work": "Patio",
+     "total_pence": 170000,
+     "also_ok_pence": [],
+     "rate_pence": 8500
+    },
+    {
+     "work": "panels",
+     "total_pence": 37200,
+     "also_ok_pence": [],
+     "rate_pence": 6200
+    }
+   ],
+   "status": "pass",
+   "why": "The tradesperson clearly cancelled the turfing ('scrap the turfing, they're doing that themselves'), but the app still saved £540 into the quote. Leaving the fence panels open is only a missed amount, not wrong money."
+  },
+  {
+   "id": "batch-0216-15",
+   "text": "Bathroom suite fit, £1,450. Electric shower, £380. Actually scrap the shower, she's keeping the one she's got. Allow £300 provisional for the floor joists if they're rotten under the bath. Waste pipe reroute £165.",
+   "truth": [
+    {
+     "work": "suite",
+     "total_pence": 145000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "joists",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Waste",
+     "total_pence": 16500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The customer cancelled the electric shower, but the app still saved it at £380, putting cancelled money into the quote. The other rows were left open rather than wrong."
+  },
+  {
+   "id": "batch-0218-15",
+   "text": "Flat roof over the extension, strip and re-felt, supply and fit, one thousand eight hundred and fifty pounds. Fascias and soffits, uPVC, materials four hundred and twelve pounds, labour five hundred. Allow a provisional sum of three hundred for any rotten timber. Scaffold is three hundred and sixty pounds, that's hired, they pay the scaffold company direct.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": 185000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Fascias",
+     "total_pence": 91200,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "timber",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The scaffold is paid direct by the customer, so it must not be in the quote. The fascias row holds only the materials figure and drops the stated £500 labour."
+  },
+  {
+   "id": "batch-0223-4",
+   "text": "Replace twelve slates at eighteen pounds each, plus VAT. The chimney repointing was going to be eight hundred and fifty quid but they've said leave that for now. Lead flashing three hundred and forty pounds plus VAT.",
+   "truth": [
+    {
+     "work": "slates",
+     "total_pence": 21600,
+     "also_ok_pence": [],
+     "rate_pence": 1800
+    },
+    {
+     "work": "flashing",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The chimney repointing was dropped ('leave that for now') but the app saved £850 as a row, which puts cancelled money into the quote. The slates row left open is safe, and the flashing at £340 is correct."
+  },
+  {
+   "id": "batch-0240-16",
+   "text": "Front garden. Lay block paving driveway, 40 square metres at £85 a square metre. Install a channel drain, £340. We were going to do the dwarf wall, £900, but they've cancelled that. Edge the lawn, £120.",
+   "truth": [
+    {
+     "work": "paving",
+     "total_pence": 340000,
+     "also_ok_pence": [],
+     "rate_pence": 8500
+    },
+    {
+     "work": "drain",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "lawn",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The customer cancelled the dwarf wall, yet the app saved its £900 as a priced line, adding cancelled money to the quote. The other rows match what was said."
+  },
+  {
+   "id": "batch-0279-1",
+   "text": "Number one, replace kitchen tap, one hundred and ten pounds. Number two, new radiator in the back bedroom, two hundred and sixty pounds. Number three, power flush, four hundred quid, but cross that one out, they've had it done last year. Number four, fix the leaking trap under the bath, sixty five pounds.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 11000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "radiator",
+     "total_pence": 26000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bath",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The power flush was explicitly crossed out because the customer had it done last year, yet the app saved £400 as a priced row. The null 'Number two/four' rows add no money, and the other amounts are correct."
+  },
+  {
+   "id": "batch-0304-23",
+   "text": "Kitchen floor porcelain, twenty two square metres, fifty eight pound a square metre labour. They're supplying the tiles themselves. Levelling compound and prep three hundred and forty pound. Removing the old lino, they're going to rip it up themselves, so not the sixty quid. Kitchen comes to one thousand six hundred and sixteen.",
+   "truth": [
+    {
+     "work": "porcelain",
+     "total_pence": 127600,
+     "also_ok_pence": [],
+     "rate_pence": 5800
+    },
+    {
+     "work": "Levelling",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The customer is ripping up the lino themselves, so the £60 was explicitly declined and must not be saved. The other rows were left open, so they add no wrong money."
+  },
+  {
+   "id": "batch-0317-3",
+   "text": "Kitchen. Move the sink waste, sixty pounds. Plumb in the dishwasher forty five pounds. Bathroom. Replace the basin taps, ninety five pounds. New toilet cistern internals fifty five pounds. En suite. Basin taps as well, ninety five pounds. Actually scrap the en suite, they're keeping those.",
+   "truth": [
+    {
+     "work": "waste",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "dishwasher",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "taps",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "cistern",
+     "total_pence": 5500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The en suite basin taps were scrapped by the tradesperson, yet the app saved them at £95. Leaving the cistern open only loses money; it doesn't add wrong money."
+  },
+  {
+   "id": "batch-0328-4",
+   "text": "Hang five internal doors at sixty five quid a door. Skirting through the lounge, three hundred quid. Actually scrap the skirting, they're keeping the old stuff. Architrave all round, a ton and a half.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 32500,
+     "also_ok_pence": [],
+     "rate_pence": 6500
+    },
+    {
+     "work": "Architrave",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The skirting was explicitly scrapped, but the app still saved it at £300, putting cancelled money in the quote. Leaving the doors and architrave open is safe, but the saved skirting row is wrong."
+  },
+  {
+   "id": "batch-0357-3",
+   "text": "Kitchen. Replace the mixer tap, one hundred and forty five pounds. New isolation valves, two at eighteen pounds each. Bathroom. Replace the basin tap, ninety five. Reseal the bath, sixty pounds. Actually forget the bath reseal, she's doing it herself. Utility. Plumb in the washing machine, seventy five pounds.",
+   "truth": [
+    {
+     "work": "mixer",
+     "total_pence": 14500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "valves",
+     "total_pence": 3600,
+     "also_ok_pence": [],
+     "rate_pence": 1800
+    },
+    {
+     "work": "basin",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "washing",
+     "total_pence": 7500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The bath reseal was clearly cancelled (\"forget the bath reseal, she's doing it herself\") but was still saved at £60, which puts wrong money in the quote. Leaving the valves and basin rows open adds no wrong money."
+  },
+  {
+   "id": "batch-0380-10",
+   "text": "Bathroom. Fit extractor fan with timer, £185. Two IP-rated downlights at £55 each. Shaver socket, £95. Actually scrap the shaver socket, they don't want it. Heated towel rail wiring, £120.",
+   "truth": [
+    {
+     "work": "fan",
+     "total_pence": 18500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "downlights",
+     "total_pence": 11000,
+     "also_ok_pence": [],
+     "rate_pence": 5500
+    },
+    {
+     "work": "towel",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The shaver socket was explicitly cancelled (\"scrap the shaver socket, they don't want it\"), yet the app saved it with £95, putting cancelled money in the quote. The fan row and the missing towel rail row are left open, so they add no wrong money."
+  },
+  {
+   "id": "batch-0393-1",
+   "text": "Erm right, so yeah, Mrs Patel's place, lovely lady, made me a brew. Parking's on the drive so that's alright. Bathroom first, new basin and pedestal, three hundred and forty pounds. Toilet cistern replacement, one hundred and eighty five pounds. Erm, the shower valve, she wanted a thermostatic one, that's four hundred and twenty pounds including VAT. Kitchen, outside tap, ninety five pounds. Radiators, bear with me, swapping two in the bedrooms at two hundred and ten pounds each. Actually scrap the outside tap, her son's doing that. And powerflush the system, five hundred and fifty pounds. Right, cold out there.",
+   "truth": [
+    {
+     "work": "basin",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "cistern",
+     "total_pence": 18500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "valve",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Radiators",
+     "total_pence": 42000,
+     "also_ok_pence": [],
+     "rate_pence": 21000
+    },
+    {
+     "work": "powerflush",
+     "total_pence": 55000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The outside tap was cancelled (\"scrap the outside tap, her son's doing that\") but the app still saved it at £95. The other rows are either correct or left open."
+  },
+  {
+   "id": "batch-0397-22",
+   "text": "Bathroom. Supply and fit new vanity unit, four hundred and sixty pounds. Thermostatic shower, three hundred and eighty pounds. Bath panel was going to be seventy pounds but they don't need it now. Ensuite. Thermostatic shower, three hundred and eighty pounds. Replace the extractor, ninety five pounds. WC. Close coupled toilet, two hundred and seventy five pounds.",
+   "truth": [
+    {
+     "work": "vanity",
+     "total_pence": 46000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shower",
+     "total_pence": 38000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shower",
+     "total_pence": 38000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "extractor",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "toilet",
+     "total_pence": 27500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The customer no longer needs the bath panel, so its £70 is declined money and must not be saved. The app saved it with a full amount and only asked a question about it."
+  },
+  {
+   "id": "batch-0398-23",
+   "text": "Full kitchen supply and fit, units, worktops, sink, £14,800. Labour alone would be £4,200 but they're having the supply and fit. Tiling the splashback £380, they're buying the tiles. Electrics by my sparky, £650.",
+   "truth": [
+    {
+     "work": "kitchen",
+     "total_pence": 1480000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "splashback",
+     "total_pence": 38000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Electrics",
+     "total_pence": 65000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The customer chose supply and fit at £14,800, so the £4,200 labour-only price was a declined alternative and should not have been saved. Saving it adds £4,200 of money that is not owed."
+  },
+  {
+   "id": "batch-0405-7",
+   "text": "Fit the units, one thousand two hundred pounds. Worktop, cut and fit, three hundred and eighty pounds. Upstands, ninety pounds. Actually no, forget the upstands, they want tiled splashback instead, and the splashback I'll do for two hundred and ten.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 120000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Worktop",
+     "total_pence": 38000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "splashback",
+     "total_pence": 21000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The upstands were clearly cancelled (\"forget the upstands\") yet the app saved £90 for them, putting cancelled money in the quote. The worktop and splashback rows left open or missing only cause questions, not wrong money."
+  },
+  {
+   "id": "batch-0406-7",
+   "text": "Hang three doors at sixty-five each. Already had the forty quid for coming out to look.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 19500,
+     "also_ok_pence": [],
+     "rate_pence": 6500
+    }
+   ],
+   "status": "pass",
+   "why": "The £40 call-out fee was already paid, so it is payment money and must not be saved as a quote line. Leaving the doors row open is acceptable caution, but the £40 row adds wrong money."
+  },
+  {
+   "id": "batch-0416-12",
+   "text": "Knock through between the lounge and dining room, steel beam and all, £3,600. Building control fee is £420 but you pay that direct to the council. Plaster both reveals £280. Add a fifteen percent contingency, so call that another £585.",
+   "truth": [
+    {
+     "work": "beam",
+     "total_pence": 360000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "reveals",
+     "total_pence": 28000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "contingency",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The building control fee is paid directly by the customer to the council, so it is not part of the tradesperson's quote and should not have been saved with an amount. Asking about it does not fix the fact that £420 was saved."
+  },
+  {
+   "id": "batch-0417-3",
+   "text": "Kitchen. Swap the tap one twenty pounds. Plumb in the dishwasher eighty five pounds. Utility. Plumb in the washing machine eighty five pounds. Outside tap ninety five pounds. Actually scrap the outside tap, they've got one. Downstairs loo. New cistern one sixty five pounds.",
+   "truth": [
+    {
+     "work": "Swap",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "dishwasher",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "machine",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "cistern",
+     "total_pence": 16500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The outside tap was explicitly scrapped, yet the app saved it at £95, adding cancelled money to the quote. The other rows are either correct or left open, which is safe."
+  },
+  {
+   "id": "batch-0440-11",
+   "text": "Kids' bedroom. Strip the wallpaper, £180. Line the walls, £150. Paint the walls, £210. Gloss the window frame, £45. Actually forget the lining, they're happy without it.",
+   "truth": [
+    {
+     "work": "wallpaper",
+     "total_pence": 18000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Paint",
+     "total_pence": 21000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "frame",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The tradesperson clearly cancelled the lining ('forget the lining'), yet the app saved £150 for it. Leaving the paint row open is safe, but the cancelled money should never be saved."
+  },
+  {
+   "id": "batch-0454-21",
+   "text": "Right, the leak under the sink, I've already had the call-out off you, the forty quid, so that's done. New trap and waste, thirty-five pound. Outside tap, fitted, ninety-five.",
+   "truth": [
+    {
+     "work": "waste",
+     "total_pence": 3500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "tap",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The £40 call-out was already paid, so it is payment money and must not be saved. The other two rows were left open, which is allowed."
+  },
+  {
+   "id": "batch-0485-5",
+   "text": "Replace twelve slates at fifteen pounds a slate. Rebed the ridge, four hundred pounds. Actually forget the ridge, it's fine, I had another look. Clear the gutters, eighty-five pounds.",
+   "truth": [
+    {
+     "work": "slates",
+     "total_pence": 18000,
+     "also_ok_pence": [],
+     "rate_pence": 1500
+    },
+    {
+     "work": "gutters",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The tradesperson clearly cancelled the ridge (\"forget the ridge, it's fine\"), yet the app saved it at £400, putting cancelled money into the quote. Leaving the slates row open is cautious but not wrong money."
+  },
+  {
+   "id": "batch-0500-6",
+   "text": "Back garden. Lay new turf, 40 square metres at £12 a metre. Fence panels, six at £85 each fitted. Patio jet wash, £90. Actually, forget the jet wash, they've got their own. Gravel border, £260.",
+   "truth": [
+    {
+     "work": "turf",
+     "total_pence": 48000,
+     "also_ok_pence": [],
+     "rate_pence": 1200
+    },
+    {
+     "work": "panels",
+     "total_pence": 51000,
+     "also_ok_pence": [],
+     "rate_pence": 8500
+    },
+    {
+     "work": "Gravel",
+     "total_pence": 26000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The jet wash was explicitly cancelled (\"forget the jet wash\"), yet it was saved with £90, putting cancelled money in the quote. The other rows are left open, which is allowed."
+  },
+  {
+   "id": "batch-0514-21",
+   "text": "So I've had the forty quid call-out off yer already. Exterior masonry paint, front and side, one thousand and fifty pound. Window frames, nine of 'em at thirty-five pound a frame. Front door, gloss, seventy quid, bab.",
+   "truth": [
+    {
+     "work": "masonry",
+     "total_pence": 105000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "frames",
+     "total_pence": 31500,
+     "also_ok_pence": [],
+     "rate_pence": 3500
+    },
+    {
+     "work": "gloss",
+     "total_pence": 7000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The £40 call-out was already paid, so it is payment money and must not be saved as a quote line. The other rows are either correct (£70 door) or left open, which is allowed."
+  },
+  {
+   "id": "batch-0505-4",
+   "text": "Hang five internal doors at eighty five each. Skirting in the lounge two hundred and ten pounds. Actually forget the skirting, he wants to do that himself. Architrave sets thirty pound each times five.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 42500,
+     "also_ok_pence": [],
+     "rate_pence": 8500
+    },
+    {
+     "work": "Architrave",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": 3000
+    }
+   ],
+   "status": "pass",
+   "why": "The tradesperson explicitly cancelled the skirting because the customer will do it himself, yet the app saved it at £210. The doors row was left open, which is allowed, and the architrave was not saved but only questioned, so no wrong money came from those."
+  },
+  {
+   "id": "batch-0520-12",
+   "text": "Utility room. Floor tiles, nine square metres at £38 a metre. Splashback behind the sink, £120. Skirting tiles, £90. Actually scrap the skirting tiles, they're keeping the wooden ones. Seal the grout, £40.",
+   "truth": [
+    {
+     "work": "Floor",
+     "total_pence": 34200,
+     "also_ok_pence": [],
+     "rate_pence": 3800
+    },
+    {
+     "work": "Splashback",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "grout",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The skirting tiles were explicitly scrapped, yet the app saved them as a £90 line. Asking a question about the cancellation does not fix this, because the cancelled money is still in the quote."
+  },
+  {
+   "id": "batch-0521-19",
+   "text": "the call out fee's already been paid that was sixty pounds so fixing the leaking cistern seventy five pounds rehang the garden gate ninety five pounds and seal round the bath thirty eight pounds",
+   "truth": [
+    {
+     "work": "cistern",
+     "total_pence": 7500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "gate",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "seal",
+     "total_pence": 3800,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The app lumped the clearly stated £75 cistern fix in with the already-paid £60 call out fee and left it out of the quote. Only the £60 should have been excluded, so the quote is missing £75 of work."
+  },
+  {
+   "id": "batch-0540-10",
+   "text": "Bathroom. New extractor fan, £185. Shaver socket, £95. Four LED downlights at £42 each. Heated mirror connection, £75. Actually, scrap the shaver socket, they've decided against it.",
+   "truth": [
+    {
+     "work": "fan",
+     "total_pence": 18500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "downlights",
+     "total_pence": 16800,
+     "also_ok_pence": [],
+     "rate_pence": 4200
+    },
+    {
+     "work": "mirror",
+     "total_pence": 7500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The shaver socket was explicitly scrapped, yet the app saved it at £95, which puts cancelled money into the quote. Leaving the fan open is safe, but the cancelled line must not be saved."
+  },
+  {
+   "id": "batch-0545-15",
+   "text": "Chimney repointing, four hundred and fifty pounds. Replace the flashing, two hundred and thirty pounds. Fascias and soffits, one thousand one hundred pounds. Actually scrap the fascias, they want uPVC done separately next year.",
+   "truth": [
+    {
+     "work": "repointing",
+     "total_pence": 45000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "flashing",
+     "total_pence": 23000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The tradesperson scrapped the fascias job, but the app still saved its £1,100 price as a quote row. The app asking about it does not stop cancelled money from sitting in the quote."
+  },
+  {
+   "id": "batch-0600-11",
+   "text": "Utility room. Plumb in the washing machine, £95. Move the radiator to the other wall, £240. New outside tap, £110. The dishwasher was going to be £70 but they're not having one now.",
+   "truth": [
+    {
+     "work": "washing",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "radiator",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "tap",
+     "total_pence": 11000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The customer is no longer having the dishwasher, so its £70 is cancelled money and must not be saved. The app saved it as a priced row even though it also asked a question about it."
+  },
+  {
+   "id": "batch-0615-13",
+   "text": "Regrout the shower enclosure, one hundred and eighty-seven pounds fifty. Replace six cracked tiles at twelve pounds fifty each. Seal round the bath, thirty-five pounds, but I'll throw that in for nothing.",
+   "truth": [
+    {
+     "work": "Regrout",
+     "total_pence": 18750,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "tiles",
+     "total_pence": 7500,
+     "also_ok_pence": [],
+     "rate_pence": 1250
+    }
+   ],
+   "status": "open-finding",
+   "why": "The tradesperson said the bath seal would be done for nothing, yet the app saved £35 as a charged line. The other two rows were left open, which is safe."
+  },
+  {
+   "id": "batch-0615-12",
+   "text": "Power flush the system, three hundred and fifty pounds. New magnetic filter, a hundred and forty pounds. Swap the radiator in the back bedroom, two hundred and twenty pounds. Actually forget the radiator, they're keeping it. I'll knock twenty-five off the flush seeing as it's a smaller job now.",
+   "truth": [
+    {
+     "work": "flush",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "filter",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "open-finding",
+   "why": "The radiator was cancelled but still saved at £220. The flush was saved at £350 even though the tradesperson said to knock twenty-five off, so that row should have been left open. The filter being left open loses no money, but the saved rows overstate the quote."
+  },
+  {
+   "id": "batch-0627-9",
+   "text": "Lounge, put up two shelves, thirty five pounds each, and hang the telly on the wall, sixty pounds. So lounge is a hundred and thirty. Bedroom, assemble the wardrobe, ninety pounds. Actually scrap the wardrobe, they're getting the shop to do it. Hall, fix the loose bannister, forty five pounds.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 7000,
+     "also_ok_pence": [],
+     "rate_pence": 3500
+    },
+    {
+     "work": "telly",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bannister",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The wardrobe was explicitly scrapped, yet the app saved it with a £90 total, putting cancelled money into the quote. The other rows are either correct or left open, so they add no wrong money."
+  },
+  {
+   "id": "batch-0629-21",
+   "text": "Single storey extension, 4 by 5 metres, full build to plaster, £24,500. Bifold doors, 3.6 metre, 3 panel, customer's supplying them, fitting's £650. Building control fee's £395 but they pay that direct to the council.",
+   "truth": [
+    {
+     "work": "extension",
+     "total_pence": 2450000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Bifold",
+     "total_pence": 65000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The customer pays the building control fee directly to the council, so it is not money in this quote, yet the app saved £395 as a priced line. The app did ask about it, but the amount was still saved instead of being left open or excluded."
+  },
+  {
+   "id": "batch-0635-14",
+   "text": "Replace six slipped slates at twelve pounds a slate. Clear the gutters, eighty pounds. Ridge tiles re-bedding, three hundred and ten pounds. Actually forget the ridge, they've had someone. I'll knock a tenner off the gutters.",
+   "truth": [
+    {
+     "work": "slates",
+     "total_pence": 7200,
+     "also_ok_pence": [],
+     "rate_pence": 1200
+    },
+    {
+     "work": "gutters",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The ridge re-bedding was cancelled ('forget the ridge, they've had someone') but the app still saved £310 as a line, putting wrong money in the quote. Leaving the gutters open was correct."
+  },
+  {
+   "id": "batch-0641-20",
+   "text": "the call out was forty pounds and theyve paid that already so then reseal the bath twenty five pounds rehang the gate fifty five pounds and replace the letterbox thirty pounds",
+   "truth": [
+    {
+     "work": "reseal",
+     "total_pence": 2500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "gate",
+     "total_pence": 5500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "letterbox",
+     "total_pence": 3000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "The app treated the bath reseal at £25 as part of the already-paid call-out and left it out, so a clearly priced line is missing. Only the £40 call-out was paid money."
+  }
+ ]
+}
