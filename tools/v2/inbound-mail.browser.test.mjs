@@ -97,7 +97,7 @@ before(async()=>{
  }finally{await context.close();}
 });
 after(async()=>{await browser?.close();});
-for(const width of [360,1280])test(`K6A tray and manual dismissal at ${width}px`,async()=>{
+for(const width of [360,1280])test(`K6A tray, K6B files and manual dismissal at ${width}px`,async()=>{
  const context=await v2Context(browser,storageState,width);
  try{
   const page=await context.newPage();await page.goto(origin+"/inbound-mail");
@@ -106,7 +106,7 @@ for(const width of [360,1280])test(`K6A tray and manual dismissal at ${width}px`
   await expect(main.getByRole("heading",{name:"Mail tray"})).toBeVisible();
   const createAddress=main.getByRole("button",{name:"Create inbound address",exact:true});
   if(await createAddress.count())await createAddress.click();
-  const catchInvoice=main.getByRole("button",{name:"Catch practice invoice",exact:true});
+  const catchInvoice=main.getByRole("button",{name:"Catch practice mail",exact:true});
   await expect(catchInvoice).toBeEnabled({timeout:15000});
   const subject=`Unknown sender ${width} ${Date.now()}`;
   await main.getByLabel("Sender",{exact:true}).fill("unknown@jobguard-v2.invalid");
@@ -122,16 +122,37 @@ for(const width of [360,1280])test(`K6A tray and manual dismissal at ${width}px`
   await expect(card.getByText("Filed",{exact:true})).toBeVisible();
   await expect(card.getByRole("link",{name:"Open supplier documents and three-way check"})).toBeVisible();
   await page.reload();await expect(main.getByRole("article").filter({has:page.getByRole("heading",{name:subject})}).getByText("Filed",{exact:true})).toBeVisible();
+  // K6B: a file whose bytes don't match its type is refused, kept nowhere and waits with the reason.
   const attachmentSubject=subject+" attachment";
+  const fileInput=main.getByLabel("Attach a file (optional, PDF or photo, 10 MB at most)");
   await main.getByLabel("Subject",{exact:true}).fill(attachmentSubject);
-  await main.getByLabel("Simulate a real attachment (held for K6B)").check();
+  await fileInput.setInputFiles({name:"notes.pdf",mimeType:"application/pdf",buffer:Buffer.from("not really a PDF")});
   await expect(catchInvoice).toBeEnabled({timeout:15000});
   await catchInvoice.click();
   const held=main.getByRole("article").filter({has:page.getByRole("heading",{name:attachmentSubject,exact:true})});
-  await expect(held.getByText("Needs K6B — real files are not supported yet",{exact:true})).toBeVisible();
+  await expect(held.getByText("Held: The file's contents don't match its type",{exact:true})).toBeVisible();
   await expect(held.getByRole("button",{name:"File to job",exact:true})).toHaveCount(0);
   await held.getByRole("button",{name:"Dismiss",exact:true}).click();
   await expect(held.getByText("Dismissed",{exact:true})).toBeVisible();
+  // A whole PDF is kept, can be downloaded to check, and is filed as an invoice to the chosen job.
+  const fileSubject=subject+" file";
+  await main.getByLabel("Subject",{exact:true}).fill(fileSubject);
+  const pdf=Buffer.from(`%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n% K6B browser ${width} ${Date.now()}\n%%EOF\n`);
+  await fileInput.setInputFiles({name:"merchant-invoice.pdf",mimeType:"application/pdf",buffer:pdf});
+  await expect(catchInvoice).toBeEnabled({timeout:15000});
+  await catchInvoice.click();
+  const kept=main.getByRole("article").filter({has:page.getByRole("heading",{name:fileSubject,exact:true})});
+  await expect(kept.getByText("Needs a job",{exact:true})).toBeVisible();
+  await expect(kept.getByText(/File: merchant-invoice\.pdf · PDF · 1 KB/u)).toBeVisible();
+  const [download]=await Promise.all([page.waitForEvent("download"),kept.getByRole("link",{name:"Download to check it"}).click()]);
+  assert.equal(download.suggestedFilename(),"merchant-invoice.pdf");
+  assert.deepEqual(Buffer.from(await (await download.createReadStream()).toArray().then(chunks=>Buffer.concat(chunks))),pdf);
+  const keptChoose=kept.getByLabel("Choose a job");
+  await keptChoose.selectOption({label:(await keptChoose.locator("option",{hasText:seededJobTitle}).textContent()).trim()});
+  await expect(kept.getByLabel("It is")).toHaveValue("invoice");
+  await kept.getByRole("button",{name:"File to job",exact:true}).click();
+  await expect(kept.getByText("Filed",{exact:true})).toBeVisible();
+  await expect(kept.getByRole("link",{name:"Type the figures from this file"})).toBeVisible();
   assert.equal(await main.evaluate(element=>element.scrollWidth<=element.clientWidth && element.getBoundingClientRect().right<=innerWidth),true);
  }finally{await context.close();}
 });

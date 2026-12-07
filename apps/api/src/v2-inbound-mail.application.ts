@@ -14,4 +14,5 @@ export class V2InboundMailApplication {
  async address(raw: unknown) { return this.repository.address(await this.principal(),raw); }
  async receive(raw: unknown) { return this.repository.receive(await this.principal(),raw); }
  async command(raw: unknown) { return this.repository.command(await this.principal(),raw); }
+ async download(itemId: unknown) { return this.repository.download(await this.principal(),itemId); }
 }

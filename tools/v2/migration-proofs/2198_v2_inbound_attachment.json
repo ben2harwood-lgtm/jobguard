@@ -1,0 +1,15 @@
+{
+  "migration": "tools/v2/migrations/2198_v2_inbound_attachment.sql",
+  "scope": "Dedicated local V2 bootstrap only; absent from shared migrate()",
+  "tables": ["v2_inbound_attachment"],
+  "firmLocked": ["supplier_document", "supplier_document_version", "supplier_document_intake", "supplier_fact_proposal", "supplier_fact_revision"],
+  "required": {
+    "owner": "jobguard_migration",
+    "rls": "enabled and forced; bound tenant and current_firm_profile_key",
+    "firmLock": "attachment: restrictive v2_practice_firm joins its inbox item on (tenant_id, item_id); the five supplier tables: 2047's restrictive app.job join on (tenant_id, job_id)",
+    "grants": "SELECT/INSERT only; immutability trigger refuses UPDATE and DELETE",
+    "foreignKeys": "tenant-qualified inbox item"
+  },
+  "executableProof": "tools/v2/seed.integration.test.mjs: K6B keeps a forwarded file encrypted, files it held with no figures, confirms it by typing, and hides it from firm B; K6B migration 2198 reruns; FL-K6B firm checks",
+  "executionStatus": "Run on the embedded V2 stack in the builder sandbox"
+}
