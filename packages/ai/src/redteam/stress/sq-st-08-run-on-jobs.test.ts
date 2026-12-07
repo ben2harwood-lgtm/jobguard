@@ -152,3 +152,54 @@ describe("SQ-ST-08 pre-review probes", () => {
     await expect(savedQuote(text)).resolves.toBeDefined();
   });
 });
+
+// Pre-review #1317 re-check: the new row's name must be work (a work verb or a known trade noun), and withdrawn,
+// free, done or reduced work said after it keeps the row as it was. In each probe only the outside light is priced.
+describe("SQ-ST-08 run-on allow-list", () => {
+  it.each([
+    "Fit new radiator £310, the full job £450. Fit outside light £120.",
+    "Fit new radiator £310, the subtotal £450. Fit outside light £120.",
+    "Fit new radiator £310, the rest £450. Fit outside light £120.",
+    "Fit new radiator £310, the package £450. Fit outside light £120.",
+    "Fit new radiator £310, the agreed £450. Fit outside light £120.",
+    "Fit new radiator £310, the fixed fee £450. Fit outside light £120.",
+    "Fit new radiator £310, the project £450. Fit outside light £120.",
+    "Fit new radiator £310, the goodwill gesture £450. Fit outside light £120.",
+    "Fit new radiator £310, the freebie £450. Fit outside light £120.",
+    "Fit new radiator £310, the revised £450. Fit outside light £120.",
+    "Fit new radiator £310, his number £450. Fit outside light £120.",
+    "Fit new radiator £310, the standard £450. Fit outside light £120.",
+    "New combi boiler £2,400, the Worcester £2,200. Fit outside light £120.",
+    "New combi boiler £2,400, a Vaillant £2,600. Fit outside light £120.",
+    "New boiler £2,400, the combi £2,200. Fit outside light £120.",
+    "Fit new radiator £310, Mrs Jones £250. Fit outside light £120.",
+    "Fit new radiator £310, Sarah wants £50. Fit outside light £120.",
+    "Fit new radiator £310, the landlord £450. Fit outside light £120.",
+    "Fit new radiator £310, the insurer £450. Fit outside light £120.",
+    "Fit new radiator £310, the excess £450. Fit outside light £120.",
+    "Fit new radiator £310, the grant £450. Fit outside light £120.",
+    "Fit new radiator £310, the tab £450. Fit outside light £120.",
+    "Fit new radiator £310, the weekend £450. Fit outside light £120.",
+    "Fit new radiator £310, the overtime £450. Fit outside light £120.",
+    "Fit new radiator £310, the travel time £450. Fit outside light £120.",
+    "Fit new radiator £310, January £450. Fit outside light £120.",
+    "Fit new radiator £310, tomorrow £450. Fit outside light £120.",
+    "Skim the bedroom ceiling £260, ceilings £300. Fit outside light £120.",
+    "Fit new radiator £310, the radiators £450. Fit outside light £120.",
+    "Fit new radiator £310, the rads £450. Fit outside light £120.",
+    "Bathroom refit £4,500, the tiling £800, that's in the price. Fit outside light £120.",
+    "Bathroom refit £4,500, the tiling £800, already counted. Fit outside light £120.",
+    "Bathroom refit £4,500, the tiling £800, which is in the four and a half. Fit outside light £120.",
+    "Bathroom refit £4,500, the tiling alone £800. Fit outside light £120.",
+    "Fit new radiator £310, and power flush the system £450, I'll do it for £700. Fit outside light £120.",
+    "Fit new radiator £310, and power flush the system £450, they declined. Fit outside light £120.",
+    "Fit new radiator £310, and power flush the system £450, not doing that. Fit outside light £120.",
+    "Fit new radiator £310, and power flush the system £450, they don't want it. Fit outside light £120.",
+    "Fit new radiator £310, and power flush the system £450, free of charge. Fit outside light £120.",
+    "Fit new radiator £310, and power flush the system £450, done last time. Fit outside light £120.",
+    "Fit new radiator £310, and power flush the system £450, less fifty. Fit outside light £120.",
+    "Fit new radiator £310, and power flush the system £450, take fifty off. Fit outside light £120.",
+  ])("only the outside light is saved: %s", async text => {
+    expect((await savedQuote(text)).lines.map(line => line.total).filter(total => total !== null)).toEqual([12000]);
+  });
+});
