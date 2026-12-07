@@ -1,8 +1,8 @@
-# 2154 · V2 snag register
+# 2170 · V2 snag register
 
 The three tables carry the same restrictive `v2_practice_firm` lock as every V2 table, joined to `app.job`.
 
-The checked V2 bootstrap applies 2154 straight after 2153, which brings main's
+The checked V2 bootstrap applies 2170 straight after 2169, which brings main's
 QW-4 snag list into V2. The shared runner leaves databases without the dedicated V2
 database name, the firm policy, main's snag tables or the V2 crew records
 untouched.

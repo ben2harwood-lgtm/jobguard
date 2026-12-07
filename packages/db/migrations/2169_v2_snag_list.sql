@@ -1,4 +1,4 @@
--- V2-G1 snag list (migration 2153): main's QW-4 snag list (0782, as of fba098467) on JobGuard Ultimate, without
+-- V2-G1 snag list (migration 2169): main's QW-4 snag list (0782, as of fba098467) on JobGuard Ultimate, without
 -- SYNC-1. Tables, columns, routines, audit and grants are 0782's, with three changes, inside the V2 local database only:
 --  1. app.snag_practice_actor checks V2's own job state instead of main's practice binding (see the routine).
 --  2. Every table carries the V2 firm lock (restrictive v2_practice_firm through a visible job), like 2126.

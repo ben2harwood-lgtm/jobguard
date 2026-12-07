@@ -58,6 +58,8 @@ beforeAll(async () => {
         "_v2_open_fact.sql",
         // V2-K3 Friday update, provisioned by the V2 bootstrap.
         "_v2_friday_update.sql",
+        // V2-E2 fact replies.
+        "_v2_fact_reply.sql",
         // V2-G1 snag list and register, provisioned by the V2 bootstrap.
         "_v2_snag_list.sql", "_v2_snag_register.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
@@ -90,6 +92,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
   expect((await admin.query("SELECT to_regclass('app.v2_open_fact') AS fact, to_regclass('app.v2_open_fact_change') AS change")).rows[0]).toEqual({ fact: null, change: null });
+  expect((await admin.query("SELECT to_regclass('app.v2_fact_reply_request') AS request, to_regclass('app.v2_reply_recipient') AS recipient")).rows[0]).toEqual({ request: null, recipient: null });
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();
