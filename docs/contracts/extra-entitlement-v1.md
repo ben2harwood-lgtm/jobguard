@@ -109,6 +109,8 @@ From `ENTERPRISE-R1-F-COMMERCIAL-CONTROLS.md` §4.2 ("Evidence in front of the a
 
 When a request opens, the database stores, keyed by the request, the evidence then current for the extra: the origin photo, the resident confirmation and the price's basis evidence (in that order), each with its evidence object's sha256. Evidence with an invalidation is not current and is left out. A header row counts the items, so a request opened before 0788 reads `{"status":"not_recorded"}` and one opened after with nothing current reads `{"status":"recorded","items":[]}`. The request hash does not change. The list is written in the same transaction by a trigger on the request table, so every path that opens a request records one, and nothing can change or delete it afterwards.
 
+Each read item also carries `invalidated`: `null`, or `{ reasonCode, invalidatedAt }` when the evidence object was invalidated after the request recorded it (`app.evidence_invalidation`). The recorded id and hash stay as they were; the approver sees that the item is no longer current. Both the approver's list (`extra-request-evidence.v1`) and the entitlement context's `requestEvidence` read it.
+
 `GET /api/contractor/jobs/{job}/site-extras/{extra}/evidence` (contractor session; supervisor, surveyor or commercial manager with `job.read` on the job) returns `extra-request-evidence.v1`: every request of the extra in order, each with its list and, for a rejected request, the rejection's reason code and note (`null` without one). The entitlement-context read takes the list in the read wiring piece (#1152).
 
 ### Rejection reasons and the note
