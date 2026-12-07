@@ -1,6 +1,6 @@
 # Access removal v1 (EP-C2)
 
-Status: synthetic only. Plan: `docs/planning/enterprise-r1-c2-access-removal-plan.md` (#1224 rev 4). Migration `0799_access_removal_claim.sql`.
+Status: synthetic only. Plan: `docs/planning/enterprise-r1-c2-access-removal-plan.md` (#1224 rev 4). Migration `0803_access_removal_claim.sql`.
 
 ## Rule
 
@@ -25,12 +25,12 @@ A check that **starts after a removal commits** refuses the person. A request wh
 | Provider sign-in again | `sso_complete` → `MEMBERSHIP_REVOKED` | next sign-in | `scim-deactivation-access` G6 |
 | Background check by connection | `identity.sso_action_allowed` | next call | `scim-deactivation-access` G5, G7 |
 | Client approver link and session | `lp6d_xc_link_current` / `lp6d_client_view_authority` (approver and issuer). After issuer removal, decided links keep their history read. | next view or approval | `extra-approval-chain` |
-| Queued outbound action | `app.claim_worker_action` (0799): see below | next claim | `lp-10-worker-login` (C2 block), `scim-deactivation-access` G5/G7, `extra-approval-chain` LATER-SAFETY-36 |
+| Queued outbound action | `app.claim_worker_action` (0803): see below | next claim | `lp-10-worker-login` (C2 block), `scim-deactivation-access` G5/G7, `extra-approval-chain` LATER-SAFETY-36 |
 | Outbound action in flight | `app.complete_worker_action` → `outcome_unknown` | completion of that attempt | `lp-10-worker-login` |
 | Operative access code (C4) | redeem and session checks | next redeem / request | with C4 (#1213) |
 | Phone and offline queues | not built | — | E2 / E4 |
 
-## Queued work (0799)
+## Queued work (0803)
 
 `app.claim_worker_action` makes these checks right after the status step, before the backoff and the author lookup:
 1. For `extra.client_approval_request.send`, `app.xc_cancel_authority_loss` runs first. If it cancels, it keeps its own audit (`contractor.extra.client_authority_lost`) and the sibling-link cancellation, and the claim returns `NULL`.

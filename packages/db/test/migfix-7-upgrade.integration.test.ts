@@ -470,8 +470,8 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const operativeHardeningSql = await readFile(new URL("../migrations/0802_operative_access_hardening.sql", import.meta.url), "utf8");
   for (const match of operativeHardeningSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
-  // EP-C2 (0799) supersedes app.claim_worker_action (removal checks before the backoff); catalogue metadata is in the 0798 proof.
-  const accessRemovalSql = await readFile(new URL("../migrations/0799_access_removal_claim.sql", import.meta.url), "utf8");
+  // EP-C2 (0803) supersedes app.claim_worker_action (removal checks before the backoff); catalogue metadata is in the 0803 proof.
+  const accessRemovalSql = await readFile(new URL("../migrations/0803_access_removal_claim.sql", import.meta.url), "utf8");
   for (const match of accessRemovalSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.

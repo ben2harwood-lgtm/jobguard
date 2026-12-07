@@ -1528,9 +1528,9 @@ sends 1..1000). `identity.operative_site_session_end` (0798's deferred trigger) 
 session has no linked practice session, before taking any lock. Forward fix only: a corrective migration can restore the
 0797/0798 bodies.
 
-### 0799 — EP-C2 access removal: queued work that can never run is cancelled (Enterprise R1 C, RED)
+### 0803 — EP-C2 access removal: queued work that can never run is cancelled (Enterprise R1 C, RED)
 
-`0799_access_removal_claim.sql` replaces `app.claim_worker_action` only, with the same signature, owner,
+`0803_access_removal_claim.sql` replaces `app.claim_worker_action` only, with the same signature, owner,
 ACL and config. Right after the status step, and before the backoff and the author lookup:
 - a client-approval send first runs `app.xc_cancel_authority_loss`, unchanged in effect;
 - any action whose authorization is revoked or expired is cancelled with `AUTHORIZATION_REVOKED` and the
@@ -1538,7 +1538,7 @@ ACL and config. Right after the status step, and before the backoff and the auth
 - so is any action, other than a client-approval send, whose authorizing membership is revoked, expired or
   contractor-revoked.
 
-Before 0799, such work stayed `pending` for ever, because the author lookup returned before the expiry
+Before 0803, such work stayed `pending` for ever, because the author lookup returned before the expiry
 check. A `retryable` client-approval send noticed lost authority only after its backoff. Three tests that
 pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactivation-access` G5/G7, and
 `extra-approval-chain` LATER-SAFETY-36. Contract: `docs/contracts/access-removal-v1.md`. Forward fix only.

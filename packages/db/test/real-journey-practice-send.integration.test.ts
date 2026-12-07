@@ -158,7 +158,7 @@ it.each(["recipient", "content_hash", "revoked_at"])("executor refuses changed %
     return saved;
   });
   if (field === "revoked_at") {
-    // EP-C2 (0799): a revoked authorization cancels the queued send at claim, so issue settles as cancelled, never delivered.
+    // EP-C2 (0803): a revoked authorization cancels the queued send at claim, so issue settles as cancelled, never delivered.
     expect(await f.app.issue(f.jobId, f.input)).toMatchObject({ status: "cancelled", attempts: 0, receiptCount: 0 });
     expect(await f.app.deliveryView(f.jobId)).toMatchObject({ status: "cancelled", attempts: 0, receiptCount: 0 });
     expect((await effects(f))[0]).toMatchObject({ status: "cancelled", attempts: 0, sends: 1, deliveries: 0 });
