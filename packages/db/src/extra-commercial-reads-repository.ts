@@ -419,12 +419,15 @@ export class ExtraCommercialReadRepository {
         if (!c.open || (f.states !== undefined && !f.states.includes(c.state))) continue;
         const since = maxDate([raised, ...e.events.map(x => x.server_recorded_at as Date), ...e.bindings.map(b => b.server_recorded_at as Date),
           ...e.requests.flatMap(r => [r.server_recorded_at as Date, r.outcome_at as Date | null, ...r.steps.map(s => s.server_recorded_at as Date), ...r.escalations.map(x => x.fired_at as Date)]),
-          e.exportLine?.exported_at as Date | undefined, ...e.billingFacts.map(x => x.server_recorded_at as Date), ...e.decisions.map(d => d.decided_at as Date)]);
+          e.exportLine?.exported_at as Date | undefined, ...e.billingFacts.map(x => x.server_recorded_at as Date), ...e.decisions.map(d => d.decided_at as Date),
+          // #1273 LATER: this extra's own duplicate link or unlink (not one naming it canonical), and a client link's issue or closure, also change the effective state.
+          ...e.duplicateLinks.filter(l => l.duplicate_id === e.id).map(l => l.server_recorded_at as Date), ...e.links.flatMap(k => [k.server_recorded_at as Date, k.closed_at as Date | null])]);
         items.push({ jobId: e.jobId, extraId: e.id, description: e.row.description, orderReference: e.row.order_reference, rateCode: e.row.sor_code ?? null,
           clientContractId: e.row.contract_id, teamId: team, raisedAt: iso(raised), state: c.state, precedence: c.precedence, ownerRoles: [...c.ownerRoles], nextAction: c.nextAction,
           excludedMembershipIds: [...c.excludedMembershipIds], balance: c.balance, stateSince: since.toISOString(), ageSeconds: Math.max(0, Math.floor((now.getTime() - since.getTime()) / 1000)) });
       }
-      items.sort((x, y) => x.precedence - y.precedence || y.ageSeconds - x.ageSeconds || (x.extraId < y.extraId ? -1 : 1));
+      // Same whole-second age: the earlier stateSince (millisecond ISO, so string order is time order) lists first; id only on an exact tie.
+      items.sort((x, y) => x.precedence - y.precedence || y.ageSeconds - x.ageSeconds || (x.stateSince < y.stateSince ? -1 : x.stateSince > y.stateSince ? 1 : 0) || (x.extraId < y.extraId ? -1 : 1));
       return extraWorkListV1.parse({ version: "extra-work-list.v1", environment: "synthetic_demo", generatedAt: now.toISOString(), items });
     });
   }
