@@ -74,7 +74,7 @@ beforeAll(async () => {
         "_operative_site_session.sql",
         // 0802 (C4 hardening) replaces 0797/0798 routines, so it is deferred with them.
         "_operative_access_hardening.sql",
-        // 0801 (C4b lock order) replaces a 0797 routine and reads the 0798 link table, so it is deferred with them.
+        // 0803 (C4b lock order) replaces a 0797 routine and reads the 0798 link table, so it is deferred with them.
         "_operative_site_lock_order.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);

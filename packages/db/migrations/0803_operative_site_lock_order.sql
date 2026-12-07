@@ -19,7 +19,7 @@ BEGIN
   INSERT INTO identity.security_event VALUES(gen_random_uuid(),'operative_code.revoked',code_id,clock_timestamp());
  END LOOP;
  IF p_kill_sessions THEN
-  -- Lock order (0801): lock every live practice session linked to a session about to be revoked, in
+  -- Lock order (0803): lock every live practice session linked to a session about to be revoked, in
   -- session_id order, BEFORE the identity revocation. 0798's deferred trigger then finds them held, so a
   -- caller that seals its own audit after this call (sign-out-everywhere) never takes a practice-session
   -- lock after the audit head, the reverse of a contractor practice revoke (practice row, then audit head).
@@ -47,7 +47,7 @@ BEGIN
  FOR m IN SELECT c.membership_id FROM identity.code_only_user c WHERE c.tenant_id=NEW.tenant_id ORDER BY c.membership_id LOOP
   PERFORM identity.operative_revoke_access(NEW.tenant_id,m,'sso_enabled',false);
  END LOOP;
- -- Lock order (0801, pre-review P1): the SSO-required and SCIM commands seal their audit before COMMIT, so lock the
+ -- Lock order (0803, pre-review P1): the SSO-required and SCIM commands seal their audit before COMMIT, so lock the
  -- linked practice sessions here, before this revocation, as operative_revoke_access does.
  PERFORM 1 FROM control_plane.contractor_practice_session x
   JOIN identity.operative_site_session l ON x.session_digest=l.practice_session_digest
