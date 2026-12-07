@@ -15,12 +15,16 @@ export const offlineCaptureItemV1 = z.object({
   contentType: z.enum(["text/plain", "audio/wav", "image/jpeg", "image/png", "image/webp"]),
   byteLength: z.number().int().positive().max(25_000_000), status: offlineCaptureStatusV1,
   serverVerification: verification.nullable(),
+  // V2-B2C: the server session this item uploads through when the server let the first one (the item's own id) expire
+  // before it finished. The item keeps its id; the confirmed object is the new session's. At most one restart.
+  serverUploadId: uuid.optional(),
 }).strict().superRefine((item, ctx) => {
   const kindMatches = item.kind === "text" ? item.contentType === "text/plain"
     : item.kind === "voice" ? item.contentType === "audio/wav" : item.contentType.startsWith("image/");
   const receipt = item.serverVerification;
   if (!kindMatches || (item.status === "verified") !== (receipt !== null) ||
-    (receipt && (receipt.evidenceId !== item.uploadId || receipt.sha256 !== item.clientSha256 || receipt.byteLength !== item.byteLength)))
+    (item.serverUploadId !== undefined && item.serverUploadId === item.uploadId) ||
+    (receipt && (receipt.evidenceId !== (item.serverUploadId ?? item.uploadId) || receipt.sha256 !== item.clientSha256 || receipt.byteLength !== item.byteLength)))
     ctx.addIssue({ code: "custom", message: "Inconsistent capture" });
 });
 export type OfflineCaptureItemV1 = z.infer<typeof offlineCaptureItemV1>;
@@ -38,6 +42,7 @@ const event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("server_rejected") }).strict(),
   z.object({ type: z.literal("conflict") }).strict(),
   z.object({ type: z.literal("server_finalized"), result: verification }).strict(),
+  z.object({ type: z.literal("server_session_restarted"), serverUploadId: uuid }).strict(),
 ]);
 
 /** Pure screen reducer. The caller must supply authenticated server results, not client assertions. */
@@ -48,9 +53,12 @@ export function transitionOfflineCaptureV1(rawItem: unknown, rawEvent: unknown):
   if (item.status === "uploading") {
     if (action.type === "transfer_interrupted") return item;
     if (action.type === "server_rejected") return { ...item, status: "rejected" };
+    // Only once, and only to a new id: a second expiry goes to review like any other.
+    if (action.type === "server_session_restarted" && item.serverUploadId === undefined && action.serverUploadId !== item.uploadId)
+      return { ...item, serverUploadId: action.serverUploadId };
     if (action.type === "server_finalized") {
       const receipt = action.result;
-      if (receipt.evidenceId !== item.uploadId || receipt.sha256 !== item.clientSha256 || receipt.byteLength !== item.byteLength)
+      if (receipt.evidenceId !== (item.serverUploadId ?? item.uploadId) || receipt.sha256 !== item.clientSha256 || receipt.byteLength !== item.byteLength)
         return { ...item, status: "conflict" };
       return { ...item, status: "verified", serverVerification: receipt };
     }

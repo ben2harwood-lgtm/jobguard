@@ -16,7 +16,7 @@ import type { WorkspaceDocument } from "./workspace-document";
  */
 export class MediaRefusal extends Error {
  constructor(readonly code: "MEDIA_TOO_LARGE" | "MEDIA_EMPTY" | "MEDIA_ENCRYPTION_FAILED" | "SIGN_IN_CHECK_REQUIRED"
-  | "OFFLINE_LEASE_EXPIRED" | "MEDIA_BUSY" | "MEDIA_DENIED" | "DISCARD_NOT_CONFIRMED") { super(code); this.name = "MediaRefusal"; }
+  | "OFFLINE_LEASE_EXPIRED" | "MEDIA_BUSY" | "MEDIA_DENIED" | "DISCARD_NOT_CONFIRMED" | "MEDIA_UNREADABLE") { super(code); this.name = "MediaRefusal"; }
 }
 
 /** Encrypted chunk files only. Native adapter (app sandbox, excluded from backup) arrives with B2B1-device. */
@@ -191,17 +191,22 @@ export class EncryptedMediaStore {
  /** Upload source over one stored photo: decrypts one chunk at a time and holds at most one chunk in memory. */
  async source(record: MediaRecord) {
   if (record.state !== "stored") throw new MediaRefusal("MEDIA_DENIED");
-  const raw = await this.vault.get(keyName(record.mediaId));
-  if (!raw || !/^[0-9a-f]{64}$/u.test(raw)) throw new MediaRefusal("MEDIA_DENIED");
+  // V2-B2C: a stored photo whose key or bytes can't be read can't be sent. It is never deleted for that: the builder
+  // is asked (twice, through requestDiscard and confirmDiscard) whether to throw it away.
+  const raw = await this.vault.get(keyName(record.mediaId)).catch(() => null);
+  if (!raw || !/^[0-9a-f]{64}$/u.test(raw)) throw new MediaRefusal("MEDIA_UNREADABLE");
   const key = unhex(raw), { byteLength, chunkBytes, chunkCount } = record.chunks;
   let cached: { index: number; bytes: Uint8Array } | null = null;
   const chunk = async (index: number) => {
    if (cached?.index === index) return cached.bytes;
    cached = null;
-   const file = await this.files.read(chunkPath(record.mediaId, index));
-   const plain = await this.cipher.open(key, file.subarray(0, 12), aad(record.mediaId, index, chunkCount, byteLength), file.subarray(12));
+   let plain: Uint8Array;
+   try {
+    const file = await this.files.read(chunkPath(record.mediaId, index));
+    plain = await this.cipher.open(key, file.subarray(0, 12), aad(record.mediaId, index, chunkCount, byteLength), file.subarray(12));
+   } catch { throw new MediaRefusal("MEDIA_UNREADABLE"); } // missing chunk, or a tag that fails: tampered or corrupt
    const expected = index === chunkCount - 1 ? byteLength - index * chunkBytes : chunkBytes;
-   if (plain.length !== expected) throw new MediaRefusal("MEDIA_DENIED");
+   if (plain.length !== expected) throw new MediaRefusal("MEDIA_UNREADABLE");
    cached = { index, bytes: plain };
    return plain;
   };
@@ -217,6 +222,12 @@ export class EncryptedMediaStore {
    },
   };
  }
+
+ /**
+  * V2-B2C: sending needs this run's server-confirmed sign-in check, inside the 72-hour window (decision 4). Without
+  * one (after a restart) or past it, items stay queued and encrypted; the phone's clock never stretches the window.
+  */
+ assertSendLease() { this.lease.timing(); }
 
  /** First confirmation: marks an UNSENT photo for discard and returns the id the second confirmation must repeat. */
  requestDiscard(mediaId: string) {
@@ -273,11 +284,25 @@ export class EncryptedMediaStore {
   });
  }
 
+ private async present(record: MediaRecord) {
+  const raw = await this.vault.get(keyName(record.mediaId)).catch(() => null);
+  if (!raw || !/^[0-9a-f]{64}$/u.test(raw)) return false;
+  const paths = new Set(await this.files.list(`media/${record.mediaId}/`).catch(() => []));
+  for (let i = 0; i < record.chunks.chunkCount; i++) if (!paths.has(chunkPath(record.mediaId, i))) return false;
+  return true;
+ }
+
  /** Screen rows: capture order, retention warning and whether the server verified it. No bytes. */
  async views() {
   const serverNowMs = this.lease.serverNowMs();
-  return this.document.transaction(async data => ({ data, result: data.media.map(m => ({ mediaId: m.mediaId, jobId: m.jobId,
-   captureOrder: m.captureOrder, retention: retentionState(m, serverNowMs), discardPending: m.state === "stored" && m.discardRequestId !== null })) }));
+  const records = await this.document.transaction(async data => ({ data, result: data.media }));
+  const rows = [];
+  for (const m of records) rows.push({ mediaId: m.mediaId, jobId: m.jobId, captureOrder: m.captureOrder,
+   retention: retentionState(m, serverNowMs), discardPending: m.state === "stored" && m.discardRequestId !== null,
+   // V2-B2C: "Can't be sent: throw away?" when its key or a chunk file is gone. A chunk that fails its tag is found
+   // when sending (transfer marks it); either way nothing is deleted without the two confirmations.
+   cannotSend: m.state === "stored" && !await this.present(m) });
+  return rows;
  }
 }
 
