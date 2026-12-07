@@ -51,13 +51,18 @@ function streamDictionary(text: string, streamAt: number): string {
   // Search only inside the window: lastIndexOf on the whole text would walk back to the start when there is no header.
   const window = text.slice(Math.max(0, streamAt - dictionaryWindow), streamAt);
   const header = window.lastIndexOf("obj");
-  return header >= 0 ? window.slice(header) : window;
+  // Names are compared decoded, so /F#69lter is /Filter and /Obj#53tm is /ObjStm.
+  return decodeName(header >= 0 ? window.slice(header) : window);
 }
 
 const filterNames = (dictionary: string): string[] | null => {
   const filter = dictionary.match(filterEntry);
-  return filter ? [...filter[1]!.matchAll(nameToken)].map(match => decodeName(match[1]!)) : null;
+  return filter ? [...filter[1]!.matchAll(nameToken)].map(match => match[1]!) : null;
 };
+// Deflate expands at most about 1032 to 1; a stream that fails is charged that much (or what is left), since the
+// work it did before failing can't be measured.
+const maxFlateRatio = 1032;
+const maxInflatedTotal = 64 * 1024 * 1024;
 
 /** An object stream is read only when it is plain or plain Flate; anything else can't be checked. */
 function readableObjectStream(dictionary: string): boolean {
@@ -82,14 +87,18 @@ function inflatedStreams(text: string, bytes: Buffer): { texts: string[]; unread
     } else if (filterNames(dictionary)?.includes("FlateDecode")) {
       // Only a Flate stream can be read; trying every other stream would cost a failed inflate each.
       if (++flate > maxFlateStreams) return { texts, unreadableObjectStream, tooLarge: true };
+      // Each inflate may produce only what is left of the whole allowance, so no stream, kept or failed, works past it.
+      const left = maxInflatedTotal - total;
       try {
-        const out = inflateSync(bytes.subarray(start, end), { maxOutputLength: 32 * 1024 * 1024 });
+        const out = inflateSync(bytes.subarray(start, end), { maxOutputLength: Math.max(1, left) });
         total += out.length;
-        if (total > 64 * 1024 * 1024) return { texts, unreadableObjectStream, tooLarge: true };
         texts.push(out.toString("latin1"));
-      } catch {
+      } catch (error) {
+        if ((error as { code?: string }).code === "ERR_BUFFER_TOO_LARGE") return { texts, unreadableObjectStream, tooLarge: true };
+        total += Math.min(left, (end - start) * maxFlateRatio);
         if (objectStream) unreadableObjectStream = true;
       }
+      if (total >= maxInflatedTotal) return { texts, unreadableObjectStream, tooLarge: true };
     }
     // Step past "endstream" itself, so its own "stream\n" is never read as the start of another stream.
     pattern.lastIndex = end + "endstream".length;
@@ -100,17 +109,43 @@ function inflatedStreams(text: string, bytes: Buffer): { texts: string[]; unread
 function checkPdf(bytes: Buffer): ForwardedFileCheck {
   const text = bytes.toString("latin1");
   if (!/%%EOF\s*$/u.test(text.slice(-1024))) return refuse("This PDF is incomplete");
-  if (/\/Encrypt\b/u.test(text)) return refuse("This PDF is password protected");
+  if (/\/Encrypt\b/u.test(decodeName(text))) return refuse("This PDF is password protected");
   const streams = inflatedStreams(text, bytes);
   if (streams.tooLarge) return refuse("This PDF expands to more than we can check");
   if (streams.unreadableObjectStream) return refuse("Part of this PDF could not be checked");
   for (const part of [text, ...streams.texts]) {
-    if (/\/Encrypt\b/u.test(part)) return refuse("This PDF is password protected");
+    if (/\/Encrypt\b/u.test(decodeName(part))) return refuse("This PDF is password protected");
     const name = activeName(part);
     if (name) return refuse(`This PDF has active content (/${name}), so it was not kept`);
   }
-  const pages = [text, ...streams.texts].reduce((sum, part) => sum + (part.match(/\/Type\s*\/Page(?![a-zA-Z])/gu)?.length ?? 0), 0);
+  const pages = [text, ...streams.texts].reduce((sum, part) => sum + (decodeName(part).match(/\/Type\s*\/Page(?![a-zA-Z])/gu)?.length ?? 0), 0);
   return { ok: true, mediaType: "application/pdf", pages: Math.max(1, pages) };
+}
+
+/** A JPEG must reach a frame header with a real size, then scan data, through well-formed segments. */
+function readableJpeg(bytes: Buffer): boolean {
+  let offset = 2, frame = false;
+  while (offset + 4 <= bytes.length) {
+    if (bytes[offset] !== 0xff) return false;
+    const marker = bytes[offset + 1]!;
+    if (marker === 0xff) { offset += 1; continue; }
+    if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) return false;
+    const length = bytes.readUInt16BE(offset + 2);
+    if (length < 2 || offset + 2 + length > bytes.length) return false;
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      frame = length >= 8 && bytes.readUInt16BE(offset + 5) > 0 && bytes.readUInt16BE(offset + 7) > 0;
+    }
+    if (marker === 0xda) return frame && offset + 2 + length < bytes.length - 2;
+    offset += 2 + length;
+  }
+  return false;
+}
+
+/** A WebP's RIFF size must be the file's, and its first chunk an image chunk that fits. */
+function readableWebp(bytes: Buffer): boolean {
+  if (bytes.length < 30 || bytes.readUInt32LE(4) + 8 !== bytes.length) return false;
+  const chunk = bytes.toString("latin1", 12, 16), size = bytes.readUInt32LE(16);
+  return ["VP8 ", "VP8L", "VP8X"].includes(chunk) && size > 0 && 20 + size <= bytes.length;
 }
 
 export function checkForwardedFile(declaredType: string, bytes: Buffer): ForwardedFileCheck {
@@ -120,6 +155,8 @@ export function checkForwardedFile(declaredType: string, bytes: Buffer): Forward
   const actual = sniff(bytes);
   if (actual !== declaredType) return refuse("The file's contents don't match its type");
   if (actual === "application/pdf") return checkPdf(bytes);
-  if (!hasCompleteImage(bytes, actual)) return refuse("The image is incomplete or damaged");
+  if (!hasCompleteImage(bytes, actual) || (actual === "image/jpeg" && !readableJpeg(bytes)) || (actual === "image/webp" && !readableWebp(bytes))) {
+    return refuse("The image is incomplete or damaged");
+  }
   return { ok: true, mediaType: actual, pages: 1 };
 }

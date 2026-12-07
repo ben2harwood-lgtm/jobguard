@@ -98,4 +98,51 @@ describe("K6B forwarded file checks", () => {
   it("does not mistake longer names for active ones", () => {
     expect(checkForwardedFile("application/pdf", pdf(`${page} << /JSONData 1 /AAPL 2 /Launcher 3 >>`))).toMatchObject({ ok: true });
   });
+  // Desktop Codex P1-1: escaped keys and names are read decoded, so /F#69lter and /Obj#53tm hide nothing.
+  it("reads escaped /Filter, /Type /ObjStm and /Encrypt as their decoded names", () => {
+    const packed = deflateSync(Buffer.from("5 0 obj << /S /JavaScript /JS (app.alert(1)) >> endobj", "latin1"));
+    const escaped = (dictionary: string) => Buffer.concat([Buffer.from(`%PDF-1.5\n4 0 obj << ${dictionary} /Length ${packed.length} >> stream\n`, "latin1"),
+      packed, Buffer.from(`\nendstream endobj\n${page}\n%%EOF`, "latin1")]);
+    expect(checkForwardedFile("application/pdf", escaped("/Type /ObjStm /F#69lter /FlateDecode"))).toMatchObject({ ok: false, reason: /active content/u });
+    expect(checkForwardedFile("application/pdf", escaped("/Type /ObjStm /Filter /Fl#61teDecode"))).toMatchObject({ ok: false, reason: /active content/u });
+    expect(checkForwardedFile("application/pdf", escaped("/Type /Obj#53tm /F#69lter [/ASCIIHexDecode /FlateDecode]"))).toMatchObject({ ok: false, reason: /could not be checked/u });
+    expect(checkForwardedFile("application/pdf", pdf(`${page} trailer << /Encr#79pt 9 0 R >>`))).toMatchObject({ ok: false, reason: /password/u });
+  });
+  // Desktop Codex P1-2: a stream that fails still spends the allowance, and one that would overrun it stops at once.
+  it("refuses streams that inflate past the allowance, broken or not, within about a second", () => {
+    const bomb = deflateSync(Buffer.alloc(8 * 1024 * 1024)); // about 8 KB that inflates to 8 MB
+    const broken = Buffer.concat([bomb.subarray(0, bomb.length - 8), Buffer.from("garbage!")]);
+    const many = (body: Buffer, count: number) => Buffer.concat([Buffer.from("%PDF-1.5\n", "latin1"),
+      ...Array.from({ length: count }, (_, at) => Buffer.concat([Buffer.from(`${at + 10} 0 obj << /Filter /FlateDecode /Length ${body.length} >> stream\n`, "latin1"),
+        body, Buffer.from("\nendstream endobj\n", "latin1")])), Buffer.from(`${page}\n%%EOF`, "latin1")]);
+    for (const file of [many(broken, 400), many(bomb, 400)]) {
+      expect(file.length).toBeLessThan(forwardedFileMaxBytes);
+      const started = performance.now();
+      expect(checkForwardedFile("application/pdf", file)).toMatchObject({ ok: false, reason: /more than we can check/u });
+      expect(performance.now() - started).toBeLessThan(1500);
+    }
+    // One stream bigger than the whole allowance stops as soon as it passes it.
+    const huge = deflateSync(Buffer.alloc(80 * 1024 * 1024));
+    expect(checkForwardedFile("application/pdf", many(huge, 1))).toMatchObject({ ok: false, reason: /more than we can check/u });
+    // A few ordinary streams are still kept.
+    expect(checkForwardedFile("application/pdf", many(deflateSync(Buffer.from("BT /F1 12 Tf (Invoice) Tj ET")), 50))).toMatchObject({ ok: true });
+  });
+  // Desktop Codex P2: an image must have real structure, not only its first and last bytes.
+  it("keeps a structurally whole JPEG and WebP and refuses ones with no image in them", () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0x12, 0x34, 0xff, 0xd9]);
+    expect(checkForwardedFile("image/jpeg", jpeg)).toEqual({ ok: true, mediaType: "image/jpeg", pages: 1 });
+    expect(checkForwardedFile("image/jpeg", Buffer.from([0xff, 0xd8, 0xff, 0x00, 0xff, 0xd9]))).toMatchObject({ ok: false, reason: /incomplete or damaged/u });
+    const noFrame = Buffer.from([0xff, 0xd8, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0x12, 0xff, 0xd9]);
+    expect(checkForwardedFile("image/jpeg", noFrame)).toMatchObject({ ok: false, reason: /incomplete or damaged/u });
+    const webp = (chunk: string, size: number, total: number) => {
+      const file = Buffer.alloc(total);
+      file.write("RIFF", 0, "latin1"); file.writeUInt32LE(total - 8, 4); file.write("WEBP", 8, "latin1");
+      file.write(chunk, 12, "latin1"); file.writeUInt32LE(size, 16);
+      return file;
+    };
+    expect(checkForwardedFile("image/webp", webp("VP8L", 10, 30))).toEqual({ ok: true, mediaType: "image/webp", pages: 1 });
+    expect(checkForwardedFile("image/webp", webp("VP8L", 100, 30))).toMatchObject({ ok: false, reason: /incomplete or damaged/u });
+    expect(checkForwardedFile("image/webp", webp("EXIF", 10, 30))).toMatchObject({ ok: false, reason: /incomplete or damaged/u });
+    expect(checkForwardedFile("image/webp", webp("VP8L", 10, 30).subarray(0, 24))).toMatchObject({ ok: false });
+  });
 });
