@@ -61,6 +61,7 @@ Raw database errors are never passed through. Anything that is not a typed error
 | `/api/contractor/jobs/{jobId}/site-extras/{extraId}/entitlement-context[?clientContractId=]` | `extra-entitlement-context.v1` |
 | `/api/contractor/jobs/{jobId}/site-extras/{extraId}/asked-against-approved[?clientContractId=]` | `extra-asked-against-approved.v1` |
 | `/api/contractor/jobs/{jobId}/site-extras/{extraId}/claim-record[?clientContractId=]` | `extra-claim-record.v1` |
+| `/api/contractor/jobs/{jobId}/site-extras/{extraId}/claim-export[?clientContractId=]` | `extra-claim-export.v1` (CC-X1; a JSON attachment, rules in [extra-claim-export-v1.md](extra-claim-export-v1.md) section 2) |
 | `/api/contractor/extra-work-list?state=&state=&orderReference=&rateCode=&clientContractId=&teamId=&raisedFrom=&raisedTo=` | `extra-work-list.v1` |
 
 Rules for query parameters:

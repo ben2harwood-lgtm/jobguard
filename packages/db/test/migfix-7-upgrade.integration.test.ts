@@ -89,13 +89,15 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const entitlement = successors.find(proof => proof.migration === "0787_extra_entitlement_decision.sql")!;
   const evidenceRejection = successors.find(proof => proof.migration === "0788_extra_evidence_and_rejection_reasons.sql")!;
   const heldPriceCorrection = successors.find(proof => proof.migration === "0790_extra_held_price_correction.sql")!;
+  const withdrawRequest = successors.find(proof => proof.migration === "0796_extra_withdraw_request.sql")!;
   const lp11Policies = lp11.upgrade.filter(change => change.section === "policies");
   const lp11Relations = lp11.upgrade.filter(change => change.section === "relations");
   // QW-1 (0781) adds only the customer photo read policy on evidence_object; its metadata is in the 0781 proof.
   // EP-CC-R1 (0786) adds only the two lp11_extra_customer_read policies on work_order_line and extra_sor_revision; metadata in the 0786 proof.
   // EP-CC-S2a (0787) adds only the lp11_extra_customer_read policies on extra_pricing_basis, client_contract_version, work_order_revision and sor_item; metadata in the 0787 proof.
   // EP-CC-S2b (0788) and #1158 (0790) add policies only on their own new tables; metadata in their proofs.
-  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade, ...evidenceRejection.upgrade, ...heldPriceCorrection.upgrade]
+  // 0791 adds only the lp5b_command_read policy on extra_event for the completion check; metadata in the 0791 proof.
+  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade, ...evidenceRejection.upgrade, ...heldPriceCorrection.upgrade, ...withdrawRequest.upgrade]
     .filter(change => change.section === "policies" && change.before === null);
   const lp12Relations = lp12.upgrade.filter(change => change.section === "relations");
   const replayCatalog = installedCatalog.map(relation => {
@@ -112,7 +114,9 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
       if (!rawPrior) return [policy];
       return [{ ...policy, polqual: rawPrior.polqual, polwithcheck: rawPrior.polwithcheck }];
     }) ?? null;
-    const aclChange = lp11Relations.find(change => change.before?.nspname === relation.nspname && change.before.relname === relation.relname);
+    // 0791 grants jobguard_command_writer SELECT on extra_event for the completion check; its before and after ACLs are in the 0791 proof.
+    const aclChange = lp11Relations.find(change => change.before?.nspname === relation.nspname && change.before.relname === relation.relname)
+      ?? withdrawRequest.upgrade.find(change => change.section === "relations" && change.before?.nspname === relation.nspname && change.before.relname === relation.relname);
     const custody = lp12Relations.find(change => change.before?.nspname === relation.nspname && change.before.relname === relation.relname)?.before;
     return {
       ...relation,
@@ -451,6 +455,14 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   // #1158 (0790) succeeds the ENT-3c pricing-basis guard and the reprice check (a correction's measured line); catalogue metadata is checked above.
   const heldPriceCorrectionSql = await readFile(new URL("../migrations/0790_extra_held_price_correction.sql", import.meta.url), "utf8");
   for (const match of heldPriceCorrectionSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // 0791 succeeds the LP-5b contractor completion check (a logged extra's withdrawal completes on its withdrawn event); catalogue metadata is checked above.
+  const withdrawRequestSql = await readFile(new URL("../migrations/0796_extra_withdraw_request.sql", import.meta.url), "utf8");
+  for (const match of withdrawRequestSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // C4 (0797, was 0792) succeeds the membership readers (code-only operatives have no email; a code session yields only its bound membership); catalogue metadata is checked above.
+  const operativeAccessSql = await readFile(new URL("../migrations/0797_operative_access_codes.sql", import.meta.url), "utf8");
+  for (const match of operativeAccessSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.
   const variationPhotoSql = await readFile(new URL("../migrations/0781_variation_revision_photo.sql", import.meta.url), "utf8");

@@ -1441,3 +1441,61 @@ measured against that line again and recorded in the table. `app.ent3c_pricing_b
 row; every price before 0790 has none and reads as before. `app.xa_price_v2` is unchanged. Contract:
 `docs/contracts/extra-entitlement-v1.md` section 10. Forward fix only: a corrective migration can revoke
 the writer's grant while keeping the rows.
+
+### 0796 — #1186 round 6: withdraw the request on screen (Enterprise R1 F, RED approval authority)
+
+`0796_extra_withdraw_request.sql` adds the writer `app.xa_withdraw_request` (SECURITY DEFINER, LP-6d prefix,
+owned by `jobguard_migration`, EXECUTE for `jobguard_runtime` only; command type `WithdrawExtra`, body
+`withdraw-extra.v1` with `requestId`). It is `app.xa_withdraw` (latest body 0787) plus one check: the request
+named, or none for a logged extra, must still be the extra's latest under the job's command lock, otherwise
+`STALE_REVISION`. Since 0790 a correction replaces a pending request, so a tab still showing the old one could
+otherwise withdraw a replacement its user never saw. The request is checked before the state, so a request since replaced
+and decided is also `STALE_REVISION`. `app.lp5b_contractor_result` gains one condition: withdrawing a logged extra (no request),
+which writes only its withdrawn event, completes on that event (this command, job, actor, extra and reason, written in this
+transaction); before, such a withdrawal was rolled back. For that check `jobguard_command_writer` gains SELECT on `app.extra_event`
+under one LP-11 bound policy (`lp5b_command_read`, the 0787 pattern). `app.xa_withdraw` is unchanged for running instances.
+Forward fix only: a corrective migration can revoke the writer's grant.
+
+### 0793 — EP-D6 connector exceptions screen (Enterprise R1 D, RED firm isolation)
+
+`0793_connector_exceptions.sql` adds two SECURITY DEFINER routines (owned by `jobguard_migration`, EXECUTE
+for `jobguard_runtime` only) and one immutable table. `app.connector_exceptions(p_session)` reads, for the
+verified session's company only (every subquery filters `tenant_id` explicitly), the connector exceptions:
+binding sync, staged `work_order`/`materials_issue` events not promoted, unlinked `billing_status` events,
+billing quarantine, refused or uncertain export deliveries (dead letter, cancelled, outcome unknown,
+executing past a 5-minute claim, expired or revoked authorization) and cleared acknowledgements. Each list
+needs its unrevoked tenant-wide role grant (owner/admin for sync and staged, finance for the rest), else it
+is null; a caller with neither gets NOT_FOUND. `app.connector_exception_ack(p_session, p_command, p_kind,
+p_target, p_reason)` lets a tenant-wide finance grant acknowledge one quarantine row or delivery: authority
+before any target lookup, replay or COMMAND_CONFLICT by command id before the target, a delivery accepted only while it is an
+exception now and bound to the state it cleared (problem + outbox `updated_at`, so a later failure is listed
+again), ALREADY_CLEARED per target state, both definers under the shared tenant grant lock (key 54), and an
+audit event through `app.lp4_seal_audit`. `app.connector_exception_ack` (forced tenant RLS bound by
+`app.lp11_policy_tenant()`, no runtime table privilege) keeps only the reason's SHA-256 and length.
+Two private helpers (`app.connector_exception_actor`, `app.connector_exception_grant`) are owner-only.
+Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke
+the two grants while keeping the rows.
+
+### 0795 — EP-D6b refused intake log and rejected inbound delivery reports (Enterprise R1 D, RED firm isolation)
+
+`0795_connector_refusal_log.sql` adds `connector.intake_refusal` (one row per refused attempt, at most 200 per
+binding per UTC day) and `connector.intake_refusal_overflow` (exact counts above the cap, per binding, day and
+reason). Rows hold a closed reason and, only after the signature was verified, the event id and the body's SHA-256
+and length: never body bytes or free text. Two SECURITY DEFINER writers re-check the server's own token against the
+binding's stored hash and silently record nothing otherwise: `connector.note_refusal` (EXECUTE for
+`jobguard_connector`, push bindings only) and `connector.machine_note_refusal` (EXECUTE for `jobguard_machine`,
+machine connections only; unlike `connector.machine_authority` it accepts revoked, disconnected and expired
+connections). An inactive binding or connection with a matching token is recorded as `CONNECTION_INACTIVE`. Both
+share the owner-only `connector.record_refusal` (record validation per transport, per-binding advisory lock, cap).
+The log has its own LP-11 scope (`control_plane.lp11_connector_refusal_scope`, UNLOGGED, keyed by transaction id and
+binding; `connector.lp11_refusal_tenant`), so no policy on `connector.input_event` or `connector.binding` changes and
+an expired binding is logged without widening the input write policy. Both tables are under forced RLS with no
+runtime table privilege; refusal rows are immutable and overflow counts can only grow.
+
+`app.connector_exceptions` is replaced in place and returns `connector-exceptions.v2` (`refusedIntake` for owner or
+tenant-wide admin, last 7 days; `inboundRejected` for finance). `app.connector_exception_ack` gains
+`input_namespace`/`input_event_id` (kind `inbound_rejection`, replaced CHECKs, unique pair, tenant FK to
+`connector.input_event`), written only by the new `app.connector_exception_ack_inbound` (EXECUTE for
+`jobguard_runtime`), which follows the 0793 order of checks and seals the same audit event with the reason as a hash.
+Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke the
+grants while keeping the rows.

@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-canon": {
+      "branches": [
+        "claude/ep-canon-s2upkz"
+      ],
+      "note": "#1227 Neon LATER: claimExportCanonicalJson refuses values JSON cannot hold exactly (undefined in arrays or at top level, non-finite numbers, bigint, functions, symbols, Dates and other non-plain objects) with a TypeError instead of digesting a stand-in.",
+      "allow": [
+        "packages/core/src/extra-commercial-reads.ts",
+        "packages/core/src/extra-commercial-reads.test.ts",
+        "docs/contracts/extra-claim-export-v1.md"
+      ]
+    }
+  }
+}

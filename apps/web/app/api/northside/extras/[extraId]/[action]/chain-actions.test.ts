@@ -54,13 +54,18 @@ it("delegates completed rejection replays and payload conflicts to the durable c
 });
 it.each(["owner", "operative", "client_approver"])("refuses withdrawal by %s", async role => {
   h.actor.mockResolvedValue({ pool: {}, member, role });
-  expect((await call("withdraw", { reasonCode: "not_done" })).status).toBe(403); expect(h.withdraw).not.toHaveBeenCalled();
+  expect((await call("withdraw", { reasonCode: "not_done", requestId: id(7) })).status).toBe(403); expect(h.withdraw).not.toHaveBeenCalled();
 });
 it.each(["supervisor", "surveyor", "commercial_manager"])("passes covered %s withdrawal and only the existing reason list", async role => {
   h.actor.mockResolvedValue({ pool: {}, member, role });
-  expect((await call("withdraw", { reasonCode: "not_done" })).status).toBe(200);
-  expect(h.withdraw).toHaveBeenCalledWith(tenant, member, { ...common, version: "withdraw-extra.v1", extraId: extra.extraId, reasonCode: "not_done" });
-  expect((await call("withdraw", { reasonCode: "anything" })).status).toBe(422);
+  expect((await call("withdraw", { reasonCode: "not_done", requestId: id(7) })).status).toBe(200);
+  expect(h.withdraw).toHaveBeenCalledWith(tenant, member, { ...common, version: "withdraw-extra.v1", extraId: extra.extraId, reasonCode: "not_done", requestId: id(7) });
+  expect((await call("withdraw", { reasonCode: "anything", requestId: id(7) })).status).toBe(422);
+  // 0791: the request on screen is required; null names none (a logged extra), and is passed on as null.
+  expect((await call("withdraw", { reasonCode: "not_done" })).status).toBe(422);
+  expect((await call("withdraw", { reasonCode: "not_done", requestId: "not-a-uuid" })).status).toBe(422);
+  expect((await call("withdraw", { reasonCode: "not_done", requestId: null })).status).toBe(200);
+  expect(h.withdraw).toHaveBeenLastCalledWith(tenant, member, expect.objectContaining({ requestId: null }));
 });
 it.each(["tenantId", "actor", "role", "time", "netPence", "reason", "answersRequestId"])("refuses client supplied %s on revise", async field => {
   expect((await call("revise", { sorCode: "CLEAR-VOID", quantity: 2, requestId: extra.requestId, [field]: 2000 })).status).toBe(422); expect(h.revise).not.toHaveBeenCalled();
@@ -104,7 +109,7 @@ it("rebuilds the identical revise command when a committed revision is retried, 
   expect(h.revise.mock.calls[1]![2]).toMatchObject({ commandId: common.commandId, reason: "response_to_rejection", answersRequestId: extra.requestId });
 });
 it("rejects untrusted origins before resolving the actor", async () => {
-  expect((await call("withdraw", { reasonCode: "not_done" }, "https://attacker.invalid")).status).toBe(403); expect(h.actor).not.toHaveBeenCalled();
+  expect((await call("withdraw", { reasonCode: "not_done", requestId: id(7) }, "https://attacker.invalid")).status).toBe(403); expect(h.actor).not.toHaveBeenCalled();
 });
 it("reads revision rates only for a visible covered extra and surveyor", async () => {
   h.actor.mockResolvedValue({ pool: {}, member, role: "surveyor" });
@@ -113,14 +118,14 @@ it("reads revision rates only for a visible covered extra and surveyor", async (
 });
 it.each(["tenantId", "actorMembershipId", "role", "serverTime"])("reject and withdraw refuse forged %s", async key => {
   expect((await call("reject", { ...binding, reasonCode: "not_agreed", [key]: id(99) })).status).toBe(422);
-  expect((await call("withdraw", { reasonCode: "not_done", [key]: id(99) })).status).toBe(422);
+  expect((await call("withdraw", { reasonCode: "not_done", requestId: id(7), [key]: id(99) })).status).toBe(422);
   expect(h.reject).not.toHaveBeenCalled(); expect(h.withdraw).not.toHaveBeenCalled();
 });
 it("requires a rejection reason and exact step, and preserves typed command refusals", async () => {
   expect((await call("reject", binding)).status).toBe(422);
   expect((await call("reject", { ...binding, stepIndex: undefined, reasonCode: "not_agreed" })).status).toBe(422);
   h.withdraw.mockRejectedValueOnce({ code: "PERMISSION_DENIED", status: 403 });
-  expect((await call("withdraw", { reasonCode: "not_done" })).status).toBe(403);
+  expect((await call("withdraw", { reasonCode: "not_done", requestId: id(7) })).status).toBe(403);
   h.actor.mockResolvedValue({ pool: {}, member, role: "surveyor" });
   h.revise.mockRejectedValueOnce({ code: "NOT_FOUND", status: 404 });
   expect((await call("revise", { sorCode: "CLEAR-VOID", quantity: 2, requestId: extra.requestId })).status).toBe(404);
@@ -228,7 +233,7 @@ it("passes a surveyor's entitlement decision through and refuses other roles, fo
   expect(h.decide).toHaveBeenCalledTimes(1);
 });
 it("accepts included_in_rate as a withdrawal reason", async () => {
-  expect((await call("withdraw", { reasonCode: "included_in_rate" })).status).toBe(200);
+  expect((await call("withdraw", { reasonCode: "included_in_rate", requestId: id(7) })).status).toBe(200);
 });
 
 // #1158: a held price is corrected against the request and order revision on screen; the database decides whether it is held.

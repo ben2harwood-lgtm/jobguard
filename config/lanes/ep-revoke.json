@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-revoke": {
+      "branches": [
+        "claude/ep-revoke-s2upkz"
+      ],
+      "note": "H3-7.1 (Enterprise R1 acceptance, H1 step 12): finance export authority revoked while an approved export delivery is pending or retryable; the next attempt is refused before the adapter runs and no fresh delivery can be approved. Test only.",
+      "allow": [
+        "packages/db/test/contractor-billing-delivery.integration.test.ts"
+      ]
+    }
+  }
+}

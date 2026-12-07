@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-arm3": {
+      "branches": [
+        "claude/ep-arm3-s2upkz"
+      ],
+      "note": "#1251 Neon LATER: split the CASE p_type body of app.lp5b_contractor_permission into its three parts by the arm headers (each once) and pin each part from that one body; block comments stripped too. Test only.",
+      "allow": [
+        "packages/db/test/extra-work-writers.integration.test.ts"
+      ]
+    }
+  }
+}
