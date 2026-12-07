@@ -1291,7 +1291,9 @@ const discountCue = /\b(?:knock(?:ing)?|tak(?:e|ing)|do(?:ing)?|give|giving|chop
 const wholeQuote = /^(?:the\s+)?(?:lot|whole\s+(?:lot|job|thing|bill|quote)|everything|total|bill|quote|job|all\s+of\s+it|overall)\b/iu;
 // The sentence around a position: its start and end, from the stop positions found once ("." "!" "?" ";" newline).
 export function sentenceBounds(text: string): (at: number) => { start: number; end: number } {
-  const stops = [...text.matchAll(/[.!?\n;]/gu)].map(match => match.index);
+  // #1310 desktop r3 P1: a decimal point ("£10.50") belongs to its amount, not a sentence stop.
+  const points = amountPoints(text);
+  const stops = [...text.matchAll(/[.!?\n;]/gu)].map(match => match.index).filter(at => !points.has(at));
   return at => {
     let low = 0, high = stops.length;
     while (low < high) { const mid = (low + high) >> 1; if (stops[mid]! < at) low = mid + 1; else high = mid; }

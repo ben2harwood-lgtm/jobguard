@@ -27,6 +27,11 @@ describe("SQ-ST-04 the discounted row is the one named", () => {
     // #1310 desktop round 2: a longer name, and the same description said in two rooms.
     ["Fit front bedroom window £100. Fit front bedroom door £200. Knock £10 off the front bedroom window.", [null, 20000, null]],
     ["Fit front bedroom window £100. Fit front bedroom door £200. Knock £10 off the front bedroom door.", [10000, null, null]],
+    // #1310 desktop round 3: decimal discounts and prices are one sentence.
+    ["Fit front door £100. Fit window £200. Knock £10.50 off the front door.", [null, 20000, null]],
+    ["Fit front door £100.50. Fit window £200. Knock £10 off the front door.", [null, 20000, null]],
+    // The same description said in two rooms: the discount goes to the one said last before it.
+    ["Kitchen. Fit door £100. Bathroom. Fit door £200. Knock £10 off the door.", [10000, null, null]],
   ])("%s", async (text, prices) => {
     const proposal = await extractCaptureFixture(sourceId, text, "sq-st-04-named");
     const reader = readSpokenJob(sourceId, text);
