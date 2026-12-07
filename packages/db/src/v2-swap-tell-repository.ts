@@ -36,8 +36,12 @@ export class SwapTellError extends Error {
 type Row = { jobId: string; requestDigest: string; actor: string; workday: string; outcome: SwapTellOutcome };
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
-const longDate = (date: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric",
-  month: "long", year: "numeric" }).format(new Date(`${date}T00:00:00Z`));
+// "Friday 11 December 2026", built from parts: ICU versions differ on the comma after the weekday.
+const longDate = (date: string) => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric",
+    month: "long", year: "numeric" }).formatToParts(new Date(`${date}T00:00:00Z`)).map(part => [part.type, part.value]));
+  return `${parts.weekday} ${parts.day} ${parts.month} ${parts.year}`;
+};
 /** The customer's question: the day and the task, nothing priced. */
 export const accessQuestion = (date: string, title: string) =>
   `We now plan ${title.trim().slice(0, 200)} on ${longDate(date)}. How can we get in that day?`;
