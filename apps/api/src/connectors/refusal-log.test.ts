@@ -3,7 +3,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ConnectorRefusalRecordV1 } from "@jobguard/core";
-import { REFUSAL_NOTE_BUDGET_MS, SyntheticConnectorInbound, type ConnectorInput, type ConnectorRefusalLog, type ConnectorSecretStore } from "./inbound.js";
+import { PostgresConnectorRefusalLog, REFUSAL_NOTE_BUDGET_MS, SyntheticConnectorInbound, type ConnectorInput, type ConnectorRefusalLog, type ConnectorSecretStore } from "./inbound.js";
 import { FictionalMachineConnection, MACHINE_PATH, PostgresMachineRefusalLog, machineSigningBytes, type MachineAuthority, type MachineRefusalLog, type MachineRequest } from "./machine.js";
 
 const config = { CONNECTOR_CONFIG_VERSION: "connector-environment.v1", JOBGUARD_ENV: "synthetic_demo",
@@ -108,16 +108,36 @@ describe("EP-D6b refusal notes are bounded (#1252 Codex P2)", () => {
     expect(p.notes).toHaveLength(1); expect(m.notes).toHaveLength(1);
     expect(Date.now() - started).toBeLessThan(REFUSAL_NOTE_BUDGET_MS * 2 + 1_000);
   });
-  it("the Postgres machine log drops notes past its waiting capacity instead of queueing them", async () => {
-    const release: Array<() => void> = [];
-    const query = vi.fn(() => new Promise(resolve => release.push(() => resolve({ rows: [] }))));
-    const log = new PostgresMachineRefusalLog({ query } as never, 2);
-    const record: ConnectorRefusalRecordV1 = { transport: "machine", reason: "SIGNATURE_INVALID", event_id: null, body_sha256: null, body_bytes: null };
-    const first = [log.note(randomUUID(), "t", record), log.note(randomUUID(), "t", record)];
-    await log.note(randomUUID(), "t", record); // third returns at once: dropped, not queued
-    expect(query).toHaveBeenCalledTimes(2);
-    release.forEach(r => r()); await Promise.all(first);
-    await expect(Promise.race([log.note(randomUUID(), "t", record), Promise.resolve("queued")])).resolves.toBe("queued");
-    expect(query).toHaveBeenCalledTimes(3); // capacity frees once the earlier notes finish
-  });
+  const logs = {
+    machine: (query: unknown, capacity: number) => new PostgresMachineRefusalLog({ query } as never, capacity),
+    push: (query: unknown, capacity: number) => new PostgresConnectorRefusalLog({ query } as never, capacity),
+  };
+  const record: ConnectorRefusalRecordV1 = { transport: "machine", reason: "SIGNATURE_INVALID", event_id: null, body_sha256: null, body_bytes: null };
+  const pushRecord: ConnectorRefusalRecordV1 = { ...record, transport: "push_webhook" };
+  for (const [name, make] of Object.entries(logs)) {
+    const rec = name === "push" ? pushRecord : record;
+    it(`the Postgres ${name} log drops notes past its waiting capacity instead of queueing them`, async () => {
+      const release: Array<() => void> = [];
+      const query = vi.fn(() => new Promise(resolve => release.push(() => resolve({ rows: [] }))));
+      const log = make(query, 2);
+      const first = [log.note(randomUUID(), "t", rec), log.note(randomUUID(), "t", rec)];
+      await log.note(randomUUID(), "t", rec); // third returns at once: dropped, not queued
+      expect(query).toHaveBeenCalledTimes(2);
+      release.forEach(r => r()); await Promise.all(first);
+      await expect(Promise.race([log.note(randomUUID(), "t", rec), Promise.resolve("queued")])).resolves.toBe("queued");
+      expect(query).toHaveBeenCalledTimes(3); // capacity frees once the earlier notes finish
+    });
+    it(`the Postgres ${name} log frees a slot when its query is rejected`, async () => {
+      const fail: Array<(e: Error) => void> = [];
+      const query = vi.fn(() => new Promise((_resolve, reject) => fail.push(reject)));
+      const log = make(query, 1);
+      const held = log.note(randomUUID(), "t", rec);
+      await log.note(randomUUID(), "t", rec); // full: dropped
+      expect(query).toHaveBeenCalledTimes(1);
+      fail[0]!(new Error("fixture: database refused"));
+      await expect(held).rejects.toThrow("fixture: database refused"); // the caller's bounded note swallows it
+      void log.note(randomUUID(), "t", rec).catch(() => undefined);
+      expect(query).toHaveBeenCalledTimes(2); // the rejected note's slot was freed
+    });
+  }
 });
