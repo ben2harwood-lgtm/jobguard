@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-q15": {
+      "branches": [
+        "claude/ep-q15-s2upkz"
+      ],
+      "note": "A3 Q15 R1 release test (docs/contracts/extra-claim-export-v1.md section 3): with no scheduler process running, an overdue company step reads as overdue in app.xa_queue and as waiting with its age in the work list, and time passing writes no row for the tenant (no outbound message, outcome, step, escalation, receipt or audit). Test only.",
+      "allow": [
+        "packages/db/test/extra-no-scheduler.integration.test.ts"
+      ]
+    }
+  }
+}
