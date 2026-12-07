@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readSpokenJob } from "../../context-reader.js";
 import { savedQuote, type StressCase } from "./saved.js";
 
 // SQ-ST-09 (coordinator ruling, 7 Dec): a count above one said with a price and no each, per, lot, "all in" or
@@ -50,6 +51,8 @@ describe("SQ-ST-09 count rules", () => {
     // Pre-review #1311 P1-2: "total", "together" and "set" inside the work are not lot words.
     ["Fit three total blackout blinds, forty quid.", "each or for all"],
     ["Fit two radiators and pipe them together, £300.", "each or for all"],
+    // Desktop review #1311 P1: "all together" describing the pipework is not a lot word.
+    ["Fit two radiators and pipe them all together, £300.", "each or for all"],
     ["Fit three blinds in the set of rooms, forty quid.", "each or for all"],
   ])("asks and keeps no price: %s", async (text, asked) => {
     const got = await read(text);
@@ -74,7 +77,21 @@ describe("SQ-ST-09 count rules", () => {
     // Pre-review #1311 P2: priced twins of the moved RV-01 pins.
     ["Paint walls £200 if dry, then fit the door £300.", 30000],
     ["Move two sockets £300 for both.", 30000],
+    ["Fit two radiators, £300 all together.", 30000],
   ] as const)("keeps the price when it says which: %s", async (text, pence) => {
     expect((await read(text)).totals).toContain(pence);
+  });
+});
+
+describe("SQ-ST-09 in both readers (desktop review #1311)", () => {
+  it("asks for the pipework wording in Reader A too", () => {
+    const job = readSpokenJob("s", "Fit two radiators and pipe them all together, £300. Paint the hall, £100.");
+    expect(JSON.stringify(job.questions)).toMatch(/each or for all/u);
+    expect(job.lines.map(line => line.unitPricePence.value)).not.toContain(30000);
+  });
+  it("never carries an earlier job's count onto a job of its own", async () => {
+    const got = await savedQuote("Fit two doors, then paint the hall for £100. Replace the tap for £60.");
+    expect(got.lines.map(line => line.total)).toContain(10000);
+    expect(got.questions.join(" / ")).not.toMatch(/each or for/u);
   });
 });

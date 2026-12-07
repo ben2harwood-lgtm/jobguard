@@ -912,7 +912,7 @@ export const gluedPrice = /\b(?:pounds|quid|pence)\p{L}|£\s?\d[\d,.]*(?!(?:k|m|
 /** RT-FIX-21 repair 5 (#1132 P1-5): count words other than a number ("sockets x3", "a pair of", "both", "a dozen"). */
 // #1132 pre-review 7309821189 P1-7: the multiplication sign and "times" are counts too ("×3", "3 times").
 // SQ-ST-09: words that say a price is for the whole lot ("for the lot", "all in", "the pair", "for both", "in total").
-export const lotSaid = new RegExp(`\\b(?:(?:for\\s+)?the\\s+(?:lot|pair|both|whole\\s+lot)|all[\\s-]+in|altogether|all\\s+together|in\\s+total|(?:the|a)\\s+total(?:\\s+of)?(?=\\s*(?:[£\\d,.]|$|${numberWord}|a\\s+hundred))|(?:that['’]?s|so|comes\\s+to)\\s+(?:a\\s+)?total|for\\s+(?:both|all|the\\s+(?:two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+))(?:\\s+of\\s+(?:them|those))?|all\\s+(?:of\\s+them|(?:two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+))|between\\s+them)\\b`, "iu");
+export const lotSaid = new RegExp(`\\b(?:(?:for\\s+)?the\\s+(?:lot|pair|both|whole\\s+lot)|all[\\s-]+in|(?<!\\b(?:them|it|those|these|they|everything|both|pipes?|parts|bits|pieces)\\s{1,3})(?:altogether|all\\s+together)|in\\s+total|(?:the|a)\\s+total(?:\\s+of)?(?=\\s*(?:[£\\d,.]|$|${numberWord}|a\\s+hundred))|(?:that['’]?s|so|comes\\s+to)\\s+(?:a\\s+)?total|for\\s+(?:both|all|the\\s+(?:two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+))(?:\\s+of\\s+(?:them|those))?|all\\s+(?:of\\s+them|(?:two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+))|between\\s+them)\\b`, "iu");
 // SQ-ST-09: a count above one said for the work ("four window boards", "there's four of them", "two niches"). A label
 // ("Item two", "Bedroom 3", "Point two"), a size ("3 bed", "2 coats", "4 metres", "2 days") or an amount is not a count.
 const manyCount = new RegExp(`(?<![\\p{L}\\d.,£/:×-])(?<!(?:\\b[x×]|\\bby)\\s{1,4})(?<!(?:hundred|hunner|thousand|grand|point)(?:\\s{1,4}and)?[\\s-]{1,4})(\\d{1,4}|${numberWord}(?:[\\s-]+${numberWord})?)\\s+(?!(?:${numberWord}|hundred|hunner|hun|thousand|thou|grand|pounds?|layers?|passes|tins?|off|percent|%|gang|panel(?:led)?|core|pin|port|burner|ring|seater|tier|step\\s+ladder|separate|different|jobs?|quotes?|things|bits|trips|options|ways|lots|kids|children|dogs?|cats?|people|men|lads|of\\s+us|quid|k|p|pence|storey|story|coats?|days?|hours?|weeks?|months?|years?|nights?|visits?|met(?:re|er)s?|m|m2|mm|cm|sq|square|linear|foot|feet|ft|inch(?:es)?|percent|per|point|am|pm|o['’]?clock|x|by|to|or|and|a|an|in|at|for|quid|times|weeks?|sided|piece|part|way|bar|kw|amp|amps|mil|litres?|kg|tonnes?|bags?\\s+of)(?![\\p{L}]))\\p{L}`, "giu");
@@ -1128,7 +1128,13 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const before = text.slice(Math.max(0, chunk.start - 80), chunk.start);
         // A sentence ends at ". ! ? ; or a new line", never at the point inside "£1,200.50".
         const leadIn = before.slice(Math.max(0, ...[...before.matchAll(/[.!?;\n](?!\d)/gu)].map(end => end.index + 1)));
-        const sharedCount = leadIn.trim() !== "" && !amounts(leadIn).length && !mentionedAmounts(leadIn).length && saysMany(leadIn);
+        // Desktop review #1311 P2: a job of its own ("then paint the hall for £100") never takes an earlier job's count.
+        const lead = chunk.value.slice(0, rate ? rate.at : chunk.value.length).replace(/^[\s,]*(?:(?:and|then|also|next)\s+)+/iu, "");
+        const ownWork = spokenVerb.test(lead) && (lead.replace(/^(?:supply\s+and\s+fit|supply\s+only|fit\s+only|re-?\p{L}+|\p{L}+)(?:\s+(?:and|&)\s+\p{L}+)?/iu, "")
+          .match(/\p{L}{3,}/gu) ?? []).some(word => !/^(?:for|the|and|only|each|supply|fit|fitted|supplied|pounds?|quid|cost|costs|price|that['’]?s|its|is|are|was|about|included|including|inc|incl)$/iu.test(word))
+          // …and the count was said with a job of its own ("Fit two doors, then paint the hall"), not a room ("Three bedrooms, skim the ceilings").
+          && spokenVerb.test(leadIn.replace(/^[\s,.;!?]*(?:(?:and|then|also|next|so|right)[\s,]+)*/iu, ""));
+        const sharedCount = !ownWork && leadIn.trim() !== "" && !amounts(leadIn).length && !mentionedAmounts(leadIn).length && saysMany(leadIn);
         const countOpen = !atRate && !!rate && !each && !measured && (!!counted && counted.count > 1 || !counted && (saysMany(chunk.value.slice(0, rate.at)) || sharedCount || /^[\s,]*(?:there['’]?s|there\s+are)\s/iu.test(after) && saysMany(after))) && !lotSaid.test(chunk.value);
         if (atRate) questions.push(question(`Check “${kept.slice(0, 200)}”: is ${rate!.value} for each or for all of them? Confirm before quoting.`));
         else if (countOpen) {
