@@ -1,6 +1,6 @@
 K6A (RED) — local inbound address and routing
 
-2173 is installed only by tools/v2/bootstrap.mjs after the checked 2001 V2
+2184 is installed only by tools/v2/bootstrap.mjs after the checked 2001 V2
 retargeting migration. It is deliberately outside the shared migrate() runner:
 normal environments and the predecessor purchase-order audit installation do
 not acquire these tables. The purchase-order audit suite needs no shared-schema
@@ -32,7 +32,7 @@ conflicting or foreign references wait. Body text and attachment bytes are not
 stored. Missing/invalid fixture IDs and attachment metadata produce needs_k6b.
 No real provider, files, AI, outbound delivery, stock effect or production route.
 
-Proof specification: tools/v2/migration-proofs/2173_v2_inbound_mail.json.
+Proof specification: tools/v2/migration-proofs/2184_v2_inbound_mail.json.
 Real PostgreSQL, full seeded suite, Playwright at 360/1280 and Mac phone-mode
 execution remain required outside the builder sandbox; this note is not a pass.
 
@@ -55,7 +55,8 @@ nullable and whose firm_key is NOT NULL; every other direct table must still joi
 
 Renumbered 2072 -> 2132 on 6 Dec 2026 (planner register; base highest 2125).
 
-2173 also replaces 2106's app.v2_audit_event_firm with one added branch: an inbound_mail audit event resolves to its inbox item's (or address command's) firm_key, so 2106 shows it to its own firm and hides it from the others. The other branches are copied unchanged; the Q98 catalog test pins the branch list.
+2184 also replaces 2106's app.v2_audit_event_firm with one added branch: an inbound_mail audit event resolves to its inbox item's (or address command's) firm_key, so 2106 shows it to its own firm and hides it from the others. The other branches are copied unchanged; the Q98 catalog test pins the branch list.
 Renumbered 2132 -> 2143 on 6 Dec 2026 at landing (v2/main took 2135-2137; register next free after K3's 2142).
 Renumbered 2143 -> 2146 on 6 Dec 2026 after LP11 scope deadlock (2145) landed on v2/main.
 Renumbered 2146 -> 2173 on 7 Dec 2026 after E2 (2158/2159) landed on v2/main.
+Renumbered 2173 -> 2184 on 7 Dec 2026 after K8 (2176) landed on v2/main.

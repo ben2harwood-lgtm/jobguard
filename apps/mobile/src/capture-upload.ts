@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { offlineCaptureItemV1, planOfflineCaptureUploadV1, transitionOfflineCaptureV1 } from "@jobguard/core";
 import { inlineAttachmentV1, MobileClientError, type LocalData } from "./lifecycle-contracts";
-import { receiptFor, type EncryptedMediaStore } from "./encrypted-media";
+import { MediaRefusal, receiptFor, type EncryptedMediaStore } from "./encrypted-media";
 import type { NativeAuthority, WorkspaceDocument } from "./workspace-document";
 
 export interface NativeCaptureTransport {
@@ -31,6 +31,8 @@ const finalizeReply = z.object({ jobId: z.guid(), scopeItemId: z.guid().nullable
 const refusal = z.object({ outcome: z.enum(["conflict", "rejected", "retry"]) }).strict();
 // One bounded inline attachment fits at most three chunks. Use binary bytes on the injected port.
 const chunkBytes = 32 * 1024;
+// V2-B2C: a restarted server session (after the first expired) asks for 24 hours from the server's "now".
+const RESTART_LIFETIME_MS = 24 * 60 * 60 * 1000;
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 function decode(base64: string) {
  const length = base64.length * 3 / 4 - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
@@ -46,11 +48,12 @@ function decode(base64: string) {
  return bytes;
 }
 
-export function captureViews(data: LocalData) {
+/** `unreadableId`: the item a send just found unreadable, shown as "Can't be sent: throw away?" (V2-B2C). */
+export function captureViews(data: LocalData, unreadableId: string | null = null) {
  return data.captures.map(({ item, upload }) => ({
   uploadId: item.uploadId, jobId: item.jobId, scopeItemId: item.scopeItemId, kind: item.kind,
   status: item.status, isServerProof: item.status === "verified", nextOffset: upload?.nextOffset ?? 0,
-  byteLength: item.byteLength,
+  byteLength: item.byteLength, cannotSend: item.uploadId === unreadableId,
  }));
 }
 
@@ -58,7 +61,7 @@ type DigestBytes = (bytes: Uint8Array<ArrayBuffer>) => Promise<string>;
 export class NativeCaptureUpload {
  constructor(private readonly document: WorkspaceDocument, private readonly authority: NativeAuthority,
   private readonly transport: NativeCaptureTransport, private readonly sha256: DigestBytes,
-  private readonly media?: EncryptedMediaStore) {}
+  private readonly media?: EncryptedMediaStore, private readonly uuid: () => string = () => globalThis.crypto.randomUUID()) {}
 
  /** Inline fixtures keep their original path; encrypted media is read one stored chunk at a time. */
  private async source(data: LocalData, uploadId: string) {
@@ -104,6 +107,9 @@ export class NativeCaptureUpload {
   const partition = this.document.partition;
   await this.authority.assertCurrent(partition);
   let verifiedMedia = false;
+  // V2-B2C: set when this item's encrypted key or bytes can't be read; the item is kept, never deleted for it.
+  let unreadable = false;
+  let leaseRefusal: MediaRefusal | null = null;
   const views = await this.document.transaction(async (data, checkpoint) => {
    const index = data.captures.findIndex(c => c.item.uploadId === uploadId);
    const capture = data.captures[index];
@@ -113,10 +119,17 @@ export class NativeCaptureUpload {
    // A verified encrypted photo becomes its receipt in the SAME write; bytes and key are deleted only after it commits.
    const settled = () => source?.encrypted && item.status === "verified" ? receiptFor(updated(), uploadId) : updated();
    const finish = () => { const next = settled(); verifiedMedia = next.media.some(m => m.mediaId === uploadId && m.state === "verified_receipt");
-    return { data: next, result: captureViews(next) }; };
+    return { data: next, result: captureViews(next, unreadable ? uploadId : null) }; };
    let source: Awaited<ReturnType<NativeCaptureUpload["source"]>> | null = null;
    if (item.status !== "local_only" && item.status !== "uploading") return finish();
-   source = await this.source(data, uploadId);
+   try { source = await this.source(data, uploadId); }
+   catch (error) { if (!(error instanceof MediaRefusal && error.code === "MEDIA_UNREADABLE")) throw error; unreadable = true; return finish(); }
+   // V2-B2C (decision 4): an encrypted photo is sent only under this run's server-confirmed sign-in check, inside
+   // 72 hours. Refused before anything is sent or saved, so the item stays queued exactly as it was.
+   if (source.encrypted) {
+    try { this.media!.assertSendLease(); }
+    catch (error) { if (!(error instanceof MediaRefusal)) throw error; leaseRefusal = error; return { data, result: [] }; }
+   }
    const currentClientSha256 = await source.sha256();
    let status: z.infer<typeof statusReply> | null = null;
    let checkedAtMs = 0;
@@ -135,10 +148,11 @@ export class NativeCaptureUpload {
     item = transitionOfflineCaptureV1(item, { type: "start_upload" });
     await saveProgress();
    }
-   const access = { version, uploadId, jobId: item.jobId };
    const send = async <T>(action: string, fields: object, schema: z.ZodType<T>) => {
     await this.authority.assertCurrent(partition);
     let reply: unknown;
+    // The server session is the item's own id unless the server expired it and a new one was started (V2-B2C).
+    const access = { version, uploadId: item.serverUploadId ?? uploadId, jobId: item.jobId };
     try { reply = await this.transport.transfer({ ...access, action, ...fields }); }
     catch { /* An unknown outcome keeps the same intent for status/replay. */ }
     await this.authority.assertCurrent(partition);
@@ -151,51 +165,70 @@ export class NativeCaptureUpload {
     const parsed = schema.safeParse(reply);
     return parsed.success ? parsed.data : null;
    };
-   if (upload.serverExpiresAtMs === null) {
-    const metadata = { scopeItemId: item.scopeItemId, clientSha256: item.clientSha256,
-     capturedAtMs: item.clientMetadata.deviceCapturedAtMs, byteLength: item.byteLength, contentType: item.contentType };
-    const begun = await send("begin", { ...metadata, expiresAtMs: upload.requestedExpiresAtMs }, beginReply);
-    if (!begun) return finish();
-    if (begun.uploadId !== uploadId || begun.jobId !== item.jobId || begun.expiresAtMs > upload.requestedExpiresAtMs ||
-      begun.scopeItemId !== metadata.scopeItemId || begun.clientSha256 !== metadata.clientSha256 ||
-      begun.capturedAtMs !== metadata.capturedAtMs || begun.byteLength !== metadata.byteLength || begun.contentType !== metadata.contentType) {
-     item = transitionOfflineCaptureV1(item, { type: "conflict" });
-     return finish();
-    }
-    upload = { ...upload, serverExpiresAtMs: begun.expiresAtMs };
-    await saveProgress();
-   }
-   const checked = await send("status", {}, checkedStatus);
-   if (!checked) return finish();
-   status = checked.status;
-   checkedAtMs = checked.checkedAtMs;
-   while (true) {
-    const step = plan();
-    if (step.step === "conflict") { item = transitionOfflineCaptureV1(item, { type: "conflict" }); break; }
-    upload = { ...upload, nextOffset: status.nextOffset };
-    if (step.step === "review") { item = transitionOfflineCaptureV1(item, { type: "server_rejected" }); break; }
-    await saveProgress();
-    if (step.step === "append") {
-     const bytes = await source.read(step.offset, step.offset + Math.min(step.byteLength, chunkBytes));
-     const end = step.offset + bytes.length;
-     const reply = await send("append", { offset: step.offset, bytes }, appendReply);
-     if (!reply || reply.nextOffset !== end) break;
-     status = { ...status, nextOffset: reply.nextOffset };
-     continue;
-    }
-    // The service quarantines only a complete file. Replay also recovers interruption during validation.
-    if (step.step === "finalize" || (step.step === "status" && status.nextOffset === item.byteLength)) {
-     const reply = await send("finalize", { commandId: upload.finalizeCommandId }, finalizeReply);
-     if (reply) {
-      const { jobId, scopeItemId, ...result } = reply;
-      item = transitionOfflineCaptureV1(item, jobId === item.jobId && scopeItemId === item.scopeItemId
-       ? { type: "server_finalized", result } : { type: "conflict" });
+   // At most one restart: a session the server let expire before the upload finished (V2-B2C).
+   for (let session = 0; session < 2; session++) {
+    if (upload.serverExpiresAtMs === null) {
+     const metadata = { scopeItemId: item.scopeItemId, clientSha256: item.clientSha256,
+      capturedAtMs: item.clientMetadata.deviceCapturedAtMs, byteLength: item.byteLength, contentType: item.contentType };
+     const begun = await send("begin", { ...metadata, expiresAtMs: upload.requestedExpiresAtMs }, beginReply);
+     if (!begun) return finish();
+     if (begun.uploadId !== (item.serverUploadId ?? uploadId) || begun.jobId !== item.jobId || begun.expiresAtMs > upload.requestedExpiresAtMs ||
+       begun.scopeItemId !== metadata.scopeItemId || begun.clientSha256 !== metadata.clientSha256 ||
+       begun.capturedAtMs !== metadata.capturedAtMs || begun.byteLength !== metadata.byteLength || begun.contentType !== metadata.contentType) {
+      item = transitionOfflineCaptureV1(item, { type: "conflict" });
+      return finish();
      }
+     upload = { ...upload, serverExpiresAtMs: begun.expiresAtMs };
+     await saveProgress();
     }
-    break;
+    const checked = await send("status", {}, checkedStatus);
+    if (!checked) return finish();
+    status = checked.status;
+    checkedAtMs = checked.checkedAtMs;
+    let expired = false;
+    while (true) {
+     const step = plan();
+     if (step.step === "conflict") { item = transitionOfflineCaptureV1(item, { type: "conflict" }); break; }
+     // V2-B2C: the server's own clock says the session expired with nothing confirmed (an expired session can't be
+     // finalized, so no object exists). The SAME item starts one new server session from byte 0: still one object.
+     if (step.step === "review" && step.reason === "expired" && status.state === "pending" && item.serverUploadId === undefined) { expired = true; break; }
+     upload = { ...upload, nextOffset: status.nextOffset };
+     if (step.step === "review") { item = transitionOfflineCaptureV1(item, { type: "server_rejected" }); break; }
+     await saveProgress();
+     if (step.step === "append") {
+      const bytes = await source.read(step.offset, step.offset + Math.min(step.byteLength, chunkBytes)).catch((error: unknown) => {
+       if (error instanceof MediaRefusal && error.code === "MEDIA_UNREADABLE") { unreadable = true; return null; }
+       throw error;
+      });
+      if (!bytes) break;
+      const end = step.offset + bytes.length;
+      const reply = await send("append", { offset: step.offset, bytes }, appendReply);
+      if (!reply || reply.nextOffset !== end) break;
+      status = { ...status, nextOffset: reply.nextOffset };
+      continue;
+     }
+     // The service quarantines only a complete file. Replay also recovers interruption during validation.
+     if (step.step === "finalize" || (step.step === "status" && status.nextOffset === item.byteLength)) {
+      const reply = await send("finalize", { commandId: upload.finalizeCommandId }, finalizeReply);
+      if (reply) {
+       const { jobId, scopeItemId, ...result } = reply;
+       item = transitionOfflineCaptureV1(item, jobId === item.jobId && scopeItemId === item.scopeItemId
+        ? { type: "server_finalized", result } : { type: "conflict" });
+      }
+     }
+     break;
+    }
+    if (!expired) return finish();
+    // The new session's lifetime runs from the server's "now" (checkedAtMs), never the phone's clock.
+    upload = { finalizeCommandId: guid.parse(this.uuid()), requestedExpiresAtMs: checkedAtMs + RESTART_LIFETIME_MS,
+     serverExpiresAtMs: null, nextOffset: 0 };
+    item = transitionOfflineCaptureV1(item, { type: "server_session_restarted", serverUploadId: guid.parse(this.uuid()) });
+    status = null;
+    await saveProgress();
    }
    return finish();
   });
+  if (leaseRefusal) throw leaseRefusal;
   // Receipt is durable at this point. A failed deletion is retried by EncryptedMediaStore.cleanup().
   if (verifiedMedia) await this.media?.cleanup().catch(() => undefined);
   return views;
