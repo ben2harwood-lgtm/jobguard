@@ -134,15 +134,39 @@ describe("K6B forwarded file checks", () => {
     expect(checkForwardedFile("image/jpeg", Buffer.from([0xff, 0xd8, 0xff, 0x00, 0xff, 0xd9]))).toMatchObject({ ok: false, reason: /incomplete or damaged/u });
     const noFrame = Buffer.from([0xff, 0xd8, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0x12, 0xff, 0xd9]);
     expect(checkForwardedFile("image/jpeg", noFrame)).toMatchObject({ ok: false, reason: /incomplete or damaged/u });
-    const webp = (chunk: string, size: number, total: number) => {
-      const file = Buffer.alloc(total);
-      file.write("RIFF", 0, "latin1"); file.writeUInt32LE(total - 8, 4); file.write("WEBP", 8, "latin1");
-      file.write(chunk, 12, "latin1"); file.writeUInt32LE(size, 16);
-      return file;
+    const chunk = (name: string, data: Buffer) => {
+      const head = Buffer.alloc(8); head.write(name, 0, "latin1"); head.writeUInt32LE(data.length, 4);
+      return Buffer.concat([head, data, Buffer.alloc(data.length % 2)]);
     };
-    expect(checkForwardedFile("image/webp", webp("VP8L", 10, 30))).toEqual({ ok: true, mediaType: "image/webp", pages: 1 });
-    expect(checkForwardedFile("image/webp", webp("VP8L", 100, 30))).toMatchObject({ ok: false, reason: /incomplete or damaged/u });
-    expect(checkForwardedFile("image/webp", webp("EXIF", 10, 30))).toMatchObject({ ok: false, reason: /incomplete or damaged/u });
-    expect(checkForwardedFile("image/webp", webp("VP8L", 10, 30).subarray(0, 24))).toMatchObject({ ok: false });
+    const webp = (...chunks: Buffer[]) => {
+      const body = Buffer.concat([Buffer.from("WEBP", "latin1"), ...chunks]), head = Buffer.alloc(8);
+      head.write("RIFF", 0, "latin1"); head.writeUInt32LE(body.length, 4);
+      return Buffer.concat([head, body]);
+    };
+    const lossless = chunk("VP8L", Buffer.from([0x2f, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    const lossy = chunk("VP8 ", Buffer.from([0, 0, 0, 0x9d, 0x01, 0x2a, 1, 0, 1, 0]));
+    const extended = chunk("VP8X", Buffer.alloc(10));
+    for (const file of [webp(lossless), webp(lossy), webp(extended, lossless)]) {
+      expect(checkForwardedFile("image/webp", file)).toEqual({ ok: true, mediaType: "image/webp", pages: 1 });
+    }
+    // Desktop Codex round 3: a header with no picture, a frame that doesn't start like one, or chunks that don't fit.
+    for (const file of [webp(extended), webp(chunk("VP8L", Buffer.alloc(10))), webp(chunk("EXIF", Buffer.alloc(10))),
+      webp(lossless, extended), webp(lossless).subarray(0, 24), Buffer.concat([webp(lossless), Buffer.alloc(4)])]) {
+      expect(checkForwardedFile("image/webp", file)).toMatchObject({ ok: false });
+    }
+  });
+  // Desktop Codex round 3: NUL is PDF whitespace, and a filter given by reference can hide a packed object stream.
+  it("reads names that end in NUL and refuses a stream whose filter or type is a reference", () => {
+    for (const name of ["OpenAction", "JavaScript", "JS"]) {
+      expect(checkForwardedFile("application/pdf", pdf(`${page} 5 0 obj << /${name}\0 6 0 R >> endobj`)))
+        .toMatchObject({ ok: false, reason: new RegExp(`active content \\(/${name}\\)`, "u") });
+    }
+    expect(checkForwardedFile("application/pdf", pdf(`${page} trailer << /Encrypt\0 9 0 R >>`))).toMatchObject({ ok: false, reason: /password/u });
+    const packed = deflateSync(Buffer.from("5 0 obj << /OpenAction << /S /JavaScript /JS (x) >> >> endobj", "latin1"));
+    const referenced = (dictionary: string) => Buffer.concat([Buffer.from(`%PDF-1.5\n4 0 obj << ${dictionary} /Length ${packed.length} >> stream\n`, "latin1"),
+      packed, Buffer.from(`\nendstream endobj\n9 0 obj /FlateDecode endobj\n${page}\n%%EOF`, "latin1")]);
+    expect(checkForwardedFile("application/pdf", referenced("/Type /ObjStm /Filter 9 0 R"))).toMatchObject({ ok: false, reason: /could not be checked/u });
+    expect(checkForwardedFile("application/pdf", referenced("/Type 9 0 R /Filter /FlateDecode"))).toMatchObject({ ok: false });
+    expect(checkForwardedFile("application/pdf", referenced("/Type\0/ObjStm\0/Filter\0/FlateDecode"))).toMatchObject({ ok: false, reason: /active content/u });
   });
 });

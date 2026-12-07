@@ -64,6 +64,9 @@ const filterNames = (dictionary: string): string[] | null => {
 const maxFlateRatio = 1032;
 const maxInflatedTotal = 64 * 1024 * 1024;
 
+// A /Filter or /Type given by reference ("/Filter 9 0 R") can't be read from the dictionary itself.
+const indirectEntry = /\/(?:Filter|Type)\s+\d+\s+\d+\s+R\b/u;
+
 /** An object stream is read only when it is plain or plain Flate; anything else can't be checked. */
 function readableObjectStream(dictionary: string): boolean {
   const names = filterNames(dictionary);
@@ -82,7 +85,8 @@ function inflatedStreams(text: string, bytes: Buffer): { texts: string[]; unread
     if (++count > maxStreams) return { texts, unreadableObjectStream, tooLarge: true };
     const dictionary = streamDictionary(text, match.index);
     const objectStream = /\/Type\s*\/ObjStm\b/u.test(dictionary);
-    if (objectStream && !readableObjectStream(dictionary)) {
+    if (indirectEntry.test(dictionary) || (objectStream && !readableObjectStream(dictionary))) {
+      // Any stream whose type or filter is only a reference could be a packed object stream we can't see into.
       unreadableObjectStream = true;
     } else if (filterNames(dictionary)?.includes("FlateDecode")) {
       // Only a Flate stream can be read; trying every other stream would cost a failed inflate each.
@@ -92,7 +96,7 @@ function inflatedStreams(text: string, bytes: Buffer): { texts: string[]; unread
       try {
         const out = inflateSync(bytes.subarray(start, end), { maxOutputLength: Math.max(1, left) });
         total += out.length;
-        texts.push(out.toString("latin1"));
+        texts.push(pdfText(out, true));
       } catch (error) {
         if ((error as { code?: string }).code === "ERR_BUFFER_TOO_LARGE") return { texts, unreadableObjectStream, tooLarge: true };
         total += Math.min(left, (end - start) * maxFlateRatio);
@@ -106,8 +110,16 @@ function inflatedStreams(text: string, bytes: Buffer): { texts: string[]; unread
   return { texts, unreadableObjectStream, tooLarge: false };
 }
 
+// PDF counts NUL as whitespace and JavaScript's \s doesn't, so names are scanned in a copy where NUL is a space.
+// A byte loop, since a regex replace over megabytes of NUL is far slower. The input buffer is copied, never changed.
+function pdfText(raw: Buffer, owned = false): string {
+  const copy = owned ? raw : Buffer.from(raw);
+  for (let at = 0; at < copy.length; at += 1) if (copy[at] === 0) copy[at] = 0x20;
+  return copy.toString("latin1");
+}
+
 function checkPdf(bytes: Buffer): ForwardedFileCheck {
-  const text = bytes.toString("latin1");
+  const text = pdfText(bytes);
   if (!/%%EOF\s*$/u.test(text.slice(-1024))) return refuse("This PDF is incomplete");
   if (/\/Encrypt\b/u.test(decodeName(text))) return refuse("This PDF is password protected");
   const streams = inflatedStreams(text, bytes);
@@ -141,11 +153,23 @@ function readableJpeg(bytes: Buffer): boolean {
   return false;
 }
 
-/** A WebP's RIFF size must be the file's, and its first chunk an image chunk that fits. */
+/** A WebP's RIFF size must be the file's, its chunks must tile it exactly, and it must hold a real VP8, VP8L or
+ * animation frame chunk: an extended-format header (VP8X) on its own has no picture in it. */
 function readableWebp(bytes: Buffer): boolean {
-  if (bytes.length < 30 || bytes.readUInt32LE(4) + 8 !== bytes.length) return false;
-  const chunk = bytes.toString("latin1", 12, 16), size = bytes.readUInt32LE(16);
-  return ["VP8 ", "VP8L", "VP8X"].includes(chunk) && size > 0 && 20 + size <= bytes.length;
+  if (bytes.length < 20 || bytes.readUInt32LE(4) + 8 !== bytes.length) return false;
+  let offset = 12, frame = false, first = true;
+  while (offset < bytes.length) {
+    if (offset + 8 > bytes.length) return false;
+    const chunk = bytes.toString("latin1", offset, offset + 4), size = bytes.readUInt32LE(offset + 4), data = offset + 8;
+    if (data + size > bytes.length) return false;
+    if (chunk === "VP8X" && !first) return false;
+    if (chunk === "VP8 ") frame ||= size >= 10 && bytes[data + 3] === 0x9d && bytes[data + 4] === 0x01 && bytes[data + 5] === 0x2a;
+    if (chunk === "VP8L") frame ||= size >= 5 && bytes[data] === 0x2f;
+    if (chunk === "ANMF") frame ||= size > 16;
+    first = false;
+    offset = data + size + (size % 2);
+  }
+  return frame && offset === bytes.length;
 }
 
 export function checkForwardedFile(declaredType: string, bytes: Buffer): ForwardedFileCheck {
