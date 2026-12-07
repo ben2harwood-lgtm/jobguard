@@ -63,7 +63,7 @@ describe("V2-E6 apply and tell application (fake repositories)", () => {
   it("binds the digest to the job and the whole command, and refuses a swap the check no longer proposes", async () => {
     await app().apply(job, command, now);
     await app().apply(job, { ...command, planVersion: 3 }, now);
-    const digests = apply.mock.calls.map(call => (call[3] as { digest: string }).digest);
+    const digests = apply.mock.calls.map((call: unknown[]) => (call[3] as { digest: string }).digest);
     expect(digests[0]).toBe(digests[1]);
     await expect(app().apply(job, { ...command, withTaskKey: "paint" }, now)).rejects.toMatchObject({ code: "WORK_PLAN_VERSION_CONFLICT" });
     await expect(app().apply(job, { ...command, planVersion: 2 }, now)).rejects.toMatchObject({ code: "WORK_PLAN_VERSION_CONFLICT" });
