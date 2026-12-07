@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { extractCaptureFixture } from "../capture.js";
+import { readSpokenJob } from "../context-reader.js";
+import { loadSqSt, wrongFigures } from "./sq-st-regression.js";
+
+// SQ-ST-05 (7 Dec stress test, app_wrong-f6): a price changed or left unsure after it was said ("£2,600. Hang on,
+// £2,800", "seventy pounds or was it ninety, I'll check", "Item two again, six hundred and fifteen") is never kept as
+// the first figure: the row stays with its price open and the builder is asked.
+const sourceId = "00000000-0000-4000-8000-000000000001";
+const cases = loadSqSt("SQ-ST-05-corrections.v1.json");
+
+describe("SQ-ST-05 a changed or unsure price is never kept as the first figure", () => {
+  it.each(cases.map(item => [item.id, item] as const))("%s", async (_id, item) => {
+    const wrong = await wrongFigures(item);
+    if (item.status === "open-finding") expect(wrong, `${item.id} now passes: change its status to pass`).not.toEqual([]);
+    else expect(wrong).toEqual([]);
+  });
+});
+
+const prices = async (text: string) => {
+  const proposal = await extractCaptureFixture(sourceId, text, "sq-st-05");
+  const reader = readSpokenJob(sourceId, text);
+  return [proposal.lines.map(line => line.unitPricePence.value), reader.lines.map(line => line.unitPricePence.value)];
+};
+
+describe("SQ-ST-05 changed prices ask; other remarks change nothing", () => {
+  it.each([
+    ["Combi boiler swap, two thousand six hundred pounds. Hang on, two thousand eight hundred, it's the bigger model. Power flush, three hundred and fifty pounds.", 260000],
+    ["Hang five internal doors at sixty-five pounds a door, or was it seventy, I'll check my sheet. Fit new skirting in the lounge, two hundred and forty pounds.", 6500],
+    ["Re-grout the shower, a hundred and ninety pounds. Replace cracked tiles, thirty pounds, or say forty, for the three of them.", 3000],
+  ])("%s", async (text, first) => {
+    for (const row of await prices(text)) expect(row).not.toContain(first);
+  });
+  it.each([
+    // A count or measure, a repeat and a figure for the lot keep every price.
+    ["Lay a gravel driveway, three thousand five hundred pounds. Edging along both sides, forty metres at twelve pounds a metre. No hang on, it's thirty metres, not forty.", [1200]],
+    ["Item one, skim the bedroom ceiling, three hundred and forty pounds. Item two, skim the box room walls, five hundred and sixty pounds. Item one again, the bedroom ceiling, that's three forty like I said.", [34000, 56000]],
+    ["Fit the worktop, three hundred pounds. Hang the door, eighty pounds. That's three eighty, call it three fifty for the lot.", [30000, 8000]],
+  ])("keeps: %s", async (text, kept) => {
+    for (const row of await prices(text)) for (const value of kept) expect(row).toContain(value);
+  });
+});
