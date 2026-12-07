@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEMO_TENANT_ID as tenantId } from "@jobguard/db";
 import { expect, test, type Page } from "@playwright/test";
 
 test.skip(!process.env.V2_TEST_ORIGIN, "Requires the embedded V2 launcher and real PostgreSQL.");
@@ -27,6 +26,12 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Verify code" }).click();
   await expect(page).toHaveURL(/\/practice-company$/u);
 }
+// The signed-in workspace's own tenant, as tools/v2/test/browser-session.mjs finds it, never a fixture constant.
+async function sessionTenant(page: Page) {
+  const tenantId = (await call<{ tenants?: { id: string }[] }>(page, "/api/session")).tenants?.[0]?.id;
+  expect(tenantId, "The session must name a tenant").toBeTruthy();
+  return tenantId!;
+}
 const card = (page: Page) => page.locator("#work-materials");
 async function capture(page: Page, state: string, width: number) {
   expect(await page.locator("#main").evaluate(main => main.scrollWidth)).toBeLessThanOrEqual(width);
@@ -41,7 +46,8 @@ test("D5B-M measurements to products to unsent enquiry, persisted with stale and
     if (url.origin !== baseURL || request.method() === "POST" && /\/(send|execute|order|payment)(\/|$)/u.test(url.pathname)) outbound.push(url.href);
   });
   await signIn(page);
-  const { jobs } = await call<{ jobs: { id: string; title: string }[] }>(page, `/api/jobs?tenantId=${tenantId}`);
+  const tenantId = await sessionTenant(page);
+  const { jobs } = await call<{ jobs: { id: string; title: string }[] }>(page, `/api/jobs?tenantId=${encodeURIComponent(tenantId)}`);
   const jobId = jobs.find(job => job.title === "Occupied-home kitchen splashback and hall decorating")!.id;
   const path = `/api/v2-backend/jobs/${jobId}/materials`;
   await page.goto(`/jobs/${jobId}/work`);
@@ -71,7 +77,10 @@ test("D5B-M measurements to products to unsent enquiry, persisted with stale and
     await expect(card(page).getByRole("status").filter({ hasText: "Material saved." })).toBeVisible();
     await page.reload();
     const row = card(page).getByRole("article").filter({ has: page.getByRole("heading", { name: `Fictional tiles ${width}`, exact: true }) });
-    await expect(row).toContainText("6 packs including allowance · 1 on site · 5 short");
+    // The card shows the allowance and the stock position as separate lines.
+    await expect(row.getByText("6 packs including allowance", { exact: true })).toBeVisible();
+    await expect(row.getByText(/^1 on site \(/u)).toBeVisible();
+    await expect(row.getByText(/^1 on site \(/u)).toContainText(" · 5 short");
     await expect(row).toContainText("Check compatible batch");
     await card(page).getByRole("button", { name: /^(View|Regenerate) enquiry$/u }).click();
     await expect(card(page).getByRole("region", { name: "Stock enquiry" })).toContainText("5 packs requested");
@@ -79,7 +88,7 @@ test("D5B-M measurements to products to unsent enquiry, persisted with stale and
     await row.getByRole("button", { name: `Edit material Fictional tiles ${width}` }).click();
     await row.getByLabel("Builder's corrected pack count (optional)").fill("8");
     await row.getByRole("button", { name: "Save material" }).click();
-    await expect(card(page).getByText("Out of date", { exact: true })).toBeVisible();
+    await expect(card(page).getByRole("status").getByText("Out of date", { exact: true })).toBeVisible();
     await row.getByRole("button", { name: `Edit material Fictional tiles ${width}` }).click();
     await row.getByLabel("Pack size", { exact: true }).fill("2");
     // Changing an input must retain, rather than silently re-approve, the builder's correction.
@@ -179,6 +188,7 @@ test("D5B-M measurements to products to unsent enquiry, persisted with stale and
 
 test("empty, problem and matching mock states at both widths", async ({ page }) => {
   await signIn(page);
+  const tenantId = await sessionTenant(page);
   const { jobId } = await call<{ jobId: string }>(page, "/api/jobs/capture", {
     contractVersion: "job_capture_v1", requested_tenant_id: tenantId, captureId: randomUUID(),
     fixtureId: "v2-d5b-browser", source: { kind: "text", text: "JOB: Fictional empty materials" },

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
+import { announceMeasurementSaved } from "./work-events";
 
 type Row = {
   scopeItemId: string;
@@ -120,6 +121,7 @@ export function Measurements({ jobId }: { jobId: string }) {
       replay.current = null;
       setEditing(null);
       setNotice(`Measurement saved for ${title(row)}.`);
+      announceMeasurementSaved(jobId);
       try {
         setRows((await request<{ items: Row[] }>(path)).items);
       } catch {

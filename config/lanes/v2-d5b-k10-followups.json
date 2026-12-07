@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-d5b-k10-followups": {
+      "branches": [
+        "claude/project-thread-trp08u-fu1"
+      ],
+      "note": "Review follow-ups after D5B #1275, K10 #1268 and G0 #1272 landed (no migration, not RED). Materials card re-reads when a measurement on the same job is saved (work-events.ts window event, sent by measurements.tsx), with a read-sequence guard from briefs.tsx so a stale read can't win; plain message for MATERIALS_EDITOR_REQUIRED. d5b browser spec uses the session tenant and exact quantity checks. K10 phone test uses the shared browser-session helper.",
+      "test": "apps/web/app/(designed)/jobs/[id]/work/work-events.test.ts",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/work/materials.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/measurements.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-events.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/work-events.test.ts",
+        "apps/web/e2e/v2-d5b.spec.mts",
+        "tools/v2/k10.phone.test.mjs"
+      ]
+    }
+  }
+}
