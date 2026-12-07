@@ -44,19 +44,26 @@ const deliveryRow = { deliveryId, jobId: job, batchId: id(8), status: "dead_lett
 type Answer = { status: number; json: object };
 /** A stateful fake of the one route: an accepted ack moves the row to "Acknowledged" for every later read, as the database does. */
 async function screen(page: Page, role: "finance" | "admin" | "owner", answers: Answer[] = []) {
-  const acks: Array<{ kind: "quarantine" | "delivery"; target: string; problem: string | null }> = [];
+  type Ack = { kind: "quarantine" | "delivery"; target: string; problem: string | null } | { kind: "inbound_rejection"; namespace: string; eventId: string };
+  const acks: Ack[] = [];
   const posts: unknown[] = [];
   await page.route("**/api/contractor/practice/acting-as", route => route.fulfill({ json: { state: "owner" } }));
   await page.route("**/api/contractor/connector-exceptions", async route => {
     if (route.request().method() === "POST") {
-      const body = route.request().postDataJSON() as { kind: "quarantine" | "delivery"; target: string; commandId: string };
+      const body = route.request().postDataJSON() as { kind: "quarantine" | "delivery"; target: string; commandId: string } | { version: "connector-exception-inbound-ack.v1"; namespace: string; eventId: string; commandId: string };
       posts.push(body);
       const answer = answers.shift();
       if (answer) return route.fulfill({ status: answer.status, json: answer.json });
+      if ("namespace" in body) {
+        acks.push({ kind: "inbound_rejection", namespace: body.namespace, eventId: body.eventId });
+        return route.fulfill({ json: { version: "connector-exception-inbound-ack.v1", ackId: id(100 + acks.length), namespace: body.namespace, eventId: body.eventId, recordedAt: at, replayed: false } });
+      }
       acks.push({ kind: body.kind, target: body.target, problem: body.kind === "delivery" ? "dead_letter" : null });
       return route.fulfill({ json: { version: "connector-exception-ack.v1", ackId: id(100 + acks.length), kind: body.kind, target: body.target, recordedAt: at, replayed: false } });
     }
-    const cleared = (kind: string, target: string) => acks.some(a => a.kind === kind && a.target === target);
+    const cleared = (kind: string, target: string) => acks.some(a => a.kind === kind && "target" in a && a.target === target);
+    const inbound = [{ bindingId: binding2, namespace: "fictional-erp-two", eventId: "evt-rejected-1", subject: "export-7", revision: 2, receivedAt: at }]
+      .filter(r => !acks.some(a => a.kind === "inbound_rejection" && a.namespace === r.namespace && a.eventId === r.eventId));
     const finance = role === "finance", wide = role === "owner" || role === "admin"; // contract: sync, staged, refusedIntake = owner/admin
     const quarantine = [quarantineRow].filter(r => !cleared("quarantine", r.quarantineId));
     const deliveries = [deliveryRow].filter(r => !cleared("delivery", r.deliveryId));
@@ -68,14 +75,16 @@ async function screen(page: Page, role: "finance" | "admin" | "owner", answers: 
       billingHeld: finance ? empty : null,
       quarantine: finance ? { count: quarantine.length, more: false, rows: quarantine } : null,
       deliveries: finance ? { count: deliveries.length, more: false, rows: deliveries } : null,
-      cleared: finance ? { count: acks.length, more: false, rows: acks.map((a, i) => ({ ackId: id(101 + i), kind: a.kind, target: a.target, namespace: null, eventId: null, clearedProblem: a.problem, actorMembershipId: member, recordedAt: at })) } : null,
+      cleared: finance ? { count: acks.length, more: false, rows: acks.map((a, i) => a.kind === "inbound_rejection"
+        ? { ackId: id(101 + i), kind: a.kind, target: null, namespace: a.namespace, eventId: a.eventId, clearedProblem: null, actorMembershipId: member, recordedAt: at }
+        : { ackId: id(101 + i), kind: a.kind, target: a.target, namespace: null, eventId: null, clearedProblem: a.problem, actorMembershipId: member, recordedAt: at }) } : null,
       // D6b: the refused-intake log is owner/admin only; rejected finance reports are finance only.
       refusedIntake: wide ? { count: 3, more: false,
         rows: [{ bindingId: binding, transport: "push_webhook", reason: "SIGNATURE_INVALID", eventId: "evt-refused-1", receivedAt: at },
           { bindingId: binding2, transport: "machine", reason: "AUTHORITY_MISMATCH", eventId: null, receivedAt: at },
           { bindingId: unlisted, transport: "push_api", reason: "SIGNATURE_INVALID", eventId: null, receivedAt: at }],
         overflow: [{ bindingId: binding2, day: "2026-12-05", reason: "SIGNATURE_INVALID", count: 3 }] } : null,
-      inboundRejected: finance ? { count: 1, more: false, rows: [{ bindingId: binding2, namespace: "fictional-erp-two", eventId: "evt-rejected-1", subject: "export-7", revision: 2, receivedAt: at }] } : null,
+      inboundRejected: finance ? { count: inbound.length, more: false, rows: inbound } : null,
     } });
   });
   await page.goto("/contractor/connector-exceptions");
@@ -120,6 +129,21 @@ test("finance acknowledges a delivery with a reason; it moves to Acknowledged an
   await expect(section(page, "Finance deliveries needing attention")).toContainText("Nothing here.");
   await expect(section(page, "Acknowledged")).toContainText(`Delivery ${deliveryId}`);
   await expect(section(page, "Billing quarantine")).toContainText("A billing movement arrived before its invoice.");
+});
+
+test("finance acknowledges a rejected export report; Acknowledged names its connection as well as the report", async ({ page }) => {
+  const { posts } = await screen(page, "finance");
+  const rejected = section(page, "Rejected by the finance system");
+  await rejected.getByLabel("Reason (stored only as a fingerprint)").fill("Re-sent in the fictional ledger");
+  await rejected.getByRole("button", { name: "Acknowledge" }).click();
+  await expect(page.getByRole("status")).toHaveText("Acknowledgement recorded");
+  await expect(rejected).toContainText("Nothing here.");
+  // #1255 Neon LATER: an event id alone is ambiguous across connections, so the row names both.
+  await expect(section(page, "Acknowledged")).toContainText("Rejected export report evt-rejected-1 from connection fictional-erp-two");
+  expect(posts).toEqual([expect.objectContaining({ version: "connector-exception-inbound-ack.v1", namespace: "fictional-erp-two", eventId: "evt-rejected-1", reason: "Re-sent in the fictional ledger" })]);
+  await page.reload();
+  await expect(page.getByRole("status")).toHaveText("Connector exceptions loaded");
+  await expect(section(page, "Acknowledged")).toContainText("Rejected export report evt-rejected-1 from connection fictional-erp-two");
 });
 
 test("refused acknowledgements say why, keep the row, and a retry after a refusal reuses the same command", async ({ page }) => {

@@ -116,7 +116,8 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
      d.actor_membership_id,d.decided_at FROM app.extra_entitlement_decision d
     WHERE d.tenant_id=$1 AND d.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR d.variation_id=$3)`, "t.variation_id,t.decision_number"],
   ["request_evidence", `SELECT l.request_id,l.item_count,
-     coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256) ORDER BY e.ordinal)
+     coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256,
+              'invalidated',(SELECT jsonb_build_object('reasonCode',i.reason_code,'invalidatedAt',to_char(i.invalidated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) FROM app.evidence_invalidation i WHERE (i.tenant_id,i.evidence_id)=(e.tenant_id,e.evidence_id))) ORDER BY e.ordinal)
       FROM app.extra_request_evidence e WHERE (e.tenant_id,e.request_id)=(l.tenant_id,l.request_id)),'[]'::jsonb) items
     FROM app.extra_request_evidence_list l WHERE l.tenant_id=$1 AND l.request_id IN(SELECT id FROM requests)`, "t.request_id"],
   ["export_lines", `SELECT l.id,l.extra_id,l.batch_id,l.approval_request_id,l.approved_net_pence,b.server_recorded_at exported_at FROM app.billing_export_line l
@@ -129,10 +130,11 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     AND NOT EXISTS(SELECT 1 FROM app.billing_allocation_run n WHERE n.tenant_id=r.tenant_id AND n.predecessor_id=r.id)`, "t.id"],
   ["allocations", `SELECT a.id,a.run_id,a.export_line_id,a.source_ref,a.rule,a.matched_extra_numerator::text n,a.matched_extra_denominator::text d,
      NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current,
-     r.server_recorded_at run_at,coalesce(r.projection->'held','[]'::jsonb) run_held,r.job_id run_job_id,r.source run_source,r.invoice_number run_invoice_number,a.external_invoice_line_id
+     r.server_recorded_at run_at,to_char(r.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') run_us,coalesce(r.projection->'held','[]'::jsonb) run_held,r.job_id run_job_id,r.source run_source,r.invoice_number run_invoice_number,a.external_invoice_line_id
     FROM app.contractor_receipt_line_allocation a JOIN app.billing_allocation_run r ON(r.tenant_id,r.id)=(a.tenant_id,a.run_id)
     WHERE a.tenant_id=$1 AND (r.job_id,r.source,r.invoice_number,a.external_invoice_line_id) IN(SELECT job_id,source,invoice_number,external_invoice_line_id FROM matches)`, "t.run_id,t.id"],
   ["billing_facts", `SELECT f.id,f.job_id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at,
+     to_char(f.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') recorded_us,
      f.payload->>'reconciliationId' reconciliation_id,f.payload->>'originalEventId' original_event_id,
      (SELECT coalesce(jsonb_agg(x->>'externalInvoiceLineId'),'[]'::jsonb) FROM jsonb_array_elements(coalesce(f.payload->'lineAdjustments','[]'::jsonb)) x) adjusted_lines
     FROM app.billing_fact f
@@ -154,20 +156,22 @@ function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[]) {
     return lineMatches.some(m => m.source_event_id === f.original_event_id && (f.adjusted_lines as string[]).includes(m.external_invoice_line_id as string));
   // The allocator records a movement under its reconciliation id (a movement without one is held and never allocated). The
   // observation must also have been accepted by that allocation run: recorded before it and not among the facts it held (a
-  // later observation reusing the id with different money is a conflict the importer holds).
+  // later observation reusing the id with different money is a conflict the importer holds). Times compare at the database's microsecond
+  // precision (recorded_us, run_us): a JavaScript Date keeps only milliseconds.
   return f.reconciliation_id !== null && lineAllocations.some(a => a.source_ref === f.reconciliation_id
-    && (f.server_recorded_at as Date).getTime() <= (a.run_at as Date).getTime()
+    && (f.recorded_us as string) <= (a.run_us as string)
     && !(a.run_held as { sourceEventId: string }[]).some(h => h.sourceEventId === f.source_event_id));
 }
 
 /**
  * The invoice fact a run's projected amounts were derived from. A fresh derivation needs exactly one valid invoice observation;
  * once a competing one arrives every later run only carries the earlier amounts forward. So the amounts belong to the earliest
- * valid invoice observation, and a line matched through any other observation has no projected amounts.
+ * valid invoice observation, and a line matched through any other observation has no projected amounts. Ordered at microsecond
+ * precision, so two observations within one millisecond are not left to the id tie-break.
  */
 function derivationInvoice(facts: Row[], m: Row) {
   return facts.filter(f => f.fact_type === "invoiced" && f.match_valid === true && f.job_id === m.job_id && f.source === m.source && f.invoice_number === m.invoice_number)
-    .sort((a, b) => (a.server_recorded_at as Date).getTime() - (b.server_recorded_at as Date).getTime() || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
+    .sort((a, b) => ((a.recorded_us as string) < (b.recorded_us as string) ? -1 : (a.recorded_us as string) > (b.recorded_us as string) ? 1 : 0) || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
 }
 
 async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], extra: string | null) {
@@ -305,7 +309,7 @@ function entitlementState(e: Extra) {
 /** The state without the classifier-only `reconsider` (it is `blocked` without the reprice part). */
 const publicState = ({ reconsider: _reconsider, ...rest }: ReturnType<typeof entitlementState>) => rest;
 const requestEvidenceOf = (r: Extra["requests"][number]) => r.evidence
-  ? { status: "recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision), items: r.evidence.items as { ordinal: number; role: "origin_photo"; evidenceId: string; sha256: string }[] }
+  ? { status: "recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision), items: r.evidence.items as { ordinal: number; role: "origin_photo"; evidenceId: string; sha256: string; invalidated: { reasonCode: "object_revoked"; invalidatedAt: string } | null }[] }
   : { status: "not_recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision) };
 
 function workInput(e: Extra, scope: Scope): ExtraWorkInput {
@@ -436,7 +440,7 @@ export class ExtraCommercialReadRepository {
         if (!c.open || (f.states !== undefined && !f.states.includes(c.state))) continue;
         const since = maxDate([raised, ...e.events.map(x => x.server_recorded_at as Date), ...e.bindings.map(b => b.server_recorded_at as Date),
           ...e.requests.flatMap(r => [r.server_recorded_at as Date, r.outcome_at as Date | null, ...r.steps.map(s => s.server_recorded_at as Date), ...r.escalations.map(x => x.fired_at as Date)]),
-          e.exportLine?.exported_at as Date | undefined, ...e.billingFacts.map(x => x.server_recorded_at as Date)]);
+          e.exportLine?.exported_at as Date | undefined, ...e.billingFacts.map(x => x.server_recorded_at as Date), ...e.decisions.map(d => d.decided_at as Date)]);
         items.push({ ...listItemBase(e, team), state: c.state, precedence: c.precedence, ownerRoles: [...c.ownerRoles], nextAction: c.nextAction,
           excludedMembershipIds: [...c.excludedMembershipIds], balance: c.balance, stateSince: since.toISOString(), ageSeconds: Math.max(0, Math.floor((now.getTime() - since.getTime()) / 1000)) });
       }

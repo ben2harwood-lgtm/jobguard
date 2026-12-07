@@ -265,6 +265,29 @@ describe("credits, reversals and part payments", () => {
     expect(await code(all(fin, b.s.jobId, b.s.extraId).entitlement())).toBe("PERMISSION_DENIED");
   }, 240_000);
 
+  it("compares billing times at the database's microsecond precision, not a millisecond Date", async () => {
+    const b = await billingWorld(c, 24000), fin = { id: b.session, ctx: b.ctx }, jobId = b.s.jobId;
+    const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
+    const payment = b.event("paid", { sourceEventId: "payment", effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 124000, vatPence: 24800, grossPence: 148800 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment]));
+    const paid = (await c.admin.query<{ id: string }>(`SELECT id FROM app.billing_fact WHERE job_id=$1 AND source_event_id='payment'`, [jobId])).rows[0]!.id;
+    const refs = async () => (await all(fin, jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref);
+    expect(await refs()).toContain(paid);
+    // Within one millisecond: every allocation run 100 µs into it, the payment observation 900 µs into it, so after every run. No run
+    // can have accepted a payment recorded after it; a millisecond comparison would call them equal and show the payment as allocated.
+    const ms = (await c.admin.query<{ t: Date }>(`SELECT date_trunc('milliseconds',max(server_recorded_at)) t FROM app.billing_allocation_run WHERE job_id=$1`, [jobId])).rows[0]!.t;
+    // The rows are immutable to every role; the fixture moves their times with triggers off, in one admin transaction.
+    const admin = await c.admin.connect();
+    try {
+      await admin.query("BEGIN");
+      await admin.query("SET LOCAL session_replication_role=replica");
+      await admin.query(`UPDATE app.billing_allocation_run SET server_recorded_at=$2::timestamptz+interval '100 microseconds' WHERE job_id=$1`, [jobId, ms]);
+      await admin.query(`UPDATE app.billing_fact SET server_recorded_at=$2::timestamptz+interval '900 microseconds' WHERE id=$1`, [paid, ms]);
+      await admin.query("COMMIT");
+    } finally { admin.release(); }
+    expect(await refs()).not.toContain(paid);
+  }, 240_000);
+
   it("round 4: a competing invoice observation for a second extra lends it none of the first extra's amounts, and a held payment observation stays out of history", async () => {
     const b = await billingWorld(c, 24000), fin = { id: b.session, ctx: b.ctx }, jobId = b.s.jobId;
     const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
@@ -308,6 +331,21 @@ describe("credits, reversals and part payments", () => {
     expect(refs).toContain(ids["payment"]!.id);
     expect(refs).not.toContain(ids["payment-dup"]!.id);
     expect(refs).not.toContain(ids["invoice-2"]!.id);
+    // Microsecond order, not the id tie-break: both invoice observations moved into one millisecond, the one with the LARGER id first, so a
+    // millisecond comparison (equal) would fall to the id order and pick the other. The earlier observation owns the projected amounts.
+    const [earlier, later] = [ids["invoice"]!, ids["invoice-2"]!].sort((x, y) => (x.id < y.id ? 1 : -1));
+    const ms = (await c.admin.query<{ t: Date }>(`SELECT date_trunc('milliseconds',min(server_recorded_at)) t FROM app.billing_fact WHERE job_id=$1`, [jobId])).rows[0]!.t;
+    const retime = await c.admin.connect();
+    try {
+      await retime.query("BEGIN");
+      await retime.query("SET LOCAL session_replication_role=replica");
+      await retime.query(`UPDATE app.billing_fact SET server_recorded_at=$2::timestamptz+interval '100 microseconds' WHERE id=$1`, [earlier.id, ms]);
+      await retime.query(`UPDATE app.billing_fact SET server_recorded_at=$2::timestamptz+interval '900 microseconds' WHERE id=$1`, [later.id, ms]);
+      await retime.query("COMMIT");
+    } finally { retime.release(); }
+    const owner = earlier.source_event_id === "invoice" ? b.s.extraId : extra2, other = owner === b.s.extraId ? extra2 : b.s.extraId;
+    expect((await all(fin, jobId, owner).claim()).billing.invoiceLines, "the earlier observation's extra keeps the amounts").toHaveLength(1);
+    expect((await all(fin, jobId, other).claim()).billing.invoiceLines, "the later observation's extra has none").toEqual([]);
   }, 240_000);
 });
 

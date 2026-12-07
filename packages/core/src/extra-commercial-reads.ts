@@ -363,7 +363,9 @@ const entitlementStateV1 = z.object({
 export const requestEvidenceListV1 = z.discriminatedUnion("status", [
   z.object({ status: z.literal("recorded"), requestId: uuid, requestRevision: z.number().int().positive(),
     items: z.array(z.object({ ordinal: z.number().int().min(1).max(3), role: z.enum(["origin_photo", "resident_confirmation", "basis_evidence"]), evidenceId: uuid,
-      sha256: z.string().regex(/^[0-9a-f]{64}$/u) }).strict()).max(3) }).strict(),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+      /** Set when the evidence object was invalidated after the request recorded it (an invalidated object is never recorded). */
+      invalidated: z.object({ reasonCode: z.enum(["object_revoked", "verification_invalid", "wrong_subject"]), invalidatedAt: z.iso.datetime() }).strict().nullable() }).strict()).max(3) }).strict(),
   z.object({ status: z.literal("not_recorded"), requestId: uuid, requestRevision: z.number().int().positive() }).strict(),
 ]);
 

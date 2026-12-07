@@ -270,8 +270,7 @@ export class ExtraApprovalRepository {
     const i = this.parse(extraPricingBasisQueryV1, raw), member = this.checkActor(context, actor), tenant = lc(context.tenantId);
     try {
       return await withTenant(this.pool, context, async db => {
-        const allowed = (await db.$client.query<{ allowed: boolean }>("SELECT app.xa_covers($1,ARRAY['surveyor','supervisor','commercial_manager'],$2,'job.read') IS NOT NULL AS allowed", [member, i.jobId])).rows[0];
-        if (!allowed?.allowed) throw new ExtraApprovalError("PERMISSION_DENIED");
+        await this.requireJobCover(db, member, i.jobId);
         const extra = (await db.$client.query("SELECT 1 FROM app.extra_origin WHERE tenant_id=$1 AND job_id=$2 AND variation_id=$3 AND job_track='contractor' AND provenance='command'", [tenant, i.jobId, i.extraId])).rowCount;
         if (!extra) throw new ExtraApprovalError("NOT_FOUND");
         const rows = (await db.$client.query<Record<string, unknown>>(`
@@ -347,13 +346,13 @@ export class ExtraApprovalRepository {
     const i = this.parse(requestEvidenceQueryV1, raw), member = this.checkActor(context, actor), tenant = lc(context.tenantId);
     try {
       return await withTenant(this.pool, context, async db => {
-        const allowed = (await db.$client.query<{ allowed: boolean }>("SELECT app.xa_covers($1,ARRAY['surveyor','supervisor','commercial_manager'],$2,'job.read') IS NOT NULL AS allowed", [member, i.jobId])).rows[0];
-        if (!allowed?.allowed) throw new ExtraApprovalError("PERMISSION_DENIED");
+        await this.requireJobCover(db, member, i.jobId);
         const extra = (await db.$client.query("SELECT 1 FROM app.extra_origin WHERE tenant_id=$1 AND job_id=$2 AND variation_id=$3 AND job_track='contractor' AND provenance='command'", [tenant, i.jobId, i.extraId])).rowCount;
         if (!extra) throw new ExtraApprovalError("NOT_FOUND");
         const rows = (await db.$client.query<{ request_id: string; request_revision: number; item_count: number | null; items: unknown; outcome: string | null; reason_code: string | null; note: string | null }>(
           `SELECT q.id request_id,q.request_revision,l.item_count,
-            coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256) ORDER BY e.ordinal)
+            coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256,
+              'invalidated',(SELECT jsonb_build_object('reasonCode',i.reason_code,'invalidatedAt',to_char(i.invalidated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) FROM app.evidence_invalidation i WHERE (i.tenant_id,i.evidence_id)=(e.tenant_id,e.evidence_id))) ORDER BY e.ordinal)
              FROM app.extra_request_evidence e WHERE (e.tenant_id,e.request_id)=(q.tenant_id,q.id)),'[]'::jsonb) items,
             o.kind outcome,o.reason_code,n.note
            FROM app.extra_approval_request q
