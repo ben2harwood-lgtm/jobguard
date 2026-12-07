@@ -199,3 +199,6 @@ export * from "./job-understanding.js";
 export * from "./price-book.js";
 // QW-4 snag list (V2-G1 brings it to JobGuard Ultimate).
 export * from "./snag.js";
+
+// V2-K10: builder-only recorded job profit.
+export * from "./v2-job-profit.js";
