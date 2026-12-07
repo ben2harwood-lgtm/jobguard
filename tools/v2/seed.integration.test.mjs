@@ -5210,6 +5210,8 @@ test("V2-K8: forced RLS, least privilege, second firm, wrong-job links and V2-on
     } finally { process.env.JOBGUARD_LOCAL_V2 = "1"; process.env.JOBGUARD_ENV = "synthetic_demo"; }
   }
   assert.ok(plan.tasks.length);
+});
+
 // V2-E2 replies. Added as its own block; earlier pieces' tests stay as they are.
 const replyCommand = fields => ({ version: "v2-fact-reply-command.v1", ...fields });
 const linkAnswer = (answer, commandId = randomUUID()) => ({ version: "v2-fact-reply-link.v1", commandId, answer });
