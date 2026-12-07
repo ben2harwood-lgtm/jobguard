@@ -1365,14 +1365,16 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       // "so £2,190, but I'll knock ten percent off": a whole said with a discount, condition or estimate stays open.
       // Desktop review #1314 round 3: a balance, an outstanding or remaining amount or a payment is never the work's whole.
       // Pre-review #1314 P2-2: "£420 labour plus £85 paint, so £505" is a whole; "plus", VAT or a deposit only after it is not.
-      // Desktop review #1314 round 5: nor is a figure said for more than this work ("so £500 for both rooms", "for the lot").
       && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|balance|outstanding|remaining|owing|owed|due|paid|leaves?|left)\b/iu.test(window.slice(Math.max(0, amount.index - 30), amount.index))
       // Desktop review #1314 round 2: "with VAT it comes to £192" is a gross figure; a whole said with VAT stays open.
       // Desktop review #1314 round 4: a deposit or payment said before it ("deposit £10, so £150 on completion") makes it
       // a staged payment, never the work's whole.
       && !paymentWords.test(window.slice(0, amount.index))
       && !/\bvat\b|\bv\.\s?a\.\s?t\b/iu.test(window.slice(0, amount.index)) && !grossVatBefore.test(window.slice(0, amount.index))
-      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|v\.\s?a\.\s?t|deposit|balance|outstanding|remaining|owing|owed|due|paid|left|to\s+pay|both|each|rooms|jobs|lot|everything|whole|together|altogether|house|job)\b/iu.test(window.slice(amount.index + amount.text.length))).at(-1);
+      && !/\b(?:off|discount|knock|less|minus|but|if|unless|depending|about|roughly|around|approx(?:imately)?|estimate|provisional|allow|or|plus|vat|v\.\s?a\.\s?t|deposit|balance|outstanding|remaining|owing|owed|due|paid|left|to\s+pay)\b/iu.test(window.slice(amount.index + amount.text.length))
+      // Desktop review #1314 rounds 5-6: never a figure said for more than this work, on either side of it ("so £500 for both
+      // rooms", "so for both rooms it comes to £500", "for the lot").
+      && !/\b(?:both|each|rooms|jobs|lot|everything|whole|together|altogether|house|job)\b/iu.test(window)).at(-1);
     for (const [other, row] of out.entries()) {
       // An earlier row this function already settled keeps its answer.
       if (other === index || other < index && row !== lines[other] || row.unitPricePence.value === null || row.unitPricePence.provenance.kind !== "extracted") continue;
@@ -1384,7 +1386,9 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       : { value: null, provenance: defaulted("Said in parts (labour, materials …); never one half") } };
     // Desktop review #1314 round 4: the excerpt is budgeted so the whole question fits the 500-character proposal limit.
     const partsAsk = "”. That price is said in parts (labour, materials …): what is the whole price for this work? Confirm before quoting.";
-    const quoted = [...window.trim()].slice(0, 500 - "You said “".length - partsAsk.length).join("");
+    // UTF-16 units, as the schema counts them, never splitting a surrogate pair (desktop review #1314 round 6 P2).
+    const excerpt = window.trim().slice(0, 500 - "You said “".length - partsAsk.length);
+    const quoted = /[\uD800-\uDBFF]$/.test(excerpt) ? excerpt.slice(0, -1) : excerpt;
     if (!whole && !asked.has(quoted)) {
       asked.add(quoted);
       ask(`You said “${quoted}${partsAsk}`);

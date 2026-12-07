@@ -152,9 +152,17 @@ describe("SQ-ST-07 desktop review round 5", () => {
   it.each([
     "Paint the hall £340. Paint the kitchen labour £120, paint’s £40, so £500 for both rooms.",
     "Paint the hall £340. Paint the kitchen labour £120, paint’s £40, so £500 for the whole house.",
+    // Round 6: the wider scope said before the figure.
+    "Paint the hall £340. Paint the kitchen labour £120, paint’s £40, so for both rooms it comes to £500.",
   ])("never promotes a total for more work: %s", async text => {
     const got = await savedQuote(text);
     expect(got.lines.map(line => line.total)).not.toContain(50000);
     expect(got.lines.map(line => line.total)).toContain(34000);
+  });
+  it("keeps a parts question with emoji inside the 500-unit limit", async () => {
+    const text = `Paint the kitchen ${"🔨".repeat(180)} labour £120, paint’s £40, so £160 minimum.`;
+    const proposal = await extractCaptureFixture("s", text, "sq-st-07-emoji");
+    for (const question of proposal.questions) expect(question.question.value.length).toBeLessThanOrEqual(500);
+    expect(proposal.lines.map(line => line.unitPricePence.value)).not.toContain(16000);
   });
 });
