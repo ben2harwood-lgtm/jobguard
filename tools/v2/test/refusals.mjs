@@ -50,6 +50,8 @@ export const builderGetRoutes = [
   { path: "/api/v2-backend/jobs/{jobId}/plan-clashes", expect: (body, { jobId }) => { assert.equal(body.version, "v2-plan-clashes.v1"); assert.equal(body.jobId, jobId); assert.ok(Array.isArray(body.tasks)); } },
   // V2-K2A: the builder's calendar link list.
   { path: "/api/jobs/{jobId}/calendar-feeds", expect: body => { assert.equal(body.environment, "synthetic_demo"); assert.ok(Array.isArray(body.feeds)); } },
+  // V2-E7: the builder's reminder list for unanswered reply requests.
+  { path: "/api/jobs/{jobId}/fact-reminders", expect: body => assert.ok(Array.isArray(body.reminders)) },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {
