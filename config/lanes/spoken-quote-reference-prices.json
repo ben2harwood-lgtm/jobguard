@@ -47,7 +47,17 @@
         "packages/ai/src/redteam/spoken-quote-reference-prices.test.ts",
         "packages/ai/src/redteam/spoken-withdrawn-work.test.ts",
         "packages/ai/src/room-words.ts",
-        "packages/core/src/job-understanding.ts"
+        "packages/core/src/job-understanding.ts",
+        "packages/ai/src/redteam/RT-05-speech-realism.test.ts",
+        "packages/ai/src/redteam/corpus/RT-05-speech-realism.v1.json",
+        "packages/ai/src/redteam/corpus/RT-07-injection.v1.json",
+        "packages/ai/src/redteam/q132-linear.test.ts",
+        "packages/ai/src/redteam/sq-st-03.test.ts",
+        "packages/ai/src/redteam/sq-st-04.test.ts",
+        "packages/ai/src/redteam/sq-st-05.test.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-03-allowances-and-ranges.v1.json",
+        "packages/ai/src/redteam/sq-st/SQ-ST-04-discounts.v1.json",
+        "packages/ai/src/redteam/sq-st/SQ-ST-05-corrections.v1.json"
       ]
     }
   }
