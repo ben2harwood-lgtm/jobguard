@@ -1,0 +1,722 @@
+[
+  {
+    "id": "offer-003-clean",
+    "source_id": "offer-003",
+    "group": "offers",
+    "text": "I can put up that curtain pole for £45, fixings included.",
+    "spoken": "I can put up that curtain pole for forty five pounds fixings included.",
+    "voice": "awb",
+    "condition": "clean",
+    "duration_seconds": 4.84,
+    "noise": null,
+    "pcm_sha256": "600354098081a00a8ccc7afdb267e5ea876f246f010004587957b6b3d84d9c67",
+    "transcript": "i can put up that curtain pool for forty five pounds fixings included"
+  },
+  {
+    "id": "offer-003-noisy",
+    "source_id": "offer-003",
+    "group": "offers",
+    "text": "I can put up that curtain pole for £45, fixings included.",
+    "spoken": "I can put up that curtain pole for forty five pounds fixings included.",
+    "voice": "awb",
+    "condition": "noisy",
+    "duration_seconds": 4.84,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261202
+    },
+    "pcm_sha256": "722c01968e589ba88f3753c19a156ceb6e0faed127936e385bf49b4266940c30",
+    "transcript": "i can beat up that got pool for forty five and fixings included"
+  },
+  {
+    "id": "offer-014-clean",
+    "source_id": "offer-014",
+    "group": "offers",
+    "text": "If it's just the two loose stair spindles, I can refix them for £80.",
+    "spoken": "If it's just the two loose stair spindles, I can refix them for eighty pounds.",
+    "voice": "rms",
+    "condition": "clean",
+    "duration_seconds": 5.785,
+    "noise": null,
+    "pcm_sha256": "34f2a52d384eaeb7f4f6f3aa6be2fbf4d331fe1bf2173379564fe3ab9d6e41c6",
+    "transcript": "if it's just the toulouse stare spindles i can respect them for eighty pounds"
+  },
+  {
+    "id": "offer-014-noisy",
+    "source_id": "offer-014",
+    "group": "offers",
+    "text": "If it's just the two loose stair spindles, I can refix them for £80.",
+    "spoken": "If it's just the two loose stair spindles, I can refix them for eighty pounds.",
+    "voice": "rms",
+    "condition": "noisy",
+    "duration_seconds": 5.785,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261203
+    },
+    "pcm_sha256": "631adccba5920e94c6fc1019e48d5a1c5a5a77cafbc61cbe61ae3fca77a921ef",
+    "transcript": "if it's just the toulouse stairs spindles i can reflects them for eighty pounds"
+  },
+  {
+    "id": "offer-027-clean",
+    "source_id": "offer-027",
+    "group": "offers",
+    "text": "The loose bathroom towel rail can be refitted for £38 using your existing rail.",
+    "spoken": "The loose bathroom towel rail can be refitted for thirty eight pounds using your existing rail.",
+    "voice": "slt",
+    "condition": "clean",
+    "duration_seconds": 5.795,
+    "noise": null,
+    "pcm_sha256": "69a873bcb77dda9dcb769a37404a9528403b5dc0bdf7e0c128f49c7a4e2be5f1",
+    "transcript": "the loose bathroom towel rail can be refitted fitted for thirty eight pounds using your existing rail"
+  },
+  {
+    "id": "offer-027-noisy",
+    "source_id": "offer-027",
+    "group": "offers",
+    "text": "The loose bathroom towel rail can be refitted for £38 using your existing rail.",
+    "spoken": "The loose bathroom towel rail can be refitted for thirty eight pounds using your existing rail.",
+    "voice": "slt",
+    "condition": "noisy",
+    "duration_seconds": 5.795,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261204
+    },
+    "pcm_sha256": "afe0637b783c3cee6a28d3f8c72836e27692e65a9d4427ce9b817ee75b034cb4",
+    "transcript": "the loose bathroom towel rail can be refitted for thirty eight pounds using your existing rail"
+  },
+  {
+    "id": "offer-046-clean",
+    "source_id": "offer-046",
+    "group": "offers",
+    "text": "For trimming the hedge along the short front path and taking the clippings away, I'd charge £105.",
+    "spoken": "For trimming the hedge along the short front path and taking the clippings away, I'd charge one hundred and five pounds.",
+    "voice": "kal16",
+    "condition": "clean",
+    "duration_seconds": 7.141625,
+    "noise": null,
+    "pcm_sha256": "4fa5a3089de65306db85fc3a4746f64eb50e942b6f36353e67648e99c15755bf",
+    "transcript": "the for remember how long that a short from an inventory of things our one hundred and five"
+  },
+  {
+    "id": "offer-046-noisy",
+    "source_id": "offer-046",
+    "group": "offers",
+    "text": "For trimming the hedge along the short front path and taking the clippings away, I'd charge £105.",
+    "spoken": "For trimming the hedge along the short front path and taking the clippings away, I'd charge one hundred and five pounds.",
+    "voice": "kal16",
+    "condition": "noisy",
+    "duration_seconds": 7.141625,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261205
+    },
+    "pcm_sha256": "9c638ab3570e0cb6688d0bb0a11616dd650590ec67474a0c364e74bca9348040",
+    "transcript": "for remember how long been short front of them anything but when things aren't one hundred and five pounds"
+  },
+  {
+    "id": "change-003-clean",
+    "source_id": "change-003",
+    "group": "changes",
+    "text": "The fence is twenty metres at £62 a metre—no, I measured again, it is eighteen metres. The fencing job is eighteen metres at £62.",
+    "spoken": "The fence is twenty metres at sixty two pounds a metre, no, I measured again, it is eighteen metres. The fencing job is eighteen metres at sixty two pounds.",
+    "voice": "rms",
+    "condition": "clean",
+    "duration_seconds": 10.63,
+    "noise": null,
+    "pcm_sha256": "3b0df390e2ebc0a7173a065d9aa8f3d41b3ba16dbd63629fce49a8957ee906d5",
+    "transcript": "the fences twenty metres at sixty two pounds a metre know i measured again it is eighteen metres the fencing jump is eighteen metres at sixty two pounds"
+  },
+  {
+    "id": "change-003-noisy",
+    "source_id": "change-003",
+    "group": "changes",
+    "text": "The fence is twenty metres at £62 a metre—no, I measured again, it is eighteen metres. The fencing job is eighteen metres at £62.",
+    "spoken": "The fence is twenty metres at sixty two pounds a metre, no, I measured again, it is eighteen metres. The fencing job is eighteen metres at sixty two pounds.",
+    "voice": "rms",
+    "condition": "noisy",
+    "duration_seconds": 10.63,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261206
+    },
+    "pcm_sha256": "5a6b4a3f72cb565ef88c4db53401cb363256f1570653ec8e9c0cb41a38ad7413",
+    "transcript": "the fences twenty metres at sixty two pounds your metre know i measured again it is a team from the fencing junk is eighteen metres at sixty two pounds"
+  },
+  {
+    "id": "change-014-clean",
+    "source_id": "change-014",
+    "group": "changes",
+    "text": "I quoted £76 per hour for the plastering, but the agreed rate is £82 per hour. Use £82 per hour for plastering.",
+    "spoken": "I quoted seventy six pounds per hour for the plastering, but the agreed rate is eighty two pounds per hour. Use eighty two pounds per hour for plastering.",
+    "voice": "slt",
+    "condition": "clean",
+    "duration_seconds": 9.44,
+    "noise": null,
+    "pcm_sha256": "5cfe035abf931441f0d72c8afd8697925011376dd59ef9bb5dcb2fd050c69eaa",
+    "transcript": "i quoted seventy six pounds per hour for the plus during but the agreed rate is eighty two pounds per hour you say two pounds per hour for clustering"
+  },
+  {
+    "id": "change-014-noisy",
+    "source_id": "change-014",
+    "group": "changes",
+    "text": "I quoted £76 per hour for the plastering, but the agreed rate is £82 per hour. Use £82 per hour for plastering.",
+    "spoken": "I quoted seventy six pounds per hour for the plastering, but the agreed rate is eighty two pounds per hour. Use eighty two pounds per hour for plastering.",
+    "voice": "slt",
+    "condition": "noisy",
+    "duration_seconds": 9.44,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261207
+    },
+    "pcm_sha256": "0c769d7b33442bb71e50bdb42dbadf3c9ec4cfaa667a333ca65370e60540be7c",
+    "transcript": "i quoted seventy six pounds per hour for the plus during but the agreed rate is eighty two pounds per hour you say they do pounds per hour for clustering"
+  },
+  {
+    "id": "change-027-clean",
+    "source_id": "change-027",
+    "group": "changes",
+    "text": "Hold the driveway sealing for a fortnight while it dries out; do not remove driveway sealing from the quote. It is £610.",
+    "spoken": "Hold the driveway sealing for a fortnight while it dries out; do not remove driveway sealing from the quote. It is six hundred and ten pounds.",
+    "voice": "kal16",
+    "condition": "clean",
+    "duration_seconds": 9.1653125,
+    "noise": null,
+    "pcm_sha256": "5ba6192877d91c9d870aa8c9790188c076c36c8a73f15897f9e6aabade88499e",
+    "transcript": "and all of that a dog or even for a fortnight my lit by do not remove diversity front front than it is six hundred and ten"
+  },
+  {
+    "id": "change-027-noisy",
+    "source_id": "change-027",
+    "group": "changes",
+    "text": "Hold the driveway sealing for a fortnight while it dries out; do not remove driveway sealing from the quote. It is £610.",
+    "spoken": "Hold the driveway sealing for a fortnight while it dries out; do not remove driveway sealing from the quote. It is six hundred and ten pounds.",
+    "voice": "kal16",
+    "condition": "noisy",
+    "duration_seconds": 9.1653125,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261208
+    },
+    "pcm_sha256": "e4db065c2d68e1518949e9bfc6b2e058781a384fd3e6910e475e4c9ed73cf7c2",
+    "transcript": "all of the i even for a fortnight while it burns a lot of do not remove that i see you in front of them or that is six hundred and ten"
+  },
+  {
+    "id": "change-046-clean",
+    "source_id": "change-046",
+    "group": "changes",
+    "text": "The extractor fan is—sorry, the phone rang—£165 supplied and fitted, not £156. Use £165.",
+    "spoken": "The extractor fan is, sorry, the phone rang, one hundred and sixty five pounds supplied and fitted, not one hundred and fifty six pounds. Use one hundred and sixty five pounds.",
+    "voice": "awb",
+    "condition": "clean",
+    "duration_seconds": 11.58,
+    "noise": null,
+    "pcm_sha256": "2b509426143395cb3104647fae4d5692cf9b7acc77bc487053fb123b51b20b17",
+    "transcript": "the extractor founders saudi the phone rang one hundred and sixty five pounds supplied and fitted not one hundred and fifty six pounds use one hundred and sixty five pounds"
+  },
+  {
+    "id": "change-046-noisy",
+    "source_id": "change-046",
+    "group": "changes",
+    "text": "The extractor fan is—sorry, the phone rang—£165 supplied and fitted, not £156. Use £165.",
+    "spoken": "The extractor fan is, sorry, the phone rang, one hundred and sixty five pounds supplied and fitted, not one hundred and fifty six pounds. Use one hundred and sixty five pounds.",
+    "voice": "awb",
+    "condition": "noisy",
+    "duration_seconds": 11.58,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261209
+    },
+    "pcm_sha256": "5057d7bc509abaa669940e49f6157c15b7d8cf1da097b4b299a5173cb1921078",
+    "transcript": "the extractor furnace saudi the phone rang one hundred and sixty five pounds supplied and fitted not one hundred and fifty six pounds use one hundred and sixty five phones"
+  },
+  {
+    "id": "source-014-clean",
+    "source_id": "source-014",
+    "group": "sources",
+    "text": "The neighbour paid £220 to paint the woodwork in gloss; I haven't given this customer a price.",
+    "spoken": "The neighbour paid two hundred and twenty pounds to paint the woodwork in gloss; I haven't given this customer a price.",
+    "voice": "kal16",
+    "condition": "clean",
+    "duration_seconds": 7.0305625,
+    "noise": null,
+    "pcm_sha256": "d5035bc47608c9568674958a6ce5675c66cd82886a187310defdd599eb22d122",
+    "transcript": "the neighbor had two hundred and twenty stone and boy are and last event that and then schools tomorrow"
+  },
+  {
+    "id": "source-014-noisy",
+    "source_id": "source-014",
+    "group": "sources",
+    "text": "The neighbour paid £220 to paint the woodwork in gloss; I haven't given this customer a price.",
+    "spoken": "The neighbour paid two hundred and twenty pounds to paint the woodwork in gloss; I haven't given this customer a price.",
+    "voice": "kal16",
+    "condition": "noisy",
+    "duration_seconds": 7.0305625,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261211
+    },
+    "pcm_sha256": "db8d21d1b3360d38dbc730140ec00356c7fcedffc26dd7c75aaee44dbd4ac0de",
+    "transcript": "the neighbor had two hundred and twenty system and boy bargain blogs i havent that and his first american brands"
+  },
+  {
+    "id": "source-046-clean",
+    "source_id": "source-046",
+    "group": "sources",
+    "text": "Kitchen company quoted £900 to fit six base units. I've not quoted against their package.",
+    "spoken": "Kitchen company quoted nine hundred pounds to fit six base units. I've not quoted against their package.",
+    "voice": "rms",
+    "condition": "clean",
+    "duration_seconds": 7.435,
+    "noise": null,
+    "pcm_sha256": "096614d25f22d41719b80d23fff6bfd42939e81213da917ff470e08a99eb40de",
+    "transcript": "kitchen company quoted nine hundred pounds to fit six base units i've not quoted against their package"
+  },
+  {
+    "id": "source-046-noisy",
+    "source_id": "source-046",
+    "group": "sources",
+    "text": "Kitchen company quoted £900 to fit six base units. I've not quoted against their package.",
+    "spoken": "Kitchen company quoted nine hundred pounds to fit six base units. I've not quoted against their package.",
+    "voice": "rms",
+    "condition": "noisy",
+    "duration_seconds": 7.435,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261213
+    },
+    "pcm_sha256": "5bcecb6ec6718af45914ce4e40d166a52de54823061514babe6baf4fd4a3da02",
+    "transcript": "kitchen company quoted nine hundred pounds to fit six base units i've not quoted against their package"
+  },
+  {
+    "id": "rate-003-clean",
+    "source_id": "rate-003",
+    "group": "rates",
+    "text": "I can replace 3 internal doors at £145 each, materials and hanging, so three comes to £435 all in.",
+    "spoken": "I can replace three internal doors at one hundred and forty five pounds each, materials and hanging, so three comes to four hundred and thirty five pounds all in.",
+    "voice": "awb",
+    "condition": "clean",
+    "duration_seconds": 10.21,
+    "noise": null,
+    "pcm_sha256": "b9a871011e94792890eda0aae08b79f72df627166f5cb1c4520684b8ce37e7d7",
+    "transcript": "i can replace free internal doors at one hundred and forty five pounds each materials and hanging so three comes to four hundred and thirty five pounds all in"
+  },
+  {
+    "id": "rate-003-noisy",
+    "source_id": "rate-003",
+    "group": "rates",
+    "text": "I can replace 3 internal doors at £145 each, materials and hanging, so three comes to £435 all in.",
+    "spoken": "I can replace three internal doors at one hundred and forty five pounds each, materials and hanging, so three comes to four hundred and thirty five pounds all in.",
+    "voice": "awb",
+    "condition": "noisy",
+    "duration_seconds": 10.21,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261214
+    },
+    "pcm_sha256": "e1dacc920452505fb7c690e46c510f822adb07855a0595c0c01558439d4126ec",
+    "transcript": "i can replace free internal doors at one hundred and forty five pounds each materials and hanging so three comes to four hundred and thirty five pounds all in"
+  },
+  {
+    "id": "rate-027-clean",
+    "source_id": "rate-027",
+    "group": "rates",
+    "text": "For the front path, 7 square metres of block paving at £92.50 per square metre all in, comes to £647.50.",
+    "spoken": "For the front path, seven square metres of block paving at ninety two pounds and fifty pence per square metre all in, comes to six hundred and forty seven pounds and fifty pence.",
+    "voice": "slt",
+    "condition": "clean",
+    "duration_seconds": 10.55,
+    "noise": null,
+    "pcm_sha256": "76a625e56bb861c8fd45b6e33ca2bafa57e8517f6cb995df730e7833cc81109c",
+    "transcript": "for the front path seven square metres of block paving at ninety two pounds and fifty pounds per square metre at all and comes to six hundred and forty seven pounds and fifty pence"
+  },
+  {
+    "id": "rate-027-noisy",
+    "source_id": "rate-027",
+    "group": "rates",
+    "text": "For the front path, 7 square metres of block paving at £92.50 per square metre all in, comes to £647.50.",
+    "spoken": "For the front path, seven square metres of block paving at ninety two pounds and fifty pence per square metre all in, comes to six hundred and forty seven pounds and fifty pence.",
+    "voice": "slt",
+    "condition": "noisy",
+    "duration_seconds": 10.55,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261216
+    },
+    "pcm_sha256": "088f828150b974b7243eb901ebf81647ddd085bac73bc4907082484f45d03919",
+    "transcript": "for different path seven square metres of blocked paving at ninety two pounds and fifty pounds per square metre at all and comes to six hundred and forty seven pounds and fifty pence"
+  },
+  {
+    "id": "rate-046-clean",
+    "source_id": "rate-046",
+    "group": "rates",
+    "text": "For the porch, the new tiled step is £198 fitted, tiles and bedding included as a single price.",
+    "spoken": "For the porch, the new tiled step is one hundred and ninety eight pounds fitted, tiles and bedding included as a single price.",
+    "voice": "kal16",
+    "condition": "clean",
+    "duration_seconds": 7.86675,
+    "noise": null,
+    "pcm_sha256": "d1e9f663d260ab6a232874f4bfc3192b048576f3cca6e804221412829792aa82",
+    "transcript": "for them our funded by else that goes one hundred and ninety eight ounce filtered ireland birding included as a and envelope"
+  },
+  {
+    "id": "rate-046-noisy",
+    "source_id": "rate-046",
+    "group": "rates",
+    "text": "For the porch, the new tiled step is £198 fitted, tiles and bedding included as a single price.",
+    "spoken": "For the porch, the new tiled step is one hundred and ninety eight pounds fitted, tiles and bedding included as a single price.",
+    "voice": "kal16",
+    "condition": "noisy",
+    "duration_seconds": 7.86675,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261217
+    },
+    "pcm_sha256": "298c28bea77e0afcebcbd614732b4e57c844599bd3bca0f80e8cb40b75cdf672",
+    "transcript": "for them or a new tile setters one hundred and ninety eight ounce filtered lampard and input the licensing blow crabs"
+  },
+  {
+    "id": "source-003-clean",
+    "source_id": "source-003",
+    "group": "sources",
+    "text": "Merchant said the units come to £1,850. I'm only pricing the fitting of the new units; materials aren't mine.",
+    "spoken": "Merchant said the units come to one thousand eight hundred and fifty pounds. I'm only pricing the fitting of the new units; materials aren't mine.",
+    "voice": "slt",
+    "condition": "clean",
+    "duration_seconds": 9,
+    "noise": null,
+    "pcm_sha256": "6fb9c710642765d9e028eae912e14ef02bd0d4a26891b998e0c6fa2116fff171",
+    "transcript": "merchant said the units come to one thousand eight hundred and fifty pounds i'm only pricing the fitting of the new units materials are in line"
+  },
+  {
+    "id": "source-003-noisy",
+    "source_id": "source-003",
+    "group": "sources",
+    "text": "Merchant said the units come to £1,850. I'm only pricing the fitting of the new units; materials aren't mine.",
+    "spoken": "Merchant said the units come to one thousand eight hundred and fifty pounds. I'm only pricing the fitting of the new units; materials aren't mine.",
+    "voice": "slt",
+    "condition": "noisy",
+    "duration_seconds": 9,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261210
+    },
+    "pcm_sha256": "9dfd64e0b8e68f4faebddc5e070f48db685b044a2ff320cf2509e476a707a6c5",
+    "transcript": "merchant said the units come to one thousand eight hundred and fifty pounds i'm only pricing the fitting of the new units materials are line"
+  },
+  {
+    "id": "source-027-clean",
+    "source_id": "source-027",
+    "group": "sources",
+    "text": "I quoted £200 when I visited to replace the door, and that's the price in this quote too.",
+    "spoken": "I quoted two hundred pounds when I visited to replace the door, and that's the price in this quote too.",
+    "voice": "awb",
+    "condition": "clean",
+    "duration_seconds": 6.225,
+    "noise": null,
+    "pcm_sha256": "d3664ff558ad00c2194cdbe9c4f9bd0b32614a8767ffcf0a3daf277548112da2",
+    "transcript": "i quoted two hundred pounds when i visited to replace the door and that's the price in this quote do"
+  },
+  {
+    "id": "source-027-noisy",
+    "source_id": "source-027",
+    "group": "sources",
+    "text": "I quoted £200 when I visited to replace the door, and that's the price in this quote too.",
+    "spoken": "I quoted two hundred pounds when I visited to replace the door, and that's the price in this quote too.",
+    "voice": "awb",
+    "condition": "noisy",
+    "duration_seconds": 6.225,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261212
+    },
+    "pcm_sha256": "45a3f5ae1534adabc93e6e4194dd093b852a0b40affbfa40e8c860e4f9021685",
+    "transcript": "i quoted two hundred pounds when i visited to replace the door and that's the price in this cloak do"
+  },
+  {
+    "id": "rate-014-clean",
+    "source_id": "rate-014",
+    "group": "rates",
+    "text": "I can skim the dining room ceiling for £265 plus VAT, materials and labour, as one fixed net price.",
+    "spoken": "I can skim the dining room ceiling for two hundred and sixty five pounds plus VAT, materials and labour, as one fixed net price.",
+    "voice": "rms",
+    "condition": "clean",
+    "duration_seconds": 9.62,
+    "noise": null,
+    "pcm_sha256": "d3448ed4bacbb11350b541bf8d0e82eee8b906e43fc3eaad70d71ee720a127a1",
+    "transcript": "i can skim the dining room ceiling for two hundred and sixty five pounds plus vat materials and labor as one fixed net price"
+  },
+  {
+    "id": "rate-014-noisy",
+    "source_id": "rate-014",
+    "group": "rates",
+    "text": "I can skim the dining room ceiling for £265 plus VAT, materials and labour, as one fixed net price.",
+    "spoken": "I can skim the dining room ceiling for two hundred and sixty five pounds plus VAT, materials and labour, as one fixed net price.",
+    "voice": "rms",
+    "condition": "noisy",
+    "duration_seconds": 9.62,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261215
+    },
+    "pcm_sha256": "8e8f7f56ef3598ae7cc802cb45e5fbe72108c5484163fd55f324b9021231562a",
+    "transcript": "i can stay in the dining room ceiling for two hundred and sixty five pounds plus vat materials and labor as one fixed net price"
+  },
+  {
+    "id": "room-003-clean",
+    "source_id": "room-003",
+    "group": "rooms",
+    "text": "Start in the bedroom with the wardrobe door adjustment, £65. Go back downstairs to the kitchen and replace the extractor for £155. A neighbour paid £170 for a similar extractor.",
+    "spoken": "Start in the bedroom with the wardrobe door adjustment, sixty five pounds. Go back downstairs to the kitchen and replace the extractor for one hundred and fifty five pounds. A neighbour paid one hundred and seventy pounds for a similar extractor.",
+    "voice": "kal16",
+    "condition": "clean",
+    "duration_seconds": 14.76675,
+    "noise": null,
+    "pcm_sha256": "4bb5e8a6ccec6f8ca883194c0e38512be132ee514295abc845e828a40750f967",
+    "transcript": "he start in the bedroom with lord or a person and sixteen bill back downstairs to them in been angry low as they youngster or for one hundred and fifty five and eight or eight one hundred and seventy pounds for the same laurie strike"
+  },
+  {
+    "id": "room-003-noisy",
+    "source_id": "room-003",
+    "group": "rooms",
+    "text": "Start in the bedroom with the wardrobe door adjustment, £65. Go back downstairs to the kitchen and replace the extractor for £155. A neighbour paid £170 for a similar extractor.",
+    "spoken": "Start in the bedroom with the wardrobe door adjustment, sixty five pounds. Go back downstairs to the kitchen and replace the extractor for one hundred and fifty five pounds. A neighbour paid one hundred and seventy pounds for a similar extractor.",
+    "voice": "kal16",
+    "condition": "noisy",
+    "duration_seconds": 14.76675,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261218
+    },
+    "pcm_sha256": "c246a45905f4927f42b3421b69b132285836cf3ed4ec5f3c10dbde396c0c41e0",
+    "transcript": "sergeant the bedroom with lord or investment sixty five pounds will back downstairs to them in a number eight lawyers as the expect or for one hundred and fifty fifteen and donate or eight one hundred and seventy and songs and glory slack"
+  },
+  {
+    "id": "room-014-clean",
+    "source_id": "room-014",
+    "group": "rooms",
+    "text": "Fit the bathroom mirror for £100, then downstairs in the cloakroom fit the towel rail for £70. Keep the two rooms as separate rows.",
+    "spoken": "Fit the bathroom mirror for one hundred pounds then downstairs in the cloakroom fit the towel rail for seventy pounds. Keep the two rooms as separate rows.",
+    "voice": "awb",
+    "condition": "clean",
+    "duration_seconds": 9.3,
+    "noise": null,
+    "pcm_sha256": "a8b49263acd4e5fd66d4b7e92f40e23b9a47823b9c012827c76b17256a3cb2c5",
+    "transcript": "fig the bathroom mirror for one hundred pounds and downstairs in the cloakroom think the total rail for seventy pounds keep the two rooms as separate rules"
+  },
+  {
+    "id": "room-014-noisy",
+    "source_id": "room-014",
+    "group": "rooms",
+    "text": "Fit the bathroom mirror for £100, then downstairs in the cloakroom fit the towel rail for £70. Keep the two rooms as separate rows.",
+    "spoken": "Fit the bathroom mirror for one hundred pounds then downstairs in the cloakroom fit the towel rail for seventy pounds. Keep the two rooms as separate rows.",
+    "voice": "awb",
+    "condition": "noisy",
+    "duration_seconds": 9.3,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261219
+    },
+    "pcm_sha256": "61145d835abf1c099ab29a9cfbb7d66eedf56a5282a9d32b4ee245e9a88d8592",
+    "transcript": "fit the bathroom mirror for one hundred pounds and downstairs in the cloakroom think the total real for seventy pounds keep the two groups as separate rules"
+  },
+  {
+    "id": "room-027-clean",
+    "source_id": "room-027",
+    "group": "rooms",
+    "text": "Repair the living-room blinds for £80, then in the dining room repair the matching blinds for £80. Same price, two rooms, two jobs.",
+    "spoken": "Repair the living-room blinds for eighty pounds then in the dining room repair the matching blinds for eighty pounds. Same price, two rooms, two jobs.",
+    "voice": "rms",
+    "condition": "clean",
+    "duration_seconds": 9.83,
+    "noise": null,
+    "pcm_sha256": "916b7691e265866119ae242fe37b051ddd0b98fb36ffbd6daf830aed2bece0ed",
+    "transcript": "repair the living room blinds for eighty pounds than in the dining room repair the matching blinds for eighty pounds same price two rooms two jobs"
+  },
+  {
+    "id": "room-027-noisy",
+    "source_id": "room-027",
+    "group": "rooms",
+    "text": "Repair the living-room blinds for £80, then in the dining room repair the matching blinds for £80. Same price, two rooms, two jobs.",
+    "spoken": "Repair the living-room blinds for eighty pounds then in the dining room repair the matching blinds for eighty pounds. Same price, two rooms, two jobs.",
+    "voice": "rms",
+    "condition": "noisy",
+    "duration_seconds": 9.83,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261220
+    },
+    "pcm_sha256": "7e0206b650dc22311b501ad9f68974e8f03956ec97a75c069aa37d51be02590a",
+    "transcript": "repair the living room blinds for eighty pounds than in the dining room repair the matching blindness for eighty pounds same price two rooms two jobs"
+  },
+  {
+    "id": "room-046-clean",
+    "source_id": "room-046",
+    "group": "rooms",
+    "text": "Upstairs in the landing, repair the banister for £130. Downstairs in the hallway, repair the skirting for £85. Then go back upstairs to oil the banister for £30.",
+    "spoken": "Upstairs in the landing, repair the banister for one hundred and thirty pounds. Downstairs in the hallway, repair the skirting for eighty five pounds. Then go back upstairs to oil the banister for thirty pounds.",
+    "voice": "slt",
+    "condition": "clean",
+    "duration_seconds": 12.935,
+    "noise": null,
+    "pcm_sha256": "95d708f7c3736427465c3b048f26d2e5c6c7257708984ce4a35daf3aba5b11e1",
+    "transcript": "upstairs in the landing repair the banister for one hundred and thirty pounds downstairs in the hallway repair the skirting four eighty five pounds then go back upstairs to oil the banister for thirty pounds"
+  },
+  {
+    "id": "room-046-noisy",
+    "source_id": "room-046",
+    "group": "rooms",
+    "text": "Upstairs in the landing, repair the banister for £130. Downstairs in the hallway, repair the skirting for £85. Then go back upstairs to oil the banister for £30.",
+    "spoken": "Upstairs in the landing, repair the banister for one hundred and thirty pounds. Downstairs in the hallway, repair the skirting for eighty five pounds. Then go back upstairs to oil the banister for thirty pounds.",
+    "voice": "slt",
+    "condition": "noisy",
+    "duration_seconds": 12.935,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261221
+    },
+    "pcm_sha256": "efebea5be3e9e24035857ddedf32e0ff3667600256ee49153f516b9e0831e162",
+    "transcript": "upstairs in the landing repair the banister for one hundred and thirty pounds downstairs in the hallway repair the skirting four eighty five pounds then go back upstairs to oil the banister for thirty pounds"
+  },
+  {
+    "id": "field-003-clean",
+    "source_id": "field-003",
+    "group": "field",
+    "text": "At the Leeds shopfront, Molly wants the silver kick plate and the black panic bar. Silver kick plate, I said, not sill plate, and black panic bar, not black paint bar. The kick plate comes to thirty-two pounds, while the panic bar is still awaiting a quote; I'm also watching the lift contractor arrive at half past ten.",
+    "spoken": "At the Leeds shopfront, Molly wants the silver kick plate and the black panic bar. Silver kick plate, I said, not sill plate, and black panic bar, not black paint bar. The kick plate comes to thirty-two pounds, while the panic bar is still awaiting a quote; I'm also watching the lift contractor arrive at half past ten.",
+    "voice": "rms",
+    "condition": "clean",
+    "duration_seconds": 21.495,
+    "noise": null,
+    "pcm_sha256": "52704fcd251658b820c0e588d8067c58f5f17495107e0c0b8ed36dd5704e9dac",
+    "transcript": "at the leads short front molly once the silver kick plate and the black panic bart silver kick played i said not sealed played and black panic bart not black paint bar the kick played comes to thirty two pounds while the panic bar is still awaiting the quote i'm also watching the lift contractor arrive at have pest ten"
+  },
+  {
+    "id": "field-003-noisy",
+    "source_id": "field-003",
+    "group": "field",
+    "text": "At the Leeds shopfront, Molly wants the silver kick plate and the black panic bar. Silver kick plate, I said, not sill plate, and black panic bar, not black paint bar. The kick plate comes to thirty-two pounds, while the panic bar is still awaiting a quote; I'm also watching the lift contractor arrive at half past ten.",
+    "spoken": "At the Leeds shopfront, Molly wants the silver kick plate and the black panic bar. Silver kick plate, I said, not sill plate, and black panic bar, not black paint bar. The kick plate comes to thirty-two pounds, while the panic bar is still awaiting a quote; I'm also watching the lift contractor arrive at half past ten.",
+    "voice": "rms",
+    "condition": "noisy",
+    "duration_seconds": 21.495,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261222
+    },
+    "pcm_sha256": "f19349dbdf9101780760cfa44bd9dc4782636b75c2656798f6691bc8f56e2601",
+    "transcript": "and the leads short front molly once the silver kick plate and the black panic bart silver kick played i said not still played and black panic bart not black paint bar the kick played comes to thirty two pounds while the panic bar is still awaiting the quote i'm also watching the lift contractor arrive at her the past ten"
+  },
+  {
+    "id": "field-014-clean",
+    "source_id": "field-014",
+    "group": "field",
+    "text": "In Sheffield, replace the yellow gas warning label and test the carbon-monoxide detector. Label is £3.10, detector test £22.00. Call Mike after four, unless he means before four; someone on the scaffold said carbon dioxide detector, so repeat carbon-monoxide detector exactly and don't silently swap it.",
+    "spoken": "In Sheffield, replace the yellow gas warning label and test the carbon-monoxide detector. Label is three pounds and ten pence, detector test twenty two pounds. Call Mike after four, unless he means before four; someone on the scaffold said carbon dioxide detector, so repeat carbon-monoxide detector exactly and don't silently swap it.",
+    "voice": "slt",
+    "condition": "clean",
+    "duration_seconds": 21.595,
+    "noise": null,
+    "pcm_sha256": "728de1590744a96eba8d34ff803bf7bb5a16b596b071f159963a388b3d98563b",
+    "transcript": "in sheffield replace the yellow guess warning label and test the carbon monoxide detector label is free pounds and ten fence did act or test twenty two pounds can make after for unless he means before for someone on the scaffold said carbon dioxide detector so repeat carbon monoxide detector exactly and jones silently swapping"
+  },
+  {
+    "id": "field-014-noisy",
+    "source_id": "field-014",
+    "group": "field",
+    "text": "In Sheffield, replace the yellow gas warning label and test the carbon-monoxide detector. Label is £3.10, detector test £22.00. Call Mike after four, unless he means before four; someone on the scaffold said carbon dioxide detector, so repeat carbon-monoxide detector exactly and don't silently swap it.",
+    "spoken": "In Sheffield, replace the yellow gas warning label and test the carbon-monoxide detector. Label is three pounds and ten pence, detector test twenty two pounds. Call Mike after four, unless he means before four; someone on the scaffold said carbon dioxide detector, so repeat carbon-monoxide detector exactly and don't silently swap it.",
+    "voice": "slt",
+    "condition": "noisy",
+    "duration_seconds": 21.595,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261223
+    },
+    "pcm_sha256": "b931ae324ee450894db81ba1c5243c98a5774a948e0db89ae85ffdb23669b018",
+    "transcript": "in sheffield replace the yellow gas warning label and test the carbon monoxide detector label is free pounds and ten fence detector test twenty two pounds i'll make after for unless he means for for someone on the scaffold said carbon dioxide detector so repeat carbon monoxide detector exactly and jones silently slapping"
+  },
+  {
+    "id": "field-027-clean",
+    "source_id": "field-027",
+    "group": "field",
+    "text": "At the York museum, clean the bronze handrail and fit the missing display latch. Cleaning is £52.00, display latch £9.85. Sophie wants the work on the third, the email says the thirteenth, and the guide keeps saying exhibit catch. Write bronze handrail and display latch exactly while I manage the visitors.",
+    "spoken": "At the York museum, clean the bronze handrail and fit the missing display latch. Cleaning is fifty two pounds, display latch nine pounds and eighty five pence. Sophie wants the work on the third, the email says the thirteenth, and the guide keeps saying exhibit catch. Write bronze handrail and display latch exactly while I manage the visitors.",
+    "voice": "kal16",
+    "condition": "clean",
+    "duration_seconds": 21.66575,
+    "noise": null,
+    "pcm_sha256": "7957acda87562cccfafc90c2464dd62c27c12813e2a0fcd3afa1b2f2093287e5",
+    "transcript": "at that hour news eight been a long time a lamp that the missing display like putting in his fifty two display law nine pounds and he bought for a few aunts la onda from the middle says the thirteen and that about it saying exhibit at runtime very low on display like a big lachlan while i number of is an earnest"
+  },
+  {
+    "id": "field-027-noisy",
+    "source_id": "field-027",
+    "group": "field",
+    "text": "At the York museum, clean the bronze handrail and fit the missing display latch. Cleaning is £52.00, display latch £9.85. Sophie wants the work on the third, the email says the thirteenth, and the guide keeps saying exhibit catch. Write bronze handrail and display latch exactly while I manage the visitors.",
+    "spoken": "At the York museum, clean the bronze handrail and fit the missing display latch. Cleaning is fifty two pounds, display latch nine pounds and eighty five pence. Sophie wants the work on the third, the email says the thirteenth, and the guide keeps saying exhibit catch. Write bronze handrail and display latch exactly while I manage the visitors.",
+    "voice": "kal16",
+    "condition": "noisy",
+    "duration_seconds": 21.66575,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261224
+    },
+    "pcm_sha256": "9eda4767fcdb6270db8c8edf67d1a603ec12fe8ce1d292062ae6edfa383781ca",
+    "transcript": "that but our news the been a long time violent had been missing display like one minutes fifty two pounds display like nine pounds and at a lot and spoke he wants learn about and from the middle says them the party and that about it an exhibit at runtime bail on display like of lachlan lie lie number of visitors"
+  },
+  {
+    "id": "field-046-clean",
+    "source_id": "field-046",
+    "group": "field",
+    "text": "At the Crawley hotel, reseal the shower screen and replace the cracked tile trim. Screen £42.15, tile trim £11.80. The manager books it for Monday the twenty-fourth; the cleaner says Tuesday the twenty-fifth. I heard screen seal, but the job is reseal the shower screen, and I must answer reception.",
+    "spoken": "At the Crawley hotel, reseal the shower screen and replace the cracked tile trim. Screen forty two pounds and fifteen pence, tile trim eleven pounds and eighty pence. The manager books it for Monday the twenty-fourth; the cleaner says Tuesday the twenty-fifth. I heard screen seal, but the job is reseal the shower screen, and I must answer reception.",
+    "voice": "awb",
+    "condition": "clean",
+    "duration_seconds": 20.785,
+    "noise": null,
+    "pcm_sha256": "18e77904baefafd92f77f4066064dbefa4918055ec0507d600793e04bee8c3a4",
+    "transcript": "martha karolyi hotel reseal the shirt green and replace the crack title trim screen forty two pounds and fifteen pants title trend eleven pounds and eighty pets the manager books it for monday the twenty fourth the cleaner says tuesday the twenty fifth i heard springs eternal but the job is reseal the sure screen and i must time service section"
+  },
+  {
+    "id": "field-046-noisy",
+    "source_id": "field-046",
+    "group": "field",
+    "text": "At the Crawley hotel, reseal the shower screen and replace the cracked tile trim. Screen £42.15, tile trim £11.80. The manager books it for Monday the twenty-fourth; the cleaner says Tuesday the twenty-fifth. I heard screen seal, but the job is reseal the shower screen, and I must answer reception.",
+    "spoken": "At the Crawley hotel, reseal the shower screen and replace the cracked tile trim. Screen forty two pounds and fifteen pence, tile trim eleven pounds and eighty pence. The manager books it for Monday the twenty-fourth; the cleaner says Tuesday the twenty-fifth. I heard screen seal, but the job is reseal the shower screen, and I must answer reception.",
+    "voice": "awb",
+    "condition": "noisy",
+    "duration_seconds": 20.785,
+    "noise": {
+      "type": "deterministic additive white uniform",
+      "amplitude": 0.006,
+      "seed": 20261225
+    },
+    "pcm_sha256": "0b8b8211e8c2545f20666c15a1bdf3c74b562755f0a9a358315f6b2bfaa81aa8",
+    "transcript": "that the crawley hotel reseal the shirt green and replace the crack title trim screen forty two thousand and fifteen pads dial trend eleven pounds and eighty pets the manager dixit for monday the twenty fourth a clean of said tuesday the twenty fifth i heard screams you know but the job is reseal the shirt clean and i must time service section"
+  }
+]
