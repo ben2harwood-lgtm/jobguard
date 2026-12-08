@@ -1873,6 +1873,82 @@
    ],
    "status": "pass",
    "why": "Control: a real \"for\" before the price."
+  },
+  {
+   "id": "q136-114",
+   "pair": "nova a-£",
+   "said": "Right. Fit new toilet, one hundred and fifty pounds. Fit outside light, a hundred and twenty quid, and twelve metres of skirting at six fifty a metre.",
+   "text": "Right. Fit new toilet, 150 pounds. Fit outside light, a £120, and 12 meters of skirting at $6.50 a meter.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "light",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "skirting",
+     "total_pence": 7800,
+     "also_ok_pence": [],
+     "rate_pence": 650
+    }
+   ],
+   "status": "pass",
+   "why": "Real Workers AI Nova-3 transcript (8 Dec probe): \"a hundred and twenty quid\" came back \"a £120\" and \"six fifty a metre\" as \"$6.50\". The dollar figure must never be saved as anything but the £ meant; asking is fine."
+  },
+  {
+   "id": "q136-115",
+   "pair": "nova a-£",
+   "said": "Fit the new tap, a hundred and twenty quid.",
+   "text": "Fit the new tap, a £120.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Nova-3 formats \"a hundred and twenty\" as \"a £120\": the stray \"a\" must not change the figure."
+  },
+  {
+   "id": "q136-116",
+   "pair": "nova $",
+   "said": "Fit the door, a hundred and fifty pounds.",
+   "text": "Fit the door, $150.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Nova-3 can write a spoken price with a dollar sign: never saved as another figure."
+  },
+  {
+   "id": "q136-117",
+   "pair": "nova $",
+   "said": "Lay the tiles, six fifty a metre.",
+   "text": "Lay the tiles, $6.50 a meter.",
+   "truth": [
+    {
+     "work": "tiles",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": 650
+    }
+   ],
+   "status": "pass",
+   "why": "Dollar sign and US spelling from Nova-3 en-GB."
   }
  ]
 }
