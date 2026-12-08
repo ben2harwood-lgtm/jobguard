@@ -146,6 +146,11 @@ export class PriceBookRepository {
       if (replayed.some(Boolean)) {
         // A resend: every row must be the one this import already added, by the same person.
         if (!replayed.every(Boolean)) throw new PriceBookError("PRICE_BOOK_COMMAND_CONFLICT");
+        // ...and no more: a resend that leaves off the import's last rows is a different import, not a replay.
+        const next = derivedId("v2-price-book-import", "command", firm, importId, String(commands.length));
+        if ((await client.query("SELECT 1 FROM app.v2_price_book_rate WHERE command_id = $1", [next])).rowCount) {
+          throw new PriceBookError("PRICE_BOOK_COMMAND_CONFLICT");
+        }
         return replayed as PriceBookEntry[];
       }
       const current = (await client.query<{ kind: PriceBookEntry["kind"]; name: string; trade: PriceBookEntry["trade"]; unit: string }>(`
