@@ -28,7 +28,8 @@
         "packages/db/src/v2-final-check-photo.ts",
         "tools/v2/bootstrap.mjs",
         "tools/v2/seed.integration.test.mjs",
-        "tools/v2/test/close-out-routines.mjs"
+        "tools/v2/test/close-out-routines.mjs",
+        "tools/v2/firm-lock/guard.mjs"
       ]
     }
   }
