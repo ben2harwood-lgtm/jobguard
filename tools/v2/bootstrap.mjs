@@ -133,6 +133,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2203_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
   // Q133 V2 VAT safety gate (2206): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2206_v2_vat_gate.sql", import.meta.url), "utf8"));
+  // Q150 per-firm invoice number run (2213), after 2201's V2 final invoice routine, which it switches to the firm's run.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2213_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

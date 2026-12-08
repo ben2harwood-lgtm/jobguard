@@ -27,6 +27,7 @@ export * from "./v2-measurement-repository.js";
 export * from "./v2-crew-brief-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
 export * from "./v2-vat-gate-repository.js";
+export * from "./v2-invoice-number-repository.js";
 export * from "./v2-open-fact-repository.js";
 export * from "./v2-fact-reply-repository.js";
 export * from "./quote-document-repository.js";

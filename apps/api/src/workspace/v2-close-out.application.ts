@@ -12,7 +12,8 @@ import { ProofApplication } from "../proof/proof.application.js";
 const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
 
 export class V2CloseOutError extends Error {
-  constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED") { super(code); }
+  constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |
+    "INVOICE_NUMBER_RUN_REQUIRED") { super(code); }
 }
 
 /**
@@ -91,7 +92,11 @@ export class V2CloseOutApplication {
     const { issue, checklist } = parsed.data;
     const { context } = await this.access.job(jobId);
     await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist);
-    return this.lock.issueInvoice(jobId, issue);
+    // Q150: the number comes from the firm's own run (2213); with no run set, the builder is asked to set one first.
+    return this.lock.issueInvoice(jobId, issue).catch((error: { message?: string }) => {
+      if (error?.message === "INVOICE_NUMBER_RUN_REQUIRED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_REQUIRED");
+      throw error;
+    });
   }
 }
 

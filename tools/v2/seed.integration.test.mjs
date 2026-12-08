@@ -10635,12 +10635,20 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 
 // Q74 V2-G6A (2201): a V2 builder closes the account through main's own final account, proof statement, terms,
 // dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
-const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody } = await import("./test/close-out-routines.mjs");
+const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody, expectedV2Body } = await import("./test/close-out-routines.mjs");
 // Q133 (2206): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
 const Q133_VAT = "GB123456789";
 const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
   property: "existing_home", energySavingInstall: false, retentionHeld: false, ...changes });
+// Q150 (2213): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
+const q150Prefix = () => `F${randomUUID().replace(/-/gu, "").slice(0, 7).toUpperCase()}`;
+const q150Set = (prefix, nextNumber, expectedRevision = 0) => ({ version: "v2-invoice-number-run.v1", commandId: randomUUID(),
+  expectedRevision, prefix, nextNumber });
+async function q150Run(app) {
+  return await app.invoiceNumberRun.read() ?? app.invoiceNumberRun.set(q150Set(q150Prefix(), 1));
+}
 async function q133Register(app, registered = true, vatNumber = registered ? Q133_VAT : null) {
+  await q150Run(app);
   const current = await app.vatRegistration.read();
   if (current && current.registered === registered && current.vatNumber === vatNumber) return current;
   return app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(),
@@ -10716,7 +10724,7 @@ async function q74ReadyToLock() {
 test("Q74 parity: the live V2 catalog holds main's bodies with only the predicate or the proof resolver changed, and main's owners and grants", async () => {
   for (const [name, pair] of Object.entries(q74Routines)) {
     const live = await q74Catalog(name);
-    assert.equal(live.prosrc, expectedCloseOutBody(name, pair), name);
+    assert.equal(live.prosrc, expectedV2Body(name, pair), name);
     assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q74Authority[name], name);
   }
   const proof = await q74Catalog(q74Proof.name);
@@ -10737,6 +10745,9 @@ test("Q74: 2201 does nothing outside the V2 database and is safe to run twice", 
   const before = await Promise.all(names.map(q74Catalog));
   await admin.query(q74Sql);
   await admin.query(q74Sql);
+  // Q150's 2213 changes 2201's final invoice routine (its number run), so a rerun of 2201 alone takes that back out;
+  // rerun 2213 after it, as the bootstrap does, and nothing has changed.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2213_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -10897,6 +10908,30 @@ async function q74bChecked() {
   }
   return { ...ready, locked, view };
 }
+
+// Runs before any V2 invoice is issued in this file, while the builder's firm has no number run yet.
+test("Q150: with no invoice number run the final invoice is refused, writes nothing, and issues once the owner sets one", async () => {
+  const { app, draftJob, account, view } = await q74bChecked();
+  assert.equal(view.checkStatus, "completed");
+  assert.equal(await app.invoiceNumberRun.read(), null, "no run yet: keep this test before every V2 issue");
+  const vat = await app.vatRegistration.read();
+  if (!vat?.registered) await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(),
+    expectedRevision: vat?.revision ?? 0, registered: true, vatNumber: Q133_VAT });
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
+    issuedOn: new Date().toISOString().slice(0, 10) };
+  const body = { version: "v2-final-invoice.issue.v1", issue, checklist: q133Yes() };
+  await assert.rejects(app.closeOut.command(draftJob, body), { code: "INVOICE_NUMBER_RUN_REQUIRED" });
+  const written = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number")).rows[0].n];
+  assert.deepEqual(await written(), [0, 0]);
+  const prefix = q150Prefix();
+  await app.invoiceNumberRun.set(q150Set(prefix, 41));
+  const issued = await app.closeOut.command(draftJob, body);
+  assert.equal(issued.invoiceNumber, `${prefix}-41`);
+  assert.deepEqual(await written(), [1, 1]);
+  assert.deepEqual(await app.invoiceNumberRun.read(), { prefix, nextNumber: 42, highestIssued: 41, revision: 1 });
+});
 
 test("Q74 B2 done when: Final Check completes on a V2 job and the final invoice is quote + £240 + VAT to the penny", async () => {
   const { app, draftJob, account, view } = await q74bChecked();
@@ -11385,6 +11420,127 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
+});
+
+// Q150 V2 per-firm invoice number run (2213).
+const q150Path = "/api/v2-backend/firm/invoice-number-run";
+const q150Issue = account => ({ version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+  expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
+  issuedOn: new Date().toISOString().slice(0, 10) });
+const q150Invoice = async job => (await admin.query(`SELECT invoice_number AS "number", pdf_sha256 AS "pdfSha256",
+  encode(pdf_bytes, 'escape') AS pdf FROM app.customer_invoice WHERE job_id = $1`, [job])).rows;
+
+test("Q150 done when: two issues at once take consecutive numbers, a refusal takes none, a replay keeps its number and PDF", async () => {
+  const first = await q74bChecked();
+  const second = await q74bChecked();
+  for (const job of [first, second]) assert.equal(job.view.checkStatus, "completed");
+  const { app } = first;
+  await q133Register(app);
+  const before = await app.invoiceNumberRun.read();
+  // A refused issue (a source hash that isn't the locked account's) consumes no number.
+  await assert.rejects(q133Issue(app, first.draftJob, { ...q150Issue(first.account), expectedSourceHash: "0".repeat(64) }));
+  assert.deepEqual(await app.invoiceNumberRun.read(), before);
+  const issues = [q150Issue(first.account), q150Issue(second.account)];
+  const results = await Promise.all([q133Issue(first.app, first.draftJob, issues[0]), q133Issue(second.app, second.draftJob, issues[1])]);
+  const numbers = results.map(result => result.invoiceNumber);
+  assert.deepEqual([...numbers].sort((a, b) => Number(a.split("-")[1]) - Number(b.split("-")[1])),
+    [`${before.prefix}-${before.nextNumber}`, `${before.prefix}-${before.nextNumber + 1}`], "consecutive, no gap, no duplicate");
+  assert.deepEqual(await app.invoiceNumberRun.read(), { ...before, nextNumber: before.nextNumber + 2, highestIssued: before.nextNumber + 1 });
+  // Replay: the same number and the same PDF, and still one invoice.
+  const [kept] = await q150Invoice(first.draftJob);
+  const replay = await q133Issue(app, first.draftJob, issues[0]);
+  assert.equal(replay.invoiceNumber, numbers[0]);
+  assert.deepEqual(await q150Invoice(first.draftJob), [kept]);
+  assert.deepEqual(await app.invoiceNumberRun.read(), { ...before, nextNumber: before.nextNumber + 2, highestIssued: before.nextNumber + 1 });
+  // The issued PDF shows the firm's number, and the practice watermark stays.
+  assert.equal(kept.number, numbers[0]);
+  assert.match(kept.pdf, new RegExp(`Number: ${numbers[0]}\\b`, "u"));
+  assert.match(kept.pdf, /SYNTHETIC - NOT A REAL INVOICE/u);
+  assert.doesNotMatch(kept.pdf, /DEMO-CUST-/u);
+});
+
+test("Q150: only the owner sets the run, forward only and version-checked; the prefix is the firm's own; firm B's run is its own", async () => {
+  const owner = await signIn("builder");
+  const get = async session => request(q150Path, { cookies: session.cookies });
+  const set = (session, body) => request(q150Path, { cookies: session.cookies, csrf: session.csrfToken, body });
+  const { run } = await json(await get(owner));
+  assert.ok(run, "the builder's firm has a run");
+  const backwards = await set(owner, q150Set(run.prefix, run.nextNumber - 1, run.revision));
+  assert.deepEqual([backwards.status, (await backwards.json()).code], [400, "INVOICE_NUMBER_RUN_BACKWARDS"]);
+  const stale = await set(owner, q150Set(run.prefix, run.nextNumber + 10, run.revision + 5));
+  assert.deepEqual([stale.status, (await stale.json()).code], [409, "INVOICE_NUMBER_RUN_VERSION_CONFLICT"]);
+  const forward = q150Set(run.prefix, run.nextNumber + 10, run.revision);
+  const moved = (await json(await set(owner, forward))).run;
+  assert.deepEqual(moved, { ...run, nextNumber: run.nextNumber + 10, revision: run.revision + 1 });
+  assert.deepEqual((await json(await set(owner, forward))).run, moved, "the same command replays");
+  const reused = await set(owner, { ...forward, nextNumber: run.nextNumber + 11 });
+  assert.equal(reused.status, 409, "the same command with another body conflicts");
+  // Firm B: its own run, its own start; it can't take firm A's prefix or see firm A's numbers.
+  const other = await signIn("second-builder");
+  const otherRun = (await json(await get(other))).run;
+  const taken = await set(other, q150Set(run.prefix, 500, otherRun?.revision ?? 0));
+  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
+  const otherPrefix = q150Prefix();
+  const theirs = (await json(await set(other, q150Set(otherPrefix, Math.max(500, otherRun?.nextNumber ?? 0), otherRun?.revision ?? 0)))).run;
+  assert.equal(theirs.prefix, otherPrefix);
+  assert.ok(theirs.nextNumber >= 500);
+  assert.deepEqual((await json(await get(owner))).run, moved, "firm A's run is unchanged");
+  const { context } = await authenticatePracticeSession(runtime, other.sessionId);
+  assert.equal(await withTenant(runtime, context, async ({ $client: client }) => (await client.query(
+    "SELECT count(*)::int AS n FROM app.v2_invoice_number WHERE invoice_number LIKE $1", [`${run.prefix}-%`])).rows[0].n), 0, "firm B");
+  // Signed out: 401. A crew member of the owner's firm (the Q74-D role flip): 403 on read and set.
+  assert.equal((await request(q150Path, {})).status, 401);
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [createHash("sha256").update(owner.sessionId).digest("hex")]);
+  const setRole = async role => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role = $3 WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member, role]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await setRole("operative");
+  try {
+    assert.equal((await get(owner)).status, 403);
+    assert.equal((await set(owner, q150Set(run.prefix, moved.nextNumber + 1, moved.revision))).status, 403);
+  } finally {
+    await setRole("owner");
+  }
+  assert.deepEqual((await json(await get(owner))).run, moved, "the crew member changed nothing");
+});
+
+test("Q150: 2213 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2213_v2_invoice_number_run.sql", import.meta.url), "utf8");
+  const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
+    WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run')
+    ORDER BY p.proname`)).rows;
+  const before = await catalog();
+  await admin.query(sql);
+  await admin.query(sql);
+  assert.deepEqual(await catalog(), before);
+  assert.deepEqual(before.map(row => [row.proname, row.owner, row.runtime]), [
+    ["issue_lock_bound_customer_invoice", "jobguard_migration", true],
+    ["v2_allocate_invoice_number", "jobguard_migration", false],
+    ["v2_set_invoice_number_run", "jobguard_migration", true]]);
+  for (const table of ["app.v2_invoice_number_run", "app.v2_invoice_number"]) {
+    const { rows: [rls] } = await admin.query("SELECT relrowsecurity AND relforcerowsecurity AS forced FROM pg_class WHERE oid = $1::regclass", [table]);
+    assert.equal(rls.forced, true, table);
+    for (const [privilege, allowed] of [["SELECT", true], ["INSERT", false], ["UPDATE", false], ["DELETE", false]]) {
+      assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', $1, $2) AS ok", [table, privilege])).rows[0].ok, allowed, `${table} ${privilege}`);
+    }
+  }
+  const probe = `jobguard_q150_outside_${randomUUID().slice(0, 8)}`;
+  await admin.query(`CREATE DATABASE ${probe}`);
+  try {
+    const outside = new Pool({ connectionString: Object.assign(new URL(migrationUrl), { pathname: `/${probe}` }).href, max: 1 });
+    try {
+      await outside.query("CREATE SCHEMA app; CREATE TABLE app.job (id uuid)");
+      await outside.query(sql);
+      assert.equal((await outside.query("SELECT count(*)::int AS n FROM pg_class WHERE relname LIKE 'v2_invoice_number%'")).rows[0].n, 0);
+    } finally { await outside.end(); }
+  } finally { await admin.query(`DROP DATABASE ${probe}`); }
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.

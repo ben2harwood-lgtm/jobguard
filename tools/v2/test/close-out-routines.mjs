@@ -50,3 +50,17 @@ export function closeOutStatement(name, pair, count = 1) {
   return { file, sql: header.replace(/^CREATE (?:OR REPLACE )?FUNCTION/u, "CREATE OR REPLACE FUNCTION") +
     expectedCloseOutBody(name, pair, count) + tail };
 }
+
+/** Q150 (2213): the one other change the V2 final invoice routine carries. Main's two DEMO-CUST sequence lines become
+ * the firm's own invoice number run; nothing else in the body differs from 2201's. */
+export const invoiceNumberRun = { name: "app.issue_lock_bound_customer_invoice",
+  from: "INSERT INTO app.customer_invoice_sequence(id,tenant_id,next_number) VALUES(gen_random_uuid(),p_tenant,2) ON CONFLICT(tenant_id) DO UPDATE SET next_number=app.customer_invoice_sequence.next_number+1 RETURNING next_number-1 INTO n;\n number:='DEMO-CUST-'||lpad(n::text,6,'0');",
+  to: "number:=app.v2_allocate_invoice_number(p_tenant,'final',invoice_id);" };
+
+/** What a V2 body must be once 2213 has run: 2201's body, and for the final invoice the one substitution above. */
+export function expectedV2Body(name, pair) {
+  const body = expectedCloseOutBody(name, pair);
+  if (name !== invoiceNumberRun.name) return body;
+  if (body.split(invoiceNumberRun.from).length !== 2) throw new Error(`${name}: main's sequence lines must appear exactly once`);
+  return body.split(invoiceNumberRun.from).join(invoiceNumberRun.to);
+}
