@@ -82,6 +82,20 @@ describe("OperativeAccessApplication", () => {
     expect(JSON.stringify(statements)).not.toContain("198.51.100.7");
     expect(JSON.stringify(statements)).not.toContain("JKMNPQRSTVWX");
     expect(statements.map(s => s.sql.split(" ")[0])).toEqual(["BEGIN", "SELECT", "SELECT", "COMMIT"]);
+    expect(statements.some(s => s.sql.includes("operative_site_session"))).toBe(false);
+  });
+
+  it("redeem: a session also links a practice session in the same transaction (C4b, 0798); a refusal never does", async () => {
+    const { provider, statements } = fakeProvider(sql => sql.includes("redeem_begin")
+      ? [{ code_id: "01960000-0000-4000-8000-000000000001", key_version: 1, rate_limited: false }]
+      : sql.includes("redeem_finish") ? [{ outcome: "session" }] : []);
+    const app = new OperativeAccessApplication(provider, origin, { keys: new Map([[1, key]]) });
+    const session = await app.redeem({ version: "operative-redeem.v1", code: "ABCD-EFGH-JKMN-PQRS-TVWX" }, "198.51.100.7", origin);
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+    expect(session.siteToken).toMatch(uuid);
+    const finish = statements.find(s => s.sql.includes("redeem_finish"))!, link = statements.find(s => s.sql.includes("operative_site_session"))!;
+    expect(link.values).toEqual([finish.values[3], session.siteToken]); // the identity session just issued, and the new practice credential
+    expect(statements.map(s => s.sql.split(" ")[0])).toEqual(["BEGIN", "SELECT", "SELECT", "SELECT", "COMMIT"]);
   });
 
   it("redeem: a rate-limited address is RATE_LIMITED and still commits its window", async () => {

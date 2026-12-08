@@ -47,6 +47,7 @@ it("Q15 R1: with no scheduler, an overdue company step reads as overdue and wait
 
   const before = await tenantRows(w.p.tenantId);
   expect(Object.keys(before).length).toBeGreaterThan(20);
+  const lastAudit = Number((await c.admin.query("SELECT coalesce(max(sequence),0) n FROM app.audit_event WHERE tenant_id=$1", [w.p.tenantId])).rows[0].n);
   await sleep(61_000);
   // Time alone wrote nothing: no outbound message, outcome, step, escalation, receipt or audit row.
   expect(await tenantRows(w.p.tenantId)).toEqual(before);
@@ -57,11 +58,17 @@ it("Q15 R1: with no scheduler, an overdue company step reads as overdue and wait
   expect(late).toMatchObject({ state: "waiting_for_contractor_approval", ownerRoles: ["supervisor"], nextAction: "approve_or_reject", stateSince: fresh!.stateSince });
   expect(late!.ageSeconds).toBeGreaterThanOrEqual(60);
 
-  // Reading it wrote no commercial row either. The only rows the reads may add are read audit events and the test harness's own
-  // request binding for the queue caller's actor context (testActorContext); no outcome, step, escalation or outbound message.
+  // Reading it wrote no commercial row either. The only rows the reads may add are the test harness's own request binding for the
+  // queue caller's actor context (testActorContext); no audit event, outcome, step, escalation or outbound message.
   const after = await tenantRows(w.p.tenantId);
   const changed = Object.keys(after).filter(k => after[k] !== before[k]);
   expect(changed.filter(k => !["app.audit_event", "control_plane.request_binding"].includes(k))).toEqual([]);
+  // #1267 LATER: the reads add no audit row at all; only the harness's request binding may change.
+  expect(changed.filter(k => k !== "control_plane.request_binding")).toEqual([]);
+  const other = async (role: "commercial_manager" | "surveyor") => { const m = w.members[role].member;
+    return (await new ExtraApprovalRepository(c.runtime).queue(await testActorContext(c.admin, ctx, m), m.membershipId)).filter(r => r.request_id === s.requestId); };
+  // No escalation was recorded, so the escalation role and the alternate role are not offered the overdue step.
+  expect({ cm: await other("commercial_manager"), surveyor: await other("surveyor") }).toEqual({ cm: [], surveyor: [] });
   for (const t of ["app.extra_approval_outcome", "app.extra_approval_step_fact", "app.extra_escalation_fact"]) {
     expect((await c.admin.query(`SELECT 1 FROM ${t} WHERE tenant_id=$1 AND request_id=$2`, [w.p.tenantId, s.requestId])).rows, t).toEqual([]);
   }

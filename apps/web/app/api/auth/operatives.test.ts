@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   connection: vi.fn(), end: vi.fn(), practice: vi.fn(), resources: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("../../lib/identity-server", async original => ({
   ...await original<typeof import("../../lib/identity-server")>(),
   pilotIdentityApplication: state.application, identityApplication: state.practice,
@@ -90,4 +91,19 @@ it("charges the Cloudflare client address only, refuses other origins and keeps 
   expect(refused.status).toBe(400);
   expect(await refused.json()).toEqual({ code: "INVALID_CODE" });
   expect(refused.headers.get("set-cookie")).toBeNull();
+});
+
+it("C4b: a synthetic redeem sets the identity and site cookies for 12 hours and clears a left-over practice pairing", async () => {
+  vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+  const site = "00000000-0000-4000-8000-0000000000c4";
+  state.practice.mockReturnValue({ environment: "synthetic_demo", requireOperatives: () => ({ redeem: state.redeem }) });
+  state.redeem.mockResolvedValue({ sessionToken: token, csrfToken, siteToken: site });
+  const response = await redeem(http("operative-redeem", { version: "operative-redeem.v1", code: "ABCDEFGHJKMNPQRSTVWX" }, { cookie: "jg_practice_pair=someone-else" }));
+  expect(response.status).toBe(200);
+  const cookies = response.headers.getSetCookie();
+  expect(response.cookies.get("jg_session")?.value).toBe(site);
+  expect(cookies.find(c => c.startsWith("jg_session="))).toContain("Max-Age=43200");
+  expect(cookies.find(c => c.startsWith("jobguard_session="))).toContain("Max-Age=43200");
+  expect(cookies.find(c => c.startsWith("jg_practice_pair="))).toContain("Max-Age=0");
+  expect(await response.json()).not.toHaveProperty("siteToken");
 });

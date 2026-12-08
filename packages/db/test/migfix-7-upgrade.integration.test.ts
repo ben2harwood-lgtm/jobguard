@@ -90,6 +90,7 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const evidenceRejection = successors.find(proof => proof.migration === "0788_extra_evidence_and_rejection_reasons.sql")!;
   const heldPriceCorrection = successors.find(proof => proof.migration === "0790_extra_held_price_correction.sql")!;
   const withdrawRequest = successors.find(proof => proof.migration === "0796_extra_withdraw_request.sql")!;
+  const operativeSite = successors.find(proof => proof.migration === "0798_operative_site_session.sql")!;
   const lp11Policies = lp11.upgrade.filter(change => change.section === "policies");
   const lp11Relations = lp11.upgrade.filter(change => change.section === "relations");
   // QW-1 (0781) adds only the customer photo read policy on evidence_object; its metadata is in the 0781 proof.
@@ -97,7 +98,8 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   // EP-CC-S2a (0787) adds only the lp11_extra_customer_read policies on extra_pricing_basis, client_contract_version, work_order_revision and sor_item; metadata in the 0787 proof.
   // EP-CC-S2b (0788) and #1158 (0790) add policies only on their own new tables; metadata in their proofs.
   // 0791 adds only the lp5b_command_read policy on extra_event for the completion check; metadata in the 0791 proof.
-  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade, ...evidenceRejection.upgrade, ...heldPriceCorrection.upgrade, ...withdrawRequest.upgrade]
+  // C4b (0798) adds only the lp11_operative_site_head policy on audit_head (pending practice revocation in this transaction); metadata in the 0798 proof.
+  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade, ...evidenceRejection.upgrade, ...heldPriceCorrection.upgrade, ...withdrawRequest.upgrade, ...operativeSite.upgrade]
     .filter(change => change.section === "policies" && change.before === null);
   const lp12Relations = lp12.upgrade.filter(change => change.section === "relations");
   const replayCatalog = installedCatalog.map(relation => {
@@ -463,6 +465,18 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   // C4 (0797, was 0792) succeeds the membership readers (code-only operatives have no email; a code session yields only its bound membership); catalogue metadata is checked above.
   const operativeAccessSql = await readFile(new URL("../migrations/0797_operative_access_codes.sql", import.meta.url), "utf8");
   for (const match of operativeAccessSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // C4 hardening (0802) succeeds identity.operative_issue_code / operative_redeem_begin / operative_site_session_end; catalogue metadata is checked above.
+  const operativeHardeningSql = await readFile(new URL("../migrations/0802_operative_access_hardening.sql", import.meta.url), "utf8");
+  for (const match of operativeHardeningSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // 0803 succeeds the client entitlement projection (claimed and rate item from the request's v2 rate-code basis); catalogue metadata is checked above.
+  const clientRateSql = await readFile(new URL("../migrations/0803_extra_client_rate_basis.sql", import.meta.url), "utf8");
+  for (const match of clientRateSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // 0804 succeeds the 0788 rejection note check (the core rule: Unicode blanks, zero-width-only notes and U+061C refused); catalogue metadata is checked above.
+  const noteFloorSql = await readFile(new URL("../migrations/0804_extra_rejection_note_floor.sql", import.meta.url), "utf8");
+  for (const match of noteFloorSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.
   const variationPhotoSql = await readFile(new URL("../migrations/0781_variation_revision_photo.sql", import.meta.url), "utf8");

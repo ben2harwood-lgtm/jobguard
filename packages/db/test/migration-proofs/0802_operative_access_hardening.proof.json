@@ -1,0 +1,139 @@
+{
+  "migration": "0802_operative_access_hardening.sql",
+  "lp0": [
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.operative_issue_code(character,uuid,uuid,uuid,text,text,integer)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": null,
+        "staticWrites": [],
+        "staticCalls": [
+          "identity.operative_insert_code",
+          "identity.operative_owner",
+          "identity.operative_seal",
+          "identity.operative_target"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.operative_issue_code(character,uuid,uuid,uuid,text,text,integer)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "c4218d832fcab30a3272f9ee5408ed553146c897bb5e0f547fe0a1256d900755",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.mon8_require_feature",
+          "identity.operative_insert_code",
+          "identity.operative_owner",
+          "identity.operative_seal",
+          "identity.operative_target"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.operative_redeem_begin(text,character,integer)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": null,
+        "staticWrites": [
+          "identity.operative_redeem_window"
+        ],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:identity.operative_redeem_begin(text,character,integer)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "87ccc728dcf297bf1b9dc48c18ea91377e9c756c3de2ea80e88a5126c621639b",
+        "staticWrites": [
+          "identity.operative_redeem_window"
+        ],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.operative_site_session_end()",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "35896fb5e8195529e4aba359b294abd84e7d7d64157d4537f4d3d933606828d9",
+        "staticWrites": [
+          "control_plane.contractor_practice_session",
+          "control_plane.lp11_practice_revoke_audit"
+        ],
+        "staticCalls": [
+          "app.lp4_seal_audit"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.operative_site_session_end()",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "bb1d20e950587d03dc4fe89a5118741b5618fb6000f77140b93e78da0ea3bd34",
+        "staticWrites": [
+          "control_plane.contractor_practice_session",
+          "control_plane.lp11_practice_revoke_audit"
+        ],
+        "staticCalls": [
+          "app.lp4_seal_audit"
+        ]
+      }
+    }
+  ],
+  "upgrade": [],
+  "tenancy": []
+}
