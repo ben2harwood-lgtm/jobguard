@@ -3387,9 +3387,10 @@ const photoTables = ["app.evidence_upload", "app.evidence_object", "app.syntheti
 const photoTablesByLink = { "app.evidence_invalidation": "evidence_id", "app.synthetic_evidence_chunk": "upload_id" };
 
 // A fresh live practice job of the builder's firm (the shared seeded job is closed by an earlier case).
-async function pxLiveJob(...plan) {
+// FL-2 also uses the accepted, not yet live, job on its own.
+async function pxAcceptedJob(...plan) {
   const { draftJob, lines, save } = await draftForPlan(...plan);
-  const { sessionId, cookies, csrfToken } = await signIn("builder");
+  const { sessionId, cookies, csrfToken } = await signIn(plan[2] ?? "builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   await save(1, lines);
   const party = await app.parties.view({ sessionId }, draftJob);
@@ -3413,6 +3414,11 @@ async function pxLiveJob(...plan) {
   await app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
     documentId, documentVersion, documentHash: contentHash,
     statedCustomerName: "Fictional Photo Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  return { draftJob, lines, sessionId, cookies, csrfToken };
+}
+
+async function pxLiveJob(...plan) {
+  const { draftJob, lines, sessionId, cookies, csrfToken } = await pxAcceptedJob(...plan);
   await json(await request(`/api/jobs/${draftJob}/quotes/activation`, { cookies, csrf: csrfToken, body: switchLive() }));
   const { rows: [scope] } = await admin.query("SELECT id FROM app.scope_identity WHERE job_id = $1 ORDER BY id LIMIT 1", [draftJob]);
   return { jobId: draftJob, scopeItemId: scope.id, sessionId, lines };
@@ -6327,6 +6333,8 @@ test("FL guard: K6 inbox locks its own firm_key, with a separate nullable job ch
 let firmContexts;
 const firmLockHelpers = {
   test, assert, admin, runtime, withTenant,
+  // An accepted, not yet live, job with its own saved parties: firm A's by default, or the second builder's.
+  acceptedJob: async (localPart = "builder") => (await pxAcceptedJob(undefined, undefined, localPart)).draftJob,
   contexts: () => firmContexts ??= (async () => {
     await pxLiveJob(); // a fresh live job for firm A, so quote, party and activation rows exist
     const builder = await signIn("builder");
@@ -6338,9 +6346,6 @@ const firmLockHelpers = {
     };
   })(),
 };
-for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
-  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
-}
 
 test("FL-1: the core firm lock migration is safe to run twice", async () => {
   const policies = async () => (await admin.query(
@@ -7151,6 +7156,13 @@ const q96Uuid = (value, salt) => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
+// A source row whose job-bound parent is missing (a test fixture written with foreign-key triggers off, such as
+// AUTH-1's final-account lock naming a revision that was never written) can't be copied with its parent. Q96 copies,
+// and counts as held, only complete rows (alias r).
+const q96Complete = (table, keysOf, jobBound) => (keysOf[table] ?? []).filter(({ parent }) => jobBound.has(parent))
+  .map(({ parent, pairs }) => ` AND (${pairs.map(([child]) => `r."${child}" IS NULL`).join(" OR ")} OR EXISTS (SELECT FROM ${parent} p
+    WHERE ${pairs.map(([child, key]) => `p."${key}" = r."${child}"`).join(" AND ")}))`).join("");
+
 function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   const shapes = new Map();
   const shape = async table => {
@@ -7299,7 +7311,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
         : `"${name}" = $1`} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
     }
   };
-  return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
+  return { onto: table => copy(table, `r.job_id <> $1${q96Complete(table, keysOf, jobBound)}`, [jobId]), settle };
 }
 
 async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
@@ -7336,13 +7348,13 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
   const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
   assert.equal(other.tenantId, owner.tenantId, "both firms share the backing practice tenant");
   const adminRows = async (table, where = "job_id = $1") =>
-    (await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`, [importedJob])).rows[0].n;
+    (await admin.query(`SELECT count(*)::int AS n FROM ${table} r WHERE ${where}`, [importedJob])).rows[0].n;
   const rowsOf = async (scope, table) => (await withTenant(runtime, scope, db =>
     db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob]))).rows[0].n;
 
   // Tables V2 holds rows on: each must end with a row on the imported job.
   const held = [];
-  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) held.push(table);
+  for (const table of direct) if (await adminRows(table, `r.job_id <> $1${q96Complete(table, keysOf, jobBound)}`) > 0) held.push(table);
   const orphans = [];
   const client = await admin.connect();
   const refused = {};
@@ -8086,6 +8098,117 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   assert.equal((await book.record(next)).revision, 2);
   assert.equal((await rateEvents(command.rateId)).length, 2);
   await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+// V2-Q127: a pasted price list's confirmed rows are added as new rates in one go, all or nothing, replay-safe.
+const importCommand = (rates, importId = randomUUID()) => ({ version: "price-book-import.v1", importId, rates });
+const importedRate = (changes = {}) => ({ kind: "item", name: "Imported socket", trade: "Electrics", unit: "each", pencePerUnit: 6500,
+  markupBasisPoints: 0, ...changes });
+/** Letters only, so each run's names are new to the book and a rerun on the same database meets no duplicate. */
+const runWord = () => randomUUID().replace(/[^a-f]/gu, "").slice(0, 8).padEnd(8, "a");
+const retireAll = (book, rates) => Promise.all(rates.map(rate => book.record(rateCommand({ rateId: rate.rateId, expectedRevision: rate.revision,
+  kind: rate.kind, name: rate.name, trade: rate.trade, unit: rate.unit, pencePerUnit: rate.pencePerUnit,
+  markupBasisPoints: rate.markupBasisPoints, retired: true }))));
+
+test("Q127: an imported list is added to its own firm only, all at once, and a resend adds nothing", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const book = bookApp(owner.sessionId), theirs = bookApp(outsider.sessionId);
+  const word = runWord();
+  const command = importCommand([importedRate({ name: `Socket ${word}` }),
+    importedRate({ kind: "material", name: `Plaster ${word}`, trade: "Plastering", unit: "Bag", pencePerUnit: 950, markupBasisPoints: 2000 }),
+    importedRate({ kind: "labour", name: `Tiling ${word} day`, trade: "Tiling", unit: "day", pencePerUnit: 20000 })]);
+  const added = await book.importRates(command);
+  assert.deepEqual(added.map(rate => [rate.name, rate.unit, rate.revision, rate.pencePerUnit]),
+    [[`Socket ${word}`, "each", 1, 6500], [`Plaster ${word}`, "bag", 1, 950], [`Tiling ${word} day`, "day", 1, 20000]]);
+  const listed = await book.list({ version: "price-book-query.v1" });
+  assert.ok(added.every(rate => listed.some(entry => entry.rateId === rate.rateId)));
+  // Priced from the book like any typed rate, net of VAT, with the material's markup applied once.
+  assert.deepEqual((await book.price([{ description: `Supply plaster ${word}`, unit: "bag", trade: "Plastering", unitPricePence: null }]))
+    .map(line => line.unitPricePence), [1140]);
+
+  // The same import sent again (an answer lost on the way back) returns the same rates and adds no row or event.
+  const count = async () => (await admin.query(`SELECT count(*)::int AS n FROM ${rateTable} WHERE rate_id = ANY($1::uuid[])`,
+    [added.map(rate => rate.rateId)])).rows[0].n;
+  assert.deepEqual((await book.importRates(command)).map(rate => rate.rateId), added.map(rate => rate.rateId));
+  await Promise.all([book.importRates(command), book.importRates(command)]);
+  assert.equal(await count(), 3);
+  // The same import id with different rows is refused, never half-applied.
+  await assert.rejects(book.importRates({ ...command, rates: [{ ...command.rates[0], pencePerUnit: 1 }, ...command.rates.slice(1)] }),
+    { code: "PRICE_BOOK_COMMAND_CONFLICT" });
+  await assert.rejects(book.importRates({ ...command, rates: command.rates.slice(0, 2) }), { code: "PRICE_BOOK_COMMAND_CONFLICT" });
+  assert.equal(await count(), 3);
+
+  // The second firm sees none of it, prices nothing from it, and the same import id in its own book is its own import.
+  const outsiderList = await theirs.list({ version: "price-book-query.v1" });
+  assert.ok(!outsiderList.some(entry => added.some(rate => rate.rateId === entry.rateId)));
+  assert.equal((await theirs.price([{ description: `Fit socket ${word}`, unit: "each", trade: "Electrics", unitPricePence: null }]))[0].source,
+    "needs_price");
+  const outsiderAdded = await theirs.importRates(command);
+  assert.ok(outsiderAdded.every(rate => !added.some(mine => mine.rateId === rate.rateId)), "ids are per firm, so nothing is shared or refused");
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  for (const scope of [shared, outsider.realContext]) {
+    const rows = await withTenant(runtime, scope, db => db.$client.query(`SELECT * FROM ${rateTable} WHERE rate_id = ANY($1::uuid[])`,
+      [added.map(rate => rate.rateId)]));
+    assert.equal(rows.rowCount, 0);
+  }
+  await retireAll(book, added);
+  await retireAll(theirs, outsiderAdded);
+});
+
+test("Q127: a list with a price already in the book, a repeated row or a bad row adds nothing at all", async () => {
+  const owner = await signIn("builder");
+  const book = bookApp(owner.sessionId);
+  const word = runWord();
+  const kept = await book.record(rateCommand({ name: `Spur ${word}` }));
+  const before = (await admin.query(`SELECT count(*)::int AS n FROM ${rateTable}`)).rows[0].n;
+  const fresh = importedRate({ name: `Switch ${word}` });
+  for (const [rates, code] of [
+    // Already in the book, written differently (plural, case, spacing).
+    [[fresh, importedRate({ name: `  spurs ${word.toUpperCase()} ` })], "PRICE_BOOK_IMPORT_DUPLICATE"],
+    [[fresh, { ...fresh, pencePerUnit: 7000 }], "PRICE_BOOK_IMPORT_DUPLICATE"],
+    [[fresh, importedRate({ kind: "labour", name: `Fitter ${word}`, unit: "m2" })], "PRICE_BOOK_INVALID"],
+    [[fresh, importedRate({ name: `Board ${word}`, markupBasisPoints: 1000 })], "PRICE_BOOK_INVALID"],
+    [[fresh, importedRate({ name: `Board ${word}`, pencePerUnit: 0 })], "PRICE_BOOK_INVALID"],
+    [[fresh, importedRate({ name: `Board ${word}`, trade: "Gardening" })], "PRICE_BOOK_INVALID"],
+    [[], "PRICE_BOOK_INVALID"],
+    [Array.from({ length: 501 }, (_, i) => importedRate({ name: `Board ${word} ${"a".repeat(i % 50)}` })), "PRICE_BOOK_INVALID"],
+  ]) await assert.rejects(book.importRates(importCommand(rates)), { code });
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${rateTable}`)).rows[0].n, before, "nothing was added");
+  // Retired rates are not in the book, so the same price can be imported again after it was taken out.
+  await retireAll(book, [kept]);
+  const back = await book.importRates(importCommand([importedRate({ name: `Spur ${word}` })]));
+  assert.equal(back.length, 1);
+  await retireAll(book, back);
+});
+
+test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookRepository.importRates", async () => {
+  const owner = await signIn("builder");
+  const book = bookApp(owner.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const word = runWord();
+  const command = importCommand([importedRate({ name: `Fan ${word}` }), importedRate({ name: `Cooker switch ${word}` })]);
+  const added = await book.importRates(command);
+  for (const rate of added) {
+    const [event, ...extra] = await rateEvents(rate.rateId);
+    assert.equal(extra.length, 0, "audit-chain: event");
+    assert.equal(event.event_type, "v2.price_book.rate_recorded");
+    assert.equal(event.tenant_id, DEMO_TENANT_ID);
+    assert.equal(event.actor_ref, `membership:${rate.actorMembershipId}`);
+    assert.deepEqual(event.payload.references, { ...event.payload.references, rateId: rate.rateId, expectedRevision: "0", revision: "1",
+      importId: command.importId });
+    assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|6500|Electrics`, "u"), "no prices or names in the payload");
+  }
+  await book.importRates(command);
+  for (const rate of added) assert.equal((await rateEvents(rate.rateId)).length, 1, "audit-chain: replay");
+
+  const failing = importCommand([importedRate({ name: `Shaver socket ${word}` })]);
+  await assert.rejects(new PriceBookRepository(failingAuditPool(runtime)).importRates(context, owner.sessionId, failing), { code: "FORCED" });
+  assert.ok(!(await book.list({ version: "price-book-query.v1" })).some(rate => rate.name === `Shaver socket ${word}`), "audit-chain: rollback");
+  const after = await book.importRates(failing);
+  assert.equal((await rateEvents(after[0].rateId)).length, 1);
+  await verifyTenantChain(DEMO_TENANT_ID);
+  await retireAll(book, [...added, ...after]);
 });
 
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
@@ -10800,15 +10923,6 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
-// must stay the last test: it signs the cached builder out
-// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
-});
-
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
@@ -10846,4 +10960,20 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     { relation: "app.v2_unlisted_probe", kind: "r", invoker: false, restrictive: [], permissive: [] }];
   assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
+});
+
+// The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
+// fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
+// writes, and Q96 copies every table.
+for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
+  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
+}
+
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
 });

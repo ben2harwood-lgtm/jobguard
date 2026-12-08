@@ -18,6 +18,11 @@ const hooks = vi.hoisted(() => {
       if (!(index in slots)) slots[index] = initial;
       return [slots[index], (value: unknown) => { slots[index] = typeof value === "function" ? value(slots[index]) : value; }];
     },
+    useRef(initial: unknown) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = { current: initial };
+      return slots[index];
+    },
     useEffect(callback: () => (() => void) | void, deps: unknown[]) {
       const index = cursor++, old = slots[index] as unknown[] | undefined;
       if (!old || !deps.every((value, i) => Object.is(value, old[i]))) {
@@ -31,6 +36,7 @@ vi.mock("react", async original => {
   const actual = await original<typeof React>();
   return { ...actual,
     useState: (initial: unknown) => hooks.active ? hooks.useState(initial) : actual.useState(initial),
+    useRef: (initial: unknown) => hooks.active ? hooks.useRef(initial) : actual.useRef(initial),
     useEffect: (callback: () => (() => void) | void, deps: unknown[]) => hooks.active ? hooks.useEffect(callback, deps) : actual.useEffect(callback, deps),
   };
 });
@@ -259,6 +265,47 @@ it.each(["focus", "job-saved", "job-lifecycle-changed", "jobguard:invoice-change
  expect(render().detail).toBe(saved);
  release(response({}, 403));
  await vi.waitFor(() => expect(render()).toMatchObject({ detail: null, failed: "forbidden" }));
+});
+it.each([["a 503", () => response({}, 503)], ["a dropped connection", () => { throw new TypeError("fetch failed"); }],
+  ["a failed job list", null]] as const)("keeps the same job's Work mounted through %s on refresh, then takes the next good read", async (_, fail) => {
+ const events = new EventTarget(); vi.stubGlobal("window", events);
+ const good = async (url: string) => response(url.includes("?tenantId=")
+  ? { version: 1, tenantId: job.tenantId, jobs: [job] }
+  : { version: 1, environment: "synthetic_demo", job: detailJob });
+ const fetch = vi.fn(good);
+ vi.stubGlobal("fetch", fetch); hooks.active = true;
+ const render = () => { hooks.render(); const result = useJobDetail(job.id, job.tenantId); hooks.flush(); return result; };
+ render(); await vi.waitFor(() => expect(render().detail?.job.id).toBe(job.id));
+ const saved = render().detail;
+ const calls = fetch.mock.calls.length;
+ fetch.mockImplementation(async (url: string) => fail ? fail() : url.includes("?tenantId=") ? response({}, 503) : good(url));
+ events.dispatchEvent(new Event("focus"));
+ await vi.waitFor(() => { render(); expect(fetch.mock.calls.length).toBeGreaterThan(calls); });
+ await new Promise(resolve => setTimeout(resolve, 10));
+ expect(render()).toMatchObject({ detail: saved, failed: null });
+ fetch.mockImplementation(good);
+ events.dispatchEvent(new Event("focus"));
+ await vi.waitFor(() => expect(render().detail).not.toBe(saved));
+ expect(render()).toMatchObject({ detail: { job: { id: job.id } }, failed: null });
+});
+it("still clears Work when the job list refuses on refresh", async () => {
+ const events = new EventTarget(); vi.stubGlobal("window", events);
+ const fetch = vi.fn(async (url: string) => response(url.includes("?tenantId=")
+  ? { version: 1, tenantId: job.tenantId, jobs: [job] }
+  : { version: 1, environment: "synthetic_demo", job: detailJob }));
+ vi.stubGlobal("fetch", fetch); hooks.active = true;
+ const render = () => { hooks.render(); const result = useJobDetail(job.id, job.tenantId); hooks.flush(); return result; };
+ render(); await vi.waitFor(() => expect(render().detail?.job.id).toBe(job.id));
+ fetch.mockImplementation(async (url: string) => url.includes("?tenantId=") ? response({}, 401)
+  : response({ version: 1, environment: "synthetic_demo", job: detailJob }));
+ events.dispatchEvent(new Event("focus"));
+ await vi.waitFor(() => expect(render()).toMatchObject({ detail: null, failed: "forbidden" }));
+});
+it("still shows the load failure when the first read fails", async () => {
+ vi.stubGlobal("window", new EventTarget());
+ vi.stubGlobal("fetch", vi.fn(async () => response({}, 503))); hooks.active = true;
+ const render = () => { hooks.render(); const result = useJobDetail(job.id, job.tenantId); hooks.flush(); return result; };
+ render(); await vi.waitFor(() => expect(render()).toMatchObject({ detail: null, failed: "unavailable" }));
 });
 it("hides the previous job immediately when the job or tenant changes", async () => {
  vi.stubGlobal("window", new EventTarget());
