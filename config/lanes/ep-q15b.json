@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-q15b": {
+      "branches": [
+        "claude/ep-q15b-s2upkz"
+      ],
+      "note": "#1267 Neon LATER: the Q15 no-scheduler test no longer exempts app.audit_event (the reads add none), and asserts the escalation and alternate roles are not offered the overdue step. Test only.",
+      "allow": [
+        "packages/db/test/extra-no-scheduler.integration.test.ts"
+      ]
+    }
+  }
+}

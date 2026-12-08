@@ -216,7 +216,7 @@ for (const speech of ["installed", "unavailable"] as const) {
   await page.route("**/api/northside", route => route.fulfill({ status: 401, json: {} }));
   await page.route("**/api/contractor/practice/acting-as", route => route.fulfill({ json: { state: "acting" } }));
   await page.route("**/api/contractor/site/jobs", route => route.fulfill({ json: { jobs: [{ jobId, reference: "Fictional order", openVisitId: null }] } }));
-  await page.route("**/api/northside/extras", route => route.fulfill({ json: { extras: [] } }));
+  await page.route("**/api/northside/extras", route => route.fulfill({ json: { extras: [], settings: { settings: { rules: { proceedLimit: { pence: 25000 } } } } } }));
   await page.route(`**/api/contractor/jobs/${jobId}/order-lines`, route => route.fulfill({ json: { version: "site-order-lines.v1", ...head, jobId, workOrderId: jobId, revision: 1, lines: [] } }));
   await page.route("**/api/northside/photo", route => route.fulfill({ json: { photoEvidenceId: visitId, photoSha256: "b".repeat(64), shownContentSha256: "a".repeat(64) } }));
   const attempts: Record<string, unknown>[] = [];

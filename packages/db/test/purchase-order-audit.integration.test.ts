@@ -75,7 +75,9 @@ beforeAll(async () => {
         // 0802 (C4 hardening) replaces 0797/0798 routines, so it is deferred with them.
         "_operative_access_hardening.sql",
         // 0803 replaces the 0787 client entitlement routine (LP-11 customer scope), so it is deferred with 0787.
-        "_extra_client_rate_basis.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_extra_client_rate_basis.sql",
+        // 0804 replaces the 0788 note check, so it is deferred with 0788.
+        "_extra_rejection_note_floor.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);
   await admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [DEMO_TENANT_ID]);

@@ -37,6 +37,8 @@ const promptsOffice = p("enterprise-live-prompt-office.integration", "rechecks d
 const duplicates = p("extra-duplicate-candidates.integration", "cross-tenant jobs, uncovered grants and wrong roles fail closed");
 const dispositions = p("extra-duplicate-candidates.integration", "refuses reporters, pricers, forged actor, foreign tenant, uncovered and wrong roles");
 const unlinks = p("extra-duplicate-candidates.integration", "ENT-3 relink refuses a forged actor, uncovered grant, wrong role and foreign tenant");
+const sitePhotoCompany = p("site-practice-photo.integration", "[C4c-2] another company's job, an unknown job and an unassigned operative get NOT_FOUND with no evidence row");
+const sitePhotoScope = p("site-practice-photo.integration", "[C4c-3] an operative moved off the job's team loses the photo with no evidence row");
 const siteExtra = p("site-extra.integration", "[A10] tenant mismatch, foreign job, missing/unstamped contexts cannot touch tenant B");
 const siteExtraSame = p("site-extra.integration", "[A3] an unauthorised caller gets the identical EXTRA_FORBIDDEN for an unknown job, a foreign job");
 const pricingCompany = p("site-extra-pricing.integration", "[C11] another tenant: nothing crosses, nothing of tenant B is read, searched, priced or written");
@@ -113,6 +115,7 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   [`POST ${J}/possible-extras/observations`]: { company: promptsCommands, scope: promptsRepo },
   [`GET ${J}/resident-contact`]: { company: sep("C5-G5 resident contact"), scope: resident },
   [`POST ${J}/site-extras`]: { company: siteExtra, scope: siteExtraSame },
+  [`POST ${J}/site-photo`]: { company: sitePhotoCompany, scope: sitePhotoScope },
   [`POST ${J}/site-extras/sor`]: { company: pricingCompany, scope: pricingScope },
   [`GET ${X}/asked-against-approved`]: { company: commercialReads, scope: commercialReads },
   [`GET ${X}/claim-record`]: { company: commercialReads, scope: commercialReads },
