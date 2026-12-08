@@ -201,3 +201,5 @@ export * from "./price-book-import.js";
 
 // V2-K10: builder-only recorded job profit.
 export * from "./v2-job-profit.js";
+// V2-DF-11: the formula-safe CSV cell (main's billing rule, space-aware), for the accounts export.
+export { csvCell } from "./csv-cell.js";
