@@ -1,6 +1,6 @@
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion, withBareAmounts } from "./capture-fixture-parser.js";
+import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion, withBareAmounts, bareAmountPrice, bareAmountQuestion } from "./capture-fixture-parser.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
@@ -893,6 +893,11 @@ function readSpokenNote(sourceId: string, text: string): JobUnderstanding & { ti
     const line = lines[index]!;
     lines[index] = { ...line, priceBasis: "none", unitPricePence: { value: null, provenance: { kind: "defaulted", note: "An allowance, estimate or range was said; confirm the price" } } };
     questions.push({ text: estimatedPriceQuestion(said, line.description.value), lineIndex: index });
+  }
+  for (const [index, line] of lines.entries()) {
+    const price = line.unitPricePence, span = price.provenance.kind === "extracted" ? price.provenance.span : null;
+    if (price.value !== null && span && bareAmountPrice(text.slice(span.start, span.end)))
+      questions.push({ text: bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value), lineIndex: index });
   }
   const title = titleCell && titleCell.value && !amounts(titleCell.value).length && (titleCell !== draft.title || punctuatedWorkTitle(text, titleCell) || !isWork(text))
     && (!unpunctuatedSpeech(text) || namedClause(titleCell.value)) ? titleCell : null;

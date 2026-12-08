@@ -104,3 +104,32 @@ describe("Q136-F1 a number joined by a misheard 'and' is never saved in part", (
     expect(reader).toEqual([null]);
   });
 });
+
+// Q137 pre-review round 3 (final, coordinator ruling): a bare amount that is saved as pounds always carries a confirm
+// question on its row, so a size said bare ("a 762 door") is never kept silently. Each note here is open or asks.
+describe("Q137 a bare amount is never saved without a confirm question", () => {
+  it.each([
+    "Fit the internal door, seven hundred and sixty two.", "Fit the front door, eight hundred and thirty eight.",
+    "Fit the shower tray, seven hundred and sixty.", "Fit the window, six hundred and thirty.", "Fit the window, nine hundred and ten.",
+    "Fit the radiator, three hundred and fifty.", "Fit the vanity unit, six hundred.", "Fit the base unit, five hundred.",
+    "Fit the sink unit, one thousand.", "Fit the basin, five hundred.", "Fit the basin, six hundred.", "Fit the cooker, six hundred.",
+    "Fit the hob, six hundred.", "Fit the cooker hood, six hundred.", "Fit the dishwasher, six hundred.", "Fit the extractor hood, nine hundred.",
+    "Fit the towel rail, eight hundred.", "Fit the heated towel rail, twelve hundred.", "Fit the sliding wardrobe, eighteen hundred.",
+    "Fit the breakfast bar, eighteen hundred.", "Fit the island, two thousand four hundred.", "Fit the worktop, four thousand one hundred.",
+    "Fit the bifold, three thousand.", "Fit the Velux, seven hundred and eighty.", "Fit the skylight, five hundred.",
+    "Fit the loft hatch, six hundred.", "Fit the mirror, six hundred.", "Fit the shelf, nine hundred.", "Fit the splashback, six hundred.",
+    "Fit the kitchen sink, one thousand.", "Fit the boiler, twenty four hundred.", "Fit the electric shower, one hundred and twenty.",
+    "Fit the TV, a hundred and twenty.", "Lay the insulation, two hundred and seventy.", "Fit new toilet, one hundred and fifty.",
+  ])("%s", async text => {
+    const proposal = await extractCaptureFixture(sourceId, text, "q137");
+    const reader = readSpokenJob(sourceId, text);
+    const capAsks = proposal.questions.map(item => item.question.value).join("\n"), readerAsks = reader.questions.map(item => item.text).join("\n");
+    for (const line of proposal.lines) if (line.unitPricePence.value !== null) expect(capAsks).toMatch(/with no pounds\. Is that £[\d,]+ for/u);
+    for (const line of reader.lines) if (line.unitPricePence.value !== null) expect(readerAsks).toMatch(/with no pounds\. Is that £[\d,]+ for/u);
+  });
+  it("a price said with pounds gets no such question", async () => {
+    const text = "Fit new toilet, one hundred and fifty pounds.";
+    expect((await extractCaptureFixture(sourceId, text, "q137")).questions.map(item => item.question.value).join("\n")).not.toMatch(/with no pounds/u);
+    expect(readSpokenJob(sourceId, text).questions.map(item => item.text).join("\n")).not.toMatch(/with no pounds/u);
+  });
+});

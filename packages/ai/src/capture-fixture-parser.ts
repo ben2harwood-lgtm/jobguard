@@ -339,6 +339,13 @@ function bareAmountsOf(text: string): ReadonlySet<string> {
   for (const key of no) yes.delete(key);
   return yes;
 }
+/** True when a saved price cites a bare spoken amount (no "pounds") that this note's reading accepted. */
+export function bareAmountPrice(said: string): boolean {
+  return !!bareSaid?.size && /^[\p{L}\s'’-]+$/u.test(said) && bareSaid.has(bareKey(said));
+}
+/** Q137 pre-review round 3: a bare amount is pre-filled as pounds but never saved silently; the builder confirms it. */
+export const bareAmountQuestion = (said: string, pence: number, description: string) =>
+  `You said “${said.trim().slice(0, 80)}” with no pounds. Is that £${String(Math.round(pence / 100)).replace(/\B(?=(\d{3})+(?!\d))/gu, ",")} for “${description.trim().slice(0, 300)}”?`;
 /** Runs a reader with the note's bare spoken prices known to amounts(), which reads slices of the note. */
 export function withBareAmounts<T>(text: string, read: () => T): T {
   const before = bareSaid;
@@ -2212,6 +2219,11 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     const line = lines[index]!;
     lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("An allowance, estimate or range was said; confirm the price") } };
     questions.push(question(estimatedPriceQuestion(said, line.description.value)));
+  }
+  for (const line of lines) {
+    const price = line.unitPricePence, span = price.provenance.kind === "extracted" ? price.provenance.span : null;
+    if (price.value !== null && span && bareAmountPrice(text.slice(span.start, span.end)))
+      questions.push(question(bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value)));
   }
   return {
     title: titleValue && title
