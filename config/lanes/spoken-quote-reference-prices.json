@@ -58,7 +58,10 @@
         "packages/ai/src/redteam/sq-st/SQ-ST-03-allowances-and-ranges.v1.json",
         "packages/ai/src/redteam/sq-st/SQ-ST-04-discounts.v1.json",
         "packages/ai/src/redteam/sq-st/SQ-ST-05-corrections.v1.json",
-        "packages/ai/src/redteam/sq-st/SQ-ST-01-said-totals.v1.json"
+        "packages/ai/src/redteam/sq-st/SQ-ST-01-said-totals.v1.json",
+        "packages/ai/src/redteam/stress/saved.ts",
+        "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.test.ts",
+        "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.v1.json"
       ]
     }
   }
