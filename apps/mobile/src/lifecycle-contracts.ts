@@ -18,7 +18,10 @@ const capture = z.union([
   .refine(c => c.item.kind === "text" && c.item.status === "local_only"),
  z.object({ item: offlineCaptureItemV1, upload: z.object({ finalizeCommandId: z.guid(),
   requestedExpiresAtMs: time, serverExpiresAtMs: time.nullable(), nextOffset: z.number().int().nonnegative(),
+  // EP-E-a: the site note this capture belongs to. Its scope item is bound once the server resolves the note.
+  noteCommandId: z.guid().optional(),
  }).strict() }).strict().refine(({ item, upload }) => item.kind !== "text" && upload.nextOffset <= item.byteLength &&
+  (upload.noteCommandId === undefined || item.scopeItemId !== null || item.status === "local_only") &&
   (upload.serverExpiresAtMs !== null || upload.nextOffset === 0) &&
   (upload.serverExpiresAtMs === null || upload.serverExpiresAtMs <= upload.requestedExpiresAtMs) &&
   (item.status !== "verified" || upload.nextOffset === item.byteLength)),
