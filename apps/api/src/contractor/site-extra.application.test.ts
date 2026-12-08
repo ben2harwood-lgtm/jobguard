@@ -179,7 +179,7 @@ describe("C4c practice photo boundary", () => {
  const principal = () => ({ version: "contractor-principal.v1", sessionId: crypto.randomUUID() });
  it("[C4c-A1] refuses outside synthetic mode before the session is read", async () => {
   vi.stubEnv("JOBGUARD_ENV", "production"); const pool = new Pool(), lookup = vi.spyOn(ContractorRepository.prototype, "resolveSession");
-  await expect(new SiteExtraApplication(pool).attachPracticePhoto(principal(), crypto.randomUUID(), photoBody(crypto.randomUUID()))).rejects.toBeInstanceOf(Error);
+  await expect(new SiteExtraApplication(pool).attachPracticePhoto(principal(), crypto.randomUUID(), photoBody(crypto.randomUUID()))).rejects.toMatchObject({ code: "MODE_FORBIDDEN" });
   expect(lookup).not.toHaveBeenCalled(); await pool.end();
  });
  it.each([

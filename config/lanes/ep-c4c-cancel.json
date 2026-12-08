@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4c-cancel": {
+      "branches": [
+        "claude/ep-c4c-cancel-41auxy"
+      ],
+      "note": "EP-C4c follow-up (#1303 Neon LATER): the site practice photo gate also refuses a job whose current work-order revision is cancelled (the job stays live, so contractor_job_allowed alone let a covering supervisor attach a photo that logging then refused). No migration. The api C4c-A1 test now asserts MODE_FORBIDDEN.",
+      "allow": [
+        "packages/db/src/site-practice-photo.ts",
+        "packages/db/test/site-practice-photo.integration.test.ts",
+        "apps/api/src/contractor/site-extra.application.test.ts"
+      ]
+    }
+  }
+}
