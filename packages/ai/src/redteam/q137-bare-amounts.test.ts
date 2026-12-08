@@ -94,3 +94,13 @@ describe("Q137 speed at the input limit", () => {
     }
   });
 });
+
+// Q136-F1 (mishearing pack): a recogniser's "and" heard as "in" or "'n'" leaves the number read in part, so the row
+// stays open instead of saving £50.
+describe("Q136-F1 a number joined by a misheard 'and' is never saved in part", () => {
+  it.each(["Fit the door, two hundred in fifty pounds.", "Fit the door, two hundred 'n' fifty pounds.", "fit the door two hundred in fifty pounds"])("%s", async text => {
+    const { capture, reader } = await prices(text);
+    expect(capture).toEqual([null]);
+    expect(reader).toEqual([null]);
+  });
+});
