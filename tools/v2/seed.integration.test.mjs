@@ -3387,9 +3387,10 @@ const photoTables = ["app.evidence_upload", "app.evidence_object", "app.syntheti
 const photoTablesByLink = { "app.evidence_invalidation": "evidence_id", "app.synthetic_evidence_chunk": "upload_id" };
 
 // A fresh live practice job of the builder's firm (the shared seeded job is closed by an earlier case).
-async function pxLiveJob(...plan) {
+// FL-2 also uses the accepted, not yet live, job on its own.
+async function pxAcceptedJob(...plan) {
   const { draftJob, lines, save } = await draftForPlan(...plan);
-  const { sessionId, cookies, csrfToken } = await signIn("builder");
+  const { sessionId, cookies, csrfToken } = await signIn(plan[2] ?? "builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   await save(1, lines);
   const party = await app.parties.view({ sessionId }, draftJob);
@@ -3413,6 +3414,11 @@ async function pxLiveJob(...plan) {
   await app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
     documentId, documentVersion, documentHash: contentHash,
     statedCustomerName: "Fictional Photo Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  return { draftJob, lines, sessionId, cookies, csrfToken };
+}
+
+async function pxLiveJob(...plan) {
+  const { draftJob, lines, sessionId, cookies, csrfToken } = await pxAcceptedJob(...plan);
   await json(await request(`/api/jobs/${draftJob}/quotes/activation`, { cookies, csrf: csrfToken, body: switchLive() }));
   const { rows: [scope] } = await admin.query("SELECT id FROM app.scope_identity WHERE job_id = $1 ORDER BY id LIMIT 1", [draftJob]);
   return { jobId: draftJob, scopeItemId: scope.id, sessionId, lines };
@@ -6454,6 +6460,8 @@ test("FL guard: K6 inbox locks its own firm_key, with a separate nullable job ch
 let firmContexts;
 const firmLockHelpers = {
   test, assert, admin, runtime, withTenant,
+  // An accepted, not yet live, job with its own saved parties: firm A's by default, or the second builder's.
+  acceptedJob: async (localPart = "builder") => (await pxAcceptedJob(undefined, undefined, localPart)).draftJob,
   contexts: () => firmContexts ??= (async () => {
     await pxLiveJob(); // a fresh live job for firm A, so quote, party and activation rows exist
     const builder = await signIn("builder");
@@ -6465,9 +6473,6 @@ const firmLockHelpers = {
     };
   })(),
 };
-for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
-  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
-}
 
 test("FL-1: the core firm lock migration is safe to run twice", async () => {
   const policies = async () => (await admin.query(
@@ -7278,6 +7283,13 @@ const q96Uuid = (value, salt) => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
+// A source row whose job-bound parent is missing (a test fixture written with foreign-key triggers off, such as
+// AUTH-1's final-account lock naming a revision that was never written) can't be copied with its parent. Q96 copies,
+// and counts as held, only complete rows (alias r).
+const q96Complete = (table, keysOf, jobBound) => (keysOf[table] ?? []).filter(({ parent }) => jobBound.has(parent))
+  .map(({ parent, pairs }) => ` AND (${pairs.map(([child]) => `r."${child}" IS NULL`).join(" OR ")} OR EXISTS (SELECT FROM ${parent} p
+    WHERE ${pairs.map(([child, key]) => `p."${key}" = r."${child}"`).join(" AND ")}))`).join("");
+
 function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   const shapes = new Map();
   const shape = async table => {
@@ -7426,7 +7438,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
         : `"${name}" = $1`} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
     }
   };
-  return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
+  return { onto: table => copy(table, `r.job_id <> $1${q96Complete(table, keysOf, jobBound)}`, [jobId]), settle };
 }
 
 async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
@@ -7463,13 +7475,13 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
   const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
   assert.equal(other.tenantId, owner.tenantId, "both firms share the backing practice tenant");
   const adminRows = async (table, where = "job_id = $1") =>
-    (await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`, [importedJob])).rows[0].n;
+    (await admin.query(`SELECT count(*)::int AS n FROM ${table} r WHERE ${where}`, [importedJob])).rows[0].n;
   const rowsOf = async (scope, table) => (await withTenant(runtime, scope, db =>
     db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob]))).rows[0].n;
 
   // Tables V2 holds rows on: each must end with a row on the imported job.
   const held = [];
-  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) held.push(table);
+  for (const table of direct) if (await adminRows(table, `r.job_id <> $1${q96Complete(table, keysOf, jobBound)}`) > 0) held.push(table);
   const orphans = [];
   const client = await admin.connect();
   const refused = {};
@@ -10927,15 +10939,6 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
-// must stay the last test: it signs the cached builder out
-// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
-});
-
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
@@ -10973,4 +10976,20 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     { relation: "app.v2_unlisted_probe", kind: "r", invoker: false, restrictive: [], permissive: [] }];
   assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
+});
+
+// The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
+// fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
+// writes, and Q96 copies every table.
+for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
+  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
+}
+
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
 });
