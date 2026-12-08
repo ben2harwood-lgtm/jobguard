@@ -1785,6 +1785,12 @@ function sameUnit(unit: string, perWord: string): boolean {
   return [a, `${a}s`, `${a}es`].includes(b) || [`${b}s`, `${b}es`].includes(a);
 }
 
+const QUESTION_MAX = 500;
+function capQuestion(value: string): string {
+  if (value.length <= QUESTION_MAX) return value;
+  const high = value.charCodeAt(QUESTION_MAX - 2), end = high >= 0xd800 && high <= 0xdbff ? QUESTION_MAX - 2 : QUESTION_MAX - 1;
+  return `${value.slice(0, end)}…`;
+}
 /** Structured synthetic recipe parser, NOT a live model or natural-language
  * accuracy claim. JOB:/ITEM: records are inert data. No code, URL or commercial
  * action in a record is evaluated. Additional grammar is opt-in QTY:/UNIT:/RATE:.
@@ -1813,8 +1819,10 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     span: { sourceId, sourceVersion: 1 as const, start, end: start + length },
   });
   const defaulted = (note: string) => ({ kind: "defaulted" as const, note });
-  const question = (value: string) => ({ question: {
-    value, provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" },
+  // #1346 review: every question fits the 500-character cap whatever row words it quotes ("£150 deposit", paid notes,
+  // run-together words, VAT notes); a longer one is cut with an ellipsis rather than failing the save.
+  const question = (said: string) => ({ question: {
+    value: capQuestion(said), provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" },
   } });
   const questions: JobRecordProposal["questions"] = [question(items.length
     ? "Confirm disposal and waste allowance" : "Check this line. Use Split to make separate work items, then edit and accept each one.")];
