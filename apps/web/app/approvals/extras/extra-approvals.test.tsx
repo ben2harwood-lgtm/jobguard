@@ -109,8 +109,8 @@ it.each([["logged", "1"], ["logged", "1000"], ["approved", "1"], ["rejected", "1
   form.button().props.onClick!(); await settle();
   expect(form.posts[0]).toMatchObject({ url: `/api/northside/extras/fictional-extra/${state === "logged" ? "price" : "revise"}`, body: { sorCode: "FICTIONAL-B", quantity: Number(quantity) } });
 });
-// #1289 LATER: the evidence read needs job cover; finance's tenant-wide grant is refused, so finance gets no evidence button.
-it.each([["surveyor", true], ["supervisor", true], ["commercial_manager", true], ["finance", false]])("offers the request evidence panel to %s: %s", async (role, shown) => {
+// #1289 LATER: the evidence read needs job cover (xa_covers surveyor/supervisor/commercial_manager); every other role is refused, so it gets no evidence button.
+it.each([["surveyor", true], ["supervisor", true], ["commercial_manager", true], ["finance", false], ["owner", false], ["admin", false], ["operative", false], ["client_approver", false], ["read_only", false]])("offers the request evidence panel to %s: %s", async (role, shown) => {
   await mount("approved", role as string);
   expect(nodes(render()).some(n => n.type === RequestEvidence)).toBe(shown);
 });

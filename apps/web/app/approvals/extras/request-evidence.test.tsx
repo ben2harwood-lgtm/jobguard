@@ -57,6 +57,12 @@ it("reads the evidence list only when asked, from the contractor route for this 
   expect(text(byId("request-evidence-rejections"))).toContain("Request 1: Not enough evidence. Note: Send the <b>photo</b>");
 });
 
+it.each([["object_revoked", "the file was withdrawn"], ["verification_invalid", "its check failed"], ["wrong_subject", "it shows something else"], ["some_future_code", "some_future_code"]])("names the invalidation reason %s in plain words", async (reasonCode, words) => {
+  await open({ extraId, requests: [{ requestId: current, requestRevision: 1, evidence: { status: "recorded", items: [
+    { ordinal: 1, role: "origin_photo", evidenceId: randomUUID(), sha256: hash(), invalidated: { reasonCode, invalidatedAt: "2026-12-01T10:00:00Z" } }] } }] });
+  expect(text(byId("request-evidence-invalidated"))).toContain(`No longer valid as evidence (${words},`);
+});
+
 it("says plainly when the request opened before lists were kept, or with nothing attached", async () => {
   await open({ extraId, requests: [{ requestId: current, requestRevision: 1, evidence: { status: "not_recorded" } }] });
   expect(byId("request-evidence-not-recorded")).toBeDefined();
