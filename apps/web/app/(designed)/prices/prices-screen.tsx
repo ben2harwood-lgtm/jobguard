@@ -6,6 +6,7 @@ import { Card, Head, Note, Screen, Shell, Tag } from "../designed-ui";
 import { PRICE_BOOK_MAX_PENCE } from "@jobguard/core";
 import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, kindLabel, loadProblemText, priceText, problems, problemText, reconcile, saveProblemText,
   toPence, trades, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
+import { ImportPrices, importProblemText, type importCommand } from "./prices-import";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
 const API = "/api/v2-backend/price-book";
@@ -136,6 +137,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
   const [book, setBook] = useState<Book | null>(null), [loadFailed, setLoadFailed] = useState("");
   const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<{ rateId: string; revision: number } | null>(null);
   const [done, setDone] = useState(""), [failed, setFailed] = useState(""), [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   // Bound before this mounts: the page confirms the session first, so nothing here ever starts unbound.
   const bound = useRef<string>(bind);
@@ -206,9 +208,33 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
     } finally { setBusy(false); }
   }
 
+  async function addList(command: ReturnType<typeof importCommand>) {
+    if (!book || !bound.current) return;
+    setBusy(true); setFailed(""); setDone("");
+    try {
+      const { rates: added } = await call<{ rates: Rate[] }>(`${API}/import`, command, bound.current);
+      onBookChanged();
+      setDone(`Added ${added.length} ${added.length === 1 ? "price" : "prices"} from your list. Try a quote line in the checker below.`);
+      await load();
+      setImporting(false);
+    } catch (error) {
+      const code = (error as PriceRequestError).code;
+      const lost = lostSession(code);
+      if (lost) { onStale(lost); return; }
+      setFailed(importProblemText(code));
+      // Whatever happened, the list is checked again against the book as it is now.
+      onBookChanged();
+      await load();
+    } finally { setBusy(false); }
+  }
+
   if (loadFailed) return <>{done && <Status>{done}</Status>}<Alert>{loadFailed}<p><Action onClick={() => void load()}>Try again</Action></p></Alert></>;
   if (!book || !rates) return <p role="status">Loading your prices…</p>;
   const canEdit = book.canEdit;
+  if (importing && canEdit) {
+    return <>{done && <Status>{done}</Status>}<ImportPrices rates={rates} busy={busy} failed={failed} onAdd={command => void addList(command)}
+      onCancel={() => { setImporting(false); setFailed(""); }}/></>;
+  }
   if (draft && canEdit) {
     const conflictNote = conflict && <div role="alert" data-testid="rate-conflict"><Note tone="warning">
       {conflict.latest
@@ -231,6 +257,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
     <div className="form">
       <label>Search your prices<input type="search" style={tap} value={search} placeholder="socket, tiling, day" onChange={e => setSearch(e.target.value)}/></label>
       {canEdit && <Action primary disabled={busy} onClick={() => { setDone(""); setFailed(""); setDraft({ ...blankDraft, newRateId: crypto.randomUUID() }); }}>Add a price</Action>}
+      {canEdit && <Action disabled={busy} onClick={() => { setDone(""); setFailed(""); setImporting(true); }}>Add prices from a list</Action>}
     </div>
     {rates.length === 0 && <Card title="No prices yet"><div className="card-body form"><p>{canEdit ? "Add the prices you charge, such as an electrician’s day rate or a fitted socket. Then try a quote line in the checker below to see which price it would get." : "This firm has no prices yet."}</p><p>A line no price fits stays “needs a price”. Nothing is guessed.</p></div></Card>}
     {rates.length > 0 && groups.length === 0 && <Card title={`Nothing matches “${search.trim()}”`}><p className="card-body">Try another word, or clear the search.</p></Card>}
