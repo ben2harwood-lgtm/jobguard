@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-n-designed": {
+      "branches": [
+        "claude/project-thread-dhtmmg-review"
+      ],
+      "note": "T1 V2-SQ-N follow-up (#1043 desktop Codex P1, LATER): the focused /jobs/:id/review screen renders ReviewProposal designed, without the Legacy wrapper, as the Work page does since V2-SQ-I-1. Look only: labels, test ids, order, disabled rules and money unchanged. No route, table or migration.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/review/focused-review.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/review/focused-review.tsx"
+      ]
+    }
+  }
+}

@@ -54,6 +54,8 @@ export const builderGetRoutes = [
   { path: "/api/jobs/{jobId}/payment-schedule", expect: (body, { jobId }) => {
     assert.equal(body.jobId, jobId); assert.equal(body.environment, "synthetic_demo"); assert.equal(body.realExternalActions, 0);
     assert.ok(Array.isArray(body.tasks)); assert.ok(body.schedule === null || Array.isArray(body.schedule.stages)); } },
+  // V2-E7: the builder's reminder list for unanswered reply requests.
+  { path: "/api/jobs/{jobId}/fact-reminders", expect: body => assert.ok(Array.isArray(body.reminders)) },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {
