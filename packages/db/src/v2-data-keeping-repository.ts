@@ -32,7 +32,7 @@ export type DataKeepingStatus = {
   contractForm: ContractForm;
   // False until the builder answers the deed question; the job is then kept as a simple contract.
   contractFormChosen: boolean;
-  // The London date the job ended (finished, cancelled or closed, and not resumed or reopened since), or null.
+  // The London date the job ended (finished on site or closed, with no cancelled finish, resume or reopen since), or null.
   endedOn: string | null;
   keepUntil: string | null;
   today: string;
@@ -108,9 +108,13 @@ export class DataKeepingRepository {
       const raced = await this.replay($client, context.tenantId, command, actor, digest);
       if (raced) return raced;
       if (command.action === "set_contract_form") {
-        // Once the job has ended, a deed answer can't be shortened (2215 counts the longest answer given since).
-        const now = await this.statusIn($client, context.tenantId, jobId);
-        if (now.endedOn && now.contractForm === "deed" && command.contractForm === "simple") throw new DataKeepingError("KEEPING_DEED_LOCKED");
+        // Once the job has ended (now or before a reopen), a deed answer can't be shortened (2215 keeps it).
+        const { rows: [locked] } = await $client.query<{ locked: boolean }>(`
+          SELECT t.contract_form = 'deed' AND EXISTS (SELECT FROM app.job_work_state_event e
+            WHERE (e.tenant_id, e.job_id) = ($1, $2) AND e.kind IN ('finished_on_site', 'closed')) AS locked
+          FROM app.v2_job_keeping_terms($1, $2) t
+        `, [context.tenantId, jobId]);
+        if (locked!.locked && command.contractForm === "simple") throw new DataKeepingError("KEEPING_DEED_LOCKED");
         const { rows: [saved] } = await $client.query<{ recordedAt: Date }>(`
           INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
           VALUES ($1, $2, $3, $4, $5, $6) RETURNING recorded_at AS "recordedAt"

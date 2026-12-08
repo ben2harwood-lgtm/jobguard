@@ -12,9 +12,14 @@ deed); the latest row counts, and no row means simple. Command ids are unique pe
 
 app.v2_saved_words_erasure records one erased capture source per row. Its BEFORE INSERT check runs as the
 caller (so it sees only the firm's rows) under the job's keeping lock. It refuses a source that isn't on
-the job or that another job also quotes from, a job whose latest close/reopen event isn't a close, and a
-job whose keep period isn't over: the London date of the server's close time plus 6 or 12 years. It
-stamps the end time, form and keep-until itself. Its AFTER INSERT definer blanks the source's
+the job, or that another job of any firm also quotes from (app.v2_saved_words_source_shared, a read-only
+definer). It also refuses a job that hasn't ended, and a job whose keep period isn't over. Both come from
+app.v2_job_keeping_terms:
+- Ended: the latest finish, close, cancelled finish, resume or reopen is a finish on site or a close. The
+  end date is the job's latest work event, in server time, as a London date.
+- Form: a deed answer given after any end stays, so a deed can't be shortened.
+- Keep period: the end date plus 6 or 12 years.
+It stamps the end time, form and keep-until itself. Its AFTER INSERT definer blanks the source's
 content_text, content_bytes and acquisition_metadata.rawFinalText. Hash, kind and dates stay.
 
 capture_source's 0007 immutability trigger is replaced by app.v2_capture_source_guard. The guard refuses

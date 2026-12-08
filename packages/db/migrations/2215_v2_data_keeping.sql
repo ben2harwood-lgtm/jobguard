@@ -50,10 +50,11 @@ BEGIN
   CREATE INDEX IF NOT EXISTS v2_saved_words_erasure_job_idx ON app.v2_saved_words_erasure (tenant_id, job_id);
 
   -- When the job ended, and the contract form its keep period uses. One rule for the status read and the erase check.
-  -- Ended: the latest finish, cancel, close, resume or reopen is a finish, cancel or close (a normally finished job
-  -- has no close event). Its date is the server time of the job's latest work event of any kind, so later activity
-  -- only moves it later. Form: answers given before the job ended can correct each other (the latest counts), but
-  -- once it has ended a deed answer can't be shortened: any deed answer given after the end counts.
+  -- Ended: the latest finish, close, cancelled finish, resume or reopen is a finish on site or a close (a normally
+  -- finished job has no close event). A cancelled finish (new site work after finishing), a resume or a reopen
+  -- restarts the job. The end date is the server time of the job's latest work event of any kind, so later activity
+  -- only moves it later. Form: answers given before the job first ended can correct each other (the latest counts),
+  -- but a deed answer given after any end stays, even through a reopen and a later "simple" answer.
   -- Runs as the caller, so it reads only what the firm can see.
   CREATE OR REPLACE FUNCTION app.v2_job_keeping_terms(t uuid, j uuid, OUT ended_at timestamptz, OUT contract_form text,
     OUT answered boolean)
@@ -64,14 +65,16 @@ BEGIN
       WHERE (e.tenant_id, e.job_id) = (t, j) AND e.kind IN ('finished_on_site', 'finished_cancelled', 'closed', 'reopened', 'resumed')
       ORDER BY e.sequence DESC LIMIT 1
     ), ended AS (
-      SELECT CASE WHEN (SELECT kind FROM life) IN ('finished_on_site', 'finished_cancelled', 'closed')
-        THEN (SELECT max(e.recorded_at) FROM app.job_work_state_event e WHERE (e.tenant_id, e.job_id) = (t, j)) END AS at
+      SELECT CASE WHEN (SELECT kind FROM life) IN ('finished_on_site', 'closed')
+          THEN (SELECT max(e.recorded_at) FROM app.job_work_state_event e WHERE (e.tenant_id, e.job_id) = (t, j)) END AS at,
+        (SELECT min(e.recorded_at) FROM app.job_work_state_event e
+          WHERE (e.tenant_id, e.job_id) = (t, j) AND e.kind IN ('finished_on_site', 'closed')) AS first_end
     )
     SELECT ended.at,
-      CASE WHEN (ended.at IS NOT NULL AND EXISTS (SELECT FROM app.v2_job_keeping k
-            WHERE (k.tenant_id, k.job_id) = (t, j) AND k.contract_form = 'deed' AND k.recorded_at > ended.at))
+      CASE WHEN (ended.first_end IS NOT NULL AND EXISTS (SELECT FROM app.v2_job_keeping k
+            WHERE (k.tenant_id, k.job_id) = (t, j) AND k.contract_form = 'deed' AND k.recorded_at > ended.first_end))
         OR (SELECT k.contract_form FROM app.v2_job_keeping k
-            WHERE (k.tenant_id, k.job_id) = (t, j) AND (ended.at IS NULL OR k.recorded_at <= ended.at)
+            WHERE (k.tenant_id, k.job_id) = (t, j) AND (ended.first_end IS NULL OR k.recorded_at <= ended.first_end)
             ORDER BY k.sequence DESC LIMIT 1) = 'deed'
         THEN 'deed' ELSE 'simple' END,
       EXISTS (SELECT FROM app.v2_job_keeping k WHERE (k.tenant_id, k.job_id) = (t, j))

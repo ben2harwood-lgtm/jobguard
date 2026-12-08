@@ -6345,6 +6345,13 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   assert.ok((await dataKeeping.status(job)).endedOn);
   await plantWorkEvent(job, "resumed");
   assert.equal((await dataKeeping.status(job)).endedOn, null);
+  // A cancelled finish (new site work after finishing) restarts the job too.
+  await plantWorkEvent(job, "finished_on_site");
+  const finished = (await admin.query(`SELECT id FROM app.job_work_state_event WHERE job_id = $1 AND kind = 'finished_on_site'
+    ORDER BY sequence DESC LIMIT 1`, [job])).rows[0].id;
+  await plantWorkEvent(job, "finished_cancelled", finished);
+  assert.equal((await dataKeeping.status(job)).endedOn, null);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_JOB_NOT_ENDED" });
   await plantWorkEvent(job, "finished_on_site");
   const ended = await dataKeeping.status(job);
   const today = (await admin.query("SELECT ((clock_timestamp() AT TIME ZONE 'Europe/London')::date)::text AS d")).rows[0].d;
@@ -6357,6 +6364,13 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   await assert.rejects(dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" })), { code: "KEEPING_DEED_LOCKED" });
   await admin.query(`INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
     SELECT tenant_id, id, $2, repeat('b', 64), 'simple', $2 FROM app.job WHERE id = $1`, [job, randomUUID()]);
+  assert.equal((await dataKeeping.status(job)).contractForm, "deed");
+  // Nor through a reopen: resume, answer "simple", finish again, and the deed still counts.
+  await plantWorkEvent(job, "resumed");
+  await assert.rejects(dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" })), { code: "KEEPING_DEED_LOCKED" });
+  await admin.query(`INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
+    SELECT tenant_id, id, $2, repeat('c', 64), 'simple', $2 FROM app.job WHERE id = $1`, [job, randomUUID()]);
+  await plantWorkEvent(job, "finished_on_site");
   assert.equal((await dataKeeping.status(job)).contractForm, "deed");
   // The database refuses too, whatever the caller writes for the dates, and capture_source stays immutable.
   await assert.rejects(admin.query(`INSERT INTO app.v2_saved_words_erasure (tenant_id, job_id, source_id, command_id, request_digest,
@@ -6389,7 +6403,7 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   assert.equal(before.version, "v2-job-data-export.v1");
   assert.equal(before.records.job[0].id, job);
   assert.ok(before.records.job_record_proposal?.length === 1);
-  assert.ok(before.records.v2_job_keeping?.length === 2);
+  assert.ok(before.records.v2_job_keeping?.length === 3);
   assert.deepEqual(before.notIncluded, []);
   assert.deepEqual(before.savedWords.map(word => [word.sourceId, word.text, word.erasedAt]), [[said.id, said.content_text, null]]);
   const keys = Object.values(before.records).flat().flatMap(row => Object.keys(row));
