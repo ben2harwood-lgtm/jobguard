@@ -6661,6 +6661,8 @@ test("audit-chain: packages/db/src/v2-fact-reminder-repository.ts#FactReminderRe
   await runAt(week.at(-2, 12), command);
   assert.deepEqual(await replyEvents("v2.fact_reminder.sent"), recorded, "audit-chain: replay");
   await replyChain(context.tenantId);
+});
+
 // V2-E6 (Q108): apply the afternoon check's swap and tell the people it affects. Before the FL block, so FL-E6 has a
 // firm A row to prove. Fixed at 3pm London on Thursday 10 Dec 2026, as E4's cases are.
 const e6Now = new Date("2026-12-10T15:00:00Z");
