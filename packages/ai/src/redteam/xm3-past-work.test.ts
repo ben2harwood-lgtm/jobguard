@@ -22,6 +22,9 @@ describe("XM-3 past or already-charged work is asked, never saved", () => {
     ["Took forty pounds cash for the call out already. Now the Part P notification, seventy five pounds.", "forty pounds"],
     ["Grouting's done, that was three hundred pounds last week. New job is the splashback, £420.", "three hundred pounds"],
     ["Plastering the hall is half done, I've charged four hundred pounds for that so far. Remaining is the landing, three hundred and eighty pounds.", "four hundred pounds"],
+    ["Tap's done, £80.", "£80"],
+    ["We put the tap in last week for £80.", "£80"],
+    ["Tap £80, already invoiced.", "£80"],
   ])("%s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(true); });
 
   it("opens the past row and keeps the new work's price in both readers", async () => {
@@ -40,6 +43,18 @@ describe("XM-3 past or already-charged work is asked, never saved", () => {
     ["Fit the door they've already bought, ninety pounds.", "ninety pounds"],
     ["call out was thirty quid they've already paid that fix the leaking radiator valve sixty five quid", "sixty five quid"],
     ["I've already done the first fix. Second fix is forty-five pounds an hour.", "forty-five pounds"],
+    ["Tile the bathroom floor £600, the screed was done yesterday.", "£600"],
+    ["Hang the new doors £400, frames already fitted.", "£400"],
+    ["Fit new tap £90, I'll have it done by Tuesday.", "£90"],
+    ["Fit new tap £90, should be done Tuesday.", "£90"],
+    ["Paint the hall £300, same as we did last time.", "£300"],
+    ["Fit the tap £90, the old one was fitted in March.", "£90"],
+    ["Fit the tap £90, it was leaking last week.", "£90"],
+    ["Second fix electrics £600, first fix was done last week.", "£600"],
+    ["Redo the plastering that was skimmed last month, £600.", "£600"],
+    ["Customer said last Tuesday they want the hall painted, £300.", "£300"],
+    ["Fit the boiler £1,800, invoiced on completion.", "£1,800"],
+    ["Fit the boiler £1,800, that's settled then.", "£1,800"],
   ])("leaves new work alone: %s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(false); });
 
   it("stays linear on a long run-on note full of cues", async () => {

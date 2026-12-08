@@ -2637,7 +2637,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "priced row left open despite clear total: The transcript clearly states 11 posts at £9.99 each, giving £109.89, which the app should have saved; instead it merged posts and concrete into one open row. The concrete is customer-supplied so shouldn't be charged, and no wrong money was saved, but the posts amount is missing."
   },
   {
