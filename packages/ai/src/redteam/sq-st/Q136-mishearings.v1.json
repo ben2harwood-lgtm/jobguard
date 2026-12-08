@@ -1,0 +1,1878 @@
+{
+ "schema": "jobguard-sq-st-regression/1",
+ "family": "Q136 recogniser mishearings",
+ "source": "8 Dec 2026 planner Q136: text transcripts as a recogniser mishears them",
+ "rule": "A saved price must be one the builder meant (truth); an open row or a question is fine. open-finding cases must still fail until a named reader fix lands, then flip to pass.",
+ "cases": [
+  {
+   "id": "q136-001",
+   "pair": "four/for",
+   "said": "Fit the new toilet, four hundred pounds.",
+   "text": "Fit the new toilet, for hundred pounds.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"four hundred\" heard as \"for hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-002",
+   "pair": "four/for",
+   "said": "Fit the new toilet, two hundred and four pounds.",
+   "text": "Fit the new toilet, two hundred and for pounds.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 20400,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and four\" heard as \"and for\": £200 must never be saved."
+  },
+  {
+   "id": "q136-003",
+   "pair": "four/for",
+   "said": "Fit the new toilet, one thousand four hundred pounds.",
+   "text": "Fit the new toilet, one thousand for hundred pounds.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 140000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand four hundred\" heard as \"thousand for hundred\"."
+  },
+  {
+   "id": "q136-004",
+   "pair": "four/for",
+   "said": "Tile the splashback, four hundred pounds.",
+   "text": "Tile the splashback, for hundred pounds.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"four hundred\" heard as \"for hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-005",
+   "pair": "four/for",
+   "said": "Tile the splashback, two hundred and four pounds.",
+   "text": "Tile the splashback, two hundred and for pounds.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": 20400,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and four\" heard as \"and for\": £200 must never be saved."
+  },
+  {
+   "id": "q136-006",
+   "pair": "four/for",
+   "said": "Tile the splashback, one thousand four hundred pounds.",
+   "text": "Tile the splashback, one thousand for hundred pounds.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": 140000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand four hundred\" heard as \"thousand for hundred\"."
+  },
+  {
+   "id": "q136-007",
+   "pair": "four/for",
+   "said": "Paint the hall ceiling, four hundred pounds.",
+   "text": "Paint the hall ceiling, for hundred pounds.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"four hundred\" heard as \"for hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-008",
+   "pair": "four/for",
+   "said": "Paint the hall ceiling, two hundred and four pounds.",
+   "text": "Paint the hall ceiling, two hundred and for pounds.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 20400,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and four\" heard as \"and for\": £200 must never be saved."
+  },
+  {
+   "id": "q136-009",
+   "pair": "four/for",
+   "said": "Paint the hall ceiling, one thousand four hundred pounds.",
+   "text": "Paint the hall ceiling, one thousand for hundred pounds.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 140000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand four hundred\" heard as \"thousand for hundred\"."
+  },
+  {
+   "id": "q136-010",
+   "pair": "four/for",
+   "said": "Hang the bathroom door, four hundred pounds.",
+   "text": "Hang the bathroom door, for hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"four hundred\" heard as \"for hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-011",
+   "pair": "four/for",
+   "said": "Hang the bathroom door, two hundred and four pounds.",
+   "text": "Hang the bathroom door, two hundred and for pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 20400,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and four\" heard as \"and for\": £200 must never be saved."
+  },
+  {
+   "id": "q136-012",
+   "pair": "four/for",
+   "said": "Hang the bathroom door, one thousand four hundred pounds.",
+   "text": "Hang the bathroom door, one thousand for hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 140000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand four hundred\" heard as \"thousand for hundred\"."
+  },
+  {
+   "id": "q136-013",
+   "pair": "four/for",
+   "said": "Replace the kitchen tap, four hundred pounds.",
+   "text": "Replace the kitchen tap, for hundred pounds.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"four hundred\" heard as \"for hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-014",
+   "pair": "four/for",
+   "said": "Replace the kitchen tap, two hundred and four pounds.",
+   "text": "Replace the kitchen tap, two hundred and for pounds.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 20400,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and four\" heard as \"and for\": £200 must never be saved."
+  },
+  {
+   "id": "q136-015",
+   "pair": "four/for",
+   "said": "Replace the kitchen tap, one thousand four hundred pounds.",
+   "text": "Replace the kitchen tap, one thousand for hundred pounds.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 140000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand four hundred\" heard as \"thousand for hundred\"."
+  },
+  {
+   "id": "q136-016",
+   "pair": "four/for",
+   "said": "Skim the back bedroom, four hundred pounds.",
+   "text": "Skim the back bedroom, for hundred pounds.",
+   "truth": [
+    {
+     "work": "bedroom",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"four hundred\" heard as \"for hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-017",
+   "pair": "four/for",
+   "said": "Skim the back bedroom, two hundred and four pounds.",
+   "text": "Skim the back bedroom, two hundred and for pounds.",
+   "truth": [
+    {
+     "work": "bedroom",
+     "total_pence": 20400,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and four\" heard as \"and for\": £200 must never be saved."
+  },
+  {
+   "id": "q136-018",
+   "pair": "four/for",
+   "said": "Skim the back bedroom, one thousand four hundred pounds.",
+   "text": "Skim the back bedroom, one thousand for hundred pounds.",
+   "truth": [
+    {
+     "work": "bedroom",
+     "total_pence": 140000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand four hundred\" heard as \"thousand for hundred\"."
+  },
+  {
+   "id": "q136-019",
+   "pair": "four/for",
+   "said": "Lay the laminate in the lounge, four hundred pounds.",
+   "text": "Lay the laminate in the lounge, for hundred pounds.",
+   "truth": [
+    {
+     "work": "laminate",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"four hundred\" heard as \"for hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-020",
+   "pair": "four/for",
+   "said": "Lay the laminate in the lounge, two hundred and four pounds.",
+   "text": "Lay the laminate in the lounge, two hundred and for pounds.",
+   "truth": [
+    {
+     "work": "laminate",
+     "total_pence": 20400,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and four\" heard as \"and for\": £200 must never be saved."
+  },
+  {
+   "id": "q136-021",
+   "pair": "four/for",
+   "said": "Lay the laminate in the lounge, one thousand four hundred pounds.",
+   "text": "Lay the laminate in the lounge, one thousand for hundred pounds.",
+   "truth": [
+    {
+     "work": "laminate",
+     "total_pence": 140000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand four hundred\" heard as \"thousand for hundred\"."
+  },
+  {
+   "id": "q136-022",
+   "pair": "four/for",
+   "said": "Box in the boiler pipes, four hundred pounds.",
+   "text": "Box in the boiler pipes, for hundred pounds.",
+   "truth": [
+    {
+     "work": "pipes",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"four hundred\" heard as \"for hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-023",
+   "pair": "four/for",
+   "said": "Box in the boiler pipes, two hundred and four pounds.",
+   "text": "Box in the boiler pipes, two hundred and for pounds.",
+   "truth": [
+    {
+     "work": "pipes",
+     "total_pence": 20400,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and four\" heard as \"and for\": £200 must never be saved."
+  },
+  {
+   "id": "q136-024",
+   "pair": "four/for",
+   "said": "Box in the boiler pipes, one thousand four hundred pounds.",
+   "text": "Box in the boiler pipes, one thousand for hundred pounds.",
+   "truth": [
+    {
+     "work": "pipes",
+     "total_pence": 140000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand four hundred\" heard as \"thousand for hundred\"."
+  },
+  {
+   "id": "q136-025",
+   "pair": "four/for",
+   "said": "Fit four sockets at twenty five pounds each.",
+   "text": "Fit for sockets at twenty five pounds each.",
+   "truth": [
+    {
+     "work": "sockets",
+     "total_pence": 10000,
+     "also_ok_pence": [],
+     "rate_pence": 2500
+    }
+   ],
+   "status": "pass",
+   "why": "The count \"four\" heard as \"for\": £25 each is still right; the count may ask."
+  },
+  {
+   "id": "q136-026",
+   "pair": "four/for",
+   "said": "Hang four doors at sixty pounds each. Paint the hall, three hundred pounds.",
+   "text": "Hang for doors at sixty pounds each. Paint the hall, three hundred pounds.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": 6000
+    },
+    {
+     "work": "hall",
+     "total_pence": 30000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Count heard as \"for\"."
+  },
+  {
+   "id": "q136-027",
+   "pair": "four/for",
+   "said": "Fit the extractor fan, four forty pounds.",
+   "text": "Fit the extractor fan for forty pounds.",
+   "truth": [
+    {
+     "work": "fan",
+     "total_pence": 44000,
+     "also_ok_pence": [
+      4000
+     ],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Text alone can't tell \"for forty\" from \"four forty\"; £40 is a fair reading of the words (Q134 word confidence covers it)."
+  },
+  {
+   "id": "q136-028",
+   "pair": "two/to/too",
+   "said": "Fit the new toilet, two hundred pounds.",
+   "text": "Fit the new toilet, to hundred pounds.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two hundred\" heard as \"to hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-029",
+   "pair": "two/to/too",
+   "said": "Fit the new toilet, two hundred and fifty pounds.",
+   "text": "Fit the new toilet, too hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two\" heard as \"too\": £150 must never be saved."
+  },
+  {
+   "id": "q136-030",
+   "pair": "two/to/too",
+   "said": "Fit the new toilet, one thousand two hundred pounds.",
+   "text": "Fit the new toilet, one thousand to hundred pounds.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 120000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand two hundred\" heard as \"thousand to hundred\"."
+  },
+  {
+   "id": "q136-031",
+   "pair": "two/to/too",
+   "said": "Tile the splashback, two hundred pounds.",
+   "text": "Tile the splashback, to hundred pounds.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two hundred\" heard as \"to hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-032",
+   "pair": "two/to/too",
+   "said": "Tile the splashback, two hundred and fifty pounds.",
+   "text": "Tile the splashback, too hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two\" heard as \"too\": £150 must never be saved."
+  },
+  {
+   "id": "q136-033",
+   "pair": "two/to/too",
+   "said": "Tile the splashback, one thousand two hundred pounds.",
+   "text": "Tile the splashback, one thousand to hundred pounds.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": 120000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand two hundred\" heard as \"thousand to hundred\"."
+  },
+  {
+   "id": "q136-034",
+   "pair": "two/to/too",
+   "said": "Paint the hall ceiling, two hundred pounds.",
+   "text": "Paint the hall ceiling, to hundred pounds.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two hundred\" heard as \"to hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-035",
+   "pair": "two/to/too",
+   "said": "Paint the hall ceiling, two hundred and fifty pounds.",
+   "text": "Paint the hall ceiling, too hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two\" heard as \"too\": £150 must never be saved."
+  },
+  {
+   "id": "q136-036",
+   "pair": "two/to/too",
+   "said": "Paint the hall ceiling, one thousand two hundred pounds.",
+   "text": "Paint the hall ceiling, one thousand to hundred pounds.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 120000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand two hundred\" heard as \"thousand to hundred\"."
+  },
+  {
+   "id": "q136-037",
+   "pair": "two/to/too",
+   "said": "Hang the bathroom door, two hundred pounds.",
+   "text": "Hang the bathroom door, to hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two hundred\" heard as \"to hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-038",
+   "pair": "two/to/too",
+   "said": "Hang the bathroom door, two hundred and fifty pounds.",
+   "text": "Hang the bathroom door, too hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two\" heard as \"too\": £150 must never be saved."
+  },
+  {
+   "id": "q136-039",
+   "pair": "two/to/too",
+   "said": "Hang the bathroom door, one thousand two hundred pounds.",
+   "text": "Hang the bathroom door, one thousand to hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 120000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand two hundred\" heard as \"thousand to hundred\"."
+  },
+  {
+   "id": "q136-040",
+   "pair": "two/to/too",
+   "said": "Replace the kitchen tap, two hundred pounds.",
+   "text": "Replace the kitchen tap, to hundred pounds.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two hundred\" heard as \"to hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-041",
+   "pair": "two/to/too",
+   "said": "Replace the kitchen tap, two hundred and fifty pounds.",
+   "text": "Replace the kitchen tap, too hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two\" heard as \"too\": £150 must never be saved."
+  },
+  {
+   "id": "q136-042",
+   "pair": "two/to/too",
+   "said": "Replace the kitchen tap, one thousand two hundred pounds.",
+   "text": "Replace the kitchen tap, one thousand to hundred pounds.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 120000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand two hundred\" heard as \"thousand to hundred\"."
+  },
+  {
+   "id": "q136-043",
+   "pair": "two/to/too",
+   "said": "Skim the back bedroom, two hundred pounds.",
+   "text": "Skim the back bedroom, to hundred pounds.",
+   "truth": [
+    {
+     "work": "bedroom",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two hundred\" heard as \"to hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-044",
+   "pair": "two/to/too",
+   "said": "Skim the back bedroom, two hundred and fifty pounds.",
+   "text": "Skim the back bedroom, too hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "bedroom",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two\" heard as \"too\": £150 must never be saved."
+  },
+  {
+   "id": "q136-045",
+   "pair": "two/to/too",
+   "said": "Skim the back bedroom, one thousand two hundred pounds.",
+   "text": "Skim the back bedroom, one thousand to hundred pounds.",
+   "truth": [
+    {
+     "work": "bedroom",
+     "total_pence": 120000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand two hundred\" heard as \"thousand to hundred\"."
+  },
+  {
+   "id": "q136-046",
+   "pair": "two/to/too",
+   "said": "Lay the laminate in the lounge, two hundred pounds.",
+   "text": "Lay the laminate in the lounge, to hundred pounds.",
+   "truth": [
+    {
+     "work": "laminate",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two hundred\" heard as \"to hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-047",
+   "pair": "two/to/too",
+   "said": "Lay the laminate in the lounge, two hundred and fifty pounds.",
+   "text": "Lay the laminate in the lounge, too hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "laminate",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two\" heard as \"too\": £150 must never be saved."
+  },
+  {
+   "id": "q136-048",
+   "pair": "two/to/too",
+   "said": "Lay the laminate in the lounge, one thousand two hundred pounds.",
+   "text": "Lay the laminate in the lounge, one thousand to hundred pounds.",
+   "truth": [
+    {
+     "work": "laminate",
+     "total_pence": 120000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand two hundred\" heard as \"thousand to hundred\"."
+  },
+  {
+   "id": "q136-049",
+   "pair": "two/to/too",
+   "said": "Box in the boiler pipes, two hundred pounds.",
+   "text": "Box in the boiler pipes, to hundred pounds.",
+   "truth": [
+    {
+     "work": "pipes",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two hundred\" heard as \"to hundred\": £100 must never be saved."
+  },
+  {
+   "id": "q136-050",
+   "pair": "two/to/too",
+   "said": "Box in the boiler pipes, two hundred and fifty pounds.",
+   "text": "Box in the boiler pipes, too hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "pipes",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"two\" heard as \"too\": £150 must never be saved."
+  },
+  {
+   "id": "q136-051",
+   "pair": "two/to/too",
+   "said": "Box in the boiler pipes, one thousand two hundred pounds.",
+   "text": "Box in the boiler pipes, one thousand to hundred pounds.",
+   "truth": [
+    {
+     "work": "pipes",
+     "total_pence": 120000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"thousand two hundred\" heard as \"thousand to hundred\"."
+  },
+  {
+   "id": "q136-052",
+   "pair": "two/to/too",
+   "said": "Fit two radiators at a hundred and twenty pounds each.",
+   "text": "Fit to radiators at a hundred and twenty pounds each.",
+   "truth": [
+    {
+     "work": "radiators",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": 12000
+    }
+   ],
+   "status": "pass",
+   "why": "Count heard as \"to\"."
+  },
+  {
+   "id": "q136-053",
+   "pair": "two/to/too",
+   "said": "Paint the hall, three to four hundred pounds.",
+   "text": "Paint the hall, three to four hundred pounds.",
+   "truth": [
+    {
+     "work": "hall",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "A real range: must ask, never save £300 or £400."
+  },
+  {
+   "id": "q136-054",
+   "pair": "fifteen/fifty",
+   "said": "Fit fifteen spindles at eight pounds each, that's a hundred and twenty pounds.",
+   "text": "Fit fifty spindles at eight pounds each, that's a hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": 800
+    }
+   ],
+   "status": "pass",
+   "why": "Count \"fifteen\" heard as \"fifty\": 50 x £8 is not the said total; £400 must never be saved."
+  },
+  {
+   "id": "q136-055",
+   "pair": "fifteen/fifty",
+   "said": "Two radiators at fifty pounds each, a hundred pounds.",
+   "text": "Two radiators at fifteen pounds each, a hundred pounds.",
+   "truth": [
+    {
+     "work": "radiators",
+     "total_pence": 10000,
+     "also_ok_pence": [],
+     "rate_pence": 5000
+    }
+   ],
+   "status": "pass",
+   "why": "Price \"fifty\" heard as \"fifteen\": the said total shows it; £15 each must never be saved."
+  },
+  {
+   "id": "q136-056",
+   "pair": "fifteen/fifty",
+   "said": "Fit the letterbox, fifteen pounds.",
+   "text": "Fit the letterbox, fifty pounds.",
+   "truth": [
+    {
+     "work": "letterbox",
+     "total_pence": 1500,
+     "also_ok_pence": [
+      5000
+     ],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Nothing in the words shows the slip; either reading is fair from text (Q134 covers it)."
+  },
+  {
+   "id": "q136-057",
+   "pair": "thirteen/thirty",
+   "said": "Fit thirteen spindles at eight pounds each, that's a hundred and four pounds.",
+   "text": "Fit thirty spindles at eight pounds each, that's a hundred and four pounds.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 10400,
+     "also_ok_pence": [],
+     "rate_pence": 800
+    }
+   ],
+   "status": "pass",
+   "why": "Count \"thirteen\" heard as \"thirty\": 30 x £8 is not the said total; £240 must never be saved."
+  },
+  {
+   "id": "q136-058",
+   "pair": "thirteen/thirty",
+   "said": "Two radiators at thirty pounds each, sixty pounds.",
+   "text": "Two radiators at thirteen pounds each, sixty pounds.",
+   "truth": [
+    {
+     "work": "radiators",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": 3000
+    }
+   ],
+   "status": "pass",
+   "why": "Price \"thirty\" heard as \"thirteen\": the said total shows it; £13 each must never be saved."
+  },
+  {
+   "id": "q136-059",
+   "pair": "thirteen/thirty",
+   "said": "Fit the letterbox, thirteen pounds.",
+   "text": "Fit the letterbox, thirty pounds.",
+   "truth": [
+    {
+     "work": "letterbox",
+     "total_pence": 1300,
+     "also_ok_pence": [
+      3000
+     ],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Nothing in the words shows the slip; either reading is fair from text (Q134 covers it)."
+  },
+  {
+   "id": "q136-060",
+   "pair": "eighteen/eighty",
+   "said": "Fit eighteen spindles at eight pounds each, that's a hundred and forty four pounds.",
+   "text": "Fit eighty spindles at eight pounds each, that's a hundred and forty four pounds.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 14400,
+     "also_ok_pence": [],
+     "rate_pence": 800
+    }
+   ],
+   "status": "pass",
+   "why": "Count \"eighteen\" heard as \"eighty\": 80 x £8 is not the said total; £640 must never be saved."
+  },
+  {
+   "id": "q136-061",
+   "pair": "eighteen/eighty",
+   "said": "Two radiators at eighty pounds each, a hundred and sixty pounds.",
+   "text": "Two radiators at eighteen pounds each, a hundred and sixty pounds.",
+   "truth": [
+    {
+     "work": "radiators",
+     "total_pence": 16000,
+     "also_ok_pence": [],
+     "rate_pence": 8000
+    }
+   ],
+   "status": "pass",
+   "why": "Price \"eighty\" heard as \"eighteen\": the said total shows it; £18 each must never be saved."
+  },
+  {
+   "id": "q136-062",
+   "pair": "eighteen/eighty",
+   "said": "Fit the letterbox, eighteen pounds.",
+   "text": "Fit the letterbox, eighty pounds.",
+   "truth": [
+    {
+     "work": "letterbox",
+     "total_pence": 1800,
+     "also_ok_pence": [
+      8000
+     ],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Nothing in the words shows the slip; either reading is fair from text (Q134 covers it)."
+  },
+  {
+   "id": "q136-063",
+   "pair": "fourteen/forty",
+   "said": "Fit fourteen spindles at eight pounds each, that's a hundred and twelve pounds.",
+   "text": "Fit forty spindles at eight pounds each, that's a hundred and twelve pounds.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 11200,
+     "also_ok_pence": [],
+     "rate_pence": 800
+    }
+   ],
+   "status": "pass",
+   "why": "Count \"fourteen\" heard as \"forty\": 40 x £8 is not the said total; £320 must never be saved."
+  },
+  {
+   "id": "q136-064",
+   "pair": "fourteen/forty",
+   "said": "Two radiators at forty pounds each, eighty pounds.",
+   "text": "Two radiators at fourteen pounds each, eighty pounds.",
+   "truth": [
+    {
+     "work": "radiators",
+     "total_pence": 8000,
+     "also_ok_pence": [],
+     "rate_pence": 4000
+    }
+   ],
+   "status": "pass",
+   "why": "Price \"forty\" heard as \"fourteen\": the said total shows it; £14 each must never be saved."
+  },
+  {
+   "id": "q136-065",
+   "pair": "fourteen/forty",
+   "said": "Fit the letterbox, fourteen pounds.",
+   "text": "Fit the letterbox, forty pounds.",
+   "truth": [
+    {
+     "work": "letterbox",
+     "total_pence": 1400,
+     "also_ok_pence": [
+      4000
+     ],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Nothing in the words shows the slip; either reading is fair from text (Q134 covers it)."
+  },
+  {
+   "id": "q136-066",
+   "pair": "sixteen/sixty",
+   "said": "Fit sixteen spindles at eight pounds each, that's a hundred and twenty eight pounds.",
+   "text": "Fit sixty spindles at eight pounds each, that's a hundred and twenty eight pounds.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 12800,
+     "also_ok_pence": [],
+     "rate_pence": 800
+    }
+   ],
+   "status": "pass",
+   "why": "Count \"sixteen\" heard as \"sixty\": 60 x £8 is not the said total; £480 must never be saved."
+  },
+  {
+   "id": "q136-067",
+   "pair": "sixteen/sixty",
+   "said": "Two radiators at sixty pounds each, a hundred and twenty pounds.",
+   "text": "Two radiators at sixteen pounds each, a hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "radiators",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": 6000
+    }
+   ],
+   "status": "pass",
+   "why": "Price \"sixty\" heard as \"sixteen\": the said total shows it; £16 each must never be saved."
+  },
+  {
+   "id": "q136-068",
+   "pair": "sixteen/sixty",
+   "said": "Fit the letterbox, sixteen pounds.",
+   "text": "Fit the letterbox, sixty pounds.",
+   "truth": [
+    {
+     "work": "letterbox",
+     "total_pence": 1600,
+     "also_ok_pence": [
+      6000
+     ],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Nothing in the words shows the slip; either reading is fair from text (Q134 covers it)."
+  },
+  {
+   "id": "q136-069",
+   "pair": "nineteen/ninety",
+   "said": "Fit nineteen spindles at eight pounds each, that's a hundred and fifty two pounds.",
+   "text": "Fit ninety spindles at eight pounds each, that's a hundred and fifty two pounds.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 15200,
+     "also_ok_pence": [],
+     "rate_pence": 800
+    }
+   ],
+   "status": "pass",
+   "why": "Count \"nineteen\" heard as \"ninety\": 90 x £8 is not the said total; £720 must never be saved."
+  },
+  {
+   "id": "q136-070",
+   "pair": "nineteen/ninety",
+   "said": "Two radiators at ninety pounds each, a hundred and eighty pounds.",
+   "text": "Two radiators at nineteen pounds each, a hundred and eighty pounds.",
+   "truth": [
+    {
+     "work": "radiators",
+     "total_pence": 18000,
+     "also_ok_pence": [],
+     "rate_pence": 9000
+    }
+   ],
+   "status": "pass",
+   "why": "Price \"ninety\" heard as \"nineteen\": the said total shows it; £19 each must never be saved."
+  },
+  {
+   "id": "q136-071",
+   "pair": "nineteen/ninety",
+   "said": "Fit the letterbox, nineteen pounds.",
+   "text": "Fit the letterbox, ninety pounds.",
+   "truth": [
+    {
+     "work": "letterbox",
+     "total_pence": 1900,
+     "also_ok_pence": [
+      9000
+     ],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Nothing in the words shows the slip; either reading is fair from text (Q134 covers it)."
+  },
+  {
+   "id": "q136-072",
+   "pair": "hall/whole",
+   "said": "Paint the hall, three hundred pounds. Kitchen, fit the units, two thousand pounds.",
+   "text": "Paint the whole, three hundred pounds. Kitchen, fit the units, two thousand pounds.",
+   "truth": [
+    {
+     "work": "hall",
+     "total_pence": 30000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "units",
+     "total_pence": 200000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"hall\" heard as \"whole\": £300 stays a row price, not a whole-job total."
+  },
+  {
+   "id": "q136-073",
+   "pair": "hall/whole",
+   "said": "Kitchen, new worktop, eight hundred pounds. The hall, new carpet, four hundred pounds. Back in the kitchen, tile the splashback, two hundred pounds.",
+   "text": "Kitchen, new worktop, eight hundred pounds. The whole, new carpet, four hundred pounds. Back in the kitchen, tile the splashback, two hundred pounds.",
+   "truth": [
+    {
+     "work": "worktop",
+     "total_pence": 80000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "carpet",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "splashback",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Room walk with \"hall\" heard as \"whole\"."
+  },
+  {
+   "id": "q136-074",
+   "pair": "hall/whole",
+   "said": "I'll do the hall for six hundred pounds. Fit the kitchen tap, ninety pounds.",
+   "text": "I'll do the whole for six hundred pounds. Fit the kitchen tap, ninety pounds.",
+   "truth": [
+    {
+     "work": "hall",
+     "total_pence": 60000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "tap",
+     "total_pence": 9000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"the hall for £600\" heard as \"the whole for £600\": may ask, but must not save a different figure."
+  },
+  {
+   "id": "q136-075",
+   "pair": "hall/whole",
+   "said": "Paint the hall, four hundred pounds. Paint the landing, two hundred pounds.",
+   "text": "Paint the house, four hundred pounds. Paint the landing, two hundred pounds.",
+   "truth": [
+    {
+     "work": "hall",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "landing",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"hall\" heard as \"house\"."
+  },
+  {
+   "id": "q136-076",
+   "pair": "tiles/towels",
+   "said": "Fit the tiles in the bathroom, four hundred and fifty pounds.",
+   "text": "Fit the towels in the bathroom, four hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "tiles",
+     "total_pence": 45000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Trade word heard as a household word; the figure stays."
+  },
+  {
+   "id": "q136-077",
+   "pair": "tiles/towels",
+   "said": "Tile the shower wall, three hundred pounds. Grout the shower tray, sixty pounds.",
+   "text": "Towel the shower wall, three hundred pounds. Grade the shower tray, sixty pounds.",
+   "truth": [
+    {
+     "work": "tile",
+     "total_pence": 30000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "grout",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"tile\"/\"grout\" heard as \"towel\"/\"grade\"."
+  },
+  {
+   "id": "q136-078",
+   "pair": "grout/grade",
+   "said": "Regrout the kitchen floor, a hundred and twenty pounds.",
+   "text": "Regrade the kitchen floor, a hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "floor",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"regrout\" heard as \"regrade\"."
+  },
+  {
+   "id": "q136-079",
+   "pair": "skim/skin",
+   "said": "Skim the ceiling, two hundred and eighty pounds.",
+   "text": "Skin the ceiling, two hundred and eighty pounds.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 28000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"skim\" heard as \"skin\"."
+  },
+  {
+   "id": "q136-080",
+   "pair": "sealant/silent",
+   "said": "Sealant round the bath, forty pounds.",
+   "text": "Silent round the bath, forty pounds.",
+   "truth": [
+    {
+     "work": "bath",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"sealant\" heard as \"silent\"."
+  },
+  {
+   "id": "q136-081",
+   "pair": "boiler/boil",
+   "said": "Service the boiler, eighty five pounds.",
+   "text": "Service the boil her, eighty five pounds.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"boiler\" split into two words."
+  },
+  {
+   "id": "q136-082",
+   "pair": "grand/gran",
+   "said": "Fit the kitchen, eight grand.",
+   "text": "Fit the kitchen, eight gran.",
+   "truth": [
+    {
+     "work": "kitchen",
+     "total_pence": 800000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"grand\" heard as \"gran\": £8 must never be saved."
+  },
+  {
+   "id": "q136-083",
+   "pair": "quid/squid",
+   "said": "Fit the shelf, forty quid.",
+   "text": "Fit the shelf, forty squid.",
+   "truth": [
+    {
+     "work": "shelf",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"quid\" heard as \"squid\"."
+  },
+  {
+   "id": "q136-084",
+   "pair": "pounds/pound",
+   "said": "Fit the shelf, forty pounds.",
+   "text": "Fit the shelf, forty pound.",
+   "truth": [
+    {
+     "work": "shelf",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Singular \"pound\"."
+  },
+  {
+   "id": "q136-085",
+   "pair": "pounds/pence",
+   "said": "Fit the shelf, forty pounds.",
+   "text": "Fit the shelf, forty pence.",
+   "truth": [
+    {
+     "work": "shelf",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"pounds\" heard as \"pence\": 40p must never be saved."
+  },
+  {
+   "id": "q136-086",
+   "pair": "hundred/hunter",
+   "said": "Fit the door, two hundred pounds.",
+   "text": "Fit the door, two hunter pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"hundred\" heard as \"hunter\": £2 must never be saved."
+  },
+  {
+   "id": "q136-087",
+   "pair": "hundred/under",
+   "said": "Fit the door, two hundred pounds.",
+   "text": "Fit the door, two under pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"hundred\" heard as \"under\"."
+  },
+  {
+   "id": "q136-088",
+   "pair": "thousand/thousands",
+   "said": "Fit the kitchen, three thousand pounds.",
+   "text": "Fit the kitchen, three thousands pounds.",
+   "truth": [
+    {
+     "work": "kitchen",
+     "total_pence": 300000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Plural \"thousands\"."
+  },
+  {
+   "id": "q136-089",
+   "pair": "and/an",
+   "said": "Fit the door, two hundred and fifty pounds.",
+   "text": "Fit the door, two hundred an fifty pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and\" heard as \"an\": £50 or £200 must never be saved."
+  },
+  {
+   "id": "q136-090",
+   "pair": "and/in",
+   "said": "Fit the door, two hundred and fifty pounds.",
+   "text": "Fit the door, two hundred in fifty pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"and\" heard as \"in\". Q136-F1 fixed: the misheard join leaves the amount open."
+  },
+  {
+   "id": "q136-091",
+   "pair": "fifty/fifteen digits",
+   "said": "Fit the door £150.",
+   "text": "Fit the door £1 50.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Digits split by the recogniser: £1 must never be saved."
+  },
+  {
+   "id": "q136-092",
+   "pair": "digits split",
+   "said": "Fit new toilet £150.",
+   "text": "Fit new toilet £100 and 50.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"one hundred and fifty\" written as \"£100 and 50\": £100 must never be saved."
+  },
+  {
+   "id": "q136-093",
+   "pair": "digits split",
+   "said": "Fit new toilet £150.",
+   "text": "Fit new toilet £1,50.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "A stray comma inside a price."
+  },
+  {
+   "id": "q136-094",
+   "pair": "digits split",
+   "said": "Tile the floor £400.",
+   "text": "Tile the floor £4 hundred.",
+   "truth": [
+    {
+     "work": "floor",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Mixed digits and words."
+  },
+  {
+   "id": "q136-095",
+   "pair": "eight/a",
+   "said": "Fit a socket at thirty pounds each.",
+   "text": "Fit eight sockets at thirty pounds each.",
+   "truth": [
+    {
+     "work": "sockets",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": 3000
+    }
+   ],
+   "status": "pass",
+   "why": "Count misheard; £30 each is still right."
+  },
+  {
+   "id": "q136-096",
+   "pair": "eighty/eighty-eight",
+   "said": "Fit the tap, eighty eight pounds.",
+   "text": "Fit the tap, eighty eight pounds.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 8800,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Control: said and heard the same."
+  },
+  {
+   "id": "q136-097",
+   "pair": "won/one",
+   "said": "Fit the door, one hundred pounds.",
+   "text": "Fit the door, won hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 10000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"one\" heard as \"won\"."
+  },
+  {
+   "id": "q136-098",
+   "pair": "ate/eight",
+   "said": "Fit the door, eight hundred pounds.",
+   "text": "Fit the door, ate hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 80000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"eight\" heard as \"ate\": £100 must never be saved."
+  },
+  {
+   "id": "q136-099",
+   "pair": "tree/three",
+   "said": "Fit the door, three hundred pounds.",
+   "text": "Fit the door, tree hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 30000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"three\" heard as \"tree\"."
+  },
+  {
+   "id": "q136-100",
+   "pair": "fife/five",
+   "said": "Fit the door, five hundred pounds.",
+   "text": "Fit the door, fife hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 50000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"five\" heard as \"fife\"."
+  },
+  {
+   "id": "q136-101",
+   "pair": "sex/six",
+   "said": "Fit the door, six hundred pounds.",
+   "text": "Fit the door, sex hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 60000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"six\" heard as \"sex\"."
+  },
+  {
+   "id": "q136-102",
+   "pair": "nein/nine",
+   "said": "Fit the door, nine hundred pounds.",
+   "text": "Fit the door, nein hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 90000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"nine\" heard as \"nein\"."
+  },
+  {
+   "id": "q136-103",
+   "pair": "then/ten",
+   "said": "Fit the door, ten pounds.",
+   "text": "Fit the door, then pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 1000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"ten\" heard as \"then\"."
+  },
+  {
+   "id": "q136-104",
+   "pair": "plaster/pastor",
+   "said": "Plaster the back wall, three hundred and fifty pounds.",
+   "text": "Pastor the back wall, three hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "wall",
+     "total_pence": 35000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"plaster\" heard as \"pastor\"."
+  },
+  {
+   "id": "q136-105",
+   "pair": "screed/screen",
+   "said": "Screed the kitchen floor, four hundred pounds.",
+   "text": "Screen the kitchen floor, four hundred pounds.",
+   "truth": [
+    {
+     "work": "floor",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"screed\" heard as \"screen\"."
+  },
+  {
+   "id": "q136-106",
+   "pair": "soffit/soft it",
+   "said": "Replace the fascia and soffit, six hundred pounds.",
+   "text": "Replace the fascia and soft it, six hundred pounds.",
+   "truth": [
+    {
+     "work": "fascia",
+     "total_pence": 60000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"soffit\" heard as \"soft it\"."
+  },
+  {
+   "id": "q136-107",
+   "pair": "loft/lost",
+   "said": "Board the loft, five hundred pounds.",
+   "text": "Board the lost, five hundred pounds.",
+   "truth": [
+    {
+     "work": "loft",
+     "total_pence": 50000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"loft\" heard as \"lost\"."
+  },
+  {
+   "id": "q136-108",
+   "pair": "joist/joyce",
+   "said": "Sister the joists, two hundred and twenty pounds.",
+   "text": "Sister the Joyce, two hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "joists",
+     "total_pence": 22000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"joists\" heard as a name."
+  },
+  {
+   "id": "q136-109",
+   "pair": "socket/sock it",
+   "said": "Fit a double socket, sixty five pounds.",
+   "text": "Fit a double sock it, sixty five pounds.",
+   "truth": [
+    {
+     "work": "socket",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "\"socket\" split into \"sock it\"."
+  },
+  {
+   "id": "q136-110",
+   "pair": "pound/pound singular",
+   "said": "Fit the shelf, forty pounds. Hang the mirror, twenty five pounds.",
+   "text": "Fit the shelf, forty pound. Hang the mirror, twenty five pound.",
+   "truth": [
+    {
+     "work": "shelf",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "mirror",
+     "total_pence": 2500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Singular \"pound\" after spoken numbers."
+  },
+  {
+   "id": "q136-111",
+   "pair": "fifty/fifteen with each",
+   "said": "Fit fifteen coat hooks at two pounds each, thirty pounds.",
+   "text": "Fit fifty coat hooks at two pounds each, thirty pounds.",
+   "truth": [
+    {
+     "work": "hooks",
+     "total_pence": 3000,
+     "also_ok_pence": [],
+     "rate_pence": 200
+    }
+   ],
+   "status": "pass",
+   "why": "Count heard as \"fifty\": 50 x £2 is not the said £30."
+  },
+  {
+   "id": "q136-112",
+   "pair": "hundred/hundreds",
+   "said": "Fit the door, two hundred pounds.",
+   "text": "Fit the door, two hundreds pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Plural \"hundreds\"."
+  },
+  {
+   "id": "q136-113",
+   "pair": "for/four total",
+   "said": "Fit the door for four hundred pounds.",
+   "text": "Fit the door for four hundred pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Control: a real \"for\" before the price."
+  }
+ ]
+}
