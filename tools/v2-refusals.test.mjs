@@ -18,11 +18,11 @@ function requests(refusal = refused, calls = []) {
 }
 const check = request => assertBuilderRouteRefuses({ request, signIn: sessions(), route });
 
-test("SX fixed list binds all fifteen GETs, retaining direct API transport", () => {
+test("SX fixed list binds all sixteen GETs, retaining direct API transport", () => {
   const routes = bindBuilderRoutes({ jobId: "saved-id", tenantId: "practice-id" });
-  assert.equal(builderGetRoutes.length, 15);
+  assert.equal(builderGetRoutes.length, 16);
   assert.ok(routes.every(route => !route.path.includes("{")));
-  assert.deepEqual(routes.map(route => route.transport), [...Array(8).fill(undefined), "api", "api", undefined, undefined, undefined, undefined, undefined]);
+  assert.deepEqual(routes.map(route => route.transport), [...Array(8).fill(undefined), "api", "api", undefined, undefined, undefined, undefined, undefined, undefined]);
   assert.equal(routes[0].path, "/api/jobs?tenantId=practice-id");
   assert.equal(routes[9].optional, true);
   for (const route of [...routes.slice(0, 9), ...routes.slice(10)]) assert.equal(route.optional, undefined);
@@ -34,8 +34,10 @@ test("SX fixed list binds all fifteen GETs, retaining direct API transport", () 
   assert.equal(routes[12].path, "/api/v2-backend/jobs/saved-id/plan-clashes");
   // V2-K2A appended the builder's calendar link list.
   assert.equal(routes[13].path, "/api/jobs/saved-id/calendar-feeds");
+  // V2-E7 appended the reminder list.
+  assert.equal(routes[14].path, "/api/jobs/saved-id/fact-reminders");
   // V2-DF-12 appended how long the job is kept.
-  assert.equal(routes[14].path, "/api/jobs/saved-id/data-keeping");
+  assert.equal(routes[15].path, "/api/jobs/saved-id/data-keeping");
 });
 test("SX runs positive first, then missing, two invalid values and both second-firm contexts", async () => {
   const calls = [];
