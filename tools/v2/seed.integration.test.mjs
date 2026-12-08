@@ -12,6 +12,8 @@ import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, Measur
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewContactRepository } from "../../packages/db/dist/index.js";
+// V2-DF-11
+import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 // V2-F8
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
@@ -10810,6 +10812,119 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
   await k10AssertRouteRefuses({ path, deny: k10Deny, signedOut: leaver.cookies, secondFirm: outsider.cookies });
   assert.equal((await admin.query("SELECT count(*)::int n FROM app.audit_event")).rows[0].n, auditBefore,
     "refused reads write nothing");
+});
+
+// V2-DF-11 (Q142, no migration): the accounts CSV export. Each firm's builder downloads only their own firm's issued
+// invoices, recorded payments (and reversals) and confirmed supplier bills, for the dates asked, formula-safe.
+async function df11Money(job, { invoiceDay, paidDay, billDay, hostile }) {
+  const client = await admin.connect();
+  const ids = { invoice: randomUUID(), payment: randomUUID(), reversal: randomUUID(), bill: randomUUID(), held: randomUUID(),
+    unconfirmed: randomUUID() };
+  const number = `DF11-${ids.invoice.slice(0, 8)}`;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO_TENANT_ID]);
+    const { rows: [{ authorization_id: authorization }] } = await client.query(
+      "SELECT authorization_id FROM app.quote_send WHERE tenant_id = $1 AND job_id = $2 LIMIT 1", [DEMO_TENANT_ID, job]);
+    const { rows: [{ id: documentId }] } = await client.query(
+      "SELECT id FROM app.quote_document_version WHERE tenant_id = $1 AND job_id = $2 LIMIT 1", [DEMO_TENANT_ID, job]);
+    const [draft, revision, sourceHash] = [randomUUID(), randomUUID(), createHash("sha256").update(ids.invoice).digest("hex")];
+    await client.query("INSERT INTO app.final_account_draft(id,tenant_id,job_id) VALUES($1,$2,$3)", [draft, DEMO_TENANT_ID, job]);
+    await client.query(`INSERT INTO app.final_account_revision(id,tenant_id,job_id,final_account_draft_id,revision,source_hash,
+      baseline_quote_version_id,currency,tax_policy_version,net_pence,tax_pence,total_pence,issue_blocked,findings)
+      VALUES($1,$2,$3,$4,1,$5,$6,'GBP','candidate_m1_standard_v1',100000,20000,120000,false,'[]')`,
+    [revision, DEMO_TENANT_ID, job, draft, sourceHash, documentId]);
+    await client.query(`INSERT INTO app.customer_invoice(id,tenant_id,job_id,final_account_revision_id,authorization_id,invoice_number,
+      issued_on,issuer_details,tax_policy_version,currency,net_pence,tax_pence,total_pence,source_hash,pdf_sha256,pdf_bytes,synthetic,watermark)
+      VALUES($1,$2,$3,$4,$5,$6,$7,'{}','candidate_m1_standard_v1','GBP',100000,20000,120000,$8,$8,$9,true,'SYNTHETIC - NOT A REAL INVOICE')`,
+    [ids.invoice, DEMO_TENANT_ID, job, revision, authorization, number, invoiceDay, sourceHash, Buffer.from("synthetic fixture")]);
+    await client.query(`INSERT INTO app.customer_payment(id,tenant_id,job_id,invoice_id,authorization_id,paid_on,amount_pence,currency,
+      method,reference,builder_attested,provenance) VALUES($1,$2,$3,$4,$5,$6,50005,'GBP','bank_transfer',$7,true,'manual_builder_attestation')`,
+    [ids.payment, DEMO_TENANT_ID, job, ids.invoice, authorization, paidDay, hostile]);
+    await client.query(`INSERT INTO app.customer_payment_reversal(id,tenant_id,job_id,payment_id,authorization_id,reason)
+      VALUES($1,$2,$3,$4,$5,'Fictional bounced transfer')`, [ids.reversal, DEMO_TENANT_ID, job, ids.payment, authorization]);
+    // A confirmed bill, a held bill and an unconfirmed bill: only the first is in the accounts.
+    for (const [id, status, confirmed] of [[ids.bill, "ready", true], [ids.held, "held", true], [ids.unconfirmed, "ready", false]]) {
+      const hash = createHash("sha256").update(id).digest("hex");
+      await client.query(`INSERT INTO app.supplier_document(id,tenant_id,job_id,supplier_context,document_type,document_number,content_hash,
+        status,hold_reason,created_at) VALUES($1,$2,$3,$4,'invoice',$5,$6,$7,$8,$9::date + time '12:00')`,
+      [id, DEMO_TENANT_ID, job, hostile, `B-${id.slice(0, 6)}`, hash, status, status === "held" ? "Fictional hold" : null, billDay]);
+      if (!confirmed) continue;
+      const [version, proposal] = [randomUUID(), randomUUID()];
+      await client.query(`INSERT INTO app.supplier_document_version(id,tenant_id,job_id,document_id,version,media_type,byte_length,
+        content_hash,page_count) VALUES($1,$2,$3,$4,1,'text/plain',10,$5,1)`, [version, DEMO_TENANT_ID, job, id, hash]);
+      await client.query(`INSERT INTO app.supplier_fact_proposal(id,tenant_id,job_id,document_id,document_version_id,revision,parser_version,
+        source_hash,document_type,quantity_decimal,unit_price_pence,net_pence,source_page,span_start,span_end,source_region,issues)
+        VALUES($1,$2,$3,$4,$5,1,'fixture.v1',$6,'invoice',1,4599,4599,1,0,1,'line 1','[]')`, [proposal, DEMO_TENANT_ID, job, id, version, hash]);
+      await client.query(`INSERT INTO app.supplier_fact_revision(id,tenant_id,job_id,document_id,proposal_id,command_id,revision,actor_ref,
+        document_type,quantity_decimal,unit_price_pence,net_pence,origin,payload_hash) VALUES($1,$2,$3,$4,$5,$6,1,'system:df11-fixture',
+        'invoice',1,4599,4599,'source',$7)`, [randomUUID(), DEMO_TENANT_ID, job, id, proposal, randomUUID(), hash]);
+    }
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  return { ...ids, number, reversalDay: (await admin.query(
+    "SELECT to_char((created_at AT TIME ZONE 'Europe/London')::date, 'YYYY-MM-DD') AS day FROM app.customer_payment_reversal WHERE id = $1",
+    [ids.reversal])).rows[0].day };
+}
+
+test("V2-DF-11 accounts export: each builder downloads only their own firm's money, for the dates asked, formula-safe", async () => {
+  const hostile = "=HYPERLINK(\"http://df11.invalid\")";
+  const firmA = await pxAcceptedJob();
+  const firmB = await pxAcceptedJob(undefined, undefined, "second-builder");
+  const a = await df11Money(firmA.draftJob, { invoiceDay: "2026-11-03", paidDay: "2026-11-09", billDay: "2026-11-04", hostile });
+  const b = await df11Money(firmB.draftJob, { invoiceDay: "2026-11-05", paidDay: "2026-11-10", billDay: "2026-11-06", hostile: "Fictional B" });
+  const download = async (cookies, kind, format, from = "2026-11-01", to = "2026-11-30") => {
+    const response = await request(`/api/v2-backend/accounts/export?${new URLSearchParams({ kind, format, from, to })}`, { cookies });
+    return { status: response.status, type: response.headers.get("content-type"), disposition: response.headers.get("content-disposition"),
+      text: await response.text() };
+  };
+  const writes = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.audit_event) AS audit,
+    (SELECT count(*)::int FROM app.command_receipt) AS receipts, (SELECT count(*)::int FROM app.action_outbox) AS outbox`)).rows[0];
+  const before = await writes();
+
+  const invoices = await download(firmA.cookies, "invoices", "xero");
+  assert.equal(invoices.status, 200, invoices.text);
+  assert.equal(invoices.type, "text/csv; charset=utf-8");
+  assert.equal(invoices.disposition, 'attachment; filename="jobguard-invoices-xero-2026-11-01-to-2026-11-30.csv"');
+  assert.ok(invoices.text.includes(`"${a.number}"`), "firm A's own invoice is in its file");
+  assert.ok(invoices.text.includes('"03/11/2026"') && invoices.text.includes('"1000.00"') && invoices.text.includes('"200.00"'));
+  assert.ok(!invoices.text.includes(b.number), "firm B's invoice is never in firm A's file");
+  const theirs = await download(firmB.cookies, "invoices", "quickbooks");
+  assert.ok(theirs.text.includes(`"${b.number}"`) && !theirs.text.includes(a.number), "and the other way round");
+
+  const payments = await download(firmA.cookies, "payments", "xero", "2026-11-01", a.reversalDay > "2026-11-30" ? a.reversalDay : "2026-11-30");
+  assert.equal(payments.status, 200, payments.text);
+  const paymentLines = payments.text.split("\r\n").filter(line => line.includes(a.number));
+  assert.deepEqual(paymentLines.map(line => line.split(",")[1]), ['"500.05"', '"-500.05"'], "the payment and its reversal");
+  assert.ok(payments.text.includes('(Bank transfer: \'=HYPERLINK(""http://df11.invalid"")'), "a typed reference can't run as a formula");
+  assert.ok(!payments.text.includes(b.number));
+
+  const bills = await download(firmA.cookies, "bills", "xero");
+  const billLines = bills.text.split("\r\n").filter(line => line.includes("B-"));
+  assert.deepEqual(billLines.map(line => line.split('","')[1]), [`B-${a.bill.slice(0, 6)}`], "only the confirmed, ready bill");
+  assert.ok(billLines[0].startsWith(`"'=HYPERLINK(""http://df11.invalid"")"`), "the supplier name can't run as a formula");
+  assert.ok(billLines[0].includes('"45.99"'));
+  assert.ok(!bills.text.includes(b.bill.slice(0, 6)), "firm B's bill is never in firm A's file");
+
+  // The dates asked are the dates given: a range that ends before the invoice leaves it out.
+  const early = await download(firmA.cookies, "invoices", "xero", "2026-11-01", "2026-11-02");
+  assert.ok(!early.text.includes(a.number));
+  // Refusals come back as JSON with a code, never as a file.
+  for (const [from, to] of [["2026-11-30", "2026-11-01"], ["2025-01-01", "2026-11-30"], ["2026-02-30", "2026-03-01"]]) {
+    const refused = await download(firmA.cookies, "invoices", "xero", from, to);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.disposition, null);
+    assert.deepEqual(JSON.parse(refused.text), { code: "ACCOUNTS_EXPORT_INVALID" });
+  }
+  const signedOut = await download(undefined, "invoices", "xero");
+  assert.equal(signedOut.status, 401);
+  assert.deepEqual(JSON.parse(signedOut.text), { code: "UNAUTHENTICATED" });
+  // A session that is not the bound firm's linked builder reads nothing, even inside the firm's own tenant context.
+  const { context } = await authenticatePracticeSession(runtime, firmA.sessionId);
+  await assert.rejects(new AccountsExportRepository(runtime).rows(context, randomUUID(),
+    { version: "accounts-export-query.v1", kind: "invoices", format: "xero", from: "2026-11-01", to: "2026-11-30" }),
+  { code: "ACCOUNTS_EXPORT_BUILDER_REQUIRED" });
+  assert.deepEqual(await writes(), before, "an export writes, queues and sends nothing");
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
