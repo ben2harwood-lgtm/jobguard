@@ -32,6 +32,9 @@ describe("RT-FIX-21 speed at the input limit", () => {
     ["SQ-ST-05: repeated unsure prices", fill("Fit door £100 ", "or was it ninety ")],
     ["SQ-ST-05: repeated item again", fill("Item one, fit door £100. ", "item one again, ninety ")],
     ["SQ-ST-05: repeated 'I said … but'", fill("Fit door £100. ", "I said ten but ")],
+    // Second #1338 review: a long run of "make that" (1.3 s in Reader A before the eight-word window).
+    ["#1338 review: repeated make that", fill("Fit door £100. ", "make that ")],
+    ["#1338 review: make that only", fill("", "make that ")],
   ])("%s", (_name, text) => {
     expect(text.length).toBeLessThanOrEqual(50_000);
     for (const read of [parseCaptureFixture, readSpokenJob]) {
