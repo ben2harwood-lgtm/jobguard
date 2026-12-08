@@ -50,6 +50,8 @@ export const builderGetRoutes = [
   { path: "/api/v2-backend/jobs/{jobId}/plan-clashes", expect: (body, { jobId }) => { assert.equal(body.version, "v2-plan-clashes.v1"); assert.equal(body.jobId, jobId); assert.ok(Array.isArray(body.tasks)); } },
   // V2-K2A: the builder's calendar link list.
   { path: "/api/jobs/{jobId}/calendar-feeds", expect: body => { assert.equal(body.environment, "synthetic_demo"); assert.ok(Array.isArray(body.feeds)); } },
+  // V2-DF-7: questions from the reviewed spoken quote, offered as draft open questions.
+  { path: "/api/jobs/{jobId}/spoken-questions", expect: body => { assert.equal(body.version, "v2-spoken-questions.v1"); assert.ok(Array.isArray(body.offers)); } },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {

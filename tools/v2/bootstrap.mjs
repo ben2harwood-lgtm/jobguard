@@ -131,6 +131,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2185_v2_diary_share.sql", import.meta.url), "utf8"));
   // V2-FL-2 money, extras and final-account firm lock (2189), after 2106's job rule it reuses for mixed invoices.
   await client.query(readFileSync(new URL("./migrations/2189_v2_firm_lock_money.sql", import.meta.url), "utf8"));
+  // V2-DF-7 spoken-quote questions as open facts (2212), after E1 (2124/2125); firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2212_v2_open_fact_spoken_quote.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
