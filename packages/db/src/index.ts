@@ -261,6 +261,8 @@ export * from "./v2-hire-repository.js";
 export * from "./v2-crew-contact-repository.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
+// V2-K10: read-only builder budget.
+export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
 export * from "./v2-work-plan-templates.js";
 
 // V2-SQ-A practice Sent list (read only).
@@ -286,3 +288,5 @@ export * from "./v2-friday-update-repository.js";
 export { V2InboundMailRepository, InboundMailError, requireV2Inbound } from "./v2-inbound-mail.js";
 // V2-E3: stock position.
 export * from "./v2-stock-repository.js";
+// V2-DV1: diary notes the customer can see.
+export * from "./v2-diary-share-repository.js";

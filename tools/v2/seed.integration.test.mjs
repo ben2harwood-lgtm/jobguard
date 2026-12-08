@@ -64,8 +64,8 @@ function signIn(localPart) {
   return sessions.get(localPart);
 }
 
-async function openSession(localPart) {
-  const input = { email: localPart + "@jobguard-v2.invalid", purpose: "signin" };
+async function openSession(localPart, purpose = "signin") {
+  const input = { email: localPart + "@jobguard-v2.invalid", purpose };
   const { fixtureCode } = await json(await request("/api/auth/request", {
     body: { version: "identity-request.v1", ...input },
   }));
@@ -1187,12 +1187,153 @@ test("existing Switch live activates a plan once and only approved variation rev
   await assert.rejects(workPlan.edit(jobId, { ...flippedEdit, variationRevisionId: unapprovedId }), { code: "WORK_PLAN_INVALID_EDIT" },
     "a revision that was never approved does not ask for a reload");
 
+  assert.deepEqual(await workPlan.read(jobId, planQuery), flipped);
+});
+
+// DV1 runs after Switch live (new diary notes need a live job) and before the test below closes the practice job:
+// a practice job cannot be reopened (capacity admission is for real companies only).
+// V2-DV1 (Q54) · diary notes the builder marked "Customer can see this" are offered in that week's Friday update.
+// Diary receive times are server-owned and FK-chained to evidence, so these tests use the real receive week;
+// the exact Sunday 23:30 and Monday 00:10 London edges (BST and GMT) are proven in packages/db/test/v2-diary-share.test.ts.
+const diaryWeekOf = instant => {
+  const day = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(instant)) + "T00:00:00Z");
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+  return day.toISOString().slice(0, 10);
+};
+const diaryShareEvents = async commandId => (await admin.query(`SELECT payload FROM app.audit_event
+  WHERE event_type='v2.diary_share.set' AND payload->'references'->>'commandId'=$1`, [commandId])).rows;
+const shareBody = (diaryEntryId, shared, commandId = randomUUID()) => ({ version: "v2-diary-share-command.v1", commandId, diaryEntryId, shared });
+// The practice job is live and still open here (the close test runs next), so notes are written directly.
+async function diaryNote(sessionId, text) {
+  const { jobSources } = createWorkspaceApplication({ pool: runtime, sessionId });
+  return (await jobSources.intake(jobId, "diary", { version: "job-diary-input.v1", commandId: randomUUID(), entryMode: "typed", onSite: true, text })).record;
+}
+
+test("DV1 a marked diary note reaches the Friday draft; an amount is refused; an unmarked note never appears", async () => {
+  const { cookies, sessionId, csrfToken } = await signIn("builder");
+  const { FridayUpdateRepository, fridayContentFromPlan } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const tiles = await diaryNote(sessionId, "Tiles delivered and stacked in the hall");
+  const socket = await diaryNote(sessionId, "Extra socket quoted at 85.00");
+  const unmarked = await diaryNote(sessionId, "Private note never marked");
+  const week = diaryWeekOf(tiles.evidence.serverReceivedAt);
+  const diaryPath = `/api/jobs/${jobId}/friday-update/diary`;
+  const path = `/api/jobs/${jobId}/friday-update`;
+  const share = body => request(diaryPath, { cookies, csrf: csrfToken, body }).then(response => json(response));
+  for (const entry of [tiles, socket]) assert.equal((await share(shareBody(entry.id, true))).share.shared, true);
+  const listed = (await json(await request(diaryPath + `?week=${week}`, { cookies }))).entries;
+  const byId = new Map(listed.map(entry => [entry.id, entry]));
+  assert.deepEqual([byId.get(tiles.id).shared, byId.get(tiles.id).refused], [true, null]);
+  assert.deepEqual([byId.get(socket.id).shared, byId.get(socket.id).refused], [true, "amount"]);
+  assert.deepEqual([byId.get(unmarked.id).shared, byId.get(unmarked.id).refused], [false, null]);
+  assert.equal((await json(await request(diaryPath + `?week=${diaryWeekOf(new Date(Date.parse(week + "T12:00:00Z") - 7 * 86400000).toISOString())}`, { cookies }))).entries
+    .some(entry => [tiles.id, socket.id, unmarked.id].includes(entry.id)), false, "the previous week offers none of these notes");
+  const updates = new FridayUpdateRepository(runtime);
+  const planTasks = (await createWorkspaceApplication({ pool: runtime, sessionId }).workPlan.read(jobId, planQuery)).tasks;
+  const planLines = fridayContentFromPlan(week, planTasks).thisWeek;
+  const prepare = async () => {
+    const prior = await updates.read(context, jobId, week);
+    return (await json(await request(path, { cookies, csrf: csrfToken, body: fridayCommand("prepare", prior?.sequence ?? 0, { week }) }))).snapshot;
+  };
+  const marked = await prepare();
+  assert.deepEqual(marked.content.thisWeek, [...planLines, "Tiles delivered and stacked in the hall"].slice(0, 30));
+  assert.doesNotMatch(JSON.stringify(marked.content), /socket|85\.00|Private note/u);
+  await share(shareBody(tiles.id, false));
+  const unmarkedDraft = await prepare();
+  assert.deepEqual(unmarkedDraft.content.thisWeek, planLines);
+  // Pre-review P1: tick, Prepare, untick, then Send is refused (also after an edit, which does not re-read the marks)
+  // and nothing reaches the catcher; Prepare again drops the note.
+  await share(shareBody(tiles.id, true));
+  const ticked = await prepare();
+  assert.ok(ticked.content.thisWeek.includes("Tiles delivered and stacked in the hall"));
+  await share(shareBody(tiles.id, false));
+  const sends = async () => (await admin.query("SELECT count(*)::int n FROM app.v2_friday_update WHERE job_id=$1 AND week=$2 AND action='send'",
+    [jobId, week])).rows[0].n;
+  const sentBefore = await sends();
+  const refused = await request(path, { cookies, csrf: csrfToken, body: fridayCommand("send", ticked.sequence, { week, contentHash: ticked.contentHash }) });
+  assert.equal((await json(refused, 409)).code, "FRIDAY_MARKS_CHANGED");
+  const edited = (await json(await request(path, { cookies, csrf: csrfToken,
+    body: fridayCommand("edit", ticked.sequence, { week, content: ticked.content }) }))).snapshot;
+  const refusedAfterEdit = await request(path, { cookies, csrf: csrfToken, body: fridayCommand("send", edited.sequence, { week, contentHash: edited.contentHash }) });
+  assert.equal((await json(refusedAfterEdit, 409)).code, "FRIDAY_MARKS_CHANGED");
+  assert.equal(await sends(), sentBefore, "nothing reached the catcher");
+  assert.deepEqual((await prepare()).content.thisWeek, planLines);
+  await share(shareBody(tiles.id, true));
+  const draft = await prepare();
+  const sent = (await json(await request(path, { cookies, csrf: csrfToken,
+    body: fridayCommand("send", draft.sequence, { week, contentHash: draft.contentHash }) }))).snapshot;
+  const { rows: inbox } = await admin.query(`SELECT content,catcher_message FROM app.v2_friday_update
+    WHERE job_id=$1 AND week=$2 AND action='send' AND command_id=$3`, [jobId, week, sent.commandId]);
+  assert.equal(inbox.length, 1);
+  assert.deepEqual(inbox[0].content, draft.content, "the sent message is the reviewed draft");
+  assert.equal(inbox[0].catcher_message.match(/Tiles delivered and stacked in the hall/gu).length, 1);
+  assert.doesNotMatch(inbox[0].catcher_message, /socket|85\.00|Private note|£/u);
+});
+
+test("DV1 share replay, conflict, foreign entry, second firm and append-only; the audit holds no diary text", async () => {
+  const { cookies, sessionId, csrfToken } = await signIn("builder");
+  const { DiaryShareRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const note = await diaryNote(sessionId, "Skirting primed behind the radiator");
+  const shares = new DiaryShareRepository(runtime);
+  const body = shareBody(note.id, true);
+  const first = await shares.set(context, jobId, sessionId, body);
+  assert.deepEqual(await shares.set(context, jobId, sessionId, body), first);
+  assert.equal((await diaryShareEvents(body.commandId)).length, 1);
+  await assert.rejects(shares.set(context, jobId, sessionId, { ...body, shared: false }), { code: "DIARY_SHARE_COMMAND_CONFLICT" });
+  await json(await request(`/api/jobs/${jobId}/friday-update/diary`, { cookies, csrf: csrfToken, body: { ...body, shared: false } }), 409);
+  // Another job's note, or no note at all: the composite FK refuses it.
+  const { draftJob } = await draftForPlan();
+  await assert.rejects(shares.set(context, draftJob, sessionId, shareBody(note.id, true)), { code: "NOT_FOUND" });
+  await assert.rejects(shares.set(context, jobId, sessionId, shareBody(randomUUID(), true)), { code: "NOT_FOUND" });
+  const [event] = await diaryShareEvents(body.commandId);
+  assert.equal(event.payload.references.diaryEntryId, note.id);
+  assert.doesNotMatch(JSON.stringify(event.payload), /Skirting|primed|radiator/u);
+  // Rule 29 / rule 30: no session, a bad session and the second firm all see nothing.
+  const diaryPath = `/api/jobs/${jobId}/friday-update/diary?week=${diaryWeekOf(note.evidence.serverReceivedAt)}`;
+  await json(await request(diaryPath), 404);
+  await json(await request(diaryPath, { cookies: "jg_session=" + "x".repeat(43) }), 404);
+  const second = await signIn("second-builder");
+  await json(await request(diaryPath, { cookies: second.cookies }), 404);
+  await json(await request(`/api/jobs/${jobId}/friday-update/diary`, { cookies: second.cookies, csrf: second.csrfToken, body: shareBody(note.id, false) }), 404);
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  // Positive control: firm A reads its own marks, so firm B's zero below is the firm rule, not an empty table.
+  await withTenant(runtime, context, async db => assert.ok((await db.$client.query("SELECT 1 FROM app.v2_diary_share WHERE job_id=$1", [jobId])).rowCount > 0));
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_diary_share WHERE job_id=$1", [jobId])).rowCount, 0);
+  });
+  for (const sql of ["UPDATE app.v2_diary_share SET shared=NOT shared WHERE job_id=$1", "DELETE FROM app.v2_diary_share WHERE job_id=$1"])
+    await assert.rejects(withTenant(runtime, context, db => db.$client.query(sql, [jobId])), { code: "42501" });
+  const { rows: [catalog] } = await admin.query(`SELECT c.relrowsecurity,c.relforcerowsecurity FROM pg_class c WHERE c.oid='app.v2_diary_share'::regclass`);
+  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true });
+  await verifyTenantChain(context.tenantId);
+});
+
+test("DV1 leaves main's diary routines and tables unchanged, and a second 2185 run changes nothing", async () => {
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT string_agg(pg_get_functiondef(p.oid), E'\\n' ORDER BY p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='app' AND p.proname IN ('read_job_sources','sv7a_intake_job_source')) AS routines,
+    (SELECT string_agg(attname||':'||format_type(atttypid,atttypmod), ',' ORDER BY attnum) FROM pg_attribute
+      WHERE attrelid='app.job_diary_entry'::regclass AND attnum>0 AND NOT attisdropped) AS diary,
+    (SELECT string_agg(polname, ',' ORDER BY polname) FROM pg_policy WHERE polrelid='app.v2_diary_share'::regclass) AS policies,
+    (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid='app.v2_diary_share'::regclass AND NOT tgisinternal) AS triggers,
+    (SELECT count(*)::int FROM app.v2_diary_share) AS rows`)).rows[0];
+  const before = await catalog();
+  assert.ok(before.routines.includes("read_job_sources"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2185_v2_diary_share.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await catalog(), before);
+});
+
+test("closing the practice job leaves its plan unchanged", async () => {
+  const { sessionId } = await signIn("builder");
+  const { workPlan, workState } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const before = await workPlan.read(jobId, planQuery);
   const state = await workState.get(jobId);
   const expectedRevision = (state.events.at(-1)?.sequence ?? 0) + state.links.length;
   const closed = await workState.command(jobId, { version: "job-work-state-command.v1", commandId: randomUUID(),
     expectedRevision, action: "close", reason: "cancelled_by_customer", note: "Fictional customer cancelled the work" });
   assert.equal(closed.events.at(-1).kind, "closed");
-  assert.deepEqual(await workPlan.read(jobId, planQuery), flipped);
+  assert.deepEqual(await workPlan.read(jobId, planQuery), before);
 });
 
 const measurementQuery = { version: "v2-measurement-query.v1" };
@@ -2863,6 +3004,63 @@ test("V2-E3 retains early receipts through first completion but never across a p
   for (const [id, count] of [[unknown, "1"], [tiles, "4"], [provisional, "2"], [oak, "3"]]) {
     assert.equal(final.deliveries.find(item => item.deliveryId === id).packsReceived, count);
   }
+});
+
+// Q115 D5B-M: the Materials screen's own route shows D3's lines with E3's one stock position (#925 + #946).
+test("D5B-M Materials screen: D3 lines with E3 stock, a replaced product clears set-aside, an explicit reconfirm counts, second firm refused", async () => {
+  const { stock, owner, lineKey, tilingId, forecast } = await stockSetup();
+  const path = `/api/v2-backend/jobs/${jobId}/materials`;
+  const stockKeys = ["setAsidePacks", "receivedPacks", "availablePacks", "requiredPacks", "shortPacks"];
+  const shown = async () => {
+    const view = await json(await request(path, { cookies: owner.cookies }));
+    const mine = item => item.scopeItemId === tilingId && item.lineKey === lineKey;
+    return { view, line: view.lines.find(mine), position: view.stock.find(mine) };
+  };
+  const e3 = async () => pick((await stock.read(jobId, stockQuery)).lines.find(item => item.lineKey === lineKey), stockKeys);
+  let { view, line, position } = await shown();
+  assert.ok(view.scope.some(item => item.scopeItemId === tilingId), "the picker offers the job's scope");
+  assert.equal(line.product, tilesLine.product);
+  assert.deepEqual(pick(position, stockKeys), await e3(), "the screen shows E3's position, not its own sum");
+  assert.deepEqual(pick(position, ["setAsidePacks", "availablePacks", "requiredPacks", "shortPacks"]),
+    { setAsidePacks: "1", availablePacks: "1", requiredPacks: "6", shortPacks: "5" });
+  assert.doesNotMatch(JSON.stringify(view.stock), /Fictional Stock Merchant|deliveryId/u, "no delivery or supplier detail");
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(),
+    deliveryId: add.deliveryId, expectedVersion: 1, packsReceived: "2" });
+  ({ position } = await shown());
+  assert.deepEqual(pick(position, ["receivedPacks", "availablePacks", "shortPacks"]), { receivedPacks: "2", availablePacks: "3", shortPacks: "3" });
+  const save = async (changes, who = owner, status = 200) => {
+    const current = (await shown()).line;
+    return json(await request(path, { cookies: who.cookies, csrf: who.csrfToken, body: { version: "v2-material-line-command.v1",
+      commandId: randomUUID(), scopeItemId: tilingId, lineKey, expectedVersion: current.version, changes } }), status);
+  };
+  // #946: changing the product sends set-aside 0 with it; the old product's stock and receipts never carry over.
+  await save({ product: "Fictional replacement tile", setAsidePacks: "0" });
+  ({ line, position } = await shown());
+  assert.equal(line.product, "Fictional replacement tile");
+  assert.deepEqual(pick(position, stockKeys), await e3());
+  assert.deepEqual(pick(position, ["setAsidePacks", "receivedPacks", "availablePacks"]), { setAsidePacks: "0", receivedPacks: "0", availablePacks: "0" });
+  assert.equal(line.calculation.status === "calculated" ? line.calculation.setAsidePacksUsed : "0", "0", "D3 agrees nothing is set aside");
+  // The builder's explicit stock-only confirmation is the only way packs count again.
+  await save({ setAsidePacks: "2" });
+  ({ position } = await shown());
+  assert.deepEqual(pick(position, ["setAsidePacks", "availablePacks", "shortPacks"]), { setAsidePacks: "2", availablePacks: "2", shortPacks: "4" });
+  assert.deepEqual(pick(position, stockKeys), await e3());
+  // Second firm and no session: refused, no-store, nothing about the line; a second-firm save changes nothing.
+  const outsider = await signIn("second-builder");
+  for (const [name, cookies] of [["second firm", outsider.cookies], ["no session", undefined], ["invalid session", `jg_session=${randomUUID()}`]]) {
+    const response = await request(path, { cookies });
+    assert.ok([401, 403, 404].includes(response.status), `${name}: ${response.status}`);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/u, name);
+    assert.doesNotMatch(await response.text(), /Fictional|setAsidePacks|availablePacks|lines/u, name);
+  }
+  const before = (await shown()).line;
+  const refused = await request(path, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: {
+    version: "v2-material-line-command.v1", commandId: randomUUID(), scopeItemId: tilingId, lineKey,
+    expectedVersion: before.version, changes: { setAsidePacks: "9" } } });
+  assert.ok([401, 403, 404].includes(refused.status), `second-firm save: ${refused.status}`);
+  assert.deepEqual((await shown()).line, before);
 });
 
 test("a copy of a generate command that loses the receipt race to an unchanged-input copy leaves no extra enquiry", async () => {
@@ -7371,6 +7569,9 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   // A parent the imported job can hold only once (its quote draft) can't be copied again; the copy then points at
   // the job's own row, and every later reference to the same source id follows it.
   const alias = new Map();
+  // A keyed value a collision renamed ("<hash>-q96"), by table, column and source value, so a child row's key names
+  // the parent's copy as written.
+  const renamed = new Map();
   const valueOf = (mapped, name, value) => name === "job_id" ? jobId : value != null && alias.has(value) ? alias.get(value)
     : value != null && mapped.has(name) ? q96Uuid(value, salt) : value;
   // Each source row is copied once: a later reference gets the first attempt's outcome (a failure stays a failure),
@@ -7390,14 +7591,20 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   const write = async (table, old) => {
     const { columns, keys, mapped } = await shape(table);
     // A row's own table can be its parent too (a revision naming the revision before it).
+    // A key column takes the value its job-bound parent's copy has: a uuid the parent keeps (it names a table outside
+    // the job there, as evidence_object.object_version_id does) is kept in the child too, not renamed.
+    const via = new Map();
     for (const { parent, pairs } of keys) {
       if (!jobBound.has(parent) || pairs.some(([child]) => old[child] == null)) continue;
       const parentShape = await shape(parent);
+      for (const [child, key] of pairs) if (!via.has(child)) via.set(child, [parentShape.mapped, key, parent]);
       const target = pairs.map(([child, key]) => [key, valueOf(parentShape.mapped, key, old[child])]);
-      const { rowCount } = await client.query(`SELECT 1 FROM ${parent} p WHERE ${target.map(([key], i) => `p."${key}"::text = $${i + 1}`).join(" AND ")}`,
+      // Keys are compared in to_jsonb's text form, the form the source row was read in: a timestamptz key's ::text
+      // ("2026-12-06 12:00:00+00") never equals its JSON form ("2026-12-06T12:00:00+00:00").
+      const { rowCount } = await client.query(`SELECT 1 FROM ${parent} p WHERE ${target.map(([key], i) => `to_jsonb(p."${key}") #>> '{}' = $${i + 1}`).join(" AND ")}`,
         target.map(([, value]) => String(value)));
       if (rowCount) continue;
-      const result = await copy(parent, pairs.map(([, key], i) => `r."${key}"::text = $${i + 1}`).join(" AND "),
+      const result = await copy(parent, pairs.map(([, key], i) => `to_jsonb(r."${key}") #>> '{}' = $${i + 1}`).join(" AND "),
         pairs.map(([child]) => String(old[child])));
       if (result === 1) continue;
       const own = pairs.filter(([child]) => !["tenant_id", "job_id"].includes(child));
@@ -7410,6 +7617,14 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     const row = {};
     for (const { name, type } of columns) {
       let value = valueOf(mapped, name, old[name]);
+      if (via.has(name)) {
+        const [parentMapped, key, parent] = via.get(name);
+        const parentValue = valueOf(parentMapped, key, old[name]);
+        value = renamed.get(`${parent}.${key}=${parentValue}`) ?? parentValue;
+        // Passed on, so this row's own children follow a rename made further up the chain.
+        const own = valueOf(mapped, name, old[name]);
+        if (value !== own) renamed.set(`${table}.${name}=${own}`, value);
+      }
       if (type === "jsonb" && value && typeof value === "object" && !Array.isArray(value)) {
         value = { ...value };
         if ("jobId" in value) value.jobId = jobId;
@@ -7431,7 +7646,10 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
       }
     };
     let result = await insert(row);
-    const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character")) && row[c.name] != null);
+    // A content digest (sha256) is never renamed: checks tie it to the row's bytes (job_source_original), and a child
+    // that follows the parent's rename would then fail them. The keys holding it also hold a mapped id.
+    const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character")) && row[c.name] != null
+      && c.name !== "sha256");
     // On a collision, keyed text is suffixed and a keyed uuid kept for a table outside the job (an authorization)
     // is given a fresh value too; that reference isn't job-bound, so no lock depends on it.
     const outsideKeyed = columns.filter(c => c.keyed && c.type === "uuid" && !mapped.has(c.name)
@@ -7448,6 +7666,8 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
           : `${max ? String(row[name]).slice(0, max - 4) : row[name]}-q96`;
       }
       result = await insert(suffixed);
+      if (typeof result === "number") for (const { name } of [...outsideKeyed, ...text])
+        renamed.set(`${table}.${name}=${row[name]}`, suffixed[name]);
     }
     return typeof result === "number" ? result : `${result.code} ${result.message}`;
   };
@@ -7849,6 +8069,14 @@ test("E5A: one crew record booked on the same day on two jobs reports the clash 
     second.task.key, [{ jobTitle: await jobTitle(first.draftJob), scheduledDate: "2027-03-01" }]]]);
   assert.doesNotMatch(JSON.stringify(forFirst), new RegExp(`${second.draftJob}|${tiler.crewId}|Tia`, "u"),
     "the other job is named by title and date only");
+
+  // A valid mixed-case id names the same job, and gets the same answer under the id it asked with.
+  const shouted = first.draftJob.toUpperCase();
+  assert.deepEqual(await clashes.read(shouted), { ...forFirst, jobId: shouted });
+  const { cookies } = await signIn("builder");
+  const overHttp = await request(`/api/v2-backend/jobs/${shouted}/plan-clashes`, { cookies });
+  assert.equal(overHttp.status, 200);
+  assert.deepEqual((await overHttp.json()).tasks, forFirst.tasks);
 
   await second.edit(planEdit(await second.read(), second.task, { scheduledDate: "2027-03-02" }));
   assert.deepEqual((await clashes.read(first.draftJob)).tasks, []);
@@ -9216,7 +9444,7 @@ const frozenEvents = async commandId => (await admin.query(`SELECT actor_ref,pay
 const frozenRows = async (jobId, commandId) => (await admin.query(`SELECT stage_index,amount_pence::text AS amount,
   counted_approval_ids AS counted FROM app.v2_payment_stage_due WHERE job_id=$1 AND command_id=$2 ORDER BY stage_index`,
 [jobId, commandId])).rows;
-// Rule 20 job total, read the way K10 (#931) reads it: accepted net plus each variation's latest approved revision.
+// Rule 20 job total: accepted net plus each variation's latest approved revision (K10 itself now reads the shared K5A-1 rule).
 async function k10JobTotal(jobId, acceptedTotal) {
   const { rows: [row] } = await admin.query(`SELECT coalesce(sum(r.signed_delta_pence),0)::text AS extras
     FROM app.variation_approval a
@@ -10611,7 +10839,9 @@ test("K3 prepares from scheduled plan work, edits persisted text and sends one e
   const path = `/api/jobs/${jobId}/friday-update`;
   const post = body => request(path, { cookies, csrf: csrfToken, body }).then(response => json(response));
   const before = await planCounts(plan.quoteRevisionId);
-  const prepare = fridayCommand("prepare", 0);
+  // DV1 (above) may already have sent a Friday update for this week when the suite runs in the week of fridayWeek.
+  const prior = await updates.read(context, jobId, fridayWeek);
+  const prepare = fridayCommand("prepare", prior?.sequence ?? 0);
   const prepared = (await post(prepare)).snapshot;
   assert.ok(prepared.content.thisWeek.includes(thisTask.title));
   assert.ok(prepared.content.nextWeek.includes(nextTask.title));
@@ -10636,8 +10866,10 @@ test("K3 prepares from scheduled plan work, edits persisted text and sends one e
   assert.equal(first.snapshot.contentVersion, edited.contentVersion);
   await json(await request(path, { cookies, csrf: csrfToken, body: { ...send, commandId: randomUUID() } }), 409);
   const { rows: inbox } = await admin.query(`SELECT content,catcher_message,recipient FROM app.v2_friday_update
-    WHERE job_id=$1 AND week=$2 AND action='send'`, [jobId, fridayWeek]);
+    WHERE job_id=$1 AND week=$2 AND action='send' AND command_id=$3`, [jobId, fridayWeek, send.commandId]);
   assert.equal(inbox.length, 1);
+  assert.equal((await admin.query(`SELECT 1 FROM app.v2_friday_update WHERE job_id=$1 AND week=$2 AND action='send'
+    AND sequence > $3`, [jobId, fridayWeek, prior?.sequence ?? 0])).rows.length, 1, "K3 sends once after its own prepare");
   assert.equal(preview.message, inbox[0].catcher_message, "Customer preview equals the stored sent message");
   assert.equal(first.message, inbox[0].catcher_message);
   assert.match(preview.message, /week of Monday 23 November 2026/u);
@@ -10770,6 +11002,205 @@ test("K3 leak pair: a hidden finding changes neither the saved content nor the s
   assert.doesNotMatch(messages[1], /hidden marker|98765|£|GBP/u);
 });
 
+// V2-K10: read-only profit, leak pair and access boundaries. Reuse suite sign-in.
+async function k10PricedJob() {
+  const { draftJob, lines, save } = await draftForPlan();
+  const { sessionId, cookies } = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  await save(1, lines.map((line, index) => ({ ...line, unitRatePence: index === 0 ? 1840000 : 0 })));
+  const party = await app.parties.view({ sessionId }, draftJob);
+  await app.parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional K10 Customer",
+      email: "customer@jobguard-v2.invalid", phone: "+447700900042" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["10 Fictional Lane"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId, documentVersion, contentHash } } = await app.quote.preview(draftJob, {
+    version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid",
+  });
+  await app.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId, contentHash, recipient: "customer@jobguard-v2.invalid" });
+  await json(await request(`/api/jobs/${draftJob}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId, mode: "success" },
+  }));
+  await app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId, documentVersion, documentHash: contentHash,
+    statedCustomerName: "Fictional K10 Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  await app.quote.activate(draftJob, switchLive());
+  const variationId = randomUUID();
+  const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose",
+    proposalId: variationId, scopeItemId: randomUUID(), existingScopeItemId: null, lineageParentScopeItemId: null,
+    description: "Fictional approved extra", captureText: "Fictional extra agreed by builder",
+    price: { quantity: "1", unit: "item", unitRatePence: 125000, direction: "addition" } });
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve",
+    variationId, revisionId: proposed.variations.find(item => item.id === variationId).currentRevisionId,
+    approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  const { documentId: costDocument } = await app.supplierDocuments.intake(draftJob, {
+    version: "supplier-document-intake.v1", commandId: randomUUID(), fixtureId: "materials-B-invoice",
+    channel: "picker", expectedRevision: 0,
+  });
+  await app.supplierDocuments.confirm(draftJob, { version: "supplier-fact-correction.v1", commandId: randomUUID(),
+    documentId: costDocument, documentType: "invoice", quantity: "1", unitPricePence: 910000,
+    netPence: 910000, expectedRevision: 0, disposition: "manual_transcription" });
+  return { draftJob, costDocument, app };
+}
+
+test("K10 exact stored figures, complete hidden-finding pair, no write on repeated reads, second firm refused", async () => {
+  const { cookies, sessionId } = await signIn("builder");
+  const plain = await k10PricedJob(), planted = await k10PricedJob();
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  // Test setup alone writes a held finding; the read runs with the unprivileged builder pool.
+  await admin.query(`INSERT INTO app.shadow_commercial_signal
+    (tenant_id,job_id,id,work_id,signal_type,detector_kind,detector_version,evidence_cutoff_at,
+     description,estimated_value_pence,confidence_band,state)
+    VALUES($1,$2,$3,$4,'possible_extra','deterministic','k10.fixture.v1',clock_timestamp(),
+     'K10 hidden money canary',99999999,'low','held_for_final_check')`,
+  [context.tenantId, planted.draftJob, randomUUID(), randomUUID()]);
+  const read = async (id, options = { cookies }) => {
+    const response = await request(`/api/jobs/${id}/profit-so-far`, options);
+    assert.match(response.headers.get("cache-control"), /no-store/u);
+    return json(response);
+  };
+  const auditCount = async () => (await admin.query("SELECT count(*)::int n FROM app.audit_event")).rows[0].n;
+  const before = await auditCount();
+  const response = await read(plain.draftJob);
+  assert.deepEqual(response, await read(planted.draftJob));
+  assert.deepEqual(await read(plain.draftJob), response);
+  assert.equal(await auditCount(), before, "reads must not append audit events");
+  assert.deepEqual(response.quoted, { pence: 1840000, currency: "GBP" }); assert.deepEqual(response.approvedExtras, { pence: 125000, currency: "GBP" });
+  assert.deepEqual(response.jobTotal, { pence: 1965000, currency: "GBP" }); assert.deepEqual(response.recordedCosts, { pence: 910000, currency: "GBP" });
+  assert.deepEqual(response.leftInBudget, { pence: 1055000, currency: "GBP" }); assert.equal(response.spentPercent, "46.31");
+  assert.equal(response.taxBasis, "ex-VAT"); assert.equal(response.notice, "Costs recorded so far only.");
+  assert.doesNotMatch(JSON.stringify(response), /hidden|canary|forecast|99999999/iu);
+  // Q113 penny match: quoted and extras are the K5 payment schedule's own accepted total and shared extras rule.
+  const k5View = await plain.app.paymentSchedule.read(plain.draftJob);
+  await plain.app.paymentSchedule.set(plain.draftJob,
+    k5Command(k5View, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]));
+  const k5 = await plain.app.paymentSchedule.read(plain.draftJob);
+  assert.equal(BigInt(response.quoted.pence), k5Pence(k5.acceptedTotal), "K10 quoted = K5 accepted total");
+  assert.equal(BigInt(response.approvedExtras.pence), k5Pence(k5.schedule.extrasTotal), "K10 extras = K5 extras total");
+  assert.equal(BigInt(response.jobTotal.pence), k5Pence(k5.acceptedTotal) + k5Pence(k5.schedule.extrasTotal));
+  await assertScheduleAddsUp(k5);
+  assert.deepEqual(await read(plain.draftJob), response, "saving a payment schedule does not move job profit");
+  const stranger = await signIn("second-builder");
+  const path = `/api/jobs/${plain.draftJob}/profit-so-far`;
+  assert.equal((await request(path, { cookies: stranger.cookies })).status, 404);
+  // Cases (a) to (d) are in the K10-R test below; capability-link refusal waits for F6 (SX rev 4).
+  // A fresh draft has no accepted price and no percentage, despite its priced working scope.
+  const draft = await draftForPlan();
+  const noPrice = await read(draft.draftJob);
+  assert.equal(noPrice.spentPercent, null); assert.equal(noPrice.jobTotal, null);
+  assert.match(noPrice.summary, /No accepted price yet/u);
+  // Only the latest confirmed facts count; unconfirmed documents and repeated intake do not add spend.
+  await plain.app.supplierDocuments.intake(plain.draftJob, { version: "supplier-document-intake.v1",
+    commandId: randomUUID(), fixtureId: "materials-320-invoice", channel: "picker", expectedRevision: 1 });
+  assert.deepEqual(await read(plain.draftJob), response);
+  await plain.app.supplierDocuments.confirm(plain.draftJob, { version: "supplier-fact-correction.v1", commandId: randomUUID(),
+    documentId: plain.costDocument, documentType: "invoice", quantity: "1", unitPricePence: 900000,
+    netPence: 900000, expectedRevision: 1, disposition: "manual_transcription" });
+  assert.deepEqual((await read(plain.draftJob)).recordedCosts, { pence: 900000, currency: "GBP" });
+  const { documentId: replacement } = await plain.app.supplierDocuments.intake(plain.draftJob, {
+    version: "supplier-document-intake.v1", commandId: randomUUID(), fixtureId: "materials-B-revised-invoice",
+    channel: "picker", expectedRevision: 2,
+  });
+  await plain.app.supplierDocuments.confirm(plain.draftJob, { version: "supplier-fact-correction.v1", commandId: randomUUID(),
+    documentId: replacement, documentType: "invoice", quantity: "8", unitPricePence: 2000,
+    netPence: 16000, expectedRevision: 0, disposition: "source_verified" });
+  const facts = (await plain.app.supplierDocuments.view(plain.draftJob)).state.facts;
+  await plain.app.thingsToCheck.supersede(plain.draftJob, { version: "supplier-bill-supersession.v1", commandId: randomUUID(),
+    originalFactRevisionId: facts.find(fact => fact.document_id === plain.costDocument).confirmed.id,
+    replacementFactRevisionId: facts.find(fact => fact.document_id === replacement).confirmed.id, expectedRevision: 0 });
+  assert.deepEqual((await read(plain.draftJob)).recordedCosts, { pence: 16000, currency: "GBP" }, "do not count a replaced invoice twice");
+  const { documentId: credit } = await plain.app.supplierDocuments.intake(plain.draftJob, {
+    version: "supplier-document-intake.v1", commandId: randomUUID(), fixtureId: "practice-credit-300",
+    channel: "picker", expectedRevision: 3,
+  });
+  await plain.app.supplierDocuments.confirm(plain.draftJob, { version: "supplier-fact-correction.v1", commandId: randomUUID(),
+    documentId: credit, documentType: "credit", quantity: "1", unitPricePence: 5000,
+    netPence: 5000, expectedRevision: 0, disposition: "manual_transcription" });
+  assert.deepEqual((await read(plain.draftJob)).recordedCosts, { pence: 11000, currency: "GBP" }, "supplier credits reduce recorded spend");
+});
+
+test("K10 invalid customer cookie is refused", async () => {
+  const { draftJob } = await draftForPlan();
+  const refused = await request(`/api/jobs/${draftJob}/profit-so-far`, { cookies: "jg_customer_session=fictional-customer-token" });
+  assert.equal(refused.status, 401);
+  assert.doesNotMatch(await refused.text(), /quoted|recordedCosts|spentPercent/u);
+});
+
+// K10-R: SX revision 4 cases (a) to (d), kept inline under its own name. The shared
+// V2-SX helper (tools/v2/test/refusals.mjs) takes route objects, not this path form.
+const k10Deny = /profit|margin|cost|amount|quoted|spent|leftInBudget|jobTotal|approvedExtras|£|pence/iu;
+async function k10AssertRouteRefuses({ path, deny, signedOut, secondFirm }) {
+  const cases = {
+    "(a) no session": undefined,
+    "(b) invalid session": `jg_session=${randomUUID()}`,
+    "(c) signed out": signedOut,
+    "(d) second firm": secondFirm,
+  };
+  for (const [name, cookies] of Object.entries(cases)) {
+    const response = await request(path, { cookies });
+    assert.ok([401, 403, 404].includes(response.status), `${name}: ${response.status}`);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/u, name);
+    assert.doesNotMatch(await response.text(), deny, `${name} must not return money fields`);
+  }
+}
+
+test("K10-R the job profit route refuses no session, an invalid session, a signed-out session and the second firm", async () => {
+  const { draftJob } = await draftForPlan();
+  const path = `/api/jobs/${draftJob}/profit-so-far`;
+  const owner = await signIn("builder");
+  assert.match(JSON.stringify(await json(await request(path, { cookies: owner.cookies }))), /recordedCosts/u);
+  // A separate fictional firm signs up, proves its session reads its own job, then signs out.
+  // Only catcher addresses may sign up on V2; the fictional tiler has no other session here.
+  const leaver = await openSession("tiler", "signup");
+  const { capture } = createWorkspaceApplication({ pool: runtime, sessionId: leaver.sessionId });
+  const own = await capture.create({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID,
+    captureId: randomUUID(), fixtureId: "v2-c2-draft-editing",
+    source: { kind: "text", text: "JOB: K10-R fictional sign-out job\nITEM: Fit a shelf | QTY: 1 | UNIT: item | RATE: £95.00" } });
+  const ownPath = `/api/jobs/${own.jobId}/profit-so-far`;
+  await json(await request(ownPath, { cookies: leaver.cookies }));
+  // Crew: a member of the job's own firm who is not the owner sees nothing either.
+  const { membershipId: leaverMember } = await authenticatePracticeSession(runtime, leaver.sessionId);
+  // The MON-8 operative guard refuses an operative outside the old demo database, so this
+  // stand-in role flip (and its undo) runs with the table's triggers off, as other fixtures do.
+  const setRole = async role => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role=$2 WHERE id=$1", [leaverMember, role]);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  };
+  await setRole("operative");
+  try {
+    const crew = await request(ownPath, { cookies: leaver.cookies });
+    assert.ok([401, 403, 404].includes(crew.status), `crew on own firm's job: ${crew.status}`);
+    assert.match(crew.headers.get("cache-control") ?? "", /no-store/u);
+    assert.doesNotMatch(await crew.text(), k10Deny, "crew must not see money fields");
+  } finally {
+    await setRole("owner");
+  }
+  await json(await request(ownPath, { cookies: leaver.cookies }));
+  await json(await request("/api/auth/signout", { cookies: leaver.cookies, csrf: leaver.csrfToken, body: {} }));
+  const after = await request(ownPath, { cookies: leaver.cookies });
+  assert.ok([401, 403, 404].includes(after.status), `signed out on own job: ${after.status}`);
+  assert.doesNotMatch(await after.text(), k10Deny);
+  const outsider = await signIn("second-builder");
+  const auditBefore = (await admin.query("SELECT count(*)::int n FROM app.audit_event")).rows[0].n;
+  await k10AssertRouteRefuses({ path, deny: k10Deny, signedOut: leaver.cookies, secondFirm: outsider.cookies });
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.audit_event")).rows[0].n, auditBefore,
+    "refused reads write nothing");
+});
+
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,

@@ -127,6 +127,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2176_v2_hire.sql", import.meta.url), "utf8"));
   // V2-K6A inbound fixture routing (2184), after K8 2176; app.v2_inbound_item locks its firm_key (FL-K6).
   await client.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
+  // V2-DV1 diary notes the customer can see (2185), after K6A (2184).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2185_v2_diary_share.sql", import.meta.url), "utf8"));
   // V2-E7 fact reminders (2191) and their firm lock (2192).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2191_v2_fact_reminder.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2192_v2_fact_reminder_firm_lock.sql", import.meta.url), "utf8"));
