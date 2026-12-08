@@ -22,7 +22,7 @@ describe("Q132 long run-on clauses read in linear time", () => {
       }
       expect(best).toBeLessThan(1_500);
     }
-  });
+  }, 30_000); // six timed reads; the 1.5 s best-of-three limit above is the real check, not this test timeout
 });
 
 describe("Q132 the bounded checks give the old answers", () => {
