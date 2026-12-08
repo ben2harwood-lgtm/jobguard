@@ -287,3 +287,5 @@ export { V2InboundMailRepository, InboundMailError, requireV2Inbound } from "./v
 // V2-E3: stock position.
 export * from "./v2-stock-repository.js";
 export { assertV2CloseOutOnV2Database, v2CloseOutPool } from "./v2-close-out-authority.js";
+// V2-DV1: diary notes the customer can see.
+export * from "./v2-diary-share-repository.js";

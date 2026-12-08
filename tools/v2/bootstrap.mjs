@@ -127,6 +127,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2176_v2_hire.sql", import.meta.url), "utf8"));
   // V2-K6A inbound fixture routing (2184), after K8 2176; app.v2_inbound_item locks its firm_key (FL-K6).
   await client.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
+  // V2-DV1 diary notes the customer can see (2185), after K6A (2184).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2185_v2_diary_share.sql", import.meta.url), "utf8"));
   // Q74 V2-G6A (2201): main's close-out routines, with only their database-name predicate widened, and V2's proof resolver.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2201_v2_close_out_authority.sql", import.meta.url), "utf8"));
   // Q74 V2-G6A (2207): main's Final Check terms event is read by the firm whose acceptance wrote it, and no other.

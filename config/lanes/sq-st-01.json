@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "sq-st-01": {
+      "branches": [
+        "claude/sq-st-01-daeufy"
+      ],
+      "note": "SQ-ST-01 (7 Dec spoken-quote stress test): a said total is a check against the rows, never an extra row.",
+      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/sq-st-01.test.ts src/redteam/no-punctuation.test.ts src/redteam/corpus.test.ts src/golden-run-record.test.ts",
+      "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/redteam/sq-st-01.test.ts",
+        "packages/ai/src/redteam/sq-st-regression.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-01-said-totals.v1.json"
+      ]
+    }
+  }
+}
