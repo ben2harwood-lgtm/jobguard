@@ -165,6 +165,18 @@ export const ownWithdrawal = /\bno\s+(?:£\s?)?\d[\d,.]*(?:\s*(?:pounds|quid))?\
 export const paymentWords = new RegExp(String.raw`\b(?:already\s+paid|paid|pays?\s+(?:us|me|you)|deposit|down\s+payment|up\s*-?\s*front|received|on\s+account|advance|retainer|instal(?:l)?ment|refund(?:ed)?|owe[sd]?|put\s+down\s+(?=£|\d|a\s+deposit|some\s+money|(?:a|${numberWord})\s+(?:hundred|hunner|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?:gave|given|giving|handed|handing|transferr?(?:ed|ing)|wired|wiring|sent|sending)\s+(?:(?:us|me|over)\b|(?:him|her|them|you|through|across)\s+(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|hunner|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b)|(?=£|\d[\d,.]*\s*(?:pounds|quid)\b|(?:a|${numberWord})\s+(?:hundred|hunner|thousand|grand|quid|pounds?)\b|${numberWord}\s+(?:quid|pounds?)\b))|hand(?:ed|ing)?\s+over\b|stump(?:ed|ing)?\s+up|chipped\s+in|fork(?:ed|ing)\s+out|cough(?:ed|ing)\s+up|towards\s+(?:it|the\s+(?:job|work|cost|bill|price))\b)|(?<![\d,.£])(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:pounds|quid))\s+down\b`, "iu");
 /** A said total ("That's £855 for the kitchen", "The whole job comes to £800"): never another line. */
 // RT-FIX-21 repair 5 (#1132 P1-4): a room as the subject ("Kitchen comes to £500") is a said total too.
+// SQ-ST-01 (7 Dec stress test): "Total for the bathroom £740", "Main bedroom total £535", "The whole lot £1,910",
+// "That lounge lot … £983". A clause with exactly one amount that opens like this is a said total, never a row.
+const saidTotalLead = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?|erm?|um)\b[,\s]+)*(?:(?:grand\s+|sub\s*-?)?total\b|(?:the\s+|that\s+|this\s+)?(?!(?:system|note|notes|message|says?|said|is|was)\b)(?:[\p{L}'’]+\s+){1,3}(?:sub\s*-?)?total\b|(?:the\s+|that\s+)?whole\s+(?:lot|job|house|thing|roof(?:\s+job)?)\b|(?:that|this|the)\s+(?:[\p{L}'’]+\s+){0,2}lot\b|(?:it\s+)?all\s*together\b|(?:(?:the\s+)?(?:[\p{L}'’]+\s+){0,2})?(?:comes?|come|adds?)\s+(?:to|up)\b|(?:the\s+)?(?:${roomPart}|upstairs|downstairs|front\s+room|kitchen\s+side|full\s+job)(?:['’]s|\s+is)\s+(?![\p{L}\d]+\s+(?:jobs?|things?|items?|bits?|rooms?)\b)(?=[£\d]|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b))`, "iu");
+// #1309 pre-review P1-1: only filler, room or area words may sit beside the amount ("Total for the bathroom £740",
+// "The whole lot £1,910", "Upstairs comes to £X"). "Total rewire £4,500", "Whole house repaint £3,200" and
+// "Kitchen is £4,000 for the units" name work, so they stay priced rows.
+const totalFiller = new RegExp(String.raw`\b(?:${roomPart}|upstairs|downstairs|front\s+room|kitchen\s+side|so|and|right|ok(?:ay)?|erm?|um|then|the|that|this|that['’]s|it['’]s|is|was|for|of|in|on|all|it|together|altogether|in\s+total|total|grand|sub\s*-?\s*total|subtotal|whole|lot|job|full|house|thing|roof|comes?|adds?|to|up|that\s+lot|including|inc|plus|vat|all\s+in|pounds?|quid|room|rooms|side|area|floor|bit|lounge|lot['’]s)\b`, "giu");
+export const saidTotalOnly = (clause: string) => {
+  let rest = clause;
+  for (const amount of amounts(clause).sort((a, b) => b.index - a.index)) rest = rest.slice(0, amount.index) + " " + rest.slice(amount.index + amount.text.length);
+  return !rest.replace(totalFiller, " ").replace(/[^\p{L}\d]+/gu, " ").trim();
+};
 export const saidTotal = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total|(?:the\s+)?${roomPart})\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b`, "iu");
 const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b|\bignore\s+(?:that|this|the\s+last(?:\s+one)?)\b|\bdisregard\s+(?:that|this)\b/iu;
 // An object followed by a work predicate is an instruction ("make that wall good").
@@ -1600,7 +1612,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       return false;
     }
     if (!chunk.correction && amounts(chunk.value).length && !isWork(chunk.value) && !captureWorkClause(chunk.value)
-      && (paymentWords.test(chunk.value) || saidTotal.test(visibleWorkText(chunk.value)))) {
+      && (paymentWords.test(chunk.value) || saidTotal.test(visibleWorkText(chunk.value))
+        || saidTotalLead.test(visibleWorkText(chunk.value)) && amounts(chunk.value).length === 1 && saidTotalOnly(visibleWorkText(chunk.value)))) {
       // Removing a standalone payment leaves independently priced work eligible for normal reading,
       // just as removing a detached comparison does. The payment itself remains an open question.
       if (paymentWords.test(chunk.value)) hasClarifiedContext = true;
@@ -1608,6 +1621,13 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
         ? `You said “${chunk.value.slice(0, 400)}”. Is this money already paid, a deposit or up-front? It is not counted as a work price; confirm before quoting.`
         : `You said “${chunk.value.slice(0, 400)}”. That is a total, so it is not added as a line; check it against the rows.`);
       return false;
+    }
+    // #1309 pre-review P1-1: it opens like a total but also names work ("Total rewire £4,500", "Kitchen is £4,000 for
+    // the units"): kept as a row with its price open and asked, never dropped and never kept as a figure.
+    if (!chunk.correction && amounts(chunk.value).length === 1 && !paymentWords.test(chunk.value)
+      && saidTotalLead.test(visibleWorkText(chunk.value)) && !saidTotalOnly(visibleWorkText(chunk.value))) {
+      notes.push(`You said “${chunk.value.slice(0, 400)}”. Is ${amounts(chunk.value)[0]!.text.trim()} a total, or the price for this work? Confirm before quoting.`);
+      chunk.openPrice = true;
     }
     if (!isWork(chunk.value) && (total.test(chunk.value) || overallPrice.test(visibleWorkText(chunk.value)))) {
       if (amounts(chunk.value).some(amount => reportedPrice(chunk.value.slice(0, amount.index), chunk.value.slice(amount.index + amount.text.length)))) {
