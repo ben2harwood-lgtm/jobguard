@@ -36,6 +36,7 @@ export * from "./supplier-fact-corpus.js";
 export * from "./supplier-matching.js";
 export * from "./discrepancy.js";
 export * from "./readiness.js";
+export * from "./afternoon-check.js";
 export * from "./inbox-relevance.js";
 export * from "./evidence-pack.js";
 export * from "./job-parties.js";
@@ -196,3 +197,7 @@ export * from "./operative-view-models.js";
 export * from "./offline-upload-contract.js";
 export * from "./job-understanding.js";
 export * from "./price-book.js";
+export * from "./price-book-import.js";
+
+// V2-K10: builder-only recorded job profit.
+export * from "./v2-job-profit.js";

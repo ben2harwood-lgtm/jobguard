@@ -69,6 +69,9 @@ export type JobTab = "overview" | "work" | "money" | "records";
 export function useJobDetail(jobId: string, tenantId: string, pageSession?: string) {
   const [detail, setDetail] = useState<Detail | null>(null), [failed, setFailed] = useState<"forbidden" | "unavailable" | null>(null);
   const [refresh, setRefresh] = useState(0);
+  // The detail this hook last showed. An outage while refreshing the same job keeps it, so Work stays mounted
+  // and a task being typed survives; a refusal (401/403/404) or another job still clears it.
+  const shown = useRef<Detail | null>(null);
   useEffect(() => onJobRefresh([jobId], () => setRefresh(n => n + 1)), [jobId]);
   useEffect(() => {
     let current = true;
@@ -77,15 +80,23 @@ export function useJobDetail(jobId: string, tenantId: string, pageSession?: stri
     // resets the proof, final-account and invoice panels between command steps.
     // The returned identity guard still hides a different job or tenant immediately.
     setFailed(null);
+    const fail = (reason: "forbidden" | "unavailable") => { if (current) { shown.current = null; setDetail(null); setFailed(reason); } };
+    const sameJob = shown.current?.job.id === jobId && shown.current.job.tenantId === tenantId;
+    const outage = () => { if (!sameJob) fail("unavailable"); };
     const id = encodeURIComponent(jobId);
     (async () => {
       const response = await fetch(`/api/jobs/${id}`, { cache: "no-store", signal: controller.signal });
-      if (!response.ok) { if (current) { setDetail(null); setFailed([401, 403, 404].includes(response.status) ? "forbidden" : "unavailable"); } return; }
+      if (!response.ok) { if ([401, 403, 404].includes(response.status)) fail("forbidden"); else outage(); return; }
       const { job } = jobWorkspaceResponseV1.parse(await response.json());
       if (job.id !== jobId || job.tenantId !== tenantId) throw new Error("WRONG_JOB_RESPONSE");
       const list = await readJson(`/api/jobs?tenantId=${encodeURIComponent(tenantId)}`, controller.signal, pageSession).then(raw => { const list = jobsResponseV1.parse(raw); if (list.tenantId !== tenantId || list.jobs.some(item => item.tenantId !== tenantId)) throw new Error("WRONG_WORKSPACE_RESPONSE"); return list.jobs; });
-      if (current) setDetail({ job, summary: list.find(item => item.id === job.id) ?? null, value: null, checks: null, photo: jobPhoto(job.id) });
-    })().catch(() => { if (current) { setDetail(null); setFailed("unavailable"); } });
+      if (current) setDetail(shown.current = { job, summary: list.find(item => item.id === job.id) ?? null, value: null, checks: null, photo: jobPhoto(job.id) });
+    })().catch(error => {
+      const message = error instanceof Error ? error.message : "";
+      if (message === "UNAUTHENTICATED" || message === "FORBIDDEN") fail("forbidden");
+      else if (message.startsWith("WRONG_") || message === "SESSION_CHANGED") fail("unavailable");
+      else outage();
+    });
     return () => { current = false; controller.abort(); };
   }, [tenantId, jobId, refresh, pageSession]);
   return { detail: detail?.job.id === jobId && detail.job.tenantId === tenantId ? detail : null, failed };
@@ -221,7 +232,8 @@ function WorkTab({ plan, children }: { plan?: ReactNode; children?: ReactNode })
   return <>
     <div className="work-heading"><Head kicker="WORK / ONE CONNECTED JOB" title="Keep the work ready." text="The quote, materials, proof and extras belong to this job. A change here updates what JobGuard flags."/></div>
     {plan}
-    <Legacy label="Job workspace" cards>{children}</Legacy>
+    {/* V2-SQ-I-1 (copied from #918): the work page wraps its own legacy panels, so its designed cards are not inside one. */}
+    <section className="job-work-tools" aria-label="Job workspace">{children}</section>
   </>;
 }
 
@@ -234,7 +246,8 @@ export function MoneyTab({ value, facts, children }: { value: JobValue | null; s
       <MoneyBlocks value={value}/>
       <div style={{ marginTop: 16 }}><Note>An extra being approved does not mean it has been invoiced. An invoice being issued does not mean the customer has paid. A manually entered receipt does not prove bank settlement.</Note></div>
     </div></Card>
-    <div style={{ marginTop: 19 }}><Legacy label="Job money trail" cards>{children}</Legacy></div>
+    {/* V2-SQ-I-3 (copied from #918): the money panels sit outside the legacy block; the money page wraps the mapped value receipt in its own. */}
+    <div className="designed-money-stack">{children}</div>
   </>;
 }
 

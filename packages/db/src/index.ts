@@ -26,6 +26,10 @@ export * from "./v2-work-plan-repository.js";
 export * from "./v2-measurement-repository.js";
 export * from "./v2-crew-brief-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
+export * from "./v2-open-fact-repository.js";
+export * from "./v2-fact-reply-repository.js";
+// V2-E7 reminders.
+export * from "./v2-fact-reminder-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";
@@ -242,19 +246,30 @@ export { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
 
 export { V2FilesystemStorage, isV2FileVersion } from "@jobguard/storage";
 
+// V2-K5A: working payment schedules, with no invoice or payment authority.
+export { PaymentScheduleRepository, type PaymentScheduleView } from "./v2-payment-schedule-repository.js";
+export { PaymentScheduleError, paymentScheduleSetV1, stageDraftCommandV1, stageDraftWithdrawCommandV1 } from "./v2-payment-schedule.js";
+// V2-K5A-1: the shared approved-extras total.
+export { approvedExtrasTotal, approvedExtrasTotalSql } from "./v2-approved-extras.js";
 // Q06 V2-K9 RAMS draft (separate registration block).
 export { RamsRepository } from "./v2-rams-repository.js";
 export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
+// V2-K8: builder-only hire records.
+export * from "./v2-hire.js";
+export * from "./v2-hire-repository.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
+// V2-K10: read-only builder budget.
+export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
 export * from "./v2-work-plan-templates.js";
 
 // V2-SQ-A practice Sent list (read only).
 export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";
 // V2-F8 who was on site today.
 export * from "./v2-site-attendance-repository.js";
+export * from "./v2-proof-requirement.js";
 // V2-C6
 export * from "./v2-quote-add-line-repository.js";
 // V2-K4: fictional automatic chasing; never a production send capability.
@@ -266,3 +281,12 @@ export * from "./v2-plan-clashes.js";
 // V2-K2A: builder-only calendar link.
 export * from "./v2-calendar-feed.js";
 export * from "./v2-calendar-feed-repository.js";
+// V2-K3: customer update snapshots and the local inbox only.
+export * from "./v2-friday-update.js";
+export * from "./v2-friday-update-repository.js";
+// V2-K6A: local inbound fixture routing only.
+export { V2InboundMailRepository, InboundMailError, requireV2Inbound } from "./v2-inbound-mail.js";
+// V2-E3: stock position.
+export * from "./v2-stock-repository.js";
+// V2-DV1: diary notes the customer can see.
+export * from "./v2-diary-share-repository.js";

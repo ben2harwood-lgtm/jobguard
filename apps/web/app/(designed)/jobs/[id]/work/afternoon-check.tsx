@@ -1,0 +1,108 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Card, Note, Tag, shortDate } from "../../../designed-ui";
+import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
+import { PLAN_SAVED_EVENT } from "./work-plan";
+
+// V2-E4: the afternoon-check route's JSON, as this card reads it. Client code keeps server packages out.
+type Swap = { withScopeItemId: string; withTaskKey: string; withTitle: string; fromDate: string; toDate: string; planVersion: number };
+type Row = { scopeItemId: string; taskKey: string; title: string; state: "ready" | "blocked" | "waiting"; reasons: string[]; swap?: Swap };
+export type CheckView = { version: "v2-afternoon-check.v1"; jobId: string; planVersion: number; planMade: boolean; quoteRevisionId: string | null;
+  workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: Row[] };
+
+const text = (value: unknown) => typeof value === "string";
+const states = new Set(["ready", "blocked", "waiting"]);
+/** Only a reply of the versioned shape, for the job asked about, is shown. */
+export function isCheckView(value: unknown, jobId: string): value is CheckView {
+  const view = value as CheckView | null;
+  return view?.version === "v2-afternoon-check.v1" && view.jobId === jobId && typeof view.planVersion === "number"
+    && (view.quoteRevisionId === null || text(view.quoteRevisionId)) && text(view.workday) && (view.calendar === "known" || view.calendar === "unknown") && Array.isArray(view.tasks)
+    && view.tasks.every(row => row && text(row.scopeItemId) && text(row.taskKey) && text(row.title) && states.has(row.state)
+      && Array.isArray(row.reasons) && row.reasons.every(text)
+      && (row.swap === undefined || (text(row.swap.withScopeItemId) && text(row.swap.withTaskKey) && text(row.swap.withTitle) && text(row.swap.fromDate) && text(row.swap.toDate))));
+}
+
+const BADGE = { ready: ["green", "Ready"], blocked: ["amber", "Blocked"], waiting: ["blue", "Waiting"] } as const;
+const day = (value: string) => shortDate(value) || value;
+
+/** The check never changes the plan by itself: only a tap on Swap does, through the plan's own edit. */
+export function AfternoonCheck({ jobId }: { jobId: string }) {
+  const [view, setView] = useState<CheckView | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const reads = useRef(0);
+  const path = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/afternoon-check`;
+
+  const refresh = useCallback(() => {
+    const read = ++reads.current;
+    void fetch(path, { cache: "no-store" }).then(async response => {
+      const body: unknown = response.ok ? await response.json() : null;
+      if (read !== reads.current) return;
+      if (isCheckView(body, jobId)) { setView(body); setProblem(null); }
+      else setProblem("Tomorrow's check could not open. Nothing was changed.");
+    }).catch(() => { if (read === reads.current) setProblem("Tomorrow's check could not open. Nothing was changed."); });
+  }, [jobId, path]);
+
+  useEffect(() => { refresh(); return () => { reads.current++; }; }, [refresh]);
+  // A plan edit, quote save or lifecycle change elsewhere on the page changes what tomorrow looks like.
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const detail: unknown = (event as CustomEvent).detail;
+      const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
+      if (id === jobId) refresh();
+    };
+    const names = [PLAN_SAVED_EVENT, JOB_SAVED_EVENT, "job-lifecycle-changed"];
+    names.forEach(name => window.addEventListener(name, changed));
+    return () => names.forEach(name => window.removeEventListener(name, changed));
+  }, [jobId, refresh]);
+
+  async function swap(row: Row) {
+    if (!row.swap || !view?.quoteRevisionId || busy) return;
+    setBusy(true);
+    try {
+      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+        body: JSON.stringify({ version: "v2-afternoon-check-swap.v1", scopeItemId: row.scopeItemId, taskKey: row.taskKey,
+          withScopeItemId: row.swap.withScopeItemId, withTaskKey: row.swap.withTaskKey, quoteRevisionId: view.quoteRevisionId,
+          planVersion: row.swap.planVersion }) });
+      if (response.ok) {
+        setProblem(null);
+        // The plan card and the crew briefs reread the plan; this card rereads the check.
+        for (const name of [PLAN_SAVED_EVENT, JOB_SAVED_EVENT]) window.dispatchEvent(new CustomEvent(name, { detail: { jobId } }));
+      } else {
+        setProblem(response.status === 409 ? "The plan changed since this check. Nothing was moved; the check has been read again."
+          : "The swap could not be saved. Nothing was moved.");
+      }
+    } catch {
+      setProblem("The swap could not be saved. Nothing was moved.");
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  }
+
+  if (!view && !problem) return null;
+  const sub = view ? `${day(view.workday)} · ${view.calendar === "known" ? view.calendarName ?? "" : "Workday calendar unknown"}` : undefined;
+  return <Card title="Tomorrow" {...sub !== undefined && { sub }} id="afternoon-check">
+    <div className="card-body" data-testid="afternoon-check">
+      {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
+      {view && !view.planMade && <p>Make the plan first, then tomorrow&apos;s tasks show here.</p>}
+      {view?.planMade && view.tasks.length === 0 && <p>No tasks are planned for {day(view.workday)}.</p>}
+      {view && view.tasks.length > 0 && <ul className="list">
+        {view.tasks.map(row => {
+          const [tone, label] = BADGE[row.state];
+          return <li key={`${row.scopeItemId}/${row.taskKey}`} data-testid="afternoon-check-task">
+            <div><strong>{row.title}</strong> <Tag tone={tone}>{label}</Tag></div>
+            {row.reasons.length > 0 && <ul>{row.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+            {row.swap && <div className="form-actions">
+              <p>Proposed: not changed until you tap Swap. Bring forward {row.swap.withTitle} from {day(row.swap.fromDate)},
+                and move this task to {day(row.swap.fromDate)}.</p>
+              <button type="button" className="btn small" disabled={busy} onClick={() => void swap(row)}
+                aria-label={`Swap ${row.title} with the task planned for ${day(row.swap.fromDate)}`}>Swap</button>
+            </div>}
+          </li>;
+        })}
+      </ul>}
+    </div>
+  </Card>;
+}

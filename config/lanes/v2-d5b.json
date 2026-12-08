@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-d5b": {
+      "branches": [
+        "codex/sandbox/v2-d5b",
+        "claude/project-thread-trp08u-d5b"
+      ],
+      "note": "RED Q115 D5B-M: product picker and Materials screen, taking over #925 with #946 (clear replaced pack stock, explicit set-aside reconfirmation). Fresh from v2/main: D3 materials (2079) and E3 stock (2126) are already there, so no migration and no old-base 2028/2030 files. Shows E3's stock position. page.tsx: mount only.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/work/materials.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/materials.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/api/v2-backend/jobs/[id]/materials/route.test.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/materials/route.ts",
+        "apps/web/e2e/v2-d5b.spec.mts",
+        "apps/web/playwright.v2-d5b.config.ts",
+        "packages/core/src/watchdog.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

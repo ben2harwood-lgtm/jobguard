@@ -392,11 +392,33 @@ export function Panel({ title, text, close, children }: { title: string; text: s
   return <dialog ref={ref} className="rr-assist" aria-label={title} onClose={close}><div className="rr-assist-head"><h2>{title}</h2><button type="button" aria-label="Close" onClick={() => ref.current?.close()}><RailIcon name="close"/></button></div><p>{text}</p>{children}</dialog>;
 }
 
-const practiceSentV1 = z.object({ items: z.array(z.object({ kind: z.literal("quote"), sendId: z.string(), jobId: z.string(), jobTitle: z.string(),
+const practiceSentV1 = z.object({ tenantId: z.string(), items: z.array(z.object({ kind: z.literal("quote"), sendId: z.string(), jobId: z.string(), jobTitle: z.string(),
   documentId: z.string(), reference: z.string(), documentVersion: z.number(), contentHash: z.string(), recipients: z.array(z.string()), sentAt: z.string(),
   status: z.enum(["queued", "simulated_delivery", "outcome_unknown", "cancelled"]), practice: z.literal(true) })) });
 type PracticeSent = z.infer<typeof practiceSentV1>["items"][number];
 const SENT_STATUS: Record<PracticeSent["status"], string> = { simulated_delivery: "Shown as sent", queued: "Waiting in the practice queue", outcome_unknown: "Outcome unknown, check it", cancelled: "Cancelled" };
+
+export type SentRead = PracticeSent[] | "failed" | "changed" | "signed-out";
+
+/**
+ * Reads Sent for the session this page was loaded under. The route answers from whatever cookie the browser now holds,
+ * so the page sends its own session binding and the route refuses (409) once another tab has signed in as someone else.
+ * A page with no binding reads nothing.
+ */
+export async function readPracticeSent(pageSession: string | undefined, tenantId: string | undefined, signal?: AbortSignal): Promise<SentRead> {
+  if (!pageSession || !tenantId) return "signed-out";
+  try {
+    const response = await fetch(`/api/practice-sent?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", headers: { "x-jobguard-page-session": pageSession }, ...(signal ? { signal } : {}) });
+    if (response.status === 409) return "changed";
+    if (response.status === 401) return "signed-out";
+    if (!response.ok) return "failed";
+    const data = practiceSentV1.parse(await response.json());
+    // The rows must be for the workspace this page shows, never another one.
+    return data.tenantId === tenantId ? data.items : "failed";
+  } catch {
+    return "failed";
+  }
+}
 
 /**
  * Messages only for a verified workspace. The loading, signed-out, changed and error screens (and the fixture-only
@@ -404,7 +426,7 @@ const SENT_STATUS: Record<PracticeSent["status"], string> = { simulated_delivery
  */
 export function MessagesEntry({ workspace, focus, close }: { workspace: Workspace | null; focus: string | null; close: () => void }) {
   if (!workspace) return <Panel title="Your messages" text="Open your practice workspace to see what you’ve sent. Nothing is read until it has loaded." close={close}/>;
-  return <MessagesPanel focus={focus} close={close}/>;
+  return <MessagesPanel pageSession={workspace.session.pageSession} tenantId={workspace.tenantId} focus={focus} close={close}/>;
 }
 
 /** Search only for a verified workspace: the no-workspace screens read nothing (no unbound, tenant-less jobs read). */
@@ -414,21 +436,32 @@ export function SearchEntry({ workspace, close }: { workspace: Workspace | null;
 }
 
 /** V2-SQ-A: Messages gains a Sent view of what this practice firm has "sent". Read only; every row says it was practice. */
-function MessagesPanel({ focus, close }: { focus: string | null; close: () => void }) {
+function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: string | undefined; tenantId: string | undefined; focus: string | null; close: () => void }) {
   const [view, setView] = useState<"sent" | "messages">("sent");
-  const [items, setItems] = useState<PracticeSent[] | null | "failed">(null);
+  const [items, setItems] = useState<SentRead | null>(null);
+  // Choosing Sent again reads it again, so a page left open never keeps showing rows from before an account switch.
+  const [reads, setReads] = useState(0);
+  // Coming back to this tab reads again (rows cleared first), so rows from before a switch elsewhere never linger.
+  useEffect(() => {
+    const again = () => { if (document.visibilityState !== "hidden") setReads(n => n + 1); };
+    window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
+    return () => { window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again); };
+  }, []);
   useEffect(() => {
     let live = true;
-    fetch("/api/practice-sent", { cache: "no-store" }).then(async response => { if (!response.ok) throw new Error("unavailable"); const data = practiceSentV1.parse(await response.json()); if (live) setItems(data.items); })
-      .catch(() => { if (live) setItems("failed"); });
-    return () => { live = false; };
-  }, []);
+    const controller = new AbortController();
+    setItems(null);
+    void readPracticeSent(pageSession, tenantId, controller.signal).then(read => { if (live) setItems(read); });
+    return () => { live = false; controller.abort(); };
+  }, [pageSession, tenantId, reads]);
   useEffect(() => { if (focus && Array.isArray(items)) document.querySelector(`[data-sent-document="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "nearest" }); }, [focus, items]);
   return <Panel title="Your messages" text="No real customer or supplier messages are connected to this practice workspace. Practice sends are listed under Sent." close={close}>
-    <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
+    <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
     {view === "messages" ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>No messages connected.</h3><p>Each job’s customer messages and diary are in its Records tab.</p></div>
       : items === null ? <p role="status">Loading…</p>
       : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed.</p>
+      : items === "changed" ? <p role="alert">Your practice session changed. Reload this page to see Sent.</p>
+      : items === "signed-out" ? <p role="alert">You are signed out. Sign in again to see what you’ve sent.</p>
       : items.length === 0 ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>Nothing sent yet.</h3><p>When you send a practice quote it appears here.</p></div>
       : <ul className="rr-sent-list" aria-label="Sent">{items.map(item => <li key={item.sendId} data-sent-document={item.documentId} data-focused={focus === item.documentId ? "true" : undefined}>
         <strong>Quote {item.reference}, version {item.documentVersion}</strong>
