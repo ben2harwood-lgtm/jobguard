@@ -7476,60 +7476,6 @@ test("V2-K2A rule 29: the calendar link reads only its own copy and is never a b
   await feeds.command(draftJob, feedCommand("revoke", live.feedId, 1));
 });
 
-// Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and
-// nothing is written; restored, the same lock goes through.
-test("Q74 a revoked or expired builder link is refused on the close-out route and command, with nothing written", async () => {
-  const { draftJob, account } = await q74ReadyToLock();
-  const builder = await signIn("builder");
-  const path = `/api/jobs/${draftJob}/close-out/account`;
-  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
-  const digest = auth1Digest(builder.sessionId);
-  for (const [column, broken] of [["revoked_at", () => new Date()], ["expires_at", () => new Date(Date.now() - 60_000)]]) {
-    const { rows: [credential] } = await admin.query(`SELECT ${column} AS value FROM control_plane.practice_session WHERE token_digest = $1`, [digest]);
-    const set = value => auth1Fixture(`UPDATE control_plane.practice_session SET ${column} = $2 WHERE token_digest = $1`, [digest, value]);
-    await set(broken());
-    try {
-      assert.ok([401, 403].includes((await request(path, { cookies: builder.cookies })).status), `${column}: the read is refused`);
-      assert.ok([401, 403].includes((await request(path, { cookies: builder.cookies, csrf: builder.csrfToken,
-        body: q74LockCommand(account) })).status), `${column}: the lock is refused`);
-      await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).closeOut.command(draftJob,
-        q74LockCommand(account)), error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code), `${column}: the command is refused`);
-      assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before, `${column}: nothing written`);
-    } finally { await set(credential.value); }
-  }
-  assert.equal((await request(path, { cookies: builder.cookies, csrf: builder.csrfToken, body: q74LockCommand(account) })).status, 200,
-    "restored, the lock goes through");
-});
-
-// 2207: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
-test("Q74 terms event: the Final Check terms event is read by the firm that accepted and by no other", async () => {
-  await q74ReadyToLock();
-  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
-    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
-    return withTenant(runtime, context, async db => ({ key: (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k,
-      events: (await db.$client.query("SELECT id::text FROM app.audit_event WHERE event_type = 'final_check.terms_accepted' ORDER BY id")).rows
-        .map(row => row.id) }));
-  }));
-  const owned = async key => (await admin.query(`SELECT e.id::text FROM app.audit_event e JOIN app.final_check_terms_acceptance x
-      ON x.tenant_id = e.tenant_id AND x.audit_event_id = e.id
-    WHERE e.tenant_id = $1 AND e.event_type = 'final_check.terms_accepted' AND 'practice:' || x.practice_session_digest = $2 ORDER BY e.id`,
-  [DEMO_TENANT_ID, key])).rows.map(row => row.id);
-  const [own, other] = firms;
-  assert.ok(own.key !== other.key);
-  assert.ok((await owned(own.key)).length > 0, "firm A accepted the terms");
-  assert.deepEqual(own.events, await owned(own.key));
-  assert.deepEqual(other.events, await owned(other.key));
-  assert.deepEqual(other.events.filter(id => own.events.includes(id)), []);
-  // 2207 is a no-op outside the V2 database and safe to run twice.
-  const sql = readFileSync(new URL("../../packages/db/migrations/2207_v2_terms_event_firm.sql", import.meta.url), "utf8");
-  await admin.query(sql);
-  await admin.query(sql);
-  const { rows: [fn] } = await admin.query(`SELECT p.prosecdef, p.proowner::regrole::text AS owner,
-      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
-    WHERE p.oid = 'app.v2_audit_event_record_firm(uuid, uuid)'::regprocedure`);
-  assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
-});
-
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
 const clashApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).planClashes;
@@ -10916,6 +10862,60 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
     assert.equal((await request(path, { cookies: cookie })).status, 401);
   }
   assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before);
+});
+
+// Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and
+// nothing is written; restored, the same lock goes through.
+test("Q74 a revoked or expired builder link is refused on the close-out route and command, with nothing written", async () => {
+  const { draftJob, account } = await q74ReadyToLock();
+  const builder = await signIn("builder");
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
+  const digest = auth1Digest(builder.sessionId);
+  for (const [column, broken] of [["revoked_at", () => new Date()], ["expires_at", () => new Date(Date.now() - 60_000)]]) {
+    const { rows: [credential] } = await admin.query(`SELECT ${column} AS value FROM control_plane.practice_session WHERE token_digest = $1`, [digest]);
+    const set = value => auth1Fixture(`UPDATE control_plane.practice_session SET ${column} = $2 WHERE token_digest = $1`, [digest, value]);
+    await set(broken());
+    try {
+      assert.ok([401, 403].includes((await request(path, { cookies: builder.cookies })).status), `${column}: the read is refused`);
+      assert.ok([401, 403].includes((await request(path, { cookies: builder.cookies, csrf: builder.csrfToken,
+        body: q74LockCommand(account) })).status), `${column}: the lock is refused`);
+      await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).closeOut.command(draftJob,
+        q74LockCommand(account)), error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code), `${column}: the command is refused`);
+      assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before, `${column}: nothing written`);
+    } finally { await set(credential.value); }
+  }
+  assert.equal((await request(path, { cookies: builder.cookies, csrf: builder.csrfToken, body: q74LockCommand(account) })).status, 200,
+    "restored, the lock goes through");
+});
+
+// 2207: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
+test("Q74 terms event: the Final Check terms event is read by the firm that accepted and by no other", async () => {
+  await q74ReadyToLock();
+  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
+    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
+    return withTenant(runtime, context, async db => ({ key: (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k,
+      events: (await db.$client.query("SELECT id::text FROM app.audit_event WHERE event_type = 'final_check.terms_accepted' ORDER BY id")).rows
+        .map(row => row.id) }));
+  }));
+  const owned = async key => (await admin.query(`SELECT e.id::text FROM app.audit_event e JOIN app.final_check_terms_acceptance x
+      ON x.tenant_id = e.tenant_id AND x.audit_event_id = e.id
+    WHERE e.tenant_id = $1 AND e.event_type = 'final_check.terms_accepted' AND 'practice:' || x.practice_session_digest = $2 ORDER BY e.id`,
+  [DEMO_TENANT_ID, key])).rows.map(row => row.id);
+  const [own, other] = firms;
+  assert.ok(own.key !== other.key);
+  assert.ok((await owned(own.key)).length > 0, "firm A accepted the terms");
+  assert.deepEqual(own.events, await owned(own.key));
+  assert.deepEqual(other.events, await owned(other.key));
+  assert.deepEqual(other.events.filter(id => own.events.includes(id)), []);
+  // 2207 is a no-op outside the V2 database and safe to run twice.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2207_v2_terms_event_firm.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const { rows: [fn] } = await admin.query(`SELECT p.prosecdef, p.proowner::regrole::text AS owner,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
+    WHERE p.oid = 'app.v2_audit_event_record_firm(uuid, uuid)'::regprocedure`);
+  assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
 });
 
 // must stay the last test: it signs the cached builder out
