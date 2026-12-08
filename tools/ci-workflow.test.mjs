@@ -126,7 +126,8 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   assert.ok(jobs.checks.includes(`          V2_SEED_REQUIRED: \${{ ${v2Scope} }}\n`));
   assert.ok(workflow.includes("  push:\n    branches: [main, v2/main]\n"));
   assert.match(body, /^    needs: \[plan\]$/m);
-  assert.ok(body.includes(hosted));
+  // Pinned like web: the V2 browser journeys need a Playwright Chromium build for the runner image.
+  assert.ok(body.includes("    runs-on: ubuntu-24.04\n"));
   assert.ok(body.includes("actions/checkout@v4.2.2\n        with: { fetch-depth: 0, persist-credentials: false }\n      - name: Verify the candidate SHA\n"));
   assert.ok(body.includes("pnpm/action-setup@v4.1.0\n        with: { version: 10.28.1, run_install: false }"));
   assert.ok(body.includes("actions/setup-node@v4.0.3\n        with: { node-version: 24.15.0, cache: pnpm }"));
@@ -136,6 +137,7 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   assert.ok(script.includes("setsid node tools/v2/start.mjs"));
   assert.ok(script.includes("JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs"));
   assert.ok(script.includes("clean=(env -i "));
+  assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));
   assert.doesNotMatch(script, /\$\{\{|DATABASE_URL|JOBGUARD_V2_BACKEND=docker|continue-on-error/);
 });
 
@@ -233,9 +235,10 @@ test("no job uses a self-hosted runner, and the plan job only reads event data t
     const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(text, /CI_MAC_RUNNER|self-hosted/, file);
   }
-  for (const name of ["plan", "core", "checks", "dependency-review", "core-checks", "core-db", "secrets", "v2-seed"]) {
+  for (const name of ["plan", "core", "checks", "dependency-review", "core-checks", "core-db", "secrets"]) {
     assert.match(jobs[name], /^    runs-on: ubuntu-latest$/m, name);
   }
+  assert.match(jobs["v2-seed"], /^    runs-on: ubuntu-24\.04$/m, "v2-seed");
   assert.ok(jobs.plan.includes("        run: node tools/ci-plan.mjs\n"));
   assert.ok(jobs.plan.includes("PR_DRAFT: ${{ github.event.pull_request.draft }}"));
   assert.doesNotMatch(jobs.plan, /^      - run: .*\$\{\{/m);
