@@ -5,10 +5,7 @@ export function v2Origin() {
   const origin = process.env.V2_TEST_ORIGIN;
   assert.ok(origin, "V2_TEST_ORIGIN must name the launcher's HTTPS phone origin");
   const url = new URL(origin);
-  // Only with V2_TEST_LOOPBACK=1 (the CI v2-seed job): Chromium treats plain-HTTP loopback as a secure context, so
-  // Secure session cookies still hold there. Every other run needs the HTTPS phone origin.
-  const loopback = process.env.V2_TEST_LOOPBACK === "1" && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
-  assert.ok(url.protocol === "https:" || loopback, "V2_TEST_ORIGIN must use HTTPS for Secure session cookies, or plain HTTP on loopback");
+  assert.equal(url.protocol, "https:", "V2_TEST_ORIGIN must use HTTPS for Secure session cookies");
   return url.origin;
 }
 
@@ -17,8 +14,7 @@ export async function launchV2Browser() {
 }
 
 // K5A #929 at 7560b597: one page sign-in, then enter practice with its CSRF token.
-// `localPart` picks the fictional builder: "second-builder" is a second firm (as in seed.integration.test.mjs).
-export async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashback and hall decorating", localPart = "builder" } = {}) {
+export async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashback and hall decorating" } = {}) {
   const origin = v2Origin();
   let context;
   let step = "create context";
@@ -28,7 +24,7 @@ export async function signInOnce(browser, { jobTitle = "Occupied-home kitchen sp
     step = "open sign-in";
     await page.goto(`${origin}/sign-in`);
     step = "request code";
-    await page.getByLabel("Fictional email address").fill(`${localPart}@jobguard-v2.invalid`);
+    await page.getByLabel("Fictional email address").fill("builder@jobguard-v2.invalid");
     await page.getByLabel("What do you want to do?").selectOption("signin");
     await page.getByRole("button", { name: "Request code" }).click();
     const code = page.getByTestId("fixture-code");
@@ -65,9 +61,8 @@ export async function signInOnce(browser, { jobTitle = "Occupied-home kitchen sp
       if (!response.ok) throw new Error(`jobs:${response.status}`);
       return (await response.json()).jobs;
     });
-    // jobTitle null: a firm without the seeded job (such as second-builder), so no job is looked for.
-    const jobId = jobTitle === null ? null : jobs.find(job => job.title.includes(jobTitle))?.id;
-    if (jobTitle !== null) assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
+    const jobId = jobs.find(job => job.title.includes(jobTitle))?.id;
+    assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
     step = "save session";
     return { origin, storageState: await context.storageState(), csrfToken, jobId };
   } catch (cause) {

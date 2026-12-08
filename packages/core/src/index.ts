@@ -197,7 +197,6 @@ export * from "./operative-view-models.js";
 export * from "./offline-upload-contract.js";
 export * from "./job-understanding.js";
 export * from "./price-book.js";
-export * from "./price-book-import.js";
 
 // V2-K10: builder-only recorded job profit.
 export * from "./v2-job-profit.js";

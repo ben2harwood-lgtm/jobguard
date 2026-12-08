@@ -13,10 +13,6 @@ Each file holds the words exactly as a recogniser gives them: lower case, no pun
 | `3-two-sixty.txt` | `1df2615f2c0296a46164bc4a32fe89725c7641670f60510d33dfbe2bf9b3c6f5` |
 | `4-supply-and-fit.txt` | `d237bee0a956e362f4b6cb24516e46e4ef7e6897c01f8aff898e01c3796fe08f` |
 | `5-whole-job.txt` | `f26ab24db1fd5b5a25963665d42356aa9af01ebc6271181ac5ee3ee9327f8fbb` |
-| `6-kitchen-hall-kitchen.txt` | `66338609f56a3dc9f8f384cb54532de4391c68e58ec3390f9b6772050d402555` |
-| `7-kitchen-hall-kitchen-heard.txt` | `7c82028a1e03ae0e9e8beb27152e045b7b6c7e7bfd31dc10f91690911468d592` |
-
-Files 6 and 7 are the #1179 house walk (kitchen, hall, back to the kitchen; `SPOKEN-QUOTE-WALK.spec.ts`). File 6 is the walk as said. File 7 is, word for word, what the bundled on-device recogniser heard from #1179's synthetic `continuous.wav` on the Mac (2 Dec): "for" for "four", "whole" for "hall", "fell" for "for" and "workshop" for "worktop".
 
 ## Recording for the real recogniser: `../spoken-quote-real.wav`
 

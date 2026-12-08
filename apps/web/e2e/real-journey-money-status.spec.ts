@@ -210,8 +210,7 @@ test("walk 2: paid example job has saved amounts on every designed screen", asyn
   const savedMoney = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Where the money stands", exact: true }) });
   await expect(savedMoney.getByText("Agreed £1,080.00", { exact: true })).toBeVisible();
   await expect(savedMoney.getByText("No invoice issued", { exact: false })).toBeVisible();
-  // V2-SQ-I-3: invoices and receipts live on the designed Money tab.
-  await page.goto(`/jobs/${jobId}/money#customer-invoices`);
+  await page.goto(`/jobs/${jobId}/work#final-account-title`);
   await click(page, "Issue and simulate this invoice");
   await expect(page.getByTestId("invoice-gross")).toHaveText("GBP 1,080.00");
   await page.getByTestId("uiwire12-receipt-amount").fill("1080.00");

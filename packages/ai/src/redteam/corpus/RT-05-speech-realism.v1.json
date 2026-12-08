@@ -4865,7 +4865,7 @@
         7000
       ]
     },
-    "status": "pass",
+    "status": "open-finding",
     "finding": "RT-05-F001"
   },
   {
@@ -4919,7 +4919,7 @@
         9000
       ]
     },
-    "status": "pass",
+    "status": "open-finding",
     "finding": "RT-05-F001"
   },
   {
@@ -5189,7 +5189,7 @@
         20000
       ]
     },
-    "status": "pass",
+    "status": "open-finding",
     "finding": "RT-05-F002"
   },
   {
@@ -5512,7 +5512,7 @@
         7000
       ]
     },
-    "status": "pass",
+    "status": "open-finding",
     "finding": "RT-05-F004"
   },
   {

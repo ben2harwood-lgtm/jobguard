@@ -1183,153 +1183,12 @@ test("existing Switch live activates a plan once and only approved variation rev
   await assert.rejects(workPlan.edit(jobId, { ...flippedEdit, variationRevisionId: unapprovedId }), { code: "WORK_PLAN_INVALID_EDIT" },
     "a revision that was never approved does not ask for a reload");
 
-  assert.deepEqual(await workPlan.read(jobId, planQuery), flipped);
-});
-
-// DV1 runs after Switch live (new diary notes need a live job) and before the test below closes the practice job:
-// a practice job cannot be reopened (capacity admission is for real companies only).
-// V2-DV1 (Q54) · diary notes the builder marked "Customer can see this" are offered in that week's Friday update.
-// Diary receive times are server-owned and FK-chained to evidence, so these tests use the real receive week;
-// the exact Sunday 23:30 and Monday 00:10 London edges (BST and GMT) are proven in packages/db/test/v2-diary-share.test.ts.
-const diaryWeekOf = instant => {
-  const day = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(instant)) + "T00:00:00Z");
-  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
-  return day.toISOString().slice(0, 10);
-};
-const diaryShareEvents = async commandId => (await admin.query(`SELECT payload FROM app.audit_event
-  WHERE event_type='v2.diary_share.set' AND payload->'references'->>'commandId'=$1`, [commandId])).rows;
-const shareBody = (diaryEntryId, shared, commandId = randomUUID()) => ({ version: "v2-diary-share-command.v1", commandId, diaryEntryId, shared });
-// The practice job is live and still open here (the close test runs next), so notes are written directly.
-async function diaryNote(sessionId, text) {
-  const { jobSources } = createWorkspaceApplication({ pool: runtime, sessionId });
-  return (await jobSources.intake(jobId, "diary", { version: "job-diary-input.v1", commandId: randomUUID(), entryMode: "typed", onSite: true, text })).record;
-}
-
-test("DV1 a marked diary note reaches the Friday draft; an amount is refused; an unmarked note never appears", async () => {
-  const { cookies, sessionId, csrfToken } = await signIn("builder");
-  const { FridayUpdateRepository, fridayContentFromPlan } = await import("../../packages/db/dist/index.js");
-  const { context } = await authenticatePracticeSession(runtime, sessionId);
-  const tiles = await diaryNote(sessionId, "Tiles delivered and stacked in the hall");
-  const socket = await diaryNote(sessionId, "Extra socket quoted at 85.00");
-  const unmarked = await diaryNote(sessionId, "Private note never marked");
-  const week = diaryWeekOf(tiles.evidence.serverReceivedAt);
-  const diaryPath = `/api/jobs/${jobId}/friday-update/diary`;
-  const path = `/api/jobs/${jobId}/friday-update`;
-  const share = body => request(diaryPath, { cookies, csrf: csrfToken, body }).then(response => json(response));
-  for (const entry of [tiles, socket]) assert.equal((await share(shareBody(entry.id, true))).share.shared, true);
-  const listed = (await json(await request(diaryPath + `?week=${week}`, { cookies }))).entries;
-  const byId = new Map(listed.map(entry => [entry.id, entry]));
-  assert.deepEqual([byId.get(tiles.id).shared, byId.get(tiles.id).refused], [true, null]);
-  assert.deepEqual([byId.get(socket.id).shared, byId.get(socket.id).refused], [true, "amount"]);
-  assert.deepEqual([byId.get(unmarked.id).shared, byId.get(unmarked.id).refused], [false, null]);
-  assert.equal((await json(await request(diaryPath + `?week=${diaryWeekOf(new Date(Date.parse(week + "T12:00:00Z") - 7 * 86400000).toISOString())}`, { cookies }))).entries
-    .some(entry => [tiles.id, socket.id, unmarked.id].includes(entry.id)), false, "the previous week offers none of these notes");
-  const updates = new FridayUpdateRepository(runtime);
-  const planTasks = (await createWorkspaceApplication({ pool: runtime, sessionId }).workPlan.read(jobId, planQuery)).tasks;
-  const planLines = fridayContentFromPlan(week, planTasks).thisWeek;
-  const prepare = async () => {
-    const prior = await updates.read(context, jobId, week);
-    return (await json(await request(path, { cookies, csrf: csrfToken, body: fridayCommand("prepare", prior?.sequence ?? 0, { week }) }))).snapshot;
-  };
-  const marked = await prepare();
-  assert.deepEqual(marked.content.thisWeek, [...planLines, "Tiles delivered and stacked in the hall"].slice(0, 30));
-  assert.doesNotMatch(JSON.stringify(marked.content), /socket|85\.00|Private note/u);
-  await share(shareBody(tiles.id, false));
-  const unmarkedDraft = await prepare();
-  assert.deepEqual(unmarkedDraft.content.thisWeek, planLines);
-  // Pre-review P1: tick, Prepare, untick, then Send is refused (also after an edit, which does not re-read the marks)
-  // and nothing reaches the catcher; Prepare again drops the note.
-  await share(shareBody(tiles.id, true));
-  const ticked = await prepare();
-  assert.ok(ticked.content.thisWeek.includes("Tiles delivered and stacked in the hall"));
-  await share(shareBody(tiles.id, false));
-  const sends = async () => (await admin.query("SELECT count(*)::int n FROM app.v2_friday_update WHERE job_id=$1 AND week=$2 AND action='send'",
-    [jobId, week])).rows[0].n;
-  const sentBefore = await sends();
-  const refused = await request(path, { cookies, csrf: csrfToken, body: fridayCommand("send", ticked.sequence, { week, contentHash: ticked.contentHash }) });
-  assert.equal((await json(refused, 409)).code, "FRIDAY_MARKS_CHANGED");
-  const edited = (await json(await request(path, { cookies, csrf: csrfToken,
-    body: fridayCommand("edit", ticked.sequence, { week, content: ticked.content }) }))).snapshot;
-  const refusedAfterEdit = await request(path, { cookies, csrf: csrfToken, body: fridayCommand("send", edited.sequence, { week, contentHash: edited.contentHash }) });
-  assert.equal((await json(refusedAfterEdit, 409)).code, "FRIDAY_MARKS_CHANGED");
-  assert.equal(await sends(), sentBefore, "nothing reached the catcher");
-  assert.deepEqual((await prepare()).content.thisWeek, planLines);
-  await share(shareBody(tiles.id, true));
-  const draft = await prepare();
-  const sent = (await json(await request(path, { cookies, csrf: csrfToken,
-    body: fridayCommand("send", draft.sequence, { week, contentHash: draft.contentHash }) }))).snapshot;
-  const { rows: inbox } = await admin.query(`SELECT content,catcher_message FROM app.v2_friday_update
-    WHERE job_id=$1 AND week=$2 AND action='send' AND command_id=$3`, [jobId, week, sent.commandId]);
-  assert.equal(inbox.length, 1);
-  assert.deepEqual(inbox[0].content, draft.content, "the sent message is the reviewed draft");
-  assert.equal(inbox[0].catcher_message.match(/Tiles delivered and stacked in the hall/gu).length, 1);
-  assert.doesNotMatch(inbox[0].catcher_message, /socket|85\.00|Private note|£/u);
-});
-
-test("DV1 share replay, conflict, foreign entry, second firm and append-only; the audit holds no diary text", async () => {
-  const { cookies, sessionId, csrfToken } = await signIn("builder");
-  const { DiaryShareRepository } = await import("../../packages/db/dist/index.js");
-  const { context } = await authenticatePracticeSession(runtime, sessionId);
-  const note = await diaryNote(sessionId, "Skirting primed behind the radiator");
-  const shares = new DiaryShareRepository(runtime);
-  const body = shareBody(note.id, true);
-  const first = await shares.set(context, jobId, sessionId, body);
-  assert.deepEqual(await shares.set(context, jobId, sessionId, body), first);
-  assert.equal((await diaryShareEvents(body.commandId)).length, 1);
-  await assert.rejects(shares.set(context, jobId, sessionId, { ...body, shared: false }), { code: "DIARY_SHARE_COMMAND_CONFLICT" });
-  await json(await request(`/api/jobs/${jobId}/friday-update/diary`, { cookies, csrf: csrfToken, body: { ...body, shared: false } }), 409);
-  // Another job's note, or no note at all: the composite FK refuses it.
-  const { draftJob } = await draftForPlan();
-  await assert.rejects(shares.set(context, draftJob, sessionId, shareBody(note.id, true)), { code: "NOT_FOUND" });
-  await assert.rejects(shares.set(context, jobId, sessionId, shareBody(randomUUID(), true)), { code: "NOT_FOUND" });
-  const [event] = await diaryShareEvents(body.commandId);
-  assert.equal(event.payload.references.diaryEntryId, note.id);
-  assert.doesNotMatch(JSON.stringify(event.payload), /Skirting|primed|radiator/u);
-  // Rule 29 / rule 30: no session, a bad session and the second firm all see nothing.
-  const diaryPath = `/api/jobs/${jobId}/friday-update/diary?week=${diaryWeekOf(note.evidence.serverReceivedAt)}`;
-  await json(await request(diaryPath), 404);
-  await json(await request(diaryPath, { cookies: "jg_session=" + "x".repeat(43) }), 404);
-  const second = await signIn("second-builder");
-  await json(await request(diaryPath, { cookies: second.cookies }), 404);
-  await json(await request(`/api/jobs/${jobId}/friday-update/diary`, { cookies: second.cookies, csrf: second.csrfToken, body: shareBody(note.id, false) }), 404);
-  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
-  // Positive control: firm A reads its own marks, so firm B's zero below is the firm rule, not an empty table.
-  await withTenant(runtime, context, async db => assert.ok((await db.$client.query("SELECT 1 FROM app.v2_diary_share WHERE job_id=$1", [jobId])).rowCount > 0));
-  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
-    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_diary_share WHERE job_id=$1", [jobId])).rowCount, 0);
-  });
-  for (const sql of ["UPDATE app.v2_diary_share SET shared=NOT shared WHERE job_id=$1", "DELETE FROM app.v2_diary_share WHERE job_id=$1"])
-    await assert.rejects(withTenant(runtime, context, db => db.$client.query(sql, [jobId])), { code: "42501" });
-  const { rows: [catalog] } = await admin.query(`SELECT c.relrowsecurity,c.relforcerowsecurity FROM pg_class c WHERE c.oid='app.v2_diary_share'::regclass`);
-  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true });
-  await verifyTenantChain(context.tenantId);
-});
-
-test("DV1 leaves main's diary routines and tables unchanged, and a second 2185 run changes nothing", async () => {
-  const catalog = async () => (await admin.query(`SELECT
-    (SELECT string_agg(pg_get_functiondef(p.oid), E'\\n' ORDER BY p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-      WHERE n.nspname='app' AND p.proname IN ('read_job_sources','sv7a_intake_job_source')) AS routines,
-    (SELECT string_agg(attname||':'||format_type(atttypid,atttypmod), ',' ORDER BY attnum) FROM pg_attribute
-      WHERE attrelid='app.job_diary_entry'::regclass AND attnum>0 AND NOT attisdropped) AS diary,
-    (SELECT string_agg(polname, ',' ORDER BY polname) FROM pg_policy WHERE polrelid='app.v2_diary_share'::regclass) AS policies,
-    (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid='app.v2_diary_share'::regclass AND NOT tgisinternal) AS triggers,
-    (SELECT count(*)::int FROM app.v2_diary_share) AS rows`)).rows[0];
-  const before = await catalog();
-  assert.ok(before.routines.includes("read_job_sources"));
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2185_v2_diary_share.sql", import.meta.url), "utf8"));
-  assert.deepEqual(await catalog(), before);
-});
-
-test("closing the practice job leaves its plan unchanged", async () => {
-  const { sessionId } = await signIn("builder");
-  const { workPlan, workState } = createWorkspaceApplication({ pool: runtime, sessionId });
-  const before = await workPlan.read(jobId, planQuery);
   const state = await workState.get(jobId);
   const expectedRevision = (state.events.at(-1)?.sequence ?? 0) + state.links.length;
   const closed = await workState.command(jobId, { version: "job-work-state-command.v1", commandId: randomUUID(),
     expectedRevision, action: "close", reason: "cancelled_by_customer", note: "Fictional customer cancelled the work" });
   assert.equal(closed.events.at(-1).kind, "closed");
-  assert.deepEqual(await workPlan.read(jobId, planQuery), before);
+  assert.deepEqual(await workPlan.read(jobId, planQuery), flipped);
 });
 
 const measurementQuery = { version: "v2-measurement-query.v1" };
@@ -3387,10 +3246,9 @@ const photoTables = ["app.evidence_upload", "app.evidence_object", "app.syntheti
 const photoTablesByLink = { "app.evidence_invalidation": "evidence_id", "app.synthetic_evidence_chunk": "upload_id" };
 
 // A fresh live practice job of the builder's firm (the shared seeded job is closed by an earlier case).
-// FL-2 also uses the accepted, not yet live, job on its own.
-async function pxAcceptedJob(...plan) {
+async function pxLiveJob(...plan) {
   const { draftJob, lines, save } = await draftForPlan(...plan);
-  const { sessionId, cookies, csrfToken } = await signIn(plan[2] ?? "builder");
+  const { sessionId, cookies, csrfToken } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   await save(1, lines);
   const party = await app.parties.view({ sessionId }, draftJob);
@@ -3414,11 +3272,6 @@ async function pxAcceptedJob(...plan) {
   await app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
     documentId, documentVersion, documentHash: contentHash,
     statedCustomerName: "Fictional Photo Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
-  return { draftJob, lines, sessionId, cookies, csrfToken };
-}
-
-async function pxLiveJob(...plan) {
-  const { draftJob, lines, sessionId, cookies, csrfToken } = await pxAcceptedJob(...plan);
   await json(await request(`/api/jobs/${draftJob}/quotes/activation`, { cookies, csrf: csrfToken, body: switchLive() }));
   const { rows: [scope] } = await admin.query("SELECT id FROM app.scope_identity WHERE job_id = $1 ORDER BY id LIMIT 1", [draftJob]);
   return { jobId: draftJob, scopeItemId: scope.id, sessionId, lines };
@@ -6333,8 +6186,6 @@ test("FL guard: K6 inbox locks its own firm_key, with a separate nullable job ch
 let firmContexts;
 const firmLockHelpers = {
   test, assert, admin, runtime, withTenant,
-  // An accepted, not yet live, job with its own saved parties: firm A's by default, or the second builder's.
-  acceptedJob: async (localPart = "builder") => (await pxAcceptedJob(undefined, undefined, localPart)).draftJob,
   contexts: () => firmContexts ??= (async () => {
     await pxLiveJob(); // a fresh live job for firm A, so quote, party and activation rows exist
     const builder = await signIn("builder");
@@ -6346,6 +6197,9 @@ const firmLockHelpers = {
     };
   })(),
 };
+for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
+  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
+}
 
 test("FL-1: the core firm lock migration is safe to run twice", async () => {
   const policies = async () => (await admin.query(
@@ -7156,13 +7010,6 @@ const q96Uuid = (value, salt) => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
-// A source row whose job-bound parent is missing (a test fixture written with foreign-key triggers off, such as
-// AUTH-1's final-account lock naming a revision that was never written) can't be copied with its parent. Q96 copies,
-// and counts as held, only complete rows (alias r).
-const q96Complete = (table, keysOf, jobBound) => (keysOf[table] ?? []).filter(({ parent }) => jobBound.has(parent))
-  .map(({ parent, pairs }) => ` AND (${pairs.map(([child]) => `r."${child}" IS NULL`).join(" OR ")} OR EXISTS (SELECT FROM ${parent} p
-    WHERE ${pairs.map(([child, key]) => `p."${key}" = r."${child}"`).join(" AND ")}))`).join("");
-
 function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   const shapes = new Map();
   const shape = async table => {
@@ -7182,9 +7029,6 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   // A parent the imported job can hold only once (its quote draft) can't be copied again; the copy then points at
   // the job's own row, and every later reference to the same source id follows it.
   const alias = new Map();
-  // A keyed value a collision renamed ("<hash>-q96"), by table, column and source value, so a child row's key names
-  // the parent's copy as written.
-  const renamed = new Map();
   const valueOf = (mapped, name, value) => name === "job_id" ? jobId : value != null && alias.has(value) ? alias.get(value)
     : value != null && mapped.has(name) ? q96Uuid(value, salt) : value;
   // Each source row is copied once: a later reference gets the first attempt's outcome (a failure stays a failure),
@@ -7204,20 +7048,14 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   const write = async (table, old) => {
     const { columns, keys, mapped } = await shape(table);
     // A row's own table can be its parent too (a revision naming the revision before it).
-    // A key column takes the value its job-bound parent's copy has: a uuid the parent keeps (it names a table outside
-    // the job there, as evidence_object.object_version_id does) is kept in the child too, not renamed.
-    const via = new Map();
     for (const { parent, pairs } of keys) {
       if (!jobBound.has(parent) || pairs.some(([child]) => old[child] == null)) continue;
       const parentShape = await shape(parent);
-      for (const [child, key] of pairs) if (!via.has(child)) via.set(child, [parentShape.mapped, key, parent]);
       const target = pairs.map(([child, key]) => [key, valueOf(parentShape.mapped, key, old[child])]);
-      // Keys are compared in to_jsonb's text form, the form the source row was read in: a timestamptz key's ::text
-      // ("2026-12-06 12:00:00+00") never equals its JSON form ("2026-12-06T12:00:00+00:00").
-      const { rowCount } = await client.query(`SELECT 1 FROM ${parent} p WHERE ${target.map(([key], i) => `to_jsonb(p."${key}") #>> '{}' = $${i + 1}`).join(" AND ")}`,
+      const { rowCount } = await client.query(`SELECT 1 FROM ${parent} p WHERE ${target.map(([key], i) => `p."${key}"::text = $${i + 1}`).join(" AND ")}`,
         target.map(([, value]) => String(value)));
       if (rowCount) continue;
-      const result = await copy(parent, pairs.map(([, key], i) => `to_jsonb(r."${key}") #>> '{}' = $${i + 1}`).join(" AND "),
+      const result = await copy(parent, pairs.map(([, key], i) => `r."${key}"::text = $${i + 1}`).join(" AND "),
         pairs.map(([child]) => String(old[child])));
       if (result === 1) continue;
       const own = pairs.filter(([child]) => !["tenant_id", "job_id"].includes(child));
@@ -7230,14 +7068,6 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     const row = {};
     for (const { name, type } of columns) {
       let value = valueOf(mapped, name, old[name]);
-      if (via.has(name)) {
-        const [parentMapped, key, parent] = via.get(name);
-        const parentValue = valueOf(parentMapped, key, old[name]);
-        value = renamed.get(`${parent}.${key}=${parentValue}`) ?? parentValue;
-        // Passed on, so this row's own children follow a rename made further up the chain.
-        const own = valueOf(mapped, name, old[name]);
-        if (value !== own) renamed.set(`${table}.${name}=${own}`, value);
-      }
       if (type === "jsonb" && value && typeof value === "object" && !Array.isArray(value)) {
         value = { ...value };
         if ("jobId" in value) value.jobId = jobId;
@@ -7259,10 +7089,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
       }
     };
     let result = await insert(row);
-    // A content digest (sha256) is never renamed: checks tie it to the row's bytes (job_source_original), and a child
-    // that follows the parent's rename would then fail them. The keys holding it also hold a mapped id.
-    const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character")) && row[c.name] != null
-      && c.name !== "sha256");
+    const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character")) && row[c.name] != null);
     // On a collision, keyed text is suffixed and a keyed uuid kept for a table outside the job (an authorization)
     // is given a fresh value too; that reference isn't job-bound, so no lock depends on it.
     const outsideKeyed = columns.filter(c => c.keyed && c.type === "uuid" && !mapped.has(c.name)
@@ -7279,8 +7106,6 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
           : `${max ? String(row[name]).slice(0, max - 4) : row[name]}-q96`;
       }
       result = await insert(suffixed);
-      if (typeof result === "number") for (const { name } of [...outsideKeyed, ...text])
-        renamed.set(`${table}.${name}=${row[name]}`, suffixed[name]);
     }
     return typeof result === "number" ? result : `${result.code} ${result.message}`;
   };
@@ -7311,7 +7136,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
         : `"${name}" = $1`} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
     }
   };
-  return { onto: table => copy(table, `r.job_id <> $1${q96Complete(table, keysOf, jobBound)}`, [jobId]), settle };
+  return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
 }
 
 async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
@@ -7348,13 +7173,13 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
   const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
   assert.equal(other.tenantId, owner.tenantId, "both firms share the backing practice tenant");
   const adminRows = async (table, where = "job_id = $1") =>
-    (await admin.query(`SELECT count(*)::int AS n FROM ${table} r WHERE ${where}`, [importedJob])).rows[0].n;
+    (await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`, [importedJob])).rows[0].n;
   const rowsOf = async (scope, table) => (await withTenant(runtime, scope, db =>
     db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob]))).rows[0].n;
 
   // Tables V2 holds rows on: each must end with a row on the imported job.
   const held = [];
-  for (const table of direct) if (await adminRows(table, `r.job_id <> $1${q96Complete(table, keysOf, jobBound)}`) > 0) held.push(table);
+  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) held.push(table);
   const orphans = [];
   const client = await admin.connect();
   const refused = {};
@@ -8098,117 +7923,6 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   assert.equal((await book.record(next)).revision, 2);
   assert.equal((await rateEvents(command.rateId)).length, 2);
   await verifyTenantChain(DEMO_TENANT_ID);
-});
-
-// V2-Q127: a pasted price list's confirmed rows are added as new rates in one go, all or nothing, replay-safe.
-const importCommand = (rates, importId = randomUUID()) => ({ version: "price-book-import.v1", importId, rates });
-const importedRate = (changes = {}) => ({ kind: "item", name: "Imported socket", trade: "Electrics", unit: "each", pencePerUnit: 6500,
-  markupBasisPoints: 0, ...changes });
-/** Letters only, so each run's names are new to the book and a rerun on the same database meets no duplicate. */
-const runWord = () => randomUUID().replace(/[^a-f]/gu, "").slice(0, 8).padEnd(8, "a");
-const retireAll = (book, rates) => Promise.all(rates.map(rate => book.record(rateCommand({ rateId: rate.rateId, expectedRevision: rate.revision,
-  kind: rate.kind, name: rate.name, trade: rate.trade, unit: rate.unit, pencePerUnit: rate.pencePerUnit,
-  markupBasisPoints: rate.markupBasisPoints, retired: true }))));
-
-test("Q127: an imported list is added to its own firm only, all at once, and a resend adds nothing", async () => {
-  const owner = await signIn("builder");
-  const outsider = await signIn("second-builder");
-  const book = bookApp(owner.sessionId), theirs = bookApp(outsider.sessionId);
-  const word = runWord();
-  const command = importCommand([importedRate({ name: `Socket ${word}` }),
-    importedRate({ kind: "material", name: `Plaster ${word}`, trade: "Plastering", unit: "Bag", pencePerUnit: 950, markupBasisPoints: 2000 }),
-    importedRate({ kind: "labour", name: `Tiling ${word} day`, trade: "Tiling", unit: "day", pencePerUnit: 20000 })]);
-  const added = await book.importRates(command);
-  assert.deepEqual(added.map(rate => [rate.name, rate.unit, rate.revision, rate.pencePerUnit]),
-    [[`Socket ${word}`, "each", 1, 6500], [`Plaster ${word}`, "bag", 1, 950], [`Tiling ${word} day`, "day", 1, 20000]]);
-  const listed = await book.list({ version: "price-book-query.v1" });
-  assert.ok(added.every(rate => listed.some(entry => entry.rateId === rate.rateId)));
-  // Priced from the book like any typed rate, net of VAT, with the material's markup applied once.
-  assert.deepEqual((await book.price([{ description: `Supply plaster ${word}`, unit: "bag", trade: "Plastering", unitPricePence: null }]))
-    .map(line => line.unitPricePence), [1140]);
-
-  // The same import sent again (an answer lost on the way back) returns the same rates and adds no row or event.
-  const count = async () => (await admin.query(`SELECT count(*)::int AS n FROM ${rateTable} WHERE rate_id = ANY($1::uuid[])`,
-    [added.map(rate => rate.rateId)])).rows[0].n;
-  assert.deepEqual((await book.importRates(command)).map(rate => rate.rateId), added.map(rate => rate.rateId));
-  await Promise.all([book.importRates(command), book.importRates(command)]);
-  assert.equal(await count(), 3);
-  // The same import id with different rows is refused, never half-applied.
-  await assert.rejects(book.importRates({ ...command, rates: [{ ...command.rates[0], pencePerUnit: 1 }, ...command.rates.slice(1)] }),
-    { code: "PRICE_BOOK_COMMAND_CONFLICT" });
-  await assert.rejects(book.importRates({ ...command, rates: command.rates.slice(0, 2) }), { code: "PRICE_BOOK_COMMAND_CONFLICT" });
-  assert.equal(await count(), 3);
-
-  // The second firm sees none of it, prices nothing from it, and the same import id in its own book is its own import.
-  const outsiderList = await theirs.list({ version: "price-book-query.v1" });
-  assert.ok(!outsiderList.some(entry => added.some(rate => rate.rateId === entry.rateId)));
-  assert.equal((await theirs.price([{ description: `Fit socket ${word}`, unit: "each", trade: "Electrics", unitPricePence: null }]))[0].source,
-    "needs_price");
-  const outsiderAdded = await theirs.importRates(command);
-  assert.ok(outsiderAdded.every(rate => !added.some(mine => mine.rateId === rate.rateId)), "ids are per firm, so nothing is shared or refused");
-  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
-  for (const scope of [shared, outsider.realContext]) {
-    const rows = await withTenant(runtime, scope, db => db.$client.query(`SELECT * FROM ${rateTable} WHERE rate_id = ANY($1::uuid[])`,
-      [added.map(rate => rate.rateId)]));
-    assert.equal(rows.rowCount, 0);
-  }
-  await retireAll(book, added);
-  await retireAll(theirs, outsiderAdded);
-});
-
-test("Q127: a list with a price already in the book, a repeated row or a bad row adds nothing at all", async () => {
-  const owner = await signIn("builder");
-  const book = bookApp(owner.sessionId);
-  const word = runWord();
-  const kept = await book.record(rateCommand({ name: `Spur ${word}` }));
-  const before = (await admin.query(`SELECT count(*)::int AS n FROM ${rateTable}`)).rows[0].n;
-  const fresh = importedRate({ name: `Switch ${word}` });
-  for (const [rates, code] of [
-    // Already in the book, written differently (plural, case, spacing).
-    [[fresh, importedRate({ name: `  spurs ${word.toUpperCase()} ` })], "PRICE_BOOK_IMPORT_DUPLICATE"],
-    [[fresh, { ...fresh, pencePerUnit: 7000 }], "PRICE_BOOK_IMPORT_DUPLICATE"],
-    [[fresh, importedRate({ kind: "labour", name: `Fitter ${word}`, unit: "m2" })], "PRICE_BOOK_INVALID"],
-    [[fresh, importedRate({ name: `Board ${word}`, markupBasisPoints: 1000 })], "PRICE_BOOK_INVALID"],
-    [[fresh, importedRate({ name: `Board ${word}`, pencePerUnit: 0 })], "PRICE_BOOK_INVALID"],
-    [[fresh, importedRate({ name: `Board ${word}`, trade: "Gardening" })], "PRICE_BOOK_INVALID"],
-    [[], "PRICE_BOOK_INVALID"],
-    [Array.from({ length: 501 }, (_, i) => importedRate({ name: `Board ${word} ${"a".repeat(i % 50)}` })), "PRICE_BOOK_INVALID"],
-  ]) await assert.rejects(book.importRates(importCommand(rates)), { code });
-  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${rateTable}`)).rows[0].n, before, "nothing was added");
-  // Retired rates are not in the book, so the same price can be imported again after it was taken out.
-  await retireAll(book, [kept]);
-  const back = await book.importRates(importCommand([importedRate({ name: `Spur ${word}` })]));
-  assert.equal(back.length, 1);
-  await retireAll(book, back);
-});
-
-test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookRepository.importRates", async () => {
-  const owner = await signIn("builder");
-  const book = bookApp(owner.sessionId);
-  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
-  const word = runWord();
-  const command = importCommand([importedRate({ name: `Fan ${word}` }), importedRate({ name: `Cooker switch ${word}` })]);
-  const added = await book.importRates(command);
-  for (const rate of added) {
-    const [event, ...extra] = await rateEvents(rate.rateId);
-    assert.equal(extra.length, 0, "audit-chain: event");
-    assert.equal(event.event_type, "v2.price_book.rate_recorded");
-    assert.equal(event.tenant_id, DEMO_TENANT_ID);
-    assert.equal(event.actor_ref, `membership:${rate.actorMembershipId}`);
-    assert.deepEqual(event.payload.references, { ...event.payload.references, rateId: rate.rateId, expectedRevision: "0", revision: "1",
-      importId: command.importId });
-    assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|6500|Electrics`, "u"), "no prices or names in the payload");
-  }
-  await book.importRates(command);
-  for (const rate of added) assert.equal((await rateEvents(rate.rateId)).length, 1, "audit-chain: replay");
-
-  const failing = importCommand([importedRate({ name: `Shaver socket ${word}` })]);
-  await assert.rejects(new PriceBookRepository(failingAuditPool(runtime)).importRates(context, owner.sessionId, failing), { code: "FORCED" });
-  assert.ok(!(await book.list({ version: "price-book-query.v1" })).some(rate => rate.name === `Shaver socket ${word}`), "audit-chain: rollback");
-  const after = await book.importRates(failing);
-  assert.equal((await rateEvents(after[0].rateId)).length, 1);
-  await verifyTenantChain(DEMO_TENANT_ID);
-  await retireAll(book, [...added, ...after]);
 });
 
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
@@ -10563,9 +10277,7 @@ test("K3 prepares from scheduled plan work, edits persisted text and sends one e
   const path = `/api/jobs/${jobId}/friday-update`;
   const post = body => request(path, { cookies, csrf: csrfToken, body }).then(response => json(response));
   const before = await planCounts(plan.quoteRevisionId);
-  // DV1 (above) may already have sent a Friday update for this week when the suite runs in the week of fridayWeek.
-  const prior = await updates.read(context, jobId, fridayWeek);
-  const prepare = fridayCommand("prepare", prior?.sequence ?? 0);
+  const prepare = fridayCommand("prepare", 0);
   const prepared = (await post(prepare)).snapshot;
   assert.ok(prepared.content.thisWeek.includes(thisTask.title));
   assert.ok(prepared.content.nextWeek.includes(nextTask.title));
@@ -10590,10 +10302,8 @@ test("K3 prepares from scheduled plan work, edits persisted text and sends one e
   assert.equal(first.snapshot.contentVersion, edited.contentVersion);
   await json(await request(path, { cookies, csrf: csrfToken, body: { ...send, commandId: randomUUID() } }), 409);
   const { rows: inbox } = await admin.query(`SELECT content,catcher_message,recipient FROM app.v2_friday_update
-    WHERE job_id=$1 AND week=$2 AND action='send' AND command_id=$3`, [jobId, fridayWeek, send.commandId]);
+    WHERE job_id=$1 AND week=$2 AND action='send'`, [jobId, fridayWeek]);
   assert.equal(inbox.length, 1);
-  assert.equal((await admin.query(`SELECT 1 FROM app.v2_friday_update WHERE job_id=$1 AND week=$2 AND action='send'
-    AND sequence > $3`, [jobId, fridayWeek, prior?.sequence ?? 0])).rows.length, 1, "K3 sends once after its own prepare");
   assert.equal(preview.message, inbox[0].catcher_message, "Customer preview equals the stored sent message");
   assert.equal(first.message, inbox[0].catcher_message);
   assert.match(preview.message, /week of Monday 23 November 2026/u);
@@ -10923,6 +10633,15 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
+});
+
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
@@ -10960,20 +10679,4 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     { relation: "app.v2_unlisted_probe", kind: "r", invoker: false, restrictive: [], permissive: [] }];
   assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
-});
-
-// The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
-// fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
-// writes, and Q96 copies every table.
-for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
-  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
-}
-
-// must stay the last test: it signs the cached builder out
-// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
 });

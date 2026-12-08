@@ -4,18 +4,25 @@ import { readSpokenJob } from "../context-reader.js";
 
 // Q132: a run-on note whose clause never closes ("Fit door £100, hang on, hang on, …") took 3-4 s in the spoken reader
 // because two clause checks re-read the whole clause at every position. They now read only what they need.
-const fill = (head: string, unit: string, tail = "x") => (head + unit.repeat(Math.ceil((49_990 - head.length) / unit.length))).slice(0, 49_990) + tail;
+const fill = (head: string, unit: string, size = 49_990, tail = "x") => (head + unit.repeat(Math.ceil((size - head.length) / unit.length))).slice(0, size) + tail;
+const timed = (read: (id: string, text: string) => unknown, text: string) => {
+  const start = performance.now();
+  try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
+  return performance.now() - start;
+};
 
 describe("Q132 long run-on clauses read in linear time", () => {
   it.each([
-    ["repeated 'hang on'", fill("Fit door £100, ", "hang on, ")],
-    ["repeated 'fit the'", fill("Fit door £100, ", "fit the ")],
-  ])("%s", (_name, text) => {
+    ["repeated 'hang on'", "Fit door £100, ", "hang on, "],
+    ["repeated 'fit the'", "Fit door £100, ", "fit the "],
+  ])("%s", (_name, head, unit) => {
+    const long = fill(head, unit), short = fill(head, unit, 5_000);
     for (const read of [parseCaptureFixture, readSpokenJob]) {
-      const start = performance.now();
-      try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
-      // ~0.15 s locally (was 1.5-4 s); CI runners are about three times slower.
-      expect(performance.now() - start).toBeLessThan(750);
+      timed(read, short);
+      // Ten times the text must take about ten times as long, not a hundred (the old reader re-read the whole clause
+      // at every position: 1.5-4 s locally). A ratio holds on a slow or busy CI runner where a fixed budget does not.
+      const ratio = timed(read, long) / Math.max(timed(read, short), 5);
+      expect(ratio).toBeLessThan(40);
     }
   });
 });

@@ -16,26 +16,6 @@ test("BH1 v2Origin requires the HTTPS phone origin", t => {
   assert.equal(v2Origin(), "https://192.168.1.24:3499");
 });
 
-test("BH1 v2Origin takes plain-HTTP loopback only when V2_TEST_LOOPBACK=1 asks for it", t => {
-  const previous = { origin: process.env.V2_TEST_ORIGIN, loopback: process.env.V2_TEST_LOOPBACK };
-  t.after(() => {
-    for (const [key, value] of [["V2_TEST_ORIGIN", previous.origin], ["V2_TEST_LOOPBACK", previous.loopback]]) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  });
-  process.env.V2_TEST_LOOPBACK = "1";
-  process.env.V2_TEST_ORIGIN = "http://127.0.0.1:3400";
-  assert.equal(v2Origin(), "http://127.0.0.1:3400");
-  for (const origin of ["http://192.168.1.24:3400", "http://example.invalid:3400"]) {
-    process.env.V2_TEST_ORIGIN = origin;
-    assert.throws(() => v2Origin(), /HTTPS.*Secure/u);
-  }
-  process.env.V2_TEST_LOOPBACK = "yes";
-  process.env.V2_TEST_ORIGIN = "http://127.0.0.1:3400";
-  assert.throws(() => v2Origin(), /HTTPS.*Secure/u);
-});
-
 test("BH1 names a failed sign-in step and closes its context", async t => {
   const previous = process.env.V2_TEST_ORIGIN;
   process.env.V2_TEST_ORIGIN = "https://192.168.1.24:3499";

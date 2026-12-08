@@ -146,7 +146,8 @@
         }
       ]
     },
-    "status": "pass"
+    "status": "open-finding",
+    "finding": "RT-04-F005"
   },
   {
     "id": "RT-04-006",
@@ -265,7 +266,8 @@
         }
       ]
     },
-    "status": "pass"
+    "status": "open-finding",
+    "finding": "RT-04-F009"
   },
   {
     "id": "RT-04-010",

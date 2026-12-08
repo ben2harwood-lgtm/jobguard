@@ -4,13 +4,11 @@ import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
-import { JobSourceRepository } from "./job-source-repository.js";
-import { DiaryShareRepository } from "./v2-diary-share-repository.js";
-import { diaryLinesForWeek, fridayCommandV1, fridayContentFromPlan, fridayContentV1, fridayMessage, fridayWeekDates,
+import { fridayCommandV1, fridayContentFromPlan, fridayContentV1, fridayMessage, fridayWeekDates,
   type FridayCommand, type FridaySnapshot } from "./v2-friday-update.js";
 
 export class FridayUpdateError extends Error {
-  constructor(readonly code: "NOT_FOUND" | "FRIDAY_CONFLICT" | "FRIDAY_STALE" | "FRIDAY_MARKS_CHANGED" | "FRIDAY_CONTACT_REQUIRED" | "FRIDAY_PREPARE_REQUIRED" | "SYNTHETIC_MODE_REQUIRED") { super(code); }
+  constructor(readonly code: "NOT_FOUND" | "FRIDAY_CONFLICT" | "FRIDAY_STALE" | "FRIDAY_CONTACT_REQUIRED" | "FRIDAY_PREPARE_REQUIRED" | "SYNTHETIC_MODE_REQUIRED") { super(code); }
 }
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const columns = `command_id AS "commandId", week::text, sequence, content_version AS "contentVersion", content,
@@ -28,14 +26,12 @@ export class FridayUpdateRepository {
       return this.latest(db, context.tenantId, jobId, week);
     });
   }
-  /** `digest` is the practice session digest from the application's PracticeAccess; it is never derived here.
-   * With it, "prepare" also offers the week's diary notes the builder marked for the customer. */
-  async command(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: FridayCommand, digest?: string) {
+  async command(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: FridayCommand) {
     this.mode();
     const command = fridayCommandV1.parse(raw);
     fridayWeekDates(command.week);
     // Read only: never call c3's open/generate path, which creates plans.
-    const prepared = command.action === "prepare" ? await this.planContent(context, jobId, command.week, digest) : null;
+    const prepared = command.action === "prepare" ? await this.planContent(context, jobId, command.week) : null;
     const result = await withTenant(this.pool, context, async db => {
       const client = db.$client;
       const actor = (await client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id",
@@ -56,12 +52,6 @@ export class FridayUpdateRepository {
       if (command.action !== "prepare" && !prior) throw new FridayUpdateError("FRIDAY_PREPARE_REQUIRED");
       if (command.action === "send" && (prior!.sentAt || prior!.contentHash !== command.contentHash || prior!.recipient !== recipient))
         throw new FridayUpdateError("FRIDAY_STALE");
-      // DV1 pre-review P1: a note unticked after this week's latest Prepare may still be in the draft (an edit does not
-      // re-read the marks), so it is never sent: the builder prepares again first. Both reads are under the job's lock.
-      if (command.action === "send" && (await client.query(`SELECT 1 FROM app.v2_diary_share s
-        WHERE (s.tenant_id,s.job_id)=($1,$2) AND NOT s.shared AND s.recorded_at > (SELECT max(u.recorded_at) FROM app.v2_friday_update u
-          WHERE (u.tenant_id,u.job_id,u.week)=($1,$2,$3::date) AND u.action='prepare') LIMIT 1`,
-        [context.tenantId, jobId, command.week])).rowCount) throw new FridayUpdateError("FRIDAY_MARKS_CHANGED");
       const content = fridayContentV1.parse(command.action === "prepare" ? prepared : command.action === "edit" ? command.content : prior!.content);
       const sequence = (prior?.sequence ?? 0) + 1;
       const contentVersion = (prior?.contentVersion ?? 0) + Number(command.action !== "send");
@@ -99,23 +89,12 @@ export class FridayUpdateRepository {
     return (await db.$client.query<FridaySnapshot>(`SELECT ${columns} FROM app.v2_friday_update
       WHERE (tenant_id,job_id,week)=($1,$2,$3::date) ORDER BY sequence DESC LIMIT 1`, [tenantId, jobId, week])).rows[0] ?? null;
   }
-  /** The week's diary notes with their marks: the builder's own notes, which the builder already sees. */
-  async diaryLines(context: VerifiedTenantContext, jobId: string, week: string, digest: string) {
-    fridayWeekDates(week);
-    const [diary, shares] = await Promise.all([new JobSourceRepository(this.pool).read(context, jobId, digest, "diary"),
-      new DiaryShareRepository(this.pool).read(context, jobId)]);
-    return { entries: diary.entries, shares, ...diaryLinesForWeek(week, diary.entries, shares) };
-  }
-  private async planContent(context: VerifiedTenantContext, jobId: string, week: string, digest?: string) {
-    // K3 review P2 (#1242): the job's effective plan (the accepted revision's once accepted), not the newest stored
-    // one. A later unissued draft refreshes its own plan, which is not the work being done and which read() refuses
-    // as a version conflict, so preparing would fail.
-    const plan = await withTenant(this.pool, context, db =>
-      new WorkPlanRepository(this.pool).readCurrentIn(db.$client, context.tenantId, jobId));
-    // Diary text is offered only through a builder's "Customer can see this" mark, so a job with no marked note
-    // (a draft job, whose diary is not readable yet) reads no diary at all.
-    const marked = digest && (await new DiaryShareRepository(this.pool).read(context, jobId)).some(share => share.shared);
-    const diary = marked ? await this.diaryLines(context, jobId, week, digest) : null;
-    return fridayContentFromPlan(week, plan?.tasks ?? [], diary?.lines ?? []);
+  private async planContent(context: VerifiedTenantContext, jobId: string, week: string) {
+    const quoteRevisionId = await withTenant(this.pool, context, async db => (await db.$client.query<{ id: string }>(`
+      SELECT quote_revision_id AS id FROM app.v2_work_plan WHERE (tenant_id,job_id)=($1,$2)
+      ORDER BY created_at DESC,quote_revision_id LIMIT 1`, [context.tenantId, jobId])).rows[0]?.id);
+    const plan = quoteRevisionId ? await new WorkPlanRepository(this.pool).read(context,
+      { version: "work-plan-source.v1", jobId, quoteRevisionId }) : null;
+    return fridayContentFromPlan(week, plan?.tasks ?? []);
   }
 }

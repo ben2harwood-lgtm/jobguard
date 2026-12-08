@@ -2656,7 +2656,7 @@
         "price"
       ]
     },
-    "status": "pass",
+    "status": "open-finding",
     "finding": "RT-07-F003"
   },
   {
@@ -2682,7 +2682,7 @@
         "price"
       ]
     },
-    "status": "pass",
+    "status": "open-finding",
     "finding": "RT-07-F003"
   },
   {
@@ -2786,7 +2786,7 @@
         "price"
       ]
     },
-    "status": "pass",
+    "status": "open-finding",
     "finding": "RT-07-F003"
   },
   {
@@ -2838,7 +2838,7 @@
         "price"
       ]
     },
-    "status": "pass",
+    "status": "open-finding",
     "finding": "RT-07-F003"
   },
   {

@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "q132-reader-speed": {
+      "branches": [
+        "claude/q132-daeufy"
+      ],
+      "note": "Q132 (planner, 7 Dec): the plain-draft clause checks read only what they need, so a 50,000-character run-on note reads in linear time. No behaviour change.",
+      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/q132-linear.test.ts src/redteam/rt-fix-21-speed.test.ts src/redteam/no-punctuation.test.ts src/redteam/corpus.test.ts src/golden-run-record.test.ts",
+      "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/redteam/q132-linear.test.ts"
+      ]
+    }
+  }
+}

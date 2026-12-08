@@ -147,8 +147,6 @@ ITEM: Replace shelves`);
       const refused = await visitor.request.post(`/api/jobs/${jobId}/customer-invoices`, { data: command });
       expect(refused.status()).toBe(404); expect((await refused.json()).code).toBe("NOT_FOUND");
     } finally { await foreign.close(); }
-    // V2-SQ-I-3: invoices and receipts live on the designed Money tab.
-    await page.goto(`/jobs/${jobId}/money#customer-invoices`);
     const issuedResponse = page.waitForResponse(r => r.url().endsWith(`/api/jobs/${jobId}/customer-invoices`) && r.request().method() === "POST");
     await click("Issue and simulate this invoice");
     const issuedHttp = await issuedResponse;

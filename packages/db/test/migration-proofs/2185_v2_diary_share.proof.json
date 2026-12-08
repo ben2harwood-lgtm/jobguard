@@ -1,6 +1,0 @@
-{
-  "migration": "2185_v2_diary_share.sql",
-  "lp0": [],
-  "upgrade": [],
-  "tenancy": []
-}

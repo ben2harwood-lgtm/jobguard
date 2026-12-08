@@ -54,13 +54,9 @@ export type UnderstoodLine = JobUnderstanding["lines"][number];
  * Reads the cited words as a number with the parsers that read the transcript (packages/ai supplies them).
  * `money` returns pence, `count` the counted value; null when the words are not exactly one number.
  */
-export type NamedPriceBinding = { workStart: number; workEnd: number; priceStart: number; priceEnd: number;
-  clauseStart: number; clauseEnd: number; pence: number };
 export type SpokenNumberReader = { money(words: string): number | null; count(words: string): number | null;
   /** True when the words of the same sentence either side of a cited amount leave it open ("up to £200", "-£50"). */
-  open?(before: string, after: string, unit?: string | null): boolean;
-  /** Deterministically re-read a complete one-to-one list of named prices from the untouched transcript. */
-  namedPrices?(text: string): readonly NamedPriceBinding[] };
+  open?(before: string, after: string, unit?: string | null): boolean };
 
 const NUMBER_WORDS = "zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|half|point";
 const NUMBER_WORD_BEFORE = new RegExp(`(?:^|[^\\p{L}])(?:${NUMBER_WORDS})(?:[\\s-]+and)?[\\s-]+$`, "iu");
@@ -70,11 +66,10 @@ const NUMBER_WORD_AFTER = new RegExp(`^[\\s-]+(?:and[\\s-]+)?(?:${NUMBER_WORDS})
  * The money rule (plan 4.2), for both readers. A quantity, unit price, room price or whole-job price is kept only
  * when it is extracted and its cited span of the untouched source reads, by JobGuard's own parser, to exactly that
  * value, as a whole number and not part of a larger one. A line's quantity or price must also sit with that line's
- * own words, or in a later recap that explicitly names that item. Anything else is cleared and asked about. A reader can label and group; it can never introduce a number.
+ * own words: not inside another line's words, and not across a sentence from them. Anything else is cleared and asked about. A reader can label and group; it can never introduce a number.
  */
 export function checkUnderstandingNumbers(understanding: JobUnderstanding, sourceText: string, read: SpokenNumberReader): JobUnderstanding {
   const questions = [...understanding.questions];
-  const namedPrices = read.namedPrices?.(sourceText) ?? [];
   const ask = (question: JobUnderstanding["questions"][number]) => {
     if (questions.length < 200) { questions.push(question); return; }
     const existing = questions.findIndex(item => question.lineIndex !== undefined && item.lineIndex === question.lineIndex);
@@ -86,7 +81,7 @@ export function checkUnderstandingNumbers(understanding: JobUnderstanding, sourc
       questions[at] = { ...question, text: `${question.text} ${questions[at]!.text}`.slice(0, 500) };
     }
   };
-  const cites = (provenance: z.infer<typeof provenanceV1>, expected: number, kind: "money" | "count", unit?: string | null, recap?: NamedPriceBinding) => {
+  const cites = (provenance: z.infer<typeof provenanceV1>, expected: number, kind: "money" | "count", unit?: string | null) => {
     if (provenance.kind !== "extracted") return false;
     const { start, end } = provenance.span;
     if (start < 0 || end > sourceText.length || start >= end) return false;
@@ -105,9 +100,9 @@ export function checkUnderstandingNumbers(understanding: JobUnderstanding, sourc
     // The room's own name is left out, so its number is not read as a second number.
     if (kind === "money" && read.open) {
       // A currency sign just outside a digits-only citation ("up to £" + "200") is part of the amount, not of the words before it.
-      let near = sourceText.slice(Math.max(recap?.clauseStart ?? 0, start - 80), start).replace(/£[^\S\uFEFF]*$/u, "");
+      let near = sourceText.slice(Math.max(0, start - 80), start).replace(/£[^\S\uFEFF]*$/u, "");
       if (ownRoom) near = near.replace(ownRoom, "");
-      const after = sourceText.slice(end, Math.min(recap?.clauseEnd ?? sourceText.length, end + 80));
+      const after = sourceText.slice(end, end + 80);
       if (read.open(near.slice(near.search(/[^.;!?\n]*$/u)), after.slice(0, after.search(/[.;!?\n]|$/u)), unit)) return false;
     }
     return read[kind](sourceText.slice(start, end)) === expected;
@@ -166,15 +161,7 @@ export function checkUnderstandingNumbers(understanding: JobUnderstanding, sourc
       quantity = { value: null, provenance: { kind: "defaulted", note: "Quantity not said exactly; never invented" } };
       ask({ text: `How many for “${label}”?`, lineIndex });
     }
-    // A complete named recap repeats the work beside its price. Bind both independently reconstructed
-    // spans to this exact line; proximity alone cannot attach another item's recap to it.
-    const work = spanOf(line.description.provenance), figure = spanOf(unitPricePence.provenance);
-    const recap = work && figure && work.sourceId === figure.sourceId && work.sourceVersion === figure.sourceVersion
-      && sourceText.slice(work.start, work.end) === line.description.value && priceBasis === "line"
-      ? namedPrices.find(binding => binding.workStart === work.start && binding.workEnd === work.end
-        && binding.priceStart === figure.start && binding.priceEnd === figure.end && binding.pence === unitPricePence.value) : undefined;
-    if (unitPricePence.value !== null && !(cites(unitPricePence.provenance, unitPricePence.value, "money", quantity.value === null ? null : line.unit.value, recap)
-      && (namedPrices.length ? !!recap : belongs(lineIndex, unitPricePence.provenance)))) {
+    if (unitPricePence.value !== null && !(cites(unitPricePence.provenance, unitPricePence.value, "money", quantity.value === null ? null : line.unit.value) && belongs(lineIndex, unitPricePence.provenance))) {
       unitPricePence = { value: null, provenance: { kind: "defaulted", note: "Price not said exactly; never invented" } };
       priceBasis = "none";
       ask({ text: read.open ? `Confirm price: ${label}` : `Price needed for “${label}”.`, lineIndex });
@@ -189,11 +176,7 @@ export function checkUnderstandingNumbers(understanding: JobUnderstanding, sourc
     const sentence = sourceText.slice(from, to).toLowerCase();
     const nearest = (name: string) => {
       let best: { distance: number; length: number } | null = null;
-      const label = name.toLowerCase().trim();
-      const tokens = new Set([label, label.split(/\s+/u).at(-1)!]);
-      // Spoken work can share an unqualified Hall/Hallway area. Both spellings can cite its price.
-      if (label === "hall" || label === "hallway") { tokens.add("hall"); tokens.add("hallway"); }
-      for (const token of tokens) {
+      for (const token of [name.toLowerCase().trim(), name.toLowerCase().trim().split(/\s+/u).at(-1)!]) {
         if (!token) continue;
         const word = new RegExp(`(?<![\\p{L}])${token.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?![\\p{L}])`, "gu");
         for (const found of sentence.matchAll(word)) {
@@ -212,12 +195,12 @@ export function checkUnderstandingNumbers(understanding: JobUnderstanding, sourc
       return !!theirs && (theirs.distance < mine.distance || theirs.distance === mine.distance && theirs.length >= mine.length); });
   };
   const areaPrices = understanding.areaPrices.filter((price, index) => {
-    if (!namedPrices.length && cites(price.provenance, price.pence, "money") && ownsArea(price.areaKey, spanOf(price.provenance)!) && !reused(understanding.lines.length + index)) return true;
+    if (cites(price.provenance, price.pence, "money") && ownsArea(price.areaKey, spanOf(price.provenance)!) && !reused(understanding.lines.length + index)) return true;
     ask({ text: "Price needed for this room.", areaKey: price.areaKey });
     return false;
   });
   let wholeJobPrice = understanding.wholeJobPrice;
-  if (wholeJobPrice && (namedPrices.length || !cites(wholeJobPrice.provenance, wholeJobPrice.pence, "money") || reused(moneySpans.length - 1))) {
+  if (wholeJobPrice && (!cites(wholeJobPrice.provenance, wholeJobPrice.pence, "money") || reused(moneySpans.length - 1))) {
     wholeJobPrice = null;
     ask({ text: "Check the whole-job price; it was not read exactly." });
   }
