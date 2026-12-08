@@ -174,3 +174,28 @@ it("[R5] site-extra OpenAPI documents 201 and the exact live-only conflict enum"
  expect(responses["201"]).toBeDefined(); expect(responses["200"]).toBeDefined();
  expect(responses["409"].content["application/json"].schema.properties.code.enum).toEqual(["JOB_NOT_LIVE", "IDEMPOTENCY_CONFLICT"]);
 });
+describe("C4c practice photo boundary", () => {
+ const photoBody = (jobId: string, fields: Record<string, unknown> = {}) => ({ version: "site-photo-request.v1", jobId, description: "Fictional extra", note: "Fictional note", ...fields });
+ const principal = () => ({ version: "contractor-principal.v1", sessionId: crypto.randomUUID() });
+ it("[C4c-A1] refuses outside synthetic mode before the session is read", async () => {
+  vi.stubEnv("JOBGUARD_ENV", "production"); const pool = new Pool(), lookup = vi.spyOn(ContractorRepository.prototype, "resolveSession");
+  await expect(new SiteExtraApplication(pool).attachPracticePhoto(principal(), crypto.randomUUID(), photoBody(crypto.randomUUID()))).rejects.toBeInstanceOf(Error);
+  expect(lookup).not.toHaveBeenCalled(); await pool.end();
+ });
+ it.each([
+  ["an authority field", (jobId: string) => photoBody(jobId, { membershipId: crypto.randomUUID() }), "INVALID_COMMAND"],
+  ["a photo hash", (jobId: string) => photoBody(jobId, { photoSha256: "0".repeat(64) }), "INVALID_COMMAND"],
+  ["another job in the body", () => photoBody(crypto.randomUUID()), "INVALID_COMMAND"],
+ ])("[C4c-A2] refuses %s before any database work", async (_name, make, code) => {
+  vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); const pool = new Pool(), jobId = crypto.randomUUID();
+  vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(member()); const connect = vi.spyOn(pool, "connect");
+  await expect(new SiteExtraApplication(pool).attachPracticePhoto(principal(), jobId, make(jobId))).rejects.toMatchObject({ code });
+  expect(connect).not.toHaveBeenCalled(); await pool.end();
+ });
+ it("[C4c-A3] a path that is not a job id answers NOT_FOUND before any database work", async () => {
+  vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); const pool = new Pool();
+  vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(member()); const connect = vi.spyOn(pool, "connect");
+  await expect(new SiteExtraApplication(pool).attachPracticePhoto(principal(), "not-a-job", photoBody(crypto.randomUUID()))).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(connect).not.toHaveBeenCalled(); await pool.end();
+ });
+});

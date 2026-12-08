@@ -1511,6 +1511,14 @@ tenant-wide admin, last 7 days; `inboundRejected` for finance). `app.connector_e
 Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke the
 grants while keeping the rows.
 
+### 0804 — rejection note rule matches the core rule (Enterprise R1 F, RED approval input check)
+
+`0804_extra_rejection_note_floor.sql` replaces `app.xa_rejection_note_valid` (0788) with the same signature, owner, search path,
+volatility and ACL (owner only). The database now refuses what `rejectionNoteV1` in `@jobguard/core` refuses (#1274): a note that is
+only Unicode whitespace (JavaScript's `\s` set, including U+00A0, U+2000-U+200A, U+202F, U+3000, U+FEFF) and zero-width characters
+(U+200B-U+200D, U+2060), and any note carrying U+061C, besides the 0788 controls and bidirectional marks. Still 1..500 code points.
+Existing notes are immutable and not rechecked. Forward fix only: a corrective migration can restore the 0788 body.
+
 ### 0798 — C4b operative site session (Enterprise R1 C, RED identity)
 
 `0798_operative_site_session.sql` lets a phone that redeemed an operative access code (0792) use the contractor

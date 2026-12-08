@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4c": {
+      "branches": [
+        "claude/ep-c4c-41auxy"
+      ],
+      "note": "EP-C4c (plan #1290): the generated practice photo on /site/extra for any synthetic company, so a code-signed operative can attach a photo before logging. No migration. Gate = contractor_job_allowed(member,'extra.log',job) before the upload and inside the begin and finalize transactions; every job refusal answers NOT_FOUND with no evidence row. The 'my extras' list for non-Northside companies is C4d.",
+      "allow": [
+        "packages/core/src/site-extra-evidence.ts",
+        "packages/core/src/watchdog.ts",
+        "packages/db/src/practice-photo.ts",
+        "packages/db/src/site-practice-photo.ts",
+        "packages/db/src/index.ts",
+        "packages/db/test/site-practice-photo.integration.test.ts",
+        "apps/api/src/contractor/site-extra.application.ts",
+        "apps/api/src/contractor/site-extra.application.test.ts",
+        "apps/api/src/contractor/separation-registry.test.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/web/app/lib/northside-server.ts",
+        "apps/web/app/api/contractor/jobs/[id]/site-photo/route.ts",
+        "apps/web/app/api/contractor/jobs/[id]/site-photo/route.test.ts",
+        "apps/web/app/site/extra/site-extra.tsx",
+        "apps/web/app/site/extra/site-extra.test.tsx",
+        "apps/web/e2e/ENT-3.spec.ts",
+        "apps/api/src/contractor/site-visit.application.test.ts"
+      ]
+    }
+  }
+}

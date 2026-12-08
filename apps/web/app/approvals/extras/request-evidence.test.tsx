@@ -47,14 +47,20 @@ it("reads the evidence list only when asked, from the contractor route for this 
     { requestId: older, requestRevision: 1, evidence: { status: "recorded", items: [] }, rejection: { reasonCode: "insufficient_evidence", note: "Send the <b>photo</b>" } },
     { requestId: current, requestRevision: 2, evidence: { status: "recorded", items: [
       { ordinal: 1, role: "origin_photo", evidenceId: randomUUID(), sha256: photo },
-      { ordinal: 2, role: "basis_evidence", evidenceId: randomUUID(), sha256: basis, invalidated: { reasonCode: "wrong_job", invalidatedAt: "2026-12-01T10:00:00Z" } }] } }] });
+      { ordinal: 2, role: "basis_evidence", evidenceId: randomUUID(), sha256: basis, invalidated: { reasonCode: "wrong_subject", invalidatedAt: "2026-12-01T10:00:00Z" } }] } }] });
   expect(calls).toEqual([`/api/contractor/jobs/${jobId}/site-extras/${extraId}/evidence`]);
   const items = byId("request-evidence-items")!;
   expect(text(items)).toContain(`Photo from site (fingerprint ${photo.slice(0, 12)})`);
   expect(text(items)).toContain(`Evidence for the price (fingerprint ${basis.slice(0, 12)})`);
-  expect(text(byId("request-evidence-invalidated"))).toContain("No longer valid as evidence (wrong_job");
+  expect(text(byId("request-evidence-invalidated"))).toContain("No longer valid as evidence (it shows something else");
   // The earlier rejection is shown with its words and note; the note is text, never markup.
   expect(text(byId("request-evidence-rejections"))).toContain("Request 1: Not enough evidence. Note: Send the <b>photo</b>");
+});
+
+it.each([["object_revoked", "the file was withdrawn"], ["verification_invalid", "its check failed"], ["wrong_subject", "it shows something else"], ["some_future_code", "some_future_code"]])("names the invalidation reason %s in plain words", async (reasonCode, words) => {
+  await open({ extraId, requests: [{ requestId: current, requestRevision: 1, evidence: { status: "recorded", items: [
+    { ordinal: 1, role: "origin_photo", evidenceId: randomUUID(), sha256: hash(), invalidated: { reasonCode, invalidatedAt: "2026-12-01T10:00:00Z" } }] } }] });
+  expect(text(byId("request-evidence-invalidated"))).toContain(`No longer valid as evidence (${words},`);
 });
 
 it("says plainly when the request opened before lists were kept, or with nothing attached", async () => {
