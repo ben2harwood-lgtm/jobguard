@@ -124,6 +124,8 @@ async function journey(page: Page, savedName: string | null) {
  expect(artifact.toString("utf8")).toContain(`Issuer: ${savedName ?? "Fictional Builder Ltd"} [`);
  expect(createHash("sha256").update(artifact).digest("hex")).toBe(invoice.pdfSha256);
  await test.info().attach(savedName ? "named-invoice.pdf" : "separate-firm-invoice.pdf",{body:artifact,contentType:"application/pdf"});
+ // The practice run counters sit on the Work page; invoices are on Money (V2-SQ-I-3).
+ await page.goto(`/jobs/${job}/work`);
  await expect(page.getByTestId("real-external-actions").first()).toHaveText("0");
  await noOverflow(page);
  if (!savedName) {
