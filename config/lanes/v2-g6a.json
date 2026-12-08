@@ -23,7 +23,11 @@
         "packages/db/src/v2-close-out-authority.ts",
         "tools/v2/bootstrap.mjs",
         "tools/v2/seed.integration.test.mjs",
-        "tools/v2/test/close-out-routines.mjs"
+        "tools/v2/test/close-out-routines.mjs",
+        "packages/db/migrations/2207_v2_terms_event_firm.sql",
+        "packages/db/migration-notes/2207_v2_terms_event_firm.md",
+        "packages/db/test/migration-proofs/2207_v2_terms_event_firm.proof.json",
+        "tools/v2/firm-lock/guard.mjs"
       ]
     }
   }
