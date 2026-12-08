@@ -12,3 +12,17 @@ describe("a stated amount that leaves something out is asked about in both reade
     expect(readSpokenJob(sourceId, text).questions.map(item => item.text).join("\n")).toMatch(asks);
   });
 });
+
+// Second #1338 review: "knock a hunner off" is a discount like "a hundred".
+describe("the dialect 'a hunner off' is read as a discount", () => {
+  it("whole quote: prices kept, discount asked", async () => {
+    const text = "Fit the door £300. Fit the window £500. I'll knock a hunner off.";
+    expect((await extractCaptureFixture(sourceId, text, "hunner")).questions.map(item => item.question.value).join("\n")).toMatch(/add the discount/u);
+    expect(readSpokenJob(sourceId, text).questions.map(item => item.text).join("\n")).toMatch(/add the discount/u);
+  });
+  it("named row: that row opens", async () => {
+    const text = "Fit the door £300. Fit the window £500. I'll knock a hunner off the door.";
+    expect((await extractCaptureFixture(sourceId, text, "hunner")).lines.slice(0, 2).map(line => line.unitPricePence.value)).toEqual([null, 50000]);
+    expect(readSpokenJob(sourceId, text).lines.slice(0, 2).map(line => line.unitPricePence.value)).toEqual([null, 50000]);
+  });
+});
