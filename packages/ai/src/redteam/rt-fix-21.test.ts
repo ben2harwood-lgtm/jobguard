@@ -44,14 +44,16 @@ describe("RT-FIX-21 item 13: take out / take down are work, never timing", () =>
 });
 
 describe("RT-FIX-21 item 13 (recogniser variants): past-tense verbs are work", () => {
-  const firsts = ["remove the old kitchen", "removed the old kitchen"], thirds = ["tile the bathroom floor", "tiled the bathroom floor", "tile the bathroom fly"];
-  it.each(firsts.flatMap(first => thirds.map(third => [first, third] as const)))("SPOKEN-QUOTE-REAL accepted variant: %s / %s", (first, third) => {
-    const text = `${first} for four hundred pounds fit six new doors and ${third} for two hundred pounds`;
+  const firsts = ["remove the old kitchen", "removed the old kitchen"], seconds = ["fit six new doors", "fit six new board"];
+  const thirds = ["tile the bathroom floor", "tiled the bathroom floor", "tile the bathroom fly"];
+  it.each(firsts.flatMap(first => seconds.flatMap(second => thirds.map(third => [first, second, third] as const))))("SPOKEN-QUOTE-REAL accepted variant: %s / %s / %s", (first, second, third) => {
+    const text = `${first} for four hundred pounds ${second} and ${third} for two hundred pounds`;
     const lines = rows(text);
-    expect(lines.map(row => [row.description, row.price])).toEqual([[first, 40000], ["fit six new doors", null], [third, 20000]]);
+    expect(lines.map(row => [row.description, row.price])).toEqual([[first, 40000], [second, null], [third, 20000]]);
     // 7289182821: every row's quantity too; the doors row counts 6 with its price open, the £200 stays on the tiling.
     expect(lines.map(row => row.quantity)).toEqual(["1", "6", "1"]);
     expect(lines.map(row => row.total)).toEqual([40000, null, 20000]);
+    expect(capture(text).lines[1]!.unit.value).toBe(second.replace(/^fit six /u, ""));
     expect(capture(text).title.value).not.toMatch(/kitchen/iu);
   });
 });
@@ -378,7 +380,13 @@ describe("RT-FIX-21 repair 3: stress-test batches 1 and 2 (SQK-01..10, FZ-1..3)"
     "SQK-03: a said total is never another line: %s", async (text, rows) => {
       expect(await money(text)).toBe(rows);
     });
-  it.each(["bathroom take out the old units £250 next in the landing lay a new carpet that's 20 pounds", "Loft plaster the ceiling that's twenty pounds in the living room tile the floor that's 1430 pounds",
+  // #1179: "next in the landing" is a spoken room change, so both jobs keep their own room and stated price (stronger than open).
+  it("SQK-04 / FZ-1: a spoken room change keeps the opening job and its price: bathroom … next in the landing …", async () => {
+    const text = "bathroom take out the old units £250 next in the landing lay a new carpet that's 20 pounds";
+    const lines = await savedLines(text);
+    expect(lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["take out the old units", 25000], ["lay a new carpet", 2000]]);
+  });
+  it.each(["Loft plaster the ceiling that's twenty pounds in the living room tile the floor that's 1430 pounds",
     "Loft plaster the ceiling that's twenty pounds and in the living room tile the floor that's 1430 pounds"])("SQK-04 / FZ-1: the opening job is kept with its price open, never dropped: %s", async text => {
     const lines = await savedLines(text);
     expect(lines.length).toBeGreaterThanOrEqual(2);

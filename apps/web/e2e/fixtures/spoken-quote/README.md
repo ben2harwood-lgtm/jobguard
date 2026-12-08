@@ -13,6 +13,10 @@ Each file holds the words exactly as a recogniser gives them: lower case, no pun
 | `3-two-sixty.txt` | `1df2615f2c0296a46164bc4a32fe89725c7641670f60510d33dfbe2bf9b3c6f5` |
 | `4-supply-and-fit.txt` | `d237bee0a956e362f4b6cb24516e46e4ef7e6897c01f8aff898e01c3796fe08f` |
 | `5-whole-job.txt` | `f26ab24db1fd5b5a25963665d42356aa9af01ebc6271181ac5ee3ee9327f8fbb` |
+| `6-kitchen-hall-kitchen.txt` | `66338609f56a3dc9f8f384cb54532de4391c68e58ec3390f9b6772050d402555` |
+| `7-kitchen-hall-kitchen-heard.txt` | `7c82028a1e03ae0e9e8beb27152e045b7b6c7e7bfd31dc10f91690911468d592` |
+
+Files 6 and 7 are the #1179 house walk (kitchen, hall, back to the kitchen; `SPOKEN-QUOTE-WALK.spec.ts`). File 6 is the walk as said. File 7 is, word for word, what the bundled on-device recogniser heard from #1179's synthetic `continuous.wav` on the Mac (2 Dec): "for" for "four", "whole" for "hall", "fell" for "for" and "workshop" for "worktop".
 
 ## Recording for the real recogniser: `../spoken-quote-real.wav`
 
@@ -22,4 +26,4 @@ Each file holds the words exactly as a recogniser gives them: lower case, no pun
   - `flite -voice slt -t "<script>" -o real.wav`, using Flite 2.2 (Ubuntu package 2.2-6build3) and its built-in US English `slt` voice.
   - Then `ffmpeg -i real.wav -af "adelay=30000,apad=pad_dur=3" -ar 16000 -ac 1 -sample_fmt s16 -map_metadata -1 -bitexact spoken-quote-real.wav`, using FFmpeg 6.1.1.
 - **Why 30 seconds of silence first:** Chromium loops the fake-microphone file from the moment the microphone opens. The silence means the on-device model is normally listening before the words start, so they are heard whole, not from the middle.
-- **Recogniser output:** three local runs of the built-in Vosk worker (vosk-model-small-en-us 0.15) gave exactly the script back each time. `SPOKEN-QUOTE-REAL.spec.ts` pins that text. Money, quantity and unit words must match exactly. The only accepted drift is a description variant in the spec's named `DESCRIPTION_VARIANTS` list ("removed" for "remove", "tiled" for "tile", and "bathroom fly" for "bathroom floor", heard once on a 360px CI run on 27 Nov). Any other drift fails the test.
+- **Recogniser output:** three local runs of the built-in Vosk worker (vosk-model-small-en-us 0.15) gave exactly the script back each time. `SPOKEN-QUOTE-REAL.spec.ts` pins that text. Money and quantity words must match exactly. The only accepted drift is a description variant in the spec's named `DESCRIPTION_VARIANTS` list ("removed" for "remove", "tiled" for "tile", "bathroom fly" for "bathroom floor", heard once on a 360px CI run on 27 Nov, and "new board" for "new doors", heard on two CI runs on 5 Dec; that row still counts six with its price open, and its unit follows the heard words). Any other drift fails the test.

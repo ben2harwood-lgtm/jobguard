@@ -25,15 +25,20 @@ const TAR_ADVISORIES = [
   ["GHSA-ffhw-4r4q-5cwv", "high", ">=8.0.0"],
   ["GHSA-7c32-79xj-j3jp", "high", ">=8.0.2"],
   ["GHSA-72fp-85cc-g945", "high", ">=8.0.0"],
-  ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"]
+  ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"],
+  ["GHSA-xm6h-2993-3ch9", "high", ">=8.0.0"],
+  ["GHSA-9hmx-4f52-v64x", "high", ">=8.0.0"],
+  ["GHSA-9239-v992-p74f", "high", ">=8.0.0"],
+  ["GHSA-5qxq-cgm8-6j7r", "high", ">=8.0.0"],
+  ["GHSA-343g-5v7x-x325", "high", ">=8.0.0"]
 ];
 const tarException = ([advisory, severity, patched]) => Object.freeze({
   advisory,
   module: "tar",
   severity,
   patched,
-  pathPrefix: "apps__mobile>expo>",
-  reason: "fix is inside the 14-day release-age rule until 14 Dec; Expo mobile dev tooling only; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  pathPrefix: "apps__mobile>expo>@expo/cli>",
+  reason: "fix is inside the 14-day release-age rule until 14 Dec; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
   expires: "2026-12-14",
 });
 
@@ -56,23 +61,31 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
   expires: "2026-12-12",
 }), Object.freeze({
-  advisory: "GHSA-6jpm-p5cq-9q44",
-  module: "terser",
-  severity: "moderate",
-  // The fix (5.51.3, published 20 Nov 2026) is still inside the 14-day minimumReleaseAge until 4 Dec.
-  patched: ">=5.51.3",
-  pathPrefix: undefined,
-  reason: "fix 5.51.3 is inside the 14-day release-age rule until 4 Dec; build tooling only (sourcemap leak); bump due 4 Dec 2026; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-06",
-}), Object.freeze({
-  advisory: "GHSA-w73w-hhm4-q25p",
-  module: "node-forge",
-  severity: "low",
-  // The fix (1.4.4, published 23 Nov 2026) is still inside the 14-day minimumReleaseAge until 7 Dec.
-  patched: ">=1.4.4",
+  advisory: "GHSA-m6qr-m48x-3xhh",
+  module: "cross-spawn",
+  severity: "high",
+  patched: ">=7.1.0",
   pathPrefix: "apps__mobile>expo>",
-  reason: "fix 1.4.4 is inside the 14-day release-age rule until 7 Dec; Expo mobile dev tooling only; bump due 7 Dec 2026; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-10",
+  reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-12",
+}), Object.freeze({
+  advisory: "GHSA-w3gc-668g-rf8f",
+  module: "cross-spawn",
+  severity: "high",
+  // The fix (7.1.1, published 28 Nov 2026) is still inside the 14-day minimumReleaseAge until 12 Dec.
+  patched: ">=7.1.1",
+  pathPrefix: "apps__mobile>expo>",
+  reason: "fix 7.1.1 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 13 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-14",
+}), Object.freeze({
+  advisory: "GHSA-3924-r96c-gp9w",
+  module: "minimatch",
+  severity: "low",
+  // The fix (11.0.10, published 30 Nov 2026) is still inside the 14-day minimumReleaseAge until 14 Dec.
+  patched: ">=11.0.10",
+  pathPrefix: "apps__api>@nestjs/cli>",
+  reason: "fix 11.0.10 is inside the 14-day release-age rule until 14 Dec; build/dev tooling only: the audit reports the apps/api @nestjs/cli path, and the same minimatch 11.0.9 copy is also reached through glob under react-native and OpenNext, which are dev/build tooling too and never shipped at runtime; any other path reported fails the scan; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-16",
 }), ...TAR_ADVISORIES.map(tarException)]);
 
 function applicableExceptions(report, counts, now) {

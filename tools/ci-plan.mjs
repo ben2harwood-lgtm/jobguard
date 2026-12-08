@@ -1,10 +1,12 @@
 /**
  * CI plan (workflow change 4, Ben 29 Nov 2026): decide which heavy CI jobs a run needs.
  *
- * - quick: a draft pull request. Only core-checks (typecheck, lint, tools and unit tests) and
+ * - quick: a draft pull request without the "full-ci" label. Only core-checks (typecheck, lint, tools and unit tests) and
  *   secrets run. The aggregate gates fail on purpose, so a draft never shows a green `checks`.
  * - docs: a ready pull request that changes only plain documentation or lane files. The DB,
  *   browser and V2 seed suites are skipped; core-checks (which runs lane lint) still runs.
+ *   A draft that carries the "full-ci" label is planned like a ready pull request, so its
+ *   `checks` can go green without marking it ready (which would start the cloud reviewer).
  * - full: everything else, including pushes and any pull request whose state or diff is unknown.
  *
  * The DB suite reads web and mobile handlers, contracts and fixtures under docs/, and Markdown
@@ -22,12 +24,12 @@ export const isPlainDoc = (file) => file.startsWith("config/lanes/") ||
   (file.endsWith(".md") && !EXECUTABLE_PREFIXES.some((prefix) => file.startsWith(prefix)));
 
 /** @returns {{ mode: "quick" | "docs" | "full", runDb: boolean, runWeb: boolean, runSeed: boolean, reason: string }} */
-export function planCi({ event, draft, files }) {
+export function planCi({ event, draft, files, fullCi = false }) {
   const all = (reason) => ({ mode: "full", runDb: true, runWeb: true, runSeed: true, reason });
   const none = (mode, reason) => ({ mode, runDb: false, runWeb: false, runSeed: false, reason });
   if (event !== "pull_request") return all(`${event} event`);
-  if (draft === true) return none("quick", "draft pull request");
-  if (draft !== false) return all("draft state unknown");
+  if (draft === true && fullCi !== true) return none("quick", "draft pull request");
+  if (draft !== true && draft !== false) return all("draft state unknown");
   if (!Array.isArray(files) || files.length === 0) return all("changed files unknown");
   const code = files.find((file) => !isPlainDoc(file));
   return code === undefined ? none("docs", "documentation only") : all(`code or contract change: ${code}`);
@@ -47,7 +49,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let files;
   try { files = event === "pull_request" ? changedFiles() : []; } catch { files = undefined; }
   const draftText = process.env.PR_DRAFT;
-  const plan = planCi({ event, draft: draftText === "true" ? true : draftText === "false" ? false : undefined, files });
+  const fullCi = process.env.PR_FULL_CI === "true";
+  const plan = planCi({ event, draft: draftText === "true" ? true : draftText === "false" ? false : undefined, files, fullCi });
   console.log(`CI plan: ${plan.mode} (${plan.reason}); db=${plan.runDb} web=${plan.runWeb} seed=${plan.runSeed}`);
   const output = process.env.GITHUB_OUTPUT;
   if (output) appendFileSync(output, `mode=${plan.mode}\nrun_db=${plan.runDb}\nrun_web=${plan.runWeb}\nrun_seed=${plan.runSeed}\n`);
