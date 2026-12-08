@@ -2104,24 +2104,32 @@ export function excludedWorkLines(text: string, priced: readonly ({ description:
     matchObjects(subject, words);
   }
   // “Actually scrap the toilet, they're keeping it.” A later cancellation of named work (SQ-ST-02).
-  for (const clause of text.split(/[.!?\n;,]+/u)) {
+  // Clause and row positions are found once, so a long note stays linear (#1334 pre-review P1).
+  let rowStarts: number[][] | undefined, rowStems: Set<string>[] | undefined;
+  const stem = (word: string) => word.toLowerCase().replace(/(?:ing|s)$/u, "");
+  for (const piece of text.matchAll(/[^.!?\n;,]+/gu)) {
+    const clause = piece[0];
     const words = clause.trim();
     if (!words || words.length > 200 || amounts(words).length) continue;
     const subject = cancelledLead.exec(words)?.[1];
     if (!subject) continue;
-    const at = text.indexOf(clause);
+    const at = piece.index;
     // "Scrap the radiator. Actually no, put it back in." keeps it.
     if (/^[\s,.;!?-]*(?:actually\s+)?(?:no|wait)?[\s,]*(?:put\s+(?:it|them)\s+back|keep\s+(?:it|them)|leave\s+(?:it|them)\s+in|scratch\s+that|ignore\s+that)/iu.test(text.slice(at + clause.length, at + clause.length + 60))) continue;
     // Only the latest priced line said before the cancellation that names the object.
-    const before = priced.map((line, index) => ({ line, index, from: line ? text.lastIndexOf(line.description, at) : -1 }))
-      .filter(item => item.line && item.from >= 0 && item.from < at);
+    const starts = rowStarts ??= priced.map(line => line ? startsOf(text, line.description) : []);
+    const stems = rowStems ??= priced.map(line => new Set((line?.description.match(/\p{L}{3,}/gu) ?? []).map(stem)));
     // Every word of the named work must be in the row ("the kitchen tap" never clears "Fit an outside tap");
     // two rows that both fit are left alone for the builder (RT-FIX-19 keeps tied cancellations open).
-    const stem = (word: string) => word.toLowerCase().replace(/(?:ing|s)$/u, "");
     const named = (subject.match(/\p{L}{3,}/gu) ?? []).filter(word => !/^(?:the|and|all|any|one|bit)$/iu.test(word)).map(stem);
-    const fits = before.filter(item => !found.some(done => done.index === item.index)
-      && named.length && named.every(word => (item.line!.description.match(/\p{L}{3,}/gu) ?? []).map(stem).includes(word)));
-    if (fits.length === 1) found.push({ index: fits[0]!.index, said: words });
+    if (!named.length) continue;
+    const fits: number[] = [];
+    for (let index = 0; index < priced.length && fits.length < 2; index++) {
+      if (!priced[index] || !named.every(word => stems[index]!.has(word)) || found.some(done => done.index === index)) continue;
+      const from = lastStartAtOrBefore(starts[index]!, at);
+      if (from >= 0 && from < at) fits.push(index);
+    }
+    if (fits.length === 1) found.push({ index: fits[0]!, said: words });
   }
   return found;
   function matchObjects(subject: string, words: string) {
@@ -2135,6 +2143,22 @@ export function excludedWorkLines(text: string, priced: readonly ({ description:
       if ((description.toLowerCase().match(/\p{L}+/gu) ?? []).some(word => objects.includes(word.replace(/s$/u, "")))) found.push({ index, said: words });
     }
   }
+}
+// Every start of `needle` in `text` (overlapping, like lastIndexOf finds), in order. Empty needles start everywhere.
+function startsOf(text: string, needle: string): number[] {
+  const starts: number[] = [];
+  if (!needle) { for (let i = 0; i <= text.length; i++) starts.push(i); return starts; }
+  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) starts.push(at);
+  return starts;
+}
+// Same answer as text.lastIndexOf(needle, at) given startsOf(text, needle): the last start at or before `at`, or -1.
+function lastStartAtOrBefore(starts: number[], at: number): number {
+  let low = 0, high = starts.length - 1, best = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (starts[mid]! <= at) { best = starts[mid]!; low = mid + 1; } else high = mid - 1;
+  }
+  return best;
 }
 export const excludedWorkQuestion = (said: string, description: string) =>
   `You said “${said.slice(0, 160)}”. Confirm whether “${description.slice(0, 160)}” is in the job before pricing it.`;
