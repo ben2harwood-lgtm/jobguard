@@ -170,6 +170,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/practice-facts": "pre_live_allowed",
   // V2 practice replies to open questions: no money, scope, order or send; usable before the job goes live.
   "/api/jobs/[id]/fact-replies": "pre_live_allowed",
+  // V2-DF-12: the deed answer and erasing saved spoken words once the keep period is over; no money, scope or send.
+  "/api/jobs/[id]/data-keeping": "pre_live_allowed",
   "/api/jobs/[id]/prevention-checks/[action]": "pre_live_allowed",
   // Practice forecasts are operational inputs, available before the job goes live.
   "/api/jobs/[id]/exposure-schedule": "pre_live_allowed",
