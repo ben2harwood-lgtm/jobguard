@@ -8053,7 +8053,6 @@ test("V2-K2A rule 29: the calendar link reads only its own copy and is never a b
 // ---- V2 b1a walk session record ----
 const { createWorkspaceApplication: walkWorkspace } = await import("../../apps/api/dist/workspace/index.js");
 const walkId = () => globalThis.crypto.randomUUID();
-const HOUR = 3_600_000;
 const walkQuery = { version: "v2-walk-query.v1" };
 let walkFixture;
 
