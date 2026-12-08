@@ -285,6 +285,46 @@ const amountToken = new RegExp(`(?:${priceLiteral.source})|(?:${spokenAmount.sou
 const spokenAmountAll = new RegExp(spokenAmount.source, "giu");
 const cappedRunBefore = new RegExp(`\\b(?:${numberWord}|hundred|hunner|thousand|a)[\\s-]+$`, "iu");
 const partialSpokenBefore = /(?<=(?:\d|\b(?:point|million|billion|trillion|grand))[\s-]*)/iuy;
+// Q137 (Ben: "builder won't say pounds"): "Fit new toilet, one hundred and fifty." is £150. A spoken amount said
+// bare is pounds only where nothing else fits: after a comma that follows a priced-work phrase, ending its sentence.
+// No look-behind: one scanned at every place in a long run of spaces is quadratic (RT-FIX-21 item 6).
+const bareClauseAmount = new RegExp(`,\\s+((?:a|${numberWord})(?:[\\s-]+(?:${spokenJoin}\\s+)?(?:${numberWord}|${hundredWord}|thousand)){0,12})(?=\\s*(?:[.;!?\\n]|$))`, "giu");
+// A count, another figure or things priced one by one ("Paint the radiators, forty five": each or all?) leave it open.
+const bareCountOrFigure = new RegExp(`\\d|£|(?<![\\p{L}])(?:${numberWord}|hundred|thousand|dozen|pair|couple|each|per|every|several|few|some|all|both`
+  + `|(?:socket|radiator|rad|tap|sink|basin|door|lock|gate|fan|unit|window|screen|light|downlight|spotlight|hinge|valve|pump|panel|spindle|slate|tile|alarm|pole|blind|picture|post|step|stair)s|switches|latches|shelves)(?![\\p{L}])`, "iu");
+// A note that changes its prices as a whole ("call it eighty for the lot", "ten percent off", "or was it six eighty")
+// leaves every bare amount open: without "pounds" said, which figure is the row's price is the builder's to say.
+const bareNoteAdjusts = /(?<![\p{L}])(?:off|call (?:it|that|the)|the lot|lot for|all in|altogether|in total|total|totals?|round(?:ed|ing)?|mates'? rates|discount|knock|percent|per cent|honour|or was it|or is it|comes to|so that'?s|that'?s|which is|makes|odd|about|around|roughly|ish|maybe|probably|check|or so)(?![\p{L}])/iu;
+/** Where the sentence holding `at` starts. Walks back only to the last stop: one bare amount ends each sentence. */
+function bareSentenceStart(text: string, at: number): number {
+  let start = at;
+  while (start > 0 && !".;!?\n".includes(text[start - 1]!)) start--;
+  return start;
+}
+const bareKey = (said: string) => said.toLowerCase().replace(/[\s-]+/gu, " ").trim();
+let bareSaid: ReadonlySet<string> | null = null;
+/** The bare spoken amounts in a whole note that are prices, by their words. One phrase said bare somewhere it isn't
+ * a price ("Two bedrooms, three.") leaves that phrase open everywhere in the note. */
+function bareAmountsOf(text: string): ReadonlySet<string> {
+  const yes = new Set<string>(), no = new Set<string>();
+  if (bareNoteAdjusts.test(text)) return yes;
+  for (const match of text.matchAll(bareClauseAmount)) {
+    const said = match[1]!, end = match.index + match[0].length, at = end - said.length, key = bareKey(said);
+    const work = text.slice(bareSentenceStart(text, at), at).replace(/,\s*$/u, "").trim();
+    const pounds = spokenPounds(said);
+    const ok = !!work && !bareCountOrFigure.test(work) && captureWorkClause(work) && !/^\s*\.\./u.test(text.slice(end))
+      && pounds !== null && pounds >= 10;
+    (ok ? yes : no).add(key);
+  }
+  for (const key of no) yes.delete(key);
+  return yes;
+}
+/** Runs a reader with the note's bare spoken prices known to amounts(), which reads slices of the note. */
+export function withBareAmounts<T>(text: string, read: () => T): T {
+  const before = bareSaid;
+  bareSaid = bareAmountsOf(text);
+  try { return read(); } finally { bareSaid = before; }
+}
 export function amounts(said: string): Amount[] {
   // "Bedroom two £500": a numbered room's ordinal is never part of an amount nor beside one (V2-SQ-L). Same length.
   const value = hideRoomNumbers(said);
@@ -304,6 +344,15 @@ export function amounts(said: string): Amount[] {
       || /\p{L}-$/u.test(value.slice(Math.max(0, match.index - 2), match.index));
     found.push({ text: match[0], index: match.index,
       pence: partial || pounds === null || pence === null || pence > 99 ? null : pounds * 100 + pence });
+  }
+  // Q137: a bare spoken amount the whole note marks as a price (withBareAmounts), still after a work phrase here.
+  if (bareSaid?.size) for (const match of value.matchAll(bareClauseAmount)) {
+    const said = match[1]!, end = match.index + match[0].length, at = end - said.length;
+    if (!bareSaid.has(bareKey(said)) || found.some(amount => amount.index < end && at < amount.index + amount.text.length)) continue;
+    const work = value.slice(bareSentenceStart(value, at), at).replace(/,\s*$/u, "").trim();
+    const pounds = spokenPounds(said);
+    if (!work || bareCountOrFigure.test(work) || pounds === null) continue;
+    found.push({ text: said, index: at, pence: pounds * 100 });
   }
   // "half a thousand pounds", "between 400 and 500 pounds", "four to five hundred pounds": only part of what was said is an amount.
   // Unread number guard: "one thousand and a hundred pounds", "fifty pounds and five": a number said next to the amount
@@ -1791,6 +1840,10 @@ function sameUnit(unit: string, perWord: string): boolean {
  * Legacy ITEM recipes retain their visibly defaulted one-item quantity/unit.
  */
 export function parseCaptureFixture(sourceId: string, text: string): JobRecordProposal {
+  return withBareAmounts(text, () => parseCaptureNote(sourceId, text));
+}
+
+function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
   if (!sourceId || sourceId.length > 128 || !text.trim() || text.length > 50_000) {
     throw new CaptureFixtureError("INVALID_FIXTURE_SOURCE");
   }

@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { extractCaptureFixture } from "../capture.js";
+import { parseCaptureFixture } from "../capture-fixture-parser.js";
+import { readSpokenJob } from "../context-reader.js";
+import { loadSqSt, wrongFigures, type SqStCase } from "./sq-st-regression.js";
+
+// Q137 (Ben, 8 Dec: "builder won't say pounds"): "Fit new toilet, one hundred and fifty" saves £150 on that row. A bare
+// spoken amount is pounds only when nothing else fits; a size, time, count, code or a note that changes its prices as
+// a whole leaves it open with a question, as before.
+const sourceId = "00000000-0000-4000-8000-000000000001";
+const cases = loadSqSt("Q137-bare-amounts.v1.json") as (SqStCase & { saves_pence?: number[] })[];
+
+async function prices(text: string) {
+  const proposal = await extractCaptureFixture(sourceId, text, "q137");
+  const reader = readSpokenJob(sourceId, text);
+  return { capture: proposal.lines.map(line => line.unitPricePence.value), reader: reader.lines.map(line => line.unitPricePence.value) };
+}
+
+describe("Q137 stress quotes: no bare amount is saved where the answer key leaves it open", () => {
+  it.each(cases.map(item => [item.id, item] as const))("%s", async (_id, item) => {
+    expect(await wrongFigures(item)).toEqual([]);
+    if (!item.saves_pence) return;
+    const { capture, reader } = await prices(item.text);
+    for (const pence of item.saves_pence) {
+      expect(capture, `capture saves ${pence}`).toContain(pence);
+      expect(reader, `reader saves ${pence}`).toContain(pence);
+    }
+  });
+});
+
+describe("Q137 a bare amount after the work is its price", () => {
+  it.each([
+    ["Fit new toilet, one hundred and fifty", [15000]],
+    ["Fit new toilet, one hundred and fifty.", [15000]],
+    ["Fit new toilet, one hundred and fifty. Tile the floor, four hundred.", [15000, 40000]],
+    ["Fit the extractor fan, two hundred and forty.", [24000]],
+    ["Plaster the back bedroom, six hundred and fifty.", [65000]],
+    ["Fit the new boiler, one thousand eight hundred.", [180000]],
+    ["Fit the shelf, a hundred and twenty.", [12000]],
+    // Saying "pounds" reads as it always did.
+    ["Fit new toilet, one hundred and fifty pounds.", [15000]],
+    // Another sentence's open number never blocks a priced one.
+    ["Fit new toilet, one hundred and fifty. Two bedrooms, three.", [15000, null]],
+  ] as const)("%s", async (text, expected) => {
+    const { capture, reader } = await prices(text);
+    expect(capture).toEqual(expected);
+    expect(reader).toEqual(expected);
+  });
+});
+
+describe("Q137 a bare number that is not a price stays open", () => {
+  it.each([
+    // A quantity with a unit, a size, a time, a duration, a date, a phone number or code.
+    "Lay the hallway carpet, twelve square metres.",
+    "Tile the floor, three metres by four.",
+    "Fit the wardrobe, Tuesday at ten.",
+    "Fit the wardrobe, two days.",
+    "Fit the wardrobe, twenty minutes.",
+    "Fit the wardrobe, the fifteenth.",
+    "Fit the wardrobe, call me on oh seven seven one two.",
+    "Fit new toilet, five.",
+    // A count with an amount and no "each" or "for all", and things priced one by one with no count.
+    "Fit three sockets, one hundred and fifty.",
+    "Paint two bedrooms, three hundred.",
+    "Fit the sockets, one hundred and fifty.",
+    "Fit the radiators, forty five.",
+    // Two bare numbers, a number said before the work, and no comma to place it.
+    "Fit new toilet, one hundred and fifty, two hundred.",
+    "One hundred and fifty, fit new toilet.",
+    "Fit new toilet one hundred and fifty",
+    // A note that changes its prices as a whole, or doubts one.
+    "Fit new toilet, one hundred and fifty. Call it two hundred for the lot.",
+    "Fit new toilet, one hundred and fifty. Knock ten off.",
+    "Fit new toilet, one hundred and fifty... or was it one eighty.",
+  ])("%s", async text => {
+    const { capture, reader } = await prices(text);
+    expect(capture.every(pence => pence === null), `capture ${capture}`).toBe(true);
+    expect(reader.every(pence => pence === null), `reader ${reader}`).toBe(true);
+  });
+});
+
+describe("Q137 speed at the input limit", () => {
+  const fill = (unit: string) => unit.repeat(Math.ceil(49_990 / unit.length)).slice(0, 49_990);
+  it.each([
+    ["a bare price in every sentence", fill("Fit door, one hundred. ")],
+    ["a comma and number words with no stop", fill("Fit door, one hundred and ")],
+    ["a comma before a long run of spaces", "Fit door," + " ".repeat(49_980) + "one"],
+    ["commas and spaces", fill(", ")],
+  ])("%s", (_name, text) => {
+    for (const read of [parseCaptureFixture, readSpokenJob]) {
+      const start = performance.now();
+      try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
+      expect(performance.now() - start).toBeLessThan(1_000);
+    }
+  });
+});
