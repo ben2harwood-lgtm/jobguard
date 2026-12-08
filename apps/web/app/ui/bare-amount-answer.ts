@@ -12,7 +12,7 @@ export function bareAmountAsk(question: string): BareAmountAsk | null {
 /** True when the answer confirms the pre-filled figure: a yes, or the same £ figure said back. */
 export function confirmsBareAmount(answer: string | null | undefined, pence: number): boolean {
   // Any no/not word refuses, whichever way the figure is said ("No, not £600", "£600? No.").
-  if (!answer?.trim() || /(?<![\p{L}])(?:no|nope|nah|not|isn['’]?t|wasn['’]?t|wrong|incorrect)(?![\p{L}])/iu.test(answer)) return false;
+  if (!answer?.trim() || /(?<![\p{L}])(?:no|nope|nah|never|not|isn['’]?t|wasn['’]?t|wrong|incorrect)(?![\p{L}])/iu.test(answer)) return false;
   if (confirms.test(answer)) return true;
   const said = [...answer.matchAll(/£\s*([\d,]+(?:\.\d{1,2})?)/gu)].map(match => Math.round(Number(match[1]!.replace(/,/gu, "")) * 100));
   return said.length === 1 && said[0] === pence;
