@@ -10633,6 +10633,67 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
+// Q121 (F6 #923 duplicate check): a V2 extra is agreed by the customer signed in through the Q99 link, for the exact
+// version shown (revision, content hash and signed amount), as customer_authenticated. No anonymous agreement path.
+test("Q121: a signed-in V2 customer approves an extra's exact version; a stale revision, hash or amount is refused", async () => {
+  const w = await q99Linked("builder");
+  assert.equal((await q99Accept(w.cookie, await json(await q99Read(w.cookie, w.job)))).status, 200);
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: w.sessionId });
+  await app.quote.activate(w.job, switchLive());
+  const variationId = randomUUID(), price = { quantity: "1", unit: "item", unitRatePence: 4500, direction: "addition" };
+  const proposed = await app.variation.command(w.job, { version: "variation-command.v1", action: "propose", proposalId: variationId,
+    scopeItemId: randomUUID(), existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional extra socket",
+    captureText: "Fictional extra socket requested", price });
+  const firstRevision = proposed.variations.find(item => item.id === variationId).currentRevisionId;
+  const read = async (cookie = w.cookie) => json(await request("/api/customer-portal/variations/read", { cookies: cookie,
+    body: { version: "customer-variations-read.v1", jobId: w.job } }));
+  const approve = (view, target, cookie = w.cookie, commandId = randomUUID()) => request("/api/customer-portal/variation-approvals", {
+    cookies: cookie, body: { version: "customer-portal-approval.v1", commandId, jobId: w.job, expectedJobRevision: view.jobRevision,
+      target: { kind: "variation", ...target } } });
+  const approvals = async () => (await admin.query("SELECT count(*)::int AS n FROM app.variation_approval WHERE job_id = $1", [w.job])).rows[0].n;
+  const refused = async response => assert.deepEqual([response.status, await response.json()], [401, { code: "CUSTOMER_REFUSED" }]);
+
+  let view = await read();
+  const shown = view.variations.find(item => item.id === variationId);
+  assert.deepEqual({ ...shown, hash: undefined }, { id: variationId, revision: 1, hash: undefined, description: "Fictional extra socket",
+    amount: { pence: 4500, currency: "GBP" }, approved: false, method: null });
+  const exact = { id: shown.id, revision: shown.revision, hash: shown.hash, amount: shown.amount };
+  for (const target of [{ ...exact, amount: { pence: 4499, currency: "GBP" } }, { ...exact, hash: "0".repeat(64) }, { ...exact, revision: 2 }]) {
+    await refused(await approve(view, target));
+  }
+  // The other firm's signed-in customer can't approve it, even with the exact version.
+  const other = await q99Linked("second-builder");
+  await refused(await approve(view, exact, other.cookie));
+  assert.equal(await approvals(), 0);
+
+  // The builder changes the price: the version the customer saw is now stale and can't be approved.
+  const secondRevision = randomUUID();
+  await app.variation.command(w.job, { version: "variation-command.v1", action: "revise", variationId, revisionId: secondRevision,
+    expectedRevisionId: firstRevision, description: "Fictional extra socket and spur", price: { ...price, unitRatePence: 5200 } });
+  view = await read();
+  await refused(await approve(view, exact));
+  const current = view.variations.find(item => item.id === variationId);
+  assert.deepEqual([current.revision, current.description, current.amount.pence], [2, "Fictional extra socket and spur", 5200]);
+  assert.notEqual(current.hash, exact.hash);
+  assert.equal(await approvals(), 0);
+
+  // The exact current version: one customer_authenticated approval of revision 2's own hash and amount. A replay returns it.
+  const commandId = randomUUID(), target = { id: current.id, revision: current.revision, hash: current.hash, amount: current.amount };
+  const approved = await json(await approve(view, target, w.cookie, commandId));
+  assert.deepEqual(approved, { version: "customer-portal-approval-result.v1", approvalId: commandId, method: "customer_authenticated" });
+  assert.deepEqual(await json(await approve(view, target, w.cookie, commandId)), approved);
+  const { rows } = await admin.query(`SELECT a.revision_id, a.revision, a.content_hash, a.signed_delta_pence::int AS pence, a.method,
+    a.actor_membership_id, p.customer_session_id IS NOT NULL AS session FROM app.variation_approval a
+    JOIN app.customer_variation_approval p ON (p.tenant_id, p.variation_approval_id) = (a.tenant_id, a.id) WHERE a.job_id = $1`, [w.job]);
+  assert.deepEqual(rows, [{ revision_id: secondRevision, revision: 2, content_hash: current.hash, pence: 5200,
+    method: "customer_authenticated", actor_membership_id: null, session: true }]);
+  const after = (await read()).variations.find(item => item.id === variationId);
+  assert.deepEqual([after.approved, after.method], [true, "customer_authenticated"]);
+  // The builder's own read shows it approved by the customer.
+  const builder = await app.variation.get(w.job);
+  assert.match(JSON.stringify(builder.variations.find(item => item.id === variationId)), /customer_authenticated/u);
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {

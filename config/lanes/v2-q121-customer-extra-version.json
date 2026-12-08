@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q121-customer-extra-version": {
+      "branches": [
+        "claude/project-thread-trp08u-q121"
+      ],
+      "note": "Q121 (F6 #923 duplicate check; #923 superseded, 2197 freed). Test only: a customer signed in through the Q99 link approves a V2 extra's exact version (revision, content hash, signed amount) as customer_authenticated; a stale revision, hash or amount, a version the builder has since re-priced, and the other firm's signed-in customer are refused. No migration.",
+      "test": "tools/v2/seed.integration.test.mjs",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
