@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCaptureFixture } from "../capture-fixture-parser.js";
+import { parseCaptureFixture, revisedPriceLines } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
 // RT-FIX-21 items 0, 6 and 12: long notes at the 50,000-character limit read in well under a second (they took 3-6 s).
@@ -18,6 +18,20 @@ describe("RT-FIX-21 speed at the input limit", () => {
     ["#1260: repeated cue words", fill("", "moving on ")],
     ["#1260: repeated back", fill("now ", "back ")],
     ["#1260: repeated cue words before a room", fill("", "now back to the whole ")],
+    ["SQ-ST-04 (#1310 P1-1): discount cues with an open 'if they'", fill("Fit door £100. ", "knock fifty off if they pay ")],
+    ["SQ-ST-04 (#1310 P1-1): repeated 'discounted'", fill("Fit door £100. ", "discounted ")],
+    ["SQ-ST-04 (#1310 P1-1): repeated half price", fill("Fit gate £100. ", "do the gate half price do do ")],
+    ["SQ-ST-04 (#1310 P1-1): repeated knock off", fill("Fit door £100. ", "knock fifty off ")],
+    ["SQ-ST-04 (#1310 P1-1): repeated round down", fill("Fit gate £100. ", "round the gate down ")],
+    ["SQ-ST-04 (#1310 P1-1): repeated cash price", fill("Fit worktop £500 ", "or four fifty if it's cash ")],
+    ["SQ-ST-03: repeated provisional sums", fill("Fit door £100 ", "allow a provisional sum of £50 ")],
+    ["SQ-ST-03: repeated about and a price", fill("Fit door ", "about £50 about ")],
+    ["SQ-ST-03: repeated spoken ranges", fill("Fit door ", "two to three hundred quid ")],
+    ["SQ-ST-03: repeated 'between' with no 'and'", fill("Fit door £100 ", "between ten ")],
+    ["SQ-ST-05: repeated corrections after one price", fill("Fit door £100. ", "sorry, two hundred ")],
+    ["SQ-ST-05: repeated unsure prices", fill("Fit door £100 ", "or was it ninety ")],
+    ["SQ-ST-05: repeated item again", fill("Item one, fit door £100. ", "item one again, ninety ")],
+    ["SQ-ST-05: repeated 'I said … but'", fill("Fit door £100. ", "I said ten but ")],
   ])("%s", (_name, text) => {
     expect(text.length).toBeLessThanOrEqual(50_000);
     for (const read of [parseCaptureFixture, readSpokenJob]) {
@@ -26,4 +40,16 @@ describe("RT-FIX-21 speed at the input limit", () => {
       expect(performance.now() - start).toBeLessThan(1_000);
     }
   });
+});
+
+// SQ-ST-05 (#1315): "Fit door £100, hang on, £120, hang on, £120, …" at the limit. Both readers already take ~1 s on CI
+// for this shape before the correction pass (base cost in plainDraft/checkSpokenNumbers, tracked separately), so the
+// correction pass itself is timed here: one cue per clause, linear in the note.
+it("SQ-ST-05: the correction pass stays linear on repeated 'hang on' with prices", () => {
+  const text = fill("Fit door £100, ", "hang on, £120, ");
+  const rows = [{ description: "Fit door", pence: 10000, count: 1, start: 0 }];
+  for (let at = text.indexOf("£120"); at >= 0 && rows.length < 2_000; at = text.indexOf("£120", at + 1)) rows.push({ description: "hang on", pence: 12000, count: 1, start: at - 9 });
+  const start = performance.now();
+  revisedPriceLines(text, rows);
+  expect(performance.now() - start).toBeLessThan(250);
 });
