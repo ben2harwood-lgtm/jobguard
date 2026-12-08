@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customerV1, isIndividual, jobPartiesCommandV1, siteMatchKey, siteV1, ukPostcodeV1 } from "./job-parties.js";
+import { customerV1, isIndividual, jobPartiesCommandV1, partyMatchName, sameCustomerProposals, siteMatchKey, siteV1, ukPostcodeV1 } from "./job-parties.js";
 const site = { version: "site.v1", addressLines: ["14 Fictional Street"], town: "London", postcode: "sw1a1aa" };
 describe("customer.v1, site.v1 and job-parties.v1", () => {
   it.each(["Second\nThird", "Second\rThird", "Second\r\nThird", "\nSecond", "Second\r"])("rejects CR/LF in an individual address line: %j", line => {
@@ -48,5 +48,36 @@ describe("atomic party form validation", () => {
       { field: "postcode", message: "Check UK postcode. Use a valid-format practice postcode, such as SW1A 1AA. Nothing was saved." },
     ]);
     expect(partiesFieldErrors(Array.from({ length: 100 }, () => ({ path: ["customer", "email"] })))).toEqual([{ field: "email", message: "Check Practice email (.invalid only). Nothing was saved." }]);
+  });
+});
+
+describe("DF-9 same customer proposals", () => {
+  const c = (id: string, name: string) => ({ id, revisionId: id.replace(/^./u, "f"), revision: 1, customer: { version: "customer.v1" as const, name, type: "person" as const } });
+  const s = (id: string, postcode: string, line = "14 Fictional Street", unit?: string) => ({ id, revisionId: id.replace(/^./u, "e"), matchKey: "[]",
+    site: { version: "site.v1" as const, addressLines: [line], town: "Sampleford", postcode, ...(unit ? { unit } : {}) } });
+  const A = "a0000000-0000-4000-8000-000000000001", B = "b0000000-0000-4000-8000-000000000002", S = "c0000000-0000-4000-8000-000000000003", T = "d0000000-0000-4000-8000-000000000004";
+  const view = { customers: [c(A, "Mrs. Jane O'Brien"), c(B, "Jane Smith")], sites: [s(S, "ZY1 0AA"), s(T, "ZY9 9ZZ", "2 Other Road")],
+    pairs: [{ customerId: A, siteId: S }, { customerId: B, siteId: T }], currentIds: null };
+  const draft = { name: "jane obrien", postcode: "zy10aa", addressLine: "", unit: "" };
+  it("matches the same name and postcode, ignoring title, case, spacing and apostrophes", () => {
+    expect(partyMatchName("Mrs. Jane O'Brien")).toBe("jane obrien");
+    expect(sameCustomerProposals(view, draft).map(m => [m.customer.id, m.site.id, m.sameUnit])).toEqual([[A, S, true]]);
+  });
+  it("needs both: a different postcode or a different name proposes nothing", () => {
+    expect(sameCustomerProposals(view, { ...draft, postcode: "ZY9 9ZZ" })).toEqual([]);
+    expect(sameCustomerProposals(view, { ...draft, name: "Jane Smith" })).toEqual([]);
+    expect(sameCustomerProposals(view, { ...draft, name: "" })).toEqual([]);
+    expect(sameCustomerProposals(view, { ...draft, postcode: "", addressLine: "" })).toEqual([]);
+  });
+  it("uses the first address line only while no postcode is typed (the spoken-quote suggestion has none)", () => {
+    expect(sameCustomerProposals(view, { ...draft, postcode: "", addressLine: " 14  fictional street" })).toHaveLength(1);
+    expect(sameCustomerProposals(view, { ...draft, postcode: "ZY9 9ZZ", addressLine: "14 Fictional Street" })).toEqual([]);
+  });
+  it("offers the customer but keeps a different flat separate", () => {
+    expect(sameCustomerProposals(view, { ...draft, unit: "Flat 2" })[0]?.sameUnit).toBe(false);
+  });
+  it("never proposes ids that aren't listed, nor the job's own customer", () => {
+    expect(sameCustomerProposals({ ...view, pairs: [{ customerId: A, siteId: "e0000000-0000-4000-8000-000000000009" }] }, draft)).toEqual([]);
+    expect(sameCustomerProposals({ ...view, currentIds: { bindingId: T, customerId: A, payingPartyId: A, siteId: S } }, draft)).toEqual([]);
   });
 });
