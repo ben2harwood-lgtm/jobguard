@@ -1,4 +1,4 @@
-# 2208 · V2 walk session record
+# 2210 · V2 walk session record
 
 The checked V2 bootstrap applies this migration after 2001. The shared runner
 leaves databases without both the V2 name and the firm policy untouched.
@@ -69,4 +69,4 @@ upload another firm of the tenant made first is still seen and refused.
 Renumbered 2073 -> 2160 on 6 Dec 2026 (register; planner Q118), rebuilt fresh on v2/main with B1B.
 Renumbered 2160 -> 2186 on 7 Dec 2026 after K8 (2176) landed on v2/main. SQL bytes unchanged.
 
-Renumbered 2186 -> 2208 on 8 Dec 2026 after FL-2 (2189) landed on v2/main (register next free). SQL bytes unchanged.
+Renumbered 2186 -> 2210 on 8 Dec 2026 after FL-2 (2189) landed on v2/main (register next free; 2208 went to F1). SQL bytes unchanged.
