@@ -2044,6 +2044,12 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
       ? { ...line, unitPricePence: { value: null, provenance: defaulted("Confirm whether this named work is in scope before quoting") } } : line);
     questions.push(...fieldHolds.map(item => question(item.question)));
   }
+  for (const { index, said } of revisedPriceLines(text, lines.map(line => ({ description: line.description.value, pence: line.unitPricePence.value,
+      count: Number(line.quantity?.value ?? 1) || 1, start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : text.indexOf(line.description.value) })))) {
+    const line = lines[index]!;
+    lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("The price was changed or left unsure; confirm it") } };
+    questions.push(question(revisedPriceQuestion(said, line.description.value)));
+  }
   questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence),
     ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
@@ -2472,3 +2478,158 @@ export function unplacedAmountQuestions(text: string, prices: JobRecordProposal[
     return `You said “${said}” ${found.length} times (source characters ${listed}). Which work is each price for? Confirm them before quoting.`;
   }
 }
+
+// SQ-ST-05 (7 Dec stress test): "Combi boiler swap, £2,600. Hang on, £2,800, it's the bigger model", "seventy pounds or was
+// it ninety, I'll check", "Splashback, ninety quid, hang on, make it a hundred and ten", "Item two again, six hundred and
+// fifteen", "round it to two six", "knock the charger down to nine fifty". A price changed or left unsure after it was
+// said is never kept as the first figure: that row is left open and the builder is asked. Never chosen by guessing.
+const revisedCue = /\b(?:or\s+(?:was\s+it|is\s+it|maybe|say|more\s+like)|i['’]?ll\s+(?:have\s+to\s+)?check|(?:no\s+)?sorry|hang\s+on|hold\s+on|actually|oh\s+wait|wait|make\s+(?:it|that)|i\s+said\s+[\p{L}\d£,. -]{1,40}?\s+but|(?:i['’]?ll\s+)?round\s+(?:it|that)(?:\s+(?:down|up))?\s+to|knock\s+(?:the\s+)?[\p{L}-]+(?:\s+[\p{L}-]+)?\s+down\s+to|going\s+back\s+over\s+it|item\s+[\p{L}\d]+\s+again|no,?\s+it['’]?s)\b/giu;
+const revisedNumber = new RegExp(`(?:£\\s?\\d|\\b\\d{2,}|\\b(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|a\\s+hundred)\\b)`, "iu");
+const newWorkAfterCue = /\b(?:forgot|forgotten|missed|also|another|plus|add(?:ed)?|and\s+(?:the|a|an)\s+[\p{L}-]+\s+(?:is|at|for))\b/iu;
+const revisedFiller = new Set(["the", "and", "for", "off", "now", "its", "it's", "that", "this", "then", "was", "too", "but", "not", "one", "two", "six", "ten", "can", "you", "your", "our", "their", "with", "from", "pound", "pounds", "quid", "grand", "down", "make", "knock", "sorry", "actually", "wait", "said", "say", "all", "just", "also", "fit", "new", "per", "each", "into", "out", "let", "put", "get", "got", "yes", "yeah", "okay", "right", "well", "maybe", "hang", "hold", "check", "price", "call", "round"]);
+export function revisedPriceLines(text: string, rows: readonly { description: string; pence: number | null; count: number; start: number }[]): { index: number; said: string }[] {
+  const found: { index: number; said: string }[] = [];
+  const stops = /[.!?\n;]/u;
+  // #1315 desktop r2 P1-2: a decimal point ("£100.50") is not a sentence stop.
+  const decimal = (at: number) => text[at] === "." && /\d/u.test(text[at - 1] ?? "") && /\d/u.test(text[at + 1] ?? "");
+  const stopAt = [...text.matchAll(/[.!?\n;]/gu)].map(match => match.index).filter(at => !decimal(at));
+  const pieces = (slice: string) => slice.replace(/(?<=\d)\.(?=\d)/gu, "").split(stops).length;
+  const sentenceOf = (at: number) => {
+    let low = 0, high = stopAt.length;
+    while (low < high) { const mid = (low + high) >> 1; if (stopAt[mid]! < at) low = mid + 1; else high = mid; }
+    return { start: low > 0 ? stopAt[low - 1]! + 1 : 0, end: low < stopAt.length ? stopAt[low]! : text.length };
+  };
+  // #1315 desktop r3 P1-1: three-letter names count ("hob", "tap", "bin"); filler words do not.
+  const stem = (words: string) => (words.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(word => !revisedFiller.has(word)).map(word => word.replace(/(?:ing|s)$/u, ""));
+  // #1315 desktop r3 P1-2: a row's words include the room heading said just before it ("Kitchen. Fit door £100").
+  // Worked out once per row (long notes stay linear).
+  const ends = rows.map(line => line.start >= 0 ? line.start + line.description.length : -1);
+  const wordsOf = new Map<number, string[]>();
+  const order = rows.flatMap((line, at) => line.start >= 0 ? [at] : []).sort((a, b) => rows[a]!.start - rows[b]!.start);
+  const position = new Map(order.map((at, place) => [at, place]));
+  const rowWords = (at: number) => {
+    const cached = wordsOf.get(at);
+    if (cached) return cached;
+    const row = rows[at]!;
+    let before = -1;
+    for (const [other, line] of rows.entries()) if (line.start >= 0 && line.start < row.start && ends[other]! > before) before = ends[other]!;
+    const heading = text.slice(Math.max(before, row.start - 60, 0), row.start);
+    const words = [...stem(row.description), ...stem(heading.replace(/^[^.!?\n;]*[.!?\n;]?/u, before < 0 ? "$&" : ""))];
+    wordsOf.set(at, words);
+    return words;
+  };
+  for (const cue of text.matchAll(revisedCue)) {
+    // Linear on long notes: sentence bounds come from stop positions found once, and every slice is capped.
+    const { start: sentenceStart, end: sentenceEnd } = sentenceOf(cue.index);
+    // A cue straight after a semicolon or a run-on stop ("£200;make that £120", "£120.actually") is the written
+    // correction list the older correction reading owns (RT-FIX-17 repair 3); spoken changes follow ". " or ", ".
+    if (/(?:;\s*|[.!?])$/u.test(text.slice(Math.max(0, cue.index - 3), cue.index))) continue;
+    const after = text.slice(cue.index + cue[0].length, Math.min(sentenceEnd, cue.index + cue[0].length + 200));
+    const unsure = /^(?:or|i['’]?ll)/iu.test(cue[0]);
+    // #1315 desktop P2-1: "I'll check the measurements" is not about the price; "I'll check my sheet" is.
+    if (/^i['’]?ll\s+(?:have\s+to\s+)?check/iu.test(cue[0]) && !/^\W*(?:(?:my|the|on|with)\s+)*(?:price|prices|pricing|figure|figures|sheet|notes|list|book|rates?)\b/iu.test(after)
+      && !/\bor\s+(?:was\s+it|is\s+it|maybe|say|more\s+like)\b/iu.test(text.slice(Math.max(sentenceStart, cue.index - 120), cue.index))) continue;
+    // A changed price needs a new figure in the same clause; "or was it…" / "I'll check" is unsure on its own.
+    // Read once per cue and reused (#1315 LATER: one amounts() scan per cue).
+    const afterAmounts = amounts(after.slice(0, 120));
+    if (!unsure && !revisedNumber.test(after) && !afterAmounts.length) continue;
+    // #1315 desktop r2 P2: "Or maybe Tuesday" is unsure about something else; an "or…" cue needs a figure or a price word.
+    if (/^or\b/iu.test(cue[0]) && !revisedNumber.test(after) && !afterAmounts.length && !/\b(?:price|figure|cost|quid|pounds?|grand)\b/iu.test(after)) continue;
+    // The new figure follows the cue closely ("Sorry, three hundred and forty", "No sorry, materials one hundred and sixty").
+    const firstFigure = Math.min(...[after.search(revisedNumber), afterAmounts[0]?.index ?? -1].filter(at => at >= 0));
+    if (!unsure && (after.slice(0, firstFigure).match(/[\p{L}\d'’]+/gu)?.length ?? 0) > 8) continue;
+    // "make it watertight for £250" is work; "make it £450" is a price. The new figure must come straight after.
+    if (/^make\s+/iu.test(cue[0]) && !/^\s*(?:£|\d|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b)/iu.test(after)) continue;
+    // "the first price should be £275" names its target: the existing correction reading owns it.
+    if (/\b(?:first|second|third|fourth|last|previous|earlier|other|both)\b/iu.test(after.slice(0, Math.max(0, after.search(revisedNumber))))) continue;
+    // A discount is SQ-ST-04's, and "like I said" repeats the price.
+    if (/\b(?:off|percent|per\s+cent|discount|like\s+i\s+said|as\s+i\s+said|same\s+as\s+before)\b|%/iu.test(after)) continue;
+    if (newWorkAfterCue.test(after.slice(0, Math.max(0, after.search(revisedNumber))))) continue;
+    // Capped around the cue: a run-on note can be one 50,000-character sentence.
+    const said = text.slice(Math.max(sentenceStart, cue.index - 400), Math.min(sentenceEnd, cue.index + 400)).trim();
+    // Not a price change: a figure for the lot, a total worked out ("that's £475, call it £450"), "same price",
+    // or a count or measure ("it's thirty metres, not forty").
+    // #1315 desktop r3 P1-3: "Knock the kitchen door down to £90 all in" names its row, so "all in" does not make it the lot.
+    // Narrowed (#1315 desktop r4 P2): only a knock-down that names a row ("the kitchen door"), never "it" or "the lot".
+    const namedKnock = /^knock\s+(?:the\s+)?(?!(?:it|that|this|them|everything|lot|all)\b)/iu.test(cue[0]) && !/\b(?:lot|everything|altogether|total)\b/iu.test(after);
+    if (!namedKnock && /\b(?:lot|everything|all\s+told|all\s+in|total|altogether|whole|same\s+price)\b/iu.test(after)
+      || /^(?:(?:i['’]?ll\s+)?round|call\s+it)/iu.test(cue[0]) && /\bthat['’]?s\b/iu.test(text.slice(Math.max(sentenceStart, cue.index - 200), cue.index))
+      || /^\W*(?:it['’]?s\s+|that['’]?s\s+)?(?:\d[\d.,]*|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?)\s+(?:square\s+|linear\s+)?(?:met(?:re|er)s?|m|feet|foot|doors?|tiles?|units?|windows?|radiators?|sockets?|lengths?|rolls?|bags?|hours?|days?|of\s+them|coats?)\b(?!\s*(?:at|for))/iu.test(after)) continue;
+    // "Item two again": the row said as that item; otherwise the priced row said nearest before the cue,
+    // as long as its price was said before the cue too (the cue then changes that price).
+    const item = /^item\s+([\p{L}\d]+)\s+again$/iu.exec(cue[0])?.[1] ?? (/^going\s+back\s+over\s+it$/iu.test(cue[0]) ? /^\s*,?\s*item\s+([\p{L}\d]+)/iu.exec(after)?.[1] : undefined);
+    let index: number | undefined;
+    if (item) {
+      const label = new RegExp(`\\bitem\\s+${item}\\b`, "iu");
+      index = rows.findIndex(line => line.start >= 0 && label.test(text.slice(Math.max(0, line.start - 12), line.start + line.description.length)));
+    } else {
+      // The row said nearest before the cue (priced or not), whose own price is the last figure before the cue.
+      // Rows in source order, found by binary search (linear on long notes).
+      let low = 0, high = order.length;
+      while (low < high) { const mid = (low + high) >> 1; if (rows[order[mid]!]!.start < cue.index) low = mid + 1; else high = mid; }
+      const nearest = low > 0 ? order[low - 1] : undefined;
+      if (nearest === undefined) continue;
+      index = nearest;
+      const near = rows[nearest]!;
+      // "Sorry, doors are £75 a door": the change names other work said earlier, not this row.
+      const named = stem(after.slice(0, Math.max(0, after.search(revisedNumber))) + " " + (near.start < sentenceStart ? text.slice(Math.max(sentenceStart, cue.index - 200), cue.index) : "") + " " + (/^knock\s+(?:the\s+)?(.+?)\s+down\s+to$/iu.exec(cue[0])?.[1] ?? ""));
+      // #1315 desktop P1-1: "Knock the kitchen door down to £90" with a kitchen and a lounge door: the row that says
+      // every named word wins over the nearest one; when no row says them all and several say some, nothing is guessed.
+      // r2 P1-1: names are resolved before the nearest row's own checks, so an unpriced nearest row does not hide them.
+      const earlier = named.length ? order.slice(0, low) : [];
+      const vocabulary = named.length ? new Set(earlier.flatMap(at => rowWords(at))) : new Set<string>();
+      const saidWords = named.filter(word => vocabulary.has(word));
+      // Rounding ("I'll round that down to nineteen hundred") changes the last figure said, never a row named further back.
+      if (saidWords.length && !/^(?:(?:i['’]?ll\s+)?round|call\s+it)/iu.test(cue[0])) {
+        const full = earlier.filter(at => saidWords.every(word => rowWords(at).includes(word)))
+          .sort((a, b) => rows[b]!.start - rows[a]!.start);
+        const some = earlier.filter(at => saidWords.some(word => rowWords(at).includes(word)));
+        if (full.length) index = full.includes(nearest) ? nearest : full[0]!;
+        else if (some.length !== 1 || some[0] !== nearest) continue;
+      }
+      // The cue must follow the nearest row closely (its own or the next sentence).
+      const nearBetween = cue.index - near.start <= 400 ? text.slice(near.start, cue.index) : "";
+      if (!nearBetween || pieces(nearBetween) > 2) continue;
+      const row = rows[index]!;
+      const between = cue.index - row.start <= 600 ? text.slice(row.start, cue.index) : "";
+      // The target's price was said before the cue: the last figure in its own words up to the next row (or the cue).
+      const following = order[(position.get(index) ?? order.length) + 1];
+      const nextStart = following === undefined ? cue.index : Math.min(cue.index, rows[following]!.start);
+      const own = text.slice(row.start, Math.min(nextStart, cue.index));
+      const lastAmount = amounts(own).at(-1);
+      const last = lastAmount?.pence;
+      if (row.pence === null || !between || !lastAmount || last === undefined || last === null || (last !== row.pence && last !== row.pence * row.count)) continue;
+      if (index === nearest && revisedNumber.test(between.slice(lastAmount.index + lastAmount.text.length))) continue;
+    }
+    if (index === undefined || index < 0 || rows[index]!.pence === null) continue;
+    // A repeat of the same price ("Item one again, that's three fifty for the doors") changes nothing.
+    const sayAgain = afterAmounts.filter(amount => !/\bnot\s*$/iu.test(after.slice(0, amount.index))).map(amount => amount.pence);
+    const figures = sayAgain.length ? sayAgain : [spokenRunPence(after)];
+    const kept = rows[index]!;
+    if (figures.every(figure => figure === kept.pence || figure === kept.pence! * kept.count)) continue;
+    // The question quotes the row's first price through the change, so the dropped figure stays visible.
+    const from = rows[index]!.start;
+    const quoted = from >= 0 && from <= sentenceStart && cue.index - from <= 300 ? text.slice(from, sentenceEnd).trim()
+      : from >= 0 && from < sentenceStart ? `${text.slice(from, Math.min(from + 150, sentenceStart)).trim()} … ${said}` : said;
+    if (!found.some(entry => entry.index === index)) found.push({ index, said: quoted });
+  }
+  return found;
+}
+// "nineteen fifty", "three forty", "six hundred and fifteen": the first run of number words as pounds, or undefined.
+const unitWord = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+function spokenRunPence(said: string): number | undefined {
+  const run = /(?:\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|and|a)\b[\s-]*)+/iu.exec(said)?.[0].trim().replace(/[\s-]+and$/iu, "");
+  if (!run) return undefined;
+  const whole = spokenPounds(run);
+  if (whole !== null && whole !== undefined) return Math.round(Number(whole) * 100);
+  const [head, ...tail] = run.toLowerCase().split(/[\s-]+/u);
+  const rest = tail.length ? spokenPounds(tail.join(" ")) : null;
+  const lead = unitWord.indexOf(head!) + 1 || (/^(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)$/u.test(head!) ? ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"].indexOf(head!) + 10 : 0);
+  return lead && rest !== null && rest !== undefined && Number(rest) < 100 ? (lead * 100 + Number(rest)) * 100 : undefined;
+}
+// #1315 pre-review P1-1: a question is at most 500 characters in both schemas, so the quote is cut first.
+export const revisedPriceQuestion = (said: string, description: string) => {
+  const named = description.slice(0, 160);
+  const room = 500 - `A spoken correction was made: “”. Confirm the price for “${named}”.`.length;
+  return `A spoken correction was made: “${said.length > room ? `${said.slice(0, room - 1)}…` : said}”. Confirm the price for “${named}”.`;
+};
