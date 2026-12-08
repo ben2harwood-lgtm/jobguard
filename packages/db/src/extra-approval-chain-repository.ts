@@ -76,7 +76,7 @@ export const approveExtraStepV1 = z.object({ version: z.literal("approve-extra-s
 export const rejectExtraV1 = z.object({ version: z.literal("reject-extra.v1"), ...common, ...bound, reasonCode: reason }).strict();
 /** EP-CC-S2b: one of the seven rejection reasons and an optional note (1..500 characters). The client never gives an amount. */
 export const rejectionReasons = rejectionReasonsV1;
-/** The same rule as app.xa_rejection_note_valid (0788); defined in core so the HTTP adapters share it without loading the database package. */
+/** The same rule as app.xa_rejection_note_valid (0804); defined in core so the HTTP adapters share it without loading the database package. */
 export const rejectionNote = rejectionNoteV1;
 /** The extra is named too: a request of another extra on the same job is NOT_FOUND. */
 export const rejectExtraV2 = z.object({ version: z.literal("reject-extra.v2"), ...common, extraId: uuid, ...bound, reasonCode: z.enum(rejectionReasons), note: rejectionNote.optional() }).strict();

@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-tidy": {
+      "branches": [
+        "claude/ep-tidy-s2upkz"
+      ],
+      "note": "#1305 and #1313 Neon LATER: rejection-note comments name 0804 (not 0788) as the SQL rule; drop the unused lastAudit query and the redundant audit_event exemption in the no-scheduler test. Comments and test only.",
+      "allow": [
+        "packages/core/src/extra-commercial-reads.ts",
+        "packages/db/src/extra-approval-chain-repository.ts",
+        "packages/db/test/extra-no-scheduler.integration.test.ts"
+      ]
+    }
+  }
+}
