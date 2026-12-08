@@ -10869,8 +10869,10 @@ async function df11Money(job, { invoiceDay, paidDay, billDay, hostile }) {
 
 test("V2-DF-11 accounts export: each builder downloads only their own firm's money, for the dates asked, formula-safe", async () => {
   const hostile = "=HYPERLINK(\"http://df11.invalid\")";
-  const firmA = await pxAcceptedJob();
-  const firmB = await pxAcceptedJob(undefined, undefined, "second-builder");
+  // Live jobs: the money and supplier rows' own guards refuse a job that hasn't started.
+  const live = async localPart => ({ draftJob: (await pxLiveJob(undefined, undefined, localPart)).jobId, ...await signIn(localPart) });
+  const firmA = await live("builder");
+  const firmB = await live("second-builder");
   const a = await df11Money(firmA.draftJob, { invoiceDay: "2026-11-03", paidDay: "2026-11-09", billDay: "2026-11-04", hostile });
   const b = await df11Money(firmB.draftJob, { invoiceDay: "2026-11-05", paidDay: "2026-11-10", billDay: "2026-11-06", hostile: "Fictional B" });
   const download = async (cookies, kind, format, from = "2026-11-01", to = "2026-11-30") => {
