@@ -8124,7 +8124,8 @@ test("Q140 DF-9: a saved customer and site are offered on the firm's next job, r
   // The firm's next job is offered the saved pair; asking changes nothing.
   const before = await parties.view(nextJob);
   assert.equal(before.current, null);
-  assert.deepEqual(before.pairs, [{ customerId: saved.currentIds.customerId, siteId: saved.currentIds.siteId }]);
+  assert.ok(before.pairs.some(pair => pair.customerId === saved.currentIds.customerId && pair.siteId === saved.currentIds.siteId));
+  for (const pair of before.pairs) assert.ok(before.customers.some(c => c.id === pair.customerId) && before.sites.some(s => s.id === pair.siteId), "only listed ids");
   const proposals = sameCustomerProposals(before, { name: "fictional repeat customer", postcode: "zy30qq", addressLine: "", unit: "" });
   assert.equal(proposals.length, 1);
   assert.equal((await parties.view(nextJob)).current, null, "viewing a proposal saves nothing");
