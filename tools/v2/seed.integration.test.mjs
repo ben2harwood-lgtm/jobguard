@@ -4715,6 +4715,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const firmResolver = async () => (await admin.query(
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure")).rows[0].prosrc;
   const resolver = await firmResolver();
+  const hiddenRule = async () => (await admin.query(
+    "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure")).rows[0].prosrc;
+  const hidden = await hiddenRule();
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -4723,6 +4726,10 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
+  // Q74 B1's 2207 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
+  // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2207_v2_terms_event_firm.sql", import.meta.url), "utf8"));
+  assert.equal(await hiddenRule(), hidden);
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policy(), before, "2135 reruns without change");
