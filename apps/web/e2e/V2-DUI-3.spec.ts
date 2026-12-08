@@ -187,6 +187,9 @@ test("V2-DUI-3: zero and many held signals have identical unlocked and incomplet
       await expectInvoiceRefusal(contextPage, jobId, "FINAL_CHECK_NOT_COMPLETE");
       const pending = await jsonResult(contextPage.request.get(`/api/jobs/${jobId}/final-check`), "Read incomplete check");
       expect(pending).toMatchObject({ state: "pending", items: [] });
+      // Read the view only once the reveal has finished loading; a mid-load read is just the heading.
+      await expect(reveal(contextPage)).toHaveAttribute("aria-busy", "false");
+      await expect(reveal(contextPage).getByRole("button", { name: "Run the final check (practice)", exact: true })).toBeVisible();
       const after = await reveal(contextPage).innerText();
       snapshots.push({ before, after });
       if (!hasSignals) {
