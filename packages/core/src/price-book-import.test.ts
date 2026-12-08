@@ -179,3 +179,34 @@ describe("V2-Q127 price list import: reading the list", () => {
     ], rates).map(line => line.unitPricePence)).toEqual([6500, 1080, 20000]);
   });
 });
+
+describe("V2-Q127 follow-up (second pre-review P2s on #1335)", () => {
+  const problem = (text: string) => { const p = previewPriceList(text, { kind: "material", trade: "Plumbing" }); return p.ok ? "ok" : p.problem; };
+  it("refuses a price or markup heading whose note changes what the numbers mean", () => {
+    for (const heading of ["Price (p)", "Price (pence)", "Price (per 100)", "Price (EUR)", "Price €", "Cost ($)", "Rate (per pack of 10)"])
+      expect(problem(`Name,Unit,${heading}\nCopper pipe,m,6500`), heading).toBe("heading_note");
+    for (const heading of ["Markup (£)", "Markup £", "Markup (per unit)"])
+      expect(problem(`Name,Unit,Price,${heading}\nCopper pipe,m,4.20,5`), heading).toBe("heading_note");
+  });
+  it("still reads the plain notes: (£), (ex VAT), (net), (each), (%)", () => {
+    for (const heading of ["Price (£)", "Cost (£)", "Price (ex VAT)", "Price (£ ex VAT)", "Price (net)", "Price (each)"])
+      expect(problem(`Name,Unit,${heading}\nCopper pipe,m,4.20`), heading).toBe("ok");
+    expect(ready(rowsOf("Name,Unit,Price (£),Markup (%)\nCopper pipe,m,4.20,15", { kind: "material", trade: "Plumbing" }))[0]?.markupBasisPoints).toBe(1500);
+  });
+  it("asks about a markup under 1 with no % sign, never reading 0.2 as 0.2% or 20%", () => {
+    const rows = rowsOf("Name,Unit,Price,Markup\nCopper pipe,m,4.20,0.2\nFlux,tin,6,0.2%\nSolder,reel,9,20\nTape,roll,1,0", { kind: "material", trade: "Plumbing" });
+    expect(open(rows)).toEqual([{ line: 2, reasons: ["“0.2” could mean 0.2% or 20%. Write it with a % sign."] }]);
+    expect(ready(rows).map(rate => [rate.name, rate.markupBasisPoints])).toEqual([["Flux", 20], ["Solder", 2000], ["Tape", 0]]);
+  });
+  it("reads a very long heading line quickly and still finds VAT in it", () => {
+    const long = "Price " + "with words ".repeat(18_000);
+    const started = performance.now();
+    expect(problem(`Name,Unit,${long}\nCopper pipe,m,4.20`)).toBe("no_price_column"); // read once, not a price heading
+    expect(problem(`Name,Unit,${long} vat\nCopper pipe,m,4.20`)).toBe("price_includes_vat");
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(problem("Name,Unit,Price inc VAT\nCopper pipe,m,4.20")).toBe("price_includes_vat");
+    expect(problem("Name,Unit,Price VAT included\nCopper pipe,m,4.20")).toBe("price_includes_vat");
+    expect(problem("Name,Unit,Gross cost\nCopper pipe,m,4.20")).toBe("price_includes_vat");
+    expect(problem("Name,Unit,Price ex VAT\nCopper pipe,m,4.20")).toBe("ok");
+  });
+});
