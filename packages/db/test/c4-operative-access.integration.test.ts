@@ -527,7 +527,7 @@ it("0802: revoking an identity session with no linked practice session commits a
   expect((await db.owner.query("SELECT count(*)::int n FROM control_plane.contractor_practice_session WHERE revoked_at IS NOT NULL")).rows[0].n).toBe(before);
 });
 
-it("C4b lock order (0804): sign-out-everywhere locks the linked practice session before it seals its audit, not at commit", async () => {
+it("C4b lock order (0806): sign-out-everywhere locks the linked practice session before it seals its audit, not at commit", async () => {
   const o = await member(), a = await add(o, "A");
   const r = await redeemLinked(a.code.selector, a.code.secret);
   const practice = (await db.owner.query("SELECT p.session_id FROM identity.operative_site_session l JOIN control_plane.contractor_practice_session p ON p.session_digest=l.practice_session_digest WHERE l.identity_session_id=$1", [r.session])).rows[0].session_id as string;
@@ -561,12 +561,12 @@ async function practiceHeldBeforeCommit(identitySession: string, step: (c: PoolC
     await c1.query("COMMIT");
   } catch (e) { await c1.query("ROLLBACK").catch(() => undefined); throw e; } finally { c1.release(); }
 }
-it("C4b lock order (0804): member removal also holds the linked practice session before COMMIT", async () => {
+it("C4b lock order (0806): member removal also holds the linked practice session before COMMIT", async () => {
   const o = await member(), a = await add(o, "A"), r = await redeemLinked(a.code.selector, a.code.secret);
   await practiceHeldBeforeCommit(r.session!, c => c.query("SELECT identity.member_remove($1,$2,$3)", [o.digest, o.tenant, a.result.membershipId]));
   expect(await sitePractice(r.site!)).toEqual([]);
 });
-it("C4b lock order (0804): turning on SSO-required holds the linked practice session before COMMIT (pre-review P1)", async () => {
+it("C4b lock order (0806): turning on SSO-required holds the linked practice session before COMMIT (pre-review P1)", async () => {
   const o = await member(), a = await add(o, "A"), r = await redeemLinked(a.code.selector, a.code.secret);
   // The trigger function an SSO-required insert fires, on a synthetic one-connection table (as in the SSO test above).
   await practiceHeldBeforeCommit(r.session!, async c => {

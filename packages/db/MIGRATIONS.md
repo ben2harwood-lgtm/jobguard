@@ -1562,12 +1562,12 @@ check. A `retryable` client-approval send noticed lost authority only after its 
 pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactivation-access` G5/G7, and
 `extra-approval-chain` LATER-SAFETY-36. Contract: `docs/contracts/access-removal-v1.md`. Forward fix only.
 
-### 0804 — C4b lock order: sign-out-everywhere cannot deadlock a practice revoke (Enterprise R1 C, RED identity)
+### 0806 — C4b lock order: sign-out-everywhere cannot deadlock a practice revoke (Enterprise R1 C, RED identity)
 
-`0804_operative_site_lock_order.sql` replaces `identity.operative_revoke_access` and `identity.operative_codes_on_sso`
+`0806_operative_site_lock_order.sql` replaces `identity.operative_revoke_access` and `identity.operative_codes_on_sso`
 (same signatures, owners and ACLs). Before either revokes operative identity sessions, it locks every live
 contractor practice session linked to them (0798), in `session_id` order. `identity.operative_sign_out_everywhere` seals its own audit after
-that call, and 0798's deferred trigger revokes the practice sessions only at COMMIT, so before 0804 the audit head
+that call, and 0798's deferred trigger revokes the practice sessions only at COMMIT, so before 0806 the audit head
 was locked before the practice rows. A concurrent contractor practice revoke locks the practice row first and
 then the audit head, so the two could deadlock and roll one back. Member removal, contractor revocation and SCIM
 deactivation reach the first routine; the SSO-required, SSO emergency and SCIM enable commands (which also seal an
