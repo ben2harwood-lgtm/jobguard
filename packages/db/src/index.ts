@@ -290,3 +290,5 @@ export { V2InboundMailRepository, InboundMailError, requireV2Inbound } from "./v
 export * from "./v2-stock-repository.js";
 // V2-DV1: diary notes the customer can see.
 export * from "./v2-diary-share-repository.js";
+// V2-DF-11: accounts CSV export for Xero or QuickBooks.
+export * from "./v2-accounts-export.js";
