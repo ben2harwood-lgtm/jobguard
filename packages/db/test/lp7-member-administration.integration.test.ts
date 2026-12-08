@@ -213,7 +213,8 @@ it.each([undefined,"read_only"])("refuses pending invitations and queued owner s
   expect((await db.owner.query("SELECT status FROM app.action_outbox WHERE tenant_id=$1 AND id=$2",[b.tenant,control])).rows[0].status).toBe("succeeded");
   await executor.execute(verifiedTenantContextForQueuedJob(b.tenant),outbox);
   expect(deliver).not.toHaveBeenCalled();
-  expect((await db.owner.query("SELECT status FROM app.action_outbox WHERE tenant_id=$1 AND id=$2",[b.tenant,outbox])).rows[0].status).toBe("pending");
+  // C2 (0805): a removed owner's queued send can never run, so the next claim cancels it; a role change leaves it pending (not delivered).
+  expect((await db.owner.query("SELECT status FROM app.action_outbox WHERE tenant_id=$1 AND id=$2",[b.tenant,outbox])).rows[0].status).toBe(role===undefined?"cancelled":"pending");
   expect((await db.owner.query("SELECT count(*)::int n FROM app.action_attempt WHERE tenant_id=$1 AND action_id=$2",[b.tenant,outbox])).rows[0].n).toBe(0);
   expect((await db.owner.query("SELECT role FROM app.membership WHERE tenant_id=$1 AND identity_user_id=$2",[b.tenant,acceptedPerson])).rows[0].role).toBe("finance");
   expect((await db.owner.query("SELECT accepted_at FROM identity.invitation WHERE id=$1",[acceptedInvitation])).rows[0].accepted_at).not.toBeNull();

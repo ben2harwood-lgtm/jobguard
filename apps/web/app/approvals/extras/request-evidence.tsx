@@ -9,6 +9,8 @@ type Answer = { extraId: string; requests: Request[] };
 const roleWords: Record<string, string> = { origin_photo: "Photo from site", resident_confirmation: "Resident's confirmation", basis_evidence: "Evidence for the price" };
 const rejectionWords: Record<string, string> = { not_agreed: "Not agreed", price_too_high: "Price too high", quantity_disputed: "Quantity disputed", included_in_rate: "Included in the rate",
   already_on_order: "Already on the order", insufficient_evidence: "Not enough evidence", not_authorised_work: "Work not authorised" };
+// The evidence_invalidation reason codes (0015), in plain words.
+const invalidationWords: Record<string, string> = { object_revoked: "the file was withdrawn", verification_invalid: "its check failed", wrong_subject: "it shows something else" };
 const target = { minHeight: 44, minWidth: 44, maxWidth: "100%" };
 
 export function RequestEvidence({ jobId, extraId, requestId }: { jobId: string; extraId: string; requestId: string }) {
@@ -39,7 +41,7 @@ export function RequestEvidence({ jobId, extraId, requestId }: { jobId: string; 
       : <><p>Evidence recorded when this request opened (it cannot change afterwards):</p>
         <ol className={styles.steps} data-testid="request-evidence-items">{shown.evidence.items.map(i => <li key={i.ordinal} data-role={i.role}>
           {roleWords[i.role] ?? i.role} <span title={i.sha256}>(fingerprint {i.sha256.slice(0, 12)})</span>
-          {i.invalidated && <strong data-testid="request-evidence-invalidated"> No longer valid as evidence ({i.invalidated.reasonCode}, {new Date(i.invalidated.invalidatedAt).toLocaleDateString("en-GB")}). Check before relying on it.</strong>}
+          {i.invalidated && <strong data-testid="request-evidence-invalidated"> No longer valid as evidence ({invalidationWords[i.invalidated.reasonCode] ?? i.invalidated.reasonCode}, {new Date(i.invalidated.invalidatedAt).toLocaleDateString("en-GB")}). Check before relying on it.</strong>}
         </li>)}</ol></>}
     {earlier.length > 0 && <div data-testid="request-evidence-rejections"><p>Earlier requests for this extra were rejected:</p>
       <ul>{earlier.map(r => <li key={r.requestId}>Request {r.requestRevision}: {r.rejection?.reasonCode ? rejectionWords[r.rejection.reasonCode] ?? r.rejection.reasonCode : "no reason recorded"}{r.rejection?.note ? <>. Note: <q>{r.rejection.note}</q></> : null}</li>)}</ul>

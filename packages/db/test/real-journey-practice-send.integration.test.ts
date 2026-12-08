@@ -157,6 +157,13 @@ it.each(["recipient", "content_hash", "revoked_at"])("executor refuses changed %
       [f.input.documentId, field === "recipient" ? '["changed@fictional.invalid"]' : "0".repeat(64)]);
     return saved;
   });
+  if (field === "revoked_at") {
+    // EP-C2 (0805): a revoked authorization cancels the queued send at claim, so issue settles as cancelled, never delivered.
+    expect(await f.app.issue(f.jobId, f.input)).toMatchObject({ status: "cancelled", attempts: 0, receiptCount: 0 });
+    expect(await f.app.deliveryView(f.jobId)).toMatchObject({ status: "cancelled", attempts: 0, receiptCount: 0 });
+    expect((await effects(f))[0]).toMatchObject({ status: "cancelled", attempts: 0, sends: 1, deliveries: 0 });
+    return;
+  }
   await expect(f.app.issue(f.jobId, f.input)).rejects.toThrow("FAKE_EXECUTOR_DID_NOT_ADVANCE");
   expect(await f.app.deliveryView(f.jobId)).toMatchObject({ status: "queued", attempts: 0, receiptCount: 0 });
   expect((await effects(f))[0]).toMatchObject({ sends: 1, deliveries: 0 });

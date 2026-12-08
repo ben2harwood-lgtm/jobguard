@@ -474,6 +474,14 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const clientRateSql = await readFile(new URL("../migrations/0803_extra_client_rate_basis.sql", import.meta.url), "utf8");
   for (const match of clientRateSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // 0804 succeeds the 0788 rejection note check (the core rule: Unicode blanks, zero-width-only notes and U+061C refused); catalogue metadata is checked above.
+  const noteFloorSql = await readFile(new URL("../migrations/0804_extra_rejection_note_floor.sql", import.meta.url), "utf8");
+  for (const match of noteFloorSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // EP-C2 (0805) supersedes app.claim_worker_action (removal checks before the backoff); catalogue metadata is in the 0805 proof.
+  const accessRemovalSql = await readFile(new URL("../migrations/0805_access_removal_claim.sql", import.meta.url), "utf8");
+  for (const match of accessRemovalSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // C4b lock order (0804) succeeds identity.operative_revoke_access (locks linked practice sessions before revoking); catalogue metadata is checked above.
   const operativeLockSql = await readFile(new URL("../migrations/0804_operative_site_lock_order.sql", import.meta.url), "utf8");
   for (const match of operativeLockSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))

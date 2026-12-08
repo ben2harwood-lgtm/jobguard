@@ -1511,6 +1511,14 @@ tenant-wide admin, last 7 days; `inboundRejected` for finance). `app.connector_e
 Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke the
 grants while keeping the rows.
 
+### 0804 — rejection note rule matches the core rule (Enterprise R1 F, RED approval input check)
+
+`0804_extra_rejection_note_floor.sql` replaces `app.xa_rejection_note_valid` (0788) with the same signature, owner, search path,
+volatility and ACL (owner only). The database now refuses what `rejectionNoteV1` in `@jobguard/core` refuses (#1274): a note that is
+only Unicode whitespace (JavaScript's `\s` set, including U+00A0, U+2000-U+200A, U+202F, U+3000, U+FEFF) and zero-width characters
+(U+200B-U+200D, U+2060), and any note carrying U+061C, besides the 0788 controls and bidirectional marks. Still 1..500 code points.
+Existing notes are immutable and not rechecked. Forward fix only: a corrective migration can restore the 0788 body.
+
 ### 0798 — C4b operative site session (Enterprise R1 C, RED identity)
 
 `0798_operative_site_session.sql` lets a phone that redeemed an operative access code (0792) use the contractor
@@ -1538,6 +1546,21 @@ so no code is reissued after the company's operative entitlement ends. `identity
 sends 1..1000). `identity.operative_site_session_end` (0798's deferred trigger) returns at once when the revoked identity
 session has no linked practice session, before taking any lock. Forward fix only: a corrective migration can restore the
 0797/0798 bodies.
+
+### 0805 — EP-C2 access removal: queued work that can never run is cancelled (Enterprise R1 C, RED)
+
+`0805_access_removal_claim.sql` replaces `app.claim_worker_action` only, with the same signature, owner,
+ACL and config. Right after the status step, and before the backoff and the author lookup:
+- a client-approval send first runs `app.xc_cancel_authority_loss`, unchanged in effect;
+- any action whose authorization is revoked or expired is cancelled with `AUTHORIZATION_REVOKED` and the
+  existing `outbox.authorization_revoked` worker audit;
+- so is any action, other than a client-approval send, whose authorizing membership is revoked, expired or
+  contractor-revoked.
+
+Before 0805, such work stayed `pending` for ever, because the author lookup returned before the expiry
+check. A `retryable` client-approval send noticed lost authority only after its backoff. Three tests that
+pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactivation-access` G5/G7, and
+`extra-approval-chain` LATER-SAFETY-36. Contract: `docs/contracts/access-removal-v1.md`. Forward fix only.
 
 ### 0804 — C4b lock order: sign-out-everywhere cannot deadlock a practice revoke (Enterprise R1 C, RED identity)
 
