@@ -53,3 +53,16 @@ export const logSiteExtraV4 = logSiteExtraV3.extend({
 }).strict();
 export type LogSiteExtraV4 = z.infer<typeof logSiteExtraV4>;
 export const siteExtraLoggedV4 = siteExtraLoggedV3.extend({ version: z.literal("site-extra-logged.v4") }).strict();
+
+/** C4c (plan #1290): a practice photo for the contractor site screen of any synthetic company, under the contractor practice
+ * session. Same text rules as the log bodies, so the returned shown hash is the one the log recomputes. */
+export const sitePhotoRequestV1 = z.object({
+ version: z.literal("site-photo-request.v1"), jobId: uuid, description: logSiteExtraV1.shape.description, note: logSiteExtraV1.shape.note,
+}).strict();
+export type SitePhotoRequestV1 = z.infer<typeof sitePhotoRequestV1>;
+/** Same fields as the Northside demo's `northside-photo.v1`, under its own name so the two never mix. */
+export const sitePhotoV1 = z.object({
+ version: z.literal("site-photo.v1"), environment: z.literal("synthetic_demo"), realExternalActions: z.literal(0),
+ photoEvidenceId: uuid, photoSha256: lowerHash, shownContentSha256: lowerHash,
+}).strict();
+export type SitePhotoV1 = z.infer<typeof sitePhotoV1>;

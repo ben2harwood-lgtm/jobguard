@@ -1,7 +1,5 @@
 import "server-only";
-import { createHash, randomInt } from "node:crypto";
 import type { Pool } from "pg";
-import { deflateSync } from "node:zlib";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -57,12 +55,5 @@ export function failure(error: unknown) {
 /** Persistent generated originals shared by capture and bundle checks. */
 export const practiceStorage = (context: VerifiedTenantContext, jobId: string, pool = syntheticPool()) => NorthsidePhotoStorage.forTenant(pool, context, jobId);
 export const evidenceService = (context: VerifiedTenantContext, jobId: string, pool = syntheticPool()) => new EvidenceService(pool, practiceStorage(context, jobId, pool));
-/** A complete 1x1 PNG whose pixel bytes depend on the seed, so each practice photo has its own SHA-256. */
-export function practicePng(): { bytes: Uint8Array; sha256: string } {
-  const seed = randomInt(0, 65536);
-  const crc = (bytes: Buffer) => { let value = 0xffffffff; for (const byte of bytes) { value ^= byte; for (let i = 0; i < 8; i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0); } return (value ^ 0xffffffff) >>> 0; };
-  const chunk = (type: string, data: Buffer) => { const name = Buffer.from(type), out = Buffer.alloc(data.length + 12); out.writeUInt32BE(data.length); name.copy(out, 4); data.copy(out, 8); out.writeUInt32BE(crc(Buffer.concat([name, data])), 8 + data.length); return out; };
-  const header = Buffer.alloc(13); header.writeUInt32BE(1, 0); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 2;
-  const bytes = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.from([0, seed & 255, (seed >> 8) & 255, 40]))), chunk("IEND", Buffer.alloc(0))]);
-  return { bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
-}
+/** Moved to @jobguard/db (C4c), so the contractor site-photo route and this demo route make the same practice photo. */
+export { practicePng } from "@jobguard/db";
