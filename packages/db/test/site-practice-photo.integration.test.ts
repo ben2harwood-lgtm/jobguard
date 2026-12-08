@@ -3,7 +3,7 @@ import { testActorContext } from "./tenant-context-test-utils.js";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { EvidenceService, SiteExtraRepository, SitePracticePhotoError, attachSitePracticePhoto, type AuthenticatedMembership } from "../src/index.js";
-import { cluster, siteFixture, command, v3, shownFor, evidenceCounts, type Cluster, type SiteFixture } from "./site-extra-evidence-fixtures.js";
+import { cluster, siteFixture, command, cancel, v3, shownFor, evidenceCounts, type Cluster, type SiteFixture } from "./site-extra-evidence-fixtures.js";
 let c: Cluster, repo: SiteExtraRepository;
 beforeAll(async () => { c = await cluster(); repo = new SiteExtraRepository(c.runtime); }, 90_000);
 afterAll(async () => { await c?.close(); });
@@ -69,5 +69,12 @@ describe("C4c site practice photo", () => {
   expect(error).toBeInstanceOf(SitePracticePhotoError);
   // The begun upload stays (unusable: no evidence object, so no log can cite it); see the PR body.
   expect((await evidenceCounts(c, f)).evidence_object).toBe(before.evidence_object);
+ }, 120_000);
+ it("[C4c-6] a cancelled work order refuses the photo like logging does, even for a covering supervisor (#1303 Neon LATER)", async () => {
+  const f = await siteFixture(c), supervisor = f.members.supervisor.member;
+  await expect(attach(f, supervisor, f.jobId)).resolves.toMatchObject({ photoEvidenceId: expect.any(String) });
+  await cancel(c, f);
+  await refusedWithoutWrites(f, supervisor, f.jobId);
+  await refusedWithoutWrites(f, f.members.operative.member, f.jobId);
  }, 120_000);
 });
