@@ -35,7 +35,8 @@ describe("RT-FIX-1 description trimming", () => {
       readSpokenJob("redos", text);
       elapsedMs = Math.min(elapsedMs, performance.now() - start);
     }
-    expect(elapsedMs, "5,000 spaces followed by x").toBeLessThan(50);
+    // ~6 ms locally; a loaded CI runner measured 66 ms. The backtracking version takes ~180 ms locally, so 100 ms sits between them.
+    expect(elapsedMs, "5,000 spaces followed by x").toBeLessThan(100);
   });
 
   it("reads 5,000 spaces followed by x in under 2,000 ms", () => {
