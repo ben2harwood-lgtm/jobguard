@@ -14,6 +14,10 @@ describe("RT-FIX-21 speed at the input limit", () => {
     ["6 (repair 4): many 'for' clauses each before a whitespace run", fill("", "for Mr Example" + " ".repeat(400))],
     ["12: repeated total phrases in one clause", fill("", "Kitchen all in £500 and ")],
     ["12: repeated whole-job phrases", fill("", "for the whole job one ")],
+    // #1260 pre-review P1: repeated room-change cue words.
+    ["#1260: repeated cue words", fill("", "moving on ")],
+    ["#1260: repeated back", fill("now ", "back ")],
+    ["#1260: repeated cue words before a room", fill("", "now back to the whole ")],
   ])("%s", (_name, text) => {
     expect(text.length).toBeLessThanOrEqual(50_000);
     for (const read of [parseCaptureFixture, readSpokenJob]) {
