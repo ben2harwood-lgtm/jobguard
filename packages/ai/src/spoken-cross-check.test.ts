@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { extractCaptureFixture } from "./capture.js";
-import { crossCheckProposal, crossCheckQuestion, dailySpendCap, runCrossCheck, type CrossCheckSwitch } from "./spoken-cross-check.js";
+import { CrossCheckCallError, crossCheckProposal, crossCheckQuestion, runCrossCheck, type CrossCheckModel, type CrossCheckSwitch } from "./spoken-cross-check.js";
 import type { JobRecordProposal } from "@jobguard/core";
 
 const ID = "6f1f0c38-4f6e-4e4f-9d6b-3d7a1d0c2b10";
@@ -30,8 +30,10 @@ function onlyOpened(before: JobRecordProposal, after: JobRecordProposal): void {
 
 const gate = (over: Partial<CrossCheckSwitch> = {}): CrossCheckSwitch => ({
   enabled: true, tenantId: PRACTICE, practiceTenantId: PRACTICE, environment: "synthetic_demo",
-  reserve: () => true, settle: () => {}, timeoutMs: 1_000, ...over,
+  reserve: async () => "2026-12-08", settle: async () => {}, timeoutMs: 1_000, ...over,
 });
+const model = (call: CrossCheckModel["call"], worst = 100): CrossCheckModel => ({ worstCostMicroUsd: () => worst, call });
+const answering = (answer: unknown, cost: number | null = 7) => model(async () => ({ answer, costMicroUsd: cost }));
 
 describe("SQ-XCHK cross-check", () => {
   it("keeps a row whose figure the model also heard, and opens one it heard differently", async () => {
@@ -81,7 +83,7 @@ describe("SQ-XCHK cross-check", () => {
     const p = await reader();
     const out = crossCheckProposal(p, note, { version: "sq_xchk_answer_v1", rows: [], unmatched: [{ pence: 35_000, words: "maybe £350" }] });
     expect(out.proposal.lines).toEqual(p.lines);
-    expect(out.proposal.questions.at(-1)!.question.value).toMatch(/no saved row has £350/u);
+    expect(out.proposal.questions.at(-1)!.question.value).toMatch(/no saved row has that price/u);
     const invented = crossCheckProposal(p, note, { version: "sq_xchk_answer_v1", rows: [], unmatched: [{ pence: 12_300, words: "£123 for the loft" }] });
     expect(invented.status).toBe("unchanged");
   });
@@ -133,38 +135,41 @@ describe("SQ-XCHK cross-check", () => {
 
   it("is off by default and practice-only, and any model failure leaves the reader's result", async () => {
     const p = await reader();
-    const hostile = async () => ({ version: "sq_xchk_answer_v1", rows: [{ row: 0, heard: { kind: "none" } }] });
+    const hostile = answering({ version: "sq_xchk_answer_v1", rows: [{ row: 0, heard: { kind: "none" } }] });
     expect((await runCrossCheck(p, note, hostile, gate({ enabled: false }))).reason).toBe("off");
     expect((await runCrossCheck(p, note, null, gate())).reason).toBe("off");
     expect((await runCrossCheck(p, note, hostile, gate({ tenantId: "22222222-2222-4222-8222-222222222222" }))).reason).toBe("not_practice");
     expect((await runCrossCheck(p, note, hostile, gate({ environment: "production" }))).reason).toBe("not_practice");
-    expect((await runCrossCheck(p, note, hostile, gate({ reserve: () => false }))).reason).toBe("daily_cap");
-    const thrown = await runCrossCheck(p, note, async () => { throw new Error("529 overloaded"); }, gate());
+    expect((await runCrossCheck(p, note, hostile, gate({ reserve: async () => null }))).reason).toBe("daily_cap");
+    expect((await runCrossCheck(p, note, hostile, gate({ reserve: async () => { throw new Error("db down"); } }))).reason).toBe("daily_cap");
+    const thrown = await runCrossCheck(p, note, model(async () => { throw new Error("529 overloaded"); }), gate());
     expect(thrown.reason).toBe("model_failed");
     expect(thrown.proposal).toBe(p);
-    const slow = await runCrossCheck(p, note, (_prompt, signal) => new Promise(resolve => signal.addEventListener("abort", () => resolve(null))), gate({ timeoutMs: 20 }));
+    const slow = await runCrossCheck(p, note, model((_prompt, signal) => new Promise(resolve => signal.addEventListener("abort", () => resolve({ answer: null, costMicroUsd: 0 })))), gate({ timeoutMs: 20 }));
     expect(slow.proposal).toBe(p);
+    const failedSettle = await runCrossCheck(p, note, hostile, gate({ settle: async () => { throw new Error("db down"); } }));
+    expect(failedSettle.status).toBe("opened");
   });
 
   it("does not show the model the reader's figures", async () => {
     const p = await reader();
     let seen = "";
-    await runCrossCheck(p, note, async prompt => { seen = prompt.user; return null; }, gate());
+    await runCrossCheck(p, note, model(async prompt => { seen = prompt.user; return { answer: null, costMicroUsd: 1 }; }), gate());
     expect(seen).not.toMatch(/unitPricePence|18000|24000/u);
   });
 
-  it("stops at the daily cap, counts a started call, and resets the next UTC day", () => {
-    let now = new Date("2026-12-08T10:00:00Z");
-    const cap = dailySpendCap(3, 1, () => now);
-    expect(cap.reserve()).toBe(true); cap.settle(true);
-    expect(cap.reserve()).toBe(true); cap.settle(true);
-    expect(cap.reserve()).toBe(true);
-    expect(cap.reserve()).toBe(false);
-    cap.settle(true);
-    expect(cap.spentToday()).toBe(3);
-    expect(cap.reserve()).toBe(false);
-    now = new Date("2026-12-09T00:00:01Z");
-    expect(cap.reserve()).toBe(true);
-    expect(dailySpendCap(0, 1).reserve()).toBe(false);
+  it("books the worst case first, then settles at the reported cost, or the worst case when none is known", async () => {
+    const p = await reader();
+    const runs: [number, number][] = [];
+    const g = gate({ reserve: async worst => { expect(worst).toBe(500); return "2026-12-08"; }, settle: async (_d, worst, actual) => { runs.push([worst, actual]); } });
+    await runCrossCheck(p, note, { ...answering({ version: "sq_xchk_answer_v1", rows: [] }, 42), worstCostMicroUsd: () => 500 }, g);
+    await runCrossCheck(p, note, { ...answering(null, null), worstCostMicroUsd: () => 500 }, g);
+    await runCrossCheck(p, note, model(async () => { throw new CrossCheckCallError(9); }, 500), g);
+    await runCrossCheck(p, note, model(async () => { throw new Error("socket"); }, 500), g);
+    await runCrossCheck(p, note, model((_prompt, signal) => new Promise(resolve => signal.addEventListener("abort", () => resolve({ answer: null, costMicroUsd: 1 }))), 500), gate({ ...g, timeoutMs: 10 }));
+    expect(runs).toEqual([[500, 42], [500, 500], [500, 9], [500, 500], [500, 500]]);
+    let reserved = false;
+    expect((await runCrossCheck(p, note, model(async () => ({ answer: null, costMicroUsd: 0 }), Number.NaN), gate({ reserve: async () => { reserved = true; return "d"; } }))).reason).toBe("cost_unknown");
+    expect(reserved).toBe(false);
   });
 });

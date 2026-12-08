@@ -125,7 +125,8 @@ export function crossCheckProposal(proposal: JobRecordProposal, transcript: stri
     const words = quoted(transcript, said.words);
     // Only a said price the note really holds can raise a question; it never becomes a row.
     if (!words) continue;
-    questions.push(`The note says "${words}", but no saved row has ${pounds(said.pence)}. Which work is this price for?`.slice(0, QUESTION_LIMIT));
+    // The model's amount is not shown: only the note's own words are quoted.
+    questions.push(`The note says "${words}", but no saved row has that price. Which work is it for?`.slice(0, QUESTION_LIMIT));
   }
   if (!opened.length && !questions.length) return { proposal, status: "unchanged", openedRows: [], addedQuestions: 0 };
   const existing = new Set(proposal.questions.map(q => q.question.value));
@@ -153,70 +154,71 @@ export function crossCheckPrompt(proposal: JobRecordProposal, transcript: string
   };
 }
 
+/** What a finished model call returns: its answer and, when the provider reported usage, what it cost. */
+export type CrossCheckReply = { answer: unknown; costMicroUsd: number | null };
+/** Thrown by a model call that failed after the provider may have billed it. */
+export class CrossCheckCallError extends Error {
+  constructor(readonly costMicroUsd: number | null) { super("SQ_XCHK_CALL_FAILED"); }
+}
 /** The model call, supplied by the caller. It must refuse when it cannot run. */
-export type CrossCheckModel = (prompt: { system: string; user: string }, signal: AbortSignal) => Promise<unknown>;
+export type CrossCheckModel = {
+  /** The most this prompt can cost (input at its byte length, output at the token limit). */
+  worstCostMicroUsd: (prompt: { system: string; user: string }) => number;
+  call: (prompt: { system: string; user: string }, signal: AbortSignal) => Promise<CrossCheckReply>;
+};
 
 export type CrossCheckSwitch = {
   enabled: boolean;
   tenantId: string;
   practiceTenantId: string;
   environment: string | undefined;
-  /** Reserves the spend before the call; false means the day's cap is used up. */
-  reserve: () => boolean;
-  /** Settles the reservation once the call has finished (or failed). */
-  settle: (spent: boolean) => void;
+  /** Reserves the worst-case cost against the shared daily cap before the call; null means no room. */
+  reserve: (worstMicroUsd: number) => Promise<string | null>;
+  /** Replaces the reservation with what the call really cost (the worst case when that is unknown). */
+  settle: (reservation: string, worstMicroUsd: number, actualMicroUsd: number) => Promise<void>;
   timeoutMs: number;
 };
 
 /**
  * Runs the cross-check if, and only if, it is switched on for the practice tenant in
- * synthetic_demo and the day's cap has room. Every failure returns the reader's proposal.
+ * synthetic_demo and the day's cap has room for the worst case. Every failure returns the reader's proposal.
  */
 export async function runCrossCheck(proposal: JobRecordProposal, transcript: string, model: CrossCheckModel | null, gate: CrossCheckSwitch): Promise<CrossCheckOutcome> {
   const skip = (reason: string): CrossCheckOutcome => ({ proposal, status: "skipped", openedRows: [], addedQuestions: 0, reason });
   if (!gate.enabled || !model) return skip("off");
   if (gate.environment !== "synthetic_demo" || gate.tenantId !== gate.practiceTenantId) return skip("not_practice");
-  if (!gate.reserve()) return skip("daily_cap");
+  let prompt: { system: string; user: string };
+  let worst: number;
+  try {
+    prompt = crossCheckPrompt(proposal, transcript);
+    worst = Math.ceil(model.worstCostMicroUsd(prompt));
+    if (!Number.isSafeInteger(worst) || worst <= 0) return skip("cost_unknown");
+  } catch { return skip("cost_unknown"); }
+  let reservation: string | null;
+  try { reservation = await gate.reserve(worst); } catch { return skip("daily_cap"); }
+  if (!reservation) return skip("daily_cap");
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let called = false;
+  // Unknown cost counts as the worst case: the provider may still bill a failed call.
+  let spent = worst;
   try {
-    const prompt = crossCheckPrompt(proposal, transcript);
-    called = true;
-    const answer = await Promise.race([
-      model(prompt, controller.signal),
-      new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error("timeout")); }, gate.timeoutMs); }),
+    const reply = await Promise.race([
+      model.call(prompt, controller.signal),
+      new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { reject(new CrossCheckCallError(null)); controller.abort(); }, gate.timeoutMs); }),
     ]);
-    return crossCheckProposal(proposal, transcript, answer);
-  } catch {
+    spent = settled(reply.costMicroUsd, worst);
+    return crossCheckProposal(proposal, transcript, reply.answer);
+  } catch (error) {
+    if (error instanceof CrossCheckCallError) spent = settled(error.costMicroUsd, worst);
     return skip("model_failed");
   } finally {
     if (timer) clearTimeout(timer);
-    gate.settle(called);
+    await gate.settle(reservation, worst, spent).catch(() => {});
   }
 }
 
-/** A per-process, per-UTC-day spend counter in pence. The key's own spend limit is the hard stop. */
-export function dailySpendCap(capPence: number, costPence: number, now: () => Date = () => new Date()) {
-  let day = "";
-  let spent = 0;
-  let held = 0;
-  const today = () => now().toISOString().slice(0, 10);
-  return {
-    reserve(): boolean {
-      const d = today();
-      if (d !== day) { day = d; spent = 0; }
-      if (!(capPence > 0) || spent + held + costPence > capPence) return false;
-      held += costPence;
-      return true;
-    },
-    settle(called: boolean): void {
-      held = Math.max(0, held - costPence);
-      // A call that started is counted even if it failed: the provider may still bill it.
-      if (called && today() === day) spent += costPence;
-    },
-    spentToday: () => (today() === day ? spent : 0),
-  };
+function settled(cost: number | null, worst: number): number {
+  return cost !== null && Number.isSafeInteger(cost) && cost >= 0 ? cost : worst;
 }
 
 /** A stable id for the recorded-answer replay: the same note and rows give the same key. */
