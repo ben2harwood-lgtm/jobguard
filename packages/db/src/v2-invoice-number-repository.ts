@@ -75,10 +75,10 @@ export class InvoiceNumberRunRepository {
         if (!current || current.revision !== command.expectedRevision + 1) throw new InvoiceNumberRunError("INVOICE_NUMBER_RUN_VERSION_CONFLICT");
         return current;
       }
-      const { rows: [{ run }] } = await client.query<{ run: InvoiceNumberRun & { editor: string } }>(
+      const { rows: [row] } = await client.query<{ run: InvoiceNumberRun & { editor: string } }>(
         "SELECT app.v2_set_invoice_number_run($1, $2, $3, $4) AS run",
         [digest(sessionId), command.prefix, command.nextNumber, command.expectedRevision]).catch(typed);
-      const { editor, ...saved } = run!;
+      const { editor, ...saved } = row!.run;
       await appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${editor}`,
         eventType: "v2.invoice_number_run.set", subjectType: "firm_profile",
         subjectRef: (await client.query<{ key: string }>("SELECT app.current_firm_profile_key() AS key")).rows[0]!.key,
