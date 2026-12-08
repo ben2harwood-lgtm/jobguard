@@ -17,6 +17,7 @@ const listProblems: Record<PriceListProblem, string> = {
   price_includes_vat: "Your prices include VAT. Your prices here are before VAT, so paste a list without VAT.",
   vat_column: "Your list has a VAT column, so JobGuard cannot tell if the prices include VAT. Paste prices before VAT, without the VAT column.",
   unclosed_quote: "A quote mark (\") is never closed, so the list could not be read safely. Check the list and paste it again.",
+  heading_note: "A price or markup heading has a note that changes what the numbers mean, such as (p), (per 100), (EUR) or Markup (£). Give prices in pounds per unit and markup in %, then paste again.",
 };
 export function listProblemText(problem: PriceListProblem): string { return listProblems[problem]; }
 
