@@ -34,7 +34,9 @@
         "packages/db/test/migration-proofs/2207_v2_terms_event_firm.proof.json",
         "tools/v2/firm-lock/guard.mjs",
         "packages/db/migration-notes/2201_v2_close_out_authority.md",
-        "packages/db/test/migration-proofs/2201_v2_close_out_authority.proof.json"
+        "packages/db/test/migration-proofs/2201_v2_close_out_authority.proof.json",
+        "packages/db/migration-notes/2203_v2_final_check_photo_namespace.md",
+        "packages/db/test/migration-proofs/2203_v2_final_check_photo_namespace.proof.json"
       ]
     }
   }
