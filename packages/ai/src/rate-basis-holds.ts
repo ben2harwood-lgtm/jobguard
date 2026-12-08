@@ -9,8 +9,11 @@ export type RateBasisHold = { priceStart: number; priceEnd: number; pence: numbe
 const word = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|a\\s+dozen|a\\s+couple(?:\\s+of)?|several|a\\s+few)";
 const count = `(?:\\d{1,4}|${word}(?:[\\s-]+${word}){0,2})`;
 const hedge = "(?:about|around|roughly|maybe|probably|nearly|near\\s+enough|at\\s+least|over|just\\s+over|under)\\s+";
-// After the price: ", there's six of them", "there are about eight", "and there's ten", ", six of them".
-const countAfter = new RegExp(`^\\s*(?:pounds?|quid)?\\s*[,;:-]?\\s*(?:(?:and|but|mind)\\s+)?(?:(?:there['’]?s|there\\s+(?:is|are|were|will\\s+be|['’]ll\\s+be)|there['’]re|we['’]ve\\s+got|they['’]ve\\s+got)\\s+(?:${hedge})?${count}(?![\\s-]*(?:pounds?|quid|p\\b|pence|%|hours?|days?|weeks?))\\b|${count}\\s+of\\s+them\\b)`, "iu");
+// After the price: ", there's six of them", "there are about eight", "and there's ten", ", six of them". The count must end its
+// clause (or be "of them"), so "there's two of us", "two coats", "ten years warranty" and "three of them in the house already"
+// are not a count of the priced items (#1351 pre-review A, P2-1).
+const countEnd = "(?:\\s+of\\s+(?:them|em|['’]em))?(?=\\s*(?:[,.;:!?]|$|(?:and|so|but|then|mate|like)\\b))";
+const countAfter = new RegExp(`^\\s*(?:pounds?|quid)?\\s*[,;:-]?\\s*(?:(?:and|but|mind)\\s+)?(?:(?:there['’]?s|there\\s+(?:is|are|were|will\\s+be|['’]ll\\s+be)|there['’]re|we['’]ve\\s+got|they['’]ve\\s+got)\\s+(?:${hedge})?${count}${countEnd}|${count}\\s+of\\s+(?:them|em|['’]em)(?=\\s*(?:[,.;:!?]|$|(?:and|so|but|then)\\b)))`, "iu");
 // A price for one ("each", "a metre", "per door") is a rate, which the readers already handle.
 const perAfter = /^\s*(?:pounds?|quid)?\s*(?:each|apiece|a\s+piece|per\b|an?\s+(?!hour\b)[\p{L}]+\b(?!\s+(?:job|day))|the\s+(?:metre|meter|m|square|door|unit|one|length|roll))/iu;
 const multiplierDay = "(?:sunday|saturday|weekend|bank\\s+holiday|evening|night|out[\\s-]+of[\\s-]+hours|overtime)s?";
@@ -18,6 +21,13 @@ const multiplierWord = "(?:double|twice|triple|treble|time\\s+and\\s+a\\s+half|h
 const multiplier = new RegExp(`\\b${multiplierWord}\\b[^.!?]{0,60}?\\b${multiplierDay}\\b|\\b${multiplierDay}\\s+(?:rate|price|work)\\b[^.!?]{0,40}?\\b${multiplierWord}\\b`, "iu");
 const hourlyThen = new RegExp(`^[^.!?]{0,90}?\\bthen\\s+(?:£\\s?\\d[\\d,.]*|\\d[\\d,.]*|${word}(?:[\\s-]+${word}){0,3})\\s*(?:pounds?|quid)?\\s*(?:an?|per)\\s+hour\\b`, "iu");
 const callOut = /\b(?:call[\s-]?outs?|first\s+hour)\b/iu;
+
+// #1351 pre-review A, P1-1: a question never passes the 500-character cap; the quoted words are trimmed to fit
+// (and never end on half a surrogate pair).
+const fitQuestion = (said: string, rest: string) => {
+  const excerpt = said.slice(0, Math.max(0, 500 - "You said “".length - rest.length));
+  return `You said “${/[\uD800-\uDBFF]$/u.test(excerpt) ? excerpt.slice(0, -1) : excerpt}${rest}`;
+};
 
 /** Prices whose basis (each or all, a multiplier, an hourly rate after a call-out) is left unsettled. */
 export function rateBasisHolds(text: string, readAmounts: (value: string) => Amount[]): RateBasisHold[] {
@@ -36,14 +46,19 @@ export function rateBasisHolds(text: string, readAmounts: (value: string) => Amo
     while (stop < stops.length && stops[stop]! < amount.index) stop += 1;
     // The sentence the price is said in, but never more than 200 characters back.
     const sentenceStart = Math.max(stop ? stops[stop - 1]! + 1 : 0, amount.index - 200);
-    const said = text.slice(sentenceStart, Math.min(text.length, end + 120)).trim().slice(0, 300);
+    const said = text.slice(sentenceStart, Math.min(text.length, end + 120)).trim();
+    const money = amount.text.trim().slice(0, 80);
+    // #1351 pre-review A, P2-2: a multiplier said before the price counts only when no other price comes between them
+    // ("Sunday work is double, fit new toilet £150 and fit outside light £120" opens the £150 alone).
+    const previousEnd = index ? found[index - 1]!.index + found[index - 1]!.text.length : 0;
+    const multiplierBefore = previousEnd <= sentenceStart && multiplier.test(text.slice(sentenceStart, amount.index));
     let question: string | null = null;
     if (countAfter.test(after)) {
-      question = `You said “${said}”. Is ${amount.text.trim()} for each one or for all of them? Confirm before quoting.`;
-    } else if (multiplier.test(until) || multiplier.test(text.slice(sentenceStart, amount.index))) {
-      question = `You said “${said}”. A different rate (such as double for a weekend) was said, so ${amount.text.trim()} is not kept as the price. Confirm the price before quoting.`;
+      question = fitQuestion(said, `”. Is ${money} for each one or for all of them? Confirm before quoting.`);
+    } else if (multiplier.test(until) || multiplierBefore) {
+      question = fitQuestion(said, `”. A different rate (such as double for a weekend) was said, so ${money} is not kept as the price. Confirm the price before quoting.`);
     } else if (hourlyThen.test(after) && callOut.test(text.slice(sentenceStart, end + 90))) {
-      question = `You said “${said}”. An hourly rate follows the call-out, so ${amount.text.trim()} is not kept as the whole price. Confirm the total before quoting.`;
+      question = fitQuestion(said, `”. An hourly rate follows the call-out, so ${money} is not kept as the whole price. Confirm the total before quoting.`);
     }
     if (question) holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence, question });
   });

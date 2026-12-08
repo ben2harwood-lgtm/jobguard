@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCaptureFixture } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
+import { extractCaptureFixture } from "../capture.js";
 
 // XM-1 (8 Dec 2026 cross-model stress test): a price whose basis is unsettled is never saved as the line total.
 // It only opens the row and asks; no figure is ever worked out.
@@ -32,7 +33,30 @@ describe("XM-1 a price whose basis is unsettled stays open", () => {
     ["a day rate", "Labour is two hundred pounds a day, there's two of us."],
     ["a count of hours, not items", "Paint the hall, three hundred pounds, there's two days in it."],
     ["a measured job priced whole", "Fascias and soffits, 12 metres, two hundred and ten pounds."],
+    // #1351 pre-review A, P2-1: a number after "there's" that is not a count of the priced items.
+    ["two of us", "Paint the hall, £300, there's two of us."],
+    ["two coats", "Paint the hall, £300, there's two coats."],
+    ["years of warranty", "Fit new boiler £2,400, there's ten years warranty."],
+    ["others already there", "Fit new radiator £310, there's three of them in the house already, just this one."],
+    ["steps up to the room", "Fit new toilet £150, and there's six steps up to the bathroom."],
   ])("%s keeps its price", (_name, text) => {
     expect(questions(text).some(question => /for each one or for all|different rate|hourly rate follows/u.test(question))).toBe(false);
+  });
+});
+
+describe("XM-1 questions stay inside the 500-character cap (#1351 pre-review A, P1-1)", () => {
+  const work = "Strip and repaint the long back bedroom wall that has damp patches around the old window frame and the skirting which needs a good sand down first";
+  const money = "nine hundred and ninety nine thousand nine hundred and ninety nine pounds and ninety nine pence";
+  it.each([
+    [`${work} ${money}, double on a Sunday and the customer says Sunday is probably the only day they can do because of work and the kids.`],
+    [`${work} ${money}, that's for the call-out which includes the first hour, then forty five an hour after that until it's done properly`],
+    [`${work} ${money}, there's twenty two of them, and that is all for the back bedroom wall and nothing else at all for now.`],
+  ])("%s", async text => {
+    const asked = questions(text);
+    expect(asked.every(question => question.length <= 500)).toBe(true);
+    await expect(extractCaptureFixture("00000000-0000-4000-8000-000000000001", text, "xm-1")).resolves.toBeDefined();
+  });
+  it("opens only the price after a multiplier said before it", () => {
+    for (const read of Object.values(prices("Sunday work is double, fit new toilet £150 and fit outside light £120."))) expect(read).toContain(12000);
   });
 });
