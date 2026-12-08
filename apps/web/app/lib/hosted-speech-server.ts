@@ -58,7 +58,7 @@ export function sniffAudio(bytes: Uint8Array): "audio/webm" | "audio/ogg" | "aud
   return null;
 }
 
-type NovaWord = { end?: unknown; confidence?: unknown; punctuated_word?: unknown; word?: unknown };
+type NovaWord = { start?: unknown; end?: unknown; confidence?: unknown; punctuated_word?: unknown; word?: unknown };
 type NovaResult = { results?: { channels?: { alternatives?: { transcript?: unknown; words?: NovaWord[] }[] }[] } };
 /** Q134: a figure word heard below this confidence is sent back as unsure; the readers never save a figure citing it. */
 export const UNSURE_WORD_CONFIDENCE = 0.6;
