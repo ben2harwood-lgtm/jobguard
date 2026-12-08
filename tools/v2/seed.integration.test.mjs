@@ -7761,7 +7761,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     if (!shapes.has(table)) {
       const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
           EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
-        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
+        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' AND a.attidentity <> 'a'`, [table]);
       const keys = keysOf[table] ?? [];
       const outside = new Set(keys.filter(({ parent }) => !jobBound.has(parent)).flatMap(({ pairs }) => pairs.map(([child]) => child)));
       const mapped = new Set(columns.filter(c => c.type === "uuid" && !["tenant_id", "job_id"].includes(c.name) && !outside.has(c.name))
