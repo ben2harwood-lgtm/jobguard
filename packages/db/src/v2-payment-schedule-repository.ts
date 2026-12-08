@@ -8,6 +8,7 @@ import { approvalsBeforeDue, initialStageAmounts, paymentScheduleSetV1, paymentS
   type ScheduleFact } from "./v2-payment-schedule.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 import { approvedExtrasTotal } from "./v2-approved-extras.js";
+import { assertFinalAccountOpen } from "./v2-close-out-guard.js";
 
 type DraftRow = { stageIndex: number; draftNo: number; commandId: string; amountPence: string; countedApprovalIds: string[];
   requestDigest: string; recordedAt: Date; withdrawnAt: Date | null; withdrawReason: string | null; extras: string[] | null };
@@ -268,6 +269,8 @@ export class PaymentScheduleRepository {
         return publicDraft(prior);
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
+      // V2-G6 (Q73): once the final account is locked, no new draft can become a second bill. A replay above still returns.
+      await assertFinalAccountOpen(client, context.tenantId, jobId);
       // Desktop Codex P1: a tab still showing an earlier accepted quote can't draft against the one accepted since.
       if (command.quoteRevisionId !== head.revision) throw new PaymentScheduleError("SCHEDULE_STALE");
       const saved = await this.schedule(client, context.tenantId, jobId, head.revision);

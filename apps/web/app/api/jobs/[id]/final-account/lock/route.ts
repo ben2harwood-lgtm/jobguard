@@ -9,7 +9,7 @@ function failure(error: unknown) {
   const denied = practiceFailure(error); if (denied) return denied;
   const code = routeErrorCode(error,"DATABASE_UNAVAILABLE");
   const existingLockId = error !== null && typeof error === "object" && "existingLockId" in error ? error.existingLockId : undefined;
-  return NextResponse.json({ code, ...(existingLockId ? { existingLockId } : {}) }, { status: /ALREADY_LOCKED|IDEMPOTENCY|STALE|SOURCE_CHANGED/u.test(code) ? 409 : 400 });
+  return NextResponse.json({ code, ...(existingLockId ? { existingLockId } : {}) }, { status: /ALREADY_LOCKED|IDEMPOTENCY|STALE|SOURCE_CHANGED|V2_STAGE_DRAFT_OPEN/u.test(code) ? 409 : 400 });
 }
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!await authenticated()) return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401 });

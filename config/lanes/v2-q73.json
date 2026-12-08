@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q73": {
+      "branches": [
+        "claude/project-thread-trp08u-q73"
+      ],
+      "note": "RED money. Q73 close-out guards (PR A of Q74): on the local V2 practice stack only, the final-account lock refuses V2_STAGE_DRAFT_OPEN while a stage draft is live, and a new stage draft refuses FINAL_ACCOUNT_LOCKED after the lock. No migration. Mounts on main-owned files: one guard call in final-account-lock-repository.ts and the lock route's 409 mapping.",
+      "allow": [
+        "apps/api/src/final-account-lock.controller.test.ts",
+        "apps/api/src/final-account-lock.controller.ts",
+        "apps/api/src/payment-schedule.controller.test.ts",
+        "apps/api/src/payment-schedule.controller.ts",
+        "apps/web/app/api/jobs/[id]/final-account/lock/route.ts",
+        "apps/web/app/api/jobs/[id]/payment-schedule/route.ts",
+        "packages/db/src/final-account-lock-repository.ts",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-close-out-guard.test.ts",
+        "packages/db/src/v2-close-out-guard.ts",
+        "packages/db/src/v2-payment-schedule-repository.ts",
+        "packages/db/src/v2-payment-schedule.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

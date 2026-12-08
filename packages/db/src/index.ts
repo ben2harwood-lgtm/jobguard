@@ -249,6 +249,7 @@ export { PaymentScheduleRepository, type PaymentScheduleView } from "./v2-paymen
 export { PaymentScheduleError, paymentScheduleSetV1, stageDraftCommandV1, stageDraftWithdrawCommandV1 } from "./v2-payment-schedule.js";
 // V2-K5A-1: the shared approved-extras total.
 export { approvedExtrasTotal, approvedExtrasTotalSql } from "./v2-approved-extras.js";
+export { assertFinalAccountOpen, assertNoLiveStageDraft } from "./v2-close-out-guard.js";
 // Q06 V2-K9 RAMS draft (separate registration block).
 export { RamsRepository } from "./v2-rams-repository.js";
 export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
