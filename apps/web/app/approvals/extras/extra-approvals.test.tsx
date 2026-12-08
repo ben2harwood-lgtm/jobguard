@@ -1,6 +1,7 @@
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExtraApprovals } from "./extra-approvals";
+import { RequestEvidence } from "./request-evidence";
 
 // Persistent hook slots exercise the rendered controls and handlers, as in customer/extra-approvals.
 const hooks = vi.hoisted(() => ({
@@ -108,6 +109,12 @@ it.each([["logged", "1"], ["logged", "1000"], ["approved", "1"], ["rejected", "1
   form.button().props.onClick!(); await settle();
   expect(form.posts[0]).toMatchObject({ url: `/api/northside/extras/fictional-extra/${state === "logged" ? "price" : "revise"}`, body: { sorCode: "FICTIONAL-B", quantity: Number(quantity) } });
 });
+// #1289 LATER: the evidence read needs job cover (xa_covers surveyor/supervisor/commercial_manager); every other role is refused, so it gets no evidence button.
+it.each([["surveyor", true], ["supervisor", true], ["commercial_manager", true], ["finance", false], ["owner", false], ["admin", false], ["operative", false], ["client_approver", false], ["read_only", false]])("offers the request evidence panel to %s: %s", async (role, shown) => {
+  await mount("approved", role as string);
+  expect(nodes(render()).some(n => n.type === RequestEvidence)).toBe(shown);
+});
+
 it("keeps a revision refusal visible without reporting success", async () => {
   const form = await mount("approved", "surveyor", rates, "INVALID_TRANSITION");
   form.change("qty", "2"); form.button().props.onClick!(); await settle();
