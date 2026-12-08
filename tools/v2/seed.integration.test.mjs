@@ -10900,7 +10900,10 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
   assert.equal(payments.status, 200, payments.text);
   const paymentLines = payments.text.split("\r\n").filter(line => line.includes(a.number));
   assert.deepEqual(paymentLines.map(line => line.split(",")[1]), ['"500.05"', '"-500.05"'], "the payment and its reversal");
-  assert.ok(payments.text.includes('(Bank transfer: \'=HYPERLINK(""http://df11.invalid"")'), "a typed reference can't run as a formula");
+  // The typed reference sits inside the description (so it doesn't start a cell) and no cell starts as a formula.
+  assert.ok(payments.text.includes('(Bank transfer: =HYPERLINK(""http://df11.invalid""))'));
+  const formulaCell = /(?:^|,)"(?:[=+@\t\r]|-(?!\d+\.\d\d"))/mu;
+  for (const file of [invoices, theirs, payments]) assert.doesNotMatch(file.text, formulaCell);
   assert.ok(!payments.text.includes(b.number));
 
   const bills = await download(firmA.cookies, "bills", "xero");
@@ -10908,6 +10911,7 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
   assert.deepEqual(billLines.map(line => line.split('","')[1]), [`B-${a.bill.slice(0, 6)}`], "only the confirmed, ready bill");
   assert.ok(billLines[0].startsWith(`"'=HYPERLINK(""http://df11.invalid"")"`), "the supplier name can't run as a formula");
   assert.ok(billLines[0].includes('"45.99"'));
+  assert.doesNotMatch(bills.text, formulaCell);
   assert.ok(!bills.text.includes(b.bill.slice(0, 6)), "firm B's bill is never in firm A's file");
 
   // The dates asked are the dates given: a range that ends before the invoice leaves it out.
