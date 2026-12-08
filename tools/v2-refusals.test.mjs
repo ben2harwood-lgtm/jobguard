@@ -18,11 +18,11 @@ function requests(refusal = refused, calls = []) {
 }
 const check = request => assertBuilderRouteRefuses({ request, signIn: sessions(), route });
 
-test("SX fixed list binds all fifteen GETs, retaining direct API transport", () => {
+test("SX fixed list binds all fourteen GETs, retaining direct API transport", () => {
   const routes = bindBuilderRoutes({ jobId: "saved-id", tenantId: "practice-id" });
-  assert.equal(builderGetRoutes.length, 15);
+  assert.equal(builderGetRoutes.length, 14);
   assert.ok(routes.every(route => !route.path.includes("{")));
-  assert.deepEqual(routes.map(route => route.transport), [...Array(8).fill(undefined), "api", "api", undefined, undefined, undefined, undefined, undefined]);
+  assert.deepEqual(routes.map(route => route.transport), [...Array(8).fill(undefined), "api", "api", undefined, undefined, undefined, undefined]);
   assert.equal(routes[0].path, "/api/jobs?tenantId=practice-id");
   assert.equal(routes[9].optional, true);
   for (const route of [...routes.slice(0, 9), ...routes.slice(10)]) assert.equal(route.optional, undefined);

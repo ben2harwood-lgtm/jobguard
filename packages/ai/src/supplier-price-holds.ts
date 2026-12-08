@@ -1,0 +1,79 @@
+// XM-6 (8 Dec 2026 cross-model stress test): a supplier's price or a material the builder isn't charging for is never
+// saved as the price of the work. Both readers hold such an amount open and ask; no figure is ever worked out.
+//   "Wickes want sixty quid for the tap but I'll do you the supply and fit for ninety five"
+//   "Bonding bags are eleven pounds at the merchant, not charging you for those separately"
+//   "Screwfix faceplates are three quid, that's their price not mine"
+type Amount = { text: string; index: number; pence: number | null };
+export type SupplierPriceHold = { priceStart: number; priceEnd: number; pence: number; question: string };
+
+const supplier = "(?:screwfix|wickes|b\\s?&\\s?q|b\\s+and\\s+q|howdens|magnet|currys|argos|ikea|toolstation|travis\\s+perkins|jewsons?|plumb\\s+cent(?:er|re)|city\\s+plumbing|topps\\s+tiles|wren|selco|homebase|the\\s+(?:merchants?|suppliers?|builders['’]?\\s+merchants?)|(?:the\\s+)?trade\\s+(?:counter|price))";
+// A supplier said as the one with the price: "Wickes want", "B&Q is", "Howdens quoted me", "Argos price was",
+// or a supplier's item priced straight after it: "Screwfix caulk is £8", "the IKEA ones at £9".
+const supplierPrice = new RegExp(`\\b${supplier}(?:['’]s)?\\s+(?:(?:price|prices|cost)\\s+)?(?:has|have|had|want|wants|wanted|sell|sells|charge|charges|quoted?(?:\\s+me)?|do|does|did|is|are|was|were|list|lists|price)\\b[^.!?;]{0,80}$|\\b${supplier}\\s+(?:[\\p{L}-]+\\s+){1,2}?(?:is|are|was|were|costs?|at)\\s+[^.!?;,]{0,30}$`, "iu");
+// After the amount: "at the merchant", "from Screwfix", "that's their price not mine", "for the part" with the builder's own price after it.
+const supplierAfter = new RegExp(`^\\s*(?:pounds?|quid)?\\s*(?:(?:at|from|in)\\s+${supplier}\\b|[^.!?]{0,40}\\btheir\\s+price\\b)`, "iu");
+// Not charged: "not charging you for those", "I won't charge for it", "she's buying those herself", "customer's buying".
+const notCharged = /\b(?:not\s+charg(?:ing|ed)|won['’]?t\s+(?:be\s+)?charg(?:e|ing)|(?:i['’]?m\s+)?not\s+(?:going\s+to\s+)?charge|no\s+charge\s+for\s+(?:it|them|those|that)|(?:she|he|they|you|customer)['’]?(?:s|re|\s+is|\s+are)?\s+(?:buying|supplying|getting)\s+(?:it|them|those|that|these)?\s*(?:her|him|them|your)sel(?:f|ves)|(?:she|he|they|you|customer)['’]?(?:s|re|\s+is|\s+are)\s+buying\s+(?:it|them|those|that|these)\b|what\s+(?:she|he|they)['’]?(?:s|re|\s+is|\s+are)\s+buying)/iu;
+
+// After the amount, the "not charged" words must belong to it: "£9 are what she's buying herself" does, but in run-on
+// speech "£1,200 the laminate theyre getting themselves" names a new thing first, so the £1,200 is still the work's price.
+const notChargedNext = (rest: string) => {
+  const match = notCharged.exec(rest);
+  return !!match && match.index <= 20 && !/\b(?:the|a|an|this|that|those|these|his|her|their|my|your)\b/iu.test(rest.slice(0, match.index));
+};
+
+// A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
+const fitQuestion = (said: string, rest: string) => {
+  const excerpt = said.slice(0, Math.max(0, 500 - "You said “".length - rest.length));
+  return `You said “${/[\uD800-\uDBFF]$/u.test(excerpt) ? excerpt.slice(0, -1) : excerpt}${rest}`;
+};
+
+/** Supplier prices and uncharged material said beside the builder's own price. */
+export function supplierPriceHolds(text: string, readAmounts: (value: string) => Amount[]): SupplierPriceHold[] {
+  if (text.length > 50_000 || !new RegExp(`\\b${supplier}\\b|\\bcharg|\\bbuying\\b|\\bsupplying\\b|\\bgetting\\b`, "iu").test(text)) return [];
+  const found = readAmounts(text).filter((amount): amount is Amount & { pence: number } => amount.pence !== null);
+  const stops = [...text.matchAll(/[.!?]/gu)].map(match => match.index);
+  const holds: SupplierPriceHold[] = [];
+  let stop = 0;
+  found.forEach((amount, index) => {
+    const end = amount.index + amount.text.length;
+    while (stop < stops.length && stops[stop]! < amount.index) stop += 1;
+    const sentenceStart = Math.max(stop ? stops[stop - 1]! + 1 : 0, amount.index - 200);
+    const sentenceEnd = Math.min(stops[stop] ?? text.length, end + 200);
+    // The clause the amount is said in: back to the last comma or "but"; "not charged" words only count up to the next comma
+    // ("£350 labour, they're buying it themselves" is the labour price, not the material).
+    const before = text.slice(sentenceStart, amount.index);
+    const clauseStart = Math.max(before.lastIndexOf(","), before.search(/\bbut\b(?!.*\bbut\b)/iu)) + 1;
+    const clause = before.slice(clauseStart);
+    const rest = text.slice(end, Math.min(sentenceEnd, found[index + 1]?.index ?? text.length));
+    const said = text.slice(sentenceStart, sentenceEnd).trim();
+    const money = amount.text.trim().slice(0, 80);
+    if (supplierPrice.test(clause) || supplierAfter.test(text.slice(end, end + 80))) {
+      holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
+        question: fitQuestion(said, `”. ${money} sounds like a supplier's price, not your price for the work. Confirm the price before quoting.`) });
+    } else if (notCharged.test(clause.slice(-60)) || notChargedNext(rest.split(/[,;]/u)[0]!.slice(0, 80))) {
+      holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
+        question: fitQuestion(said, `”. ${money} sounds like material you aren't charging for or the customer is buying. Confirm whether it belongs in the quote.`) });
+    }
+  });
+  return holds;
+}
+
+/** Opens each line whose price is a held amount (holds are in text order); asks each hold's question once. */
+export function applySupplierPriceHolds<L extends { unitPricePence: { value: number | null; provenance: { kind: string; span?: { start: number; end: number } } } }>(
+  holds: readonly SupplierPriceHold[], lines: L[], open: (line: L) => L): { lines: L[]; questions: string[] } {
+  if (!holds.length) return { lines, questions: [] };
+  const asked = new Set<SupplierPriceHold>();
+  const out = lines.map(line => {
+    const { value, provenance } = line.unitPricePence;
+    const span = provenance.kind === "extracted" ? provenance.span : undefined;
+    if (value === null || !span) return line;
+    let low = 0, high = holds.length;
+    while (low < high) { const middle = (low + high) >> 1; if (holds[middle]!.priceEnd <= span.start) low = middle + 1; else high = middle; }
+    for (let at = low; at < holds.length && holds[at]!.priceStart < span.end; at += 1) {
+      if (holds[at]!.pence === value) { asked.add(holds[at]!); return open(line); }
+    }
+    return line;
+  });
+  return { lines: out, questions: holds.filter(hold => asked.has(hold)).map(hold => hold.question) };
+}

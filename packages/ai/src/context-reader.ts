@@ -2,6 +2,7 @@ import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV
   type SpokenNumberReader } from "@jobguard/core";
 import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion } from "./capture-fixture-parser.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
+import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
 
@@ -139,6 +140,11 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
         output.wholeJobPrice = null;
       output.questions.push(...fieldHolds.map(item => ({ text: item.question })));
     }
+    // XM-6: the same supplier-price holds as the capture reader.
+    const supplierHeld = applySupplierPriceHolds(supplierPriceHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+      unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "A supplier's price or uncharged material; confirm the price" } } }));
+    output.lines = supplierHeld.lines;
+    output.questions.push(...supplierHeld.questions.map(text => ({ text })));
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];

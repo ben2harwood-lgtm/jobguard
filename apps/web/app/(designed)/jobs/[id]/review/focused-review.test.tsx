@@ -14,7 +14,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
 }));
 import { editorState, FocusedReview, leavesReview, liveChecks, pendingRoomChange, renameRoom, savedChecks, staleRoomPrice, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
-import { Shell } from "../../../designed-ui";
+import { Legacy, Shell } from "../../../designed-ui";
 
 const jobId = "00000000-0000-4000-8000-0000000000a1";
 const line = (n: number, room: string, pence: number | null) => ({ id: `00000000-0000-4000-8000-00000000010${n}`, scopeItemId: `00000000-0000-4000-8000-00000000020${n}`,
@@ -62,10 +62,11 @@ describe("V2-SQ-N focused review screen", () => {
     // Nothing from the Work page's other sections: every proof, practice and final-account slot is explicitly empty,
     // as the quote editor fills finalAccount and practiceTools with its own panels unless they are null.
     for (const slot of ["proofStage", "beforeProof", "beforeInvoices", "finalAccount", "practiceTools"]) expect(reviews[0]!.props[slot]).toBeNull();
-    // The only components on the screen are the shell, the designed review (no legacy wrapper) and the total line.
+    // The only components on the screen are the shell, the review (inside Legacy, so the app's review styles apply) and the total line.
     const components = new Set(all.map(node => node.type).flatMap(type => typeof type === "function" ? [type.name] : []));
-    expect([...components].sort()).toEqual(["ReviewProposal", "Shell", "Summary"]);
-    expect(reviews[0]!.props.designed).toBe(true);
+    expect([...components].sort()).toEqual(["Legacy", "ReviewProposal", "Shell", "Summary"]);
+    const legacy = all.find(node => node.type === Legacy)!;
+    expect(nodes(legacy.props.children as React.ReactNode).filter(node => node.type === ReviewProposal)).toHaveLength(1);
     // The total line, once above the review and once below it.
     const order = all.filter(node => node.type === ReviewProposal || (typeof node.type === "function" && node.type.name === "Summary"));
     expect(order.map(node => node.type === ReviewProposal ? "review" : node.props.where)).toEqual(["top", "review", "bottom"]);

@@ -28,8 +28,6 @@ export * from "./v2-crew-brief-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
 export * from "./v2-open-fact-repository.js";
 export * from "./v2-fact-reply-repository.js";
-// V2-E7 reminders.
-export * from "./v2-fact-reminder-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";
