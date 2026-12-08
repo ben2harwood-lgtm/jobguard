@@ -1,6 +1,7 @@
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { startWatchdogJob } from "./capture-journey";
 import { openNewJob } from "./spoken-quote-journey";
+import { openFullJobIfFocused } from "./focused-review";
 
 // V2-SQ-I-3: helpers shared by V2-DUI-3 and the two V2-DUI-4 to-Paid specs (ported from #918's dui-4.ts and
 // final-account-lock-journey-designed.ts, read only). The V2 entry is the rule 22 practice sign-in, then /jobs/new.
@@ -34,6 +35,8 @@ export async function prepareLockJobV2(page: Page, beforeBuild?: (jobId: string)
   await page.getByLabel("Work details").fill("JOB: Fictional blue room\nITEM: Paint walls | £200.00");
   await click("Make my draft");
   await click("Check and edit my draft");
+  // V2-SQ-N opens the focused review first; follow "Open the full job" to the work page.
+  await openFullJobIfFocused(page);
   await expect(page).toHaveURL(/\/jobs\/[a-f0-9-]+\/work$/u);
   const jobId = new URL(page.url()).pathname.split("/")[2]!;
   await savePracticeParties(page);

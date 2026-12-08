@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
 import { startWatchdogJob } from "./helpers/capture-journey";
 import { openNewJob } from "./helpers/spoken-quote-journey";
+import { openFullJobIfFocused } from "./helpers/focused-review";
 
 // Both configured viewports use the designed controls and persisted Final Check.
 test.setTimeout(720_000);
@@ -22,7 +23,7 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
   let jobId="";
   await openNewJob(page);
     await page.getByLabel("Work details").fill("Paint the hall, stairs and landing for Mr Example at 9 Notreal Road, two coats, woodwork in gloss, should be about 900 quid, four days.");
-    await click(page,"Make my draft"); await click(page,"Check and edit my draft");
+    await click(page,"Make my draft"); await click(page,"Check and edit my draft"); await openFullJobIfFocused(page);
     await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
 
     jobId = new URL(page.url()).pathname.split("/")[2]!;
