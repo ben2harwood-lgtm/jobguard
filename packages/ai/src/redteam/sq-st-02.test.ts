@@ -6,7 +6,7 @@ import { readSpokenJob } from "../context-reader.js";
 // SQ-ST-02 (7 Dec stress test): cancelled, declined, optional or free work is never saved as a price.
 // Every saved price must be one of the answer key's figures; leaving a row open or asking is fine.
 type Case = { id: string; text: string; status: "pass" | "open-finding"; truth: { total_pence: number | null; rate_pence: number | null; also_ok_pence?: number[] }[] };
-const fixture = JSON.parse(readFileSync(new URL("./corpus/SQ-ST-02-cancelled-work.v1.json", import.meta.url), "utf8")) as { cases: Case[] };
+const fixture = JSON.parse(readFileSync(new URL("./sq-st/SQ-ST-02-cancelled-work.v1.json", import.meta.url), "utf8")) as { cases: Case[] };
 const sourceId = "00000000-0000-4000-8000-000000000001";
 
 async function wrongFigures(item: Case): Promise<string[]> {
