@@ -478,7 +478,48 @@ function withdrawnAction(value: string): string | null {
   return workClause(work, true) ? work : null;
 }
 const excludesWork = (value: string) => negatedWork.test(value) || ownWithdrawal.test(value) || withdrawnAction(value) !== null;
-const tiedBefore = /(?:^|\s)(?:the|a|an|to|and|or|of|for|with|then|will|can|please|also|we|i|you|need|needs|want|wants|and\s+then|be|is|are|it|them|old|new|existing|fresh|wet|loose|damaged|broken|all|any|some|more)$/iu;
+export const tiedBefore = /(?:^|\s)(?:the|a|an|to|and|or|of|for|with|then|will|can|please|also|we|i|you|need|needs|want|wants|and\s+then|be|is|are|it|them|old|new|existing|fresh|wet|loose|damaged|broken|all|any|some|more)$/iu;
+// Q132: the two checks above read only what they need, so a long run-on clause is never re-read at every position.
+// Same answers as tiedBefore.test(text.slice(start, i)) and visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u)
+// .length >= 2: every tiedBefore word is letters only, preceded by whitespace or the clause start, so only the last run of
+// letters (and the character before it) can match.
+export function tiedBeforeAt(text: string, start: number, i: number): boolean {
+  let from = i;
+  while (from > start && i - from <= 12 && /\p{L}/u.test(text[from - 1]!)) from--;
+  if (from > start && i - from > 12) return false;
+  return tiedBefore.test(text.slice(from > start ? from - 1 : start, i));
+}
+// The clause holds two visible words once some visible non-space, then a space, then a non-space have been said; that
+// point never moves as the clause grows. Next-space and next-non-space tables are built once per note (linear).
+const invisibleChar = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+let wordTables: { text: string; nextSpace: Int32Array; nextWord: Int32Array } | undefined;
+export function twoVisibleWords(text: string, start: number, i: number): boolean {
+  // A cut inside a surrogate pair is rare enough to read the old way.
+  if (/[\uD800-\uDBFF]/u.test(text[i - 1] ?? "") || /[\uDC00-\uDFFF]/u.test(text[start] ?? "")) {
+    return visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2;
+  }
+  if (wordTables?.text !== text) {
+    const n = text.length;
+    const nextSpace = new Int32Array(n + 1).fill(n);
+    const nextWord = new Int32Array(n + 1).fill(n);
+    for (let k = n - 1; k >= 0; k--) {
+      nextSpace[k] = nextSpace[k + 1]!;
+      nextWord[k] = nextWord[k + 1]!;
+      const unit = text.charCodeAt(k);
+      if (unit >= 0xdc00 && unit <= 0xdfff && k > 0 && text.charCodeAt(k - 1) >= 0xd800 && text.charCodeAt(k - 1) <= 0xdbff) continue;
+      const ch = String.fromCodePoint(text.codePointAt(k)!);
+      if (invisibleChar.test(ch)) continue;
+      if (/\s/u.test(ch)) nextSpace[k] = k; else nextWord[k] = k;
+    }
+    wordTables = { text, nextSpace, nextWord };
+  }
+  const { nextSpace, nextWord } = wordTables;
+  const first = nextWord[start]!;
+  if (first >= text.length) return false;
+  const gap = nextSpace[first]!;
+  if (gap >= text.length) return false;
+  return nextWord[gap]! < i;
+}
 // RT-FIX-21 repair 5 (#1132 P1-8): one whitespace run between the figure and its tail, so a long run is scanned once.
 const wholeJobTail = new RegExp(`(?:£?\\d[\\d,.]*(?:\\s*(?:pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
 
@@ -635,7 +676,7 @@ export function plainItemBoundary(text: string, i: number, start: number,
       // “boiler repair is £275” names one job. A verb with an object (“repair the tap”) still starts work.
       && !/^repairs?(?:\s*(?:[.,;:!?£]|$)|\s+(?:is|are|was|were|for|at|last|costs?|comes?\s+to)\b)/iu.test(nextAt(i + 1))
       && !/^supply\s+(?:and|&)\s+(?:fit|install)(?:ed)?(?:\s*$|\s+(?:for|at)\b|\s*£)/iu.test(nextAt(i + 1))
-      && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2
+      && !tiedBeforeAt(text, start, i) && twoVisibleWords(text, start, i)
       // RT-FIX-21 repair 2 (P1-1): "We won't fit the basin …" stays one clause, so the withdrawal sees its own price.
       && !/(?:\bnot|n['’]t|\bnever|\bwont|\bdont|\bcant)\s*$/iu.test(text.slice(Math.max(start, i - 12), i))) {
       return 1;
