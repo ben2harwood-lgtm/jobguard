@@ -4706,6 +4706,7 @@ test("2135 review: a firm's job read that outlives its session's expiry returns 
   }
 });
 
+const q74bSql = readFileSync(new URL("../../packages/db/migrations/2203_v2_final_check_photo_namespace.sql", import.meta.url), "utf8");
 test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const policy = async () => (await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c
     FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`)).rows;
@@ -4718,6 +4719,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
+  // B2's 2203 widens the practice arm of USING for main's observation scope; the bootstrap runs it after 2135, so a
+  // rerun of 2106 and 2135 takes the arm back out until 2203 runs again, as it does here.
+  await admin.query(q74bSql);
   assert.deepEqual(await policy(), before);
   // K6A's 2184 adds inbound_mail to 2106's audit firm resolver, so a rerun of 2106 alone takes it back out;
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
@@ -4725,7 +4729,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   assert.equal(await firmResolver(), resolver);
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
-  assert.deepEqual(await policy(), before, "2135 reruns without change");
+  await admin.query(q74bSql);
+  assert.deepEqual(await policy(), before, "2135 then 2203 rerun without change");
 });
 
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
