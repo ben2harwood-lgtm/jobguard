@@ -1,0 +1,6 @@
+{
+  "migration": "2207_v2_terms_event_firm.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
