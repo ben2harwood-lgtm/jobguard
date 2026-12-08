@@ -4910,6 +4910,12 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
   for (const path of apiReads) assert.notEqual((await api(path, { cookies })).status, 401, `api ${path}`);
   // Positive control: the paired builder reads each of them.
   for (const path of reads) assert.notEqual((await request(path, { cookies })).status, 401, path);
+  // Sent also needs the page's own session binding and workspace: a paired builder sending both reads it (200).
+  const sessionView = await json(await request("/api/session", { cookies }));
+  const sent = await fetch(`${origin}/api/practice-sent?tenantId=${sessionView.tenants[0].id}`,
+    { headers: { origin, cookie: cookies, "x-jobguard-page-session": sessionView.pageSession } });
+  assert.equal(sent.status, 200, "paired Sent read");
+  assert.ok(Array.isArray((await sent.json()).items), "paired Sent items");
   const plan = await read();
   const day = await londonToday();
   const edits = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan_edit WHERE job_id = $1", [draftJob])).rows[0].n;
