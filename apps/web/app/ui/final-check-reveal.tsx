@@ -134,7 +134,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
    }
   }
  };
- return <section id="final-check" className={designed ? "card card-body designed-check-reveal" : styles.panel} aria-labelledby="final-check-title" aria-busy={busy} data-testid="final-check-reveal">
+ return <section id="final-check" tabIndex={designed ? -1 : undefined} className={designed ? "card card-body designed-check-reveal" : styles.panel} aria-labelledby="final-check-title" aria-busy={busy} data-testid="final-check-reveal">
   <h2 id="final-check-title">JobGuard's final check</h2>
   {error && <p role={error === pendingReadNotice ? "status" : "alert"}>{error}</p>}
   {read && <>

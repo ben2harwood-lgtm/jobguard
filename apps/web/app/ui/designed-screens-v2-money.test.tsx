@@ -39,7 +39,8 @@ it.each(screens)("%s: designed=false is today's markup and designed carries the 
  for (const value of classes) expect(designed).toContain(value);
  for (const value of ["designed-", "card-body", "btn"]) expect(plain).not.toContain(value);
  // Only classes change while loading: the same text and labels in the same order.
- const words = (markup: string) => markup.replace(/\sclass="[^"]*"/gu, "");
+  // The designed section also takes focus from #final-check (tabindex), like other designed regions.
+ const words = (markup: string) => markup.replace(/\sclass="[^"]*"/gu, "").replace(/\stabindex="-1"/gu, "");
  expect(words(designed)).toBe(words(plain));
 });
 const BASE: Record<string, string> = {
