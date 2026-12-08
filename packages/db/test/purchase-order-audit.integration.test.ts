@@ -62,6 +62,8 @@ beforeAll(async () => {
         "_v2_friday_update.sql",
         // V2-E2 fact replies.
         "_v2_fact_reply.sql",
+        // V2-E7 fact reminders.
+        "_v2_fact_reminder.sql",
         // V2-DV1 diary notes the customer can see, provisioned by the V2 bootstrap.
         "_v2_diary_share.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
@@ -95,6 +97,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_fact_reply_request') AS request, to_regclass('app.v2_reply_recipient') AS recipient")).rows[0]).toEqual({ request: null, recipient: null });
   // V2-DV1: the diary share table stays absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.v2_diary_share') AS share")).rows[0].share).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_fact_reminder') AS reminder, to_regclass('app.v2_fact_reminder_run') AS run")).rows[0]).toEqual({ reminder: null, run: null });
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();
