@@ -10843,7 +10843,9 @@ async function df11Money(job, { invoiceDay, paidDay, billDay, hostile }) {
     [ids.payment, DEMO_TENANT_ID, job, ids.invoice, authorization, paidDay, hostile]);
     await client.query(`INSERT INTO app.customer_payment_reversal(id,tenant_id,job_id,payment_id,authorization_id,reason)
       VALUES($1,$2,$3,$4,$5,'Fictional bounced transfer')`, [ids.reversal, DEMO_TENANT_ID, job, ids.payment, authorization]);
-    // A confirmed bill, a held bill and an unconfirmed bill: only the first is in the accounts.
+    // A confirmed bill, a held bill and an unconfirmed bill: only the first is in the accounts. Set-up only, as the Q89
+    // supplier fixture does: the admin login can't pass the site-work guard's practice-session check, so triggers are off.
+    await client.query("SET LOCAL session_replication_role = replica");
     for (const [id, status, confirmed] of [[ids.bill, "ready", true], [ids.held, "held", true], [ids.unconfirmed, "ready", false]]) {
       const hash = createHash("sha256").update(id).digest("hex");
       await client.query(`INSERT INTO app.supplier_document(id,tenant_id,job_id,supplier_context,document_type,document_number,content_hash,
