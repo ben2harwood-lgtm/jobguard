@@ -58,12 +58,39 @@ export function sniffAudio(bytes: Uint8Array): "audio/webm" | "audio/ogg" | "aud
   return null;
 }
 
-type NovaResult = { results?: { channels?: { alternatives?: { transcript?: unknown; words?: { end?: unknown }[] }[] }[] } };
-function novaText(result: unknown): { text: string; seconds: number } | null {
+type NovaWord = { end?: unknown; confidence?: unknown; punctuated_word?: unknown; word?: unknown };
+type NovaResult = { results?: { channels?: { alternatives?: { transcript?: unknown; words?: NovaWord[] }[] }[] } };
+/** Q134: a figure word heard below this confidence is sent back as unsure; the readers never save a figure citing it. */
+export const UNSURE_WORD_CONFIDENCE = 0.6;
+const FIGURE_WORD = /\d|£|(?<![\p{L}])(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|k|pounds?|quid|dozen|couple|pair)(?![\p{L}])/iu;
+export type UnsureSpan = { start: number; end: number };
+/** Places each word on the transcript in order (plan C3). A figure word below the threshold becomes a span of the
+ * trimmed transcript. If any word cannot be placed, the clip has no spans (exactly today's behaviour). */
+export function unsureSpans(transcript: string, words: readonly NovaWord[] | undefined): UnsureSpan[] {
+  if (!Array.isArray(words) || !words.length) return [];
+  const lead = transcript.length - transcript.trimStart().length;
+  const spans: UnsureSpan[] = [];
+  let at = 0;
+  for (const word of words) {
+    const said = typeof word.punctuated_word === "string" ? word.punctuated_word : typeof word.word === "string" ? word.word : null;
+    if (!said) return [];
+    const found = transcript.indexOf(said, at);
+    if (found < 0 || /\S/u.test(transcript.slice(at, found))) return [];
+    at = found + said.length;
+    const confidence = typeof word.confidence === "number" && Number.isFinite(word.confidence) ? word.confidence : 1;
+    if (confidence < UNSURE_WORD_CONFIDENCE && FIGURE_WORD.test(said)) {
+      const core = said.replace(/^[^\p{L}\d£]+|[^\p{L}\d]+$/gu, "");
+      const start = found - lead + said.indexOf(core);
+      if (core && start >= 0) spans.push({ start, end: start + core.length });
+    }
+  }
+  return spans.slice(0, 200);
+}
+function novaText(result: unknown): { text: string; seconds: number; unsure: UnsureSpan[] } | null {
   const alternative = (result as NovaResult | null)?.results?.channels?.[0]?.alternatives?.[0];
   if (typeof alternative?.transcript !== "string") return null;
   const end = alternative.words?.at(-1)?.end;
-  return { text: alternative.transcript, seconds: typeof end === "number" && Number.isFinite(end) ? end : 0 };
+  return { text: alternative.transcript, seconds: typeof end === "number" && Number.isFinite(end) ? end : 0, unsure: unsureSpans(alternative.transcript, alternative.words) };
 }
 function whisperText(result: unknown): { text: string; seconds: number } | null {
   const value = result as { text?: unknown; transcription_info?: { duration?: unknown } } | null;
@@ -157,7 +184,11 @@ export async function transcribeClip(input: {
         // keyterm is one string in the published schema; several terms are not confirmed, so trade words go to Whisper's prompt only.
         language: "en-GB", smart_format: true, punctuate: true, numerals: true,
       }), deadline));
-      if (heard !== null && heard.text.trim()) { await settle(charge(NOVA3_MODEL, heard.seconds)); return { status: 200, body: { text: heard.text.trim(), engine: "nova-3" } }; }
+      if (heard !== null && heard.text.trim()) {
+        await settle(charge(NOVA3_MODEL, heard.seconds));
+        // Q134: unsure figure words as spans of the returned text; omitted when there are none (plan C7).
+        return { status: 200, body: { text: heard.text.trim(), engine: "nova-3", ...(heard.unsure.length ? { unsure: heard.unsure } : {}) } };
+      }
     } catch (error) { timedOut = (error as Error | null)?.message === "deadline"; /* nothing from the clip or the error is logged */ }
     spent = held;
     // A Nova-3 call past the deadline may still be running: never send the same clip to a second model alongside it.
