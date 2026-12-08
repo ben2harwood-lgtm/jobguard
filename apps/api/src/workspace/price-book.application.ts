@@ -1,10 +1,11 @@
-import { PracticeAccessError, PriceBookError, PriceBookRepository, priceBookQueryV1, priceBookRateCommandV1,
-  type PriceBookEntry, type PriceBookRateCommand } from "@jobguard/db";
+import { PracticeAccessError, PriceBookError, PriceBookRepository, priceBookImportCommandV1, priceBookQueryV1, priceBookRateCommandV1,
+  type PriceBookEntry, type PriceBookImportCommand, type PriceBookRateCommand } from "@jobguard/db";
 import { priceFromBook, type PriceableLine, type PricedLine } from "@jobguard/core";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
 
-export { priceBookQueryV1, priceBookRateCommandV1, type PriceBookEntry, type PriceBookRateCommand };
+export { priceBookImportCommandV1, priceBookQueryV1, priceBookRateCommandV1, type PriceBookEntry, type PriceBookImportCommand,
+  type PriceBookRateCommand };
 
 /** V2-Q92: the signed-in practice firm's price book, and the prices it gives quote lines. V2 only. */
 export class PriceBookApplication {
@@ -26,6 +27,13 @@ export class PriceBookApplication {
     const { context } = await this.authorize();
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
     return this.rates.record(context, this.sessionId, input);
+  }
+
+  /** V2-Q127: the confirmed rows of a price list, added as new rates all at once; a resend of the same import adds nothing. */
+  async importRates(input: PriceBookImportCommand): Promise<PriceBookEntry[]> {
+    const { context } = await this.authorize();
+    if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
+    return this.rates.importRates(context, this.sessionId, input);
   }
 
   /** Prices the lines from the firm's own book: a said price wins, and a line no single rate fits needs a price. */
