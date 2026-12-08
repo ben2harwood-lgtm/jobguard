@@ -135,7 +135,7 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2191_v2_fact_reminder.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2192_v2_fact_reminder_firm_lock.sql", import.meta.url), "utf8"));
   // V2-E6: the applied-swap record (2216), after E2 whose reply request it makes.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2190_v2_swap_tell.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2216_v2_swap_tell.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
