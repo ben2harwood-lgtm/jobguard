@@ -41,7 +41,8 @@ export function V2DataKeeping({ jobId }: { jobId: string }) {
       const result = await response.json() as { code?: string };
       if (response.ok) { pending.current = null; setConfirming(false); }
       else setError(result.code === "KEEPING_PERIOD_NOT_OVER" ? "The keep period isn't over yet, so the saved words stay."
-        : result.code === "KEEPING_NOTHING_TO_ERASE" ? "There are no saved words left to erase." : failure);
+        : result.code === "KEEPING_NOTHING_TO_ERASE" ? "There are no saved words left to erase."
+        : result.code === "KEEPING_DEED_LOCKED" ? "The job has ended, so a deed can't be changed to a shorter keep period." : failure);
       await load();
     } catch { setError(failure); }
     finally { setBusy(false); }
@@ -56,7 +57,8 @@ export function V2DataKeeping({ jobId }: { jobId: string }) {
       <p>{keepingSentence(status)}</p>
       <fieldset>
         <legend>Was the contract signed as a deed?</legend>
-        <label><input type="radio" name={`deed-${jobId}`} disabled={busy} checked={status.contractFormChosen && status.contractForm === "simple"}
+        <label><input type="radio" name={`deed-${jobId}`} disabled={busy || (status.endedOn !== null && status.contractForm === "deed")}
+          checked={status.contractFormChosen && status.contractForm === "simple"}
           onChange={() => void send("form:simple", commandId => ({ action: "set_contract_form", commandId, contractForm: "simple" }),
             "Could not save your answer. Try again.")}/> No, an ordinary contract (kept 6 years)</label>
         <label><input type="radio" name={`deed-${jobId}`} disabled={busy} checked={status.contractFormChosen && status.contractForm === "deed"}

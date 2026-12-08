@@ -18,7 +18,7 @@ export async function builderDataKeeping() {
 }
 
 const CONFLICTS = new Set(["KEEPING_COMMAND_CONFLICT", "KEEPING_JOB_NOT_ENDED", "KEEPING_PERIOD_NOT_OVER",
-  "KEEPING_NOTHING_TO_ERASE", "KEEPING_SOURCE_SHARED"]);
+  "KEEPING_NOTHING_TO_ERASE", "KEEPING_SOURCE_SHARED", "KEEPING_DEED_LOCKED"]);
 
 export function keepingFailure(error: unknown) {
   const denied = practiceFailure(error);

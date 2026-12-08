@@ -49,6 +49,47 @@ BEGIN
   CREATE INDEX IF NOT EXISTS v2_saved_words_erasure_command_idx ON app.v2_saved_words_erasure (tenant_id, command_id);
   CREATE INDEX IF NOT EXISTS v2_saved_words_erasure_job_idx ON app.v2_saved_words_erasure (tenant_id, job_id);
 
+  -- When the job ended, and the contract form its keep period uses. One rule for the status read and the erase check.
+  -- Ended: the latest finish, cancel, close, resume or reopen is a finish, cancel or close (a normally finished job
+  -- has no close event). Its date is the server time of the job's latest work event of any kind, so later activity
+  -- only moves it later. Form: answers given before the job ended can correct each other (the latest counts), but
+  -- once it has ended a deed answer can't be shortened: any deed answer given after the end counts.
+  -- Runs as the caller, so it reads only what the firm can see.
+  CREATE OR REPLACE FUNCTION app.v2_job_keeping_terms(t uuid, j uuid, OUT ended_at timestamptz, OUT contract_form text,
+    OUT answered boolean)
+  LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
+  AS $fn$
+    WITH life AS (
+      SELECT e.kind FROM app.job_work_state_event e
+      WHERE (e.tenant_id, e.job_id) = (t, j) AND e.kind IN ('finished_on_site', 'finished_cancelled', 'closed', 'reopened', 'resumed')
+      ORDER BY e.sequence DESC LIMIT 1
+    ), ended AS (
+      SELECT CASE WHEN (SELECT kind FROM life) IN ('finished_on_site', 'finished_cancelled', 'closed')
+        THEN (SELECT max(e.recorded_at) FROM app.job_work_state_event e WHERE (e.tenant_id, e.job_id) = (t, j)) END AS at
+    )
+    SELECT ended.at,
+      CASE WHEN (ended.at IS NOT NULL AND EXISTS (SELECT FROM app.v2_job_keeping k
+            WHERE (k.tenant_id, k.job_id) = (t, j) AND k.contract_form = 'deed' AND k.recorded_at > ended.at))
+        OR (SELECT k.contract_form FROM app.v2_job_keeping k
+            WHERE (k.tenant_id, k.job_id) = (t, j) AND (ended.at IS NULL OR k.recorded_at <= ended.at)
+            ORDER BY k.sequence DESC LIMIT 1) = 'deed'
+        THEN 'deed' ELSE 'simple' END,
+      EXISTS (SELECT FROM app.v2_job_keeping k WHERE (k.tenant_id, k.job_id) = (t, j))
+    FROM ended
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_job_keeping_terms(uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_job_keeping_terms(uuid, uuid) TO jobguard_runtime;
+
+  -- Whether any other job, of any firm, quotes from this source. Definer, so it sees every firm's proposals (a
+  -- source two firms claim predates 2106's one-firm trigger); it reads only and returns a yes or no.
+  CREATE OR REPLACE FUNCTION app.v2_saved_words_source_shared(t uuid, s uuid, j uuid)
+  RETURNS boolean
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN RETURN (EXISTS (SELECT 1 FROM app.job_record_proposal p
+    WHERE p.tenant_id = t AND p.source_id = s AND p.job_id <> j)); END $fn$;
+  REVOKE ALL ON FUNCTION app.v2_saved_words_source_shared(uuid, uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_saved_words_source_shared(uuid, uuid, uuid) TO jobguard_runtime;
+
   -- Runtime may only ask to erase when the keep period is over. The check runs as the caller, so it reads
   -- only what the firm can see, and it sets the dates itself; the caller's values for them are ignored.
   CREATE OR REPLACE FUNCTION app.v2_saved_words_erasure_check()
@@ -56,39 +97,31 @@ BEGIN
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
   AS $fn$
   DECLARE
-    last_kind text;
-    ended timestamptz;
-    form text;
+    terms record;
     until date;
   BEGIN
-    -- The same lock the deed choice takes, so the form can't change under this check.
+    -- The same lock the deed answer takes, so the form can't change under this check.
     PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text || ':keeping:' || NEW.job_id::text, 2215));
     IF NOT EXISTS (SELECT FROM app.job_record_proposal p
         WHERE (p.tenant_id, p.job_id, p.source_id) = (NEW.tenant_id, NEW.job_id, NEW.source_id)) THEN
       RAISE EXCEPTION 'KEEPING_SOURCE_NOT_ON_JOB' USING ERRCODE = '22023';
     END IF;
-    -- A source another job also quotes from is kept until that job's records go too.
-    IF EXISTS (SELECT FROM app.job_record_proposal p
-        WHERE (p.tenant_id, p.source_id) = (NEW.tenant_id, NEW.source_id) AND p.job_id <> NEW.job_id) THEN
+    -- A source another job (of this firm or any other) also quotes from is kept until that job's records go too.
+    IF app.v2_saved_words_source_shared(NEW.tenant_id, NEW.source_id, NEW.job_id) THEN
       RAISE EXCEPTION 'KEEPING_SOURCE_SHARED' USING ERRCODE = '22023';
     END IF;
-    SELECT e.kind, e.recorded_at INTO last_kind, ended FROM app.job_work_state_event e
-      WHERE (e.tenant_id, e.job_id) = (NEW.tenant_id, NEW.job_id) AND e.kind IN ('closed', 'reopened')
-      ORDER BY e.sequence DESC LIMIT 1;
-    IF last_kind IS DISTINCT FROM 'closed' THEN
+    SELECT * INTO terms FROM app.v2_job_keeping_terms(NEW.tenant_id, NEW.job_id);
+    IF terms.ended_at IS NULL THEN
       RAISE EXCEPTION 'KEEPING_JOB_NOT_ENDED' USING ERRCODE = '22023';
     END IF;
-    SELECT k.contract_form INTO form FROM app.v2_job_keeping k
-      WHERE (k.tenant_id, k.job_id) = (NEW.tenant_id, NEW.job_id) ORDER BY k.sequence DESC LIMIT 1;
-    form := coalesce(form, 'simple');
-    -- The server's own close time, in London, so a backdated fact can't shorten the keep period.
-    until := ((ended AT TIME ZONE 'Europe/London')::date
-      + make_interval(years => CASE form WHEN 'deed' THEN 12 ELSE 6 END))::date;
+    -- The server's own time, in London, so a backdated fact can't shorten the keep period.
+    until := ((terms.ended_at AT TIME ZONE 'Europe/London')::date
+      + make_interval(years => CASE terms.contract_form WHEN 'deed' THEN 12 ELSE 6 END))::date;
     IF (clock_timestamp() AT TIME ZONE 'Europe/London')::date < until THEN
       RAISE EXCEPTION 'KEEPING_PERIOD_NOT_OVER' USING ERRCODE = '22023';
     END IF;
-    NEW.job_ended_at := ended;
-    NEW.contract_form := form;
+    NEW.job_ended_at := terms.ended_at;
+    NEW.contract_form := terms.contract_form;
     NEW.keep_until := until;
     NEW.erased_at := clock_timestamp();
     RETURN NEW;

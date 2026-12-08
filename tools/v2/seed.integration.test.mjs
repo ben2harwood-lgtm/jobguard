@@ -6291,13 +6291,13 @@ async function df12Preview(draftJob, sessionId) {
 const df12Command = (action, fields = {}) => ({ version: "v2-data-keeping-command.v1", action, commandId: randomUUID(), ...fields });
 const df12Events = async (job, type) => (await admin.query(`SELECT payload FROM app.audit_event
   WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = $2 ORDER BY sequence`, [job, type])).rows;
-// Moves the job's latest close back by the given interval, as if the job had ended that long ago.
+// Moves the job's work events back by the given interval, as if the job had ended that long ago.
 async function df12Backdate(job, interval) {
   await admin.query("BEGIN");
   try {
     await admin.query("SET LOCAL session_replication_role = replica");
     await admin.query(`UPDATE app.job_work_state_event SET recorded_at = recorded_at - $2::interval, fact_at = fact_at - $2::interval
-      WHERE id = (SELECT id FROM app.job_work_state_event WHERE job_id = $1 AND kind = 'closed' ORDER BY sequence DESC LIMIT 1)`, [job, interval]);
+      WHERE job_id = $1`, [job, interval]);
     await admin.query("COMMIT");
   } catch (error) { await admin.query("ROLLBACK"); throw error; }
 }
@@ -6338,15 +6338,26 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
     ["KEEPING_COMMAND_CONFLICT", "KEEPING_INVALID_COMMAND"].includes(error.code));
   assert.deepEqual([(await dataKeeping.status(job)).contractForm, (await dataKeeping.status(job)).contractFormChosen], ["deed", true]);
 
-  // Nothing can be erased while the job is open, or before the keep period is over.
+  // Nothing can be erased while the job is open. A normal finish on site ends it (no close needed); resuming
+  // the work makes it open again.
   await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_JOB_NOT_ENDED" });
-  await plantWorkEvent(job, "closed");
+  await plantWorkEvent(job, "finished_on_site");
+  assert.ok((await dataKeeping.status(job)).endedOn);
+  await plantWorkEvent(job, "resumed");
+  assert.equal((await dataKeeping.status(job)).endedOn, null);
+  await plantWorkEvent(job, "finished_on_site");
   const ended = await dataKeeping.status(job);
   const today = (await admin.query("SELECT ((clock_timestamp() AT TIME ZONE 'Europe/London')::date)::text AS d")).rows[0].d;
   assert.equal(ended.endedOn, today);
   assert.equal(ended.keepUntil, `${Number(today.slice(0, 4)) + 12}${today.slice(4)}`.replace(/-02-29$/u, "-02-28"));
   assert.equal(ended.periodOver, false);
   await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  // Once the job has ended a deed can't be shortened: the app refuses, and a "simple" row written straight to the
+  // database is outweighed by the deed answer.
+  await assert.rejects(dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" })), { code: "KEEPING_DEED_LOCKED" });
+  await admin.query(`INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
+    SELECT tenant_id, id, $2, repeat('b', 64), 'simple', $2 FROM app.job WHERE id = $1`, [job, randomUUID()]);
+  assert.equal((await dataKeeping.status(job)).contractForm, "deed");
   // The database refuses too, whatever the caller writes for the dates, and capture_source stays immutable.
   await assert.rejects(admin.query(`INSERT INTO app.v2_saved_words_erasure (tenant_id, job_id, source_id, command_id, request_digest,
     actor_membership_id, job_ended_at, contract_form, keep_until)
@@ -6363,11 +6374,11 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
       /immutable/u);
   } finally { await admin.query("ROLLBACK"); }
 
-  // Six years and a day on, a deed is still kept; answered "not a deed", the period is over.
+  // Six years and a day on, the deed job is still kept; twelve years and two days on, it is due.
   await df12Backdate(job, "6 years 1 day");
   assert.equal((await dataKeeping.status(job)).periodOver, false);
   await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
-  await dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" }));
+  await df12Backdate(job, "6 years 1 day");
   assert.equal((await dataKeeping.status(job)).periodOver, true);
 
   // The export holds the saved words before they are erased, and every job-bound table the firm can read.
@@ -6385,6 +6396,19 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   assert.deepEqual(keys.filter(key => /token|secret|credential|session|password|cookie/iu.test(key)), []);
   assert.equal((await df12Events(job, "v2_job_data.export")).length, 1);
 
+  // A source another firm's job also quotes from (only possible before 2106) is never erased.
+  const { draftJob: firmBJob } = await draftForPlan(undefined, undefined, "second-builder");
+  const sharedId = randomUUID();
+  const shareSource = async sql => { await admin.query("BEGIN"); try {
+    await admin.query("SET LOCAL session_replication_role = replica"); await admin.query(sql, [sharedId, firmBJob, said.id]);
+    await admin.query("COMMIT"); } catch (error) { await admin.query("ROLLBACK"); throw error; } };
+  await shareSource(`INSERT INTO app.job_record_proposal (id, tenant_id, capture_id, job_id, source_id, source_version, source_sha256,
+      prompt_version, schema_version, model, proposal)
+    SELECT $1, tenant_id, $1, $2, source_id, source_version, source_sha256, prompt_version, schema_version, model, proposal
+    FROM app.job_record_proposal WHERE source_id = $3 LIMIT 1`);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_SOURCE_SHARED" });
+  await shareSource("DELETE FROM app.job_record_proposal WHERE id = $1 AND job_id = $2 AND source_id = $3");
+
   // The erase: once, with a replay, and the words are gone but their hash stays.
   const erase = df12Command("erase_saved_words");
   const erased = await dataKeeping.command(job, erase);
@@ -6396,7 +6420,7 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   assert.deepEqual(after, { content_text: "", bytes: 0, sha256: said.sha256 });
   const record = (await admin.query("SELECT contract_form, keep_until::text AS until FROM app.v2_saved_words_erasure WHERE source_id = $1",
     [said.id])).rows[0];
-  assert.equal(record.contract_form, "simple");
+  assert.equal(record.contract_form, "deed");
   assert.ok(record.until <= today);
   const status = await dataKeeping.status(job);
   assert.equal(status.savedWords.erased, 1);

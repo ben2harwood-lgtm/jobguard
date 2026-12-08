@@ -19,7 +19,8 @@ export const dataKeepingCommandV1 = z.discriminatedUnion("action", [
 export type DataKeepingCommand = z.input<typeof dataKeepingCommandV1>;
 
 export type DataKeepingErrorCode = "KEEPING_INVALID_COMMAND" | "KEEPING_EDITOR_REQUIRED" | "KEEPING_COMMAND_CONFLICT" |
-  "KEEPING_JOB_NOT_ENDED" | "KEEPING_PERIOD_NOT_OVER" | "KEEPING_NOTHING_TO_ERASE" | "KEEPING_SOURCE_SHARED";
+  "KEEPING_JOB_NOT_ENDED" | "KEEPING_PERIOD_NOT_OVER" | "KEEPING_NOTHING_TO_ERASE" | "KEEPING_SOURCE_SHARED" |
+  "KEEPING_DEED_LOCKED";
 
 export class DataKeepingError extends Error {
   constructor(readonly code: DataKeepingErrorCode) { super(code); }
@@ -31,7 +32,7 @@ export type DataKeepingStatus = {
   contractForm: ContractForm;
   // False until the builder answers the deed question; the job is then kept as a simple contract.
   contractFormChosen: boolean;
-  // The London date the job's site work was last closed, or null while the job is still open.
+  // The London date the job ended (finished, cancelled or closed, and not resumed or reopened since), or null.
   endedOn: string | null;
   keepUntil: string | null;
   today: string;
@@ -107,6 +108,9 @@ export class DataKeepingRepository {
       const raced = await this.replay($client, context.tenantId, command, actor, digest);
       if (raced) return raced;
       if (command.action === "set_contract_form") {
+        // Once the job has ended, a deed answer can't be shortened (2215 counts the longest answer given since).
+        const now = await this.statusIn($client, context.tenantId, jobId);
+        if (now.endedOn && now.contractForm === "deed" && command.contractForm === "simple") throw new DataKeepingError("KEEPING_DEED_LOCKED");
         const { rows: [saved] } = await $client.query<{ recordedAt: Date }>(`
           INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
           VALUES ($1, $2, $3, $4, $5, $6) RETURNING recorded_at AS "recordedAt"
@@ -195,21 +199,19 @@ export class DataKeepingRepository {
 
   private async statusIn(client: PoolClient, tenantId: string, jobId: string): Promise<DataKeepingStatus> {
     const { rows: [row] } = await client.query<{
-      form: ContractForm | null; endedOn: string | null; today: string; sources: number; erased: number; erasedAt: Date | null;
+      form: ContractForm; answered: boolean; endedOn: string | null; today: string; sources: number; erased: number; erasedAt: Date | null;
     }>(`
-      SELECT
-        (SELECT k.contract_form FROM app.v2_job_keeping k WHERE (k.tenant_id, k.job_id) = ($1, $2) ORDER BY k.sequence DESC LIMIT 1) AS form,
-        (SELECT CASE WHEN e.kind = 'closed' THEN ((e.recorded_at AT TIME ZONE 'Europe/London')::date)::text END
-          FROM app.job_work_state_event e WHERE (e.tenant_id, e.job_id) = ($1, $2) AND e.kind IN ('closed', 'reopened')
-          ORDER BY e.sequence DESC LIMIT 1) AS "endedOn",
+      SELECT t.contract_form AS form, t.answered,
+        ((t.ended_at AT TIME ZONE 'Europe/London')::date)::text AS "endedOn",
         ((clock_timestamp() AT TIME ZONE 'Europe/London')::date)::text AS today,
         (SELECT count(DISTINCT p.source_id)::int FROM app.job_record_proposal p WHERE (p.tenant_id, p.job_id) = ($1, $2)) AS sources,
         (SELECT count(*)::int FROM app.v2_saved_words_erasure e WHERE (e.tenant_id, e.job_id) = ($1, $2)) AS erased,
         (SELECT max(e.erased_at) FROM app.v2_saved_words_erasure e WHERE (e.tenant_id, e.job_id) = ($1, $2)) AS "erasedAt"
+      FROM app.v2_job_keeping_terms($1, $2) t
     `, [tenantId, jobId]);
-    const form = row!.form ?? "simple";
+    const form = row!.form;
     const until = row!.endedOn ? keepUntil(row!.endedOn, form) : null;
-    return { version: "v2-data-keeping.v1", jobId, contractForm: form, contractFormChosen: row!.form !== null,
+    return { version: "v2-data-keeping.v1", jobId, contractForm: form, contractFormChosen: row!.answered,
       endedOn: row!.endedOn, keepUntil: until, today: row!.today, periodOver: until !== null && keepPeriodOver(until, row!.today),
       savedWords: { sources: row!.sources, erased: row!.erased, erasedAt: row!.erasedAt ? new Date(row!.erasedAt).toISOString() : null },
       schedule: DATA_KEEPING_SCHEDULE, subProcessors: SUB_PROCESSORS, backupKeepDays: BACKUP_KEEP_DAYS };
