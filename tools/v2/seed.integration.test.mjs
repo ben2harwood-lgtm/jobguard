@@ -10635,7 +10635,7 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 
 // Q74 V2-G6A (2201): a V2 builder closes the account through main's own final account, proof statement, terms,
 // dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
-const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody, expectedV2Body } = await import("./test/close-out-routines.mjs");
+const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody, expectedV2Body: expectedCloseOutV2Body } = await import("./test/close-out-routines.mjs");
 // Q133 (2206): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
 const Q133_VAT = "GB123456789";
 const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
@@ -10724,7 +10724,7 @@ async function q74ReadyToLock() {
 test("Q74 parity: the live V2 catalog holds main's bodies with only the predicate or the proof resolver changed, and main's owners and grants", async () => {
   for (const [name, pair] of Object.entries(q74Routines)) {
     const live = await q74Catalog(name);
-    assert.equal(live.prosrc, expectedV2Body(name, pair), name);
+    assert.equal(live.prosrc, expectedCloseOutV2Body(name, pair), name);
     assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q74Authority[name], name);
   }
   const proof = await q74Catalog(q74Proof.name);
