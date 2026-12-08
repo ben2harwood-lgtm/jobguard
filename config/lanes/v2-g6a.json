@@ -32,7 +32,9 @@
         "packages/db/migrations/2207_v2_terms_event_firm.sql",
         "packages/db/migration-notes/2207_v2_terms_event_firm.md",
         "packages/db/test/migration-proofs/2207_v2_terms_event_firm.proof.json",
-        "tools/v2/firm-lock/guard.mjs"
+        "tools/v2/firm-lock/guard.mjs",
+        "packages/db/migration-notes/2201_v2_close_out_authority.md",
+        "packages/db/test/migration-proofs/2201_v2_close_out_authority.proof.json"
       ]
     }
   }

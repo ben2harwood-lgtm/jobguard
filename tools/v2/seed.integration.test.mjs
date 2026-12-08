@@ -7476,6 +7476,31 @@ test("V2-K2A rule 29: the calendar link reads only its own copy and is never a b
   await feeds.command(draftJob, feedCommand("revoke", live.feedId, 1));
 });
 
+// Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and
+// nothing is written; restored, the same lock goes through.
+test("Q74 a revoked or expired builder link is refused on the close-out route and command, with nothing written", async () => {
+  const { draftJob, account } = await q74ReadyToLock();
+  const builder = await signIn("builder");
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
+  const digest = auth1Digest(builder.sessionId);
+  for (const [column, broken] of [["revoked_at", () => new Date()], ["expires_at", () => new Date(Date.now() - 60_000)]]) {
+    const { rows: [credential] } = await admin.query(`SELECT ${column} AS value FROM control_plane.practice_session WHERE token_digest = $1`, [digest]);
+    const set = value => auth1Fixture(`UPDATE control_plane.practice_session SET ${column} = $2 WHERE token_digest = $1`, [digest, value]);
+    await set(broken());
+    try {
+      assert.ok([401, 403].includes((await request(path, { cookies: builder.cookies })).status), `${column}: the read is refused`);
+      assert.ok([401, 403].includes((await request(path, { cookies: builder.cookies, csrf: builder.csrfToken,
+        body: q74LockCommand(account) })).status), `${column}: the lock is refused`);
+      await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).closeOut.command(draftJob,
+        q74LockCommand(account)), error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code), `${column}: the command is refused`);
+      assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before, `${column}: nothing written`);
+    } finally { await set(credential.value); }
+  }
+  assert.equal((await request(path, { cookies: builder.cookies, csrf: builder.csrfToken, body: q74LockCommand(account) })).status, 200,
+    "restored, the lock goes through");
+});
+
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
 const clashApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).planClashes;
@@ -11051,7 +11076,6 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
   });
 });
 
-// Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 // 2207: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
 test("Q74 terms event: the Final Check terms event is read by the firm that accepted and by no other", async () => {
   await q74ReadyToLock();
@@ -11081,6 +11105,7 @@ test("Q74 terms event: the Final Check terms event is read by the firm that acce
   assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
 });
 
+// Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
   const readable = await runtimeReadable(admin);
