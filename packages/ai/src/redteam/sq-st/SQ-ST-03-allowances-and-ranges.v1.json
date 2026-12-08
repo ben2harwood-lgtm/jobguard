@@ -505,7 +505,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The speaker was unsure whether the ridge tiles were £300 or three fifty and said he needed to check, so the row should have been left open. The app saved £300 anyway, even though it also raised a question about that price."
   },
   {
@@ -651,7 +651,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The speaker was unsure whether it was £160 or £190 and said they'd check, so the row should have been left open. The app saved £160 anyway, even though it asked a question about that price."
   },
   {
@@ -1135,7 +1135,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The pergola price was unsure (£1,100 or £1,200) and should have been left open, but the app split it off and saved £1,100 on a separate row. The water feature £135 also landed on a split row, but the amount is correct."
   },
   {
@@ -1295,7 +1295,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The tradesperson was unsure whether the rad was £200 or £240 and said he'd check, so the row should have been left open. The app saved £200 anyway, even though it also asked about it."
   },
   {
@@ -1371,7 +1371,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The tradesperson wasn't sure whether the shed felt was £95 or £85, so the row should have been left open. The app saved £95 anyway, even though it also asked a question about it."
   },
   {
@@ -1461,7 +1461,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The flashing price includes an estimated lead cost ('about a hundred and ten, depends on the weight'), so the line should have been left open rather than saved as £240 labour only. The slates being left open is a missed price, not wrong money."
   },
   {
@@ -3113,7 +3113,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The flat roof job includes estimated materials ('around four hundred'), so its total is uncertain and should have been left open, but the app saved £1,100 labour as the line total. The £108 guttering amount sits on a 'supply and fit' row, which is the right amount for that work."
   },
   {

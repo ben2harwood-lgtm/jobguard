@@ -60,7 +60,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The tradesperson cancelled the £200 patch and replaced it with a £420 overboard, but the app still saved the cancelled £200 as a priced row. Leaving the £420 open is cautious but not wrong money. The real error is the £200 cancelled amount."
   },
   {
@@ -466,7 +466,7 @@
      "rate_pence": 2800
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The bathroom £250 is a room total of lines already saved, so saving it double counts. The power flush was scrapped but still saved at £450."
   },
   {

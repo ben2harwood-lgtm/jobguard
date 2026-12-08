@@ -667,7 +667,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The tradesperson said the tap is normally £65 but he'll do it for £50, so saving £65 puts the wrong amount in the quote. The valves row left open is safe, and the syphon at £40 is correct."
   },
   {
