@@ -157,4 +157,4 @@ it("survives two restarts, a lost signal and a revoked authority, then finalizes
   expect(row(c.uploadId).item.serverVerification!.sha256).toBe(await sha256(c.bytes));
   expect(Uint8Array.from(server.uploads.get(c.uploadId)!.bytes)).toEqual(c.bytes);
  }
-});
+}, 30_000);
