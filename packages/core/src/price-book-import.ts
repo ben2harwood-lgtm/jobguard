@@ -23,7 +23,7 @@ export type PriceListRow =
 
 export type PriceListField = "name" | "price" | "unit" | "kind" | "trade" | "markup";
 export type PriceListProblem = "empty" | "too_long" | "too_many_rows" | "no_name_column" | "no_price_column" | "two_columns_for_one_field"
-  | "price_includes_vat" | "vat_column" | "unclosed_quote";
+  | "price_includes_vat" | "vat_column" | "unclosed_quote" | "heading_note";
 export type PriceListPreview =
   | { ok: true; columns: Partial<Record<PriceListField, string>>; ignored: string[]; rows: PriceListRow[] }
   | { ok: false; problem: PriceListProblem };
@@ -38,7 +38,22 @@ const HEADERS: Readonly<Record<PriceListField, readonly string[]>> = {
   trade: ["trade"],
   markup: ["markup", "mark up", "markup percent", "markup %", "markup percentage"],
 };
-const GROSS_HEADER = /\bgross\b|\b(?:inc|incl|including|inclusive|with)\b.*\bvat\b|\bvat\b.*\binc(?:l|luded|luding)?\b/u;
+/** Whether a heading says its money includes VAT. Word lists, not a backtracking pattern, so a 200k-character heading is read once. */
+function grossHeading(words: readonly string[]): boolean {
+  if (words.includes("gross")) return true;
+  const vat = words.indexOf("vat"), lastVat = words.lastIndexOf("vat");
+  if (vat < 0) return false;
+  const firstInc = words.findIndex(w => ["inc", "incl", "including", "inclusive", "with"].includes(w));
+  const lastInc = words.findLastIndex(w => ["inc", "incl", "included", "including"].includes(w));
+  return (firstInc >= 0 && firstInc < lastVat) || lastInc > vat;
+}
+/**
+ * Bracketed notes a price or markup heading may carry. Any other note ("Price (p)", "Price (per 100)", "Price (EUR)",
+ * "Markup (£)") changes what the numbers mean, so the list is refused rather than read as plain pounds or percent.
+ */
+const PRICE_NOTES = new Set(["", "£", "gbp", "net", "each", "ex vat", "exc vat", "excl vat", "excluding vat", "before vat", "£ ex vat", "£ exc vat"]);
+const MARKUP_NOTES = new Set(["", "%", "percent"]);
+const headingNotes = (cell: string) => [...cell.matchAll(/\(([^)]*)\)/gu)].map(m => m[1]!.toLowerCase().replace(/[^\p{L}\p{N}%£]+/gu, " ").trim());
 
 /** The kinds a list may name, in its own words. Anything else leaves the row open. */
 const KIND_WORDS: Readonly<Record<string, PriceBookKind>> = {
@@ -182,6 +197,8 @@ function readRow(cells: readonly string[], at: Partial<Record<PriceListField, nu
   if (markupCell) {
     const read = basisPoints(markupCell);
     if (read === null || read > PRICE_BOOK_MAX_MARKUP_BASIS_POINTS) reasons.push(`“${markupCell}” is not a markup from 0 to 500%.`);
+    // "0.2" may be a fraction (20%) or 0.2%: a spreadsheet's percent cell often pastes as a fraction. Ask, never guess.
+    else if (read > 0 && read < 100 && !markupCell.includes("%")) reasons.push(`“${markupCell}” could mean ${markupCell}% or ${Math.round(Number(markupCell) * 100)}%. Write it with a % sign.`);
     else if (read > 0 && kind !== null && kind !== "material") reasons.push("Only a material has a markup.");
     else markup = read;
   }
@@ -216,10 +233,13 @@ export function previewPriceList(text: string, defaults: PriceListDefaults,
   const at: Partial<Record<PriceListField, number>> = {}, columns: Partial<Record<PriceListField, string>> = {}, ignored: string[] = [];
   for (const [index, raw] of header.cells.entries()) {
     // A money column that includes VAT is refused outright: the book is net, and guessing the VAT rate is not allowed.
-    const words = raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
-    if (GROSS_HEADER.test(words) && /\b(?:price|cost|rate|total|amount)\b/u.test(words)) return { ok: false, problem: "price_includes_vat" };
+    const words = raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+    if (grossHeading(words) && words.some(w => ["price", "cost", "rate", "total", "amount"].includes(w))) return { ok: false, problem: "price_includes_vat" };
     const key = headerKey(raw);
     const field = (Object.keys(HEADERS) as PriceListField[]).find(name => HEADERS[name].includes(key));
+    // A note that changes the unit of the money (pence, per 100, euros, a markup in pounds) is never read as plain pounds or percent.
+    if (field === "price" && (headingNotes(raw).some(note => !PRICE_NOTES.has(note)) || /[$€]/u.test(raw))) return { ok: false, problem: "heading_note" };
+    if (field === "markup" && (headingNotes(raw).some(note => !MARKUP_NOTES.has(note)) || /[£$€]/u.test(raw))) return { ok: false, problem: "heading_note" };
     if (!field) {
       // A separate VAT column may say the prices include it; the book is net, so the list is refused rather than guessed.
       if (/^(?:vat|vat rate|vat %|vat included|tax)$/u.test(key)) return { ok: false, problem: "vat_column" };
