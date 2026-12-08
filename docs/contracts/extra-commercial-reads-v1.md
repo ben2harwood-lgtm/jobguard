@@ -36,6 +36,7 @@ A job outside the caller's grants, another company's job, an unknown job, an ext
 | Asked against approved | supervisor, surveyor, commercial_manager, finance |
 | Work list | supervisor, surveyor, commercial_manager, finance |
 | Claim record | supervisor, surveyor, commercial_manager, finance (fee trail: finance only) |
+| Claim search | supervisor, surveyor, commercial_manager, finance (the claim-record callers and scope) |
 
 No contractor read ever returns resident contact details, capture text, recipient addresses, internal rationale or a free-text basis note.
 
@@ -63,11 +64,12 @@ Raw database errors are never passed through. Anything that is not a typed error
 | `/api/contractor/jobs/{jobId}/site-extras/{extraId}/claim-record[?clientContractId=]` | `extra-claim-record.v1` |
 | `/api/contractor/jobs/{jobId}/site-extras/{extraId}/claim-export[?clientContractId=]` | `extra-claim-export.v1` (CC-X1; a JSON attachment, rules in [extra-claim-export-v1.md](extra-claim-export-v1.md) section 2) |
 | `/api/contractor/extra-work-list?state=&state=&orderReference=&rateCode=&clientContractId=&teamId=&raisedFrom=&raisedTo=` | `extra-work-list.v1` |
+| `/api/contractor/extra-claim-search?status=&orderReference=&rateCode=&clientContractId=&teamId=&raisedFrom=&raisedTo=&limit=` | `extra-claim-search.v1` (section 4a) |
 
 Rules for query parameters:
 
 - An unknown query parameter is refused before any read.
-- Every parameter except `state` may appear at most once. `state` may repeat.
+- Every parameter except `state` may appear at most once. `state` may repeat (work list only).
 - `raisedFrom` and `raisedTo` are inclusive ISO instants, and `raisedFrom` must not be later than `raisedTo`.
 
 ## 1. Entitlement context (`extra-entitlement-context.v1`)
@@ -77,7 +79,7 @@ Rules for query parameters:
 - the origin and current order revision, with lines (rate code, unit, exact quantity, rate);
 - `orderRevisionCurrent`.
 
-**Claimed figures.** `claimed` comes from `app.extra_sor_revision`, which holds coverage, instructed, claimed and priced quantities, the adjustment and the net amount. This exists for server-priced (SOR) extras. For ordinary extras it is `not_recorded(CC-S1)`. Pricing basis v2 is part of CC-S1.
+**Claimed figures.** `claimed` (coverage, instructed, claimed and priced quantities, the adjustment and the net amount) describes the extra as it is priced now, by the same rule as `rateItem`: the current binding's v2 rate-code basis (`app.extra_pricing_basis`, for a free-text extra priced against a selected code or a v2 revision), else the `app.extra_sor_revision` row the current binding prices, else (when the extra has no price binding yet) its original SOR capture. A current surveyor quote, or an extra with none of these, reads `not_recorded(CC-S1)`. The client projection (below) is not changed yet. Pricing basis v2 is part of CC-S1.
 
 **Rate item and versions.**
 
@@ -187,6 +189,19 @@ The fee trail is taken from `app.cr_fee_trail` for finance only. It gives the de
 
 **Not recorded until D5:** `billing.realConnection`. The invoice and payment chain passes in full only with a real connection.
 
+## 4a. Claim search (`extra-claim-search.v1`)
+
+F5 asks for the claim record to be searchable. The work list shows open extras only, so a paid, withdrawn, credited or duplicate extra could not be found to open its claim record. The claim search lists **every** extra on the caller's covered jobs, open or closed.
+
+- **Callers and scope:** the same as the claim record (gated as `claim_record`, read through `app.cr_read_scope`). Another company's, another team's or another branch's extra is simply absent. A revoked grant gives an empty list.
+- **Query** (`extra-claim-search-query.v1`): `status` is `open`, `closed` or `all` (the default). It also takes the work list's `orderReference`, `rateCode`, `clientContractId`, `teamId`, `raisedFrom` and `raisedTo`, and a `limit` from 1 to 200 (default 50). Unknown fields are refused.
+- **Item:** `jobId`, `extraId`, `description`, `orderReference`, `rateCode`, `clientContractId`, `teamId` and `raisedAt`, plus one of:
+  - `open: true` with the work list's `state` and `nextAction`;
+  - `open: false` with `closedReason` (`withdrawn`, `duplicate`, `paid`, `credited_in_full` or `billing_rejected`).
+  The state comes from the same pure classification as the work list.
+- **Order:** newest raised first, with ties broken by extra id. `truncated` is true when more extras matched than `limit`; narrow the filters to see the rest.
+- It never searches or returns resident contact, capture text or a client recipient. Amounts, fees and history stay in the claim record.
+
 ## 5. Client projection (`extra-client-entitlement.v1`)
 
 The client projection is served only through the existing customer route, `POST /api/customer-portal/extra-approvals`, with `{"version":"extra-customer.v1","action":"entitlement","jobId","requestId"}`. The `requestId` must be the request of the customer's verified link.
@@ -196,8 +211,8 @@ The data comes from `identity.extra_customer_entitlement`. Only `jobguard_identi
 The projection contains only:
 
 - `orderLines`: the origin order revision's lines;
-- `claimed`: the SOR revision, or `not_recorded(CC-S1)`;
-- `rateItem`: code, unit and rate, or `not_recorded(CC-S1)`;
+- `claimed`: coverage, code, unit and quantities of the request's own price, never its net: since 0803 the v2 rate-code basis on the request's binding when it has one, otherwise the SOR revision a server_sor binding names, or `not_recorded(CC-S1)` (a surveyor quote);
+- `rateItem`: code, unit and stored rate from the same price, or `not_recorded(CC-S1)`;
 - `inclusionRule`: `not_recorded(CC-S2)`;
 - `decision`: since EP-CC-S2a, `{ status: "recorded", outcome, reasonCode }` for the decision valid for the request's binding and the order's current revision, else `{ status: "none" }`; never the rationale;
 - `ownDecisions`: this client's own step decisions and rejected outcomes on this extra.

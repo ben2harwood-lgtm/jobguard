@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import {
   ExtraCommercialReadError, askedAgainstApprovedSummary, claimExportCanonicalJson, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
-  extraEntitlementContextV1, extraWorkListQueryV1, extraWorkListV1, notDisclosed, notRecorded, addExactPence, compareExactPence, exactPence, parseExactPence,
+  extraEntitlementContextV1, extraWorkListQueryV1, extraWorkListV1, extraClaimSearchQueryV1, extraClaimSearchV1, notDisclosed, notRecorded, addExactPence, compareExactPence, exactPence, parseExactPence,
   serializeExactPence, type ExactPence, type ExtraCommercialRead, type ExtraWorkInput,
 } from "@jobguard/core";
 import { withTenant, InvalidTenantContextError, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
@@ -70,7 +70,9 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     WHERE s.tenant_id=$1 AND s.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR s.variation_id=$3)`, "t.variation_id,t.id"],
   ["bindings", `SELECT b.variation_id,b.id,b.logical_revision,b.source_kind,b.sor_revision_id,b.actor_membership_id,b.server_recorded_at,
      coalesce(s.net_pence,r.signed_delta_pence) net_pence,coalesce(v2.server_recorded_at,p.server_recorded_at) basis_at,
-     coalesce(v2.pricing_basis,p.pricing_basis) basis_kind,v2.quote_method basis_method,v2.sor_version_id basis_sor_version_id,v2.sor_code basis_sor_code
+     coalesce(v2.pricing_basis,p.pricing_basis) basis_kind,v2.quote_method basis_method,v2.sor_version_id basis_sor_version_id,v2.sor_code basis_sor_code,
+     v2.coverage basis_coverage,v2.unit basis_unit,v2.instructed_quantity basis_instructed_quantity,v2.claimed_quantity basis_claimed_quantity,v2.priced_quantity basis_priced_quantity,
+     v2.adjustment_numerator::text basis_adjustment_numerator,v2.adjustment_denominator::text basis_adjustment_denominator,v2.net_pence basis_net_pence
     FROM app.extra_approval_revision_binding b
     LEFT JOIN app.extra_sor_revision s ON(s.tenant_id,s.id)=(b.tenant_id,b.sor_revision_id)
     LEFT JOIN app.variation_revision r ON(r.tenant_id,r.job_id,r.id)=(b.tenant_id,b.job_id,b.variation_revision_id)
@@ -116,7 +118,8 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
      d.actor_membership_id,d.decided_at FROM app.extra_entitlement_decision d
     WHERE d.tenant_id=$1 AND d.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR d.variation_id=$3)`, "t.variation_id,t.decision_number"],
   ["request_evidence", `SELECT l.request_id,l.item_count,
-     coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256) ORDER BY e.ordinal)
+     coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,'role',e.evidence_role,'evidenceId',e.evidence_id,'sha256',e.sha256,
+              'invalidated',(SELECT jsonb_build_object('reasonCode',i.reason_code,'invalidatedAt',to_char(i.invalidated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) FROM app.evidence_invalidation i WHERE (i.tenant_id,i.evidence_id)=(e.tenant_id,e.evidence_id))) ORDER BY e.ordinal)
       FROM app.extra_request_evidence e WHERE (e.tenant_id,e.request_id)=(l.tenant_id,l.request_id)),'[]'::jsonb) items
     FROM app.extra_request_evidence_list l WHERE l.tenant_id=$1 AND l.request_id IN(SELECT id FROM requests)`, "t.request_id"],
   ["export_lines", `SELECT l.id,l.extra_id,l.batch_id,l.approval_request_id,l.approved_net_pence,b.server_recorded_at exported_at FROM app.billing_export_line l
@@ -129,10 +132,11 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
     AND NOT EXISTS(SELECT 1 FROM app.billing_allocation_run n WHERE n.tenant_id=r.tenant_id AND n.predecessor_id=r.id)`, "t.id"],
   ["allocations", `SELECT a.id,a.run_id,a.export_line_id,a.source_ref,a.rule,a.matched_extra_numerator::text n,a.matched_extra_denominator::text d,
      NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current,
-     r.server_recorded_at run_at,coalesce(r.projection->'held','[]'::jsonb) run_held,r.job_id run_job_id,r.source run_source,r.invoice_number run_invoice_number,a.external_invoice_line_id
+     r.server_recorded_at run_at,to_char(r.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') run_us,coalesce(r.projection->'held','[]'::jsonb) run_held,r.job_id run_job_id,r.source run_source,r.invoice_number run_invoice_number,a.external_invoice_line_id
     FROM app.contractor_receipt_line_allocation a JOIN app.billing_allocation_run r ON(r.tenant_id,r.id)=(a.tenant_id,a.run_id)
     WHERE a.tenant_id=$1 AND (r.job_id,r.source,r.invoice_number,a.external_invoice_line_id) IN(SELECT job_id,source,invoice_number,external_invoice_line_id FROM matches)`, "t.run_id,t.id"],
   ["billing_facts", `SELECT f.id,f.job_id,f.source,f.invoice_number,f.payload->>'factType' fact_type,f.source_event_id,f.match_valid,f.server_recorded_at,
+     to_char(f.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') recorded_us,
      f.payload->>'reconciliationId' reconciliation_id,f.payload->>'originalEventId' original_event_id,
      (SELECT coalesce(jsonb_agg(x->>'externalInvoiceLineId'),'[]'::jsonb) FROM jsonb_array_elements(coalesce(f.payload->'lineAdjustments','[]'::jsonb)) x) adjusted_lines
     FROM app.billing_fact f
@@ -154,20 +158,39 @@ function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[]) {
     return lineMatches.some(m => m.source_event_id === f.original_event_id && (f.adjusted_lines as string[]).includes(m.external_invoice_line_id as string));
   // The allocator records a movement under its reconciliation id (a movement without one is held and never allocated). The
   // observation must also have been accepted by that allocation run: recorded before it and not among the facts it held (a
-  // later observation reusing the id with different money is a conflict the importer holds).
+  // later observation reusing the id with different money is a conflict the importer holds). Times compare at the database's microsecond
+  // precision (recorded_us, run_us): a JavaScript Date keeps only milliseconds.
   return f.reconciliation_id !== null && lineAllocations.some(a => a.source_ref === f.reconciliation_id
-    && (f.server_recorded_at as Date).getTime() <= (a.run_at as Date).getTime()
+    && (f.recorded_us as string) <= (a.run_us as string)
     && !(a.run_held as { sourceEventId: string }[]).some(h => h.sourceEventId === f.source_event_id));
 }
 
 /**
  * The invoice fact a run's projected amounts were derived from. A fresh derivation needs exactly one valid invoice observation;
  * once a competing one arrives every later run only carries the earlier amounts forward. So the amounts belong to the earliest
- * valid invoice observation, and a line matched through any other observation has no projected amounts.
+ * valid invoice observation, and a line matched through any other observation has no projected amounts. Ordered at microsecond
+ * precision, so two observations within one millisecond are not left to the id tie-break.
  */
 function derivationInvoice(facts: Row[], m: Row) {
   return facts.filter(f => f.fact_type === "invoiced" && f.match_valid === true && f.job_id === m.job_id && f.source === m.source && f.invoice_number === m.invoice_number)
-    .sort((a, b) => (a.server_recorded_at as Date).getTime() - (b.server_recorded_at as Date).getTime() || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
+    .sort((a, b) => ((a.recorded_us as string) < (b.recorded_us as string) ? -1 : (a.recorded_us as string) > (b.recorded_us as string) ? 1 : 0) || String(a.id).localeCompare(String(b.id)))[0]?.id ?? null;
+}
+
+/**
+ * The claimed figures for the extra as it is priced now: the current binding's v2 rate-code basis (a free-text extra priced
+ * against a selected code, or a revision that changed the quantity), else the SOR revision the current binding prices, else
+ * the extra's original SOR capture. The same rule as the rate item, so `claimed` and `rateItem` describe one price.
+ */
+function claimedOf(current: Row | undefined, sor: Row[]) {
+  if (current?.basis_sor_code) return { coverage: current.basis_coverage, rateCode: current.basis_sor_code, unit: current.basis_unit,
+    instructedQuantity: current.basis_instructed_quantity ?? null, claimedQuantity: current.basis_claimed_quantity, pricedQuantity: current.basis_priced_quantity,
+    adjustment: { numerator: String(current.basis_adjustment_numerator), denominator: String(current.basis_adjustment_denominator) }, netPence: Number(current.basis_net_pence) };
+  // A current price that is neither a rate-code basis nor an SOR revision (a surveyor quote) has no claimed figures: the original
+  // capture is no longer the price.
+  if (current && current.source_kind !== "server_sor") return null;
+  const s = (current?.sor_revision_id ? sor.find(x => x.id === current.sor_revision_id) : undefined) ?? sor[0];
+  return s ? { coverage: s.coverage, rateCode: s.sor_code, unit: s.unit, instructedQuantity: s.instructed_quantity ?? null, claimedQuantity: s.claimed_quantity, pricedQuantity: s.quantity,
+    adjustment: { numerator: String(s.adjustment_numerator), denominator: String(s.adjustment_denominator) }, netPence: Number(s.net_pence) } : null;
 }
 
 async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], extra: string | null) {
@@ -197,7 +220,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
       const ownMatches = lineMatches.filter(m => derivationInvoice(billingFacts, m) === m.fact_id);
       const lineAllocations = allocations.filter(a => ownMatches.some(m => a.run_job_id === m.job_id && a.run_source === m.source
         && a.run_invoice_number === m.invoice_number && a.external_invoice_line_id === m.external_invoice_line_id));
-      return { row: e, id, jobId: e.job_id as string, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null,
+      return { row: e, id, jobId: e.job_id as string, events: ev.get(id) ?? [], bindings: bi.get(id) ?? [], sor: sr.get(id)?.[0] ?? null, claimed: claimedOf(current, sr.get(id) ?? []),
         requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [], evidence: re.get(r.id as string) ?? null }) as Row & { steps: Row[]; escalations: Row[]; evidence: Row | null }), links: lk.get(id) ?? [],
         entitlement: en.get(id)?.[0] ?? null, decisions: de.get(id) ?? [],
         duplicateLinks: duplicateLinks.filter(l => l.duplicate_id === id || l.canonical_id === id),
@@ -283,7 +306,7 @@ function entitlementState(e: Extra) {
 /** The state without the classifier-only `reconsider` (it is `blocked` without the reprice part). */
 const publicState = ({ reconsider: _reconsider, ...rest }: ReturnType<typeof entitlementState>) => rest;
 const requestEvidenceOf = (r: Extra["requests"][number]) => r.evidence
-  ? { status: "recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision), items: r.evidence.items as { ordinal: number; role: "origin_photo"; evidenceId: string; sha256: string }[] }
+  ? { status: "recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision), items: r.evidence.items as { ordinal: number; role: "origin_photo"; evidenceId: string; sha256: string; invalidated: { reasonCode: "object_revoked"; invalidatedAt: string } | null }[] }
   : { status: "not_recorded" as const, requestId: r.id as string, requestRevision: Number(r.request_revision) };
 
 function workInput(e: Extra, scope: Scope): ExtraWorkInput {
@@ -363,7 +386,7 @@ export class ExtraCommercialReadRepository {
   /** F1: what was ordered against what is claimed, the rate item, versions, duplicates; S2 fields are explicit not_recorded. */
   async entitlementContext(context: VerifiedTenantContext, session: string, jobId: string, extraId: string, options: { clientContractId?: string } = {}) {
     return this.read(context, session, "entitlement_context", jobId, extraId, async (_db, scope, facts) => {
-      const e = facts.extras[0]!, binding = e.bindings.at(-1) ?? null, s = e.sor, item = e.rateItem, contract = e.contract;
+      const e = facts.extras[0]!, binding = e.bindings.at(-1) ?? null, item = e.rateItem, contract = e.contract;
       if (!contract) throw new ExtraCommercialReadError("NOT_FOUND");
       const state = entitlementState(e), latestRequest = e.requests.at(-1) ?? null;
       const groups = scope.jobs.find(j => j.jobId === e.jobId)!.duplicateGroups.filter(g => g.extras.some(x => x.extraId === e.id));
@@ -371,8 +394,7 @@ export class ExtraCommercialReadRepository {
         version: "extra-entitlement-context.v1", environment: "synthetic_demo", jobId: e.jobId, extraId: e.id,
         extra: { description: e.row.description, rateCode: e.row.sor_code ?? null, raisedAt: iso(e.row.raised_at) },
         originOrder: orderRevision(e, "originRevision"), currentOrder: orderRevision(e, "currentRevision"), orderRevisionCurrent: e.row.origin_revision_id === e.row.current_revision_id,
-        claimed: s ? { coverage: s.coverage, rateCode: s.sor_code, unit: s.unit, instructedQuantity: s.instructed_quantity ?? null, claimedQuantity: s.claimed_quantity, pricedQuantity: s.quantity,
-          adjustment: { numerator: String(s.adjustment_numerator), denominator: String(s.adjustment_denominator) }, netPence: Number(s.net_pence) } : notRecorded("CC-S1"),
+        claimed: e.claimed ?? notRecorded("CC-S1"),
         rateItem: item ? { rateListVersionId: item.version_id, rateListReference: item.reference, effectiveFrom: item.effective_from, code: item.code, description: item.description, unit: item.unit, ratePence: Number(item.rate_pence) } : null,
         contract: { clientContractId: contract.contract_id, versionId: contract.id, revision: Number(contract.revision), ruleVersionId: contract.rule_version_id, ruleRevision: Number(contract.rule_revision) },
         currentBinding: binding ? { bindingId: binding.id, logicalRevision: Number(binding.logical_revision), sourceKind: binding.source_kind, netPence: num(binding.net_pence), basis: basis(binding) } : null,
@@ -419,13 +441,48 @@ export class ExtraCommercialReadRepository {
         if (!c.open || (f.states !== undefined && !f.states.includes(c.state))) continue;
         const since = maxDate([raised, ...e.events.map(x => x.server_recorded_at as Date), ...e.bindings.map(b => b.server_recorded_at as Date),
           ...e.requests.flatMap(r => [r.server_recorded_at as Date, r.outcome_at as Date | null, ...r.steps.map(s => s.server_recorded_at as Date), ...r.escalations.map(x => x.fired_at as Date)]),
-          e.exportLine?.exported_at as Date | undefined, ...e.billingFacts.map(x => x.server_recorded_at as Date)]);
+          e.exportLine?.exported_at as Date | undefined, ...e.billingFacts.map(x => x.server_recorded_at as Date), ...e.decisions.map(d => d.decided_at as Date),
+          // #1273 LATER: this extra's own duplicate link or unlink (not one naming it canonical), and a client link's issue or closure, also change the effective state.
+          ...e.duplicateLinks.filter(l => l.duplicate_id === e.id).map(l => l.server_recorded_at as Date), ...e.links.flatMap(k => [k.server_recorded_at as Date, k.closed_at as Date | null])]);
         items.push({ jobId: e.jobId, extraId: e.id, description: e.row.description, orderReference: e.row.order_reference, rateCode: e.row.sor_code ?? null,
           clientContractId: e.row.contract_id, teamId: team, raisedAt: iso(raised), state: c.state, precedence: c.precedence, ownerRoles: [...c.ownerRoles], nextAction: c.nextAction,
           excludedMembershipIds: [...c.excludedMembershipIds], balance: c.balance, stateSince: since.toISOString(), ageSeconds: Math.max(0, Math.floor((now.getTime() - since.getTime()) / 1000)) });
       }
-      items.sort((x, y) => x.precedence - y.precedence || y.ageSeconds - x.ageSeconds || (x.extraId < y.extraId ? -1 : 1));
+      // Same whole-second age: the earlier stateSince (millisecond ISO, so string order is time order) lists first; id only on an exact tie.
+      items.sort((x, y) => x.precedence - y.precedence || y.ageSeconds - x.ageSeconds || (x.stateSince < y.stateSince ? -1 : x.stateSince > y.stateSince ? 1 : 0) || (x.extraId < y.extraId ? -1 : 1));
       return extraWorkListV1.parse({ version: "extra-work-list.v1", environment: "synthetic_demo", generatedAt: now.toISOString(), items });
+    });
+  }
+
+  /** F5 search: every extra on the caller's covered jobs, open or closed, newest first, so any extra's claim record can be found.
+   * Same callers and scope as the claim record; the work list's filters plus status and a limit. Never searches resident contact. */
+  async claimSearch(context: VerifiedTenantContext, session: string, rawQuery: unknown) {
+    const parsed = extraClaimSearchQueryV1.safeParse(rawQuery);
+    if (!parsed.success) throw new ExtraCommercialReadError("INVALID_QUERY");
+    const f = parsed.data, status = f.status ?? "all", limit = f.limit ?? 50;
+    return this.read(context, session, "claim_record", null, null, async (db, scope, facts) => {
+      const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
+      const items = [];
+      for (const e of facts.extras) {
+        const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
+        const raised = e.row.raised_at as Date;
+        if (f.orderReference !== undefined && e.row.order_reference !== f.orderReference) continue;
+        if (f.rateCode !== undefined && e.row.sor_code !== f.rateCode) continue;
+        if (f.clientContractId !== undefined && e.row.contract_id !== lc(f.clientContractId)) continue;
+        if (f.teamId !== undefined && team !== lc(f.teamId)) continue;
+        if (f.raisedFrom !== undefined && raised < new Date(f.raisedFrom)) continue;
+        if (f.raisedTo !== undefined && raised > new Date(f.raisedTo)) continue;
+        const input = workInput(e, scope);
+        input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
+        const c = classifyExtraWork(input);
+        if ((status === "open" && !c.open) || (status === "closed" && c.open)) continue;
+        const base = { jobId: e.jobId, extraId: e.id, description: e.row.description, orderReference: e.row.order_reference, rateCode: e.row.sor_code ?? null,
+          clientContractId: e.row.contract_id, teamId: team, raisedAt: iso(raised) };
+        items.push(c.open ? { ...base, open: true as const, state: c.state, nextAction: c.nextAction } : { ...base, open: false as const, closedReason: c.closedReason });
+      }
+      items.sort((x, y) => (x.raisedAt < y.raisedAt ? 1 : x.raisedAt > y.raisedAt ? -1 : x.extraId < y.extraId ? -1 : 1));
+      return extraClaimSearchV1.parse({ version: "extra-claim-search.v1", environment: "synthetic_demo", generatedAt: now.toISOString(),
+        truncated: items.length > limit, items: items.slice(0, limit) });
     });
   }
 

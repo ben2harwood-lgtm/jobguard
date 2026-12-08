@@ -2580,6 +2580,318 @@
         ]
       }
     },
+    "/contractor/jobs/{id}/site-extras/by-command/{commandId}": {
+      "get": {
+        "operationId": "SiteExtraController_resolve",
+        "parameters": [
+          {
+            "name": "commandId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "site-extra-resolved.v1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "version",
+                    "environment",
+                    "realExternalActions",
+                    "jobId",
+                    "commandId",
+                    "extraId",
+                    "scopeItemId"
+                  ],
+                  "properties": {
+                    "version": {
+                      "type": "string",
+                      "enum": [
+                        "site-extra-resolved.v1"
+                      ]
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "synthetic_demo"
+                      ]
+                    },
+                    "realExternalActions": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "commandId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "extraId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "scopeItemId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the same answer for an unknown command, another member's command, another job, another company or lost cover"
+          }
+        },
+        "summary": "Resolve the caller's own logged site extra (by command id) to its extra and scope item, in synthetic_demo; persisted session and database authority only",
+        "tags": [
+          "contractor-site-extras"
+        ]
+      }
+    },
+    "/native/captures": {
+      "post": {
+        "operationId": "NativeCaptureController_transfer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "version",
+                      "uploadId",
+                      "jobId",
+                      "action",
+                      "scopeItemId",
+                      "capturedAtMs",
+                      "clientSha256",
+                      "expiresAtMs",
+                      "byteLength",
+                      "contentType"
+                    ],
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "enum": [
+                          "native-capture-upload.v1"
+                        ]
+                      },
+                      "uploadId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "begin"
+                        ]
+                      },
+                      "scopeItemId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                      },
+                      "capturedAtMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "clientSha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "expiresAtMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "byteLength": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 98304
+                      },
+                      "contentType": {
+                        "type": "string",
+                        "enum": [
+                          "image/png",
+                          "image/jpeg",
+                          "image/webp",
+                          "audio/wav"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "version",
+                      "uploadId",
+                      "jobId",
+                      "action"
+                    ],
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "enum": [
+                          "native-capture-upload.v1"
+                        ]
+                      },
+                      "uploadId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "status"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "version",
+                      "uploadId",
+                      "jobId",
+                      "action",
+                      "offset",
+                      "bytesBase64"
+                    ],
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "enum": [
+                          "native-capture-upload.v1"
+                        ]
+                      },
+                      "uploadId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "append"
+                        ]
+                      },
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 98304
+                      },
+                      "bytesBase64": {
+                        "type": "string",
+                        "description": "Canonical base64, 1 to 32768 bytes"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "version",
+                      "uploadId",
+                      "jobId",
+                      "action",
+                      "commandId"
+                    ],
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "enum": [
+                          "native-capture-upload.v1"
+                        ]
+                      },
+                      "uploadId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "finalize"
+                        ]
+                      },
+                      "commandId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The step's answer, or { outcome: conflict | rejected | retry }"
+          },
+          "400": {
+            "description": "INVALID: malformed request or chunk"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "ORIGIN_FORBIDDEN or MODE_FORBIDDEN (route disabled), before any database work"
+          },
+          "404": {
+            "description": "NOT_FOUND: the same answer for an unknown upload or job, another company and lost cover"
+          },
+          "503": {
+            "description": "UNAVAILABLE: unknown outcome; repeat the same step"
+          }
+        },
+        "summary": "DARK E-b synthetic resumable evidence for the contractor phone: begin, status, append (base64 chunk of at most 32 KiB) or finalize, under the contractor practice session; job cover is re-checked on every action",
+        "tags": [
+          "native-captures"
+        ]
+      }
+    },
     "/contractor/jobs/{id}/site-extras/sor": {
       "post": {
         "operationId": "SiteExtraPricingController_logSor",

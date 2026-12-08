@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1,
+  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1, extraClaimSearchQueryV1, extraClaimSearchItemV1, rejectionNoteV1,
   ExtraCommercialReadError, claimExportCanonicalJson, extraWorkActionWritersV1, clientEntitlementInputV1, extraWorkActionsV1, type ExtraWorkAction, type ExtraWorkInput,
 } from "./extra-commercial-reads.js";
 import { contractorPermissionMatrix, type ContractorRole } from "./contractor.js";
@@ -292,6 +292,50 @@ describe("read roles and queries", () => {
       raisedFrom: "2026-11-01T00:00:00Z", raisedTo: "2026-11-30T00:00:00Z" }).success).toBe(true);
     for (const extra of [{ tenantId: member }, { residentEmail: "x@y.invalid" }, { membershipId: member }, { states: ["paid"] }, { raisedFrom: "2026-12-01T00:00:00Z", raisedTo: "2026-11-01T00:00:00Z" }])
       expect(extraWorkListQueryV1.safeParse({ version: "extra-work-list-query.v1", ...extra }).success, JSON.stringify(extra)).toBe(false);
+  });
+  it("a rejection note counts code points like PostgreSQL and refuses notes that read blank or carry bidi marks (#1161 LATER 7 and 8)", () => {
+    const ok = (note: string) => rejectionNoteV1.safeParse(note).success;
+    expect(ok("Need a photo of the finished work.")).toBe(true);
+    expect(ok("Line one\n\tline two")).toBe(true);
+    expect(ok("x".repeat(500))).toBe(true);
+    expect(ok("x".repeat(501))).toBe(false);
+    // 300 emoji are 300 characters to char_length but 600 UTF-16 units: accepted, as the database would.
+    expect(ok("\u{1F600}".repeat(300))).toBe(true);
+    expect(ok("\u{1F600}".repeat(500))).toBe(true);
+    expect(ok("\u{1F600}".repeat(501))).toBe(false);
+    expect(ok("")).toBe(false);
+    for (const blank of [" \t\n", "\u200B", "\u200C\u200D", " \u2060 ", "\uFEFF\n"]) expect(ok(blank), JSON.stringify(blank)).toBe(false);
+    // A visible character with a zero-width joiner inside is a real note.
+    expect(ok("a\u200Db")).toBe(true);
+    for (const mark of ["\u061C", "\u200E", "\u202E", "\u2066", "\u0007", "\u007F"]) expect(ok(`note ${mark} here`), JSON.stringify(mark)).toBe(false);
+    // Unicode whitespace alone reads blank too (NBSP, em space, narrow NBSP, ideographic space).
+    for (const blank of ["\u00A0", "\u2003 ", "\u202F\u3000"]) expect(ok(blank), JSON.stringify(blank)).toBe(false);
+    expect(ok("a\u00A0b")).toBe(true);
+    // A lone surrogate cannot be stored by PostgreSQL.
+    for (const lone of ["note \uD800", "\uDC00 note"]) expect(ok(lone), JSON.stringify(lone)).toBe(false);
+    // An oversized note is refused by its UTF-16 length before any per-character work, quickly.
+    // Build the note first so only the check is timed.
+    const huge = "x".repeat(5_000_000), started = performance.now();
+    expect(ok(huge)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(200);
+    // 499 emoji and two letters are exactly 1,000 UTF-16 units but 501 code points: the length bound passes and the code-point count refuses it.
+    const boundary = "\u{1F600}".repeat(499) + "xx";
+    expect(boundary.length).toBe(1000);
+    expect(ok(boundary)).toBe(false);
+    expect(ok("\u{1F600}".repeat(499) + "x")).toBe(true);
+  });
+  it("claim search accepts only the stated filters and a bounded limit, and an item is open with a state or closed with a reason", () => {
+    expect(extraClaimSearchQueryV1.safeParse({ version: "extra-claim-search-query.v1", status: "closed", orderReference: "WO-1", rateCode: "R1", clientContractId: member,
+      teamId: pricer, raisedFrom: "2026-11-01T00:00:00Z", raisedTo: "2026-11-30T00:00:00Z", limit: 200 }).success).toBe(true);
+    for (const extra of [{ tenantId: member }, { residentEmail: "x@y.invalid" }, { states: ["rejected"] }, { status: "everything" }, { limit: 0 }, { limit: 201 }, { limit: 1.5 },
+      { limit: "10" }, { raisedFrom: "2026-12-01T00:00:00Z", raisedTo: "2026-11-01T00:00:00Z" }])
+      expect(extraClaimSearchQueryV1.safeParse({ version: "extra-claim-search-query.v1", ...extra }).success, JSON.stringify(extra)).toBe(false);
+    const base = { jobId: member, extraId: pricer, description: "Fictional", orderReference: "WO-1", rateCode: null, clientContractId: member, teamId: null, raisedAt: "2026-11-01T00:00:00.000Z" };
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: true, state: "rejected", nextAction: "revise" }).success).toBe(true);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: false, closedReason: "paid" }).success).toBe(true);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: false, state: "rejected", nextAction: "revise" }).success).toBe(false);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: true, closedReason: "paid" }).success).toBe(false);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: false, closedReason: "paid", netPence: 100 }).success).toBe(false);
   });
   it("the client projection input carries no amount, actor or tenant", () => {
     const ok = { version: "extra-customer.v1", action: "entitlement", jobId: member, requestId: pricer };

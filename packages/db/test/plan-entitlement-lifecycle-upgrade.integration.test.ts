@@ -377,6 +377,10 @@ it("0556 preserves all populated tables and routine ACLs, installs only the adap
   };
   for (const match of lp11Sql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(match[1]!, [match[3]!]);
+  // C4 (0797, was 0792) succeeds the two LP-11 membership readers (code-only operatives; a code session yields only its bound membership).
+  for (const match of (await readFile(new URL("../migrations/0797_operative_access_codes.sql", import.meta.url), "utf8"))
+    .matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(match[1]!, [match[3]!]);
   const pilotInvitationsSql = await readFile(new URL("../migrations/0772_pilot_identity_invitations.sql", import.meta.url), "utf8");
   const pilotInviteBody = pilotInvitationsSql.split("CREATE OR REPLACE FUNCTION identity.invite_member(")[1]!.split("AS $$")[1]!.split("$$;")[0]!;
   const pilotPortalSql = await readFile(new URL("../migrations/0775_pilot_customer_portal.sql", import.meta.url), "utf8");
@@ -401,7 +405,11 @@ it("0556 preserves all populated tables and routine ACLs, installs only the adap
     // #1158 (0790) succeeds the ENT-3c pricing-basis guard and the reprice check.
     await readFile(new URL("../migrations/0790_extra_held_price_correction.sql", import.meta.url), "utf8"),
     // 0791 succeeds the LP-5b contractor completion check (a logged extra's withdrawal completes on its withdrawn event).
-    await readFile(new URL("../migrations/0796_extra_withdraw_request.sql", import.meta.url), "utf8")].join("\n")
+    await readFile(new URL("../migrations/0796_extra_withdraw_request.sql", import.meta.url), "utf8"),
+    // 0803 succeeds the client entitlement projection (claimed and rate item from the request's v2 rate-code basis).
+    await readFile(new URL("../migrations/0803_extra_client_rate_basis.sql", import.meta.url), "utf8"),
+    // 0804 succeeds the 0788 rejection note check (the core rule).
+    await readFile(new URL("../migrations/0804_extra_rejection_note_floor.sql", import.meta.url), "utf8")].join("\n")
     .matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     entitlementBodies.set(`${match[1]}(${match[2]!.split(",").map(a => a.trim()).join(", ")})`, match[3]!);
   const receiptDedupBody = receiptDedupSql.split("CREATE OR REPLACE FUNCTION app.record_practice_customer_receipt(")[1]!

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-e13-plan": {
+      "branches": [
+        "claude/ep-e13-plan-41auxy"
+      ],
+      "note": "Enterprise R1 E1-E3 phone plan (docs only): what exists, five gaps, three pieces.",
+      "allow": [
+        "docs/planning/enterprise-r1-e1-e3-phone-plan.md"
+      ]
+    }
+  }
+}

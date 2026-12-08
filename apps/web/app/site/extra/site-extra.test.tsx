@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import { SiteExtra } from "./site-extra";
+import { SiteExtra, sitePhotoUsesNorthside, sitePhotoRequest } from "./site-extra";
 
 // Hook harness follows job-sources.test.tsx; effects and fetches run without a browser.
 const hooks = vi.hoisted(() => {
@@ -40,12 +40,13 @@ vi.mock("../../ui/local-dictation", () => ({ LocalDictation: () => null }));
 afterEach(() => { hooks.reset(); vi.unstubAllGlobals(); });
 
 const jobId = "11111111-1111-4111-8111-111111111111", extraId = "22222222-2222-4222-8222-222222222222";
-async function screen(role: string, historyAvailable = true) {
+async function screen(role: string, historyAvailable = true, northside: boolean | "no-run" = true) {
   vi.stubGlobal("React", React);
   const fetcher = vi.fn(async (url: string) => {
     let body: unknown;
     if (url === "/api/contractor/site/jobs") body = { jobs: [{ jobId, reference: "Fictional order", openVisitId: null }] };
-    else if (url === "/api/northside/extras") body = { role, extras: [{ jobId, extraId, orderReference: "Fictional order", description: "Fictional extra", state: "awaiting_approval", quotedPence: null, outcome: null, hasPhoto: false, residentConfirmed: false }] };
+    else if (url === "/api/northside/extras" && northside === false) return { ok: false, status: 401, json: async () => ({ code: "UNAUTHENTICATED" }) };
+    else if (url === "/api/northside/extras") body = { role, settings: northside === true ? { fictional: true } : null, extras: [{ jobId, extraId, orderReference: "Fictional order", description: "Fictional extra", state: "awaiting_approval", quotedPence: null, outcome: null, hasPhoto: false, residentConfirmed: false }] };
     else if (url.endsWith("/supervisor-queries")) body = { version: "site-supervisor-queries.v1", jobId, queries: [] };
     else if (url.endsWith("/proceed")) {
       if (role === "surveyor" || !historyAvailable) return { ok: false, status: 404, json: async () => ({ code: "NOT_FOUND" }) };
@@ -83,4 +84,30 @@ it("an operative still sees an alert when permitted proceed history cannot load"
   expect(proceedCalls).toHaveLength(1);
   expect(html).toContain('role="alert"');
   expect(html).toContain("Proceed history unavailable.");
+});
+
+it("C4c: a member of another company loads site jobs without the Northside extras list", async () => {
+  const { html } = await screen("operative", true, false);
+  expect(html).not.toContain("Sign in to the practice first");
+  expect(html).not.toContain('role="alert"');
+  expect(html).toContain("Fictional order");
+  expect(html).toContain('data-testid="my-extras-elsewhere"');
+});
+it("C4c: the photo request uses the contractor route for another company and keeps the Northside route for the demo", () => {
+  const words = { jobId, description: "Fictional extra", note: "Fictional note" };
+  expect(sitePhotoRequest(false, words)).toEqual({ url: `/api/contractor/jobs/${jobId}/site-photo`, body: JSON.stringify({ version: "site-photo-request.v1", ...words }) });
+  expect(sitePhotoRequest(true, words)).toEqual({ url: "/api/northside/photo", body: JSON.stringify({ version: "northside-command.v1", ...words }) });
+});
+it("C4c: another company's member whose extras read answers 200 with no Northside run lists extras and uses the contractor photo route", async () => {
+  const { html } = await screen("operative", true, "no-run");
+  expect(html).toContain("Fictional extra");
+  expect(html).not.toContain('data-testid="my-extras-elsewhere"');
+  expect(html).toContain('data-photo-route="contractor"');
+  expect(html).not.toContain('data-photo-route="northside"');
+});
+it("C4c: the Northside demo (run settings present) keeps the Northside photo route; no settings means the contractor route", async () => {
+  expect((await screen("operative")).html).toContain('data-photo-route="northside"');
+  hooks.reset();
+  expect((await screen("operative", true, false)).html).toContain('data-photo-route="contractor"');
+  expect([sitePhotoUsesNorthside({ settings: null }), sitePhotoUsesNorthside({}), sitePhotoUsesNorthside({ settings: { fictional: true } })]).toEqual([false, false, true]);
 });

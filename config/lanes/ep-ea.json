@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-ea": {
+      "branches": [
+        "claude/ep-ea-41auxy"
+      ],
+      "note": "Enterprise R1 E-a (E1-E3 plan G2): the phone resolves its own logged site extra, by command id, to the extra and its scope item (GET /contractor/jobs/:id/site-extras/by-command/:commandId, site-extra-resolved.v1). Read only, no migration.",
+      "allow": [
+        "packages/core/src/site-extra.ts",
+        "packages/db/src/site-extra-repository.ts",
+        "packages/db/test/site-extra-resolve.integration.test.ts",
+        "apps/api/src/contractor/site-extra.application.ts",
+        "apps/api/src/contractor/site-extra.controller.ts",
+        "apps/api/src/contractor/site-extra.application.test.ts",
+        "apps/api/openapi.json"
+      ]
+    }
+  }
+}
