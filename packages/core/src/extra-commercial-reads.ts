@@ -100,10 +100,10 @@ export const entitlementOutcomesV1 = ["additional", "included_in_order", "includ
 export const entitlementReasonsV1 = ["not_on_order", "quantity_exceeds_order", "different_location", "separate_visit", "ancillary_to_ordered_item", "same_as_ordered_item", "needs_client_instruction"] as const;
 /** EP-CC-S2b: the seven rejection reasons of reject-extra.v2, decide-client-approval.v2 and the customer session (docs/contracts/extra-entitlement-v1.md). */
 export const rejectionReasonsV1 = ["not_agreed", "price_too_high", "quantity_disputed", "included_in_rate", "already_on_order", "insufficient_evidence", "not_authorised_work"] as const;
-/** app.xa_rejection_note_valid (0788) and more: 1..500 characters counted in code points (as PostgreSQL char_length counts them), not only
- * whitespace, no control characters other than tab and line breaks, no bidi marks. Stricter than 0788 (#1161 LATER 7): a note made only of
+/** The rule app.xa_rejection_note_valid enforces since 0804: 1..500 characters counted in code points (as PostgreSQL char_length counts them), not only
+ * whitespace, no control characters other than tab and line breaks, no bidi marks. Stricter than the first SQL check of 0788 (#1161 LATER 7): a note made only of
  * whitespace and zero-width characters (U+200B-U+200D, U+2060, U+FEFF) is refused, since it reads blank, and U+061C (Arabic letter mark,
- * a bidi mark) is refused too. Every writer parses notes with this schema; the SQL check stays the floor. */
+ * a bidi mark) is refused too. Every writer parses notes with this schema; the SQL check (0804, same rule) stays the floor. */
 export const rejectionNoteV1 = z.string().refine(validRejectionNote);
 /** One check, cheapest first: a note over 1,000 UTF-16 units cannot be 500 code points, so it is refused before any per-character work
  * (the customer route parses the body before its session check). Blank means only Unicode whitespace (\s: also NBSP, U+2000-U+200A,

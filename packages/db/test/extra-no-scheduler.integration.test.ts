@@ -47,7 +47,6 @@ it("Q15 R1: with no scheduler, an overdue company step reads as overdue and wait
 
   const before = await tenantRows(w.p.tenantId);
   expect(Object.keys(before).length).toBeGreaterThan(20);
-  const lastAudit = Number((await c.admin.query("SELECT coalesce(max(sequence),0) n FROM app.audit_event WHERE tenant_id=$1", [w.p.tenantId])).rows[0].n);
   await sleep(61_000);
   // Time alone wrote nothing: no outbound message, outcome, step, escalation, receipt or audit row.
   expect(await tenantRows(w.p.tenantId)).toEqual(before);
@@ -62,7 +61,6 @@ it("Q15 R1: with no scheduler, an overdue company step reads as overdue and wait
   // queue caller's actor context (testActorContext); no audit event, outcome, step, escalation or outbound message.
   const after = await tenantRows(w.p.tenantId);
   const changed = Object.keys(after).filter(k => after[k] !== before[k]);
-  expect(changed.filter(k => !["app.audit_event", "control_plane.request_binding"].includes(k))).toEqual([]);
   // #1267 LATER: the reads add no audit row at all; only the harness's request binding may change.
   expect(changed.filter(k => k !== "control_plane.request_binding")).toEqual([]);
   const other = async (role: "commercial_manager" | "surveyor") => { const m = w.members[role].member;
