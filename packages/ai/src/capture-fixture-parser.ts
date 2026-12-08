@@ -2072,6 +2072,12 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     if (mentionedAmounts(line.description.value).some(amount => questions.some(item => mentionsAmount(item.question.value, amount.text)))) continue;
     if (words && !questions.some(item => item.question.value.includes(words))) questions.push(question(`Confirm price: ${line.description.value.slice(0, 450)}`));
   }
+  for (const { index, said } of estimatedPriceLines(text, lines.map(line => ({ pence: line.unitPricePence.value, count: Number(line.quantity?.value ?? 1) || 1,
+    start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : text.indexOf(line.description.value) })))) {
+    const line = lines[index]!;
+    lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("An allowance, estimate or range was said; confirm the price") } };
+    questions.push(question(estimatedPriceQuestion(said, line.description.value)));
+  }
   return {
     title: titleValue && title
       ? { value: titleValue, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4), titleValue.length) }
@@ -2267,6 +2273,60 @@ function coveredOccurrences(text: string, questions: string[], sourceAmounts: Am
  * Use source spans rather than equal numeric values: two mentions are two obligations.
  */
 /** The same amount, never a longer one that starts with it: "£100" is not asked about by a question that says "£1000". */
+// SQ-ST-03 (7 Dec stress test): "allow a provisional sum of £500 for any rotten joists", "PC sum £1,200 for the
+// appliances", "a ballpark of eighty quid", "£900, or maybe £1,100, depends on the scaffold", "two to three hundred",
+// "shouldn't be more than £180", "materials roughly fifty". An allowance, estimate or range is never saved as a fixed
+// price: the row stays with its price open and the builder is asked. The figure is never chosen by guessing.
+const estimateCue = /\b(?:provisional|p\.?\s?c\.?\s+sum|prime\s+cost|contingency|allow(?:ance)?|ballpark|budget\s+(?:of|for)|or\s+maybe|or\s+so\b|depend(?:s|ing)|(?:shouldn['’]?t|should\s+not|won['’]?t|not)\s+be\s+more\s+than|no\s+more\s+than|up\s+to(?=\s+(?:£|\d[\d,.]*\s*(?:pounds?|quid|k)\b|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+(?:hundred|thousand|grand|quid|pounds?)\b))|anywhere\s+from|or\s+more|at\s+least(?!\s+(?:a|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(?!(?:pounds?|quid|grand|hundred|thousand|k)\b)[\p{L}]+)|probably|somewhere\s+(?:between|around|near)|between(?=\s+(?:£\s?\d|\d|a\s+hundred|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b[^.!?\n;]{0,30}?\s+and\s+(?:£\s?\d|\d|a\s+hundred|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b)(?=[^.!?\n;,]{0,50}?(?:£|\b(?:pounds?|quid|grand|hundred|thousand|k)\b))|roughly|approx(?:imately|\.)?|give\s+or\s+take|\d+ish|(?:ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)ish|estimat\w*|guess\w*|could\s+be|might\s+be|until\s+(?:he|she|they|i|we)\b|once\s+(?:it['’]?s|he|she|they|i|we)\b|final\s+price|to\s+be\s+confirmed|tbc|in\s+the\s+region\s+of|about|around)\b|(?:£\s?\d[\d,.]*|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|too|a\s+hundred|hundred))\s+(?:to|or)\s+(?:£\s?\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+(?:hundred|thousand|grand|quid|pounds?)\b)|\b(?:ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety),\s+(?:ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+(?:quid|pounds?)\b/giu;
+export function estimatedPriceLines(text: string, rows: readonly { pence: number | null; count: number; start: number }[]): { index: number; said: string }[] {
+  const starts = rows.map(row => row.start).filter(start => start >= 0).sort((a, b) => a - b);
+  const found: { index: number; said: string }[] = [];
+  for (const [index, row] of rows.entries()) {
+    if (row.pence === null || row.start < 0) continue;
+    // The row's own words: from its start to the next row or the end of its sentence, capped.
+    const next = starts.find(start => start > row.start) ?? text.length;
+    // #1316 desktop r3 P1: a named allowance said early in a long row reads on to its sentence end (bounded), so an
+    // amount after character 300 is still seen.
+    const head = text.slice(row.start, Math.min(next, row.start + 300));
+    const tail = /\b(?:provisional|p\.?\s?c\.?\s+sum|prime\s+cost|contingency|allowance)\b/iu.test(head) && !/[.!?\n;](?=\s|$)/u.test(head)
+      ? text.slice(row.start, Math.min(next, row.start + 2000)) : head;
+    const stop = tail.search(/[.!?\n;](?=\s|$)/u);
+    const own = stop < 0 ? tail : tail.slice(0, stop);
+    const said = amounts(own);
+    // The cue must belong to this row's price: the amount just after it ("about £300", "provisional sum of £500"),
+    // the amount just before it ("£900, or maybe…", "£120, depending"), or one inside it ("two to three hundred").
+    const belongs = [...own.matchAll(estimateCue)].some(cue => {
+      const end = cue.index + cue[0].length;
+      // Leading cues ("provisional sum of", "about") take the amount after; trailing ones ("depending", "or so") the
+      // amount before; linking ones ("or maybe", "up to", "two to three hundred") either.
+      const trailing = /^(?:until|once|final|to\s+be|tbc|or\s+so|or\s+more|give)/iu.test(cue[0]);
+      const linking = /^(?:or\s+maybe|depend|provisional|p\.?\s?c|prime|contingency|allowance|(?:shouldn|should|won|not|no)\b)/iu.test(cue[0]) || /(?:\s(?:to|or)\s|,\s)/iu.test(cue[0]);
+      // "about twenty slates, £200" and "roughly forty square metres at £35": a rough count, not a rough price.
+      const tight = /^(?:about|around|roughly|approx|probably)/iu.test(cue[0]) ? 2 : /^(?:provisional|p\.?\s?c|prime|contingency|allow|budget)/iu.test(cue[0]) ? 40 : 25;
+      // A named allowance ("provisional sum for replacing the rotten joists under the kitchen floor, £500") binds to
+      // the first amount after it in the row's own clause, however long the words between (#1316 desktop P1).
+      const named = /^(?:provisional|p\.?\s?c|prime|contingency|allowance)/iu.test(cue[0]);
+      const first = said.find(amount => amount.index >= end);
+      const near = said.filter(amount =>
+        !trailing && amount.index >= end && (amount.index - end <= tight || named && amount === first && !/,\s*and\b|\band\s+the\b/iu.test(own.slice(end, amount.index)))
+        || amount.index < end && amount.index + amount.text.length > cue.index
+        || (trailing || linking) && amount.index + amount.text.length <= cue.index && (cue.index - (amount.index + amount.text.length) <= (trailing ? 60 : named ? 3 : 25)
+          // #1316 desktop r2 P1: "£300, as a provisional sum", "£500 - that's a PC sum": a short connector, nothing else.
+          || named && /^[\s,–—-]*(?:(?:as|is|for|that['’]?s|it['’]?s|which\s+is|being)\s+)?(?:(?:a|an|the|my|your)\s+)?$/iu.test(own.slice(amount.index + amount.text.length, cue.index)))
+          && !/,\s*and\b|\band\s+the\b/iu.test(own.slice(amount.index + amount.text.length, cue.index)));
+      return near.some(amount => amount.pence === row.pence || row.count > 1 && amount.pence === row.pence! * row.count);
+    });
+    if (belongs) found.push({ index, said: own.trim() });
+  }
+  return found;
+}
+// A question is at most 500 characters in both schemas: the quote is cut first.
+export const estimatedPriceQuestion = (said: string, description: string) => {
+  const named = description.slice(0, 160);
+  const ask = (quote: string) => `You said “${quote}”. That is an allowance, estimate or range, not a fixed price. Confirm the price for “${named}”, or keep it as a provisional sum.`;
+  const room = 500 - ask("").length;
+  return ask(said.length > room ? `${said.slice(0, room - 1)}…` : said);
+};
 export function mentionsAmount(question: string, amount: string): boolean {
   // RT-FIX-21 repair 5 (#1132 P2-10): a plain case-insensitive search with the same digit boundaries, never a RegExp
   // built from the amount (40,000 digits made one too large to compile).

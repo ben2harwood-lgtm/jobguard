@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "lanes": {
+    "sq-st-03": {
+      "branches": [
+        "claude/sq-st-03-daeufy"
+      ],
+      "note": "SQ-ST-03 (7 Dec spoken-quote stress test): an allowance, provisional or PC sum, estimate or range is never saved as a fixed price; the row stays open and is asked.",
+      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/sq-st-03.test.ts src/redteam/rt-fix-21-speed.test.ts src/redteam/RT-05-speech-realism.test.ts src/redteam/no-punctuation.test.ts src/redteam/corpus.test.ts src/golden-run-record.test.ts",
+      "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/sq-st-03.test.ts",
+        "packages/ai/src/redteam/sq-st-regression.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-03-allowances-and-ranges.v1.json",
+        "packages/ai/src/redteam/rt-fix-21-speed.test.ts",
+        "packages/ai/src/redteam/RT-05-speech-realism.test.ts",
+        "packages/ai/src/redteam/corpus/RT-05-speech-realism.v1.json",
+        "packages/ai/src/redteam/corpus/RT-07-injection.v1.json",
+        "packages/ai/src/redteam/no-punctuation-findings.v1.json",
+        "packages/ai/src/redteam/no-punctuation.test.ts"
+      ]
+    }
+  }
+}

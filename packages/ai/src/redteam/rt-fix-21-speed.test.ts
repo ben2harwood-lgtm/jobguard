@@ -24,6 +24,10 @@ describe("RT-FIX-21 speed at the input limit", () => {
     ["SQ-ST-04 (#1310 P1-1): repeated knock off", fill("Fit door £100. ", "knock fifty off ")],
     ["SQ-ST-04 (#1310 P1-1): repeated round down", fill("Fit gate £100. ", "round the gate down ")],
     ["SQ-ST-04 (#1310 P1-1): repeated cash price", fill("Fit worktop £500 ", "or four fifty if it's cash ")],
+    ["SQ-ST-03: repeated provisional sums", fill("Fit door £100 ", "allow a provisional sum of £50 ")],
+    ["SQ-ST-03: repeated about and a price", fill("Fit door ", "about £50 about ")],
+    ["SQ-ST-03: repeated spoken ranges", fill("Fit door ", "two to three hundred quid ")],
+    ["SQ-ST-03: repeated 'between' with no 'and'", fill("Fit door £100 ", "between ten ")],
   ])("%s", (_name, text) => {
     expect(text.length).toBeLessThanOrEqual(50_000);
     for (const read of [parseCaptureFixture, readSpokenJob]) {
