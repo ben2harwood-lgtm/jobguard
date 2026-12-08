@@ -853,7 +853,7 @@ export function readSpokenJob(sourceId: string, text: string): JobUnderstanding 
     areaPrices.length = 0; wholeJobPrice = null;
     questions.push({ text: "You said every price includes VAT, so none is kept as a price before VAT. Confirm each price before VAT." });
   }
-  for (const { index, said } of excludedWorkLines(text, lines.map(line => line.unitPricePence.value === null ? null : line.description.value))) {
+  for (const { index, said } of excludedWorkLines(text, lines.map(line => line.unitPricePence.value === null ? null : { description: line.description.value, pence: line.unitPricePence.value }))) {
     const line = lines[index]!;
     lines[index] = { ...line, priceBasis: "none", unitPricePence: { value: null, provenance: { kind: "defaulted", note: "Said to be outside the job; confirm before pricing" } } };
     questions.push({ text: excludedWorkQuestion(said, line.description.value), lineIndex: index });

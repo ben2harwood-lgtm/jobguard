@@ -4,7 +4,8 @@
     "spoken-quote-reference-prices": {
       "branches": [
         "codex/sandbox/spoken-quote-reference-prices",
-        "claude/project-thread-daeufy"
+        "claude/project-thread-daeufy",
+        "claude/sq-st-02-daeufy"
       ],
       "note": "Practice quote capture. Reproduce source row, room and reference-price mistakes on the quote integration branch; run the existing saved-total oracle on new synthetic dictations.",
       "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/detached-comparison.test.ts src/redteam/spoken-direct-offer.test.ts src/redteam/spoken-named-recap.test.ts src/redteam/spoken-noun-prices.test.ts src/redteam/spoken-quote-reference-prices.test.ts src/redteam/spoken-withdrawn-work.test.ts src/redteam/conversation-correction.test.ts src/redteam/conversation-field-prices.test.ts src/redteam/conversation-offers.test.ts src/redteam/conversation-open-work.test.ts src/redteam/conversation-rates.test.ts src/redteam/conversation-reference.test.ts src/redteam/conversation-room-move.test.ts src/redteam/room-walk.test.ts src/redteam/rt-fix-21.test.ts src/redteam/no-punctuation.test.ts src/redteam/corpus.test.ts",
@@ -36,6 +37,8 @@
         "packages/ai/src/redteam/no-punctuation-findings.v1.json",
         "packages/ai/src/redteam/no-punctuation.test.ts",
         "packages/ai/src/redteam/room-walk.test.ts",
+        "packages/ai/src/redteam/sq-st-02.test.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-02-cancelled-work.v1.json",
         "packages/ai/src/redteam/rt-fix-21-speed.test.ts",
         "packages/ai/src/redteam/rt-fix-21.test.ts",
         "packages/ai/src/redteam/spoken-direct-offer.test.ts",

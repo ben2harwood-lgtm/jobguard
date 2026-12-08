@@ -2095,7 +2095,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
   questions.push(...withdrawnWorkQuestions(text, lines, questions.map(item => item.question.value)).map(question));
-  for (const { index, said } of excludedWorkLines(text, lines.map(line => line.unitPricePence.value === null ? null : line.description.value))) {
+  for (const { index, said } of excludedWorkLines(text, lines.map(line => line.unitPricePence.value === null ? null : { description: line.description.value, pence: line.unitPricePence.value }))) {
     const line = lines[index]!;
     lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("Said to be outside the job; confirm before pricing") } };
     questions.push(question(excludedWorkQuestion(said, line.description.value)));
@@ -2144,26 +2144,102 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
 // “Hang the mirror for £112. The mirror is not included.” A later sentence that takes priced work out of
 // the job means the price is not kept: the line is left open and the builder is asked (#1260 desktop review).
 const excludedSubject = /^(?:(?:but|and|oh|so|actually)[\s,]+)?(?:(?:the|that|this|those|these)\s+)?(.{1,80}?)(?:\s+(?:is|are|was|were|won['’]t\s+be|will\s+not\s+be|(?=not\s))|\s*['’](?:s|re))(?:\s+|(?=n['’]t\s)|(?<=\s)(?=not\s))(?:not\s+(?:included|part\s+of|in\b|being\s+done|on\s+the)|n['’]t\s+(?:included|part\s+of|in\b|being\s+done)|isn['’]t\s+(?:included|part\s+of)|out\s+of\s+(?:scope|the\s+(?:job|quote))|excluded|off\s+the\s+(?:list|job|quote)|(?:being\s+)?(?:done|fitted|supplied|handled|sorted)\s+(?:separately|by\s+(?:others|someone\s+else|the\s+(?:customer|client|owner)))|separate\b|(?<=\bbe\s)(?:included|part\s+of|done\b|in\b))/iu;
+const strongNotCharged = new RegExp(String.raw`^(?:\bleave\s+(?:them|it|those)\s+off\b(?!\s+(?:the|my|your|our)\b)|\bcross\s+(?:that|it|them)(?:\s+one)?\s+out\b|\bnot\s+on\s+(?:mine|my\s+quote|the\s+quote)\b|\b(?:they|he|she)\s+pays?\s+(?:(?:the\s+)?[\p{L}-]+\s+(?:company\s+)?)?direct\b)`, "iu");
+const notCharged = /\b(?:was|were)\s+going\s+to\b|\bwould\s+(?:be|have\s+been|charge|cost)\b|\bnormally\b|\busually\b|\balready\s+(?:had|paid|taken|charged)\b|\b(?:i['’]ve|we['’]ve)\s+(?:already\s+)?had\b|\bbut\s+(?:you|they|he|she|the\s+(?:customer|client|owner)|the\s+council)(?:['’](?:re|s|ve)|\s+(?:are|is|have|has|will|said|pay))?\s+(?:pay(?:s|ing)?|buy(?:s|ing)?|supply(?:ing)?|supplies|doing|do|direct|said|decided|want(?:s)?|happy|keeping|getting|sorting|having|gone|leave|leaving)\b|\bthrow(?:ing)?\s+(?:it|that|them)\s+in\b|\bno\s+charge\b|\bfor\s+free\b|\bon\s+the\s+house\b|\bso\s+not\s+the\b|\bleave\s+(?:them|it|those)\s+off\b(?!\s+(?:the|my|your|our)\b)|\bcross\s+(?:that|it|them)(?:\s+one)?\s+out\b|\bnot\s+on\s+(?:mine|my\s+quote|the\s+quote)\b|\b(?:they|he|she)\s+pays?\s+(?:(?:the\s+)?[\p{L}-]+\s+(?:company\s+)?)?direct\b/giu;
+const cancelledLead = /^(?:(?:actually|oh|no|wait|sorry|right|ok|okay|so|and|but|hang\s+on|on\s+second\s+thoughts?)[\s,]+)*(?:scrap|forget(?:\s+about)?|ditch|knock\s+off)\s+(?:the\s+|that\s+|those\s+|these\s+|my\s+|our\s+)?(?!that\b|it\b|them\b|this\b|all\b|everything\b)([\p{L}'’ -]{3,60}?)(?:\s+(?:then|now|altogether|for\s+now|off|after\s+all))?$/iu;
 const excludedLead = /^(?:(?:but|and|oh|so)[\s,]+)?(?:not\s+including|excluding|except(?:\s+for)?|leave\s+out|leaving\s+out)\s+(?:the\s+)?(.{1,80}?)[\s,]*$/iu;
 /** Indexes of priced lines whose work a later sentence says is not in the job, with the sentence that says so. */
-export function excludedWorkLines(text: string, descriptions: readonly (string | null)[]): { index: number; said: string }[] {
+export function excludedWorkLines(text: string, priced: readonly ({ description: string; pence: number } | null)[]): { index: number; said: string }[] {
   const found: { index: number; said: string }[] = [];
+  const descriptions = priced.map(line => line?.description ?? null);
+  // “The dishwasher was going to be £70 but they're doing it.” “Normally I'd charge £200 … but I'll throw it in.”
+  // A price said as what it would have been, or as paid elsewhere, is not a charge on this quote (SQ-ST-02).
+  for (const trigger of text.matchAll(notCharged)) {
+    // The figure meant is the nearest one in the same clause: after "was going to be"/"normally"/"already paid",
+    // before "but they're buying it" (one clause back allowed there).
+    // "but they're buying it" points back; "was going to be"/"would be"/"normally" point forward; "already paid" either way.
+    // Strong words ("so leave them off", "cross that one out", "they pay the scaffold company direct") reach back across commas in the sentence.
+    const strong = strongNotCharged.test(trigger[0]);
+    const direction = strong || /^but\b/iu.test(trigger[0]) ? "back" : /^(?:was|were|would|normally|usually|so\s+not)\b/iu.test(trigger[0]) ? "forward" : "near";
+    const start = Math.max(0, trigger.index - 90), end = Math.min(text.length, trigger.index + trigger[0].length + 60);
+    const amount = amounts(text.slice(start, end)).map(item => ({ ...item, at: start + item.index }))
+      .filter(item => item.pence !== null && (direction === "back" ? item.at < trigger.index : direction === "forward" ? item.at > trigger.index : true))
+      // Same clause only: no sentence or comma break between the figure and the words about it.
+      .filter(item => !(strong ? /[.!?\n;]/u : /[.!?\n;,]/u).test(text.slice(Math.min(item.at + item.text.length, trigger.index), Math.max(item.at, trigger.index + trigger[0].length))))
+      .sort((a, b) => Math.abs(a.at - trigger.index) - Math.abs(b.at - trigger.index))[0];
+    if (!amount) continue;
+    const from = Math.max(0, text.lastIndexOf(",", Math.min(amount.at, trigger.index) - 1) + 1, Math.min(amount.at, trigger.index) - 80);
+    const clause = text.slice(from, Math.max(amount.at + amount.text.length, trigger.index + trigger[0].length) + 40);
+    const clauseWords = new Set((clause.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map(word => word.replace(/s$/u, "")));
+    for (const [index, line] of priced.entries()) {
+      if (!line || line.pence !== amount.pence || found.some(item => item.index === index)) continue;
+      if ((line.description.toLowerCase().match(/\p{L}{3,}/gu) ?? []).some(word => !/^(?:the|and|for|with|new|fit|old)$/u.test(word) && clauseWords.has(word.replace(/s$/u, ""))))
+        found.push({ index, said: clause.trim().slice(0, 200) });
+    }
+  }
   for (const sentence of text.split(/[.!?\n;]+/u)) {
     const words = sentence.trim();
     if (!words || words.length > 200 || amounts(words).length) continue;
     const subject = excludedSubject.exec(words)?.[1] ?? excludedLead.exec(words)?.[1];
     if (!subject) continue;
+    matchObjects(subject, words);
+  }
+  // “Actually scrap the toilet, they're keeping it.” A later cancellation of named work (SQ-ST-02).
+  // Clause and row positions are found once, so a long note stays linear (#1334 pre-review P1).
+  let rowStarts: number[][] | undefined, rowStems: Set<string>[] | undefined;
+  const stem = (word: string) => word.toLowerCase().replace(/(?:ing|s)$/u, "");
+  for (const piece of text.matchAll(/[^.!?\n;,]+/gu)) {
+    const clause = piece[0];
+    const words = clause.trim();
+    if (!words || words.length > 200 || amounts(words).length) continue;
+    const subject = cancelledLead.exec(words)?.[1];
+    if (!subject) continue;
+    const at = piece.index;
+    // "Scrap the radiator. Actually no, put it back in." keeps it.
+    if (/^[\s,.;!?-]*(?:actually\s+)?(?:no|wait)?[\s,]*(?:put\s+(?:it|them)\s+back|keep\s+(?:it|them)|leave\s+(?:it|them)\s+in|scratch\s+that|ignore\s+that)/iu.test(text.slice(at + clause.length, at + clause.length + 60))) continue;
+    // Only the latest priced line said before the cancellation that names the object.
+    const starts = rowStarts ??= priced.map(line => line ? startsOf(text, line.description) : []);
+    const stems = rowStems ??= priced.map(line => new Set((line?.description.match(/\p{L}{3,}/gu) ?? []).map(stem)));
+    // Every word of the named work must be in the row ("the kitchen tap" never clears "Fit an outside tap");
+    // two rows that both fit are left alone for the builder (RT-FIX-19 keeps tied cancellations open).
+    const named = (subject.match(/\p{L}{3,}/gu) ?? []).filter(word => !/^(?:the|and|all|any|one|bit)$/iu.test(word)).map(stem);
+    if (!named.length) continue;
+    const fits: number[] = [];
+    for (let index = 0; index < priced.length && fits.length < 2; index++) {
+      if (!priced[index] || !named.every(word => stems[index]!.has(word)) || found.some(done => done.index === index)) continue;
+      const from = lastStartAtOrBefore(starts[index]!, at);
+      if (from >= 0 && from < at) fits.push(index);
+    }
+    if (fits.length === 1) found.push({ index: fits[0]!, said: words });
+  }
+  return found;
+  function matchObjects(subject: string, words: string) {
     // Match the excluded object (the subject's last word, "gate" in "the front gate"), never a shared modifier ("front").
     // Each listed object counts ("the mirror and the shelf", "the mirror in the hall").
     const objects = subject.toLowerCase().split(/\s*,\s*|\s+(?:and|or|plus|in|on|of|for|from|with|at|by|upstairs|downstairs)\s+/u)
       .map(part => part.match(/\p{L}+/gu)?.at(-1)?.replace(/s$/u, "")).filter((word): word is string => !!word && word.length >= 3 && !/^(?:the|a|an)$/u.test(word));
-    if (!objects.length) continue;
+    if (!objects.length) return;
     for (const [index, description] of descriptions.entries()) {
       if (description === null || found.some(item => item.index === index)) continue;
       if ((description.toLowerCase().match(/\p{L}+/gu) ?? []).some(word => objects.includes(word.replace(/s$/u, "")))) found.push({ index, said: words });
     }
   }
-  return found;
+}
+// Every start of `needle` in `text` (overlapping, like lastIndexOf finds), in order. Empty needles start everywhere.
+function startsOf(text: string, needle: string): number[] {
+  const starts: number[] = [];
+  if (!needle) { for (let i = 0; i <= text.length; i++) starts.push(i); return starts; }
+  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) starts.push(at);
+  return starts;
+}
+// Same answer as text.lastIndexOf(needle, at) given startsOf(text, needle): the last start at or before `at`, or -1.
+function lastStartAtOrBefore(starts: number[], at: number): number {
+  let low = 0, high = starts.length - 1, best = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (starts[mid]! <= at) { best = starts[mid]!; low = mid + 1; } else high = mid - 1;
+  }
+  return best;
 }
 export const excludedWorkQuestion = (said: string, description: string) =>
   `You said “${said.slice(0, 160)}”. Confirm whether “${description.slice(0, 160)}” is in the job before pricing it.`;
