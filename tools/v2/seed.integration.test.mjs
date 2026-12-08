@@ -7,15 +7,21 @@ import { after, before, test } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
-import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, statesPrice } from "../../packages/core/dist/index.js";
+import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewContactRepository } from "../../packages/db/dist/index.js";
+// V2-DF-11
+import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 // V2-F8
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
 import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
+// V2-E7 reminders.
+import { FactReminderRepository } from "../../packages/db/dist/index.js";
+import { daysBefore, londonEight } from "../../packages/db/dist/v2-fact-reminder-policy.js";
+import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -3387,9 +3393,10 @@ const photoTables = ["app.evidence_upload", "app.evidence_object", "app.syntheti
 const photoTablesByLink = { "app.evidence_invalidation": "evidence_id", "app.synthetic_evidence_chunk": "upload_id" };
 
 // A fresh live practice job of the builder's firm (the shared seeded job is closed by an earlier case).
-async function pxLiveJob(...plan) {
+// FL-2 also uses the accepted, not yet live, job on its own.
+async function pxAcceptedJob(...plan) {
   const { draftJob, lines, save } = await draftForPlan(...plan);
-  const { sessionId, cookies, csrfToken } = await signIn("builder");
+  const { sessionId, cookies, csrfToken } = await signIn(plan[2] ?? "builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   await save(1, lines);
   const party = await app.parties.view({ sessionId }, draftJob);
@@ -3413,6 +3420,11 @@ async function pxLiveJob(...plan) {
   await app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
     documentId, documentVersion, documentHash: contentHash,
     statedCustomerName: "Fictional Photo Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  return { draftJob, lines, sessionId, cookies, csrfToken };
+}
+
+async function pxLiveJob(...plan) {
+  const { draftJob, lines, sessionId, cookies, csrfToken } = await pxAcceptedJob(...plan);
   await json(await request(`/api/jobs/${draftJob}/quotes/activation`, { cookies, csrf: csrfToken, body: switchLive() }));
   const { rows: [scope] } = await admin.query("SELECT id FROM app.scope_identity WHERE job_id = $1 ORDER BY id LIMIT 1", [draftJob]);
   return { jobId: draftJob, scopeItemId: scope.id, sessionId, lines };
@@ -4900,6 +4912,12 @@ test("V2-PAIR-1: a linked session without its exact browser pairing is refused o
   for (const path of apiReads) assert.notEqual((await api(path, { cookies })).status, 401, `api ${path}`);
   // Positive control: the paired builder reads each of them.
   for (const path of reads) assert.notEqual((await request(path, { cookies })).status, 401, path);
+  // Sent also needs the page's own session binding and workspace: a paired builder sending both reads it (200).
+  const sessionView = await json(await request("/api/session", { cookies }));
+  const sent = await fetch(`${origin}/api/practice-sent?tenantId=${sessionView.tenants[0].id}`,
+    { headers: { origin, cookie: cookies, "x-jobguard-page-session": sessionView.pageSession } });
+  assert.equal(sent.status, 200, "paired Sent read");
+  assert.ok(Array.isArray((await sent.json()).items), "paired Sent items");
   const plan = await read();
   const day = await londonToday();
   const edits = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_work_plan_edit WHERE job_id = $1", [draftJob])).rows[0].n;
@@ -6258,6 +6276,401 @@ test("audit-chain: packages/db/src/v2-fact-reply-repository.ts#FactReplyReposito
   await replyChain(context.tenantId);
 });
 
+// V2-E7 reminders. Added as its own block; earlier pieces' tests stay as they are.
+const HOUR = 3_600_000;
+// The suite's HTTP helper; inside these tests `request` is E2's reply request from replySetup().
+const httpRequest = request;
+// The packet's Thursday 3 Dec 2026, moved on by whole weeks until a request made now is made by
+// Monday noon London, so the same dates hold on a later run. 10 Dec is skipped: E2's tests ask for then.
+function reminderWeek() {
+  let thursday = "2026-12-03";
+  while (Date.now() > londonEight(daysBefore(thursday, 3)) + 4 * HOUR || thursday === "2026-12-10") thursday = daysBefore(thursday, -7);
+  // London wall-clock hour on a day relative to the Thursday (clocks change at 01:00 UTC, never between 08:00 and 23:00).
+  return { thursday, at: (days, hour) => londonEight(daysBefore(thursday, -days)) + (hour - 8) * HOUR };
+}
+const reminderCommand = (commandId = randomUUID()) => ({ version: "v2-fact-reminder-command.v1", commandId });
+const reminderCaptures = lines => lines.filter(line => line.kind === "v2_fact_reminder");
+
+async function reminderSetup() {
+  const base = await replySetup();
+  const week = reminderWeek();
+  const runAt = (clock, command = reminderCommand(), pool = runtime) =>
+    caught(() => new FactReminderRepository(pool, () => clock).run(base.context, jobId, base.owner.sessionId, command));
+  const rowsFor = async requestId => (await new FactReminderRepository(runtime).read(base.context, jobId)).reminders
+    .filter(row => row.requestId === requestId).map(row => ({ kind: row.kind, reason: row.reason, dueAt: row.dueAt.getTime(),
+      recordedAt: row.recordedAt.getTime() }));
+  const requestedAt = async requestId => (await admin.query("SELECT requested_at FROM app.v2_fact_reply_request WHERE id = $1",
+    [requestId])).rows[0].requested_at.getTime();
+  return { ...base, week, runAt, rowsFor, requestedAt };
+}
+
+test("V2-E7: a delivery due Thursday with no reply gets one reminder on Tuesday and is unconfirmed from Wednesday 08:00", async () => {
+  const { context, owner, factReplies, fact, request, week, runAt, rowsFor, requestedAt } = await reminderSetup();
+  const before = await effectCounts();
+  const { rows: [merchant] } = await admin.query("SELECT id, name FROM app.merchant WHERE tenant_id = $1", [DEMO_TENANT_ID]);
+  const factId = await fact({ neededBy: week.thursday, owner: { kind: "merchant", name: merchant.name },
+    detail: { kind: "merchant_delivery_date", item: "Bathroom floor tiles, 5 packs" } });
+  const recipient = await factReplies.command(jobId, replyCommand({ action: "record_recipient", commandId: randomUUID(), role: "merchant",
+    merchantId: merchant.id, displayName: merchant.name, contactEmail: "merchant@jobguard-v2.invalid", correctsId: null }));
+  const { result: sent, lines: asked } = await caught(() => request(factId, { recipient: { kind: "recorded", recipientId: recipient.id } }));
+  assert.deepEqual(asked, [{ event: "v2.delivery.captured", kind: "v2_fact_reply_request" }]);
+
+  // Tuesday 12:00 London: one reminder row and one capture.
+  const tuesday = await runAt(week.at(-2, 12));
+  assert.deepEqual(tuesday.result.reminded, [sent.id]);
+  assert.ok(!tuesday.result.unconfirmed.includes(sent.id));
+  assert.deepEqual(reminderCaptures(tuesday.lines), [{ event: "v2.delivery.captured", kind: "v2_fact_reminder" }]);
+  // Tuesday 13:00, a new press: no new row and nothing captured.
+  const again = await runAt(week.at(-2, 13));
+  assert.deepEqual([again.result.reminded, reminderCaptures(again.lines)], [[], []]);
+  assert.ok(!again.result.unconfirmed.includes(sent.id));
+  // Wednesday 08:00 London: stored as unconfirmed, reason no_reply, and no second reminder.
+  const wednesday = await runAt(week.at(-1, 8));
+  assert.ok(wednesday.result.unconfirmed.includes(sent.id));
+  assert.deepEqual([wednesday.result.reminded, reminderCaptures(wednesday.lines)], [[], []]);
+  const thursday = await runAt(week.at(0, 9));
+  assert.ok(!thursday.result.unconfirmed.includes(sent.id));
+
+  const dueAt = Math.max(week.at(-2, 8), await requestedAt(sent.id) + 24 * HOUR);
+  assert.deepEqual(await rowsFor(sent.id), [
+    { kind: "reminder", reason: null, dueAt, recordedAt: week.at(-2, 12) },
+    { kind: "unconfirmed", reason: "no_reply", dueAt: week.at(-1, 8), recordedAt: week.at(-1, 8) }]);
+  // The reminder names the request's own contact; the flag names no one.
+  const { rows: stored } = await admin.query(`SELECT m.kind, m.recipient, r.contact_email FROM app.v2_fact_reminder m
+    JOIN app.v2_fact_reply_request r ON (r.tenant_id, r.job_id, r.id) = (m.tenant_id, m.job_id, m.request_id)
+    WHERE m.request_id = $1 ORDER BY m.kind`, [sent.id]);
+  assert.deepEqual(stored, [{ kind: "reminder", recipient: "merchant@jobguard-v2.invalid", contact_email: "merchant@jobguard-v2.invalid" },
+    { kind: "unconfirmed", recipient: null, contact_email: "merchant@jobguard-v2.invalid" }]);
+
+  // The builder sees both after a reload, through the screen's own route.
+  const { cookies } = owner;
+  const shown = (await json(await httpRequest(`/api/jobs/${jobId}/fact-reminders`, { cookies }))).reminders
+    .filter(row => row.requestId === sent.id).map(row => [row.kind, row.reason]);
+  assert.deepEqual(shown, [["reminder", null], ["unconfirmed", "no_reply"]]);
+
+  // One event per row, references only: no address, item or question text.
+  const ofRequest = async type => (await replyEvents(type)).filter(event => event.payload.references.requestId === sent.id);
+  const [reminded, flagged] = [await ofRequest("v2.fact_reminder.sent"), await ofRequest("v2.fact_reminder.unconfirmed")];
+  assert.deepEqual([reminded.length, flagged.length], [1, 1]);
+  assert.equal(reminded[0].actorRef, `membership:${owner.membershipId}`);
+  assert.deepEqual(ownReferences(reminded[0]), { commandId: tuesday.result.id, runId: tuesday.result.id, requestId: sent.id, factId,
+    factVersion: "1" });
+  assert.deepEqual(ownReferences(flagged[0]), { commandId: wednesday.result.id, runId: wednesday.result.id, requestId: sent.id, factId,
+    factVersion: "1", reason: "no_reply" });
+  const payloads = JSON.stringify([reminded, flagged]);
+  for (const words of ["merchant@", "Bathroom", merchant.name]) assert.ok(!payloads.includes(words), words);
+  await replyChain(context.tenantId);
+  assert.deepEqual(await effectCounts(), before);
+});
+
+test("V2-E7: a reply, a cancel or a changed question or recipient stops the reminder and the flag", async () => {
+  const { openFacts, factReplies, fact, request, week, runAt, rowsFor } = await reminderSetup();
+  const access = need => fact({ neededBy: week.thursday, owner: { kind: "customer" }, detail: { kind: "access", need } });
+  const e1 = (factId, action, fields = {}) => openFacts.command(jobId, factCommand({ action, factId, expectedVersion: 1, ...fields }));
+  const stopped = [];
+
+  // A link reply before Tuesday.
+  const linked = await request(await access("Parking permit for the van?"));
+  await factReplies.receive(tokenOf(linked), linkAnswer({ arrangement: "Permit in the porch" }));
+  stopped.push(linked.id);
+  // A reply pasted from a call, for the same fact version.
+  const pastedFact = await access("Which door for deliveries?");
+  stopped.push((await request(pastedFact)).id);
+  await factReplies.command(jobId, replyCommand({ action: "paste", commandId: randomUUID(), factId: pastedFact, expectedFactVersion: 1,
+    answer: { arrangement: "Side door" } }));
+  // A cancelled link.
+  const cancelled = await request(await access("Is the loft hatch clear?"));
+  await factReplies.command(jobId, replyCommand({ action: "cancel", commandId: randomUUID(), requestId: cancelled.id }));
+  stopped.push(cancelled.id);
+  // The fact answered, cancelled or marked out of date in E1 (a changed question).
+  for (const [action, fields] of [["answer", { answer: { kind: "access", arrangement: "Neighbour has a key" } }], ["cancel", {}],
+    ["mark_out_of_date", {}]]) {
+    const factId = await access(`Spare key arrangement (${action})?`);
+    stopped.push((await request(factId)).id);
+    await e1(factId, action, fields);
+  }
+  // A newer request for the same fact: the old one is not current. The newer one is cancelled so it is quiet too.
+  const twice = await access("Can the skip go on the drive?");
+  stopped.push((await request(twice)).id);
+  const newer = await request(twice);
+  await factReplies.command(jobId, replyCommand({ action: "cancel", commandId: randomUUID(), requestId: newer.id }));
+  stopped.push(newer.id);
+  // A corrected recipient.
+  const crew = await fact({ neededBy: week.thursday, owner: { kind: "crew_member", name: "Fictional Tiler" },
+    detail: { kind: "crew_availability", need: "Grout the bathroom on Thursday" } });
+  const record = fields => factReplies.command(jobId, replyCommand({ action: "record_recipient", commandId: randomUUID(),
+    role: "crew_member", merchantId: null, displayName: "Fictional Tiler", contactEmail: "tiler@jobguard-v2.invalid", ...fields }));
+  const tiler = await record({ correctsId: null });
+  stopped.push((await request(crew, { recipient: { kind: "recorded", recipientId: tiler.id } })).id);
+  await record({ correctsId: tiler.id });
+
+  for (const clock of [week.at(-2, 12), week.at(-1, 8), week.at(0, 9)]) {
+    const { result, lines } = await runAt(clock);
+    assert.deepEqual(reminderCaptures(lines), [], String(new Date(clock)));
+    for (const id of stopped) assert.ok(!result.reminded.includes(id) && !result.unconfirmed.includes(id), id);
+  }
+  for (const id of stopped) assert.deepEqual(await rowsFor(id), [], id);
+});
+
+test("V2-E7: an expired link gets no reminder and is unconfirmed because the link expired", async () => {
+  const { fact, request, week, runAt, rowsFor } = await reminderSetup();
+  const sent = await request(await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Can the crew use the side gate?" } }), { expiresInDays: 1 });
+  const tuesday = await runAt(week.at(-2, 12));
+  assert.ok(!tuesday.result.reminded.includes(sent.id));
+  assert.deepEqual(reminderCaptures(tuesday.lines), []);
+  const wednesday = await runAt(week.at(-1, 8));
+  assert.ok(wednesday.result.unconfirmed.includes(sent.id));
+  assert.deepEqual(await rowsFor(sent.id), [{ kind: "unconfirmed", reason: "link_expired", dueAt: week.at(-1, 8), recordedAt: week.at(-1, 8) }]);
+});
+
+test("V2-E7: a run replays by its command id, and the same id with another actor or content is refused", async () => {
+  const { owner, context, fact, request, week, runAt, rowsFor } = await reminderSetup();
+  const sent = await request(await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Where can the crew wash brushes?" } }));
+  const command = reminderCommand();
+  const { result: both, lines } = await caught(() => Promise.all([0, 1].map(() =>
+    new FactReminderRepository(runtime, () => week.at(-2, 12)).run(context, jobId, owner.sessionId, command))));
+  assert.deepEqual(both.map(entry => entry.replayed).sort(), [false, true]);
+  assert.ok(both.every(entry => entry.reminded.includes(sent.id)));
+  assert.equal(reminderCaptures(lines).length, 1);
+  // Replayed on Wednesday: the stored Tuesday result, nothing captured and no flag written.
+  const replay = await runAt(week.at(-1, 8), command);
+  assert.deepEqual(replay.result, { ...both.find(entry => !entry.replayed), replayed: true });
+  assert.deepEqual(reminderCaptures(replay.lines), []);
+  assert.deepEqual((await rowsFor(sent.id)).map(row => row.kind), ["reminder"]);
+
+  const digestOf = commandId => createHash("sha256").update(JSON.stringify({ jobId,
+    input: { commandId, version: "v2-fact-reminder-command.v1" } })).digest("hex");
+  const stored = (commandId, digest, actor) => admin.query(`INSERT INTO app.v2_fact_reminder_run (tenant_id, job_id, id, request_digest,
+    result, actor_membership_id, recorded_at) VALUES ($1,$2,$3,$4,'{"reminded":[],"unconfirmed":[]}',$5,now())`,
+  [DEMO_TENANT_ID, jobId, commandId, digest, actor]);
+  const otherActor = reminderCommand();
+  await stored(otherActor.commandId, digestOf(otherActor.commandId), randomUUID());
+  await assert.rejects(runAt(week.at(-1, 8), otherActor), { code: "REMINDER_COMMAND_CONFLICT" });
+  const otherContent = reminderCommand();
+  await stored(otherContent.commandId, "0".repeat(64), owner.membershipId);
+  await assert.rejects(runAt(week.at(-1, 8), otherContent), { code: "REMINDER_COMMAND_CONFLICT" });
+  for (const bad of [{ version: "v2-fact-reminder-command.v1" }, { ...reminderCommand(), extra: true }, { ...reminderCommand(), version: "v1" }]) {
+    await assert.rejects(runAt(week.at(-1, 8), bad), { code: "REMINDER_INVALID_COMMAND" });
+  }
+  assert.deepEqual((await rowsFor(sent.id)).map(row => row.kind), ["reminder"]);
+});
+
+test("V2-E7: a run waits on the request lock that E2's link reply and cancel take", async () => {
+  const { context, fact, request, week, owner } = await reminderSetup();
+  const sent = await request(await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Is there a parking bay outside?" } }));
+  const holder = await runtime.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2013))", [`${context.tenantId}:${sent.id}`]);
+    let settled = false;
+    const running = caught(() => new FactReminderRepository(runtime, () => week.at(-2, 12)).run(context, jobId, owner.sessionId,
+      reminderCommand())).finally(() => { settled = true; });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(settled, false, "the run waits while the request is locked");
+    await holder.query("ROLLBACK");
+    const { result, lines } = await running;
+    assert.deepEqual([result.reminded, reminderCaptures(lines).length], [[sent.id], 1]);
+  } finally { holder.release(); }
+});
+
+test("V2-E7: a direct E1 answer waits on the fact lock a reminder run holds", async () => {
+  const { context, openFacts, fact, request, week, runAt } = await reminderSetup();
+  const factId = await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Is the back gate code still 1234?" } });
+  const sent = await request(factId);
+  const holder = await runtime.connect();
+  try {
+    // Stand in for a run between its re-read and its commit: it holds fact:<id>.
+    await holder.query("BEGIN");
+    await holder.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2013))", [`${context.tenantId}:fact:${factId}`]);
+    let settled = false;
+    const answering = openFacts.command(jobId, factCommand({ action: "answer", factId, expectedVersion: 1,
+      answer: { kind: "access", arrangement: "New code by text" } })).finally(() => { settled = true; });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(settled, false, "the E1 change waits while the fact is locked");
+    await holder.query("ROLLBACK");
+    await answering;
+  } finally { holder.release(); }
+  // Once the answer is in, a run in the reminder window and on the flag day records nothing for it.
+  for (const clock of [week.at(-2, 12), week.at(-1, 12)]) {
+    const { result } = await runAt(clock);
+    assert.ok(!result.reminded.includes(sent.id) && !result.unconfirmed.includes(sent.id));
+  }
+});
+
+// #1298 pre-review P2: the run takes E2 apply's order (fact, recipient, request), so an apply holding a fact and
+// waiting on the recipient lock never waits behind a run that holds the recipient and waits on that fact.
+test("V2-E7: a run waiting on a fact lock holds no recipient lock, as E2 apply takes fact then recipient", async () => {
+  const { context, owner, fact, request, week } = await reminderSetup();
+  const factId = await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Can the van park on the drive?" } });
+  const sent = await request(factId);
+  const [applyStandIn, other] = [await runtime.connect(), await runtime.connect()];
+  try {
+    // Stand in for E2 apply after its first lock: it holds fact:<id> and will next want recipient:<job>.
+    await applyStandIn.query("BEGIN");
+    await applyStandIn.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2013))", [`${context.tenantId}:fact:${factId}`]);
+    let settled = false;
+    const running = caught(() => new FactReminderRepository(runtime, () => week.at(-2, 12)).run(context, jobId,
+      owner.sessionId, reminderCommand())).finally(() => { settled = true; });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(settled, false, "the run waits on the fact lock");
+    // The recipient lock is still free while the run waits, so apply's next step can't deadlock with it.
+    await other.query("BEGIN");
+    assert.equal((await other.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 2013)) AS got",
+      [`${context.tenantId}:recipient:${jobId}`])).rows[0].got, true, "the waiting run holds no recipient lock");
+    await other.query("ROLLBACK");
+    await applyStandIn.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2013))", [`${context.tenantId}:recipient:${jobId}`]);
+    await applyStandIn.query("ROLLBACK");
+    const { result } = await running;
+    assert.ok(result.reminded.includes(sent.id));
+  } finally { applyStandIn.release(); other.release(); }
+});
+
+test("V2-E7: a run waits on the job row a customer correction holds", async () => {
+  const { context, owner, fact, request, week } = await reminderSetup();
+  const sent = await request(await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Is the drive clear for the skip lorry?" } }));
+  const holder = await admin.connect();
+  try {
+    // Stand in for app.bind_job_parties, which takes the job row FOR UPDATE before it changes the binding.
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [jobId]);
+    let settled = false;
+    const running = caught(() => new FactReminderRepository(runtime, () => week.at(-2, 12)).run(context, jobId,
+      owner.sessionId, reminderCommand())).finally(() => { settled = true; });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(settled, false, "the run waits while the job row is locked");
+    await holder.query("ROLLBACK");
+    const { result } = await running;
+    assert.ok(result.reminded.includes(sent.id));
+  } finally { holder.release(); }
+});
+
+test("V2-E7: the database keeps one reminder per request, ties reason and recipient to the kind, and never changes a row", async () => {
+  const { context, fact, request, week, runAt } = await reminderSetup();
+  const sent = await request(await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Can the crew use the downstairs loo?" } }));
+  const { result: run } = await runAt(week.at(-2, 12));
+  assert.ok(run.reminded.includes(sent.id));
+  const insert = fields => withTenant(runtime, context, db => db.$client.query(`INSERT INTO app.v2_fact_reminder (tenant_id, job_id,
+    request_id, kind, reason, due_at, recorded_at, recipient, run_id, actor_membership_id) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9)`,
+  [DEMO_TENANT_ID, jobId, fields.requestId ?? sent.id, fields.kind, fields.reason ?? null, new Date(week.at(-2, 12)),
+    fields.recipient ?? null, run.id, randomUUID()]));
+  await assert.rejects(insert({ kind: "reminder", recipient: "customer@jobguard-v2.invalid" }), { code: "23505" });
+  const other = await request(await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Can the crew park on the drive?" } }));
+  await assert.rejects(insert({ requestId: other.id, kind: "reminder", reason: "no_reply", recipient: "customer@jobguard-v2.invalid" }),
+    { code: "23514" });
+  await assert.rejects(insert({ requestId: other.id, kind: "reminder" }), { code: "23514" });
+  await assert.rejects(insert({ requestId: other.id, kind: "unconfirmed" }), { code: "23514" });
+  await assert.rejects(insert({ requestId: other.id, kind: "unconfirmed", reason: "no_reply", recipient: "customer@jobguard-v2.invalid" }),
+    { code: "23514" });
+  await assert.rejects(insert({ requestId: other.id, kind: "reminder", recipient: "orders@teacup.example" }), { code: "23514" });
+  for (const [table, column, id] of [["app.v2_fact_reminder", "request_id", sent.id], ["app.v2_fact_reminder_run", "id", run.id]]) {
+    const filter = `WHERE (tenant_id, job_id, ${column}) = ($1, $2, $3)`;
+    const key = [DEMO_TENANT_ID, jobId, id];
+    await assert.rejects(withTenant(runtime, context, db => db.$client.query(`UPDATE ${table} SET recorded_at = recorded_at ${filter}`, key)),
+      { code: "42501" }, table);
+    await assert.rejects(withTenant(runtime, context, db => db.$client.query(`DELETE FROM ${table} ${filter}`, key)), { code: "42501" }, table);
+    // Even the owner cannot change or remove a recorded row.
+    await assert.rejects(admin.query(`UPDATE ${table} SET recorded_at = recorded_at ${filter}`, key), { code: "55000" }, table);
+    await assert.rejects(admin.query(`DELETE FROM ${table} ${filter}`, key), { code: "55000" }, table);
+  }
+});
+
+test("V2-E7: forced reminder policies hide every row from the second firm (rule 30 firm A/B read check)", async () => {
+  const { owner, context, fact, request, week, runAt } = await reminderSetup();
+  const sent = await request(await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Is the garage open for storage?" } }));
+  const { result: run } = await runAt(week.at(-2, 12));
+  assert.ok(run.reminded.includes(sent.id));
+  const outsider = await signIn("second-builder");
+  const theirs = new FactReminderApplication(runtime, outsider.sessionId);
+  await assert.rejects(theirs.read(jobId), { code: "NOT_FOUND" });
+  await assert.rejects(theirs.run(jobId, reminderCommand()), { code: "NOT_FOUND" });
+  const { context: theirContext } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const query = (scope, sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+  for (const [table, column, id] of [["app.v2_fact_reminder", "request_id", sent.id], ["app.v2_fact_reminder_run", "id", run.id]]) {
+    const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+      has_table_privilege('jobguard_runtime', oid, 'SELECT') AS can_read, has_table_privilege('jobguard_runtime', oid, 'INSERT') AS can_insert,
+      has_table_privilege('jobguard_runtime', oid, 'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+      has_table_privilege('jobguard_identity', oid, 'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+      has_table_privilege('jobguard_worker', oid, 'SELECT,INSERT,UPDATE,DELETE') AS worker_access
+      FROM pg_class WHERE oid = $1::regclass`, [table]);
+    assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+      identity_access: false, worker_access: false }, table);
+    const filter = `WHERE (tenant_id, job_id, ${column}) = ($1, $2, $3)`;
+    const key = [DEMO_TENANT_ID, jobId, id];
+    assert.ok((await query(context, `SELECT * FROM ${table} ${filter}`, key)).rowCount >= 1, table);
+    for (const scope of [outsider.realContext, theirContext]) {
+      assert.equal((await query(scope, `SELECT * FROM ${table} ${filter}`, key)).rowCount, 0, table);
+      assert.equal((await query(scope, `SELECT * FROM ${table}`)).rowCount, 0, table);
+      await assert.rejects(query(scope, `UPDATE ${table} SET recorded_at = recorded_at ${filter}`, key), { code: "42501" });
+      await assert.rejects(query(scope, `DELETE FROM ${table} ${filter}`, key), { code: "42501" });
+    }
+    assert.equal((await runtime.query(`SELECT * FROM ${table} ${filter}`, key)).rowCount, 0, table);
+  }
+  for (const scope of [outsider.realContext, theirContext]) {
+    await assert.rejects(query(scope, `INSERT INTO app.v2_fact_reminder_run (tenant_id, job_id, id, request_digest, result,
+      actor_membership_id, recorded_at) VALUES ($1,$2,$3,$4,'{}',$5,now())`, [DEMO_TENANT_ID, jobId, randomUUID(), "0".repeat(64),
+      owner.membershipId]), { code: "42501", message: /row-level security policy/u });
+  }
+});
+
+test("V2-E7: the reminders route refuses no session, an invalid session and the second firm (E7's own check; rule 29's SX refusals are in builderGetRoutes)", async () => {
+  const path = `/api/jobs/${jobId}/fact-reminders`;
+  // Positive control first: the builder reads the rows.
+  const { cookies } = await signIn("builder");
+  assert.ok(Array.isArray((await json(await httpRequest(path, { cookies }))).reminders));
+  assert.deepEqual(await json(await httpRequest(path), 401), { code: "UNAUTHENTICATED" });
+  for (const session of ["made-up-session", randomUUID()]) {
+    assert.deepEqual(await json(await httpRequest(path, { cookies: `jg_session=${session}` }), 401), { code: "UNAUTHENTICATED" }, session);
+  }
+  const outsider = await signIn("second-builder");
+  assert.deepEqual(await json(await httpRequest(path, { cookies: outsider.cookies }), 404), { code: "NOT_FOUND" });
+  // POST without the configured origin is refused before anything runs. The web proxy refuses it first
+  // (ORIGIN_FORBIDDEN); the route's own ORIGIN_REFUSED check stays behind it and is covered by its route test.
+  const refused = await fetch(origin + path, { method: "POST", headers: { origin: "https://elsewhere.invalid",
+    "content-type": "application/json", cookie: cookies }, body: JSON.stringify(reminderCommand()) });
+  assert.deepEqual([refused.status, await refused.json()], [403, { code: "ORIGIN_FORBIDDEN" }]);
+});
+
+test("V2-E7: reminders stay disabled outside local V2", async () => {
+  const { owner } = await reminderSetup();
+  const reminders = new FactReminderApplication(runtime, owner.sessionId);
+  const previous = process.env.JOBGUARD_LOCAL_V2;
+  delete process.env.JOBGUARD_LOCAL_V2;
+  try {
+    await assert.rejects(reminders.read(jobId), { code: "SYNTHETIC_MODE_REQUIRED" });
+    await assert.rejects(reminders.run(jobId, reminderCommand()), { code: "SYNTHETIC_MODE_REQUIRED" });
+  } finally { process.env.JOBGUARD_LOCAL_V2 = previous; }
+});
+
+test("audit-chain: packages/db/src/v2-fact-reminder-repository.ts#FactReminderRepository.run", async () => {
+  const { context, fact, request, week, runAt, rowsFor } = await reminderSetup();
+  const sent = await request(await fact({ neededBy: week.thursday, owner: { kind: "customer" },
+    detail: { kind: "access", need: "Can the crew leave tools overnight?" } }));
+  const command = reminderCommand();
+  const before = await replyEvents("v2.fact_reminder.sent");
+  const { lines } = await caught(() => assert.rejects(runAt(week.at(-2, 12), command, failingPool(auditFails)), { code: "FORCED" }));
+  assert.deepEqual(lines, [], "nothing reaches the catcher when the run rolls back");
+  assert.deepEqual(await rowsFor(sent.id), [], "audit-chain: rollback");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_fact_reminder_run WHERE id = $1", [command.commandId])).rows[0].n, 0);
+  assert.deepEqual(await replyEvents("v2.fact_reminder.sent"), before);
+  const { result } = await runAt(week.at(-2, 12), command);
+  assert.ok(result.reminded.includes(sent.id));
+  const recorded = await replyEvents("v2.fact_reminder.sent");
+  assert.equal(recorded.length, before.length + result.reminded.length, "audit-chain: event");
+  assert.ok(recorded.some(event => event.payload.references.requestId === sent.id && event.payload.references.commandId === command.commandId));
+  await runAt(week.at(-2, 12), command);
+  assert.deepEqual(await replyEvents("v2.fact_reminder.sent"), recorded, "audit-chain: replay");
+  await replyChain(context.tenantId);
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
@@ -6327,6 +6740,8 @@ test("FL guard: K6 inbox locks its own firm_key, with a separate nullable job ch
 let firmContexts;
 const firmLockHelpers = {
   test, assert, admin, runtime, withTenant,
+  // An accepted, not yet live, job with its own saved parties: firm A's by default, or the second builder's.
+  acceptedJob: async (localPart = "builder") => (await pxAcceptedJob(undefined, undefined, localPart)).draftJob,
   contexts: () => firmContexts ??= (async () => {
     await pxLiveJob(); // a fresh live job for firm A, so quote, party and activation rows exist
     const builder = await signIn("builder");
@@ -6338,9 +6753,6 @@ const firmLockHelpers = {
     };
   })(),
 };
-for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
-  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
-}
 
 test("FL-1: the core firm lock migration is safe to run twice", async () => {
   const policies = async () => (await admin.query(
@@ -7151,6 +7563,13 @@ const q96Uuid = (value, salt) => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
+// A source row whose job-bound parent is missing (a test fixture written with foreign-key triggers off, such as
+// AUTH-1's final-account lock naming a revision that was never written) can't be copied with its parent. Q96 copies,
+// and counts as held, only complete rows (alias r).
+const q96Complete = (table, keysOf, jobBound) => (keysOf[table] ?? []).filter(({ parent }) => jobBound.has(parent))
+  .map(({ parent, pairs }) => ` AND (${pairs.map(([child]) => `r."${child}" IS NULL`).join(" OR ")} OR EXISTS (SELECT FROM ${parent} p
+    WHERE ${pairs.map(([child, key]) => `p."${key}" = r."${child}"`).join(" AND ")}))`).join("");
+
 function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   const shapes = new Map();
   const shape = async table => {
@@ -7299,7 +7718,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
         : `"${name}" = $1`} WHERE job_id = $2 AND "${name}" = $3`, [target, jobId, q96Uuid(old, salt)]);
     }
   };
-  return { onto: table => copy(table, "r.job_id <> $1", [jobId]), settle };
+  return { onto: table => copy(table, `r.job_id <> $1${q96Complete(table, keysOf, jobBound)}`, [jobId]), settle };
 }
 
 async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
@@ -7336,13 +7755,13 @@ test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its f
   const { context: other } = await authenticatePracticeSession(runtime, outsider.sessionId);
   assert.equal(other.tenantId, owner.tenantId, "both firms share the backing practice tenant");
   const adminRows = async (table, where = "job_id = $1") =>
-    (await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`, [importedJob])).rows[0].n;
+    (await admin.query(`SELECT count(*)::int AS n FROM ${table} r WHERE ${where}`, [importedJob])).rows[0].n;
   const rowsOf = async (scope, table) => (await withTenant(runtime, scope, db =>
     db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob]))).rows[0].n;
 
   // Tables V2 holds rows on: each must end with a row on the imported job.
   const held = [];
-  for (const table of direct) if (await adminRows(table, "job_id <> $1") > 0) held.push(table);
+  for (const table of direct) if (await adminRows(table, `r.job_id <> $1${q96Complete(table, keysOf, jobBound)}`) > 0) held.push(table);
   const orphans = [];
   const client = await admin.connect();
   const refused = {};
@@ -8086,6 +8505,181 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   assert.equal((await book.record(next)).revision, 2);
   assert.equal((await rateEvents(command.rateId)).length, 2);
   await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+// V2-Q140 (DF-9): a customer and site saved on one job are offered again on the firm's next job ("same customer?"),
+// reused by id only after a yes, and never offered to another firm, even with the same name and postcode.
+test("Q140 DF-9: a saved customer and site are offered on the firm's next job, reused by id after a yes, and never to another firm", async () => {
+  const customer = { version: "customer.v1", type: "person", name: "Fictional Repeat Customer", email: "repeat-customer@jobguard-v2.invalid" };
+  const site = { version: "site.v1", addressLines: ["7 Pretend Parade"], town: "Sampleford", postcode: "ZY3 0QQ" };
+  const saveFresh = async (parties, job, extra = {}) => {
+    const view = await parties.view(job);
+    return parties.command(job, { version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+      expectedJobRevision: view.jobRevision, expectedBindingId: null, customer, customerRef: null, site,
+      savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+      payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false, ...extra });
+  };
+  const { draftJob: firstJob, sessionId } = await draftForPlan();
+  const { draftJob: nextJob, sessionId: sameFirm } = await draftForPlan();
+  assert.equal(sameFirm, sessionId, "both jobs belong to one firm");
+  const firm = sid => { const app = createWorkspaceApplication({ pool: runtime, sessionId: sid }).parties;
+    return { view: job => app.view({ sessionId: sid }, job), command: (job, body) => app.command({ sessionId: sid }, job, body) }; };
+  const parties = firm(sessionId);
+  await saveFresh(parties, firstJob);
+  const saved = await parties.view(firstJob);
+
+  // The firm's next job is offered the saved pair; asking changes nothing.
+  const before = await parties.view(nextJob);
+  assert.equal(before.current, null);
+  assert.ok(before.pairs.some(pair => pair.customerId === saved.currentIds.customerId && pair.siteId === saved.currentIds.siteId));
+  for (const pair of before.pairs) assert.ok(before.customers.some(c => c.id === pair.customerId) && before.sites.some(s => s.id === pair.siteId), "only listed ids");
+  const proposals = sameCustomerProposals(before, { name: "fictional repeat customer", postcode: "zy30qq", addressLine: "", unit: "" });
+  assert.equal(proposals.length, 1);
+  assert.equal((await parties.view(nextJob)).current, null, "viewing a proposal saves nothing");
+
+  // Yes: the same customer and site ids are bound; no new customer or site row is made.
+  const rowCount = async () => (await admin.query(`SELECT (SELECT count(*) FROM app.customer)::int AS c, (SELECT count(*) FROM app.site)::int AS s`)).rows[0];
+  const rowsBefore = await rowCount();
+  const [{ customer: chosen, site: place }] = proposals;
+  await saveFresh(parties, nextJob, { customer: chosen.customer,
+    customerRef: { id: chosen.id, revisionId: chosen.revisionId, expectedRevision: chosen.revision },
+    site: place.site, reuseSiteId: place.id, expectedReuseRevisionId: place.revisionId, confirmSamePlace: true });
+  const after = await parties.view(nextJob);
+  assert.deepEqual([after.currentIds.customerId, after.currentIds.siteId], [saved.currentIds.customerId, saved.currentIds.siteId]);
+  assert.equal(after.current.customerRevisionId, saved.current.customerRevisionId, "an unchanged customer keeps its revision");
+  assert.deepEqual(await rowCount(), rowsBefore, "reuse adds no customer or site rows");
+
+  // Another firm with the same name and postcode is never offered firm A's customer, and can't bind it.
+  const { draftJob: otherJob, sessionId: otherFirm } = await draftForPlan(undefined, undefined, "second-builder");
+  assert.notEqual(otherFirm, sessionId);
+  const other = firm(otherFirm);
+  const outsider = await other.view(otherJob);
+  assert.deepEqual(outsider.pairs, []);
+  assert.equal(outsider.customers.some(c => c.id === saved.currentIds.customerId), false);
+  assert.equal(outsider.sites.some(s => s.id === saved.currentIds.siteId), false);
+  assert.deepEqual(sameCustomerProposals(outsider, { name: customer.name, postcode: site.postcode, addressLine: "", unit: "" }), []);
+  await assert.rejects(saveFresh(other, otherJob, { customer: chosen.customer,
+    customerRef: { id: chosen.id, revisionId: chosen.revisionId, expectedRevision: chosen.revision },
+    site: place.site, reuseSiteId: place.id, expectedReuseRevisionId: place.revisionId, confirmSamePlace: true }), { code: "NOT_FOUND" });
+  assert.equal((await other.view(otherJob)).current, null, "the refused reuse saved nothing");
+  // Firm B saving its own customer with the same details makes its own rows, which firm A is never offered.
+  await saveFresh(other, otherJob);
+  const mine = await other.view(otherJob);
+  assert.notEqual(mine.currentIds.customerId, saved.currentIds.customerId);
+  const firmAView = await parties.view(firstJob);
+  assert.equal(firmAView.customers.some(c => c.id === mine.currentIds.customerId), false);
+  assert.equal(firmAView.pairs.some(pair => pair.customerId === mine.currentIds.customerId), false);
+});
+
+// V2-Q127: a pasted price list's confirmed rows are added as new rates in one go, all or nothing, replay-safe.
+const importCommand = (rates, importId = randomUUID()) => ({ version: "price-book-import.v1", importId, rates });
+const importedRate = (changes = {}) => ({ kind: "item", name: "Imported socket", trade: "Electrics", unit: "each", pencePerUnit: 6500,
+  markupBasisPoints: 0, ...changes });
+/** Letters only, so each run's names are new to the book and a rerun on the same database meets no duplicate. */
+const runWord = () => randomUUID().replace(/[^a-f]/gu, "").slice(0, 8).padEnd(8, "a");
+const retireAll = (book, rates) => Promise.all(rates.map(rate => book.record(rateCommand({ rateId: rate.rateId, expectedRevision: rate.revision,
+  kind: rate.kind, name: rate.name, trade: rate.trade, unit: rate.unit, pencePerUnit: rate.pencePerUnit,
+  markupBasisPoints: rate.markupBasisPoints, retired: true }))));
+
+test("Q127: an imported list is added to its own firm only, all at once, and a resend adds nothing", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const book = bookApp(owner.sessionId), theirs = bookApp(outsider.sessionId);
+  const word = runWord();
+  const command = importCommand([importedRate({ name: `Socket ${word}` }),
+    importedRate({ kind: "material", name: `Plaster ${word}`, trade: "Plastering", unit: "Bag", pencePerUnit: 950, markupBasisPoints: 2000 }),
+    importedRate({ kind: "labour", name: `Tiling ${word} day`, trade: "Tiling", unit: "day", pencePerUnit: 20000 })]);
+  const added = await book.importRates(command);
+  assert.deepEqual(added.map(rate => [rate.name, rate.unit, rate.revision, rate.pencePerUnit]),
+    [[`Socket ${word}`, "each", 1, 6500], [`Plaster ${word}`, "bag", 1, 950], [`Tiling ${word} day`, "day", 1, 20000]]);
+  const listed = await book.list({ version: "price-book-query.v1" });
+  assert.ok(added.every(rate => listed.some(entry => entry.rateId === rate.rateId)));
+  // Priced from the book like any typed rate, net of VAT, with the material's markup applied once.
+  assert.deepEqual((await book.price([{ description: `Supply plaster ${word}`, unit: "bag", trade: "Plastering", unitPricePence: null }]))
+    .map(line => line.unitPricePence), [1140]);
+
+  // The same import sent again (an answer lost on the way back) returns the same rates and adds no row or event.
+  const count = async () => (await admin.query(`SELECT count(*)::int AS n FROM ${rateTable} WHERE rate_id = ANY($1::uuid[])`,
+    [added.map(rate => rate.rateId)])).rows[0].n;
+  assert.deepEqual((await book.importRates(command)).map(rate => rate.rateId), added.map(rate => rate.rateId));
+  await Promise.all([book.importRates(command), book.importRates(command)]);
+  assert.equal(await count(), 3);
+  // The same import id with different rows is refused, never half-applied.
+  await assert.rejects(book.importRates({ ...command, rates: [{ ...command.rates[0], pencePerUnit: 1 }, ...command.rates.slice(1)] }),
+    { code: "PRICE_BOOK_COMMAND_CONFLICT" });
+  await assert.rejects(book.importRates({ ...command, rates: command.rates.slice(0, 2) }), { code: "PRICE_BOOK_COMMAND_CONFLICT" });
+  assert.equal(await count(), 3);
+
+  // The second firm sees none of it, prices nothing from it, and the same import id in its own book is its own import.
+  const outsiderList = await theirs.list({ version: "price-book-query.v1" });
+  assert.ok(!outsiderList.some(entry => added.some(rate => rate.rateId === entry.rateId)));
+  assert.equal((await theirs.price([{ description: `Fit socket ${word}`, unit: "each", trade: "Electrics", unitPricePence: null }]))[0].source,
+    "needs_price");
+  const outsiderAdded = await theirs.importRates(command);
+  assert.ok(outsiderAdded.every(rate => !added.some(mine => mine.rateId === rate.rateId)), "ids are per firm, so nothing is shared or refused");
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  for (const scope of [shared, outsider.realContext]) {
+    const rows = await withTenant(runtime, scope, db => db.$client.query(`SELECT * FROM ${rateTable} WHERE rate_id = ANY($1::uuid[])`,
+      [added.map(rate => rate.rateId)]));
+    assert.equal(rows.rowCount, 0);
+  }
+  await retireAll(book, added);
+  await retireAll(theirs, outsiderAdded);
+});
+
+test("Q127: a list with a price already in the book, a repeated row or a bad row adds nothing at all", async () => {
+  const owner = await signIn("builder");
+  const book = bookApp(owner.sessionId);
+  const word = runWord();
+  const kept = await book.record(rateCommand({ name: `Spur ${word}` }));
+  const before = (await admin.query(`SELECT count(*)::int AS n FROM ${rateTable}`)).rows[0].n;
+  const fresh = importedRate({ name: `Switch ${word}` });
+  for (const [rates, code] of [
+    // Already in the book, written differently (plural, case, spacing).
+    [[fresh, importedRate({ name: `  spurs ${word.toUpperCase()} ` })], "PRICE_BOOK_IMPORT_DUPLICATE"],
+    [[fresh, { ...fresh, pencePerUnit: 7000 }], "PRICE_BOOK_IMPORT_DUPLICATE"],
+    [[fresh, importedRate({ kind: "labour", name: `Fitter ${word}`, unit: "m2" })], "PRICE_BOOK_INVALID"],
+    [[fresh, importedRate({ name: `Board ${word}`, markupBasisPoints: 1000 })], "PRICE_BOOK_INVALID"],
+    [[fresh, importedRate({ name: `Board ${word}`, pencePerUnit: 0 })], "PRICE_BOOK_INVALID"],
+    [[fresh, importedRate({ name: `Board ${word}`, trade: "Gardening" })], "PRICE_BOOK_INVALID"],
+    [[], "PRICE_BOOK_INVALID"],
+    [Array.from({ length: 501 }, (_, i) => importedRate({ name: `Board ${word} ${"a".repeat(i % 50)}` })), "PRICE_BOOK_INVALID"],
+  ]) await assert.rejects(book.importRates(importCommand(rates)), { code });
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${rateTable}`)).rows[0].n, before, "nothing was added");
+  // Retired rates are not in the book, so the same price can be imported again after it was taken out.
+  await retireAll(book, [kept]);
+  const back = await book.importRates(importCommand([importedRate({ name: `Spur ${word}` })]));
+  assert.equal(back.length, 1);
+  await retireAll(book, back);
+});
+
+test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookRepository.importRates", async () => {
+  const owner = await signIn("builder");
+  const book = bookApp(owner.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const word = runWord();
+  const command = importCommand([importedRate({ name: `Fan ${word}` }), importedRate({ name: `Cooker switch ${word}` })]);
+  const added = await book.importRates(command);
+  for (const rate of added) {
+    const [event, ...extra] = await rateEvents(rate.rateId);
+    assert.equal(extra.length, 0, "audit-chain: event");
+    assert.equal(event.event_type, "v2.price_book.rate_recorded");
+    assert.equal(event.tenant_id, DEMO_TENANT_ID);
+    assert.equal(event.actor_ref, `membership:${rate.actorMembershipId}`);
+    assert.deepEqual(event.payload.references, { ...event.payload.references, rateId: rate.rateId, expectedRevision: "0", revision: "1",
+      importId: command.importId });
+    assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|6500|Electrics`, "u"), "no prices or names in the payload");
+  }
+  await book.importRates(command);
+  for (const rate of added) assert.equal((await rateEvents(rate.rateId)).length, 1, "audit-chain: replay");
+
+  const failing = importCommand([importedRate({ name: `Shaver socket ${word}` })]);
+  await assert.rejects(new PriceBookRepository(failingAuditPool(runtime)).importRates(context, owner.sessionId, failing), { code: "FORCED" });
+  assert.ok(!(await book.list({ version: "price-book-query.v1" })).some(rate => rate.name === `Shaver socket ${word}`), "audit-chain: rollback");
+  const after = await book.importRates(failing);
+  assert.equal((await rateEvents(after[0].rateId)).length, 1);
+  await verifyTenantChain(DEMO_TENANT_ID);
+  await retireAll(book, [...added, ...after]);
 });
 
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
@@ -10800,13 +11394,150 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
-// must stay the last test: it signs the cached builder out
-// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
+// V2-DF-11 (Q142, no migration): the accounts CSV export. Each firm's builder downloads only their own firm's issued
+// invoices, recorded payments (and reversals) and confirmed supplier bills, for the dates asked, formula-safe.
+async function df11Money(job, { invoiceDay, paidDay, billDay, creditDay, hostile }) {
+  const client = await admin.connect();
+  const ids = { invoice: randomUUID(), payment: randomUUID(), reversal: randomUUID(), bill: randomUUID(), held: randomUUID(),
+    unconfirmed: randomUUID(), replaced: randomUUID(), credit: randomUUID() };
+  const number = `DF11-${ids.invoice.slice(0, 8)}`, creditNumber = `DF11C-${ids.credit.slice(0, 8)}`;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO_TENANT_ID]);
+    const { rows: [{ authorization_id: authorization }] } = await client.query(
+      "SELECT authorization_id FROM app.quote_send WHERE tenant_id = $1 AND job_id = $2 LIMIT 1", [DEMO_TENANT_ID, job]);
+    const { rows: [{ id: documentId }] } = await client.query(
+      "SELECT id FROM app.quote_document_version WHERE tenant_id = $1 AND job_id = $2 LIMIT 1", [DEMO_TENANT_ID, job]);
+    const [draft, revision, sourceHash] = [randomUUID(), randomUUID(), createHash("sha256").update(ids.invoice).digest("hex")];
+    await client.query("INSERT INTO app.final_account_draft(id,tenant_id,job_id) VALUES($1,$2,$3)", [draft, DEMO_TENANT_ID, job]);
+    await client.query(`INSERT INTO app.final_account_revision(id,tenant_id,job_id,final_account_draft_id,revision,source_hash,
+      baseline_quote_version_id,currency,tax_policy_version,net_pence,tax_pence,total_pence,issue_blocked,findings)
+      VALUES($1,$2,$3,$4,1,$5,$6,'GBP','candidate_m1_standard_v1',100000,20000,120000,false,'[]')`,
+    [revision, DEMO_TENANT_ID, job, draft, sourceHash, documentId]);
+    await client.query(`INSERT INTO app.customer_invoice(id,tenant_id,job_id,final_account_revision_id,authorization_id,invoice_number,
+      issued_on,issuer_details,tax_policy_version,currency,net_pence,tax_pence,total_pence,source_hash,pdf_sha256,pdf_bytes,synthetic,watermark)
+      VALUES($1,$2,$3,$4,$5,$6,$7,'{}','candidate_m1_standard_v1','GBP',100000,20000,120000,$8,$8,$9,true,'SYNTHETIC - NOT A REAL INVOICE')`,
+    [ids.invoice, DEMO_TENANT_ID, job, revision, authorization, number, invoiceDay, sourceHash, Buffer.from("synthetic fixture")]);
+    await client.query(`INSERT INTO app.customer_payment(id,tenant_id,job_id,invoice_id,authorization_id,paid_on,amount_pence,currency,
+      method,reference,builder_attested,provenance) VALUES($1,$2,$3,$4,$5,$6,50005,'GBP','bank_transfer',$7,true,'manual_builder_attestation')`,
+    [ids.payment, DEMO_TENANT_ID, job, ids.invoice, authorization, paidDay, hostile]);
+    await client.query(`INSERT INTO app.customer_payment_reversal(id,tenant_id,job_id,payment_id,authorization_id,reason)
+      VALUES($1,$2,$3,$4,$5,'Fictional bounced transfer')`, [ids.reversal, DEMO_TENANT_ID, job, ids.payment, authorization]);
+    // A confirmed bill, a held bill and an unconfirmed bill: only the first is in the accounts. Set-up only, as the Q89
+    // supplier fixture does: the admin login can't pass the site-work guard's practice-session check, so triggers are off.
+    await client.query("SET LOCAL session_replication_role = replica");
+    // A part credit against the invoice, as the practice credit-note routine stores it: negative net and VAT.
+    await client.query(`INSERT INTO app.customer_credit_note(id,tenant_id,job_id,invoice_id,authorization_id,credit_number,amount_pence,
+      currency,reason,net_pence,tax_pence,total_pence,tax_policy_version,created_at) VALUES($1,$2,$3,$4,$5,$6,30000,'GBP',
+      'Fictional part credit',-25000,-5000,-30000,'candidate_m1_standard_v1',$7::date + time '12:00')`,
+    [ids.credit, DEMO_TENANT_ID, job, ids.invoice, authorization, creditNumber, creditDay]);
+    // And a bill the builder replaced with the confirmed one (things to check): only the replacement is a cost.
+    const revisions = {};
+    for (const [id, status, confirmed] of [[ids.bill, "ready", true], [ids.held, "held", true], [ids.unconfirmed, "ready", false],
+      [ids.replaced, "ready", true]]) {
+      const hash = createHash("sha256").update(id).digest("hex");
+      await client.query(`INSERT INTO app.supplier_document(id,tenant_id,job_id,supplier_context,document_type,document_number,content_hash,
+        status,hold_reason,created_at) VALUES($1,$2,$3,$4,'invoice',$5,$6,$7,$8,$9::date + time '12:00')`,
+      [id, DEMO_TENANT_ID, job, hostile, `B-${id.slice(0, 6)}`, hash, status, status === "held" ? "Fictional hold" : null, billDay]);
+      if (!confirmed) continue;
+      const [version, proposal] = [randomUUID(), randomUUID()];
+      await client.query(`INSERT INTO app.supplier_document_version(id,tenant_id,job_id,document_id,version,media_type,byte_length,
+        content_hash,page_count) VALUES($1,$2,$3,$4,1,'text/plain',10,$5,1)`, [version, DEMO_TENANT_ID, job, id, hash]);
+      await client.query(`INSERT INTO app.supplier_fact_proposal(id,tenant_id,job_id,document_id,document_version_id,revision,parser_version,
+        source_hash,document_type,quantity_decimal,unit_price_pence,net_pence,source_page,span_start,span_end,source_region,issues)
+        VALUES($1,$2,$3,$4,$5,1,'fixture.v1',$6,'invoice',1,4599,4599,1,0,1,'line 1','[]')`, [proposal, DEMO_TENANT_ID, job, id, version, hash]);
+      revisions[id] = randomUUID();
+      await client.query(`INSERT INTO app.supplier_fact_revision(id,tenant_id,job_id,document_id,proposal_id,command_id,revision,actor_ref,
+        document_type,quantity_decimal,unit_price_pence,net_pence,origin,payload_hash) VALUES($1,$2,$3,$4,$5,$6,1,'system:df11-fixture',
+        'invoice',1,4599,4599,'source',$7)`, [revisions[id], DEMO_TENANT_ID, job, id, proposal, randomUUID(), hash]);
+    }
+    await client.query(`INSERT INTO app.supplier_bill_supersession(id,tenant_id,job_id,command_id,revision,original_fact_revision_id,
+      replacement_fact_revision_id,confirmed_reduction_pence,actor_ref,subject_ref,payload_hash,audit_event_id)
+      VALUES($1,$2,$3,$4,1,$5,$6,0,'system:df11-fixture',$7,$8,$9)`, [randomUUID(), DEMO_TENANT_ID, job, randomUUID(),
+      revisions[ids.replaced], revisions[ids.bill], ids.replaced, "b".repeat(64), randomUUID()]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  return { ...ids, number, creditNumber, reversalDay: (await admin.query(
+    "SELECT to_char((created_at AT TIME ZONE 'Europe/London')::date, 'YYYY-MM-DD') AS day FROM app.customer_payment_reversal WHERE id = $1",
+    [ids.reversal])).rows[0].day };
+}
+
+test("V2-DF-11 accounts export: each builder downloads only their own firm's money, for the dates asked, formula-safe", async () => {
+  const hostile = "=HYPERLINK(\"http://df11.invalid\")";
+  // Live jobs: the money and supplier rows' own guards refuse a job that hasn't started.
+  const live = async localPart => ({ draftJob: (await pxLiveJob(undefined, undefined, localPart)).jobId, ...await signIn(localPart) });
+  const firmA = await live("builder");
+  const firmB = await live("second-builder");
+  const a = await df11Money(firmA.draftJob, { invoiceDay: "2026-11-03", paidDay: "2026-11-09", billDay: "2026-11-04",
+    creditDay: "2026-11-20", hostile });
+  const b = await df11Money(firmB.draftJob, { invoiceDay: "2026-11-05", paidDay: "2026-11-10", billDay: "2026-11-06", creditDay: "2026-11-21",
+    hostile: "Fictional B" });
+  const download = async (cookies, kind, format, from = "2026-11-01", to = "2026-11-30") => {
+    const response = await request(`/api/v2-backend/accounts/export?${new URLSearchParams({ kind, format, from, to })}`, { cookies });
+    const leftOut = response.headers.get("x-left-out");
+    return { status: response.status, type: response.headers.get("content-type"), disposition: response.headers.get("content-disposition"),
+      leftOut: leftOut === null ? null : JSON.parse(decodeURIComponent(leftOut)), text: await response.text() };
+  };
+  const writes = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.audit_event) AS audit,
+    (SELECT count(*)::int FROM app.command_receipt) AS receipts, (SELECT count(*)::int FROM app.action_outbox) AS outbox`)).rows[0];
+  const before = await writes();
+
+  const invoices = await download(firmA.cookies, "invoices", "xero");
+  assert.equal(invoices.status, 200, invoices.text);
+  assert.equal(invoices.type, "text/csv; charset=utf-8");
+  assert.equal(invoices.disposition, 'attachment; filename="jobguard-invoices-xero-2026-11-01-to-2026-11-30.csv"');
+  assert.ok(invoices.text.includes(`"${a.number}"`), "firm A's own invoice is in its file");
+  assert.ok(invoices.text.includes('"03/11/2026"') && invoices.text.includes('"1000.00"') && invoices.text.includes('"200.00"'));
+  assert.ok(!invoices.text.includes(b.number), "firm B's invoice is never in firm A's file");
+  // The part credit is its own negative row in the Xero file, so sales and VAT aren't overstated.
+  const creditLine = invoices.text.split("\r\n").find(line => line.includes(`"${a.creditNumber}"`));
+  assert.ok(creditLine?.includes('"20/11/2026"') && creditLine.includes('"-250.00"') && creditLine.includes('"-50.00"'), creditLine);
+  assert.ok(!invoices.text.includes(b.creditNumber));
+  const theirs = await download(firmB.cookies, "invoices", "quickbooks");
+  assert.ok(theirs.text.includes(`"${b.number}"`) && !theirs.text.includes(a.number), "and the other way round");
+  // QuickBooks can't import credits from a file: its file leaves the credit out and names it, for entering by hand.
+  assert.ok(!theirs.text.includes(b.creditNumber));
+  assert.deepEqual(theirs.leftOut, [{ kind: "credit_note", number: b.creditNumber, date: "2026-11-21", netPence: "-25000" }]);
+  assert.deepEqual(invoices.leftOut, []);
+
+  const payments = await download(firmA.cookies, "payments", "xero", "2026-11-01", a.reversalDay > "2026-11-30" ? a.reversalDay : "2026-11-30");
+  assert.equal(payments.status, 200, payments.text);
+  const paymentLines = payments.text.split("\r\n").filter(line => line.includes(a.number));
+  assert.deepEqual(paymentLines.map(line => line.split(",")[1]), ['"500.05"', '"-500.05"'], "the payment and its reversal");
+  // The typed reference sits inside the description (so it doesn't start a cell) and no cell starts as a formula.
+  assert.ok(payments.text.includes('(Bank transfer: =HYPERLINK(""http://df11.invalid""))'));
+  const formulaCell = /(?:^|,)"(?:[=+@\t\r]|-(?!\d+\.\d\d"))/mu;
+  for (const file of [invoices, theirs, payments]) assert.doesNotMatch(file.text, formulaCell);
+  assert.ok(!payments.text.includes(b.number));
+
+  const bills = await download(firmA.cookies, "bills", "xero");
+  const billLines = bills.text.split("\r\n").filter(line => line.includes("B-"));
+  assert.deepEqual(billLines.map(line => line.split('","')[1]), [`B-${a.bill.slice(0, 6)}`],
+    "only the confirmed, ready bill: not the held, the unconfirmed or the replaced one");
+  assert.ok(billLines[0].startsWith(`"'=HYPERLINK(""http://df11.invalid"")"`), "the supplier name can't run as a formula");
+  assert.ok(billLines[0].includes('"45.99"'));
+  assert.doesNotMatch(bills.text, formulaCell);
+  assert.ok(!bills.text.includes(b.bill.slice(0, 6)), "firm B's bill is never in firm A's file");
+
+  // The dates asked are the dates given: a range that ends before the invoice leaves it out.
+  const early = await download(firmA.cookies, "invoices", "xero", "2026-11-01", "2026-11-02");
+  assert.ok(!early.text.includes(a.number));
+  // Refusals come back as JSON with a code, never as a file.
+  for (const [from, to] of [["2026-11-30", "2026-11-01"], ["2025-01-01", "2026-11-30"], ["2026-02-30", "2026-03-01"]]) {
+    const refused = await download(firmA.cookies, "invoices", "xero", from, to);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.disposition, null);
+    assert.deepEqual(JSON.parse(refused.text), { code: "ACCOUNTS_EXPORT_INVALID" });
+  }
+  const signedOut = await download(undefined, "invoices", "xero");
+  assert.equal(signedOut.status, 401);
+  assert.deepEqual(JSON.parse(signedOut.text), { code: "UNAUTHENTICATED" });
+  // A session that is not the bound firm's linked builder reads nothing, even inside the firm's own tenant context.
+  const { context } = await authenticatePracticeSession(runtime, firmA.sessionId);
+  await assert.rejects(new AccountsExportRepository(runtime).rows(context, randomUUID(),
+    { version: "accounts-export-query.v1", kind: "invoices", format: "xero", from: "2026-11-01", to: "2026-11-30" }),
+  { code: "ACCOUNTS_EXPORT_BUILDER_REQUIRED" });
+  assert.deepEqual(await writes(), before, "an export writes, queues and sends nothing");
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
@@ -10846,4 +11577,20 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     { relation: "app.v2_unlisted_probe", kind: "r", invoker: false, restrictive: [], permissive: [] }];
   assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
+});
+
+// The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
+// fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
+// writes, and Q96 copies every table.
+for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
+  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
+}
+
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
 });
