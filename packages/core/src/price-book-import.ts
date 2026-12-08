@@ -129,6 +129,12 @@ function readRow(cells: readonly string[], at: Partial<Record<PriceListField, nu
   const value = (field: PriceListField) => at[field] === undefined ? "" : clean(cells[at[field]!] ?? "");
   // A row whose cells do not line up with the headings may have a value split across two cells (an unquoted
   // "£1,200.50" in a comma list), so none of its values can be trusted, even when the extra cells are blank.
+  // An unquoted "£1,200.50" in a comma list leaves "200.50" in the next cell; if that cell was meant to be blank or
+  // left off, the count still lines up. A next cell that is exactly a thousands group is never trusted.
+  const afterPrice = at.price === undefined ? undefined : cells[at.price + 1];
+  if (separator === "," && afterPrice !== undefined && /^\d{3}(?:\.\d{1,2})?$/u.test(afterPrice.trim())) {
+    reasons.push("The price may have been split at a comma (such as 1,200.50). Put quote marks around a price with a comma, or leave the comma out.");
+  }
   if (cells.length !== width) reasons.push("This row has a different number of cells from the headings. A price with a comma, such as 1,200.50, needs quote marks around it.");
 
   const name = value("name");

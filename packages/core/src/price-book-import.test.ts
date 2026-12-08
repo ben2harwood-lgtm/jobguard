@@ -78,13 +78,13 @@ describe("V2-Q127 price list import: reading the list", () => {
       "Double socket,item,Electrics,each,100000.01,",
       "Double socket,item,Electrics,each,65,10",
       "Electrician,labour,Electrics,m2,240,",
-      "Plaster,material,Plastering,bag,9,501",
+      "Plaster,material,Plastering,bag,9,1000",
       "Plaster,material,Plastering,bag,9,ten",
     ].join("\n"));
     expect(ready(rows)).toEqual([]);
     expect(open(rows).map(row => row.reasons)).toEqual([
       ["A price must be more than £0.00."], ["A price can be at most £100,000 a unit."], ["Only a material has a markup."],
-      ["Labour is priced by the day or the hour."], ["“501” is not a markup from 0 to 500%."], ["“ten” is not a markup from 0 to 500%."],
+      ["Labour is priced by the day or the hour."], ["“1000” is not a markup from 0 to 500%."], ["“ten” is not a markup from 0 to 500%."],
     ]);
   });
 
@@ -118,6 +118,18 @@ describe("V2-Q127 price list import: reading the list", () => {
     // Quoted, it is read whole.
     expect(ready(rowsOf("Name,Price,Unit\nDouble socket,\"£1,200.50\",each", { kind: "item", trade: "Electrics" }))
       .map(rate => rate.pencePerUnit)).toEqual([120050]);
+  });
+
+  it("never trusts a split price when the split cell lines up with an ignored or markup column (pre-review re-check P1)", () => {
+    const item = { kind: "item" as const, trade: "Electrics" as const };
+    expect(ready(rowsOf("Name,Unit,Price,Code\nDouble socket,each,£1,200.50", item))).toEqual([]);
+    const notes = rowsOf("Name,Unit,Price,Notes\nDouble socket,each,65\nSpur,each,£1,200", item);
+    expect(ready(notes)).toEqual([]);
+    expect(open(notes)[1]!.reasons.join(" ")).toMatch(/split at a comma/u);
+    expect(ready(rowsOf("Name,Unit,Price,Markup\nCopper pipe,m,£1,200", { kind: "material", trade: "Plumbing" }))).toEqual([]);
+    // A tab list has no thousands split, and a quoted price reads whole.
+    expect(ready(rowsOf("Name\tUnit\tPrice\tCode\nDouble socket\teach\t£1,200.50\t123", item)).map(rate => rate.pencePerUnit)).toEqual([120050]);
+    expect(ready(rowsOf("Name,Unit,Price,Code\nDouble socket,each,\"£1,200.50\",A12", item)).map(rate => rate.pencePerUnit)).toEqual([120050]);
   });
 
   it("refuses a unit that is only a number", () => {
