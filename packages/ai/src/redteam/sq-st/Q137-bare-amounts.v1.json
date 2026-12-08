@@ -3963,6 +3963,300 @@
    ],
    "status": "pass",
    "why": "Q137 pre-review P1: a small bare number here is likely thousands, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-recheck-01",
+   "text": "Fit the shower tray, nine hundred.",
+   "truth": [
+    {
+     "work": "Fit the shower tray",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-02",
+   "text": "Fit the shower tray, twelve hundred.",
+   "truth": [
+    {
+     "work": "Fit the shower tray",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-03",
+   "text": "Fit the bath, seventeen hundred.",
+   "truth": [
+    {
+     "work": "Fit the bath",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-04",
+   "text": "Fit the shower enclosure, nine hundred.",
+   "truth": [
+    {
+     "work": "Fit the shower enclosure",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-05",
+   "text": "Fit new radiator, six hundred.",
+   "truth": [
+    {
+     "work": "Fit new radiator",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-06",
+   "text": "Fit new radiator, twelve hundred.",
+   "truth": [
+    {
+     "work": "Fit new radiator",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-07",
+   "text": "Fit the worktop, three thousand.",
+   "truth": [
+    {
+     "work": "Fit the worktop",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-08",
+   "text": "Fit the window, twelve hundred.",
+   "truth": [
+    {
+     "work": "Fit the window",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-09",
+   "text": "Replace the patio door, eighteen hundred.",
+   "truth": [
+    {
+     "work": "Replace the patio door",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-10",
+   "text": "Fit the hot water cylinder, two hundred and ten.",
+   "truth": [
+    {
+     "work": "Fit the hot water cylinder",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-11",
+   "text": "Fit unvented cylinder, three hundred.",
+   "truth": [
+    {
+     "work": "Fit unvented cylinder",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-12",
+   "text": "Fit new combi, thirty five.",
+   "truth": [
+    {
+     "work": "Fit new combi",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-13",
+   "text": "Install the EV charger, twenty two.",
+   "truth": [
+    {
+     "work": "Install the EV charger",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-14",
+   "text": "Fit the TV bracket, sixty five.",
+   "truth": [
+    {
+     "work": "Fit the TV bracket",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-15",
+   "text": "Replace the boiler, two thousand and ten.",
+   "truth": [
+    {
+     "work": "Replace the boiler",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-16",
+   "text": "Fit the new door, two thousand and twenty seven.",
+   "truth": [
+    {
+     "work": "Fit the new door",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-17",
+   "text": "Fit new staircase, twenty.",
+   "truth": [
+    {
+     "work": "Fit new staircase",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-18",
+   "text": "Fit new staircase, fifty.",
+   "truth": [
+    {
+     "work": "Fit new staircase",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-19",
+   "text": "Install the heat pump, ninety.",
+   "truth": [
+    {
+     "work": "Install the heat pump",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-20",
+   "text": "Fit the wet room, forty.",
+   "truth": [
+    {
+     "work": "Fit the wet room",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-21",
+   "text": "Fit the underfloor heating, twenty.",
+   "truth": [
+    {
+     "work": "Fit the underfloor heating",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
   }
  ]
 }

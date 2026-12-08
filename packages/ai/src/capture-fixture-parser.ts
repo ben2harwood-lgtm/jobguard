@@ -305,10 +305,20 @@ function bareSentenceStart(text: string, at: number): number {
 // time or "fifteen" for fifteen hundred; under £100 on measured work is square metres, metres, rolls or boards; under
 // £100 on a big job ("Fit new kitchen, twelve") is thousands. Each stays open.
 const bareMeasuredWork = /(?<![\p{L}])(?:til(?:e|es|ed|ing)|floor(?:s|ing)?|walls?|ceilings?|laminate|carpet(?:s|ing)?|vinyl|lino|skirting|coving|architraves?|deck(?:ing)?|patio|paving|turf|lawn|fenc(?:e|es|ing)|gutter(?:s|ing)?|wallpaper(?:ing)?|paper|plaster(?:ing)?|skim(?:ming)?|render(?:ing)?|board(?:s|ing)?|insulat(?:e|ion|ing)|felt(?:ing)?|screed|driveway|drive|path|tarmac|concrete|brick(?:s|work)?|block(?:s|work)?|slabs?|roof(?:ing)?|cladding|hedge|grass|loft)(?![\p{L}])/iu;
-const bareBigWork = /(?<![\p{L}])(?:kitchen|bathroom|en-?suite|suite|boiler|extension|rewire|re-?wiring|roof|re-?roof|conservatory|loft conversion|central heating|heating system)(?![\p{L}])/iu;
-function barePoundsFit(work: string, pounds: number): boolean {
+const bareBigWork = /(?<![\p{L}])(?:kitchen|bathroom|en-?suite|suite|boiler|combi|heat pump|extension|rewire|re-?wiring|roof|re-?roof|conservatory|loft conversion|central heating|heating system|staircase|stairs|wet ?room|underfloor(?:\s+heating)?)(?![\p{L}])/iu;
+// Q137 re-check P1: fitted items are named by their size. A round hundred from 300 to 3,600 on a tray, bath, radiator,
+// window, door or worktop is millimetres (a 900 tray,
+// a 1700 bath, a 3000 worktop); under £100 on a boiler, charger, shower or TV is kW or inches; 90 to 300 on a cylinder
+// or tank is litres. A year ("two thousand and ten", "nineteen ninety") is when it was fitted. Each stays open.
+const bareSizedItem = /(?<![\p{L}])(?:trays?|enclosures?|screens?|baths?|radiators?|rads?|worktops?|windows?|doors?)(?![\p{L}])/iu;
+const bareKwItem = /(?<![\p{L}])(?:boilers?|combi|chargers?|showers?|tv|telly|televisions?)(?![\p{L}])/iu;
+const bareLitreItem = /(?<![\p{L}])(?:cylinders?|tanks?)(?![\p{L}])/iu;
+function barePoundsFit(work: string, pounds: number, said: string): boolean {
   if (pounds < 20) return false;
-  if (pounds < 100 && (bareMeasuredWork.test(work) || bareBigWork.test(work))) return false;
+  if (pounds < 100 && (bareMeasuredWork.test(work) || bareBigWork.test(work) || bareKwItem.test(work))) return false;
+  if (pounds >= 1950 && pounds <= 2035 && /^\s*(?:two thousand|nineteen|twenty)\b/iu.test(said)) return false;
+  if (pounds >= 300 && pounds <= 3600 && pounds % 100 === 0 && bareSizedItem.test(work)) return false;
+  if (pounds >= 90 && pounds <= 300 && bareLitreItem.test(work)) return false;
   return true;
 }
 const bareKey = (said: string) => said.toLowerCase().replace(/[\s-]+/gu, " ").trim();
@@ -323,7 +333,7 @@ function bareAmountsOf(text: string): ReadonlySet<string> {
     const work = text.slice(bareSentenceStart(text, at), at).replace(/,\s*$/u, "").trim();
     const pounds = spokenPounds(said);
     const ok = !!work && !bareCountOrFigure.test(work) && captureWorkClause(work) && !/^\s*\.\./u.test(text.slice(end))
-      && pounds !== null && barePoundsFit(work, pounds);
+      && pounds !== null && barePoundsFit(work, pounds, said);
     (ok ? yes : no).add(key);
   }
   for (const key of no) yes.delete(key);
@@ -361,7 +371,7 @@ export function amounts(said: string): Amount[] {
     if (!bareSaid.has(bareKey(said)) || found.some(amount => amount.index < end && at < amount.index + amount.text.length)) continue;
     const work = value.slice(bareSentenceStart(value, at), at).replace(/,\s*$/u, "").trim();
     const pounds = spokenPounds(said);
-    if (!work || bareCountOrFigure.test(work) || pounds === null || !barePoundsFit(work, pounds)) continue;
+    if (!work || bareCountOrFigure.test(work) || pounds === null || !barePoundsFit(work, pounds, said)) continue;
     found.push({ text: said, index: at, pence: pounds * 100 });
   }
   // "half a thousand pounds", "between 400 and 500 pounds", "four to five hundred pounds": only part of what was said is an amount.
