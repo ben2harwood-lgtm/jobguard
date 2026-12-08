@@ -69,7 +69,8 @@
         "packages/ai/src/redteam/sq-st/Q136-mishearings.v1.json",
         "apps/web/app/ui/bare-amount-answer.ts",
         "apps/web/app/ui/bare-amount-answer.test.ts",
-        "apps/web/app/ui/review-proposal.tsx"
+        "apps/web/app/ui/review-proposal.tsx",
+        "packages/ai/src/redteam/left-out-tail.test.ts"
       ]
     }
   }

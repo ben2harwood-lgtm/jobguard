@@ -287,6 +287,9 @@ const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|e
 const vatWords = /\bvat\b|\b(?:inc|incl|ex|excl)\.?$/iu;
 const vatOnly = new RegExp(`^[\\s,]*${vatTail}\\.?$`, "iu");
 const includedTail = /^[\s,]*(?:plus(?:\s+materials)?|labour only)\s*$/iu;
+// Second #1338 review: "Fit new toilet £150, the toilet's not included" keeps the price, but what it covers is asked,
+// as the capture reader already does. Only words that leave something out of the stated amount.
+const leftOutTail = /(?<![\p{L}])(?:(?:not|n['’]t)\s+(?:included|including|in (?:it|that|the price))|excluded|excluding|on top|extra)(?![\p{L}])/iu;
 const eachAfter = new RegExp(`^\\s*(?:each|apiece|a piece)${vatTail}?\\.?\\s*$`, "iu");
 const perAfter = new RegExp(`^\\s+(?:per|an?)\\s+([\\p{L}-]+)${vatTail}?\\.?$`, "iu");
 /** "a door" or "per door" is per-item only for the line's own counted thing: "six doors at fifty pounds a door". */
@@ -384,7 +387,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
         // "a piece" is "each" and names no counted thing.
         if (each && per && counted && !eachAfter.test(after)) { perWord = per[1]!; perCountAt = counted.index; }
         if (vatWords.test(after)) vatSaid = true;
-        else if (includedTail.test(after)) questions.push(`Confirm price: ${value.slice(0, 450)}; confirm what the stated amount includes.`);
+        else if (includedTail.test(after) || leftOutTail.test(after)) questions.push(`Confirm price: ${value.slice(0, 450)}; confirm what the stated amount includes.`);
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (each && per && !whole && !eachAfter.test(after)) questions.push(`Check “${value.slice(0, 400)}”: the words after the price were not read into this line.`);
       }
