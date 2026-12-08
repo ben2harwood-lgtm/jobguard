@@ -133,3 +133,13 @@ describe("Q137 a bare amount is never saved without a confirm question", () => {
     expect(readSpokenJob(sourceId, text).questions.map(item => item.text).join("\n")).not.toMatch(/with no pounds/u);
   });
 });
+
+// The review screen reads this wording to keep a "no" from leaving the pre-filled £ (apps/web bare-amount-answer.ts).
+describe("Q137 confirm question wording is fixed", () => {
+  it("matches the review screen's reader", async () => {
+    const text = "Fit the vanity unit, six hundred. Fit the boiler, twenty four hundred.";
+    const asks = (await extractCaptureFixture(sourceId, text, "q137")).questions.map(item => item.question.value);
+    expect(asks).toContain("You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?");
+    expect(readSpokenJob(sourceId, text).questions.map(item => item.text)).toContain("You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?");
+  });
+});

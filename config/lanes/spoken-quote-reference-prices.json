@@ -66,7 +66,10 @@
         "packages/ai/src/redteam/q137-bare-amounts.test.ts",
         "packages/ai/src/redteam/sq-st/Q137-bare-amounts.v1.json",
         "packages/ai/src/redteam/q136-mishearings.test.ts",
-        "packages/ai/src/redteam/sq-st/Q136-mishearings.v1.json"
+        "packages/ai/src/redteam/sq-st/Q136-mishearings.v1.json",
+        "apps/web/app/ui/bare-amount-answer.ts",
+        "apps/web/app/ui/bare-amount-answer.test.ts",
+        "apps/web/app/ui/review-proposal.tsx"
       ]
     }
   }
