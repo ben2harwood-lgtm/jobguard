@@ -134,6 +134,9 @@ try {
   // V2-E7 fact reminders (2191) and their firm lock (2192).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2191_v2_fact_reminder.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("./migrations/2192_v2_fact_reminder_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-G1: main's QW-4 snag list with a V2-local job check and the firm lock (2193), then the snag register (2194).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2193_v2_snag_list.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2194_v2_snag_register.sql", import.meta.url), "utf8"));
   // V2-DF-12 keeping and deleting job data (2215): deed answer, saved-words erasure, firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2215_v2_data_keeping.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
