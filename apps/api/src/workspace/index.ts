@@ -14,6 +14,8 @@ export * from "./quote-add-line.application.js";
 export * from "./plan-clashes.application.js";
 export * from "./open-fact.application.js";
 export * from "./fact-reply.application.js";
+// V2-E7 reminders.
+export * from "./fact-reminder.application.js";
 export * from "./contracts.js";
 export * from "./workspace.service.js";
 export * from "./workspace-session.js";
