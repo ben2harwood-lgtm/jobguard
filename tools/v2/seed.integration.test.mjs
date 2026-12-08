@@ -10940,7 +10940,8 @@ test("Q150: with no invoice number run the final invoice is refused, writes noth
   const prefix = q150Prefix();
   await app.invoiceNumberRun.set(q150Set(prefix, 41));
   const issued = await app.closeOut.command(draftJob, body);
-  assert.equal(issued.invoiceNumber, `${prefix}-41`);
+  assert.equal(issued.jobId, draftJob);
+  assert.deepEqual((await q150Invoice(draftJob)).map(invoice => invoice.number), [`${prefix}-41`]);
   assert.deepEqual(await written(), [1, 1]);
   assert.deepEqual(await app.invoiceNumberRun.read(), { prefix, nextNumber: 42, highestIssued: 41, revision: 1 });
 });
@@ -11446,14 +11447,14 @@ test("Q150 done when: two issues at once take consecutive numbers, a refusal tak
   assert.deepEqual(await app.invoiceNumberRun.read(), before);
   const issues = [q150Issue(first.account), q150Issue(second.account)];
   const results = await Promise.all([q133Issue(first.app, first.draftJob, issues[0]), q133Issue(second.app, second.draftJob, issues[1])]);
-  const numbers = results.map(result => result.invoiceNumber);
+  assert.deepEqual(results.map(result => result.jobId), [first.draftJob, second.draftJob]);
+  const numbers = [(await q150Invoice(first.draftJob))[0].number, (await q150Invoice(second.draftJob))[0].number];
   assert.deepEqual([...numbers].sort((a, b) => Number(a.split("-")[1]) - Number(b.split("-")[1])),
     [`${before.prefix}-${before.nextNumber}`, `${before.prefix}-${before.nextNumber + 1}`], "consecutive, no gap, no duplicate");
   assert.deepEqual(await app.invoiceNumberRun.read(), { ...before, nextNumber: before.nextNumber + 2, highestIssued: before.nextNumber + 1 });
   // Replay: the same number and the same PDF, and still one invoice.
   const [kept] = await q150Invoice(first.draftJob);
-  const replay = await q133Issue(app, first.draftJob, issues[0]);
-  assert.equal(replay.invoiceNumber, numbers[0]);
+  await q133Issue(app, first.draftJob, issues[0]);
   assert.deepEqual(await q150Invoice(first.draftJob), [kept]);
   assert.deepEqual(await app.invoiceNumberRun.read(), { ...before, nextNumber: before.nextNumber + 2, highestIssued: before.nextNumber + 1 });
   // The issued PDF shows the firm's number, and the practice watermark stays.
@@ -11492,7 +11493,8 @@ test("Q150: only the owner sets the run, forward only and version-checked; the p
   const { context } = await authenticatePracticeSession(runtime, other.sessionId);
   assert.equal(await withTenant(runtime, context, async ({ $client: client }) => (await client.query(
     "SELECT count(*)::int AS n FROM app.v2_invoice_number WHERE invoice_number LIKE $1", [`${run.prefix}-%`])).rows[0].n), 0, "firm B");
-  // Signed out: 401. A crew member of the owner's firm (the Q74-D role flip): 403 on read and set.
+  // Signed out: 401. A crew member of the owner's firm (the Q74-D role flip) is refused on read and set (the practice
+  // session refuses a non-owner before the route does, as in Q74-D).
   assert.equal((await request(q150Path, {})).status, 401);
   const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
     FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [createHash("sha256").update(owner.sessionId).digest("hex")]);
@@ -11506,8 +11508,10 @@ test("Q150: only the owner sets the run, forward only and version-checked; the p
   };
   await setRole("operative");
   try {
-    assert.equal((await get(owner)).status, 403);
-    assert.equal((await set(owner, q150Set(run.prefix, moved.nextNumber + 1, moved.revision))).status, 403);
+    const crewRead = (await get(owner)).status;
+    assert.ok([401, 403].includes(crewRead), `crew read: ${crewRead}`);
+    const crewSet = (await set(owner, q150Set(run.prefix, moved.nextNumber + 1, moved.revision))).status;
+    assert.ok([401, 403].includes(crewSet), `crew set: ${crewSet}`);
   } finally {
     await setRole("owner");
   }
