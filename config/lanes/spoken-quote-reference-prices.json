@@ -61,7 +61,9 @@
         "packages/ai/src/redteam/sq-st/SQ-ST-01-said-totals.v1.json",
         "packages/ai/src/redteam/stress/saved.ts",
         "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.test.ts",
-        "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.v1.json"
+        "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.v1.json",
+        "apps/web/app/lib/hosted-speech-server.ts",
+        "apps/web/app/lib/hosted-speech-server.test.ts"
       ]
     }
   }

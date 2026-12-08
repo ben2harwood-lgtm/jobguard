@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOSTED_SPEECH_CLIPS_PER_HOUR, HOSTED_SPEECH_MAX_BYTES, HOSTED_SPEECH_SECONDS_PER_HOUR, NOVA3_MODEL, WHISPER_MODEL, hostedSpeechStatus, sniffAudio, transcribeClip, type AiBinding, type ReadLimited } from "./hosted-speech-server";
+import { HOSTED_SPEECH_CLIPS_PER_HOUR, HOSTED_SPEECH_MAX_BYTES, HOSTED_SPEECH_SECONDS_PER_HOUR, NOVA3_KEYTERMS, NOVA3_MAX_KEYTERMS, NOVA3_MAX_KEYTERM_CHARS, NOVA3_MODEL, novaKeyterms, WHISPER_MODEL, hostedSpeechStatus, sniffAudio, transcribeClip, type AiBinding, type ReadLimited } from "./hosted-speech-server";
 import { applyQuota, emptyQuota, memoryQuota, type QuotaState } from "./speech-quota";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, "../../test/fixtures/audio", name)));
@@ -81,6 +81,30 @@ describe("hosted speech route rules", () => {
     expect(sniffAudio(new TextEncoder().encode("RIFF....WAVE"))).toBeNull();
   });
 
+  // Q135: the trade-word list goes to Nova-3 as an array of keyterms (never one joined string).
+  it("sends the trade words to Nova-3 as keyterms, and only to Nova-3", async () => {
+    const model = ai(async () => nova("Fit the skirting, £80."));
+    await call({ ai: model });
+    const [, input] = model.run.mock.calls[0]!;
+    const keyterm = (input as { keyterm: unknown }).keyterm;
+    expect(Array.isArray(keyterm)).toBe(true);
+    expect(keyterm).toEqual(NOVA3_KEYTERMS);
+    expect(keyterm).toEqual(expect.arrayContaining(["skirting", "worktop", "supply and fit"]));
+    expect((keyterm as string[]).every(term => !/[,;\n]/u.test(term))).toBe(true);
+    const fallback = ai(async (name: string) => name === NOVA3_MODEL ? { results: {} } : { text: "w" });
+    await call({ ai: fallback });
+    expect(fallback.run.mock.calls[1]![1]).not.toHaveProperty("keyterm");
+  });
+  it("trims a long keyterm list the same way every time", () => {
+    const many = Array.from({ length: 80 }, (_, index) => `term ${index}`);
+    expect(novaKeyterms(many)).toEqual(many.slice(0, NOVA3_MAX_KEYTERMS));
+    expect(novaKeyterms(many)).toEqual(novaKeyterms(many));
+    const long = Array.from({ length: 20 }, (_, index) => `${"x".repeat(98)}${String(index).padStart(2, "0")}`);
+    const kept = novaKeyterms(long);
+    expect(kept).toEqual(long.slice(0, NOVA3_MAX_KEYTERM_CHARS / 100));
+    expect(kept.join("").length).toBeLessThanOrEqual(NOVA3_MAX_KEYTERM_CHARS);
+    expect(novaKeyterms([" skirting ", "skirting", "", "worktop"])).toEqual(["skirting", "worktop"]);
+  });
   it("uses Nova-3 with UK English for a clip whose length is read from the audio, keeping punctuation and numbers", async () => {
     const model = ai(async () => nova(" Kitchen. Fit new worktop, £600. "));
     expect(await call({ ai: model })).toEqual({ status: 200, body: { text: "Kitchen. Fit new worktop, £600.", engine: "nova-3" } });

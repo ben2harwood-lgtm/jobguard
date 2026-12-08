@@ -28,6 +28,23 @@ const NEURONS_PER_MINUTE = { [NOVA3_MODEL]: 472.73, [WHISPER_MODEL]: 46.63 } as 
 // Only what MediaRecorder produces, and the bytes must agree with the declared type.
 const ALLOWED_TYPES = new Set(["audio/webm", "audio/ogg", "audio/mp4"]);
 const TRADE_TERMS = ["worktop", "sockets", "skirting", "architrave", "plasterboard", "consumer unit", "first fix", "second fix", "make good", "supply and fit", "splashback", "coving", "screed", "tiling"];
+// Q135: the same list boosts Nova-3 as keyterms. Workers AI takes an array (8 Dec 2026 probe, HTTP 200); Deepgram treats a
+// comma-joined string as one literal phrase, so never join. Deepgram allows 500 tokens of keyterms per request: keep at
+// most NOVA3_MAX_KEYTERMS terms and NOVA3_MAX_KEYTERM_CHARS characters in all, in list order, dropping from the end.
+export const NOVA3_MAX_KEYTERMS = 50;
+export const NOVA3_MAX_KEYTERM_CHARS = 1_000;
+export function novaKeyterms(terms: readonly string[]): string[] {
+  const kept: string[] = [];
+  let chars = 0;
+  for (const raw of terms) {
+    const term = raw.trim();
+    if (!term || kept.includes(term)) continue;
+    if (kept.length === NOVA3_MAX_KEYTERMS || chars + term.length > NOVA3_MAX_KEYTERM_CHARS) break;
+    kept.push(term); chars += term.length;
+  }
+  return kept;
+}
+export const NOVA3_KEYTERMS = novaKeyterms(TRADE_TERMS);
 const WHISPER_PROMPT = `A UK builder describing a job room by room, with prices in pounds. Words: ${TRADE_TERMS.join(", ")}, pounds, per square metre.`;
 
 export type SpeechModel = keyof typeof NEURONS_PER_MINUTE;
@@ -154,8 +171,7 @@ export async function transcribeClip(input: {
     try {
       const heard = novaText(await withDeadline(ai.run(NOVA3_MODEL, {
         audio: { body: new Blob([bytes as Uint8Array<ArrayBuffer>], { type }).stream(), contentType: type },
-        // keyterm is one string in the published schema; several terms are not confirmed, so trade words go to Whisper's prompt only.
-        language: "en-GB", smart_format: true, punctuate: true, numerals: true,
+        language: "en-GB", smart_format: true, punctuate: true, numerals: true, keyterm: NOVA3_KEYTERMS,
       }), deadline));
       if (heard !== null && heard.text.trim()) { await settle(charge(NOVA3_MODEL, heard.seconds)); return { status: 200, body: { text: heard.text.trim(), engine: "nova-3" } }; }
     } catch (error) { timedOut = (error as Error | null)?.message === "deadline"; /* nothing from the clip or the error is logged */ }
