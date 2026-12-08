@@ -136,6 +136,8 @@ The work list covers open extras on jobs the caller is scoped to. Each item has:
 - `stateSince`: the latest stored fact on the extra's chain;
 - `ageSeconds`: server time minus `stateSince`.
 
+The rate code, both in the item and in the `rateCode` filter, is the code the extra is priced against, resolved as `rateItem` is (the current binding's v2 rate-code basis, otherwise the captured code). The claim search (section 4a) uses the same rule, so a free-text extra later priced against a code is found by that code.
+
 Items are sorted by precedence, then oldest first.
 
 ### State machine
