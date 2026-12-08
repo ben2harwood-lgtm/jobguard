@@ -129,6 +129,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   // V2-DV1 diary notes the customer can see (2185), after K6A (2184).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2185_v2_diary_share.sql", import.meta.url), "utf8"));
+  // V2-FL-2 money, extras and final-account firm lock (2189), after 2106's job rule it reuses for mixed invoices.
+  await client.query(readFileSync(new URL("./migrations/2189_v2_firm_lock_money.sql", import.meta.url), "utf8"));
   // V2-DF-3: crew working days and days off (2202), after the crew records (2027) it references.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2202_v2_crew_availability.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
