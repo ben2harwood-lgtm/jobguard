@@ -1,0 +1,175 @@
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CrewPicker } from "../jobs/[id]/work/work-plan";
+import { CREW_PATH, CrewAddForm, CrewContext, CrewSaveError, CrewStore, crewCommand, crewRefusal, saveCrew,
+  type CrewContact } from "./crew-contacts";
+import { CrewList } from "./crew-screen";
+
+const jordan: CrewContact = { crewId: "00000000-0000-4000-8000-000000000021", revision: 1, displayName: "Jordan Fictional",
+  trade: "Electrician", phone: "07700900123", email: "jordan@crew.example.invalid" };
+const sam: CrewContact = { ...jordan, crewId: "00000000-0000-4000-8000-000000000022", displayName: "Sam Fictional", trade: "Plasterer" };
+const draft = { displayName: " Jordan Fictional ", trade: "Electrician", phone: "07700 900123", email: "" };
+const request = vi.fn<typeof fetch>();
+// Each screen owns one store; a test renders its components inside that store's provider.
+let store: CrewStore;
+const within = (store: CrewStore, node: React.ReactNode) =>
+  renderToStaticMarkup(<CrewContext.Provider value={store}>{node}</CrewContext.Provider>);
+const show = (node: React.ReactNode) => within(store, node);
+const add = async (screen: CrewStore) => { screen.saved(await saveCrew(draft, { current: null })); };
+
+beforeEach(() => { request.mockReset(); vi.stubGlobal("fetch", request); vi.stubGlobal("React", React); store = new CrewStore(request); });
+afterEach(() => vi.unstubAllGlobals());
+
+describe("V2-C3C-UI crew contacts", () => {
+  it("the add form asks for name, trade, made-up phone and an optional .invalid email", () => {
+    const html = show(<CrewAddForm/>);
+    for (const label of ["Name", "Trade", "Phone (made-up practice number)", "Email (optional, ends in .invalid)"]) {
+      expect(html).toContain(label);
+    }
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add to crew<\/button>/u);
+    expect(html).not.toContain("<form");
+  });
+
+  it("sends crew-contact.v1 unchanged, and a retry of the same details keeps its commandId", async () => {
+    expect(crewCommand(draft, { commandId: "c", crewId: "k" })).toEqual({ version: "crew-contact.v1", commandId: "c", crewId: "k",
+      expectedRevision: 0, displayName: "Jordan Fictional", trade: "Electrician", phone: "07700 900123", email: null });
+    const pending = { current: null as { payload: string; commandId: string; crewId: string } | null };
+    request.mockResolvedValueOnce(Response.json({ code: "CREW_CONTACT_UNAVAILABLE" }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(jordan, { status: 201 }));
+    await expect(saveCrew(draft, pending)).rejects.toBeInstanceOf(CrewSaveError);
+    await saveCrew(draft, pending);
+    const [first, second] = request.mock.calls.map(([url, init]) => ({ url, body: JSON.parse(String(init!.body)) }));
+    expect(first!.url).toBe(CREW_PATH);
+    expect(second!.body.commandId).toBe(first!.body.commandId);
+    expect(second!.body.crewId).toBe(first!.body.crewId);
+    expect(pending.current).toBeNull();
+  });
+
+  it("shows the CHECK's refusal of a real-looking phone or email in plain words", async () => {
+    request.mockResolvedValueOnce(Response.json({ code: "CREW_CONTACT_INVALID" }, { status: 400 }));
+    const refused = await saveCrew({ ...draft, phone: "07911123456", email: "jordan@gmail.com" }, { current: null })
+      .then(() => "saved", (error: CrewSaveError) => error.message);
+    expect(refused).toBe("CREW_CONTACT_INVALID");
+    expect(crewRefusal(refused)).toBe("Check the details. The phone must be a made-up practice number, such as 07700 900123, " +
+      "01632 960123 or 020 7946 0123, and an email must end in .invalid. Nothing was saved.");
+    expect(crewRefusal("FORBIDDEN")).toContain("Only the signed-in builder can add crew");
+    expect(crewRefusal(undefined)).toBe("The crew member could not be saved. Check your connection and try again.");
+  });
+
+  it("a saved contact is in the crew list and the work plan's picker at once, without a reload", async () => {
+    request.mockResolvedValueOnce(Response.json({ crew: [sam] }));
+    await store.load();
+    expect(show(<CrewPicker disabled={false}/>)).not.toContain("Jordan Fictional");
+    request.mockResolvedValueOnce(Response.json(jordan, { status: 201 }));
+    await add(store);
+    expect(request).toHaveBeenCalledTimes(2);
+    const picker = show(<CrewPicker disabled={false}/>);
+    expect(picker).toContain(`<option value="${jordan.crewId}">Jordan Fictional · Electrician</option>`);
+    expect(picker.indexOf("Jordan Fictional")).toBeLessThan(picker.indexOf("Sam Fictional"));
+    expect(picker).toContain("Add someone");
+    const list = show(<CrewList/>);
+    expect(list).toContain("<strong>Jordan Fictional</strong><span>Electrician</span>");
+    expect(list).not.toContain("07700900123");
+    store.saved({ ...jordan, revision: 2, trade: "Electrical" });
+    const corrected = show(<CrewList/>);
+    expect(corrected.match(/<strong>Jordan Fictional<\/strong>/gu)).toHaveLength(1);
+    expect(corrected).toContain("<strong>Jordan Fictional</strong><span>Electrical</span>");
+  });
+
+  it("Codex P2: a contact saved while the first read is in flight survives that read, and the read still runs", async () => {
+    let answer!: (response: Response) => void;
+    request.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }))
+      .mockResolvedValueOnce(Response.json(jordan, { status: 201 }));
+    const read = store.load();
+    await add(store);
+    answer(Response.json({ crew: [sam, { ...jordan, revision: 0 }] }));
+    await read;
+    const list = show(<CrewList/>);
+    expect(list).toContain("<strong>Jordan Fictional</strong><span>Electrician</span>");
+    expect(list).toContain("<strong>Sam Fictional</strong>");
+    // Saved before any read: the read is not skipped, and the server's full list (which holds the save) replaces it.
+    store = new CrewStore(request);
+    request.mockResolvedValueOnce(Response.json(jordan, { status: 201 })).mockResolvedValueOnce(Response.json({ crew: [sam, jordan] }));
+    await add(store);
+    await store.load();
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(show(<CrewList/>)).toContain("<strong>Sam Fictional</strong>");
+    expect(show(<CrewList/>)).toContain("<strong>Jordan Fictional</strong>");
+  });
+
+  it("the picker stays out of the form until the full crew loads, so it never clears a crew assignment", async () => {
+    const html = show(<CrewPicker assigneeRef={jordan.crewId} disabled={false}/>);
+    expect(html).toMatch(/<select name="assigneeRef" disabled=""/u);
+    store.saved(sam);
+    expect(show(<CrewPicker assigneeRef={jordan.crewId} disabled={false}/>)).toMatch(/<select name="assigneeRef" disabled=""/u);
+    request.mockResolvedValueOnce(Response.json({ crew: [sam] }));
+    await store.load();
+    const loaded = show(<CrewPicker assigneeRef={jordan.crewId} disabled={false}/>);
+    expect(loaded).not.toMatch(/<select name="assigneeRef" disabled=""/u);
+    expect(loaded).toContain(`<option value="${jordan.crewId}" selected="">Crew member assigned</option>`);
+  });
+
+  it("desktop Codex P1s: each screen reads its own firm's crew; a reply after its screen has gone lands nowhere", async () => {
+    // Firm A's work plan screen, with its read still in flight.
+    let late!: (response: Response) => void;
+    request.mockImplementationOnce(() => new Promise(resolve => { late = resolve; }));
+    const firmA = new CrewStore(request);
+    const pending = firmA.load();
+    // Another tab signs into firm B; this tab navigates, so A's screen unmounts and B's screen mounts with its own store.
+    firmA.invalidate();
+    const firmB = new CrewStore(request);
+    request.mockResolvedValueOnce(Response.json({ crew: [sam] }));
+    const waiting = within(firmB, <CrewPicker disabled={false}/>);
+    expect(waiting).not.toContain("Jordan Fictional");
+    expect(waiting).toMatch(/<select name="assigneeRef" disabled=""/u);
+    await firmB.load();
+    late(Response.json({ crew: [jordan] }));
+    await pending;
+    expect(within(firmB, <CrewList/>)).toContain("<strong>Sam Fictional</strong>");
+    expect(within(firmB, <CrewList/>)).not.toContain("<strong>Jordan Fictional</strong>");
+    // A's late reply did not land in A's dropped store either, and nothing is shared between stores.
+    expect(within(firmA, <CrewList/>)).not.toContain("<strong>Jordan Fictional</strong>");
+    expect(within(new CrewStore(request), <CrewPicker disabled={false}/>)).not.toContain("Sam Fictional ·");
+  });
+
+  it("desktop Codex P2: someone added while the list is loading is still sent with the task save", async () => {
+    store.saved(jordan);
+    const html = show(<CrewPicker disabled={false}/>);
+    // The select is disabled (so left out of the form) until the full list loads ...
+    expect(html).toMatch(/<select name="assigneeRef" disabled=""/u);
+    // ... and with nothing picked there is no hidden field, so the task keeps its crew member.
+    expect(html).not.toContain('type="hidden"');
+  });
+
+  it("desktop Codex P2: the add form never blocks the enclosing task form's validation", () => {
+    const html = show(<CrewAddForm/>);
+    expect(html).not.toMatch(/\srequired=""/u);
+    expect(html).toContain('aria-required="true"');
+    expect(html).not.toContain('type="email"');
+  });
+
+  it("pre-review P2: while the list loads, an assigned crew member is still shown as assigned", () => {
+    const html = show(<CrewPicker assigneeRef={jordan.crewId} disabled={false}/>);
+    expect(html).toContain(`<option value="${jordan.crewId}" selected="">Crew member assigned</option>`);
+  });
+
+  it("desktop Codex P2: a failed read stays shown after a save, with a retry that fills in the rest", async () => {
+    request.mockResolvedValueOnce(Response.json({ code: "UNAVAILABLE" }, { status: 503 }));
+    await store.load();
+    request.mockResolvedValueOnce(Response.json(jordan, { status: 201 }));
+    await add(store);
+    const partial = show(<CrewList/>);
+    expect(partial).toContain("Your crew could not load, so only the people you just added are shown.");
+    expect(partial).toContain(">Try again</button>");
+    expect(partial).toContain("<strong>Jordan Fictional</strong>");
+    const picker = show(<CrewPicker disabled={false}/>);
+    expect(picker).toMatch(/<select name="assigneeRef" disabled=""/u);
+    expect(picker).toContain("Your crew could not load. The task keeps its crew member.");
+    request.mockResolvedValueOnce(Response.json({ crew: [sam, jordan] }));
+    await store.load();
+    const full = show(<CrewList/>);
+    expect(full).not.toContain("could not load");
+    expect(full).toContain("<strong>Sam Fictional</strong>");
+  });
+});

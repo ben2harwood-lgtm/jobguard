@@ -1,5 +1,8 @@
-import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal } from "@jobguard/core";
-import { hideRoomNumbers, roomLead, roomOnly, roomPart } from "./room-words.js";
+import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal, type NamedPriceBinding } from "@jobguard/core";
+import { namedPriceRecap, repeatedSummaryItems, unverifiedNamedPrice } from "./named-price-recap.js";
+import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, roomLead, roomOnly, roomPart } from "./room-words.js";
+import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
+import { conversationalOpenWork } from "./conversation-open-work.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
 const MAX_PENCE = 1_000_000_000_000n;
@@ -30,7 +33,7 @@ const dropTrailingAnd = (value: string) => {
 };
 // Offset calculations use the original prefix length, never indices from a shortened recognition copy.
 export const leadingContentOffset = (value: string) => /^[\s\p{Cf}\p{Default_Ignorable_Code_Point}]*/u.exec(value)![0].length;
-export type Cell = { value: string; start: number; inferred?: boolean; originalValue?: string; correction?: string; openPrice?: true };
+export type Cell = { value: string; start: number; inferred?: boolean; originalValue?: string; correction?: string; openPrice?: true; recap?: NamedPriceBinding; pricedScopeEnd?: number; pricedScopeStart?: number; fieldRecap?: true; areaHeading?: { value: string; start: number } };
 function cells(raw: string, start: number): Cell[] {
   let offset = 5;
   return raw.slice(5).split("|").map(part => {
@@ -67,9 +70,13 @@ export const visibleWorkText = (value: string) => value.replace(/[\p{Cf}\p{Defau
 // RT-FIX-21: hosted speech says the work as "we're taking out …, and fitting …"; after "we're" is stripped the clause starts
 // with the -ing form. Only a work gerund followed by its object counts ("painting, £300" alone is not).
 const gerundWork = /^(?:taking\s+(?:out|down|up|off)|ripping\s+out|stripping\s+out|removing|fitting|installing|replacing|tiling|painting|plastering|skimming|laying|hanging|building|repairing|rewiring|sanding|priming|decorating)\s+(?:a|an|the|new|old|two|three|four|five|six|seven|eight|nine|ten|\d+|all|some|in|up|out|down)\b/iu;
+// “The fixed price to repair the wall is …” explicitly introduces the work that follows.
+const fixedPriceLead = /^(?:the|our)\s+fixed\s+price\s+to\s+/iu;
 export const workClause = (value: string, alreadyVisible = false) => {
   const visible = alreadyVisible ? value : visibleWorkText(value);
-  return workWord.test(visible) || spokenVerb.test(visible) || /^woodwork\s+in\s+gloss\b/iu.test(visible) || gerundWork.test(visible);
+  const lead = fixedPriceLead.exec(visible);
+  if (lead) return spokenVerb.test(visible.slice(lead[0].length));
+  return workWord.test(visible) || namedRepairWork.test(visible) || changeWork.test(visible) || spokenVerb.test(visible) || /^woodwork\s+in\s+gloss\b/iu.test(visible) || gerundWork.test(visible);
 };
 // A room before a verb is work; a named job such as "Kitchen refit" is a title.
 const roomWorkPrefix = new RegExp(`^${roomLead}${roomPart}\\s+`, "iu");
@@ -105,7 +112,7 @@ export function namedClause(value: string): boolean {
 export const total = /\b(?:in total|altogether|all in|for the whole job|for the lot|for everything)\b/iu;
 // Keep corrupted literals whole so they produce an open price, never a valid prefix or a second work line.
 export const invisibleFormat = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
-const priceLiteral = /(?<![\p{L}\p{N}£.,])(?:[£€$](?=[\d.,\p{Cf}\p{Default_Ignorable_Code_Point}]*[\p{Cf}\p{Default_Ignorable_Code_Point}])[\d.,\p{Cf}\p{Default_Ignorable_Code_Point}]+|[£€$](?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,10})(?:\.\d{1,2}|\.{2,}\d+)?|(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,10})(?:\.\d{1,2}|\.{2,}\d+)?\s+(?:pounds|quid|euros?|dollars?))(?:[km½]|ish)?(?=$|[^\p{L}\p{N}.,]|[.,](?:\s|$))/giu;
+const priceLiteral = /(?<![\p{L}\p{N}£.,])(?:[£€$](?=[\d.,\p{Cf}\p{Default_Ignorable_Code_Point}]*[\p{Cf}\p{Default_Ignorable_Code_Point}])[\d.,\p{Cf}\p{Default_Ignorable_Code_Point}]+|[£€$](?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,10})(?:\.\d{1,2}|\.{2,}\d+)?|(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,10})(?:\.\d{1,2}|\.{2,}\d+)?\s+(?:pounds|quid|euros?|dollars?|pound(?=[.,;!?]*(?:$|\s+(?:each|per|a|an|for|plus|and|including|inc|all|in|altogether|please|then|now)(?![\p{L}])|[.;!?\n]))))(?:[km½]|ish)?(?=$|[^\p{L}\p{N}.,]|[.,](?:\s|$))/giu;
 // At a candidate comma/period boundary the old prefix reader sees end-of-input. Reuse the
 // exact literal grammar with that right-context check replaced; grouped digits are tried
 // before ungrouped digits so £1,200 ends at the clause comma, never the thousands comma.
@@ -126,6 +133,12 @@ export const numberWords: Record<string, number> = { zero: 0, one: 1, two: 2, th
   ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const numberWord = `(?:${Object.keys(numberWords).sort((a, b) => b.length - a.length).join("|")})`;
+// “Doing the fence repair for £320” and “this roof repair is four hundred pounds” explicitly name
+// the work. Leave a bare description or a recollection with no current-price construction open.
+const statedRepairSubject = String.raw`(?:(?:doing|our\s+(?:charge|price)\s+for)\s+(?:the|this|a|an)|this)\s+(?:[\p{L}-]+\s+){1,4}`;
+// Bare “the … repair” requires a physical object. Other descriptions can introduce estimates or old work.
+const repairObject = "gutter(?:ing)?|roof|fence|boiler|window|door|tap|sink|drain|gate|latch|lock|floor|wall|ceiling|plaster|tile|brickwork|pipe(?:work)?";
+const namedRepairWork = new RegExp(String.raw`^(?:${statedRepairSubject}|the\s+(?:${repairObject})\s+)repairs?\s+(?:is|are|at|for|comes?\s+to)\s+(?=£|\d|(?:a\s+hundred|a\s+thousand|${numberWord})\b)`, "iu");
 // A number word, digit, fraction or multiplier next to an amount, with only "and", "a", "an", "of", hyphens or spaces between.
 const unreadNumber = `(?:\\d[\\d,.]*k?|\\b(?:${numberWord}|hundred|thousand|million|billion|trillion|grand|k|point|half|halves|quarters?|thirds?|couple|few|dozen|score)(?![\\p{L}]))`;
 /** RT-FIX-21 repair 3: a clause that says the work is not being done (or is the customer's own job). */
@@ -182,6 +195,7 @@ const correctionAtStart = new RegExp(spokenCorrection.source, "iuy");
 // Not a closed list of work adjectives (#1127 review 7308415369): any words after "make that" that do not start with a
 // price word, a number or an article may be work ("make that opening bigger"), so they are kept, unpriced, and asked.
 const correctionNotObject = "price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|it|one|that|this|a|an|the|bit|lot|much|more|less|slightly|little|way|instead|euros?|pounds?|quid|each|plus|vat|extra|ex|inc|including|excluding|without|with|after|before|on|upon|following|having|given|thinking|considering|actually|sorry|um|uh|er|erm|well|so|now|just|really|again|then|in|at|for|to|by|from|if|when|once|since|as|because|once|okay|ok|right|yes|no|maybe|probably|say|call|about|around|roughly|approximately|nearly|almost|over|under|up|down|back|another|other|same";
+const changeWork = new RegExp(`^(?:change|changing)\\s+(?:the|a|an)\\s+(?!(?:${correctionNotObject}|room|quantity|count|first|second|wording|description|plan|schedule|date|order|address|name)\\b)\\p{L}`, "iu");
 const correctionWork = new RegExp(`\\bmake\\s+that\\s+(?!(?:${correctionNotObject}|${numberWord})\\b)(?![\\p{L}’'-]*(?:${numberWord})\\b)[\\p{L}]{2}[\\p{L}’'-]+(?![\\d£$€])(?:\\s+(?!(?:for|at|and|then|or|but|hundred|thousand|pounds?|quid|${numberWord})\\b)[\\p{L}’'-]+){0,5}`, "iu");
 // #1127 review 7309151466: article-led words ("make that a wider opening") are work too when they name something the
 // corrected item did not ("opening" after "Fit door"). "make that a fire door" after "Fit door" renames the same item
@@ -256,7 +270,7 @@ export function amounts(said: string): Amount[] {
   // "Bedroom two £500": a numbered room's ordinal is never part of an amount nor beside one (V2-SQ-L). Same length.
   const value = hideRoomNumbers(said);
   const found: Amount[] = [...value.matchAll(priceLiteral)].map(match => ({ text: match[0], index: match.index,
-    pence: exactRate(`£${match[0].replace(/£|,|\s*(?:pounds|quid)/giu, "")}`) }));
+    pence: exactRate(`£${match[0].replace(/£|,|\s*(?:pounds?|quid)/giu, "")}`) }));
   for (const match of value.matchAll(spokenAmount)) {
     // "twenty pounds and fifty pence": the pence words are part of the same amount.
     const [poundWords, penceWords] = match[0].split(/(?<=pounds|quid)\s+(?:and\s+)?/iu);
@@ -310,15 +324,61 @@ const rangeAfter = new RegExp(`^\\s*(?:-|–|—|to|or)\\s*(?:£\\d|${rangePhras
 // A hedge word qualifying the amount itself: "about 500", "roughly £500", "500 or so". "Tile around the bath" is a place.
 const hedgeWords = "about|around|roughly|approximately|approx|say|reckon|maybe|give or take|call it|ballpark|somewhere near|in the region of|circa|probably|(?:an?\\s+)?estimate(?:d)?(?:\\s+of)?|(?:a\\s+)?budget of|allow|allowance(?: of)?|provisionally";
 const hedgeBefore = new RegExp(`\\b(?:${hedgeWords})\\.?[\\s,]*$`, "iu");
+// A negated figure is a rejected price even when the rest of the sentence is unclear.
+const negatedFigureBefore = /\b(?:is|are|was|were)(?:n['’]?t|\s+not)\s*$/iu;
 const hedgeAfter = new RegExp(`^[\\s,]*(?:-?ish\\b|or so\\b|(?:${hedgeWords})(?![\\p{L}]))`, "iu");
+const leadingOfferApproval = /^\s*(?:pending|subject\s+to)\s+(?:approval|confirmation)\s*,/iu;
 // Also used by clause splitting: a verb inside a condition is not another work item.
-export const priceCondition = /\b(?:if|unless|provided|subject to|depending on|assuming|conditional on)\b/iu;
+export const priceCondition = /\b(?:if|unless|provided|subject to|pending\s+(?:approval|confirmation)|depending on|depends (?:on|what|whether)|(?:might|may|could)\s+(?:be|cost|come\s+to)|assuming|conditional on)\b/iu;
 const nonPriceWords = /[%€$]|\b(?:percent|euros?|dollars?|cashback|discount|deposit of|paid\b[^;!?\n]*\balready|day rate|rate of)\b|\bminus the deposit\b/iu;
 // A limit, floor or credit around the amount (V2-SQ-M): a ceiling, a floor or a credit is never a fixed price, and a
 // credit is never read as a charge or worked out as a negative one; the builder is asked. "Paint the ceiling - £200"
 // (a dash with a space after it) is punctuation; "-£50" and "−£50", with the sign against the amount, are a minus.
 const limitBefore = /(?:(?<![\p{L}])(?:up\s+to|at\s+(?:the\s+)?(?:most|least|maximum|minimum|max|min)|no\s+(?:more|less|higher|lower|greater)\s+than|not\s+(?:more|less)\s+than|not\s+(?:over|exceeding)|(?:a\s+|the\s+)?(?:maximum|minimum|max|min)(?:\s+(?:price|cost|charge|budget|spend))?(?:\s+of)?|capped\s+at|starting\s+(?:at|from)|(?:take|knock)\s+off|deduct(?:ion)?(?:\s+of)?|discount(?:\s+of)?|minus(?:\s+the)?|less|rebate(?:\s+of)?|refund(?:\s+of)?|back\s+for|(?:a\s+)?credit(?:\s+of)?|under|below|over|above)\s*|(?:^|\s)[-–]|−\s*|\(\s*)$/iu;
 const limitAfter = /^\s*(?:[-–−)]|(?:pounds?\s+|quid\s+)?(?:minimum|maximum|min|max|tops|at\s+(?:the\s+)?(?:most|least)|or\s+(?:less|more|under|over|below|above|thereabouts)|credit(?:ed)?|off(?:\s+(?:the\s+)?(?:bill|price|total|invoice|quote))?|discount|rebate|refund(?:ed)?|back)(?![\p{L}]))/iu;
+// A price reported from another quote or a past job cannot set this quote's price.
+// Match the words immediately around this amount so a separately stated current price can still be used.
+const reportedPriceBefore = /\b(?:(?:another|a different|the other|(?:the|their) (?:previous|old)|a local|the customer['’]s)\s+(?:[\p{L}-]+\s+){1,2}(?:(?:has|had)\s+)?(?:already\s+)?(?:quoted|charged|billed)(?:\s+(?:us|them|me|the customer))?|last\s+(?:year|month|time|week)\s+(?:we|I)\s+(?:charged|quoted|billed)|(?:old|previous)\s+(?:invoice|quote|estimate)\s+(?:shows|says|was|came to))(?:\s*:)?\s*$/iu;
+const reportedPriceAfter = /^\s*(?:by\s+(?:another|a different|the previous)\s+(?:builder|firm|company|plumber|electrician)|(?:(?:all\s+in|in\s+total)\s+)?(?:for|on)\s+(?:our|the|a)\s+(?:last|previous|different)\s+job)\b/iu;
+// Background money is attached to its reporting subject or price noun, not every mention of a
+// supplier, customer or old object. Keep the window local: a new speaker/work clause owns its price.
+const referenceSubject = String.raw`(?:(?:the|a|an|their|his|her|our|another|other)\s+)*(?:(?:kitchen|flooring|door|concrete|board)\s+)?(?:neighbou?r|merchant|supplier|insurer|insurance\s+schedule|shop|company|firm|builder|fitter|plasterer|decorator|painter|plumber|roofer|electrician|sparky|bloke|customer|client|someone)(?:['’]s)?`;
+const referenceReport = new RegExp(String.raw`^\s*${referenceSubject}\b(?:(?!\b(?:I|we|my|our)\b)[^;.!?£\d]){0,150}\b(?:said|says|reckons?|wanted|quoted|quote|charged|charges|allows?|allowed|allowance|cost|paid|paying|got|had|mentioned|remembers|invoice|estimate|budget|has|was|is)\b[^;.!?£\d]{0,35}$`, "iu");
+const historicPriceNoun = /\b(?:(?:old|previous|earlier|original|last\s+(?:year|month|week|time)['’]?s?)\s+(?:[\p{L}’'-]+\s+){0,4}(?:quote|price|estimate|figure|invoice)|(?:quote|price|estimate|figure)\s+(?:[\p{L}’'-]+\s+){0,3}(?:originally|previously)|comparison)\s+(?:(?:was|is|of|at|quoted|only|for|the|a)\s+)*$/iu;
+const referencePriceTail = new RegExp(String.raw`^\s*(?:is|was)\s+(?:the\s+)?${referenceSubject}\s+(?:own\s+)?(?:figure|price|quote|estimate|budget)\b|^\s*(?:figure|price|quote|estimate)\s+(?:was|is)\s+(?:only\s+)?(?:a\s+)?(?:previous|old|earlier)\b`, "iu");
+const excludedReferenceTail = /^\s*(?:[\p{L}’'-]+\s+){0,3}(?:quote|price|figure|estimate)\b[^;.!?£\d]{0,100}\b(?:is\s+(?:forbidden|not\s+ours)|out)\s*[.!]?$/iu;
+// A quote explicitly located elsewhere describes other work, even when its amount comes first.
+const elsewhereReferenceTail = /^\s*(?:quote|price|figure|estimate)\b[^;.!?£\d]{0,100}\belsewhere\s*[.!]?$/iu;
+// A quoted listing explicitly dismissed as another job cannot price this job. Keep the
+// dismissal inside this amount's clause. An explicit "for ours" restart also ends the rejected
+// job reference in unpunctuated speech; later current amounts are checked on their own clauses.
+const quotedReferenceBefore = /\b(?:listing|quote|quotation|estimate|advert(?:isement)?|brochure)\b[^;.!?£\d]{0,100}$/iu;
+const rejectedJobAfter = /^[^;.!?£\d]{0,160}\b(?:but\s+)?(?:that['’]s|that\s+is|this\s+is|it['’]s|it\s+is)\s+not\s+(?:our|my|this|the\s+current)\s+job(?:\s*[.!]?$|(?=\s+for\s+ours\b))/iu;
+const backgroundPrice = (before: string, after: string) => referenceReport.test(before)
+  || quotedReferenceBefore.test(before) && rejectedJobAfter.test(after)
+  || historicPriceNoun.test(before) || referencePriceTail.test(after) || elsewhereReferenceTail.test(after)
+  || /^(?:\s*(?:a|an)|\s*keep\s+the)\s*$/iu.test(before) && excludedReferenceTail.test(after);
+const purchasedBefore = /\bthe (?:customer|client|owner) (?:already )?bought ((?:the|a|an) [\p{L}-]+(?: [\p{L}-]+){0,4}) for\s*$/iu;
+// Both "before" patterns are anchored at the end and only span a few words, so they read the last 400 characters, cut
+// at a word break (#1260: on a 50,000-character note, re-reading every whole prefix made one reading take seconds).
+const endWords = (before: string) => {
+  if (before.length <= 400) return before;
+  const end = before.slice(before.length - 400);
+  return /\s/u.test(before[before.length - 401]!) ? end : end.replace(/^\S*/u, "");
+};
+const reportedPrice = (before: string, after: string) => {
+  const end = endWords(before);
+  return reportedPriceBefore.test(end) || reportedPriceAfter.test(after) || purchasedBefore.test(end);
+};
+// “The basin advertised online for £95” quotes the item; “individually for £95” omits the count.
+// These are the words immediately before a price, so separately named work keeps its own price.
+const supplierPriceLead = /\b(?:sells?|retails?|lists?|advertises?|offers?|advertised|listed|marketed|retailed|billed|bought|charged|costs?|ordered|paid|priced|purchased|quoted|sold|supplied|valued)(?:\s+(?:it|them|us|me|online|in[- ]store|on sale|by\s+(?:[\p{L}-]+\s+){0,3}[\p{L}-]+))?\s+(?:at|for)\s*$/iu;
+const tentativePriceLead = /\b(?:as\s+(?:an?\s+)?(?:rough\s+)?(?:estimate|guide)|at\s+a\s+(?:rough\s+)?guess|as\s+a\s+ballpark|in\s+the\s+region\s+of|(?:individually|separately|apiece|each|per\s+(?:item|unit)))(?:\s+(?:at|for|of))?\s*$/iu;
+// A pronoun immediately after the price can exclude that very offer. A timing remark about an
+// agreed job ("not doing that today") only withdraws the price when the work itself was hypothetical.
+const offQuoteAfter = /^\s*(?:but\s+)?leave\s+(?:that|this|it)\s+off\s+(?:the|this|our)\s+quote\b/iu;
+const couldDoWork = /^(?:(?:i|we)\s+)?could\s+/iu;
+const declinedToday = /^\s*(?:but\s+)?(?:we(?:['’]?re|\s+are)|i(?:['’]?m|\s+am))\s+not\s+doing\s+(?:that|this|it)\s+today[.!?\s]*$/iu;
 /**
  * The one place that holds every said-amount guard, for line prices (plainPrice) and room and whole-job totals alike.
  * `before` and `after` are the words of the same clause either side of the amount. The amount stays open, and is asked
@@ -332,6 +392,7 @@ const limitAfter = /^\s*(?:[-–−)]|(?:pounds?\s+|quid\s+)?(?:minimum|maximum|
 export function saidAmountOpen(before: string, after: string, rates: "open" | "line" = "open", unit?: string | null): boolean {
   // RT-FIX-21 repair 3 (SQK-10): "three hundred n fifty pounds": number words joined by n / & are not read, so open.
   if (new RegExp(`\\b(?:${numberWord}|hundred|thousand)\\s*(?:n|&|['’]n['’]?|an)\\s*$`, "iu").test(before)) return true;
+  const fitted = confirmedFittedItem(before, after);
   after = after.replace(/^[\s,]+/u, " ");
   // A prefix before a work/title/room clause is harmless, even when the numeric checker includes the title.
   // Keep a prefix directly beside the amount, and every invisible character inside the clause or amount.
@@ -343,12 +404,15 @@ export function saidAmountOpen(before: string, after: string, rates: "open" | "l
   const rateOpen = !!rate && (unit !== undefined ? !!rate[1] && rate[1].toLowerCase() !== "piece" && (!unit || !(sameUnit(normalUnit(unit), normalUnit(rate[1]))
       || normalUnit(unit) === "m²" && normalUnit(rate[1]) === "m"))
     : rates === "open" || /^(?:days?|hours?)$/iu.test(rate[1] ?? "") || /^\s*\//u.test(after));
-  return priceCondition.test(before) || priceCondition.test(after) || nonPriceWords.test(`${before} ${after}`)
+  return offQuoteAfter.test(after) || declinedToday.test(after) && couldDoWork.test(priceBefore)
+    || reportedPrice(before, after) || backgroundPrice(before, after) || supplierPriceLead.test(before) || tentativePriceLead.test(before)
+    || unverifiedNamedPrice(fitted ? before.slice(fitted.start) : before, after)
+    || priceCondition.test(before) || priceCondition.test(after) || nonPriceWords.test(`${before} ${after}`)
     || /^[km½]/iu.test(after) || /[€$]\s*$/u.test(before)
     || spokenCorrection.test(before) || spokenCorrection.test(after) || readInPart(before, after) || loosePence.test(`${before} ${after}`) || numberAfter.test(after) || rangeAfter.test(after)
     || invisibleFormat.test(priceBefore) || invisibleFormat.test(after)
     || /^\s+the lot\b/iu.test(after)
-    || hedgeBefore.test(before) || hedgeAfter.test(after) || limitBefore.test(before) || limitAfter.test(after) || rateOpen;
+    || negatedFigureBefore.test(before) || hedgeBefore.test(before) || hedgeAfter.test(after) || limitBefore.test(before) || limitAfter.test(after) || rateOpen;
 }
 // "plus VAT", "inc VAT", "ex VAT": VAT words never change the stated number, and VAT is asked about, not worked out.
 const vatTail = "(?:\\s+(?:plus|\\+|inc|incl|including|inclusive\\s+of|ex|excl|excluding|exclusive\\s+of|no)\\.?(?:\\s+vat)?)";
@@ -390,6 +454,18 @@ export const spokenVerb = /^(?:strip|rip|remove|fit|install|hang|paint|plaster|s
 // RT-FIX-21 repair 5 (#1160 P2): spoken -ing and phrasal work verbs start the next item only after a priced clause
 // ("tiling the floor two hundred pounds tiling the walls …"); "we're fitting a new worktop" stays one clause.
 const pricedNextVerb = /^(?:(?:tiling|painting|plastering|fitting|laying|replacing|stripping|skimming|sanding|rendering|decorating)\s+(?:the|a|an|new|old)|(?:board|boarding|take|taking|rip|ripping)\s+(?:out|up|down|off)\s+(?:the|a|an|all|old))\b/iu;
+// A forward withdrawal starts at its subject, before a priced-next verb such as “take out” can split it.
+const negativeSubject = String.raw`(?:we|they|i|you|he|she|(?:the\s+)?(?:client|customer|owner))`;
+const negativeIntention = String.raw`(?:(?:we|they|you)(?:['’]re|\s+are)|i(?:['’]m|\s+am))\s+not|(?:we|they|you)\s+aren['’]?t`;
+const negativeModal = String.raw`(?:do(?:es)?\s+not|do(?:es)?n['’]?t|cannot|can['’]?t|will\s+not|won['’]?t)`;
+const forwardWithdrawal = new RegExp(String.raw`^(?:(?:${negativeIntention})\s+(?:going\s+to\s+)?|(?:(?:we|they|you|i)\s+have\s+)?not\s+going\s+to\s+|(?:${negativeSubject}\s+)?${negativeModal}\s+(?:(?:want\s+(?:us|me)|need|want)\s+to\s+)?)`, "iu");
+function withdrawnAction(value: string): string | null {
+  const cue = forwardWithdrawal.exec(value);
+  if (!cue) return null;
+  const work = value.slice(cue[0].length);
+  return workClause(work, true) ? work : null;
+}
+const excludesWork = (value: string) => negatedWork.test(value) || ownWithdrawal.test(value) || withdrawnAction(value) !== null;
 const tiedBefore = /(?:^|\s)(?:the|a|an|to|and|or|of|for|with|then|will|can|please|also|we|i|you|need|needs|want|wants|and\s+then|be|is|are|it|them|old|new|existing|fresh|wet|loose|damaged|broken|all|any|some|more)$/iu;
 // RT-FIX-21 repair 5 (#1132 P1-8): one whitespace run between the figure and its tail, so a long run is scanned once.
 const wholeJobTail = new RegExp(`(?:£?\\d[\\d,.]*(?:\\s*(?:pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
@@ -468,18 +544,37 @@ function cancelListContinues(text: string, i: number, start: number, separator: 
     && !/^(?:then|next|also)\b/iu.test(ahead) && !spokenVerb.test(ahead) && !/^in\s+(?:the\s+)?\p{L}/iu.test(ahead);
 }
 
+// A spoken move to another room belongs with the following instruction. The recogniser may omit the comma.
+const roomMove = /^(?:,\s*|\s+)(?:and\s+then|then|and|next)\s+(?:upstairs|downstairs)\s+(?=(?:in|on)\s)/iu;
+const movementLocation = new RegExp(`^(?:in|on)\\s+(?:the\\s+)?${roomPart}(?![\\p{L}])[,\\s]+`, "iu");
+
 /** The draft's next-item boundary length, or zero. Shared with numeric checks and total clauses. */
 export function plainItemBoundary(text: string, i: number, start: number,
   isNext: (value: string, from: number) => boolean = value => workClause(value, true),
   recognition?: ReturnType<typeof plainRecognition>): number {
   const nextAt = (from: number) => recognition ? recognition.next(from) : visibleWorkText(text.slice(from));
   const char = text[i] ?? "";
+  if (char === "," && i - start < 80 && leadingOfferApproval.test(text.slice(start, i + 1))) return 0;
   // A named correction may target earlier work, leaving this clause's price intact.
   if (/\s/u.test(char) && (i === 0 || !/\s/u.test(text[i - 1]!)) && namedCorrection.test(nextAt(i + 1))) return 1;
   // RT-FIX-21 repair 5 (#1160 P2): after a clause that already holds a price, "and also", "also", "as well as", "plus",
   // "and, um," or a plain comma / "and" before more work or a short priced item ("a toilet for £200", "two switches at
   // £40 each") starts the next item, so each job gets its own row. "plus VAT" / "plus materials" never do.
   if ((char === "," || /\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ")) && i > start) {
+    // A recogniser may supply a final full stop or commas elsewhere while joining these two clauses.
+    const move = roomMove.exec(text.slice(i, i + 150));
+    if (move && (recognition ? recognition.pricedBetween(start, i) : amounts(text.slice(start, i)).length > 0)) {
+      const following = nextAt(i + move[0].length);
+      const room = movementLocation.exec(following);
+      if (room) {
+        const instruction = following.slice(room[0].length);
+        if (workClause(instruction, true) || excludesWork(instruction)
+          || /^(?:reseal|resealing|service|silicone)\s+(?:the|a|an)\b/iu.test(instruction)) return move[0].length;
+      }
+    }
+    const negativeJoin = /^(?:,\s*|\s+)(?:(?:and\s+then|then|next|also|and|but)\s+)?/iu.exec(text.slice(i))!;
+    if (withdrawnAction(nextAt(i + negativeJoin[0].length))
+      && (recognition?.pricedBetween(start, i) || captureWorkClause(text.slice(start, i)))) return negativeJoin[0].length;
     const join = pricedJoin.exec(text.slice(i, i + 40));
     if (join && (recognition ? recognition.pricedBetween(start, i) : amounts(text.slice(start, i)).length > 0)) {
       const next = nextAt(i + join[0].length);
@@ -525,6 +620,8 @@ export function plainItemBoundary(text: string, i: number, start: number,
     // Continuous speech: "strip out the old kitchen fit six base units" starts a new item at "fit".
     // RT-FIX-21 item 17: "New suite supply and fit for £3,600": a closing "supply and fit" before the price describes the work before it.
     if (/\s/u.test(char) && !/\s/u.test(text[i - 1] ?? " ") && (spokenVerb.test(nextAt(i + 1)) || ordinaryMakeThat.test(nextAt(i + 1)))
+      // “boiler repair is £275” names one job. A verb with an object (“repair the tap”) still starts work.
+      && !/^repairs?(?:\s*(?:[.,;:!?£]|$)|\s+(?:is|are|was|were|for|at|last|costs?|comes?\s+to)\b)/iu.test(nextAt(i + 1))
       && !/^supply\s+(?:and|&)\s+(?:fit|install)(?:ed)?(?:\s*$|\s+(?:for|at)\b|\s*£)/iu.test(nextAt(i + 1))
       && !tiedBefore.test(text.slice(start, i)) && visibleWorkText(text.slice(start, i)).trimEnd().split(/\s+/u).length >= 2
       // RT-FIX-21 repair 2 (P1-1): "We won't fit the basin …" stays one clause, so the withdrawal sees its own price.
@@ -576,24 +673,535 @@ export function plainNextItem(next: string, isWork: (value: string, alreadyVisib
   return isWork(next, true) || isTiming(next, true) || overallPrice.test(next) || /^(?:about\s+)?(?:£?\d|in total\b|altogether\b|all in\b)/iu.test(next) && clauseTotal;
 }
 
+const comparisonCurrency = /£|\b(?:pounds?|quid)\b/iu;
+const comparisonWords = (part: string) => part.trim().toLowerCase().replace(/\s+/gu, " ");
+const directlyPricedWork = /^(fit|replace|install|repair|paint|tile|hang|lay|seal) ((?:the|a|an) [\p{L}-]+(?: [\p{L}-]+){0,4}) (?:for|at)$/iu;
+const comparisonReference = (before: string, after: string) => {
+  const bought = purchasedBefore.exec(before);
+  if (bought?.index === 0 && (!after || after === "themselves")) return { work: bought[1]!, purchased: true };
+  const named = reportedPriceBefore.exec(before)?.index === 0 ? /^to (.+?)(?: on a different job)?$/iu.exec(after) : null;
+  return named ? { work: named[1]!, purchased: false } : null;
+};
+
+/** A separately priced instruction can identify the exact work repeated in a detached comparison.
+ * Keep the original comparison in a review note. An ambiguous run-on, different work, correction, or qualifier
+ * outside these simple forms stays with the ordinary reader. Neither side supplies a price to the other. */
+function detachedComparisons(text: string, amountPunctuation: Set<number>): Map<number, { end: number; words: string }> {
+  const detached = new Map<number, { end: number; words: string }>();
+  if (!/\b(?:quoted|charged|billed|bought)\b/iu.test(text)) return detached;
+
+  const current = new Set<string>(), purchasedItems = new Set<string>();
+  const candidates: { start: number; end: number; words: string; work: string; purchased: boolean }[] = [];
+  let start = 0;
+  for (const stop of text.matchAll(/[.!?;\r\n]|$/gu)) {
+    if (amountPunctuation.has(stop.index)) continue;
+    const from = start, end = stop.index + stop[0].length;
+    start = end;
+    const words = text.slice(from, stop.index);
+    if (stop[0] === "?" || words.length > 360 || !comparisonCurrency.test(words) || invisibleFormat.test(words)) continue;
+    const prices = amounts(words);
+    if (!prices.length || prices.length > 2 || prices.some(price => price.pence === null)) continue;
+    const first = prices[0]!, firstEnd = first.index + first.text.length;
+    const before = comparisonWords(words.slice(0, first.index)), tail = words.slice(firstEnd);
+    const own = directlyPricedWork.exec(before);
+    if (prices.length === 2) {
+      // A complete current instruction ends at its first price. A new explicit speaker/subject
+      // starts the comparison and repeats the exact work. The normal clause split confirms a reference-first restart.
+      const second = prices[1]!;
+      if (!own || !/^\s/u.test(tail)) continue;
+      const ref = comparisonReference(comparisonWords(words.slice(firstEnd, second.index)), comparisonWords(words.slice(second.index + second.text.length)));
+      if (ref && ref.work === (ref.purchased ? own[2] : `${own[1]} ${own[2]}`)) {
+        const at = from + firstEnd;
+        detached.set(at, { end, words: text.slice(at, end).trim() });
+      }
+      continue;
+    }
+    const after = comparisonWords(tail);
+    if (own && !after) {
+      current.add(`${own[1]} ${own[2]}`);
+      purchasedItems.add(own[2]!);
+      continue;
+    }
+    const ref = comparisonReference(before, after);
+    if (ref) candidates.push({ start: from, end, words: text.slice(from, end).trim(), ...ref });
+  }
+  for (const ref of candidates) if ((ref.purchased ? purchasedItems : current).has(ref.work))
+    detached.set(ref.start, { end: ref.end, words: ref.words });
+  return detached;
+}
+
+// Unknown final object nouns are fine. Words in front of them must be tangible work qualifiers;
+// a relative clause or a price qualifier cannot silently turn a reference figure into a fixed charge.
+const offerModifiers = new Set(("new old existing replacement basic damaged broken loose stiff cracked scuffed rotten leaking internal external " +
+  "inside outside front back upper lower upstairs downstairs hot cold main spare rear side small large " +
+  "kitchen bathroom bedroom hall hallway loft garden garage cellar porch utility timber wooden metal " +
+  "steel copper brass plastic glass slate ceramic wall floor ceiling sink door window gate cupboard " +
+  "cabinet fence radiator shower curtain light boiler basin flat-pack bedside toilet roll extractor towel paving silicone " +
+  "upvc shed stair dining dining-room mortar carpet switch power wobbly heavy end hose").split(" "));
+function directOfferObject(words: string) {
+  const object = /^(?:(?:the|that|this|your)\s+)?(?:a\s+pair\s+of|one|two|three|four|five|six|seven|eight|nine|ten)\s+(.+)$/iu.exec(words)
+    ?? /^(?:the\s+owner['’]s\s+own|the|a|an|that|this|your)\s+(.+)$/iu.exec(words);
+  if (!object) return false;
+  const nouns = object[1]!.toLowerCase().split(/\s+/u);
+  const head = nouns.pop()!;
+  if (!/^[\p{L}-]+$/u.test(head) || nouns.length > 6) return false;
+  // The final two words in “the damaged skirting boards” name one object.
+  if (/^boards?$/u.test(head) && nouns.at(-1) === "skirting") nouns.pop();
+  // “that cracked bit of grout” or “the damaged section of pipe”.
+  if (nouns.at(-1) === "of" && /^(?:bit|patch|piece|section|length)$/u.test(nouns.at(-2) ?? "")) nouns.splice(-2);
+  return !/^(?:it|them|one|ones|also|already|instead|later|not|there|together|separately|individually|estimates?|allowances?|budgets?|quotes?|bids?|deposits?|payments?|costs?|prices?|rates?|balances?|labou?r|vat)$/u.test(head)
+    && nouns.every(word => offerModifiers.has(word));
+}
+
+const confirmationLead = /^\s*(?:just\s+)?to confirm[,\s]+/iu;
+// “To confirm” introduces an agreed fitted price only when the complete statement names a concrete installation item.
+// The numeric verifier sees that opener too, so it must recognise the same scope as the initial reader.
+function confirmedFittedItem(before: string, after: string) {
+  const lead = confirmationLead.exec(before);
+  if (!lead || !/^\s+fitted$/iu.test(after) || !/\s+is\s+$/iu.test(before)) return null;
+  const scope = before.slice(lead[0].length).replace(/\s+is\s+$/iu, "");
+  if (!directOfferObject(scope) || !/\b(?:socket|switch|radiator|tap|sink|basin|bath|boiler|door|lock|gate|fan|unit|shelf|window|screen|light|latch|hinge|valve|pump|panel)$/iu.test(scope)) return null;
+  return { scope, start: lead[0].length };
+}
+
+const offerAction = /^(?:put up|put together|put|make good|sort(?: out)?|re-?seal|re-?fit|re-?fix|touch up|pressure wash|plane|clear|check|test|adjust|ease|change|patch|fit|install|replace|repair|fix|paint|clean|hang|lay|tile|sand|seal|plaster|remove)\s+/iu;
+const offeredGerund = /^(?:fitting|replacing|repairing|fixing|installing|painting|cleaning(?: out)?|sealing|clearing|tiling|retiling|hanging|patching|trimming|levelling)\s+/iu;
+const offerLocation = /\s+(?:in|on|under|around|round|by)\s+|\s+there$/iu;
+
+function offerScope(scope: string, contextual: boolean, gerund = false) {
+  const work = scope.replace(/^supply\s+and\s+(?=(?:fit|install)\s)/iu, "");
+  const action = gerund ? offeredGerund : offerAction;
+  const objectLead = /^give\s+(.+?)\s+a\s+bleed(?=\s+and\s+|$)/iu.exec(work);
+  const sharedObject = contextual && /^(?:clear|clean|remove|replace)\s+and\s+(?:check|test|repair|re-?fit)\s+it$/iu.test(work);
+  if (sharedObject) return true;
+  if ((!action.test(work) && !objectLead) || !/^[\p{L}\s’'-]+$/u.test(work)) return null;
+  // An explicit companion action can share the first item's object.
+  const parts = work.split(/\s+and\s+/iu);
+  if (parts.length > 3) return null;
+  const valid = parts.every((part, index) => {
+    if (index > 0 && /^(?:check|test|sand|seal|pin|glue|concrete|hang|fit|re-?fit|re-?hang)\s+it(?:\s+(?:smooth|in|back on|then))?$/iu.test(part)) return true;
+    if (contextual && index === 0 && /^(?:replace|fit|refix|refit|repair|clear)\s+(?:it|a new one)$/iu.test(part)) return true;
+    const head = index === 0 && objectLead ? objectLead[1]! : part.replace(index === 0 ? action : offerAction, "");
+    const object = head.replace(/\s+so\s+it\s+(?:closes|shuts|opens|fits|runs|works)\s+properly$/iu, "")
+      .replace(/\s+with\s+a\s+(?:basic|new|replacement)\s+one\s+supplied$/iu, "");
+    if (directOfferObject(object)) return true;
+    const placeOnly = gerund && index === 0 ? /^(?:round|around|behind|under)\s+/iu.exec(object) : null;
+    if (placeOnly) return directOfferObject(object.slice(placeOnly[0].length));
+    const location = offerLocation.exec(object);
+    if (!location || !directOfferObject(object.slice(0, location.index))) return false;
+    const place = object.slice(location.index + location[0].length);
+    return !place || /^there$/iu.test(place) || directOfferObject(place);
+  });
+  // Preserve separately named rooms for the ordinary room reader.
+  const rooms = new Set(Array.from(scope.matchAll(new RegExp(`\\b${roomPart}\\b`, "giu")), found => found[0].toLowerCase()));
+  return rooms.size > 1 ? null : valid;
+}
+
+const offerTail = /^(?:[,\s]+(?:all\s+in|altogether|both\s+together|together))$/iu;
+const offerInclusions = /^(?:[,\s]+(?:(?:and\s+that\s+includes?|including)\s+([\p{L}’' -]+?)(?:\s+included)?|(?:with\s+)?([\p{L}’' -]+?)\s+included|(?:just\s+the\s+fitting|labou?r\s+only|supplied\s+and\s+fitted|fitted)))$/iu;
+
+function statedOfferInclusions(tail: string) {
+  const inclusions = offerInclusions.exec(tail);
+  if (!inclusions) return false;
+  const list = inclusions[1] ?? inclusions[2];
+  return !list || list.split(/\s+and\s+/iu).every(part => {
+    const item = part.replace(/^(?:the|your|our)\s+/iu, "");
+    return /^(?:fittings?|fixings?|materials?|labou?r|parts?|call-out|clearing\s+it|concrete|glass|glue|grout|mortar|paint|sealant|adhesive|plugs?|screws?|supplied\s+parts?)$/iu.test(item)
+      || directOfferObject(`the ${item}`);
+  });
+}
+
+// Only a physical target introduced by “for …,” or a short diagnosed fault can supply
+// the noun for “replace it” or “fit a new one”. The cited scope then includes that target.
+const offerTarget = /^(?:for\s+([^,;.!?]+),|([^,;.!?]+?)(?:['’]s|\s+has)\s+(?:blocked|come\s+loose|come\s+off\s+its\s+runner)\s*;)\s*/iu;
+const offerPerson = /^(?:i|we)(?:['’]ll|\s+(?:can|could|will))\s+/iu;
+const offerActionIntro = /^(?:(?:the|our)\s+(?:fixed\s+)?price\s+to|to|for)\s+/iu;
+const offerCharge = /^(?:i|we)(?:['’]d|\s+would)\s+charge\s+/iu;
+
+function priceBeforeOfferScope(text: string, start: number): { work: Cell; notes: string[] } | null {
+  const value = text.slice(start);
+  const lead = offerCharge.exec(value);
+  if (!lead) return null;
+  const prices = amounts(value);
+  if (prices.length !== 1 || prices[0]!.pence === null) return null;
+  const price = prices[0]!, end = price.index + price.text.length;
+  const before = value.slice(0, price.index), after = value.slice(end);
+  const link = /^\s+to\s+/iu.exec(after);
+  if (lead[0].length !== price.index || !link || saidAmountOpen(before, after)
+    || invisibleFormat.test(text) || allPricesGross.test(text) || paymentWords.test(value)) return null;
+  const scopeStart = end + link[0].length;
+  const inclusionAt = value.indexOf(",", scopeStart);
+  const scopeEnd = inclusionAt < 0 ? value.length : inclusionAt;
+  if (!offerScope(value.slice(scopeStart, scopeEnd), false)) return null;
+  const inclusions = value.slice(scopeEnd);
+  if (inclusions && !statedOfferInclusions(inclusions)) return null;
+  return { work: { value: value.slice(0, scopeEnd), start, pricedScopeStart: scopeStart, pricedScopeEnd: scopeEnd },
+    notes: inclusions ? [`Confirm inclusions: “${inclusions.slice(1).trim()}”.`] : [] };
+}
+
+// “Put a hundred and fifteen on sealing round the bath.” The quote marker
+// licenses currency-free number words only here; the same words elsewhere stay open.
+export function dictatedOfferMoney(words: string): number | null {
+  const found = amounts(words);
+  if (found.length) return found.length === 1 && found[0]!.text === words ? found[0]!.pence : null;
+  if (!/^(?:a\s+)?[\p{L}]+(?:[ -]+[\p{L}]+){0,12}$/iu.test(words)) return null;
+  const value = spokenPounds(/^hundred\b/iu.test(words) ? `a ${words}` : words);
+  return value !== null && value >= 20 && value < 10_000 ? value * 100 : null;
+}
+
+type DictatedOffer = { binding: NamedPriceBinding; notes: string[] };
+const dictatedOfferLead = /^(?:just\s+)?put\s+|^(?:i\s+)?told\s+(?:him|her|them)\s+|^i(?:['’]ve|\s+have)\s+said\s+/iu;
+const explicitCurrency = /£|\b(?:pounds|quid)$/iu;
+const dictatedOfferLink = /\s+(for|on|to)\s+/giu;
+const noteFill = /^(?:right[,\s]+)?(?:where (?:have|did) i (?:put|leave) my (?:keys|pen|pencil|tape)|oh|ah|thanks|cheers)\s*$/iu;
+const noteSite = /^(?:the|that|this|it|there)\b[^.!?]*?\b(?:is|are|was|were|has|have|wants?|catches?|comes?|[’']s)\b/iu;
+const notePurchase = /^(?:he|she|they|the (?:owner|customer|client))\s+(?:(?:already\s+)?(?:paid|bought|ordered)|(?:was|were)\s+saying)\b/iu;
+const noteRestriction = /\b(?:cancel|scratch|scrap|leave\s+off|withdraw|replace\s+instead|changed\s+my\s+mind|not\s+doing|pending|approval|provisional|might|may|alternativ(?:e|ely)|depending|assum(?:e|es|ing)|estimat(?:e|ed)|supplier|quote|price|cost|bill|discount|more|extra|previously|last\s+(?:time|year|month|week|summer|winter)|(?:didn['’]t|doesn['’]t)\s+include|(?:only\s+)?if|unless)\b/iu;
+// “The mirror is not included.” changes the scope of the priced work, so it is never a harmless site note.
+const noteExclusion = /\b(?:not|n['’]t|no\s+longer|never|exclud(?:e|es|ed|ing)|except|without|instead|extra|scope|separate(?:ly)?|others|someone\s+else|left\s+out|leave\s+(?:it|that|them|this)\s+out|dropp?(?:ed|ing)?|off\s+the\s+(?:list|job|quote))\b/iu;
+const noteBarePrice = /\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand)\b/iu;
+const noteIndependentWork = /(?:^|[,;]\s*|\band\s+)(?:please\s+)?(?:i['’]ll\s+|we['’]ll\s+|(?:we|i)\s+(?:can|will|need\s+to)\s+)?(?:fit|replace|repair|remove|paint|hang|install|fix|clear|add)\s+/iu;
+function dictatedOfferNote(words: string) {
+  if (noteFill.test(words)) return true;
+  if (noteRestriction.test(words) || noteIndependentWork.test(words) || noteExclusion.test(words)) return false;
+  if (notePurchase.test(words)) return true;
+  if (mentionedAmounts(words).length || noteBarePrice.test(words) || /[£€$\d]/u.test(words)) return false;
+  return noteSite.test(words)
+    || /^(?:i\s+)?told\s+(?:him|her|them)\s+i['’]d\s+let\s+it\s+dry\b/iu.test(words)
+    || /^(?:do\s+not|don['’]t)\s+move\b/iu.test(words);
+}
+
+/** Read a self-contained on-site quote surrounded by unpriced site notes or reported purchases.
+ * A second current price, scope change or uncertain surrounding context uses the ordinary draft instead. */
+export function dictatedSpokenOffer(text: string): DictatedOffer | null {
+  if (text.length > 500 || !/[.!?]\s+\p{L}/u.test(text)
+    || !/\b(?:put|told|said|pounds|quid)\b|^\s*£/iu.test(text)
+    || invisibleFormat.test(text) || allPricesGross.test(text) || spokenCorrection.test(text)) return null;
+  const sentences: { words: string; start: number; end: number; stop: string }[] = [];
+  const priceStops = amountPoints(text);
+  let start = 0;
+  for (const stop of text.matchAll(/[.!?]|$/gu)) {
+    if (priceStops.has(stop.index)) continue;
+    const raw = text.slice(start, stop.index);
+    const words = trimSourceText(raw);
+    if (words) sentences.push({ words, start: start + raw.indexOf(words), end: stop.index, stop: stop[0] });
+    start = stop.index + stop[0].length;
+  }
+  let match: DictatedOffer | null = null;
+  const context: string[] = [];
+  for (const part of sentences) {
+    const words = part.words;
+    const lead = dictatedOfferLead.exec(words);
+    const link = [...words.matchAll(dictatedOfferLink)].find(separator => {
+      const figure = words.slice(lead?.[0].length ?? 0, separator.index);
+      return !!(lead || part.start === 0 && explicitCurrency.test(figure)) && dictatedOfferMoney(figure) !== null;
+    });
+    if (!link || part.stop === "?") {
+      if (!dictatedOfferNote(words)) return null;
+      context.push(words + part.stop);
+      continue;
+    }
+    if (match) return null;
+    const priceAt = lead?.[0].length ?? 0;
+    const priceWords = words.slice(priceAt, link.index);
+    const scopeAt = link.index + link[0].length;
+    const scope = words.slice(scopeAt);
+    const pence = dictatedOfferMoney(priceWords);
+    if (pence === null || !offerScope(scope, false, link[1]!.toLowerCase() !== "to")
+      || saidAmountOpen(words.slice(0, priceAt), words.slice(link.index))
+      || grossVatBefore.test(words) || paymentWords.test(words)) return null;
+    match = { binding: { workStart: part.start + scopeAt, workEnd: part.start + words.length,
+      priceStart: part.start + priceAt, priceEnd: part.start + link.index,
+      clauseStart: part.start, clauseEnd: part.end, pence }, notes: [] };
+  }
+  if (match && context.length) match.notes.push(`Check the surrounding site notes: “${context.join(" ").slice(0, 460)}”`);
+  return match;
+}
+
+export const detachedOfferCondition = /[.;]\s+(?:(?:that|this|it)\s+(?:assumes?|depends\s+on|is\s+subject\s+to)|only\s+if|assuming|provided\s+that|(?:pending|subject\s+to)\s+(?:approval|confirmation))\b/iu;
+
+// “I’ll put up the curtain pole and make good the holes for £85” offers one price for a named scope.
+// Keep that scope together so the regular amount, VAT and citation checks see both actions.
+function directSpokenOffer(text: string): { work: Cell; notes: string[]; lineCoversTotal?: true } | null {
+  if (text.length > 500) return null;
+  // A confirmation with no work verb must name a concrete installation item and end at “fitted”.
+  // “The allowance is £140” and a supplier’s quote cannot establish either the work or its price.
+  if (confirmationLead.test(text)) {
+    const clause = text.trimEnd().replace(/\.$/u, "");
+    const price = amounts(clause);
+    if (price.length !== 1 || price[0]!.pence === null) return null;
+    const amount = price[0]!, end = amount.index + amount.text.length;
+    const before = clause.slice(0, amount.index), after = clause.slice(end);
+    const item = confirmedFittedItem(before, after);
+    if (!item || saidAmountOpen(before, after)) return null;
+    return { work: { value: clause.slice(item.start, end), start: item.start, pricedScopeEnd: item.scope.length },
+      notes: [`Confirm inclusions: you said “${amount.text} fitted” for “${item.scope}”.`] };
+  }
+  const conversational = /^\s*(?:(?:right|ok(?:ay)?|so|well|now|anyway)[,\s]+)*/iu.exec(text)![0];
+  const target = offerTarget.exec(text.slice(conversational.length));
+  const targetWords = target?.[1] ?? target?.[2];
+  const contextual = !!targetWords && directOfferObject(targetWords);
+  const introAt = conversational.length + (contextual ? target![0].length : 0);
+  const lead = offerPerson.exec(text.slice(introAt)) ?? (!contextual ? offerActionIntro.exec(text.slice(introAt)) : null);
+  if (!lead) return contextual ? null : priceBeforeOfferScope(text.trimEnd().replace(/\.$/u, ""), conversational.length);
+  const workAt = introAt + lead[0].length;
+  const gerund = /^for\b/iu.test(lead[0]);
+  if (gerund && !offeredGerund.test(text.slice(workAt))) return null;
+  const priceLink = /^(?:the|our)\b/iu.test(lead[0]) ? /\s+is\s+$/iu
+    : gerund || /^to\b/iu.test(lead[0]) ? /,\s*(?:(?:it|that)(?:['’](?:s|d\s+be|ll\s+be)|\s+(?:is|will\s+be|would\s+be))\s+)?$/iu
+      : /\s+for\s+$/iu;
+  const statement = text.slice(workAt).trimEnd().replace(/\.$/u, "");
+  // A separate past-tense comparison with an explicit time marker supplies context, never another
+  // charge. Keep the full comparison in a question; do not absorb a new job, correction or qualifier.
+  const historyAt = /[.;]\s+(?=(?:we|i)\s+(?:did|fitted|installed|charged|quoted)\b)/iu.exec(statement);
+  const notes: string[] = [];
+  if (historyAt) {
+    const history = statement.slice(historyAt.index + historyAt[0].length);
+    const mentions = amounts(history);
+    if (mentions.length !== 1) return null;
+    const mention = mentions[0]!;
+    const before = history.slice(0, mention.index), after = history.slice(mention.index + mention.text.length);
+    if (!/^(?:we|i)\s+(?:did|fitted|installed|charged|quoted)\s+(?:[\p{L}’'-]+\s+){1,6}for\s+$/iu.test(before)
+      || !/^\s*,?\s*(?:mind\s*,?\s*)?(?:(?:but\s+)?that\s+was\s+)?(?:last\s+(?:week|month|summer|winter|year)|(?:ages|years|months|weeks)\s+ago)\s*$/iu.test(after)) return null;
+    notes.push(`Confirm the comparison figure in “${history.slice(0, 380)}”. It is from earlier work.`);
+  }
+  const detachedCondition = detachedOfferCondition.exec(statement);
+  if (detachedCondition && /[.;!?]/u.test(statement.slice(detachedCondition.index + detachedCondition[0].length))) return null;
+  const offered = detachedCondition ? statement.slice(0, detachedCondition.index)
+    : historyAt ? statement.slice(0, historyAt.index) : statement;
+  const prices = amounts(offered);
+  if (prices.length !== 1) return null;
+  const price = prices[0]!, end = price.index + price.text.length;
+  const before = offered.slice(0, price.index), after = offered.slice(end);
+  const link = priceLink.exec(before);
+  if (price.pence === null || !link || saidAmountOpen(before, after) || paymentWords.test(offered)
+    || invisibleFormat.test(text) || grossVatBefore.test(before) || allPricesGross.test(text)) return null;
+  const allIn = offerTail.test(after);
+  const includes = statedOfferInclusions(after);
+  if (after && !allIn && !includes) return null;
+  // An inclusion may sit between the work and the price connector (“clear the gutter, including disposal, it’s …”).
+  const saidScope = before.slice(0, link.index);
+  const inclusionAt = saidScope.indexOf(",");
+  const scope = inclusionAt < 0 ? saidScope : saidScope.slice(0, inclusionAt);
+  const scopeInclusions = saidScope.slice(scope.length).replace(/,$/u, "");
+  if (scopeInclusions && !statedOfferInclusions(scopeInclusions)) return null;
+  const named = offerScope(scope, contextual, gerund);
+  if (named === null) return null;
+  const scopeAt = contextual ? conversational.length + (target?.[1] ? target[0].indexOf(target[1]) : 0) : workAt;
+  const value = text.slice(scopeAt, workAt + end);
+  const unnamedBundle = /\bboth\s+together\b/iu.test(after)
+    && !/\band\b/iu.test(scope.replace(/^supply\s+and\s+(?:fit|install)\b/iu, ""));
+  if (detachedCondition || unnamedBundle) {
+    const qualified = text.slice(scopeAt).trimEnd();
+    notes.push(`Confirm the offer terms: “${qualified.slice(0, 420)}”.`);
+    return { work: { value: qualified, start: scopeAt, openPrice: true }, notes, lineCoversTotal: true };
+  }
+  if (!named) {
+    notes.push(`Does “${price.text}” cover all the work in “${scope.slice(0, 325)}”? Confirm the scope and price.`);
+    return { work: { value, start: scopeAt, openPrice: true }, notes, ...(allIn ? { lineCoversTotal: true as const } : {}) };
+  }
+  if (scopeInclusions) notes.push(`Confirm inclusions: “${scope + scopeInclusions}”.`);
+  if (includes) notes.push(`Confirm inclusions: “${price.text + after}”.`);
+  return { work: { value, start: scopeAt, pricedScopeEnd: workAt - scopeAt + scope.length }, notes, ...(allIn ? { lineCoversTotal: true as const } : {}) };
+}
+
+/** A rate followed by a stated extension is one pricing statement. Until both
+ * figures can be checked together, keep the source intact and ask; splitting an
+ * inclusion such as “labour and paint, making £483” invents a second charge.
+ * This deliberately recognises only bounded recap language. Independent work,
+ * separately priced materials/labour and explicit room/job totals keep their
+ * ordinary reading. No arithmetic or VAT conversion is inferred here. */
+function repeatedRateStatement(text: string): Cell | null {
+  if (text.length > 500 || /[!?\n]|\b(?:whole job|for the lot|for everything|room total)\b/iu.test(text)) return null;
+  const prices = amounts(text);
+  if (prices.length !== 2) return null;
+  const [rate, extension] = prices;
+  const afterRate = text.slice(rate!.index + rate!.text.length);
+  const qualifier = rateAfter(afterRate);
+  if (!qualifier) return null;
+  const between = text.slice(rate!.index + rate!.text.length + qualifier[0].length, extension!.index);
+  // “call the tiling line” repeats a label already present before the rate.
+  const named = /^[\s,;]*call the ([\p{L}-]+) line\s*$/iu.exec(between);
+  const prefix = text.slice(0, rate!.index);
+  const repeatsLabel = named && prefix.toLowerCase().split(/[^\p{L}-]+/u).includes(named[1]!.toLowerCase());
+  const inclusionSummary = /^[\s,;]*(?:for\s+(?:labou?r|parts|materials?)(?:\s+and\s+(?:paint|fitting|materials?|labou?r))?[,\s]+)?making\s*$/iu.test(between);
+  const labourSummary = /^[\s,;]*that (?:fitting )?labou?r totals\s*$/iu.test(between);
+  if (!repeatsLabel && !inclusionSummary && !labourSummary) return null;
+  // Do not swallow a subsequent job (or a genuine whole/room total) merely
+  // because its first price happened to follow an extended rate.
+  const tail = text.slice(extension!.index + extension!.text.length);
+  if (!/^[\s,.]*(?:(?:(?:labou?r|materials?|parts|fittings?|units?|tiles?|boards?|paint) (?:included|not included|excluded|supplied by (?:you|the customer))|including VAT|plus VAT)[\s,.]*)*$/iu.test(tail)) return null;
+  return { value: text.trimEnd().replace(/\.$/u, ""), start: 0, openPrice: true };
+}
+
+/** A recogniser may omit the pause between a reported quote and an exact restart of the job.
+ * Both clauses must already be present independently and the regular price checks must accept the second. */
+function repeatedWorkAfterComparison(text: string, chunks: Cell[]): boolean {
+  if (chunks.length !== 2 || text.length > 360 || !/\b(?:quoted|charged|billed)\b/iu.test(text) || invisibleFormat.test(text)) return false;
+  const prior = chunks[0]!, current = chunks[1]!;
+  if (prior.correction || current.correction || !text.startsWith(prior.value, prior.start) || !text.startsWith(current.value, current.start)
+    || /\S/u.test(text.slice(0, prior.start))
+    || !/^\s+$/u.test(text.slice(prior.start + prior.value.length, current.start))
+    || !/^\s*[.!]?\s*$/u.test(text.slice(current.start + current.value.length))) return false;
+  const price = plainPrice(current);
+  if (!price || price.at + price.value.length !== current.value.length || !comparisonCurrency.test(price.value)) return false;
+  const own = directlyPricedWork.exec(comparisonWords(current.value.slice(0, price.at)));
+  if (!own || /\b(?:and|or|if|unless|not|without|except|including|excluding|vat)\b/iu.test(own[2]!)) return false;
+  const prices = amounts(prior.value);
+  if (prices.length !== 1 || prices[0]!.pence === null) return false;
+  const reported = prices[0]!;
+  if (!comparisonCurrency.test(reported.text)) return false;
+  const ref = comparisonReference(comparisonWords(prior.value.slice(0, reported.index)),
+    comparisonWords(prior.value.slice(reported.index + reported.text.length)));
+  return !!ref && !ref.purchased && ref.work === `${own[1]} ${own[2]}`;
+}
+
+// An explicitly retained job can be scheduled later without withdrawing its
+// separately stated, exact line price. Only one amount and one named job qualify.
+export function retainedScheduledWork(text: string): { chunk: Cell; note: string } | null {
+  if (text.length > 800 || /\n/iu.test(text)) return null;
+  const sections = /^([^.!?;]+)[.!?;]\s*([\s\S]+)$/u.exec(text);
+  if (!sections) return null;
+  const opening = /^(?:(?:we will|please)\s+)?(?:defer|hold|postpone|pause)\s+(?:the\s+)?([\p{L}-]+(?:\s+[\p{L}-]+){1,3}?)\s+(?:until|for)\s+.+$|^the\s+([\p{L}-]+(?:\s+[\p{L}-]+){1,3}?)\s+is to be done later(?:,.*)?$/iu.exec(sections[1]!);
+  if (!opening || /\b(?:and|also|plus|as well as|skip hire|cancellation fee|deposit|paid|gross)\b/iu.test(sections[1]!)) return null;
+  const object = (opening[1] ?? opening[2])!.toLowerCase().replace(/\s+/gu, " ");
+  const prices = mentionedAmounts(text);
+  if (prices.length !== 1 || prices[0]!.pence === null) return null;
+  const price = prices[0]!;
+  // The complete price sentence must corroborate this same retained job. No
+  // material, fee, payer, VAT, rate or date qualification may hide in its tail.
+  if (!/^\s*\.?\s*$/u.test(text.slice(price.index + price.text.length))) return null;
+  const beforePrice = text.slice(text.indexOf(sections[2]!, sections[1]!.length), price.index).trim();
+  const confirmation = /^(?:it is deferred,? not cancelled,? at|it is postponed,? not withdrawn,? and costs)\s*$/iu.test(beforePrice);
+  const named = /^do not remove (?:the\s+)?([\p{L}-]+(?:\s+[\p{L}-]+){1,3}) from the quote\.\s*it is\s*$/iu.exec(beforePrice);
+  if (!confirmation && !(named && named[1]!.toLowerCase().replace(/\s+/gu, " ") === object)) return null;
+  const value = sections[1]!;
+  return { chunk: { value, start: 0, recap: { workStart: 0, workEnd: value.length,
+    priceStart: price.index, priceEnd: price.index + price.text.length, clauseStart: value.length + 1, clauseEnd: text.length, pence: price.pence! } },
+    note: `Confirm timing for the retained work: “${text.slice(0, 450)}”.` };
+}
+// A tightly bounded restatement can change an inclusion or a measured quantity
+// without using a short numerical correction cue. Require the complete source
+// and repeated subject/rate; the result stays open rather than choosing money.
+function corroboratedScopeRevision(text: string): boolean {
+  const prices = mentionedAmounts(text).sort((a, b) => a.index - b.index);
+  if (prices.length !== 2 || prices.some(price => price.pence === null)) return false;
+  const first = prices[0]!, second = prices[1]!;
+  const template = `${text.slice(0, first.index)}MONEY${text.slice(first.index + first.text.length, second.index)}MONEY${text.slice(second.index + second.text.length)}`;
+  const inclusion = /^the ([\p{L}-]+(?:\s+[\p{L}-]+){0,4}) were MONEY supply only[—,;.\s]+sorry,? that needs fitting too[.\s]+([\p{L}-]+(?:\s+[\p{L}-]+){0,4}) supply and fit are MONEY\.?$/iu.exec(template);
+  if (inclusion && inclusion[1]!.toLowerCase().replace(/\s+/gu, " ") === inclusion[2]!.toLowerCase().replace(/\s+/gu, " ")) return true;
+  const accepted = /^the first quote for (?:the )?[\p{L}-]+(?:\s+[\p{L}-]+){0,4} was MONEY[.\s]+they revised it to MONEY after removing (?:the )?[\p{L}-]+(?:\s+[\p{L}-]+){0,3},? and that['’]s the version i accepted\.?$/iu.test(template);
+  if (accepted) return true;
+  if (first.pence !== second.pence) return false;
+  return new RegExp(`^the [\\p{L}-]+(?:\\s+[\\p{L}-]+){0,4} is (?:\\d+(?:\\.\\d+)?|${numberWord}) square metres at MONEY per square metre[.\\s]+i rechecked it[:\\s]+(?:\\d+(?:\\.\\d+)?|${numberWord}) square metres,? same MONEY rate\\.?$`, "iu").test(template);
+}
+// A revision repeated across sentences can outlive the clause containing its cue.
+// Keep a bounded, single work scope together rather than accepting a superseded
+// amount from a later sentence. Independent work instructions retain their own
+// ordinary boundaries; a cancellation is always handled by the target resolver.
+export function documentRevision(text: string): Cell | null {
+  // A retained noun different from the scheduled noun leaves "it" unresolved.
+  // Preserve both named scopes and ask; the detached pronoun cannot own money.
+  const pronounPrices = text.length <= 500 ? mentionedAmounts(text) : [];
+  if (pronounPrices.length === 1 && pronounPrices[0]!.pence !== null) {
+    const price = pronounPrices[0]!;
+    const template = `${text.slice(0, price.index)}MONEY${text.slice(price.index + price.text.length)}`;
+    const mismatch = /^hold (?:the )?([\p{L}-]+(?:\s+[\p{L}-]+){1,3}) (?:until|for) [^.;!?]+;\s*do not remove (?:the )?([\p{L}-]+(?:\s+[\p{L}-]+){1,3}) from the quote\.\s*it is MONEY\.?$/iu.exec(template);
+    if (mismatch && mismatch[1]!.toLowerCase() !== mismatch[2]!.toLowerCase()) return { value: text, start: 0, correction: text };
+  }
+  if (text.length <= 500 && corroboratedScopeRevision(text)) return { value: text, start: 0, correction: text };
+  if (text.length > 1500 || /\n|\b(?:cancel|scratch|scrap|forget|withdraw|leave\b.{0,60}\bout|not\s+doing|do\s+not\s+(?:use|bother))\b/iu.test(text)) return null;
+  // Imperative work lists keep the established clause resolver, including
+  // ordinary "make that opening wider" work. This document fallback requires
+  // a subject-led account of one job rather than a sequence of instructions.
+  if (!/^(?:the\b|for\b|i\b|that\b|back\s+to\b|sorry\b|we\s+can\s+install\b)/iu.test(text.trim())) return null;
+  const prices = mentionedAmounts(text);
+  if (prices.length < 2) return null;
+  // A determiner after a coordinated or sentence-initial action introduces
+  // another named object regardless of whether its verb is in our work list.
+  if (/\band\s+[\p{L}-]+\s+(?:the|an?)\b|[.;]\s*(?!(?:the|it|i|for|current|correct(?:ed)?|sorry)\b)[\p{L}-]+\s+(?:the|an?)\b/iu.test(text)) return null;
+  const revision = /\b(?:correct(?:ed|ion)?|current\s+(?:price|total|figure|request)|agreed\s+rate|last\s+year['’]?s\s+figure|read\s+(?:the\s+figure\s+)?wrong|transposed|read\s+it\s+backwards|measured\s+again|drawing\s+says|first\s+(?:figure|number)|interrupted|phone\s+rang|someone\s+called|lost\s+(?:my\s+place|the\s+thread)|no,?\s+it\s+is|sorry,?\s+just\s+one\s+room)\b/iu.test(text);
+  const selection = /\b(?:or|either)\b|^for\s+[^,.!?]+,[^.]+?\band\b/iu.test(text) && /\b(?:choos(?:e|ing)|chosen|go\s+(?:with|ahead\s+with)|decided\s+on|not\s+selected)\b/iu.test(text);
+  if (!revision && !selection) return null;
+  if (selection && !revision) {
+    const choice = /\b(?:choos(?:e|ing)|chosen|go\s+(?:with|ahead\s+with)|decided\s+on)\s+(?:the\s+)?([\p{L}-]+)/iu.exec(text);
+    const preceding = /\b([\p{L}-]+)\s+is\s+chosen\b/iu.exec(text);
+    const selected = choice && !/^(?:at|for|by|with)$/iu.test(choice[1]!) ? choice[1] : preceding?.[1];
+    const choiceAt = preceding?.index ?? choice?.index ?? 0;
+    if (!selected || !text.slice(0, choiceAt).toLowerCase().includes(selected.toLowerCase())) return null;
+  }
+  // Separate instructions are independent even when a later sentence corrects
+  // one of them. Match noun words, so a repeated instruction for the same work
+  // can still be reviewed as one scope. Do not collapse coordinated quantities.
+  if (/\band\s+(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+)?(?:a\s+|an\s+|the\s+)?[\p{L}-]+\s+at\s+£/iu.test(text)) return null;
+  const actions = [...text.matchAll(/(?:^|[.;]\s*|\band\s+|\bthen\s+)(?:we\s+(?:can|will)\s+|please\s+)?((?:fit|install|paint|tile|replace|repair|skim|lay|build|remove|hang|supply)\b[^£.;—]{0,100})/giu)].filter(action => !/^(?:supply|fit)\s*(?:use\b|$)/iu.test(action[1]!));
+  if (actions.length > 1 && !actions.every(action => /^(?:supply|fit)(?:\s*—|\s*$)/iu.test(action[1]!))) {
+    const objects = actions.map(action => new Set((action[1]!.toLowerCase().match(/[\p{L}-]+/gu) ?? []).slice(1).filter(word => !/^(?:a|an|the|for|at|to|and|it|is|with|one|two|three|four|five|six|seven|eight|nine|ten)$/u.test(word))));
+    if (objects.slice(1).some(words => ![...words].every(word => objects[0]!.has(word)))) return null;
+  }
+  // A second named noun-led price ("the gate is £410") is independent unless
+  // its subject is repeated in the opening subject of this revision.
+  const opening = text.slice(0, prices[0]!.index).toLowerCase().replace(/-/gu, " ");
+  for (const action of actions) {
+    if (action.index <= prices[0]!.index) continue;
+    const object = action[1]!.replace(/^(?:fit|install|paint|tile|replace|repair|skim|lay|build|remove|hang|supply)\b/iu, "").trim();
+    if (!object) continue; // "supply and fit" has no newly named object.
+    const names = (object.toLowerCase().match(/[\p{L}-]+/gu) ?? []).filter(word => !/^(?:a|an|the|for|at|to|and|it|is|with|one|two|three|four|five|six|seven|eight|nine|ten)$/u.test(word));
+    if (names.length && !names.every(word => opening.includes(word))) return null;
+  }
+  const laterSubjects = [...text.slice(prices[0]!.index + prices[0]!.text.length).matchAll(/(?:[.;]\s*|\band\s+)(?:the\s+)([\p{L}-]+(?:\s+[\p{L}-]+){0,3}?)\s+(?:is|costs?|stays)\s+£/giu)];
+  if (laterSubjects.some(subject => !opening.includes(subject[1]!.toLowerCase().replace(/^(?:current|correct(?:ed)?)\s+/iu, "").replace(/\s+(?:price|total|rate|figure)$/iu, "").replace(/-/gu, " ")) && !/^(?:current price|current total|correct price|correct total|price|total|rate|figure)$/iu.test(subject[1]!))) return null;
+  return { value: text, start: 0, correction: text };
+}
 /** Deterministic local draft helper, not an accuracy claim. A builder must check
  * every line. Offsets always refer to the untouched source, including prices.
  * ITEM: records never enter this path. No source text is executed or fetched.
  */
 // `isWork` lets the context reader (SQ-C) also treat "in the kitchen rip out …" as work; the v1 parser passes the default.
 export function plainDraft(text: string, isWork: (value: string, alreadyVisible?: boolean) => boolean = workClause,
-  isTiming: (value: string, alreadyVisible?: boolean) => boolean = (value, visible) => timing.test(visible ? value : visibleWorkText(value))): { chunks: Cell[]; corrections: Cell[]; notes: string[]; title: Cell | null; spokenJoins?: boolean } {
+  isTiming: (value: string, alreadyVisible?: boolean) => boolean = (value, visible) => timing.test(visible ? value : visibleWorkText(value))): { chunks: Cell[]; corrections: Cell[]; notes: string[]; title: Cell | null; spokenJoins?: boolean; openWalkthrough?: true; hasClarifiedContext?: boolean; directOffer?: true; lineCoversTotal?: true } {
+  const scheduled = retainedScheduledWork(text);
+  if (scheduled) return { chunks: [scheduled.chunk], corrections: [], title: null, notes: [scheduled.note], spokenJoins: true, directOffer: true, lineCoversTotal: true };
+  const revision = documentRevision(text);
+  if (revision) return { chunks: [revision], corrections: [revision], title: null, notes: [], spokenJoins: true, lineCoversTotal: true };
+  const repeatedRate = repeatedRateStatement(text);
+  if (repeatedRate) return { chunks: [repeatedRate], corrections: [], title: null, directOffer: true, lineCoversTotal: true,
+    notes: ["Confirm the quantity, rate and stated line total together before quoting; the total is not an additional charge."] };
+  const recap = namedPriceRecap(text, amounts);
+  if (recap.length) return { chunks: recap.map(binding => ({ start: binding.workStart,
+    value: text.slice(binding.workStart, binding.workEnd), recap: binding })), title: null, notes: [], corrections: [], spokenJoins: true };
+  const field = fieldPriceRecap(text, amounts);
+  if (field) return { ...field, title: null, corrections: [], spokenJoins: true, directOffer: true };
+  const summary = repeatedSummaryItems(text, spokenPounds);
+  if (summary.length) return { chunks: summary, title: null, notes: [], corrections: [], spokenJoins: true };
+  const offer = directSpokenOffer(text);
+  if (offer) return { chunks: [offer.work], corrections: [], notes: offer.notes, title: null, directOffer: true, ...(offer.lineCoversTotal ? { lineCoversTotal: true } : {}) };
+  const dictated = dictatedSpokenOffer(text);
+  if (dictated) {
+    const { workStart, workEnd } = dictated.binding;
+    return { chunks: [{ value: text.slice(workStart, workEnd), start: workStart, recap: dictated.binding }],
+      corrections: [], notes: dictated.notes, title: null, directOffer: true, lineCoversTotal: true };
+  }
+  const walk = conversationalOpenWork(text, saysPriceNumber);
+  if (walk) return { ...walk, title: null, corrections: [], spokenJoins: true, openWalkthrough: true };
   const chunks: Cell[] = [], notes: string[] = [];
+  let hasClarifiedContext = false;
+  const clarifyComparison = (words: string) => {
+    notes.push(`Confirm the comparison figure in “${words}” is background only.`);
+    hasClarifiedContext = true;
+  };
   const points = amountPoints(text);
   const recognition = plainRecognition(text);
   // Any spoken correction keeps the earlier clause reading (corrections resolve against whole clauses).
   const correctionSaid = new RegExp(spokenCorrection.source, "iu").test(text);
+  const comparisons = correctionSaid ? undefined : detachedComparisons(text, points);
   const amountSpans = [...hideRoomNumbers(text).matchAll(amountToken)]
     .map(match => ({ start: match.index, end: match.index + match[0].length }));
   const boundaryAmountStarts = new Map([...hideRoomNumbers(text).matchAll(boundaryPriceLiteral)]
     .map(match => [match.index + match[0].length, match.index]));
   let amountIndex = 0;
   let spokenJoins = false;
+  let proposedRestartAt = -1;
   const add = (start: number, end: number) => {
     // "paint the walls and then paint the ceiling": the "and" before "then" joins the items, it is not work.
     // U+FEFF is both whitespace and a format character: retain it for the price guard and the source span.
@@ -601,6 +1209,12 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     let value = dropTrailingAnd(trimSourceText(raw));
     if (!value) return;
     let at = start + raw.indexOf(value);
+    if (start === proposedRestartAt) {
+      // “We can still …” after a withdrawal proposes a separate job. Ask before attaching a charge.
+      chunks.push({ value, start: at, openPrice: true });
+      notes.push(`Confirm the proposed work and price: “${value.slice(0, 420)}”.`);
+      return;
+    }
     // RT-FIX-21: punctuated hosted speech. A chatty opener ("Right, so", "and") is not work, a leading "in the kitchen,"
     // opens that room for what follows, and "we're" before the work is not part of its description.
     // RT-FIX-21 repair 1 (P1-3): "We're not fitting the basin for £150" is a withdrawal before any price is read.
@@ -609,7 +1223,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     // RT-FIX-21 repair 5 (#1132 P1-1): the same check after a leading room ("In the kitchen, we won't …", "Kitchen: we
     // won't …", "In the bathroom, the customer is fitting the basin themselves …").
     const roomOff = value.replace(new RegExp(`^(?:(?:in|on)\\s+(?:the\\s+)?)?${roomPart}(?![\\p{L}])\\s*[:,]?\\s+`, "iu"), "");
-    if (amounts(value).length && (negatedWork.test(value) || ownWithdrawal.test(value) || roomOff !== value && (negatedWork.test(roomOff) || ownWithdrawal.test(roomOff)))) {
+    if (amounts(value).length && (excludesWork(value) || roomOff !== value && excludesWork(roomOff))) {
       chunks.push({ value, start: at, correction: value });
       return;
     }
@@ -617,7 +1231,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       const opener = /^(?:(?:right|ok(?:ay)?|so|well|now|and|then)\b[,\s]+)+/iu.exec(value);
       if (opener && value.length > opener[0].length) { value = value.slice(opener[0].length); at += opener[0].length; }
       // RT-FIX-21: "So we've got the kitchen first." names the room the next work is in; it is never the job title.
-      const got = new RegExp(`^(?:we['’]ve\\s+got|we\\s+have(?:\\s+got)?|starting\\s+(?:with|in)|start\\s+(?:with|in))\\s+(?=(?:the\\s+)?${roomPart}(?:\\s+first)?[\\s,]*$)`, "iu").exec(value);
+      const got = new RegExp(`^(?:we['’]ve\\s+got|we\\s+have(?:\\s+got)?|starting\\s+(?:with|in)|start\\s+(?:with|in)|(?:we\\s+need\\s+to\\s+)?do\\s+in)\\s+(?=(?:the\\s+)?${roomPart}(?:\\s+first)?[\\s,]*$)`, "iu").exec(value);
       if (got) {
         chunks.push({ value: value.slice(got[0].length).replace(/(?:\s+first)?[\s,]*$/iu, ""), start: at + got[0].length });
         spokenJoins = true;
@@ -632,7 +1246,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
         value = value.slice(lead[0].length); at += lead[0].length;
       }
       // RT-FIX-21 repair 4: "In the kitchen, we're not fitting the basin for £150": negation is checked again after the room.
-      if (amounts(value).length && negatedWork.test(value)) { chunks.push({ value, start: at, correction: value }); return; }
+      if (amounts(value).length && excludesWork(value)) { chunks.push({ value, start: at, correction: value }); return; }
       // Never before "not" ("We are not doing the basin" is a withdrawal, kept whole).
       const subject = /^(?:we're|we are|we'll|we will|i'm|i am|i'll|i will|we need to|we have to)\s+(?!not\b|n't\b)(?=\p{L})/iu.exec(value);
       if (subject) { value = value.slice(subject[0].length); at += subject[0].length; }
@@ -651,11 +1265,20 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       if (recognition.unpunctuated) spokenJoins = true;
       return;
     }
+    if (leadingOfferApproval.test(value) && amounts(value).length) {
+      chunks.push({ value, start: at, openPrice: true });
+      notes.push(`Confirm the offer terms: “${value.slice(0, 420)}”.`);
+      hasClarifiedContext = true;
+      return;
+    }
     const tail = wholeJobTail.exec(value);
     if (tail && tail.index > 0 && isWork(value.slice(0, tail.index))) {
       const head = value.slice(0, tail.index).trimEnd();
       chunks.push({ value: head, start: at }, { value: tail[0], start: at + tail.index });
-    } else chunks.push({ value, start: at });
+    } else {
+      const qualifier = detachedOfferCondition.exec(text.slice(end, end + 100));
+      chunks.push({ value, start: at, ...(qualifier?.index === 0 && amounts(value).length ? { openPrice: true as const } : {}) });
+    }
   };
   const isNext = (next: string, from: number) => plainNextItem(next, isWork, isTiming, recognition.totalAt(from));
   const party = suggestCapturePartyClause(text);
@@ -663,6 +1286,14 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     .map(match => [match.index, match.index + match[0].length]));
   let start = 0, correctionInChunkEnd = -1, correctionNeedsAmount = false;
   for (let i = 0; i < text.length; i++) {
+    const comparison = comparisons?.get(i);
+    if (comparison) {
+      add(start, i);
+      clarifyComparison(comparison.words);
+      start = comparison.end;
+      i = start - 1;
+      continue;
+    }
     if (party && i === party.start) { i = party.end - 1; continue; }
     // A correction marker stays with its source span, including internal commas.
     const correctionEnd = correctionEnds.get(i);
@@ -693,7 +1324,17 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       // Pauses inside a correction stay with it; following work or a room heading starts a new clause.
       const next = recognition.next(i + 1);
       // roomOnly is a whole-clause predicate: read through the actual next terminator.
-      if (correctionInChunkEnd >= start && !isWork(next, true) && !roomOnly.test(next.split(/[.!?;\r\n]/u, 1)[0]!)) continue;
+      if (correctionInChunkEnd >= start && !isWork(next, true) && !roomOnly.test(next.split(/[.!?;\r\n]/u, 1)[0]!)) {
+        const lead = /^\s*(?:we|i)\s+can\s+(?:still\s+)?/iu.exec(text.slice(i + 1));
+        if (!lead) continue;
+        const verbAt = i + 1 + lead[0].length, work = recognition.next(verbAt);
+        if (startsWithCorrection(work) || (!isWork(work, true) && !/^re-?seal\s+\p{L}/iu.test(work))) continue;
+        add(start, i);
+        start = verbAt;
+        proposedRestartAt = start;
+        i = start - 1;
+        continue;
+      }
       add(start, i); start = i + 1;
     } else {
       // RT-FIX-21 repair 3 (SQK-01): the comma inside "£1,500 all in" belongs to the amount.
@@ -705,8 +1346,24 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     }
   }
   add(start, text.length);
+  if (!correctionSaid && repeatedWorkAfterComparison(text, chunks)) {
+    clarifyComparison(chunks.shift()!.value);
+  }
+  // "repair" inside an explicitly named current price is a subject noun, not
+  // a second instruction. Rejoin only the complete, contiguous price phrase.
+  for (let index = 0; index + 1 < chunks.length; index++) {
+    const head = chunks[index]!, tail = chunks[index + 1]!;
+    if (!/^use the current\b/iu.test(head.value) || !/^\s+$/u.test(text.slice(head.start + head.value.length, tail.start))) continue;
+    const value = text.slice(head.start, tail.start + tail.value.length);
+    const prices = amounts(value);
+    if (prices.length !== 1 || prices[0]!.pence === null) continue;
+    const price = prices[0]!;
+    const template = `${value.slice(0, price.index)}MONEY${value.slice(price.index + price.text.length)}`;
+    if (/^use the current [\p{L}-]+(?:\s+[\p{L}-]+){0,3} price of MONEY\.?$/iu.test(template)) chunks.splice(index, 2, { value, start: head.start });
+  }
   // Resolve only the target of a correction, never its numbers. Keep source offsets untouched.
   const corrected: Cell[] = [];
+  let namedPriceTargets: Cell[] = [];
   const words = (value: string) => value.toLowerCase().match(/\p{L}+/gu) ?? [];
   const ignored = new Set("the a an for at to price figure amount item first that this it is was should be actually change revise replace forget cancel leave out do not bother with we are doing scratch quote use wrong".split(" "));
   const subjectWords = (value: string) => words(value).filter(word => !ignored.has(word) && !workClause(word));
@@ -766,6 +1423,63 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   for (const chunk of separated) {
     if (/^(?:yeah|yes|okay|ok)[,\s]*$/iu.test(chunk.value)) continue;
     const cue = spokenCorrection.exec(chunk.value);
+    // An explicitly named current price supersedes its earlier named work,
+    // including noun-led jobs whose action is outside the work verb vocabulary.
+    const prices = amounts(chunk.value);
+    if (prices.length === 2 && prices[0]!.pence !== null && prices[0]!.pence === prices[1]!.pence) {
+      const first = prices[0]!, last = prices[1]!;
+      const template = `${chunk.value.slice(0, first.index)}MONEY${chunk.value.slice(first.index + first.text.length, last.index)}MONEY${chunk.value.slice(last.index + last.text.length)}`;
+      const repeated = /^no,? (?:the )?([\p{L}-]+(?:\s+[\p{L}-]+){0,3}) is MONEY\.\s*current price(?: is)? MONEY\.?$/iu.exec(template);
+      const names = repeated ? subjectWords(repeated[1]!) : [];
+      const targets = names.length ? corrected.filter(item => amounts(item.value).length && !paymentWords.test(item.value)
+        && names.every(word => subjectWords(description(item.value)).includes(word))) : [];
+      if (targets.length) {
+        for (const target of targets) target.correction = [target.correction, chunk.value].filter(Boolean).join("; ");
+        namedPriceTargets = targets;
+        spokenJoins = true;
+        continue;
+      }
+    }
+    if (prices.length === 1 && prices[0]!.pence !== null) {
+      const price = prices[0]!;
+      const template = `${chunk.value.slice(0, price.index)}MONEY${chunk.value.slice(price.index + price.text.length)}`;
+      const named = /^current price(?: is)? MONEY for (?:the )?([\p{L}-]+(?:\s+[\p{L}-]+){0,3})\.?$/iu.exec(template)
+        ?? /^no,? (?:the )?([\p{L}-]+(?:\s+[\p{L}-]+){0,3}) is MONEY\.?$/iu.exec(template)
+        ?? /^the corrected quote for (?:the )?([\p{L}-]+(?:\s+[\p{L}-]+){0,3}) reads MONEY\.?$/iu.exec(template)
+        ?? /^use the current ([\p{L}-]+(?:\s+[\p{L}-]+){0,3}) price of MONEY\.?$/iu.exec(template);
+      const anonymous = /^current price(?: is)? MONEY\.?$/iu.test(template);
+      if (named || anonymous) {
+        const names = named ? subjectWords(named[1]!) : [];
+        const targets = named ? corrected.filter(item => amounts(item.value).length && !paymentWords.test(item.value)
+          && names.length && names.every(word => subjectWords(description(item.value)).includes(word))) : namedPriceTargets;
+        if (targets.length) {
+          for (const target of targets) target.correction = [target.correction, chunk.value].filter(Boolean).join("; ");
+          namedPriceTargets = targets;
+          spokenJoins = true;
+          continue;
+        }
+        chunk.correction = chunk.value;
+        corrected.push(chunk);
+        continue;
+      }
+    }
+    // Noun-led quoted work can still be the explicit target of a count change.
+    // Match the corrected noun before a following reaffirmation ("the gate stays
+    // £410"), so that independent work keeps its own quantity and price.
+    const correctedCount = cue && new RegExp(`\\bmake\\s+that\\s+(?:\\d+|${numberWord})\\s+([\\p{L}-]+)\\b`, "iu").exec(chunk.value);
+    if (correctedCount && !isWork(chunk.value.slice(0, cue!.index))) {
+      const named = subjectWords(correctedCount[1]!);
+      const targets = named.length ? corrected.filter(item => amounts(item.value).length
+        && named.every(word => subjectWords(description(item.value)).includes(word))) : [];
+      if (targets.length) {
+        for (const target of targets) target.correction = [target.correction, chunk.value].filter(Boolean).join("; ");
+        const head = chunk.value.slice(0, cue!.index).replace(/[\s,;]+$/u, "");
+        if (amounts(head).length && !named.every(word => subjectWords(description(head)).includes(word))) {
+          corrected.push({ value: head, start: chunk.start });
+        }
+        continue;
+      }
+    }
     if (cue && !isWork(chunk.value.slice(0, cue.index)) && corrected.length) {
       const originalCandidate = (item: Cell) => isWork(item.value) || total.test(item.value) || overallPrice.test(visibleWorkText(item.value));
       const candidates = corrected.filter(item => originalCandidate(item) || captureWorkClause(item.value));
@@ -817,6 +1531,23 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       }
     }
     const previous = corrected.at(-1);
+    // A withdrawal repeating the preceding work, or referring to it as “it”, also puts that price in doubt.
+    const withdrawn = previous ? withdrawnAction(chunk.value) : null;
+    if (previous && withdrawn) {
+      const excluded = description(withdrawn), earlier = description(previous.value);
+      const verb = earlier.split(/\s/u, 1)[0];
+      if (earlier && (excluded === earlier || excluded.startsWith(earlier + " ")
+        || verb && excluded.startsWith(verb + " ") && /\b(?:it|that|those|them)\b/iu.test(excluded))) {
+        previous.openPrice = true;
+        chunk.correction = chunk.value;
+      }
+    }
+    // A bare noun phrase immediately repeating the object of a work instruction is a speech echo.
+    // Require the whole unqualified object. A new action, room, count or price is separate evidence.
+    if (previous && !previous.correction && !chunk.correction && !isWork(chunk.value) && !workClause(chunk.value) && /^[\p{L}-]+(?:\s+[\p{L}-]+){0,7}$/u.test(chunk.value)) {
+      const previousObject = /^(?:chang(?:e|ing)|replac(?:e|ing)|fit(?:ting)?|install(?:ing)?|paint(?:ing)?|repair(?:ing)?)\s+(?:the\s+)?(.+)$/iu.exec(previous.value)?.[1];
+      if (previousObject && previousObject.toLowerCase() === chunk.value.replace(/^the\s+/iu, "").toLowerCase()) continue;
+    }
     if (previous && isWork(chunk.value) && !amounts(previous.value).length && !previous.correction
       && description(chunk.value).startsWith(`${description(previous.value)} `)) {
       // An unfinished prefix ("fit the, fit the latch") is not an extra item.
@@ -837,8 +1568,16 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const first = chunks[0];
   const titleText = first?.value.split(/ for | at /iu)[0]?.slice(0, 200);
   const titleValue = titleText === undefined ? undefined : trimSourceText(titleText);
-  const title = first && titleValue ? { value: titleValue, start: first.start + first.value.indexOf(titleValue) } : null;
+  const title = first && titleValue && !leadingOfferApproval.test(first.value) ? { value: titleValue, start: first.start + first.value.indexOf(titleValue) } : null;
   const work = chunks.filter((chunk, index) => {
+    if (chunk.openPrice && leadingOfferApproval.test(chunk.value)) return true;
+    // An isolated alphanumeric code has no action or unit. Keep its exact words for review.
+    // A code attached to a work instruction (e.g. “fit unit 3B2”) stays in its description.
+    if (chunks.length > 1 && !chunk.correction && /^\d+[a-z]\d+$/iu.test(chunk.value)) {
+      hasClarifiedContext = true;
+      notes.push(`What does “${chunk.value.slice(0, 400)}” refer to?`);
+      return false;
+    }
     if (isTiming(chunk.value)) { notes.push(`Confirm timing: ${chunk.value.slice(0, 450)}`); return false; }
     // RT-FIX-21 repair 3 (SQK-02/FZ-3, SQK-03): money already paid, a deposit or up-front sum, and a said total are asked
     // about, never added as another line.
@@ -848,12 +1587,20 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     }
     if (!chunk.correction && amounts(chunk.value).length && !isWork(chunk.value) && !captureWorkClause(chunk.value)
       && (paymentWords.test(chunk.value) || saidTotal.test(visibleWorkText(chunk.value)))) {
+      // Removing a standalone payment leaves independently priced work eligible for normal reading,
+      // just as removing a detached comparison does. The payment itself remains an open question.
+      if (paymentWords.test(chunk.value)) hasClarifiedContext = true;
       notes.push(paymentWords.test(chunk.value)
         ? `You said “${chunk.value.slice(0, 400)}”. Is this money already paid, a deposit or up-front? It is not counted as a work price; confirm before quoting.`
         : `You said “${chunk.value.slice(0, 400)}”. That is a total, so it is not added as a line; check it against the rows.`);
       return false;
     }
     if (!isWork(chunk.value) && (total.test(chunk.value) || overallPrice.test(visibleWorkText(chunk.value)))) {
+      if (amounts(chunk.value).some(amount => reportedPrice(chunk.value.slice(0, amount.index), chunk.value.slice(amount.index + amount.text.length)))) {
+        hasClarifiedContext = true;
+        notes.push(`Confirm the comparison figure in “${chunk.value.slice(0, 380)}”. Which price applies to this job?`);
+        return false;
+      }
       if (chunk.correction) notes.push(correctionQuestion(chunk.correction));
       if (vatWords.test(chunk.value)) notes.push(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. VAT is not added or taken off.`);
       notes.push(`You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
@@ -889,13 +1636,29 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     const after = text.slice(party.end, chunk.start + chunk.value.length);
     return { ...chunk, value: before + after, start: chunk.start, inferred: !!after.trim(), originalValue: chunk.value };
   });
-  return { chunks: cleaned, corrections: corrected.filter(chunk => !!chunk.correction), notes, title, ...(spokenJoins ? { spokenJoins: true } : {}) };
+  // When an objectless “and make good” finishes the preceding physical work, a sole trailing
+  // price belongs to that combined description. Separate prices and separately named finishes stay separate.
+  let combinedFinish = false;
+  for (let index = 1; index < cleaned.length; index++) {
+    const work = cleaned[index - 1]!, finish = cleaned[index]!;
+    if (!/^make good\b/iu.test(finish.value) || !isWork(work.value) || work.correction || finish.correction
+      || work.inferred || finish.inferred || amounts(work.value).length
+      || !/^\s+and\s+$/iu.test(text.slice(work.start + work.value.length, finish.start))) continue;
+    const amount = plainPrice(finish);
+    if (!amount || !/^make good\s*,?\s*(?:for\s+)?$/iu.test(finish.value.slice(0, amount.at))
+      || finish.value.slice(amount.at + amount.value.length).trim()) continue;
+    cleaned.splice(index - 1, 2, { ...work, value: text.slice(work.start, finish.start + finish.value.length) });
+    combinedFinish = true;
+  }
+  return { chunks: cleaned, ...(combinedFinish ? { directOffer: true as const } : {}), corrections: corrected.filter(chunk => !!chunk.correction), notes, title, ...(spokenJoins ? { spokenJoins: true } : {}), ...(hasClarifiedContext ? { hasClarifiedContext: true } : {}) };
 }
 
 function plainPrice(chunk: Cell): (Cell & { pence: number; at: number }) | null {
   const matches = amounts(chunk.value);
   if (chunk.correction || matches.length !== 1 || matches[0]!.text === chunk.value || matches[0]!.pence === null || total.test(chunk.value)) return null;
   const match = matches[0]!;
+  // A price-first recap has no preceding description to cite. Keep the full words open for review.
+  if (match.index === 0 && /^\s+for\b/iu.test(chunk.value.slice(match.text.length))) return null;
   // Never keep part of an amount: every said-amount guard, the same function totals call.
   const read = hideRoomNumbers(chunk.value);
   if (saidAmountOpen(read.slice(0, match.index), read.slice(match.index + match.text.length), "line")) return null;
@@ -956,6 +1719,9 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   if (!sourceId || sourceId.length > 128 || !text.trim() || text.length > 50_000) {
     throw new CaptureFixtureError("INVALID_FIXTURE_SOURCE");
   }
+  const runOn = unpunctuatedSpeech(text);
+  const halls = runOn ? misheardHalls(text) : [];
+  text = markRoomMoves(text, runOn);
   let offset = 0;
   const sourceLines = text.split("\n").map(raw => {
     const leading = leadingContentOffset(raw);
@@ -978,6 +1744,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
   const questions: JobRecordProposal["questions"] = [question(items.length
     ? "Confirm disposal and waste allowance" : "Check this line. Use Split to make separate work items, then edit and accept each one.")];
   if (titles.length > 1) questions.push(question("Confirm which stated job title applies"));
+  for (const said of halls) questions.push(question(misheardHallQuestion(said)));
   let lines: JobRecordProposal["lines"];
   let plainTitle: Cell | null = null;
   let roomsTitle: string | null = null;
@@ -995,12 +1762,12 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     const roomChunks = draft.chunks.filter(chunk => !chunk.inferred && roomOnly.test(visibleWorkText(chunk.value))).map(chunk => visibleWorkText(chunk.value));
     const named = [...new Set(roomChunks.map(value => value.replace(/^(?:(?:and|then|the)\s+)+/iu, "").replace(/[\s,:-]+$/u, "").toLowerCase()))];
     roomsTitle = plainRecognition(text).roomLeads && named.length && !roomChunks.some(value => /^(?:(?:and|then)\s+)*(?:in|on|upstairs|downstairs)\b/iu.test(value)) ? (named.length === 1 ? named[0]! : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`).replace(/^./u, c => c.toUpperCase()).slice(0, 200) : null;
-    draft.chunks = draft.chunks.filter(chunk => chunk.inferred || !roomOnly.test(visibleWorkText(chunk.value)));
+    draft.chunks = draft.chunks.filter(chunk => !chunk.areaHeading && (chunk.inferred || !roomOnly.test(visibleWorkText(chunk.value))));
     if (draft.chunks.length && workClause(text)) plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "") ? null : draft.title;
     // One spoken item with a stated price ("supply and fit one door for three hundred pounds") is a line too; an unclear price stays open.
     // RT-FIX-21 item 11: a room named as its own sentence ("Kitchen. Fit a new worktop for 600 quid.") leads the one item.
     const roomLed = draft.chunks.length === 1 && !!draft.title && roomOnly.test(visibleWorkText(draft.title.value)) && workClause(draft.chunks[0]!.value)
-      && (/^[\s,;-]*[.!?:][\s.!?:]*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start))
+      && (/^[\s,;-]*[.!?:\n][\s.!?:]*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start))
         // RT-FIX-21 item 17: "In the kitchen, supply and fit new units for 4,000 pounds." opens the room with a comma.
         || /^(?:in|on)\s/iu.test(visibleWorkText(draft.title.value)) && /^\s*,\s*$/u.test(text.slice(draft.title.start + draft.title.value.length, draft.chunks[0]!.start)))
       && !draft.chunks[0]!.correction
@@ -1017,14 +1784,20 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     const roomLabel = new RegExp(`^\\s*${roomPart}\\s*:\\s*`, "iu");
     const recognisedWork = draft.chunks.some(chunk => captureWorkClause(chunk.value) || roomLabel.test(chunk.value) && captureWorkClause(chunk.value.replace(roomLabel, "")));
     const correctedTotal = draft.spokenJoins && draft.corrections.some(chunk => total.test(chunk.value));
-    if ((said >= 2 && draft.chunks.length > 0 && (recognisedWork || draft.spokenJoins)) || single
-      || correctedTotal && recognisedWork) {
+    if (draft.openWalkthrough || draft.directOffer || (said >= 2 && draft.chunks.length > 0 && (recognisedWork || draft.spokenJoins)) || single
+      || (correctedTotal || draft.hasClarifiedContext) && recognisedWork) {
       plainTitle = draft.spokenJoins && roomOnly.test(draft.title?.value ?? "")
         || roomLed && /^(?:in|on)\s/iu.test(visibleWorkText(draft.title?.value ?? "")) ? null : draft.title;
       questions[0] = question("Confirm disposal and waste allowance");
       questions.push(...draft.notes.map(question));
       lines = draft.chunks.map(chunk => {
-        const found = plainPrice(chunk);
+        if (chunk.recap) return {
+          description: { value: chunk.value, provenance: extracted(chunk.start, chunk.value.length) },
+          quantity: { value: "1", provenance: defaulted("One item per draft line; confirm before quoting") },
+          unit: { value: "item", provenance: defaulted("Draft work item; confirm before quoting") },
+          unitPricePence: { value: chunk.recap.pence, provenance: extracted(chunk.recap.priceStart, chunk.recap.priceEnd - chunk.recap.priceStart) },
+        };
+        const found = draft.openWalkthrough ? null : plainPrice(chunk);
         const after = found ? chunk.value.slice(found.at + found.value.length) : "";
         // "fit six doors at fifty pounds each": the price is for one of the counted items.
         // "per door" or "a door" only when it names the counted thing; "per pair" or "a day" leaves the price open.
@@ -1063,7 +1836,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         if (!rate && !chunk.correction && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole && !squareRate) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
-        if (rate && after.trim() && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
+        if (rate && after.trim() && chunk.pricedScopeStart === undefined && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
         // RT-FIX-21 P1-2: a price said including VAT is gross; it is never kept as a net rate.
         // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
         const gross = rate ? grossVat.exec(after) ?? (grossVatBefore.test(chunk.value.slice(0, rate.at)) || allPricesGross.test(text) ? { index: 0 } : null) : null;
@@ -1078,8 +1851,9 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         // keep the line whole.
         const description = rate && (each || !after || /^\s*[,;:]?\s*(?![^.!?]*\b(?:and|then|also|plus|but)\b)[^.!?]{1,40}[.!?]?$/iu.test(after) && !/[\d%]/u.test(after) && !/^\s*(?:a\s+|per\s+)?(?:day|days|hour|hours|week|weeks|visit|visits|night|month)\s*[.!?]?$/iu.test(after))
           ? chunk.value.slice(0, measured ? measured.index : rate.at).trimEnd().replace(/\s+(?:for|at)$/iu, "").replace(/,?\s*\b(?:that['’]?s|that is|which is|it['’]?s|that['’]ll be|that will be|call it)$/iu, "").replace(/[,;:]$/u, "").trimEnd() : chunk.value;
-        const kept = description.slice(0, 500);
-        if (kept.length < description.length) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
+        const scopeStart = rate && !gross ? chunk.pricedScopeStart ?? 0 : 0;
+        const kept = scopeStart ? chunk.value.slice(scopeStart, chunk.pricedScopeEnd) : description.slice(0, chunk.pricedScopeEnd ?? 500);
+        if (description.length > 500) questions.push(question(`Confirm the description for ${kept.slice(0, 160)}; it is longer than one description and was shortened`));
         // A spoken count is kept when no price is stated, or when the price is for one. A price for several is a line price.
         // RT-FIX-21: "three new sockets at £85 each": a noun-led count is read only when the price is said per item.
         // RT-FIX-21 repair 2 (P1-3): "twenty one sockets" is never 20 "one sockets": a number word right after the count
@@ -1105,13 +1879,13 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         const keepCount = counted && (!rate || each || counted.count === 1);
         return {
           description: { value: kept, provenance: chunk.inferred ? { kind: "inferred", note: "Work description assembled around the customer and site clause; check the original source" }
-            : extracted(chunk.start, kept.length) },
+            : extracted(chunk.start + scopeStart, kept.length) },
           quantity: chunk.correction ? { value: null, provenance: defaulted("Spoken correction; confirm the quantity") }
             : measured ? { value: measured.count, provenance: { kind: "inferred", note: `Measured as said: ${measured.count} ${measured.unit}; confirm before quoting` } } : keepCount ? { value: String(counted.count), provenance: { kind: "inferred", note: `Spoken as “${counted.said}”; confirm before quoting` } }
             : each ? { value: null, provenance: defaulted("Priced each, but the count was not read; confirm how many") }
             : { value: "1", provenance: defaulted("One item per draft line; confirm before quoting") },
           unit: measured ? { value: measured.unit, provenance: extracted(chunk.start + measured.unitAt, measured.unitText.length) }
-            : keepCount ? { value: counted.unit, provenance: extracted(chunk.start + counted.unitStart, counted.unit.length) }
+            : keepCount ? { value: counted.unit, provenance: extracted(chunk.start + scopeStart + counted.unitStart, counted.unit.length) }
             : { value: "item", provenance: defaulted("Draft work item; confirm before quoting") },
           unitPricePence: { value: atRate ? null : rateValue, provenance: rateValue !== null && rate && !atRate
             ? extracted(rate.start, rate.value.length) : defaulted("Rate not stated exactly; never invented") },
@@ -1129,7 +1903,7 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
         };
       })]);
     } else {
-      if (total.test(text)) questions.push(...draft.notes.map(question));
+      questions.push(...draft.notes.filter(note => total.test(text) || draft.hasClarifiedContext).map(question));
       const description = trimSourceText(text);
       const kept = description.slice(0, 500);
       if (kept.length < description.length) questions.push(question("Confirm the work items; the source note is longer than one description and was shortened"));
@@ -1244,10 +2018,21 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     && statedTotal().some(total => total.value === stated.pence)
     ? { pence: stated.pence, provenance: extracted(title!.start + title!.raw.indexOf(titleValue!, 4) + stated.index, stated.text.length) }
     : undefined;
+  const fieldHolds = fieldRecapHolds(text, amounts);
+  if (fieldHolds.length) {
+    lines = lines.map(line => isHeldFieldPrice(fieldHolds, line.unitPricePence.value, line.unitPricePence.provenance)
+      ? { ...line, unitPricePence: { value: null, provenance: defaulted("Confirm whether this named work is in scope before quoting") } } : line);
+    questions.push(...fieldHolds.map(item => question(item.question)));
+  }
   questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence),
     ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
   questions.push(...withdrawnWorkQuestions(text, lines, questions.map(item => item.question.value)).map(question));
+  for (const { index, said } of excludedWorkLines(text, lines.map(line => line.unitPricePence.value === null ? null : line.description.value))) {
+    const line = lines[index]!;
+    lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("Said to be outside the job; confirm before pricing") } };
+    questions.push(question(excludedWorkQuestion(said, line.description.value)));
+  }
   // RT-FIX-21 repair 4 (SQK-14): every row left without a price gets a price question of its own.
   for (const line of lines) {
     if (line.unitPricePence.value !== null) continue;
@@ -1274,6 +2059,33 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     questions,
   };
 }
+
+// “Hang the mirror for £112. The mirror is not included.” A later sentence that takes priced work out of
+// the job means the price is not kept: the line is left open and the builder is asked (#1260 desktop review).
+const excludedSubject = /^(?:(?:but|and|oh|so|actually)[\s,]+)?(?:(?:the|that|this|those|these)\s+)?(.{1,80}?)(?:\s+(?:is|are|was|were|won['’]t\s+be|will\s+not\s+be|(?=not\s))|\s*['’](?:s|re))(?:\s+|(?=n['’]t\s)|(?<=\s)(?=not\s))(?:not\s+(?:included|part\s+of|in\b|being\s+done|on\s+the)|n['’]t\s+(?:included|part\s+of|in\b|being\s+done)|isn['’]t\s+(?:included|part\s+of)|out\s+of\s+(?:scope|the\s+(?:job|quote))|excluded|off\s+the\s+(?:list|job|quote)|(?:being\s+)?(?:done|fitted|supplied|handled|sorted)\s+(?:separately|by\s+(?:others|someone\s+else|the\s+(?:customer|client|owner)))|separate\b|(?<=\bbe\s)(?:included|part\s+of|done\b|in\b))/iu;
+const excludedLead = /^(?:(?:but|and|oh|so)[\s,]+)?(?:not\s+including|excluding|except(?:\s+for)?|leave\s+out|leaving\s+out)\s+(?:the\s+)?(.{1,80}?)[\s,]*$/iu;
+/** Indexes of priced lines whose work a later sentence says is not in the job, with the sentence that says so. */
+export function excludedWorkLines(text: string, descriptions: readonly (string | null)[]): { index: number; said: string }[] {
+  const found: { index: number; said: string }[] = [];
+  for (const sentence of text.split(/[.!?\n;]+/u)) {
+    const words = sentence.trim();
+    if (!words || words.length > 200 || amounts(words).length) continue;
+    const subject = excludedSubject.exec(words)?.[1] ?? excludedLead.exec(words)?.[1];
+    if (!subject) continue;
+    // Match the excluded object (the subject's last word, "gate" in "the front gate"), never a shared modifier ("front").
+    // Each listed object counts ("the mirror and the shelf", "the mirror in the hall").
+    const objects = subject.toLowerCase().split(/\s*,\s*|\s+(?:and|or|plus|in|on|of|for|from|with|at|by|upstairs|downstairs)\s+/u)
+      .map(part => part.match(/\p{L}+/gu)?.at(-1)?.replace(/s$/u, "")).filter((word): word is string => !!word && word.length >= 3 && !/^(?:the|a|an)$/u.test(word));
+    if (!objects.length) continue;
+    for (const [index, description] of descriptions.entries()) {
+      if (description === null || found.some(item => item.index === index)) continue;
+      if ((description.toLowerCase().match(/\p{L}+/gu) ?? []).some(word => objects.includes(word.replace(/s$/u, "")))) found.push({ index, said: words });
+    }
+  }
+  return found;
+}
+export const excludedWorkQuestion = (said: string, description: string) =>
+  `You said “${said.slice(0, 160)}”. Confirm whether “${description.slice(0, 160)}” is in the job before pricing it.`;
 
 // Recognition-only fallback for unsupported money words (for example singular
 // "pound" and "three grand"). It creates questions, never numeric prices. The

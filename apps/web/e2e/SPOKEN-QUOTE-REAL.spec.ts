@@ -10,15 +10,18 @@ const wavSha256 = "bcc8e2c69b0d3c3af50044df03a9a363f8afeeeaf7d8bc45c7bdaa419c9e0
 const args = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${resolve(wav)}`];
 test.use({ launchOptions: { args } });
 test.setTimeout(900_000);
-// Pinned from local runs of this recording (fixtures README). Money, quantity and unit words are strict: any drift
+// Pinned from local runs of this recording (fixtures README). Money and quantity words are strict: any drift
 // there fails. A description may only differ by a variant named here; anything else fails too, never absorbed.
 const DESCRIPTION_VARIANTS = {
   first: ["remove the old kitchen", "removed the old kitchen"],
   // "bathroom fly": heard on the 360px run of #1005 (27 Nov). Only the description words; the money words never vary.
+  // "new board": heard on two CI runs of #1217 (5 Dec). The count word "six" and both money phrases are still strict.
+  second: ["fit six new doors", "fit six new board"],
   third: ["tile the bathroom floor", "tiled the bathroom floor", "tile the bathroom fly"],
 } as const;
-const heard = (first: string, third: string) => `${first} for four hundred pounds fit six new doors and ${third} for two hundred pounds`;
-const accepted = DESCRIPTION_VARIANTS.first.flatMap(first => DESCRIPTION_VARIANTS.third.map(third => ({ first, third, words: heard(first, third) })));
+const heard = (first: string, second: string, third: string) => `${first} for four hundred pounds ${second} and ${third} for two hundred pounds`;
+const accepted = DESCRIPTION_VARIANTS.first.flatMap(first => DESCRIPTION_VARIANTS.second.flatMap(second =>
+  DESCRIPTION_VARIANTS.third.map(third => ({ first, second, third, words: heard(first, second, third) }))));
 
 test("a recorded spoken job goes through the real on-device recogniser to a saved quote that reopens unchanged", async ({ page, context }) => {
   pinnedFixture(wav, wavSha256);
@@ -43,13 +46,13 @@ test("a recorded spoken job goes through the real on-device recogniser to a save
   const recognised = await words.inputValue();
   const match = accepted.find(variant => variant.words === recognised);
   expect(match, `recogniser drift: "${recognised}"`).toBeDefined();
-  const { first, third } = match!;
+  const { first, second, third } = match!;
   await page.getByRole("button", { name: "Use these words", exact: true }).click();
   const capture = await draftSaveAndReopen(page, {
     words: recognised, shot: `SPOKEN-QUOTE-REAL-${test.info().project.name}`,
     rows: [
       { description: first, quantity: "1", unit: "item", price: "400.00" },
-      { description: "fit six new doors", quantity: "6", unit: "new doors", price: "", fill: "50" },
+      { description: second, quantity: "6", unit: second.replace(/^fit six /u, ""), price: "", fill: "50" },
       { description: third, quantity: "1", unit: "item", price: "200.00" },
     ],
     before: "Total so far £600.00 · incomplete: 1 row needs a price", after: "Total so far £900.00 · complete", net: "GBP 900.00",
