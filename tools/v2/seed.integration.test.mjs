@@ -10918,7 +10918,14 @@ async function q74bChecked() {
 test("Q150: with no invoice number run the final invoice is refused, writes nothing, and issues once the owner sets one", async () => {
   const { app, draftJob, account, view } = await q74bChecked();
   assert.equal(view.checkStatus, "completed");
-  assert.equal(await app.invoiceNumberRun.read(), null, "no run yet: keep this test before every V2 issue");
+  // Earlier tests can give firm A a run (q150Run) before they issue anything; this test needs firm A with none, so the
+  // admin removes an unused run first. A run that has issued a number is never removed.
+  const earlier = await app.invoiceNumberRun.read();
+  if (earlier) {
+    assert.equal(earlier.highestIssued, 0, "firm A has issued no number before this test");
+    await admin.query("DELETE FROM app.v2_invoice_number_run WHERE prefix = $1 AND highest_issued = 0", [earlier.prefix]);
+  }
+  assert.equal(await app.invoiceNumberRun.read(), null);
   const vat = await app.vatRegistration.read();
   if (!vat?.registered) await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(),
     expectedRevision: vat?.revision ?? 0, registered: true, vatNumber: Q133_VAT });
@@ -11420,14 +11427,6 @@ test("Q133: 2206 is safe to run twice and both tables are firm-locked, owned and
   [DEMO_TENANT_ID]), { code: "23514" });
 });
 
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
-});
-
-// Q150 V2 per-firm invoice number run (2213).
 const q150Path = "/api/v2-backend/firm/invoice-number-run";
 const q150Issue = account => ({ version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
   expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
@@ -11549,6 +11548,14 @@ test("Q150: 2213 is safe to run twice, does nothing outside the V2 database, and
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
+});
+
+// Q150 V2 per-firm invoice number run (2213).
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
   const readable = await runtimeReadable(admin);
