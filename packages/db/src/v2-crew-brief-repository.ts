@@ -10,7 +10,8 @@ import { applyWorkPlanEdits, type WorkPlanEditRow, type WorkPlanScopeRow, type W
 import type { WorkPlanTemplate } from "./v2-work-plan-repository.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
-const trade = z.string().trim().min(1).max(100).refine(text => !text.includes("\0"));
+export const crewBriefTrade = z.string().trim().min(1).max(100).refine(text => !text.includes("\0"));
+const trade = crewBriefTrade;
 
 // The brief carries structured fields only: the template's own task names, the trade, a quantity with a known unit,
 // dates, an access window in a fixed form, crew names and picked photos. No quote-line or scope wording reaches it,
@@ -155,21 +156,25 @@ export class CrewBriefRepository {
 
   // Latest brief per trade, marked current when the plan would still produce the same brief.
   read(context: VerifiedTenantContext, jobId: string, query: CrewBriefQuery) {
-    return withTenant(this.pool, context, async ({ $client }) => {
-      await this.requireJob($client, context.tenantId, jobId);
-      const { rows } = await $client.query<BriefRow>(`
-        SELECT DISTINCT ON (trade) ${briefColumns} FROM app.v2_crew_brief b
-        WHERE (tenant_id, job_id) = ($1, $2) AND ($3::text IS NULL OR trade = $3)
-        ORDER BY trade, expected_version DESC
-      `, [context.tenantId, jobId, query.trade ?? null]);
-      const tasks = rows.length ? await this.planTasks($client, context.tenantId, jobId).catch(staleOnly) : null;
-      return Promise.all(rows.map(async row => {
-        const rebuilt = tasks && await this.compose($client, tasks, row.trade, row.accessWindow, row.photoIds)
-          .catch(staleOnly);
-        const shown = publicBrief(row);
-        return { ...shown, current: shown.content !== null && rebuilt !== null && canonical(rebuilt) === canonical(row.content) };
-      }));
-    });
+    return withTenant(this.pool, context, ({ $client }) => this.readOn($client, context.tenantId, jobId, query.trade ?? null));
+  }
+
+  // The same read on a caller's open transaction, so a command holding the job lock can check freshness on its own
+  // connection (D4B translation, desktop Codex P1 at e73d5b9).
+  async readOn($client: PoolClient, tenantId: string, jobId: string, trade: string | null) {
+    await this.requireJob($client, tenantId, jobId);
+    const { rows } = await $client.query<BriefRow>(`
+      SELECT DISTINCT ON (trade) ${briefColumns} FROM app.v2_crew_brief b
+      WHERE (tenant_id, job_id) = ($1, $2) AND ($3::text IS NULL OR trade = $3)
+      ORDER BY trade, expected_version DESC
+    `, [tenantId, jobId, trade]);
+    const tasks = rows.length ? await this.planTasks($client, tenantId, jobId).catch(staleOnly) : null;
+    return Promise.all(rows.map(async row => {
+      const rebuilt = tasks && await this.compose($client, tasks, row.trade, row.accessWindow, row.photoIds)
+        .catch(staleOnly);
+      const shown = publicBrief(row);
+      return { ...shown, current: shown.content !== null && rebuilt !== null && canonical(rebuilt) === canonical(row.content) };
+    }));
   }
 
   async generate(context: VerifiedTenantContext, jobId: string, sessionId: string, input: CrewBriefCommand) {

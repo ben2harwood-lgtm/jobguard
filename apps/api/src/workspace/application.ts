@@ -1,3 +1,4 @@
+import { CrewBriefTranslationApplication } from "./crew-brief-translation.application.js";
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
 export type { PaymentScheduleView } from "@jobguard/db";
@@ -142,7 +143,10 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const siteAttendance = new SiteAttendanceApplication(dependencies.pool, dependencies.sessionId);
   // V2-C6 add a line to a quote before it is sent.
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
-  return Object.freeze({ crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), planClashes,
+  return Object.freeze({
+    // V2-D4B: request-scoped practice translation.
+    crewBriefTranslations: new CrewBriefTranslationApplication(dependencies.pool, dependencies.sessionId),
+    crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), planClashes,
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
     // V2-K2A: builder calendar link; no outbound actions.
