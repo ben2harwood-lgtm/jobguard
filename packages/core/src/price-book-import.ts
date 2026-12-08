@@ -135,6 +135,12 @@ function readRow(cells: readonly string[], at: Partial<Record<PriceListField, nu
   if (separator === "," && afterPrice !== undefined && /^\d{3}(?:\.\d{1,2})?$/u.test(afterPrice.trim())) {
     reasons.push("The price may have been split at a comma (such as 1,200.50). Put quote marks around a price with a comma, or leave the comma out.");
   }
+  // The mirror case: "1,200" split so that "200" lands in the price and "1" in the cell before it.
+  const beforePrice = at.price === undefined || at.price === 0 ? undefined : cells[at.price - 1];
+  if (separator === "," && beforePrice !== undefined && /^£?\s*\d{1,3}$/u.test(beforePrice.trim())
+    && /^\d{3}(?:\.\d{1,2})?$/u.test((cells[at.price!] ?? "").trim())) {
+    reasons.push("The price may have been split at a comma (such as 1,200.50). Put quote marks around a price with a comma, or leave the comma out.");
+  }
   if (cells.length !== width) reasons.push("This row has a different number of cells from the headings. A price with a comma, such as 1,200.50, needs quote marks around it.");
 
   const name = value("name");

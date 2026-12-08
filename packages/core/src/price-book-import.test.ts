@@ -127,6 +127,10 @@ describe("V2-Q127 price list import: reading the list", () => {
     expect(ready(notes)).toEqual([]);
     expect(open(notes)[1]!.reasons.join(" ")).toMatch(/split at a comma/u);
     expect(ready(rowsOf("Name,Unit,Price,Markup\nCopper pipe,m,£1,200", { kind: "material", trade: "Plumbing" }))).toEqual([]);
+    // The mirror: the split leaves "200" in the price and "1" in the cell before it.
+    const mirror = rowsOf("Name,Notes,Price,Unit\nSocket,1,200,each\nSwitch,£1,200.50,each\nSpur,2 gang,200,each", item);
+    expect(open(mirror).map(row => row.line)).toEqual([2, 3]);
+    expect(ready(mirror).map(rate => rate.pencePerUnit)).toEqual([20000]);
     // A tab list has no thousands split, and a quoted price reads whole.
     expect(ready(rowsOf("Name\tUnit\tPrice\tCode\nDouble socket\teach\t£1,200.50\t123", item)).map(rate => rate.pencePerUnit)).toEqual([120050]);
     expect(ready(rowsOf("Name,Unit,Price,Code\nDouble socket,each,\"£1,200.50\",A12", item)).map(rate => rate.pencePerUnit)).toEqual([120050]);
