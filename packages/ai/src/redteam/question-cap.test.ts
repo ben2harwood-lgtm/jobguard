@@ -15,3 +15,15 @@ describe("a long priced row with an inclusion tail never makes a question over t
     for (const value of [...proposal.questions.map(item => item.question.value), ...reader.questions.map(item => item.text)]) expect(value.length).toBeLessThanOrEqual(500);
   });
 });
+
+// #1346 review P1: other questions quoting the same long row (deposit, already paid, run-together words) passed the
+// cap too; the capture reader's question helper now cuts every question to 500 characters.
+describe("every question quoting a long row stays under the cap", () => {
+  const row = `Fit ${"the long skirting board ".repeat(18)}in the hall`;
+  it.each([`${row} £150 deposit.`, `${row}, customer already paid £100.`, `${row} three hundred poundsfit the light.`,
+    `${row} £150 plus VAT, customer already paid £100 deposit.`, `${"Fit 😀 the long skirting board ".repeat(16)} £150 deposit.`])("%s", async text => {
+    const proposal = await extractCaptureFixture(sourceId, text, "question-cap");
+    const reader = readSpokenJob(sourceId, text);
+    for (const value of [...proposal.questions.map(item => item.question.value), ...reader.questions.map(item => item.text)]) expect(value.length).toBeLessThanOrEqual(500);
+  });
+});
