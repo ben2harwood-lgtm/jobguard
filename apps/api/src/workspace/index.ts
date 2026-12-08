@@ -162,3 +162,5 @@ export * from "./afternoon-check.application.js";
 export { V2JobProfitApplication } from "./v2-job-profit.application.js";
 // V2-K8: builder-only hire application.
 export { HireApplication, type HireItem, type HireTask } from "./hire.application.js";
+// V2-F3: change a quantity drafts the price, extra time and materials together.
+export * from "../v2-change-draft.application.js";

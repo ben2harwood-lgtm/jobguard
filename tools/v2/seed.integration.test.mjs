@@ -10633,6 +10633,279 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
+// V2-F3 (Q55, migration 2197): one new quantity drafts the price, extra time and materials together.
+const f3 = {
+  // Q122: the customer agrees the exact version through Q99's link, so a customer job accepts its quote through that link.
+  async customerJob() {
+    const { draftJob: jobId, lines, save } = await draftForPlan();
+    const { sessionId, cookies } = await signIn("builder");
+    const app = createWorkspaceApplication({ pool: runtime, sessionId });
+    await save(1, lines);
+    const party = await app.parties.view({ sessionId }, jobId);
+    await app.parties.command({ sessionId }, jobId, { version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+      expectedJobRevision: party.jobRevision, expectedBindingId: null, customer: q99Customer, customerRef: null,
+      site: { version: "site.v1", addressLines: ["9 Fictional Change Row"], town: "Sampleford", postcode: "ZY1 0AA" },
+      savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+      payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false });
+    const { view: { documentId, contentHash } } = await app.quote.preview(jobId, { version: "quote-preview-command.v1", recipient: q99Customer.email });
+    await app.quote.issue(jobId, { version: "quote-send-command.v1", commandId: randomUUID(), documentId, contentHash, recipient: q99Customer.email });
+    await json(await request(`/api/jobs/${jobId}/quotes/delivery/execute`, { cookies,
+      body: { version: "quote-execute-command.v1", documentId, mode: "success" } }));
+    const { rows: [{ customer_id: customerId }] } = await admin.query(`SELECT b.customer_id FROM app.job_party_current pc
+      JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id) WHERE pc.job_id = $1`, [jobId]);
+    const customer = await q99SignIn(q99Credential((await json(await q99Issue({ job: jobId, customerId, documentId, cookies }))).path));
+    assert.equal(customer.status, 200);
+    assert.equal((await q99Accept(customer.cookie, await json(await q99Read(customer.cookie, jobId)))).status, 200);
+    return { jobId, customer };
+  },
+  customerView: async (customer, jobId) => json(await request("/api/customer-portal/variations/read", { cookies: customer.cookie,
+    body: { version: "customer-variations-read.v1", jobId } })),
+  customerApprove: (customer, view, item, target = {}) => request("/api/customer-portal/variation-approvals", { cookies: customer.cookie,
+    body: { version: "customer-portal-approval.v1", commandId: randomUUID(), jobId: view.jobId, expectedJobRevision: view.jobRevision,
+      target: { kind: "variation", id: item.id, revision: item.revision, hash: item.hash, amount: item.amount, ...target } } }),
+  async job({ customer: withCustomer = false } = {}) {
+    const linked = withCustomer ? await f3.customerJob() : null;
+    const jobId = linked?.jobId ?? await acceptedPracticeJob();
+    const builder = await signIn("builder");
+    const app = createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId });
+    await app.workPlan.read(jobId, planQuery);
+    await app.quote.activate(jobId, switchLive());
+    const { ChangeDraftApplication, VariationApplication } = await import("../../apps/api/dist/workspace/index.js")
+      .then(async workspace => ({ ...workspace, VariationApplication: (await import("../../apps/api/dist/variation/variation.application.js")).VariationApplication }));
+    const drafts = new ChangeDraftApplication(runtime, builder.sessionId);
+    const { lines } = await drafts.list(jobId);
+    const tile = lines.find(line => line.description === "Tile the kitchen");
+    return { jobId, builder, app, drafts, tile, customer: linked?.customer, variations: new VariationApplication(runtime, builder.sessionId) };
+  },
+  confirm: (tile, fields = {}) => ({ version: "v2-change-draft-command.v1", action: "confirm", commandId: randomUUID(),
+    quoteLineId: tile.quoteLineId, acceptedQuantity: tile.quantity, newQuantity: "1.25", unitRatePence: tile.unitRatePence, description: "F3 fictional longer splashback",
+    tasks: [], ...fields }),
+  snapshot: async jobId => (await admin.query(`SELECT
+    (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM app.quote_line l WHERE l.job_id=$1) lines,
+    (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM app.scope_revision s WHERE s.job_id=$1) scope,
+    (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.command_id) FROM app.v2_work_plan_edit e WHERE e.job_id=$1) edits`, [jobId])).rows[0],
+  counts: async jobId => (await admin.query(`SELECT (SELECT count(*)::int FROM app.variation WHERE job_id=$1) variations,
+    (SELECT count(*)::int FROM app.v2_change_draft WHERE job_id=$1) drafts`, [jobId])).rows[0],
+};
+
+test("F3 done when: 1 to 1.25 drafts price, +60 min and materials; one priced variation; the signed-in customer agrees that exact version; one press adds the time", async () => {
+  const { jobId, app, drafts, tile, variations, customer } = await f3.job({ customer: true });
+  assert.deepEqual([tile.quantity, tile.unit, tile.unitRatePence], ["1", "item", 9500]);
+  const before = await f3.snapshot(jobId);
+  const preview = await drafts.preview(jobId, { version: "v2-change-draft-preview.v1", quoteLineId: tile.quoteLineId, newQuantity: "1.25" });
+  assert.deepEqual([preview.delta, preview.direction, preview.previewPence], ["0.25", "addition", 2375]);
+  assert.deepEqual(preview.priceProposal, { quantity: "0.25", unit: "item", unitRatePence: 9500 });
+  // New plans use trades.v1 (V2-SQ-F): the Tiling line's tasks are "Prepare the surface" (60 min) and "Tile and grout" (240 min).
+  const grout = preview.tasks.find(task => task.taskKey === "tiling-tile");
+  assert.deepEqual([grout.title, grout.proposedMinutes, grout.materialNeeds], ["Tile and grout", 60, ["Tiles", "Adhesive", "Grout"]]);
+  const prepare = preview.tasks.find(task => task.taskKey === "tiling-prepare");
+  assert.deepEqual([prepare.title, prepare.proposedMinutes, prepare.materialNeeds], ["Prepare the surface", 15, ["Primer"]]);
+  assert.deepEqual(await f3.counts(jobId), { variations: 0, drafts: 0 }, "a preview writes nothing");
+  const command = f3.confirm(tile, { tasks: preview.tasks.map(({ taskKey, proposedMinutes }) => ({ taskKey, proposedMinutes })) });
+  const saved = await drafts.command(jobId, command);
+  assert.equal(saved.state, "priced");
+  assert.equal(saved.signedDeltaPence, 2375);
+  assert.deepEqual(await drafts.command(jobId, command), { ...saved, replayed: true });
+  await assert.rejects(drafts.command(jobId, { ...command, newQuantity: "1.3" }), { code: "CHANGE_DRAFT_COMMAND_CONFLICT" });
+  assert.deepEqual(await f3.counts(jobId), { variations: 1, drafts: 1 });
+  const variation = (await variations.get(jobId)).variations.find(row => row.id === saved.variationId);
+  assert.deepEqual([variation.existingScopeItemId, variation.scopeItemId, variation.state], [tile.scopeItemId, tile.scopeItemId, "priced"]);
+  const events = (await admin.query(`SELECT event_type FROM app.audit_event WHERE payload->'references'->>'commandId'=$1
+    OR subject_ref=$1 ORDER BY sequence`, [command.commandId])).rows.map(row => row.event_type);
+  // The variation is logged through the shared command receipt, so its command.succeeded record sits between the two.
+  assert.deepEqual(events, ["variation.builder_logged", "command.succeeded", "v2.change_draft.confirmed"]);
+  assert.deepEqual(await f3.snapshot(jobId), before, "agreed scope and the plan are unchanged while pending");
+  // Q122 (was F6's link): the customer signed in through Q99 sees that exact version and amount, and agrees only that.
+  const view = await f3.customerView(customer, jobId);
+  const shown = view.variations.find(item => item.id === saved.variationId);
+  assert.deepEqual([shown.revision, shown.amount, shown.approved], [1, { pence: 2375, currency: "GBP" }, false]);
+  const refused = await f3.customerApprove(customer, view, shown, { amount: { pence: 4750, currency: "GBP" } });
+  assert.deepEqual([refused.status, await refused.json()], [401, { code: "CUSTOMER_REFUSED" }]);
+  assert.equal((await drafts.list(jobId)).drafts[0].state, "priced", "a refused approval leaves the draft pending");
+  assert.deepEqual(await f3.snapshot(jobId), before, "and agreed scope and the plan unchanged");
+  const agreed = await json(await f3.customerApprove(customer, view, shown));
+  assert.equal(agreed.method, "customer_authenticated");
+  assert.equal((await variations.get(jobId)).variations.find(row => row.id === saved.variationId).state, "approved");
+  const planBefore = await app.workPlan.read(jobId, planQuery);
+  const groutBefore = planBefore.tasks.find(task => task.key === "tiling-tile" && task.scopeItemId === tile.scopeItemId);
+  const added = await drafts.command(jobId, { version: "v2-change-draft-command.v1", action: "add_time", revisionId: saved.revisionId });
+  assert.deepEqual([added.state, added.timeOnPlan], ["approved", true]);
+  const planAfter = await app.workPlan.read(jobId, planQuery);
+  assert.equal(planAfter.tasks.find(task => task.key === "tiling-tile" && task.scopeItemId === tile.scopeItemId).durationMinutes,
+    groutBefore.durationMinutes + 60);
+  // A second press adds nothing.
+  await drafts.command(jobId, { version: "v2-change-draft-command.v1", action: "add_time", revisionId: saved.revisionId });
+  assert.deepEqual((await app.workPlan.read(jobId, planQuery)).tasks, planAfter.tasks);
+  // Crew briefs (D4 #916) are not on this base; "the brief shows as outdated" is checked when D4 joins it.
+  // A later change is drafted from the agreed 1.25, not the quoted 1: 1.25 to 1.5 is +0.25 (£23.75), never £47.50.
+  const again = await drafts.preview(jobId, { version: "v2-change-draft-preview.v1", quoteLineId: tile.quoteLineId, newQuantity: "1.5" });
+  assert.deepEqual([again.line.quantity, again.delta, again.previewPence], ["1.25", "0.25", 2375]);
+  // A confirm drafted from the old agreed 1 (a stale preview) is refused: the baseline has moved to 1.25.
+  await assert.rejects(drafts.command(jobId, f3.confirm(tile, { newQuantity: "1.5" })), { code: "CHANGE_DRAFT_VERSION_CONFLICT" });
+  const second = await drafts.command(jobId, f3.confirm(tile, { acceptedQuantity: "1.250", newQuantity: "1.5" }));
+  assert.deepEqual([second.acceptedQuantity, second.signedDeltaPence], ["1.25", 2375]);
+  // While that one waits for the customer, another independent change on the line is refused.
+  await assert.rejects(drafts.command(jobId, f3.confirm(tile, { newQuantity: "2" })), { code: "CHANGE_DRAFT_VERSION_CONFLICT" });
+});
+
+test("F3 revise makes a new revision and draft; the customer can't agree the old version; an omission drafts a negative delta and no time", async () => {
+  const { jobId, drafts, tile, customer } = await f3.job({ customer: true });
+  const first = await drafts.command(jobId, f3.confirm(tile));
+  const seen = await f3.customerView(customer, jobId);
+  const firstShown = seen.variations.find(item => item.id === first.variationId);
+  assert.deepEqual([firstShown.revision, firstShown.amount.pence], [1, 2375]);
+  // "Change the quantity again" previews first: naming the draft it replaces, that draft is not a separate pending change.
+  const previewBody = { version: "v2-change-draft-preview.v1", quoteLineId: tile.quoteLineId, newQuantity: "1.5" };
+  await assert.rejects(drafts.preview(jobId, previewBody), { code: "CHANGE_DRAFT_VERSION_CONFLICT" });
+  assert.deepEqual((await drafts.preview(jobId, { ...previewBody, variationId: first.variationId })).previewPence, 4750);
+  const revised = await drafts.command(jobId, { version: "v2-change-draft-command.v1", action: "revise", commandId: randomUUID(),
+    variationId: first.variationId, expectedRevisionId: first.revisionId, acceptedQuantity: "1", newQuantity: "1.5", unitRatePence: 9500,
+    description: "F3 fictional revised splashback", tasks: [] });
+  assert.equal(revised.revision, 2);
+  assert.equal(revised.signedDeltaPence, 4750);
+  assert.equal(revised.tasks.find(task => task.taskKey === "tiling-tile").proposedMinutes, 120);
+  const rows = (await drafts.list(jobId)).drafts;
+  assert.deepEqual(rows.map(row => [row.revision, row.current]), [[1, false], [2, true]]);
+  await assert.rejects(drafts.command(jobId, { version: "v2-change-draft-command.v1", action: "revise", commandId: randomUUID(),
+    variationId: first.variationId, expectedRevisionId: first.revisionId, acceptedQuantity: "1", newQuantity: "1.75", unitRatePence: 9500,
+    description: "stale", tasks: [] }), { code: "CHANGE_DRAFT_VERSION_CONFLICT" });
+  // The version the customer saw is replaced: agreeing it now is refused, and the customer sees version 2 at £47.50.
+  const stale = await f3.customerApprove(customer, seen, firstShown);
+  assert.deepEqual([stale.status, await stale.json()], [401, { code: "CUSTOMER_REFUSED" }]);
+  const current = (await f3.customerView(customer, jobId)).variations.find(item => item.id === first.variationId);
+  assert.deepEqual([current.revision, current.amount.pence, current.approved], [2, 4750, false]);
+  // A separate omission on another line of the same quote.
+  const { lines } = await drafts.list(jobId);
+  const hall = lines.find(line => line.description === "Decorate the hall");
+  const less = await drafts.command(jobId, f3.confirm(hall, { newQuantity: "0.5" }));
+  assert.deepEqual([less.direction, less.signedDeltaPence], ["omission", -4750]);
+  assert.ok(less.tasks.every(task => task.proposedMinutes === 0 && task.materialNeeds.length === 0));
+});
+
+test("F3 a reprice through Change price keeps the quantity-change guards", async () => {
+  const { jobId, drafts, tile, variations } = await f3.job();
+  const first = await drafts.command(jobId, f3.confirm(tile));
+  await variations.command(jobId, { version: "variation-command.v1", action: "revise", variationId: first.variationId,
+    revisionId: randomUUID(), expectedRevisionId: first.revisionId, description: "F3 fictional repriced splashback",
+    price: { quantity: "1", unit: "item", unitRatePence: 2375, direction: "addition" } });
+  // The repriced change still waits for the customer, so a second change on the line is refused, not priced independently.
+  await assert.rejects(drafts.command(jobId, f3.confirm(tile, { newQuantity: "1.5" })), { code: "CHANGE_DRAFT_VERSION_CONFLICT" });
+  await assert.rejects(drafts.preview(jobId, { version: "v2-change-draft-preview.v1", quoteLineId: tile.quoteLineId, newQuantity: "1.5" }),
+    { code: "CHANGE_DRAFT_VERSION_CONFLICT" });
+});
+
+test("F3 the agreed baseline counts every approved change on the item, whatever its origin", async () => {
+  const { jobId, drafts, tile, variations } = await f3.job();
+  const proposalId = randomUUID();
+  const proposed = await variations.command(jobId, { version: "variation-command.v1", action: "propose", proposalId,
+    scopeItemId: tile.scopeItemId, existingScopeItemId: tile.scopeItemId, lineageParentScopeItemId: null,
+    description: "F3 fictional extra splashback logged as an ordinary extra", captureText: "Half a square metre more",
+    price: { quantity: "0.5", unit: tile.unit, unitRatePence: tile.unitRatePence, direction: "addition" } });
+  const previewBody = { version: "v2-change-draft-preview.v1", quoteLineId: tile.quoteLineId, newQuantity: "1.75" };
+  // While the ordinary extra waits for the customer, no quantity change is drafted on the item.
+  await assert.rejects(drafts.preview(jobId, previewBody), { code: "CHANGE_DRAFT_VERSION_CONFLICT" });
+  await variations.command(jobId, { version: "variation-command.v1", action: "approve", variationId: proposalId,
+    revisionId: proposed.variations.find(v => v.id === proposalId).currentRevisionId, approvalId: randomUUID(),
+    attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  // 1 quoted + 0.5 approved = 1.5 agreed, so 1.75 prices 0.25 (£23.75), not 0.75.
+  const preview = await drafts.preview(jobId, previewBody);
+  assert.deepEqual([preview.line.quantity, preview.delta, preview.previewPence], ["1.5", "0.25", 2375]);
+  await assert.rejects(drafts.command(jobId, f3.confirm(tile, { newQuantity: "1.75" })), { code: "CHANGE_DRAFT_VERSION_CONFLICT" });
+  const saved = await drafts.command(jobId, f3.confirm(tile, { acceptedQuantity: "1.5", newQuantity: "1.75" }));
+  assert.deepEqual([saved.acceptedQuantity, saved.signedDeltaPence], ["1.5", 2375]);
+});
+
+test("F3 refusals write nothing: unpriced, no change, superseded or foreign line, non-owner, bad task; unknown revision; append only; firm B sees nothing", async () => {
+  const { jobId, builder, drafts, tile } = await f3.job();
+  const auth = await authenticatePracticeSession(runtime, builder.sessionId);
+  const { ChangeDraftRepository } = await import("../../packages/db/dist/index.js");
+  const repository = new ChangeDraftRepository(runtime);
+  const refuse = async (input, code, membership = auth.membershipId) => {
+    const before = await f3.counts(jobId);
+    await assert.rejects(repository.command(auth.context, jobId, builder.sessionId, membership, input), { code });
+    assert.deepEqual(await f3.counts(jobId), before);
+  };
+  await refuse(f3.confirm(tile, { newQuantity: "1" }), "CHANGE_DRAFT_NO_CHANGE");
+  await refuse(f3.confirm(tile, { quoteLineId: randomUUID() }), "CHANGE_DRAFT_LINE_NOT_FOUND");
+  await refuse(f3.confirm(tile, { tasks: [{ taskKey: "paint-hall", proposedMinutes: 10 }] }), "CHANGE_DRAFT_TASK_NOT_FOUND");
+  await refuse(f3.confirm(tile), "CHANGE_DRAFT_FORBIDDEN", randomUUID());
+  await refuse({ ...f3.confirm(tile), unitRatePence: -1 }, "CHANGE_DRAFT_INVALID_COMMAND");
+  // A line of a superseded quote revision, and another job's line.
+  const superseded = (await admin.query(`SELECT l.id FROM app.quote_line l JOIN app.quote_revision r ON (r.tenant_id, r.id) = (l.tenant_id, l.quote_revision_id)
+    WHERE l.job_id = $1 AND r.revision = 1 LIMIT 1`, [jobId])).rows[0];
+  if (superseded && superseded.id !== tile.quoteLineId) await refuse(f3.confirm(tile, { quoteLineId: superseded.id }), "CHANGE_DRAFT_LINE_NOT_FOUND");
+  const otherJob = await f3.job();
+  await refuse(f3.confirm(tile, { quoteLineId: otherJob.tile.quoteLineId }), "CHANGE_DRAFT_LINE_NOT_FOUND");
+  // The preview refuses as confirm does. (An unpriced line is covered by the helper's unit test: every seeded line has a rate.)
+  await assert.rejects(drafts.preview(jobId, { version: "v2-change-draft-preview.v1", quoteLineId: tile.quoteLineId, newQuantity: "1" }),
+    { code: "CHANGE_DRAFT_NO_CHANGE" });
+  const saved = await drafts.command(jobId, f3.confirm(tile));
+  // A draft naming a revision that does not exist fails its foreign key. The guard's own refusals are
+  // proven on a real revision in "F3 the mismatch guard refuses ...".
+  await assert.rejects(admin.query(`INSERT INTO app.v2_change_draft (tenant_id, job_id, variation_id, revision_id, quote_line_id,
+    accepted_quantity, new_quantity, direction, command_id, request_digest, actor_membership_id)
+    SELECT tenant_id, job_id, variation_id, $2, quote_line_id, accepted_quantity, '2', direction, $3, request_digest, actor_membership_id
+    FROM app.v2_change_draft WHERE revision_id = $1`, [saved.revisionId, randomUUID(), randomUUID()]), { code: "23503" });
+  const { context } = auth;
+  const query = (scope, sql, args) => withTenant(runtime, scope, db => db.$client.query(sql, args));
+  for (const table of ["app.v2_change_draft", "app.v2_change_draft_task"]) {
+    const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+      has_table_privilege('jobguard_runtime',oid,'SELECT,INSERT') AS can_write,
+      has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate FROM pg_class WHERE oid=$1::regclass`, [table]);
+    assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_write: true, can_mutate: false });
+    assert.ok((await query(context, `SELECT * FROM ${table} WHERE job_id=$1`, [jobId])).rowCount > 0);
+    for (const sql of [`UPDATE ${table} SET job_id=job_id WHERE job_id=$1`, `DELETE FROM ${table} WHERE job_id=$1`]) {
+      await assert.rejects(query(context, sql, [jobId]), { code: "42501" });
+      await assert.rejects(admin.query(sql, [jobId]), "rows are immutable even to the owner");
+    }
+    const outsider = await signIn("second-builder");
+    const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+    for (const scope of [shared, outsider.realContext]) assert.equal((await query(scope, `SELECT * FROM ${table} WHERE job_id=$1`, [jobId])).rowCount, 0);
+    const { ChangeDraftApplication } = await import("../../apps/api/dist/workspace/index.js");
+    await assert.rejects(new ChangeDraftApplication(runtime, outsider.sessionId).list(jobId));
+    await assert.rejects(new ChangeDraftApplication(runtime, undefined).list(jobId));
+    await assert.rejects(new ChangeDraftApplication(runtime, randomUUID()).list(jobId));
+  }
+});
+
+test("F3 the mismatch guard refuses a draft row that does not describe its real revision", async () => {
+  // Pre-review P1: the guard runs on a real, unmatched revision, so the foreign keys pass and only the guard decides.
+  const { jobId, builder, drafts, tile, variations } = await f3.job();
+  const auth = await authenticatePracticeSession(runtime, builder.sessionId);
+  const variationId = randomUUID();
+  const proposed = await variations.command(jobId, { version: "variation-command.v1", action: "propose", proposalId: variationId,
+    scopeItemId: tile.scopeItemId, existingScopeItemId: tile.scopeItemId, lineageParentScopeItemId: null,
+    description: "F3 fictional ordinary extra for the guard test", captureText: "Half a square metre more",
+    price: { quantity: "0.5", unit: tile.unit, unitRatePence: tile.unitRatePence, direction: "addition" } });
+  const revisionId = proposed.variations.find(v => v.id === variationId).currentRevisionId;
+  const other = (await drafts.list(jobId)).lines.find(line => line.scopeItemId !== tile.scopeItemId);
+  assert.ok(other, "the practice job has a second line on another scope item");
+  assert.equal(tile.quantity, "1");
+  const insert = ({ quoteLineId = tile.quoteLineId, accepted, next, direction }) => admin.query(`INSERT INTO app.v2_change_draft
+    (tenant_id, job_id, variation_id, revision_id, quote_line_id, accepted_quantity, new_quantity, direction,
+     command_id, request_digest, actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+  [auth.context.tenantId, jobId, variationId, revisionId, quoteLineId, accepted, next, direction, randomUUID(), "d".repeat(64), auth.membershipId]);
+  const mismatch = { code: "23514", message: /V2_CHANGE_DRAFT_MISMATCH/u };
+  // The revision adds 0.5 to a line agreed at 1.
+  await assert.rejects(insert({ accepted: "1", next: "2", direction: "addition" }), mismatch, "wrong new quantity");
+  await assert.rejects(insert({ accepted: "1", next: "0.5", direction: "omission" }), mismatch, "wrong direction");
+  await assert.rejects(insert({ accepted: "2", next: "2.5", direction: "addition" }), mismatch, "wrong agreed baseline");
+  await assert.rejects(insert({ quoteLineId: other.quoteLineId, accepted: other.quantity,
+    next: String(Number(other.quantity) + 0.5), direction: "addition" }), mismatch, "a line on another scope item");
+  assert.equal((await f3.counts(jobId)).drafts, 0);
+  await insert({ accepted: "1", next: "1.5", direction: "addition" });
+  assert.equal((await f3.counts(jobId)).drafts, 1, "the row that describes its revision is accepted");
+});
+
+test("F3 migration 2197 reruns without changing grants or policies", async () => {
+  const state = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM pg_policy WHERE polname LIKE 'v2_change_draft%') policies,
+    (SELECT count(*)::int FROM pg_trigger WHERE tgname LIKE 'v2_change_draft%') triggers,
+    has_table_privilege('jobguard_runtime','app.v2_change_draft','INSERT') AS insert`)).rows[0];
+  const before = await state();
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2197_v2_change_draft.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await state(), before);
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
