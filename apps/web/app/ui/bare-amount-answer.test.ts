@@ -17,7 +17,7 @@ describe("Q137 bare-amount answers", () => {
     expect(confirmsBareAmount(answer, 60000)).toBe(true);
     expect(unconfirmedBareRows([row(60000)], answered(answer))).toEqual([]);
   });
-  it.each(["no", "No, it's 600 mm", "nope", "yes, no wait", "£700", "it's 600 mm wide", "not sure"])("%s keeps the row blocked while the £600 stays", answer => {
+  it.each(["no", "No, it's 600 mm", "nope", "yes, no wait", "£700", "it's 600 mm wide", "not sure", "No, not £600", "No it isn't £600", "£600? No.", "not £600, it's 600mm", "£600 is wrong"])("%s keeps the row blocked while the £600 stays", answer => {
     expect(unconfirmedBareRows([row(60000)], answered(answer))).toEqual([row(60000)]);
   });
   it("a changed price or a dismissed row clears the block", () => {
