@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
-import { PracticeAccessError, v2CloseOutPool, withTenant } from "@jobguard/db";
+import { PracticeAccessError, VatGateRepository, v2CloseOutPool, withTenant } from "@jobguard/db";
+import { v2VatChecklistV1 } from "@jobguard/core";
+import { z } from "zod";
 import { FinalAccountApplication } from "../final-account.application.js";
 import { FinalAccountLockApplication } from "../final-account-lock.application.js";
 import { FinalCheckApplication } from "../final-check.application.js";
@@ -10,7 +12,7 @@ import { ProofApplication } from "../proof/proof.application.js";
 const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
 
 export class V2CloseOutError extends Error {
-  constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID") { super(code); }
+  constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED") { super(code); }
 }
 
 /**
@@ -41,9 +43,13 @@ export class V2CloseOutApplication {
   private readonly lock: FinalAccountLockApplication;
   private readonly check: FinalCheckApplication;
   private readonly proof: ProofApplication;
+  private readonly access: V2CloseOutAccess;
+  private readonly vat: VatGateRepository;
 
-  constructor(basePool: Pool, sessionId?: string) {
+  constructor(basePool: Pool, private readonly sessionId?: string) {
     const access = new V2CloseOutAccess(basePool, sessionId);
+    this.access = access;
+    this.vat = new VatGateRepository(basePool);
     // Main's applications run on a pool whose transactions also carry this person's own linked credential, which
     // 2201's V2 bodies require on the V2 database. Without a session there is no credential and access refuses.
     const pool = sessionId ? v2CloseOutPool(basePool, createHash("sha256").update(sessionId).digest("hex")) : basePool;
@@ -64,7 +70,9 @@ export class V2CloseOutApplication {
       case "final-account.disposition.v1": return this.lock.disposition(jobId, raw);
       case "final-account.lock.v1": return this.lock.lock(jobId, raw);
       case "final-check-run.request.v1": return this.check.requestRun(jobId, raw);
-      case "lock-bound-invoice.issue.v1": return this.lock.issueInvoice(jobId, raw);
+      // Q133: on V2 an invoice is issued only through the VAT gate, never main's bare issue command.
+      case "lock-bound-invoice.issue.v1": throw new V2CloseOutError("VAT_CHECKLIST_REQUIRED");
+      case "v2-final-invoice.issue.v1": return this.issueWithVatGate(jobId, raw);
       case "practice-proof-command.v1":
         // Only the "no electrical work" statement: main's generated-proof fixtures stay demo-only.
         if ((raw as { action?: unknown }).action !== "answer_statement") throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
@@ -72,4 +80,25 @@ export class V2CloseOutApplication {
       default: throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
     }
   }
+
+  /**
+   * Q133: the builder's standard-rated checklist, then main's own lock-bound invoice issue, unchanged. A refused
+   * checklist writes nothing and leaves the draft and the locked account as they are.
+   */
+  private async issueWithVatGate(jobId: string, raw: unknown) {
+    const parsed = v2InvoiceIssueV1.safeParse(raw);
+    if (!parsed.success) throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
+    const { issue, checklist } = parsed.data;
+    const { context } = await this.access.job(jobId);
+    await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist);
+    return this.lock.issueInvoice(jobId, issue);
+  }
 }
+
+/** Q133: main's lock-bound issue command, with the builder's VAT checklist beside it. */
+export const v2InvoiceIssueV1 = z.strictObject({
+  version: z.literal("v2-final-invoice.issue.v1"),
+  issue: z.looseObject({ version: z.literal("lock-bound-invoice.issue.v1"), commandId: z.uuid(), finalAccountRevisionId: z.uuid() }),
+  checklist: v2VatChecklistV1,
+});
+

@@ -5,7 +5,7 @@ import { StageDraftCard, stageDraftLines } from "./v2-stage-draft";
 
 const draft = { draftNo: 1, amount: "225.00", extras: ["Extend the splashback"], madeAt: "2026-11-27T10:00:00.000Z", withdrawnAt: null };
 it("says a stage draft is not an invoice, shows the net amount and its extras, and no VAT figure", () => {
-  expect(stageDraftLines("Deposit", draft)).toEqual(["Draft · not an invoice · not sent", "Deposit · draft 1", "£225.00 net",
+  expect(stageDraftLines("Deposit", draft)).toEqual(["Draft · this is not a VAT invoice · not sent", "Deposit · draft 1", "£225.00 net",
     "Includes extras: Extend the splashback", "VAT and the invoice number are added when it is issued. Issuing comes next."]);
   expect(stageDraftLines("Deposit", { ...draft, extras: [] })[3]).toBe("Includes extras: none");
   const html = renderToStaticMarkup(<StageDraftCard stageLabel="Deposit" draft={draft} busy={false} onWithdraw={() => undefined}/>);

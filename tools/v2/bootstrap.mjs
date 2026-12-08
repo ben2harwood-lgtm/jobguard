@@ -131,6 +131,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2201_v2_close_out_authority.sql", import.meta.url), "utf8"));
   // Q74 V2-G6A B2 (2203): the live-namespace check V2's Final Check photo source read uses.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2203_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
+  // Q133 V2 VAT safety gate (2206): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2206_v2_vat_gate.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
