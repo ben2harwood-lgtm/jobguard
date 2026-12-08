@@ -7501,6 +7501,35 @@ test("Q74 a revoked or expired builder link is refused on the close-out route an
     "restored, the lock goes through");
 });
 
+// 2207: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
+test("Q74 terms event: the Final Check terms event is read by the firm that accepted and by no other", async () => {
+  await q74ReadyToLock();
+  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
+    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
+    return withTenant(runtime, context, async db => ({ key: (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k,
+      events: (await db.$client.query("SELECT id::text FROM app.audit_event WHERE event_type = 'final_check.terms_accepted' ORDER BY id")).rows
+        .map(row => row.id) }));
+  }));
+  const owned = async key => (await admin.query(`SELECT e.id::text FROM app.audit_event e JOIN app.final_check_terms_acceptance x
+      ON x.tenant_id = e.tenant_id AND x.audit_event_id = e.id
+    WHERE e.tenant_id = $1 AND e.event_type = 'final_check.terms_accepted' AND 'practice:' || x.practice_session_digest = $2 ORDER BY e.id`,
+  [DEMO_TENANT_ID, key])).rows.map(row => row.id);
+  const [own, other] = firms;
+  assert.ok(own.key !== other.key);
+  assert.ok((await owned(own.key)).length > 0, "firm A accepted the terms");
+  assert.deepEqual(own.events, await owned(own.key));
+  assert.deepEqual(other.events, await owned(other.key));
+  assert.deepEqual(other.events.filter(id => own.events.includes(id)), []);
+  // 2207 is a no-op outside the V2 database and safe to run twice.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2207_v2_terms_event_firm.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const { rows: [fn] } = await admin.query(`SELECT p.prosecdef, p.proowner::regrole::text AS owner,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
+    WHERE p.oid = 'app.v2_audit_event_record_firm(uuid, uuid)'::regprocedure`);
+  assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
+});
+
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
 const clashApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).planClashes;
@@ -10896,35 +10925,6 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
-});
-
-// 2207: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
-test("Q74 terms event: the Final Check terms event is read by the firm that accepted and by no other", async () => {
-  await q74ReadyToLock();
-  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
-    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
-    return withTenant(runtime, context, async db => ({ key: (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k,
-      events: (await db.$client.query("SELECT id::text FROM app.audit_event WHERE event_type = 'final_check.terms_accepted' ORDER BY id")).rows
-        .map(row => row.id) }));
-  }));
-  const owned = async key => (await admin.query(`SELECT e.id::text FROM app.audit_event e JOIN app.final_check_terms_acceptance x
-      ON x.tenant_id = e.tenant_id AND x.audit_event_id = e.id
-    WHERE e.tenant_id = $1 AND e.event_type = 'final_check.terms_accepted' AND 'practice:' || x.practice_session_digest = $2 ORDER BY e.id`,
-  [DEMO_TENANT_ID, key])).rows.map(row => row.id);
-  const [own, other] = firms;
-  assert.ok(own.key !== other.key);
-  assert.ok((await owned(own.key)).length > 0, "firm A accepted the terms");
-  assert.deepEqual(own.events, await owned(own.key));
-  assert.deepEqual(other.events, await owned(other.key));
-  assert.deepEqual(other.events.filter(id => own.events.includes(id)), []);
-  // 2207 is a no-op outside the V2 database and safe to run twice.
-  const sql = readFileSync(new URL("../../packages/db/migrations/2207_v2_terms_event_firm.sql", import.meta.url), "utf8");
-  await admin.query(sql);
-  await admin.query(sql);
-  const { rows: [fn] } = await admin.query(`SELECT p.prosecdef, p.proowner::regrole::text AS owner,
-      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
-    WHERE p.oid = 'app.v2_audit_event_record_firm(uuid, uuid)'::regprocedure`);
-  assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.

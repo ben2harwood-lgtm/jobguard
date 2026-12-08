@@ -52,6 +52,8 @@ CREATE OR REPLACE FUNCTION app.v2_job_proof_session_digest() RETURNS text
  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE b jsonb:=app.bound_context_reader(); credential text:=nullif(current_setting('app.v2_practice_credential',true),''); d text;
 BEGIN
+ -- Main's commands never set the V2 credential: they keep main's own resolver and its lp6 refusal, unchanged.
+ IF credential IS NULL THEN RETURN app.job_proof_session_digest(); END IF;
  IF current_database()<>'jobguard_v2_local' OR b IS NULL
   OR (b->>'tenant_id')::uuid IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid
   OR NOT app.v2_close_out_owner()
