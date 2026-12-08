@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
-import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, statesPrice } from "../../packages/core/dist/index.js";
+import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 // V2-C3C
@@ -8098,6 +8098,69 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   assert.equal((await book.record(next)).revision, 2);
   assert.equal((await rateEvents(command.rateId)).length, 2);
   await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+// V2-Q140 (DF-9): a customer and site saved on one job are offered again on the firm's next job ("same customer?"),
+// reused by id only after a yes, and never offered to another firm, even with the same name and postcode.
+test("Q140 DF-9: a saved customer and site are offered on the firm's next job, reused by id after a yes, and never to another firm", async () => {
+  const customer = { version: "customer.v1", type: "person", name: "Fictional Repeat Customer", email: "repeat-customer@jobguard-v2.invalid" };
+  const site = { version: "site.v1", addressLines: ["7 Pretend Parade"], town: "Sampleford", postcode: "ZY3 0QQ" };
+  const saveFresh = async (parties, job, extra = {}) => {
+    const view = await parties.view(job);
+    return parties.command(job, { version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+      expectedJobRevision: view.jobRevision, expectedBindingId: null, customer, customerRef: null, site,
+      savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+      payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false, ...extra });
+  };
+  const { draftJob: firstJob, sessionId } = await draftForPlan();
+  const { draftJob: nextJob, sessionId: sameFirm } = await draftForPlan();
+  assert.equal(sameFirm, sessionId, "both jobs belong to one firm");
+  const firm = sid => { const app = createWorkspaceApplication({ pool: runtime, sessionId: sid }).parties;
+    return { view: job => app.view({ sessionId: sid }, job), command: (job, body) => app.command({ sessionId: sid }, job, body) }; };
+  const parties = firm(sessionId);
+  await saveFresh(parties, firstJob);
+  const saved = await parties.view(firstJob);
+
+  // The firm's next job is offered the saved pair; asking changes nothing.
+  const before = await parties.view(nextJob);
+  assert.equal(before.current, null);
+  assert.deepEqual(before.pairs, [{ customerId: saved.currentIds.customerId, siteId: saved.currentIds.siteId }]);
+  const proposals = sameCustomerProposals(before, { name: "fictional repeat customer", postcode: "zy30qq", addressLine: "", unit: "" });
+  assert.equal(proposals.length, 1);
+  assert.equal((await parties.view(nextJob)).current, null, "viewing a proposal saves nothing");
+
+  // Yes: the same customer and site ids are bound; no new customer or site row is made.
+  const rowCount = async () => (await admin.query(`SELECT (SELECT count(*) FROM app.customer)::int AS c, (SELECT count(*) FROM app.site)::int AS s`)).rows[0];
+  const rowsBefore = await rowCount();
+  const [{ customer: chosen, site: place }] = proposals;
+  await saveFresh(parties, nextJob, { customer: chosen.customer,
+    customerRef: { id: chosen.id, revisionId: chosen.revisionId, expectedRevision: chosen.revision },
+    site: place.site, reuseSiteId: place.id, expectedReuseRevisionId: place.revisionId, confirmSamePlace: true });
+  const after = await parties.view(nextJob);
+  assert.deepEqual([after.currentIds.customerId, after.currentIds.siteId], [saved.currentIds.customerId, saved.currentIds.siteId]);
+  assert.equal(after.current.customerRevisionId, saved.current.customerRevisionId, "an unchanged customer keeps its revision");
+  assert.deepEqual(await rowCount(), rowsBefore, "reuse adds no customer or site rows");
+
+  // Another firm with the same name and postcode is never offered firm A's customer, and can't bind it.
+  const { draftJob: otherJob, sessionId: otherFirm } = await draftForPlan(undefined, undefined, "second-builder");
+  assert.notEqual(otherFirm, sessionId);
+  const other = firm(otherFirm);
+  const outsider = await other.view(otherJob);
+  assert.deepEqual(outsider.pairs, []);
+  assert.equal(outsider.customers.some(c => c.id === saved.currentIds.customerId), false);
+  assert.equal(outsider.sites.some(s => s.id === saved.currentIds.siteId), false);
+  assert.deepEqual(sameCustomerProposals(outsider, { name: customer.name, postcode: site.postcode, addressLine: "", unit: "" }), []);
+  await assert.rejects(saveFresh(other, otherJob, { customer: chosen.customer,
+    customerRef: { id: chosen.id, revisionId: chosen.revisionId, expectedRevision: chosen.revision },
+    site: place.site, reuseSiteId: place.id, expectedReuseRevisionId: place.revisionId, confirmSamePlace: true }), { code: "NOT_FOUND" });
+  assert.equal((await other.view(otherJob)).current, null, "the refused reuse saved nothing");
+  // Firm B saving its own customer with the same details makes its own rows, which firm A is never offered.
+  await saveFresh(other, otherJob);
+  const mine = await other.view(otherJob);
+  assert.notEqual(mine.currentIds.customerId, saved.currentIds.customerId);
+  const firmAView = await parties.view(firstJob);
+  assert.equal(firmAView.customers.some(c => c.id === mine.currentIds.customerId), false);
+  assert.equal(firmAView.pairs.some(pair => pair.customerId === mine.currentIds.customerId), false);
 });
 
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
