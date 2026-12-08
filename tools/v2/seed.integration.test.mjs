@@ -10812,6 +10812,208 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+// Q130 V2-DF-5 (2205): the price-book material lines on the job's exact accepted quote revision seed the materials list
+// with their cost, once per revision, without counting an item twice. Builder-only.
+const q130Path = job => `/api/v2-backend/jobs/${job}/materials/costs`;
+const q130Seed = (commandId = randomUUID()) => ({ version: "v2-material-seed.v1", commandId });
+const q130Material = (name, trade, unit, pencePerUnit, markupBasisPoints, changes = {}) =>
+  rateCommand({ kind: "material", name, trade, unit, pencePerUnit, markupBasisPoints, ...changes });
+
+// Issues and accepts the draft's current revision, as k10PricedJob does.
+async function q130Accept(draftJob, app, cookies, sessionId, name = "Fictional Q130 Customer") {
+  const party = await app.parties.view({ sessionId }, draftJob).catch(() => null);
+  if (party && !party.current) {
+    await app.parties.command({ sessionId }, draftJob, {
+      version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+      expectedJobRevision: party.jobRevision, expectedBindingId: null,
+      customer: { version: "customer.v1", type: "person", name, email: "customer@jobguard-v2.invalid", phone: "+447700900130" },
+      customerRef: null, site: { version: "site.v1", addressLines: ["13 Fictional Row"], town: "Sampleford", postcode: "ZY1 3AA" },
+      savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+      payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+    });
+  }
+  const { view: { documentId, documentVersion, contentHash } } = await app.quote.preview(draftJob, {
+    version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
+  await app.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId, contentHash, recipient: "customer@jobguard-v2.invalid" });
+  await json(await request(`/api/jobs/${draftJob}/quotes/delivery/execute`, {
+    cookies, body: { version: "quote-execute-command.v1", documentId, mode: "success" } }));
+  await app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId, documentVersion, documentHash: contentHash, statedCustomerName: name, statedMethod: "verbal",
+    acceptedAt: new Date().toISOString() });
+  return { documentId, documentVersion, contentHash };
+}
+
+// Five lines: a costed book material, a fitted book item, a material two same-price rates fit, an entered price, and a
+// costed book material the builder already put on the materials list.
+async function q130Job() {
+  const tag = randomUUID().slice(0, 6).replace(/[0-9]/gu, c => "abcdefghij"[Number(c)]);
+  const names = { skirting: `Larch${tag} skirting length`, door: `Oak${tag} door hanging`, grout: `Slate${tag} grout tub`,
+    adhesive: `Marl${tag} tile adhesive bag` };
+  const { draftJob, sessionId, lines, save } = await draftForPlan(["Carpentry", "Carpentry", "Tiling", "Decorating", "Tiling"], [
+    `Supply larch${tag} skirting lengths`, `Supply and fit oak${tag} door hanging`, `Supply slate${tag} grout tubs`,
+    "Paint the hall", `Supply marl${tag} tile adhesive bags`]);
+  const { cookies } = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const book = app.priceBook;
+  const skirting = await book.record(q130Material(names.skirting, "Carpentry", "length", 1099, 1500)); // sells at 12.64
+  await book.record(rateCommand({ name: names.door, trade: "Carpentry", unit: "each", pencePerUnit: 6500 }));
+  // Two material rates that sell at the same 10.00 from different costs: the accepted price can't tell them apart.
+  await book.record(q130Material(names.grout, "Tiling", "tub", 1000, 0));
+  await book.record(q130Material(names.grout, "Tiling", "tub", 800, 2500));
+  await book.record(q130Material(names.adhesive, "Tiling", "bag", 900, 1000)); // sells at 9.90
+  const priced = [
+    { quantity: "12", unit: "lengths", unitRatePence: 1264, rateProvenance: "price_book" },
+    { quantity: "2", unit: "each", unitRatePence: 6500, rateProvenance: "price_book" },
+    { quantity: "4", unit: "tubs", unitRatePence: 1000, rateProvenance: "price_book" },
+    { quantity: "1", unit: "item", unitRatePence: 50000, rateProvenance: "entered" },
+    { quantity: "3", unit: "bags", unitRatePence: 990, rateProvenance: "price_book" },
+  ];
+  const quoted = lines.map((line, index) => ({ ...line, ...priced[index] }));
+  await save(1, quoted);
+  // The builder already listed the adhesive by hand.
+  await app.materialsEnquiry.saveLine(draftJob, { version: "v2-material-line-command.v1", commandId: randomUUID(),
+    scopeItemId: quoted[4].scopeItemId, lineKey: "adhesive", expectedVersion: 0, changes: { product: "Adhesive, own pick" } });
+  return { draftJob, sessionId, cookies, app, quoted, save, skirting, names };
+}
+
+test("Q130: the accepted quote's book materials seed the list with their cost once, penny-exact, never guessed", async () => {
+  const { draftJob, sessionId, cookies, app, quoted, skirting, names } = await q130Job();
+  // Before acceptance there is nothing to seed from.
+  assert.equal((await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }), 409)).code, "MATERIAL_COST_NO_ACCEPTED_QUOTE");
+  await q130Accept(draftJob, app, cookies, sessionId);
+  // The rate is repriced after the quote was accepted: the seed keeps the cost the accepted price came from.
+  await app.priceBook.record(q130Material(names.skirting, "Carpentry", "length", 1200, 1500, { rateId: skirting.rateId, expectedRevision: 1 }));
+  const count = async table => (await admin.query(`SELECT count(*)::int AS n FROM app.${table} WHERE job_id = $1`, [draftJob])).rows[0].n;
+  const events = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE event_type = 'v2.material_seed.recorded' AND subject_ref = $1`, [draftJob])).rows[0].n;
+  const command = q130Seed();
+  const seeded = await json(await request(q130Path(draftJob), { cookies, body: command }));
+  assert.equal(seeded.seeded, true);
+  assert.deepEqual(seeded.costs.map(cost => [cost.scopeItemId, cost.name, cost.rateRevision, cost.costPencePerUnit,
+    cost.sellPencePerUnit, cost.quantity, cost.costPence, cost.seededLineKey]), [
+    [quoted[0].scopeItemId, names.skirting, 1, 1099, 1264, "12", "13188", "from-quote"],
+    [quoted[4].scopeItemId, names.adhesive, 1, 900, 990, "3", "2700", null],
+  ]);
+  assert.equal(seeded.totalCostPence, "15888", "12 x 10.99 + 3 x 9.00, nothing for the lines whose cost can't be told");
+  assert.deepEqual(seeded.unknown.map(line => [line.scopeItemId, line.reason]),
+    [[quoted[1].scopeItemId, "not_material"], [quoted[2].scopeItemId, "no_single_rate"]]);
+  // One new list line for the skirting; the adhesive keeps only the builder's own line, and no cost reaches the list.
+  const list = await app.materialsEnquiry.read(draftJob, { version: "v2-materials-query.v1" });
+  assert.deepEqual(list.lines.map(line => [line.scopeItemId, line.lineKey, line.product]).sort(), [
+    [quoted[0].scopeItemId, "from-quote", names.skirting], [quoted[4].scopeItemId, "adhesive", "Adhesive, own pick"]].sort());
+  assert.doesNotMatch(JSON.stringify(list), /1099|13188|15888|10\.99/u);
+  assert.deepEqual([await count("v2_material_seed"), await count("v2_material_cost"), await count("v2_material_line"), await events()], [1, 2, 2, 1]);
+  // Replay, a second press with a new command, and the read all return the same seed and write nothing more.
+  assert.deepEqual(await json(await request(q130Path(draftJob), { cookies, body: command })), seeded);
+  assert.deepEqual(await json(await request(q130Path(draftJob), { cookies, body: q130Seed() })), seeded);
+  assert.deepEqual(await json(await request(q130Path(draftJob), { cookies })), seeded);
+  assert.deepEqual([await count("v2_material_seed"), await count("v2_material_cost"), await count("v2_material_line"), await events()], [1, 2, 2, 1]);
+  // The same command id can't seed another job.
+  const other = await q130Job();
+  await q130Accept(other.draftJob, other.app, other.cookies, other.sessionId);
+  assert.equal((await json(await request(q130Path(other.draftJob), { cookies, body: command }), 409)).code, "MATERIAL_COST_COMMAND_CONFLICT");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_material_seed WHERE job_id = $1", [other.draftJob])).rows[0].n, 0);
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("Q130: a re-accepted quote seeds its own revision; only the current accepted revision's cost counts", async () => {
+  const { draftJob, sessionId, cookies, app, quoted, save } = await q130Job();
+  const first = await q130Accept(draftJob, app, cookies, sessionId);
+  const before = await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
+  assert.equal(before.totalCostPence, "15888");
+  const firstRows = (await admin.query(`SELECT quote_revision_id, quote_line_id, cost_pence::text FROM app.v2_material_cost
+    WHERE job_id = $1 ORDER BY quote_line_id`, [draftJob])).rows;
+  // The customer's acceptance is cancelled, the skirting goes up to 20 lengths, and the new revision is accepted.
+  await app.quote.disposition(draftJob, { version: "quote-disposition-command.v1", commandId: randomUUID(),
+    documentId: first.documentId, documentHash: first.contentHash, documentVersion: first.documentVersion,
+    kind: "acceptance_cancelled", occurredAt: new Date().toISOString() });
+  const { revisions } = await app.quote.get(draftJob);
+  const current = revisions.at(-1);
+  await save(current.revision, current.lines.map(line => line.scopeItemId === quoted[0].scopeItemId ? { ...line, id: randomUUID(), quantity: "20" }
+    : { ...line, id: randomUUID() }));
+  await q130Accept(draftJob, app, cookies, sessionId);
+  // The old revision's cost is still there but no longer counts until the new one is seeded.
+  const waiting = await json(await request(q130Path(draftJob), { cookies }));
+  assert.equal(waiting.seeded, false);
+  assert.equal(waiting.totalCostPence, "0");
+  assert.notEqual(waiting.acceptedQuoteRevisionId, before.acceptedQuoteRevisionId);
+  const after = await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
+  assert.equal(after.acceptedQuoteRevisionId, waiting.acceptedQuoteRevisionId);
+  assert.deepEqual(after.costs.map(cost => [cost.quantity, cost.costPence, cost.seededLineKey]), [["20", "21980", null], ["3", "2700", null]]);
+  assert.equal(after.totalCostPence, "24680", "20 x 10.99 + 3 x 9.00: the new revision alone, never added to the old one");
+  // The first revision's rows are untouched, and no item was added to the list twice.
+  assert.deepEqual((await admin.query(`SELECT quote_revision_id, quote_line_id, cost_pence::text FROM app.v2_material_cost
+    WHERE job_id = $1 AND quote_revision_id = $2 ORDER BY quote_line_id`, [draftJob, before.acceptedQuoteRevisionId])).rows, firstRows);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_material_line WHERE job_id = $1", [draftJob])).rows[0].n, 2);
+});
+
+test("Q130: material costs stay with the builder; firm B, crew and customers read and seed nothing", async () => {
+  const { draftJob, sessionId, cookies, app } = await q130Job();
+  await q130Accept(draftJob, app, cookies, sessionId);
+  await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
+  const rows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_material_seed WHERE job_id = $1", [draftJob])).rows[0].n;
+  // Firm B gets 404 on both, and its own session sees no row.
+  const outsider = await signIn("second-builder");
+  for (const body of [undefined, q130Seed()]) {
+    const response = await request(q130Path(draftJob), { cookies: outsider.cookies, ...(body ? { body } : {}) });
+    assert.equal(response.status, 404, `firm B ${body ? "seed" : "read"}`);
+    assert.doesNotMatch(await response.text(), /13188|15888|1099/u);
+  }
+  const { context: outsiderContext } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.deepEqual(await withTenant(runtime, outsiderContext, async ({ $client: client }) => [
+    (await client.query("SELECT count(*)::int AS n FROM app.v2_material_seed WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await client.query("SELECT count(*)::int AS n FROM app.v2_material_cost WHERE job_id = $1", [draftJob])).rows[0].n]), [0, 0]);
+  // A customer, or nobody, gets nothing.
+  for (const cookie of ["jg_customer_session=fictional-customer-token", ""]) {
+    const response = await request(q130Path(draftJob), { cookies: cookie });
+    assert.ok([401, 403, 404].includes(response.status), `customer: ${response.status}`);
+    assert.doesNotMatch(await response.text(), /13188|15888|1099/u);
+  }
+  // Crew: a member of the same firm who isn't the owner reads and seeds nothing.
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [createHash("sha256").update(sessionId).digest("hex")]);
+  const setRole = async role => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role = $3 WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member, role]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await setRole("operative");
+  try {
+    for (const body of [undefined, q130Seed()]) {
+      const response = await request(q130Path(draftJob), { cookies, ...(body ? { body } : {}) });
+      assert.ok([401, 403, 404].includes(response.status), `crew: ${response.status}`);
+      assert.doesNotMatch(await response.text(), /13188|15888|1099/u);
+    }
+    await assert.rejects(app.materialCosts.read(draftJob, { version: "v2-material-cost-query.v1" }),
+      error => ["UNAUTHENTICATED", "MATERIAL_COST_EDITOR_REQUIRED", "NOT_FOUND", "FORBIDDEN"].includes(error.code));
+  } finally {
+    await setRole("owner");
+  }
+  assert.equal(await rows(), 1, "nothing written by firm B, a customer or crew");
+});
+
+test("Q130: 2205 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2205_v2_material_cost.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  for (const table of ["v2_material_seed", "v2_material_cost"]) {
+    const { rows: [shape] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner
+      FROM pg_class WHERE oid = $1::regclass`, [`app.${table}`]);
+    assert.deepEqual(shape, { forced: true, owner: "jobguard_migration" }, table);
+    const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = $1::regclass ORDER BY polname`, [`app.${table}`]);
+    assert.deepEqual(policies, [{ polname: `${table}_runtime`, polpermissive: true }, { polname: "v2_practice_firm", polpermissive: false }], table);
+    const { rows: grants } = await admin.query(`SELECT privilege_type FROM information_schema.role_table_grants
+      WHERE table_schema = 'app' AND table_name = $1 AND grantee = 'jobguard_runtime' ORDER BY privilege_type`, [table]);
+    assert.deepEqual(grants.map(grant => grant.privilege_type), ["INSERT", "SELECT"], table);
+  }
+});
+
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
