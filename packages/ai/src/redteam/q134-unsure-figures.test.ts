@@ -67,3 +67,27 @@ describe("Q134 an unsure figure is never saved", () => {
     expect(cleanUnsureSpans("x".repeat(1_000), Array.from({ length: 300 }, (_, i) => ({ start: i * 3, end: i * 3 + 1 })))).toHaveLength(200);
   });
 });
+
+describe("Q134 re-check (second review P1, P3)", () => {
+  it.each([
+    ["Tile the floor, 12 square metres at £40 per square metre.", "12"],
+    ["Tile the floor, 30 square metres at £8 per square metre.", "30"],
+    ["Tile the floor, twelve square metres at £40 per square metre.", "twelve"],
+  ])("an unsure measured count opens the row in both readers: %s", async (text, count) => {
+    const plain = await both(text);
+    expect(plain.capture.lines.some(line => line.unitPricePence.value !== null)).toBe(true);
+    const { capture, reader } = await both(text, [spanOf(text, count)]);
+    for (const lines of [capture.lines, reader.lines]) for (const line of lines) expect(line.unitPricePence.value).toBeNull();
+    expect(capture.questions.map(item => item.question.value).join(" ")).toContain(`“${count}”`);
+  });
+  it("an unsure figure after the price never opens a measured row's count", async () => {
+    const text = "Tile the floor, 12 square metres at £40 per square metre. Paint the hall, £200.";
+    const { capture } = await both(text, [spanOf(text, "£200")]);
+    expect(capture.lines.find(line => /floor/u.test(line.description.value))!.unitPricePence.value).not.toBeNull();
+  });
+  it("only a bare teen/ty figure gets the either/or wording, keeping the pound sign", () => {
+    expect(unsureQuestion("£50", "Fit the door")).toBe("Did you say “£50” or “£15” for “Fit the door”? The recording was unclear, so the figure is not kept.");
+    expect(unsureQuestion("£150.50", "Fit the door")).toBe("Check “£150.50” for “Fit the door”: the recording was unclear, so the figure is not kept.");
+    expect(unsureQuestion("fifty", "Fit the door")).toBe("Did you say “fifty” or “fifteen” for “Fit the door”? The recording was unclear, so the figure is not kept.");
+  });
+});

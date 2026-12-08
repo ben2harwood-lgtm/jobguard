@@ -18,7 +18,7 @@ describe("Q134 unsure figure spans reach the capture reader", () => {
   it("only spans on checked text are passed on; none means exactly today's call", () => {
     expect(unsureOption({ kind: "text" })).toBeUndefined();
     expect(unsureOption({ kind: "text", unsureSpans: [] })).toBeUndefined();
-    expect(unsureOption({ kind: "browser_local_transcript", unsureSpans: [{ start: 0, end: 1 }] })).toBeUndefined();
+    expect(unsureOption({ kind: "browser_local_transcript" })).toBeUndefined();
     expect(unsureOption({ kind: "text", unsureSpans: [{ start: 13, end: 18 }] })).toEqual({ unsure: [{ start: 13, end: 18 }] });
   });
   it("a capture with no spans saves the same proposal as before Q134", async () => {
@@ -35,6 +35,15 @@ describe("Q134 unsure figure spans reach the capture reader", () => {
   it("bad spans refuse the request before anything is read or saved", async () => {
     const repository = { findExactRetry: vi.fn(), persist: vi.fn() };
     await expect(new CaptureService(repository as unknown as CaptureRepository).capture(context, request({ kind: "text", text, unsureSpans: [{ start: 40, end: 99 }] }))).rejects.toThrow();
+    expect(repository.findExactRetry).not.toHaveBeenCalled();
+  });
+});
+
+describe("Q134 re-check: spans sent with on-device words", () => {
+  it("refuse the request before anything is read or saved", async () => {
+    const repository = { findExactRetry: vi.fn(), persist: vi.fn() };
+    const acquisition = { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true, audioUploaded: false, audioStored: false, humanEdited: false };
+    await expect(new CaptureService(repository as unknown as CaptureRepository).capture(context, request({ kind: "browser_local_transcript", text, acquisition, unsureSpans: [{ start: 4, end: 9 }] }))).rejects.toThrow();
     expect(repository.findExactRetry).not.toHaveBeenCalled();
   });
 });

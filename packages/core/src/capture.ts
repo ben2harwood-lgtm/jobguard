@@ -46,7 +46,9 @@ export const captureRequestV1 = z.object({
         last = span.end;
       }
     }),
-    z.object({ kind: z.literal("browser_local_transcript"), text: z.string().min(1).max(50_000), acquisition: browserLocalDictationAcquisitionV1 }),
+    z.object({ kind: z.literal("browser_local_transcript"), text: z.string().min(1).max(50_000), acquisition: browserLocalDictationAcquisitionV1,
+      // Q134: unsure spans come only from hosted speech; sent with on-device words they refuse the request, never dropped quietly.
+      unsureSpans: z.undefined().optional() }),
   ]),
   fixtureId: z.string().min(1).max(100),
 });

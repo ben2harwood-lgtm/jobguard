@@ -62,7 +62,7 @@ type NovaWord = { start?: unknown; end?: unknown; confidence?: unknown; punctuat
 type NovaResult = { results?: { channels?: { alternatives?: { transcript?: unknown; words?: NovaWord[] }[] }[] } };
 /** Q134: a figure word heard below this confidence is sent back as unsure; the readers never save a figure citing it. */
 export const UNSURE_WORD_CONFIDENCE = 0.6;
-const FIGURE_WORD = /\d|£|(?<![\p{L}])(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|k|pounds?|quid|dozen|couple|pair)(?![\p{L}])/iu;
+const FIGURE_WORD = /\d|£|(?<![\p{L}])(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|k|pounds?|quid|dozen|couple|pair)(?![\p{L}])/iu;
 export type UnsureSpan = { start: number; end: number };
 /** Places each word on the transcript in order (plan C3). A figure word below the threshold becomes a span of the
  * trimmed transcript. If any word cannot be placed, the clip has no spans (exactly today's behaviour). */

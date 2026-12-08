@@ -6,7 +6,7 @@
     "deployment": "local-only"
   },
   "implementationSha256": {
-    "packages/core/src/capture.ts": "31549bdf2184cc01c462c5a2090e391e46f0e61d3e0e08bb7168ae4df21b6b2e",
+    "packages/core/src/capture.ts": "086599190b6f914a03a161a3690528cea8c27a61724ad9d1b5cdb82a7d97f1a5",
     "packages/ai/src/capture.ts": "ad962c6e46705d0422467cda6abdc40e67078d2240f15691749bba37979658b8",
     "packages/ai/src/capture-fixture-parser.ts": "9e23169509722faa9df99b65abaf135271d52d1b19a0ff593e8b844acda4c453",
     "packages/ai/src/room-words.ts": "dc9b3f98bdc90738001472cb2104d763ac564a030f40016752982327031f8c10",

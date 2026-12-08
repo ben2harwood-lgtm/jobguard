@@ -63,9 +63,9 @@ describe("Q134 unsure figure spans on a checked-text capture", () => {
     expect(captureRequestV1.safeParse({ ...base, source: { kind: "text", text: long, unsureSpans: spans(200) } }).success).toBe(true);
     expect(captureRequestV1.safeParse({ ...base, source: { kind: "text", text: long, unsureSpans: spans(201) } }).success).toBe(false);
   });
-  it("is never accepted on an on-device transcript", () => {
+  it("refuses spans sent with on-device words (never drops them quietly)", () => {
     const acquisition = { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true, audioUploaded: false, audioStored: false, humanEdited: false };
-    const parsed = captureRequestV1.parse({ ...base, source: { kind: "browser_local_transcript", text, acquisition, unsureSpans: [{ start: 4, end: 9 }] } });
-    expect(parsed.source).not.toHaveProperty("unsureSpans");
+    expect(captureRequestV1.safeParse({ ...base, source: { kind: "browser_local_transcript", text, acquisition, unsureSpans: [{ start: 4, end: 9 }] } }).success).toBe(false);
+    expect(captureRequestV1.parse({ ...base, source: { kind: "browser_local_transcript", text, acquisition } }).source).not.toHaveProperty("unsureSpans");
   });
 });

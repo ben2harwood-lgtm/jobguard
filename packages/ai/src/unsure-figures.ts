@@ -30,16 +30,27 @@ function hit(spans: Span[], cited: Cited | null | undefined): Span | null {
   const found = spans[low];
   return found && found.start < span.end ? found : null;
 }
-const FIGURE = /\d|(?<![\p{L}])(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|dozen|couple|pair)(?![\p{L}])/iu;
-/** A count said inside the row's words ("Fit fifteen sockets") that the reader did not cite as the quantity. */
-function countInWords(text: string, spans: Span[], line: { description: Cited }): Span | null {
-  const found = hit(spans, line.description);
-  return found && FIGURE.test(text.slice(found.start, found.end)) ? found : null;
+const FIGURE = /\d|(?<![\p{L}])(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|dozen|couple|pair)(?![\p{L}])/iu;
+/** A count the reader did not cite as the quantity: any unsure figure anywhere in the row's own cited stretch, from the
+ * start of its words or price to the end of its price or quantity ("Fit fifteen sockets", "Tile the floor, [12] square
+ * metres at £40 per square metre", "so [20] square metres at £85"). A figure inside a row's stretch can always change its
+ * money, so it always opens the row (opening is the safe side). */
+function countInWords(text: string, spans: Span[], line: { description: Cited; quantity?: Cited | null; unitPricePence: Cited }): Span | null {
+  const cited = [line.description, line.unitPricePence, line.quantity].map(item => item?.provenance.kind === "extracted" ? item.provenance.span : undefined).filter((span): span is Span => !!span);
+  if (!cited.length) return null;
+  const stretch = { start: Math.min(...cited.map(span => span.start)), end: Math.max(...cited.map(span => span.end)) };
+  // Every unsure span overlapping the stretch, in order; the first that is a figure word opens the row.
+  let low = 0, high = spans.length;
+  while (low < high) { const mid = (low + high) >> 1; if (spans[mid]!.end <= stretch.start) low = mid + 1; else high = mid; }
+  for (let at = low; at < spans.length && spans[at]!.start < stretch.end; at++) if (FIGURE.test(text.slice(spans[at]!.start, spans[at]!.end))) return spans[at]!;
+  return null;
 }
 const clip = (value: string, max: number) => value.trim().slice(0, max);
 /** "Did you say fifteen or fifty for …?" for a teen/ty word; otherwise "Check “…”". Always within the 500-character cap. */
 export function unsureQuestion(heard: string, description: string): string {
-  const word = clip(heard, 60), key = word.toLowerCase().replace(/[£,.]/gu, ""), other = TEEN_TY[key];
+  // Only a bare teen/ty word or number ("fifty", "15", "£50") gets the either/or wording; anything else ("£150.50") is checked.
+  const word = clip(heard, 60), bare = /^£?[\p{L}\d]+$/u.test(word), key = word.toLowerCase().replace(/^£/u, ""), ty = bare ? TEEN_TY[key] : undefined;
+  const other = ty && word.startsWith("£") ? `£${ty}` : ty;
   const what = clip(description, 300);
   return other ? `Did you say “${word}” or “${other}” for “${what}”? The recording was unclear, so the figure is not kept.`
     : `Check “${word}” for “${what}”: the recording was unclear, so the figure is not kept.`;

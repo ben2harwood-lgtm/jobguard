@@ -83,6 +83,16 @@ describe("hosted speech route rules", () => {
 
   // Q134: figure words heard below the threshold come back as spans of the returned text.
   describe("unsure figure words", () => {
+    it("places words on a real Nova-3 smart_format answer (8 Dec probe on Workers AI), skipping the article \"a\"", () => {
+      // Recorded shape: transcript plus words[] with word, punctuated_word, confidence, start, end. Confidences lowered here.
+      const transcript = "Right. Fit new toilet, 150 pounds. Fit outside light, a £120, and 12 meters of skirting at $6.50 a meter.";
+      const real: [string, string, number][] = [["right", "Right.", 0.98], ["fit", "Fit", 0.98], ["new", "new", 0.9], ["toilet", "toilet,", 0.96], ["150", "150", 0.99],
+        ["pounds", "pounds.", 0.95], ["fit", "Fit", 0.99], ["outside", "outside", 0.99], ["light", "light,", 0.99], ["a", "a", 0.3], ["£120", "£120,", 0.42],
+        ["and", "and", 0.99], ["12", "12", 0.31], ["meters", "meters", 0.99], ["of", "of", 0.99], ["skirting", "skirting", 0.99], ["at", "at", 0.99],
+        ["$6.50", "$6.50", 0.99], ["a", "a", 0.2], ["meter", "meter.", 0.99]];
+      const words = real.map(([word, punctuated_word, confidence], i) => ({ word, punctuated_word, confidence, start: i * 0.3, end: i * 0.3 + 0.3 }));
+      expect(unsureSpans(transcript, words).map(span => transcript.slice(span.start, span.end))).toEqual(["£120", "12"]);
+    });
     const w = (punctuated_word: string, confidence: number) => ({ word: punctuated_word.toLowerCase().replace(/[^\p{L}\d]/gu, ""), punctuated_word, confidence, start: 0, end: 1 });
     // The shape the 8 Dec Workers AI probe returned: smart_format writes "150 pounds" and "2,000 pounds".
     const transcript = " Fit new toilet, 150 pounds. Plastering, 2,000 pounds.";
