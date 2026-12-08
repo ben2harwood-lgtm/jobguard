@@ -22,6 +22,6 @@ describe("V2-Q127 Add prices from a list", () => {
     expect(importProblemText("SOMETHING_ELSE")).toContain("could not confirm");
     expect(importProblemText("PRICE_BOOK_INVALID")).toContain("Nothing was added");
     for (const problem of ["empty", "too_long", "too_many_rows", "no_name_column", "no_price_column", "two_columns_for_one_field",
-      "price_includes_vat", "unclosed_quote"] as const) expect(listProblemText(problem)).toMatch(/\.$/u);
+      "price_includes_vat", "vat_column", "unclosed_quote"] as const) expect(listProblemText(problem)).toMatch(/\.$/u);
   });
 });

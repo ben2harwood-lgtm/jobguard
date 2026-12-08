@@ -15,6 +15,7 @@ const listProblems: Record<PriceListProblem, string> = {
   no_price_column: "JobGuard could not find a price column. Give the first line headings, such as Name, Unit, Price.",
   two_columns_for_one_field: "Two columns look like the same thing (such as Price and Cost). Keep one, so nothing is guessed.",
   price_includes_vat: "Your prices include VAT. Your prices here are before VAT, so paste a list without VAT.",
+  vat_column: "Your list has a VAT column, so JobGuard cannot tell if the prices include VAT. Paste prices before VAT, without the VAT column.",
   unclosed_quote: "A quote mark (\") is never closed, so the list could not be read safely. Check the list and paste it again.",
 };
 export function listProblemText(problem: PriceListProblem): string { return listProblems[problem]; }

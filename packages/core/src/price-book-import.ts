@@ -23,7 +23,7 @@ export type PriceListRow =
 
 export type PriceListField = "name" | "price" | "unit" | "kind" | "trade" | "markup";
 export type PriceListProblem = "empty" | "too_long" | "too_many_rows" | "no_name_column" | "no_price_column" | "two_columns_for_one_field"
-  | "price_includes_vat" | "unclosed_quote";
+  | "price_includes_vat" | "vat_column" | "unclosed_quote";
 export type PriceListPreview =
   | { ok: true; columns: Partial<Record<PriceListField, string>>; ignored: string[]; rows: PriceListRow[] }
   | { ok: false; problem: PriceListProblem };
@@ -53,14 +53,19 @@ function headerKey(cell: string): string {
   return cell.toLowerCase().replace(/\([^)]*\)/gu, " ").replace(/[£$€]/gu, " ").replace(/[^\p{L}\p{N}%]+/gu, " ").trim().replace(/\s+/gu, " ");
 }
 
+/** The headings line decides the separator: a tab, else a comma, else a semicolon. */
+export function priceListSeparator(text: string): "\t" | "," | ";" {
+  const firstLine = text.split(/\r?\n|\r/u).find(line => line.trim() !== "") ?? "";
+  return firstLine.includes("\t") ? "\t" : firstLine.includes(",") ? "," : firstLine.includes(";") ? ";" : "\t";
+}
+
 /**
  * Splits CSV or tab-separated text into rows of cells. A cell in double quotes may hold the separator, line breaks
  * and doubled quotes. Returns null when a quote is never closed, because the rest of the list could not be read
  * safely. Each row keeps the line it starts on, for the builder.
  */
 export function splitPriceList(text: string): { line: number; cells: string[] }[] | null {
-  const firstLine = text.split(/\r?\n|\r/u).find(line => line.trim() !== "") ?? "";
-  const separator = firstLine.includes("\t") ? "\t" : firstLine.includes(",") ? "," : firstLine.includes(";") ? ";" : "\t";
+  const separator = priceListSeparator(text);
   const rows: { line: number; cells: string[] }[] = [];
   let cells: string[] = [], cell = "", quoted = false, atStart = true, line = 1, rowLine = 1;
   for (let i = 0; i < text.length; i += 1) {
@@ -118,11 +123,13 @@ function nameCanPrice(rate: ImportedRate): boolean {
   } catch { return false; }
 }
 
-function readRow(cells: readonly string[], at: Partial<Record<PriceListField, number>>, width: number, defaults: PriceListDefaults):
-  { rate: ImportedRate } | { reasons: string[] } {
+function readRow(cells: readonly string[], at: Partial<Record<PriceListField, number>>, width: number, defaults: PriceListDefaults,
+  separator: string): { rate: ImportedRate } | { reasons: string[] } {
   const reasons: string[] = [];
   const value = (field: PriceListField) => at[field] === undefined ? "" : clean(cells[at[field]!] ?? "");
-  if (cells.slice(width).some(extra => extra.trim() !== "")) reasons.push("This row has more cells than the list's headings.");
+  // A row whose cells do not line up with the headings may have a value split across two cells (an unquoted
+  // "£1,200.50" in a comma list), so none of its values can be trusted, even when the extra cells are blank.
+  if (cells.length !== width) reasons.push("This row has a different number of cells from the headings. A price with a comma, such as 1,200.50, needs quote marks around it.");
 
   const name = value("name");
   if (!name) reasons.push("No name.");
@@ -141,6 +148,7 @@ function readRow(cells: readonly string[], at: Partial<Record<PriceListField, nu
 
   let unit = value("unit").toLowerCase().replace(/^(?:per\s+|\/\s*)/u, "").trim();
   if (!unit) reasons.push("No unit, such as each, m2 or day.");
+  else if (/^[\p{N}\s.,£$€%]+$/u.test(unit)) reasons.push(`“${value("unit")}” is a number, not a unit such as each, m2 or day.`);
   else if (unit.length > 40) reasons.push("The unit is longer than 40 characters.");
   else if (kind === "labour") {
     const labourUnit = LABOUR_UNITS[unit];
@@ -151,6 +159,8 @@ function readRow(cells: readonly string[], at: Partial<Record<PriceListField, nu
   const priceCell = value("price");
   const pence = priceCell ? pricePence(priceCell) : null;
   if (!priceCell) reasons.push("No price.");
+  // In a semicolon list (a European export) a comma may be the decimal point, so "1,250" is never read either way.
+  else if (separator === ";" && priceCell.includes(",")) reasons.push(`“${priceCell}” has a comma in it, which could be a decimal point in this list. Type it without the comma, such as 1250.`);
   else if (pence === null) reasons.push(`“${priceCell}” is not one plain price before VAT, such as 65 or £1,200.50.`);
   else if (pence < 1) reasons.push("A price must be more than £0.00.");
   else if (pence > PRICE_BOOK_MAX_PENCE) reasons.push("A price can be at most £100,000 a unit.");
@@ -199,6 +209,8 @@ export function previewPriceList(text: string, defaults: PriceListDefaults,
     const key = headerKey(raw);
     const field = (Object.keys(HEADERS) as PriceListField[]).find(name => HEADERS[name].includes(key));
     if (!field) {
+      // A separate VAT column may say the prices include it; the book is net, so the list is refused rather than guessed.
+      if (/^(?:vat|vat rate|vat %|vat included|tax)$/u.test(key)) return { ok: false, problem: "vat_column" };
       if (raw.trim()) ignored.push(clean(raw));
       continue;
     }
@@ -209,7 +221,8 @@ export function previewPriceList(text: string, defaults: PriceListDefaults,
   if (at.name === undefined) return { ok: false, problem: "no_name_column" };
   if (at.price === undefined) return { ok: false, problem: "no_price_column" };
 
-  const read = body.map(row => ({ row, result: readRow(row.cells, at, header.cells.length, defaults) }));
+  const separator = priceListSeparator(text);
+  const read = body.map(row => ({ row, result: readRow(row.cells, at, header.cells.length, defaults, separator) }));
   const inBook = new Set(existing.map(rate => priceBookRateKey(rate)));
   const counts = new Map<string, number>();
   for (const { result } of read) if ("rate" in result) {

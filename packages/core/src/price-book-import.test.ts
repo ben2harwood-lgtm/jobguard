@@ -105,7 +105,32 @@ describe("V2-Q127 price list import: reading the list", () => {
     const rows = rowsOf("Name,Kind,Trade,Unit,Price\n=HYPERLINK(\"x\"),item,Electrics,each,65\n,item,Electrics,each,65\nSocket,item,Electrics,,65\nSocket,item,Electrics,each,\nSocket,item,Electrics,each,65,extra");
     expect(ready(rows)).toEqual([]);
     expect(open(rows).map(row => row.reasons)).toEqual([["The name starts like a spreadsheet formula."], ["No name."],
-      ["No unit, such as each, m2 or day."], ["No price."], ["This row has more cells than the list's headings."]]);
+      ["No unit, such as each, m2 or day."], ["No price."], [expect.stringContaining("different number of cells from the headings")]]);
+  });
+
+  it("never saves a price split by an unquoted thousands comma, even where the extra cell is blank (pre-review P1)", () => {
+    for (const text of ["Name,Price,Unit,Notes\nDouble socket,£1,200.50,each", "Name,Price,Unit\nDouble socket,£1,200.50,",
+      "Name,Kind,Trade,Price,Unit\nDouble socket,item,Electrics,£1,200.50", "Name,Price,Unit\nDouble socket,65,each,"]) {
+      const rows = rowsOf(text, { kind: "item", trade: "Electrics" });
+      expect(ready(rows)).toEqual([]);
+      expect(open(rows)[0]!.reasons.join(" ")).toMatch(/different number of cells|is a number, not a unit/u);
+    }
+    // Quoted, it is read whole.
+    expect(ready(rowsOf("Name,Price,Unit\nDouble socket,\"£1,200.50\",each", { kind: "item", trade: "Electrics" }))
+      .map(rate => rate.pencePerUnit)).toEqual([120050]);
+  });
+
+  it("refuses a unit that is only a number", () => {
+    for (const unit of ["200.50", "100", "£5", "12,5", "10%"]) {
+      const rows = rowsOf(`Name,Kind,Trade,Unit,Price\nDouble socket,item,Electrics,"${unit}",65`);
+      expect(open(rows)[0]!.reasons).toEqual([expect.stringContaining("is a number, not a unit")]);
+    }
+  });
+
+  it("never reads a comma in a semicolon list's price, where it may be the decimal point", () => {
+    const rows = rowsOf("Name;Kind;Trade;Unit;Price\nDouble socket;item;Electrics;each;1,250\nSwitch;item;Electrics;each;12.50");
+    expect(ready(rows).map(rate => rate.pencePerUnit)).toEqual([1250]);
+    expect(open(rows)[0]!.reasons).toEqual([expect.stringContaining("could be a decimal point")]);
   });
 
   it("refuses a list it cannot read safely as a whole, saying why", () => {
@@ -116,6 +141,8 @@ describe("V2-Q127 price list import: reading the list", () => {
     expect(problem("Name,Price,Cost\nSocket,65,40")).toBe("two_columns_for_one_field");
     expect(problem("Name,Price (inc VAT)\nSocket,78")).toBe("price_includes_vat");
     expect(problem("Name,Gross price\nSocket,78")).toBe("price_includes_vat");
+    expect(problem("Name,Price,VAT\nSocket,78,inc")).toBe("vat_column");
+    expect(problem("Name,Price,VAT (20%)\nSocket,78,")).toBe("vat_column");
     expect(problem("Name,Price\n\"Socket,65")).toBe("unclosed_quote");
     expect(problem(`Name,Price\n${"Socket,65\n".repeat(PRICE_LIST_IMPORT_MAX_ROWS + 1)}`)).toBe("too_many_rows");
     expect(problem("x".repeat(200_001))).toBe("too_long");
