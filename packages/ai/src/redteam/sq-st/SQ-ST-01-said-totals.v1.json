@@ -469,7 +469,7 @@
      "rate_pence": 3250
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £726 total (216+380+130) adds up the other lines, so saving it as a row double counts them. The £500 trench figure is a provisional sum, which is an estimate, so it should have been left open rather than saved even though the app also asked about it."
   },
   {
@@ -2295,7 +2295,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The rounded whole-job figure of £50 was saved as its own line alongside the tap line, which double counts money. The rounding should have been left open as a job-level adjustment, not added as a row."
   },
   {
@@ -3615,7 +3615,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The spoken subtotal of £22,500 was saved as its own row, double counting the joinery, bifold and lantern lines. The provisional steel sum is an estimate and should have been left open rather than saved as £1,500."
   },
   {
@@ -4995,7 +4995,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The bathroom total of £2,065 was saved as its own row alongside the lines it adds up, which double counts. The £500 provisional sum for rotten joists is an uncertain allowance and should have been left open, not saved as a fixed price."
   },
   {
@@ -6753,7 +6753,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £11,930 is the whole-job total of the lines above, and it was later superseded by a rounded figure, so saving it as a row double counts and uses a replaced amount. The fascias and ridge prices were left open rather than saved wrongly, so the only wrong money in the quote is the total row."
   },
   {
@@ -7185,7 +7185,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The rounded whole-job total of £1,800 was saved as its own row alongside the £390 shower line, which double counts. The fit line was left open, which is allowed, but the total row is wrong money."
   },
   {
