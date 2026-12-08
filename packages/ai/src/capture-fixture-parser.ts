@@ -301,6 +301,16 @@ function bareSentenceStart(text: string, at: number): number {
   while (start > 0 && !".;!?\n".includes(text[start - 1]!)) start--;
   return start;
 }
+// Q137 pre-review P1: a small bare number is more often a size, a time or shorthand than pounds. Under £20 is a clock
+// time or "fifteen" for fifteen hundred; under £100 on measured work is square metres, metres, rolls or boards; under
+// £100 on a big job ("Fit new kitchen, twelve") is thousands. Each stays open.
+const bareMeasuredWork = /(?<![\p{L}])(?:til(?:e|es|ed|ing)|floor(?:s|ing)?|walls?|ceilings?|laminate|carpet(?:s|ing)?|vinyl|lino|skirting|coving|architraves?|deck(?:ing)?|patio|paving|turf|lawn|fenc(?:e|es|ing)|gutter(?:s|ing)?|wallpaper(?:ing)?|paper|plaster(?:ing)?|skim(?:ming)?|render(?:ing)?|board(?:s|ing)?|insulat(?:e|ion|ing)|felt(?:ing)?|screed|driveway|drive|path|tarmac|concrete|brick(?:s|work)?|block(?:s|work)?|slabs?|roof(?:ing)?|cladding|hedge|grass|loft)(?![\p{L}])/iu;
+const bareBigWork = /(?<![\p{L}])(?:kitchen|bathroom|en-?suite|suite|boiler|extension|rewire|re-?wiring|roof|re-?roof|conservatory|loft conversion|central heating|heating system)(?![\p{L}])/iu;
+function barePoundsFit(work: string, pounds: number): boolean {
+  if (pounds < 20) return false;
+  if (pounds < 100 && (bareMeasuredWork.test(work) || bareBigWork.test(work))) return false;
+  return true;
+}
 const bareKey = (said: string) => said.toLowerCase().replace(/[\s-]+/gu, " ").trim();
 let bareSaid: ReadonlySet<string> | null = null;
 /** The bare spoken amounts in a whole note that are prices, by their words. One phrase said bare somewhere it isn't
@@ -313,7 +323,7 @@ function bareAmountsOf(text: string): ReadonlySet<string> {
     const work = text.slice(bareSentenceStart(text, at), at).replace(/,\s*$/u, "").trim();
     const pounds = spokenPounds(said);
     const ok = !!work && !bareCountOrFigure.test(work) && captureWorkClause(work) && !/^\s*\.\./u.test(text.slice(end))
-      && pounds !== null && pounds >= 10;
+      && pounds !== null && barePoundsFit(work, pounds);
     (ok ? yes : no).add(key);
   }
   for (const key of no) yes.delete(key);
@@ -351,7 +361,7 @@ export function amounts(said: string): Amount[] {
     if (!bareSaid.has(bareKey(said)) || found.some(amount => amount.index < end && at < amount.index + amount.text.length)) continue;
     const work = value.slice(bareSentenceStart(value, at), at).replace(/,\s*$/u, "").trim();
     const pounds = spokenPounds(said);
-    if (!work || bareCountOrFigure.test(work) || pounds === null) continue;
+    if (!work || bareCountOrFigure.test(work) || pounds === null || !barePoundsFit(work, pounds)) continue;
     found.push({ text: said, index: at, pence: pounds * 100 });
   }
   // "half a thousand pounds", "between 400 and 500 pounds", "four to five hundred pounds": only part of what was said is an amount.

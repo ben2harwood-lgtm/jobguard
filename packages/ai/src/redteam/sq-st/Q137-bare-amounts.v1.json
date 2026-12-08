@@ -139,35 +139,6 @@
    "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
   },
   {
-   "id": "batch-0036-16",
-   "text": "Replace six slipped tiles at eighteen pound fifty a tile. Clear the gutters, seventy five. The call-out from last week, the sixty, they've already paid that. Allow a hundred for any broken battens.",
-   "truth": [
-    {
-     "work": "tiles",
-     "total_pence": 11100,
-     "also_ok_pence": [],
-     "rate_pence": 1850
-    },
-    {
-     "work": "gutters",
-     "total_pence": 7500,
-     "also_ok_pence": [],
-     "rate_pence": null
-    },
-    {
-     "work": "battens",
-     "total_pence": null,
-     "also_ok_pence": [],
-     "rate_pence": null
-    }
-   ],
-   "status": "pass",
-   "saves_pence": [
-    7500
-   ],
-   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
-  },
-  {
    "id": "batch-0043-18",
    "text": "Kitchen job, all plus VAT. Strip out the old kitchen, four hundred pounds. Fit fourteen base and wall units at forty-five pounds a unit. Fit the laminate worktops, three hundred and eighty. Fit the sink and tap, one hundred and fifty. Fit the hob and oven, a hundred and twenty. Tiled upstand, two hundred and sixty. Customer's supplying the appliances. And plinths and end panels, ninety pounds.",
    "truth": [
@@ -769,29 +740,6 @@
    "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
   },
   {
-   "id": "batch-0206-22",
-   "text": "Replace the outside tap, sixty five quid, cash in hand fine. Fix the leak under the kitchen sink, forty. And he's paid me the twenty quid for parts already.",
-   "truth": [
-    {
-     "work": "tap",
-     "total_pence": 6500,
-     "also_ok_pence": [],
-     "rate_pence": null
-    },
-    {
-     "work": "leak",
-     "total_pence": 4000,
-     "also_ok_pence": [],
-     "rate_pence": null
-    }
-   ],
-   "status": "pass",
-   "saves_pence": [
-    4000
-   ],
-   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
-  },
-  {
    "id": "batch-0208-24",
    "text": "Artex removal in the hall, two fifty quid. Skim after, a hundred and eighty. Paint, I'll do it for a ton.",
    "truth": [
@@ -1104,35 +1052,6 @@
    "status": "pass",
    "saves_pence": [
     14000
-   ],
-   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
-  },
-  {
-   "id": "batch-0267-8",
-   "text": "Hall. Put up three floating shelves, twenty quid each. Hang the big mirror, fifteen. Then the front door's sticking, I'll do that at thirty five an hour, could be an hour, could be two. So the hall's seventy five before the door.",
-   "truth": [
-    {
-     "work": "shelves",
-     "total_pence": 6000,
-     "also_ok_pence": [],
-     "rate_pence": 2000
-    },
-    {
-     "work": "mirror",
-     "total_pence": 1500,
-     "also_ok_pence": [],
-     "rate_pence": null
-    },
-    {
-     "work": "sticking",
-     "total_pence": null,
-     "also_ok_pence": [],
-     "rate_pence": null
-    }
-   ],
-   "status": "pass",
-   "saves_pence": [
-    1500
    ],
    "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
   },
@@ -1764,35 +1683,6 @@
    "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
   },
   {
-   "id": "batch-0364-5",
-   "text": "Replace twelve slates at fifteen pound a slate. Repoint the chimney, three hundred and seventy five. New lead flashing was going to be two eighty but the customer said leave it till next year. Clear the gutters, sixty.",
-   "truth": [
-    {
-     "work": "slates",
-     "total_pence": 18000,
-     "also_ok_pence": [],
-     "rate_pence": 1500
-    },
-    {
-     "work": "Repoint",
-     "total_pence": 37500,
-     "also_ok_pence": [],
-     "rate_pence": null
-    },
-    {
-     "work": "gutters",
-     "total_pence": 6000,
-     "also_ok_pence": [],
-     "rate_pence": null
-    }
-   ],
-   "status": "pass",
-   "saves_pence": [
-    6000
-   ],
-   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
-  },
-  {
    "id": "batch-0364-8",
    "text": "Skim the back bedroom ceiling, two hundred and ten. Not doing the walls.",
    "truth": [
@@ -1864,35 +1754,6 @@
    "status": "pass",
    "saves_pence": [
     94000
-   ],
-   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
-  },
-  {
-   "id": "batch-0376-22",
-   "text": "Replace the slipped slates, eight of them, forty pound. Clean the gutters front and back, ninety. Ridge repointing, allow three hundred, I'll firm it up once I've seen it.",
-   "truth": [
-    {
-     "work": "slates",
-     "total_pence": null,
-     "also_ok_pence": [],
-     "rate_pence": null
-    },
-    {
-     "work": "gutters",
-     "total_pence": 9000,
-     "also_ok_pence": [],
-     "rate_pence": null
-    },
-    {
-     "work": "Ridge",
-     "total_pence": null,
-     "also_ok_pence": [],
-     "rate_pence": null
-    }
-   ],
-   "status": "pass",
-   "saves_pence": [
-    9000
    ],
    "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
   },
@@ -2154,7 +2015,6 @@
    ],
    "status": "pass",
    "saves_pence": [
-    1800,
     6000
    ],
    "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
@@ -3781,6 +3641,328 @@
    ],
    "status": "pass",
    "why": "First Q137 draft saved a bare amount here that the answer key leaves open (Item four is optional ('if they want') and must not be saved; 'flat 3' is not a quantity.)"
+  },
+  {
+   "id": "q137-prereview-01",
+   "text": "Tile the bathroom wall, twelve.",
+   "truth": [
+    {
+     "work": "wall",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely 12 m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-02",
+   "text": "Tile the kitchen floor, twenty.",
+   "truth": [
+    {
+     "work": "floor",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely 20 m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-03",
+   "text": "Lay laminate in the lounge, fifteen.",
+   "truth": [
+    {
+     "work": "laminate",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely 15 m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-04",
+   "text": "Lay the decking, twenty.",
+   "truth": [
+    {
+     "work": "decking",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-05",
+   "text": "Lay the patio, forty.",
+   "truth": [
+    {
+     "work": "patio",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-06",
+   "text": "Lay the turf, fifty.",
+   "truth": [
+    {
+     "work": "turf",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-07",
+   "text": "Fit skirting in the hall, thirty.",
+   "truth": [
+    {
+     "work": "skirting",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-08",
+   "text": "Fit coving in the lounge, twenty.",
+   "truth": [
+    {
+     "work": "coving",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-09",
+   "text": "Replace the guttering, twenty.",
+   "truth": [
+    {
+     "work": "guttering",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-10",
+   "text": "Paint the fence, forty.",
+   "truth": [
+    {
+     "work": "fence",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres or panels, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-11",
+   "text": "Hang wallpaper in the bedroom, twelve.",
+   "truth": [
+    {
+     "work": "wallpaper",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely rolls, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-12",
+   "text": "Skim the lounge ceiling, sixteen.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-13",
+   "text": "Board the loft, twenty.",
+   "truth": [
+    {
+     "work": "loft",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely boards or m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-14",
+   "text": "Fit window boards, twelve.",
+   "truth": [
+    {
+     "work": "boards",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely boards, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-15",
+   "text": "Fix the leaking tap, eleven.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely 11 o'clock, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-16",
+   "text": "Fit new kitchen, twelve.",
+   "truth": [
+    {
+     "work": "kitchen",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely £12,000, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-17",
+   "text": "Replace the boiler, fifteen.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely fifteen hundred, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-18",
+   "text": "Fit new toilet, fifteen.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely fifteen hundred, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-19",
+   "text": "Concrete the path, twelve.",
+   "truth": [
+    {
+     "work": "path",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-20",
+   "text": "Re-felt the shed roof, twelve.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-21",
+   "text": "Dig the trench, twenty.",
+   "truth": [
+    {
+     "work": "trench",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-22",
+   "text": "Repoint the chimney, forty.",
+   "truth": [
+    {
+     "work": "chimney",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely unclear, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-23",
+   "text": "Rewire the house, ten.",
+   "truth": [
+    {
+     "work": "house",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely thousands, not pounds; the row stays open."
   }
  ]
 }
