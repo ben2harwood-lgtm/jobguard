@@ -8102,6 +8102,117 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+// V2-Q127: a pasted price list's confirmed rows are added as new rates in one go, all or nothing, replay-safe.
+const importCommand = (rates, importId = randomUUID()) => ({ version: "price-book-import.v1", importId, rates });
+const importedRate = (changes = {}) => ({ kind: "item", name: "Imported socket", trade: "Electrics", unit: "each", pencePerUnit: 6500,
+  markupBasisPoints: 0, ...changes });
+/** Letters only, so each run's names are new to the book and a rerun on the same database meets no duplicate. */
+const runWord = () => randomUUID().replace(/[^a-f]/gu, "").slice(0, 8).padEnd(8, "a");
+const retireAll = (book, rates) => Promise.all(rates.map(rate => book.record(rateCommand({ rateId: rate.rateId, expectedRevision: rate.revision,
+  kind: rate.kind, name: rate.name, trade: rate.trade, unit: rate.unit, pencePerUnit: rate.pencePerUnit,
+  markupBasisPoints: rate.markupBasisPoints, retired: true }))));
+
+test("Q127: an imported list is added to its own firm only, all at once, and a resend adds nothing", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const book = bookApp(owner.sessionId), theirs = bookApp(outsider.sessionId);
+  const word = runWord();
+  const command = importCommand([importedRate({ name: `Socket ${word}` }),
+    importedRate({ kind: "material", name: `Plaster ${word}`, trade: "Plastering", unit: "Bag", pencePerUnit: 950, markupBasisPoints: 2000 }),
+    importedRate({ kind: "labour", name: `Tiling ${word} day`, trade: "Tiling", unit: "day", pencePerUnit: 20000 })]);
+  const added = await book.importRates(command);
+  assert.deepEqual(added.map(rate => [rate.name, rate.unit, rate.revision, rate.pencePerUnit]),
+    [[`Socket ${word}`, "each", 1, 6500], [`Plaster ${word}`, "bag", 1, 950], [`Tiling ${word} day`, "day", 1, 20000]]);
+  const listed = await book.list({ version: "price-book-query.v1" });
+  assert.ok(added.every(rate => listed.some(entry => entry.rateId === rate.rateId)));
+  // Priced from the book like any typed rate, net of VAT, with the material's markup applied once.
+  assert.deepEqual((await book.price([{ description: `Supply plaster ${word}`, unit: "bag", trade: "Plastering", unitPricePence: null }]))
+    .map(line => line.unitPricePence), [1140]);
+
+  // The same import sent again (an answer lost on the way back) returns the same rates and adds no row or event.
+  const count = async () => (await admin.query(`SELECT count(*)::int AS n FROM ${rateTable} WHERE rate_id = ANY($1::uuid[])`,
+    [added.map(rate => rate.rateId)])).rows[0].n;
+  assert.deepEqual((await book.importRates(command)).map(rate => rate.rateId), added.map(rate => rate.rateId));
+  await Promise.all([book.importRates(command), book.importRates(command)]);
+  assert.equal(await count(), 3);
+  // The same import id with different rows is refused, never half-applied.
+  await assert.rejects(book.importRates({ ...command, rates: [{ ...command.rates[0], pencePerUnit: 1 }, ...command.rates.slice(1)] }),
+    { code: "PRICE_BOOK_COMMAND_CONFLICT" });
+  await assert.rejects(book.importRates({ ...command, rates: command.rates.slice(0, 2) }), { code: "PRICE_BOOK_COMMAND_CONFLICT" });
+  assert.equal(await count(), 3);
+
+  // The second firm sees none of it, prices nothing from it, and the same import id in its own book is its own import.
+  const outsiderList = await theirs.list({ version: "price-book-query.v1" });
+  assert.ok(!outsiderList.some(entry => added.some(rate => rate.rateId === entry.rateId)));
+  assert.equal((await theirs.price([{ description: `Fit socket ${word}`, unit: "each", trade: "Electrics", unitPricePence: null }]))[0].source,
+    "needs_price");
+  const outsiderAdded = await theirs.importRates(command);
+  assert.ok(outsiderAdded.every(rate => !added.some(mine => mine.rateId === rate.rateId)), "ids are per firm, so nothing is shared or refused");
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  for (const scope of [shared, outsider.realContext]) {
+    const rows = await withTenant(runtime, scope, db => db.$client.query(`SELECT * FROM ${rateTable} WHERE rate_id = ANY($1::uuid[])`,
+      [added.map(rate => rate.rateId)]));
+    assert.equal(rows.rowCount, 0);
+  }
+  await retireAll(book, added);
+  await retireAll(theirs, outsiderAdded);
+});
+
+test("Q127: a list with a price already in the book, a repeated row or a bad row adds nothing at all", async () => {
+  const owner = await signIn("builder");
+  const book = bookApp(owner.sessionId);
+  const word = runWord();
+  const kept = await book.record(rateCommand({ name: `Spur ${word}` }));
+  const before = (await admin.query(`SELECT count(*)::int AS n FROM ${rateTable}`)).rows[0].n;
+  const fresh = importedRate({ name: `Switch ${word}` });
+  for (const [rates, code] of [
+    // Already in the book, written differently (plural, case, spacing).
+    [[fresh, importedRate({ name: `  spurs ${word.toUpperCase()} ` })], "PRICE_BOOK_IMPORT_DUPLICATE"],
+    [[fresh, { ...fresh, pencePerUnit: 7000 }], "PRICE_BOOK_IMPORT_DUPLICATE"],
+    [[fresh, importedRate({ kind: "labour", name: `Fitter ${word}`, unit: "m2" })], "PRICE_BOOK_INVALID"],
+    [[fresh, importedRate({ name: `Board ${word}`, markupBasisPoints: 1000 })], "PRICE_BOOK_INVALID"],
+    [[fresh, importedRate({ name: `Board ${word}`, pencePerUnit: 0 })], "PRICE_BOOK_INVALID"],
+    [[fresh, importedRate({ name: `Board ${word}`, trade: "Gardening" })], "PRICE_BOOK_INVALID"],
+    [[], "PRICE_BOOK_INVALID"],
+    [Array.from({ length: 501 }, (_, i) => importedRate({ name: `Board ${word} ${"a".repeat(i % 50)}` })), "PRICE_BOOK_INVALID"],
+  ]) await assert.rejects(book.importRates(importCommand(rates)), { code });
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${rateTable}`)).rows[0].n, before, "nothing was added");
+  // Retired rates are not in the book, so the same price can be imported again after it was taken out.
+  await retireAll(book, [kept]);
+  const back = await book.importRates(importCommand([importedRate({ name: `Spur ${word}` })]));
+  assert.equal(back.length, 1);
+  await retireAll(book, back);
+});
+
+test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookRepository.importRates", async () => {
+  const owner = await signIn("builder");
+  const book = bookApp(owner.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const word = runWord();
+  const command = importCommand([importedRate({ name: `Fan ${word}` }), importedRate({ name: `Cooker switch ${word}` })]);
+  const added = await book.importRates(command);
+  for (const rate of added) {
+    const [event, ...extra] = await rateEvents(rate.rateId);
+    assert.equal(extra.length, 0, "audit-chain: event");
+    assert.equal(event.event_type, "v2.price_book.rate_recorded");
+    assert.equal(event.tenant_id, DEMO_TENANT_ID);
+    assert.equal(event.actor_ref, `membership:${rate.actorMembershipId}`);
+    assert.deepEqual(event.payload.references, { ...event.payload.references, rateId: rate.rateId, expectedRevision: "0", revision: "1",
+      importId: command.importId });
+    assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|6500|Electrics`, "u"), "no prices or names in the payload");
+  }
+  await book.importRates(command);
+  for (const rate of added) assert.equal((await rateEvents(rate.rateId)).length, 1, "audit-chain: replay");
+
+  const failing = importCommand([importedRate({ name: `Shaver socket ${word}` })]);
+  await assert.rejects(new PriceBookRepository(failingAuditPool(runtime)).importRates(context, owner.sessionId, failing), { code: "FORCED" });
+  assert.ok(!(await book.list({ version: "price-book-query.v1" })).some(rate => rate.name === `Shaver socket ${word}`), "audit-chain: rollback");
+  const after = await book.importRates(failing);
+  assert.equal((await rateEvents(after[0].rateId)).length, 1);
+  await verifyTenantChain(DEMO_TENANT_ID);
+  await retireAll(book, [...added, ...after]);
+});
+
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
 // its rate came from the book; a line the book cannot price stays open and blocks sending.
 test("Q93: a book price saves as price_book provenance with its observation, and an open line blocks sending", async () => {

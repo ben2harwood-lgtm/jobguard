@@ -198,6 +198,14 @@ function namesSeveralItems(description: string): boolean {
 }
 
 /**
+ * V2-Q127: two rates with the same key are the same price twice: the same kind, trade and unit (as the matcher reads
+ * them, so "days" is "day") and the same name, ignoring case, spacing, punctuation and plain plurals.
+ */
+export function priceBookRateKey(rate: Pick<PriceBookRate, "kind" | "trade" | "unit" | "name">): string {
+  return JSON.stringify([rate.kind, rate.trade, normalUnit(rate.unit), tokens(plain(rate.name)).filter(token => token !== "|").join(" ")]);
+}
+
+/**
  * Fills each line's unit price. A said price is kept exactly. Otherwise the single best-fitting rate (the one whose
  * name has the most matching words) prices it; a tie, no rate at all, or a line that joins several items leaves the
  * line as "needs a price".
