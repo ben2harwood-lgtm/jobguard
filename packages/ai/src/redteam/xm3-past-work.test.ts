@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { extractCaptureFixture } from "../capture.js";
+import { readSpokenJob } from "../context-reader.js";
+import { parseCaptureFixture } from "../capture-fixture-parser.js";
+import { openPastWorkProposal, saidAsPastWork } from "../past-work.js";
+
+// XM-3 (8 Dec cross-model stress test, SQ-ST-07): work said as already done or already charged is not part of this
+// quote. Its price is opened with one question; nothing is ever set.
+const sourceId = "00000000-0000-4000-8000-000000000001";
+async function prices(text: string) {
+  const capture = await extractCaptureFixture(sourceId, text, "xm3"), reader = readSpokenJob(sourceId, text);
+  return { capture: capture.lines.map(line => line.unitPricePence.value), reader: reader.lines.map(line => line.unitPricePence.value),
+    asked: capture.questions.map(item => item.question.value).filter(value => /already done or charged/u.test(value)) };
+}
+const at = (text: string, said: string) => { const start = text.indexOf(said); return { start, end: start + said.length }; };
+
+describe("XM-3 past or already-charged work is asked, never saved", () => {
+  it.each([
+    ["Boiler service was done in January, one hundred and ten pounds. Today, new isolation valve, thirty-eight pounds.", "one hundred and ten pounds"],
+    ["Masking tape and dust sheets I already charged, twelve pounds. New: two coats on the stairwell walls, three hundred and sixty pounds.", "twelve pounds"],
+    ["Bathroom: stripped out Monday, two hundred quid, already invoiced. New toilet, three hundred and fifty pounds.", "two hundred quid"],
+    ["Took forty pounds cash for the call out already. Now the Part P notification, seventy five pounds.", "forty pounds"],
+    ["Grouting's done, that was three hundred pounds last week. New job is the splashback, £420.", "three hundred pounds"],
+    ["Plastering the hall is half done, I've charged four hundred pounds for that so far. Remaining is the landing, three hundred and eighty pounds.", "four hundred pounds"],
+  ])("%s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(true); });
+
+  it("opens the past row and keeps the new work's price in both readers", async () => {
+    const got = await prices("Fixed the tap last week for twenty-five quid. Today, change the toilet seat for fifteen pounds.");
+    expect(got.capture).not.toContain(2500);
+    expect(got.reader).not.toContain(2500);
+    expect(got.capture).toContain(1500);
+    expect(got.asked).toHaveLength(1);
+  });
+
+  it.each([
+    ["Fit the new door next week, ninety pounds.", "ninety pounds"],
+    ["The call out was sixty pounds and they've paid that already, so fit the new oven housing, one hundred and sixty pounds.", "one hundred and sixty pounds"],
+    ["Supply and fit the worktop, £1,260, fit the sink and hob, £320, they've paid a deposit of £500 already.", "£320"],
+    ["Replace the outside tap, sixty five quid, cash in hand fine.", "sixty five quid"],
+    ["Fit the door they've already bought, ninety pounds.", "ninety pounds"],
+    ["call out was thirty quid they've already paid that fix the leaking radiator valve sixty five quid", "sixty five quid"],
+    ["I've already done the first fix. Second fix is forty-five pounds an hour.", "forty-five pounds"],
+  ])("leaves new work alone: %s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(false); });
+
+  it("stays linear on a long run-on note full of cues", async () => {
+    const text = "fixed the tap last week already paid fit a door £40 ".repeat(900);
+    const proposal = parseCaptureFixture(sourceId, text);
+    // Time the pass itself (the readers' own time on long notes is covered elsewhere).
+    openPastWorkProposal(text, proposal);
+    const began = performance.now();
+    openPastWorkProposal(text, proposal);
+    expect(performance.now() - began).toBeLessThan(250);
+  });
+});

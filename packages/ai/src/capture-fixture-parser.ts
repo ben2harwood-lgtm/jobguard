@@ -1,3 +1,4 @@
+import { openPastWorkProposal } from "./past-work.js";
 import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal, type NamedPriceBinding } from "@jobguard/core";
 import { namedPriceRecap, repeatedSummaryItems, unverifiedNamedPrice } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, roomLead, roomOnly, roomPart } from "./room-words.js";
@@ -1868,7 +1869,7 @@ function sameUnit(unit: string, perWord: string): boolean {
  * Legacy ITEM recipes retain their visibly defaulted one-item quantity/unit.
  */
 export function parseCaptureFixture(sourceId: string, text: string): JobRecordProposal {
-  return withBareAmounts(text, () => parseCaptureNote(sourceId, text));
+  return openPastWorkProposal(text, withBareAmounts(text, () => parseCaptureNote(sourceId, text)));
 }
 
 function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {

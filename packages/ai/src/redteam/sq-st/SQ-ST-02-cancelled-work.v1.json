@@ -526,7 +526,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £80 call-out was already paid on the day, so it is payment money and must not be saved. Leaving the clearly stated £285.50 ceiling open is cautious but puts no wrong money in."
   },
   {
