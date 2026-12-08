@@ -1,0 +1,233 @@
+import { PRICE_BOOK_KINDS, PRICE_BOOK_MAX_MARKUP_BASIS_POINTS, PRICE_BOOK_MAX_PENCE, PRICE_BOOK_TRADES, priceBookRateKey, priceBookRateV1,
+  priceFromBook, type PriceBookKind, type PriceBookTrade } from "./price-book.js";
+
+/**
+ * V2-Q127: a builder's existing price list, pasted from a spreadsheet or a CSV file, read into price-book rates.
+ * Nothing here writes. Every row is either ready (each value read plainly from the list, or from a choice the builder
+ * made for the whole list) or left open with the reason, for the builder to add by hand. A value is never guessed:
+ * a price that is not a plain net amount, a unit or trade the price book does not know, or a row the list states twice,
+ * stays open.
+ */
+export const PRICE_LIST_IMPORT_VERSION = "price-list-import.v1" as const;
+export const PRICE_LIST_IMPORT_MAX_ROWS = 500;
+export const PRICE_LIST_IMPORT_MAX_CHARS = 200_000;
+
+/** One rate as the price book stores it, without ids: what the import adds. */
+export type ImportedRate = { kind: PriceBookKind; name: string; trade: PriceBookTrade; unit: string; pencePerUnit: number; markupBasisPoints: number };
+/** The builder's choice for rows whose list does not say, made once for the whole list. Null means "not chosen". */
+export type PriceListDefaults = { kind: PriceBookKind | null; trade: PriceBookTrade | null };
+
+export type PriceListRow =
+  | { line: number; status: "ready"; rate: ImportedRate }
+  | { line: number; status: "open"; cells: string[]; reasons: string[] };
+
+export type PriceListField = "name" | "price" | "unit" | "kind" | "trade" | "markup";
+export type PriceListProblem = "empty" | "too_long" | "too_many_rows" | "no_name_column" | "no_price_column" | "two_columns_for_one_field"
+  | "price_includes_vat" | "unclosed_quote";
+export type PriceListPreview =
+  | { ok: true; columns: Partial<Record<PriceListField, string>>; ignored: string[]; rows: PriceListRow[] }
+  | { ok: false; problem: PriceListProblem };
+
+/** Header words for each field, after lower-casing and dropping punctuation and "(£)"-style notes. */
+const HEADERS: Readonly<Record<PriceListField, readonly string[]>> = {
+  name: ["name", "item", "description", "product", "material", "work", "item name", "product name"],
+  price: ["price", "rate", "cost", "unit price", "unit cost", "unit rate", "net price", "net", "price ex vat", "price exc vat",
+    "cost ex vat", "rate ex vat", "your cost", "cost price"],
+  unit: ["unit", "units", "per", "uom", "priced by", "unit of measure"],
+  kind: ["kind", "type", "price type", "kind of price"],
+  trade: ["trade"],
+  markup: ["markup", "mark up", "markup percent", "markup %", "markup percentage"],
+};
+const GROSS_HEADER = /\bgross\b|\b(?:inc|incl|including|inclusive|with)\b.*\bvat\b|\bvat\b.*\binc(?:l|luded|luding)?\b/u;
+
+/** The kinds a list may name, in its own words. Anything else leaves the row open. */
+const KIND_WORDS: Readonly<Record<string, PriceBookKind>> = {
+  labour: "labour", labor: "labour", "day rate": "labour", "hourly rate": "labour",
+  item: "item", "fitted item": "item", fitted: "item", "supply and fit": "item",
+  material: "material", materials: "material",
+};
+/** Units a labour rate may have, as the price book reads them; "per day" and "/hr" are the same thing. */
+const LABOUR_UNITS: Readonly<Record<string, "day" | "hour">> = { day: "day", days: "day", hour: "hour", hours: "hour", hr: "hour", hrs: "hour" };
+
+function headerKey(cell: string): string {
+  return cell.toLowerCase().replace(/\([^)]*\)/gu, " ").replace(/[£$€]/gu, " ").replace(/[^\p{L}\p{N}%]+/gu, " ").trim().replace(/\s+/gu, " ");
+}
+
+/**
+ * Splits CSV or tab-separated text into rows of cells. A cell in double quotes may hold the separator, line breaks
+ * and doubled quotes. Returns null when a quote is never closed, because the rest of the list could not be read
+ * safely. Each row keeps the line it starts on, for the builder.
+ */
+export function splitPriceList(text: string): { line: number; cells: string[] }[] | null {
+  const firstLine = text.split(/\r?\n|\r/u).find(line => line.trim() !== "") ?? "";
+  const separator = firstLine.includes("\t") ? "\t" : firstLine.includes(",") ? "," : firstLine.includes(";") ? ";" : "\t";
+  const rows: { line: number; cells: string[] }[] = [];
+  let cells: string[] = [], cell = "", quoted = false, atStart = true, line = 1, rowLine = 1;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]!;
+    if (quoted) {
+      if (char === "\"") {
+        if (text[i + 1] === "\"") { cell += "\""; i += 1; } else quoted = false;
+      } else {
+        if (char === "\n") line += 1;
+        cell += char;
+      }
+      continue;
+    }
+    if (char === "\"" && atStart) { quoted = true; atStart = false; continue; }
+    if (char === separator) { cells.push(cell); cell = ""; atStart = true; continue; }
+    if (char === "\r" && text[i + 1] === "\n") continue;
+    if (char === "\n" || char === "\r") {
+      cells.push(cell); rows.push({ line: rowLine, cells }); cells = []; cell = ""; atStart = true; line += 1; rowLine = line;
+      continue;
+    }
+    if (atStart && (char === " " || char === "\t")) { cell += char; continue; }
+    atStart = false;
+    cell += char;
+  }
+  if (quoted) return null;
+  cells.push(cell);
+  rows.push({ line: rowLine, cells });
+  return rows.filter(row => row.cells.some(value => value.trim() !== ""));
+}
+
+const MONEY = /^£?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/u;
+const NET_SUFFIX = /\s*(?:\+\s*vat|(?:ex|exc|excl|excluding|plus)\.?\s*vat)$/iu;
+/** "£1,200.50", "65", "12.5 + VAT" to whole pence; null when the cell is not one plain net amount. Never rounds. */
+export function pricePence(cell: string): number | null {
+  const match = MONEY.exec(cell.trim().replace(NET_SUFFIX, "").trim());
+  if (!match) return null;
+  const pence = Number(match[1]!.replace(/,/gu, "")) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  return Number.isSafeInteger(pence) ? pence : null;
+}
+const PERCENT = /^(\d{1,3})(?:\.(\d{1,2}))?\s*%?$/u;
+function basisPoints(cell: string): number | null {
+  const match = PERCENT.exec(cell.trim());
+  return match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : null;
+}
+const clean = (cell: string) => cell.trim().replace(/\s+/gu, " ");
+/** A spreadsheet formula, kept out so it can never run when the list is exported again. */
+const FORMULA = /^[=+\-@]/u;
+
+/** Whether a quote line that is just this name would get this rate: if not, the rate could never be used. */
+function nameCanPrice(rate: ImportedRate): boolean {
+  if (rate.kind === "labour") return true;
+  const probe = { rateId: "00000000-0000-4000-8000-000000000000", revision: 1, ...rate };
+  try {
+    return priceFromBook([{ description: rate.name, unit: rate.unit, trade: rate.trade, unitPricePence: null }], [probe])[0]?.source === "price_book";
+  } catch { return false; }
+}
+
+function readRow(cells: readonly string[], at: Partial<Record<PriceListField, number>>, width: number, defaults: PriceListDefaults):
+  { rate: ImportedRate } | { reasons: string[] } {
+  const reasons: string[] = [];
+  const value = (field: PriceListField) => at[field] === undefined ? "" : clean(cells[at[field]!] ?? "");
+  if (cells.slice(width).some(extra => extra.trim() !== "")) reasons.push("This row has more cells than the list's headings.");
+
+  const name = value("name");
+  if (!name) reasons.push("No name.");
+  else if (name.length > 100) reasons.push("The name is longer than 100 characters.");
+  else if (FORMULA.test(name)) reasons.push("The name starts like a spreadsheet formula.");
+
+  const kindCell = value("kind").toLowerCase();
+  const kind = kindCell ? KIND_WORDS[kindCell] ?? null : defaults.kind;
+  if (kindCell && !kind) reasons.push(`“${value("kind")}” is not labour, a fitted item or a material.`);
+  else if (!kind) reasons.push("The list does not say if this is labour, a fitted item or a material. Choose one for the whole list, or add it by hand.");
+
+  const tradeCell = value("trade");
+  const trade = tradeCell ? PRICE_BOOK_TRADES.find(known => known.toLowerCase() === tradeCell.toLowerCase()) ?? null : defaults.trade;
+  if (tradeCell && !trade) reasons.push(`“${tradeCell}” is not one of JobGuard's trades.`);
+  else if (!trade) reasons.push("The list does not give a trade. Choose one for the whole list, or add it by hand.");
+
+  let unit = value("unit").toLowerCase().replace(/^(?:per\s+|\/\s*)/u, "").trim();
+  if (!unit) reasons.push("No unit, such as each, m2 or day.");
+  else if (unit.length > 40) reasons.push("The unit is longer than 40 characters.");
+  else if (kind === "labour") {
+    const labourUnit = LABOUR_UNITS[unit];
+    if (labourUnit) unit = labourUnit;
+    else reasons.push("Labour is priced by the day or the hour.");
+  }
+
+  const priceCell = value("price");
+  const pence = priceCell ? pricePence(priceCell) : null;
+  if (!priceCell) reasons.push("No price.");
+  else if (pence === null) reasons.push(`“${priceCell}” is not one plain price before VAT, such as 65 or £1,200.50.`);
+  else if (pence < 1) reasons.push("A price must be more than £0.00.");
+  else if (pence > PRICE_BOOK_MAX_PENCE) reasons.push("A price can be at most £100,000 a unit.");
+
+  const markupCell = value("markup");
+  let markup = 0;
+  if (markupCell) {
+    const read = basisPoints(markupCell);
+    if (read === null || read > PRICE_BOOK_MAX_MARKUP_BASIS_POINTS) reasons.push(`“${markupCell}” is not a markup from 0 to 500%.`);
+    else if (read > 0 && kind !== null && kind !== "material") reasons.push("Only a material has a markup.");
+    else markup = read;
+  }
+
+  if (reasons.length || !kind || !trade || pence === null) return { reasons };
+  const rate: ImportedRate = { kind, name, trade, unit, pencePerUnit: pence, markupBasisPoints: kind === "material" ? markup : 0 };
+  if (!priceBookRateV1.safeParse({ rateId: "00000000-0000-4000-8000-000000000000", revision: 1, ...rate }).success) {
+    return { reasons: ["JobGuard could not read this row as a price."] };
+  }
+  if (!nameCanPrice(rate)) {
+    return { reasons: ["No quote line could get a price with this name. Use one item's plain name: no punctuation, and no “and” between two things."] };
+  }
+  return { rate };
+}
+
+/**
+ * Reads a pasted price list. The first row with any text is the headings; a name and a price column are needed.
+ * `existing` is the firm's current book: a row that is already in it is left open, so the import only ever adds new
+ * prices and a changed price is made on the rate itself.
+ */
+export function previewPriceList(text: string, defaults: PriceListDefaults,
+  existing: readonly { kind: PriceBookKind; trade: PriceBookTrade; unit: string; name: string }[] = []): PriceListPreview {
+  if (text.length > PRICE_LIST_IMPORT_MAX_CHARS) return { ok: false, problem: "too_long" };
+  if (defaults.kind !== null && !PRICE_BOOK_KINDS.includes(defaults.kind)) throw new RangeError("Unknown kind");
+  if (defaults.trade !== null && !PRICE_BOOK_TRADES.includes(defaults.trade)) throw new RangeError("Unknown trade");
+  const table = splitPriceList(text);
+  if (table === null) return { ok: false, problem: "unclosed_quote" };
+  const [header, ...body] = table;
+  if (!header) return { ok: false, problem: "empty" };
+  if (body.length > PRICE_LIST_IMPORT_MAX_ROWS) return { ok: false, problem: "too_many_rows" };
+
+  const at: Partial<Record<PriceListField, number>> = {}, columns: Partial<Record<PriceListField, string>> = {}, ignored: string[] = [];
+  for (const [index, raw] of header.cells.entries()) {
+    // A money column that includes VAT is refused outright: the book is net, and guessing the VAT rate is not allowed.
+    const words = raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
+    if (GROSS_HEADER.test(words) && /\b(?:price|cost|rate|total|amount)\b/u.test(words)) return { ok: false, problem: "price_includes_vat" };
+    const key = headerKey(raw);
+    const field = (Object.keys(HEADERS) as PriceListField[]).find(name => HEADERS[name].includes(key));
+    if (!field) {
+      if (raw.trim()) ignored.push(clean(raw));
+      continue;
+    }
+    if (at[field] !== undefined) return { ok: false, problem: "two_columns_for_one_field" };
+    at[field] = index;
+    columns[field] = clean(raw);
+  }
+  if (at.name === undefined) return { ok: false, problem: "no_name_column" };
+  if (at.price === undefined) return { ok: false, problem: "no_price_column" };
+
+  const read = body.map(row => ({ row, result: readRow(row.cells, at, header.cells.length, defaults) }));
+  const inBook = new Set(existing.map(rate => priceBookRateKey(rate)));
+  const counts = new Map<string, number>();
+  for (const { result } of read) if ("rate" in result) {
+    const key = priceBookRateKey(result.rate);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const rows = read.map(({ row, result }): PriceListRow => {
+    if ("reasons" in result) return { line: row.line, status: "open", cells: row.cells.map(clean), reasons: result.reasons };
+    const key = priceBookRateKey(result.rate);
+    if (inBook.has(key)) {
+      return { line: row.line, status: "open", cells: row.cells.map(clean),
+        reasons: ["This price is already in your prices. Change it there instead, so quotes use one price."] };
+    }
+    if ((counts.get(key) ?? 0) > 1) {
+      return { line: row.line, status: "open", cells: row.cells.map(clean),
+        reasons: ["The list gives this price more than once. Add the right one by hand."] };
+    }
+    return { line: row.line, status: "ready", rate: result.rate };
+  });
+  return { ok: true, columns, ignored, rows };
+}

@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { PRICE_BOOK_KINDS, PRICE_BOOK_MAX_MARKUP_BASIS_POINTS, PRICE_BOOK_MAX_PENCE, PRICE_BOOK_TRADES, priceBookRateV1,
-  type PriceBookRate } from "@jobguard/core";
+import { PRICE_BOOK_KINDS, PRICE_BOOK_MAX_MARKUP_BASIS_POINTS, PRICE_BOOK_MAX_PENCE, PRICE_BOOK_TRADES, PRICE_LIST_IMPORT_MAX_ROWS,
+  priceBookRateKey, priceBookRateV1, type PriceBookRate } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
@@ -28,12 +28,38 @@ export const priceBookRateCommandV1 = z.strictObject({
 });
 export const priceBookQueryV1 = z.strictObject({ version: z.literal("price-book-query.v1") });
 
+const importedRateV1 = z.strictObject({
+  kind: z.enum(PRICE_BOOK_KINDS),
+  name: z.string().trim().min(1).max(100),
+  trade: z.enum(PRICE_BOOK_TRADES),
+  unit: z.string().trim().min(1).max(40),
+  pencePerUnit: z.number().int().min(1).max(PRICE_BOOK_MAX_PENCE),
+  markupBasisPoints: z.number().int().min(0).max(PRICE_BOOK_MAX_MARKUP_BASIS_POINTS),
+}).refine(rate => priceBookRateV1.safeParse({ ...rate, rateId: "00000000-0000-4000-8000-000000000000", revision: 1 }).success,
+  "Invalid rate");
+/**
+ * V2-Q127: the rows a builder confirmed from a price list preview, added as new rates in one go. `importId` names the
+ * import: sending the same import again returns what it added and adds nothing more.
+ */
+export const priceBookImportCommandV1 = z.strictObject({
+  version: z.literal("price-book-import.v1"),
+  importId: uuid,
+  rates: z.array(importedRateV1).min(1).max(PRICE_LIST_IMPORT_MAX_ROWS),
+});
+export type PriceBookImportCommand = z.input<typeof priceBookImportCommandV1>;
+
+/** A uuid made from a digest, so each imported row has the same command and rate ids every time the import is sent. */
+function derivedId(...parts: string[]): string {
+  const hex = createHash("sha256").update(parts.join("\u0000")).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${((parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 export type PriceBookRateCommand = z.input<typeof priceBookRateCommandV1>;
 export type PriceBookEntry = PriceBookRate & { retired: boolean; actorMembershipId: string; recordedAt: Date };
 
 export class PriceBookError extends Error {
   constructor(readonly code: "PRICE_BOOK_INVALID" | "PRICE_BOOK_VERSION_CONFLICT" | "PRICE_BOOK_COMMAND_CONFLICT" |
-    "PRICE_BOOK_EDITOR_REQUIRED") {
+    "PRICE_BOOK_EDITOR_REQUIRED" | "PRICE_BOOK_IMPORT_DUPLICATE") {
     super(code);
   }
 }
@@ -90,18 +116,79 @@ export class PriceBookRepository {
     });
   }
 
+  /**
+   * V2-Q127: adds every confirmed row of a price list as a new rate, all or nothing, in one transaction. The rows are
+   * checked again here, whatever the screen showed: a row that is already in the book, or two rows that are the same
+   * price, refuse the whole import (PRICE_BOOK_IMPORT_DUPLICATE) and nothing is added. Each row's command and rate ids
+   * come from the firm, the import and the row's place, so a resend replays (same rows, same person) or is refused.
+   */
+  async importRates(context: VerifiedTenantContext, sessionId: string, input: PriceBookImportCommand): Promise<PriceBookEntry[]> {
+    const parsed = priceBookImportCommandV1.safeParse(input);
+    if (!parsed.success) throw new PriceBookError("PRICE_BOOK_INVALID");
+    const { importId, rates } = parsed.data;
+    const keys = rates.map(rate => priceBookRateKey(rate));
+    if (new Set(keys).size !== keys.length) throw new PriceBookError("PRICE_BOOK_IMPORT_DUPLICATE");
+    return withTenant(this.pool, context, async database => {
+      const { $client: client } = database;
+      const digest = createHash("sha256").update(sessionId).digest("hex");
+      const { rows: [editor] } = await client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id", [digest]);
+      if (!editor?.id) throw new PriceBookError("PRICE_BOOK_EDITOR_REQUIRED");
+      const firm = (await client.query<{ firm: string }>("SELECT app.current_firm_profile_key() AS firm")).rows[0]!.firm;
+      // One import at a time per firm, so two imports (or an import and its resend) never both pass the duplicate check.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_price_book_import:' || $1))", [firm]);
+      const commands = rates.map((rate, row) => ({ version: "price-book-rate.v1" as const, expectedRevision: 0, retired: false, ...rate,
+        unit: rate.unit.toLowerCase(),
+        commandId: derivedId("v2-price-book-import", "command", firm, importId, String(row)),
+        rateId: derivedId("v2-price-book-import", "rate", firm, importId, String(row)) }));
+
+      const replayed: (PriceBookEntry | null)[] = [];
+      for (const command of commands) replayed.push(await this.replay(client, editor.id, command));
+      if (replayed.some(Boolean)) {
+        // A resend: every row must be the one this import already added, by the same person.
+        if (!replayed.every(Boolean)) throw new PriceBookError("PRICE_BOOK_COMMAND_CONFLICT");
+        return replayed as PriceBookEntry[];
+      }
+      const current = (await client.query<{ kind: PriceBookEntry["kind"]; name: string; trade: PriceBookEntry["trade"]; unit: string }>(`
+        SELECT kind, name, trade, unit FROM (SELECT DISTINCT ON (rate_id) kind, name, trade, unit, retired FROM app.v2_price_book_rate
+          ORDER BY rate_id, revision DESC) current WHERE NOT retired`)).rows;
+      const inBook = new Set(current.map(rate => priceBookRateKey(rate)));
+      if (keys.some(key => inBook.has(key))) throw new PriceBookError("PRICE_BOOK_IMPORT_DUPLICATE");
+
+      const added: PriceBookEntry[] = [];
+      for (const command of commands) {
+        const saved = await client.query<PriceBookEntry>(`
+          INSERT INTO app.v2_price_book_rate (tenant_id, firm_key, rate_id, revision, previous_revision, command_id,
+            kind, name, trade, unit, pence_per_unit, markup_basis_points, retired, actor_membership_id)
+          VALUES ($1, app.current_firm_profile_key(), $2, 1, NULL, $3, $4, $5, $6, $7, $8, $9, false, $10)
+          RETURNING ${columns}`, [context.tenantId, command.rateId, command.commandId, command.kind, command.name, command.trade,
+          command.unit, command.pencePerUnit, command.markupBasisPoints, editor.id])
+          .catch((error: { code?: string }) => {
+            if (error.code === "23505") throw new PriceBookError("PRICE_BOOK_COMMAND_CONFLICT");
+            throw error;
+          });
+        added.push(saved.rows[0]!);
+      }
+      await appendAuditBatch(database, commands.map(command => this.event(editor.id!, command, 1, importId)));
+      return added;
+    });
+  }
+
   private audit(database: TenantTransaction, actor: string, command: z.output<typeof priceBookRateCommandV1>, revision: number) {
+    return appendAuditBatch(database, [this.event(actor, command, revision)]);
+  }
+
+  private event(actor: string, command: z.output<typeof priceBookRateCommandV1>, revision: number, importId?: string) {
     const { kind, name, trade, unit, pencePerUnit, markupBasisPoints, retired } = command;
-    return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
+    return { id: randomUUID(), version: "audit.v1" as const, actorRef: `membership:${actor}`,
       eventType: "v2.price_book.rate_recorded", subjectType: "price_book_rate", subjectRef: command.rateId,
       payload: {
         references: { commandId: command.commandId, rateId: command.rateId,
-          expectedRevision: String(command.expectedRevision), revision: String(revision) },
+          expectedRevision: String(command.expectedRevision), revision: String(revision), ...(importId ? { importId } : {}) },
         // The firm's own prices stay out of the payload; only their digest is kept.
         hashes: { rate: createHash("sha256").update(JSON.stringify({ kind, name, trade, unit, pencePerUnit, markupBasisPoints, retired }))
           .digest("hex") },
-        classifications: { action: "operational" },
-      } }]);
+        classifications: { action: "operational" as const },
+      } };
   }
 
   private async replay(client: PoolClient, actor: string, command: z.output<typeof priceBookRateCommandV1>) {
