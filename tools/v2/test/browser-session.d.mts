@@ -3,7 +3,10 @@ import type { Browser, BrowserContext } from "../../../apps/web/node_modules/@pl
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 export function v2Origin(): string;
 export function launchV2Browser(): Promise<Browser>;
-export function signInOnce(browser: Browser, options?: { jobTitle?: string }): Promise<{
+export function signInOnce(browser: Browser, options: { jobTitle: null; localPart?: string }): Promise<{
+  origin: string; storageState: StorageState; csrfToken: string; jobId: null;
+}>;
+export function signInOnce(browser: Browser, options?: { jobTitle?: string; localPart?: string }): Promise<{
   origin: string; storageState: StorageState; csrfToken: string; jobId: string;
 }>;
 export function v2Context(browser: Browser, storageState: StorageState, width: number): Promise<BrowserContext>;
