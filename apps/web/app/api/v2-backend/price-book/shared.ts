@@ -12,6 +12,7 @@ export function failure(code: string, status: number) {
 
 const statuses: Record<PriceBookError["code"], number> = {
   PRICE_BOOK_INVALID: 400, PRICE_BOOK_VERSION_CONFLICT: 409, PRICE_BOOK_COMMAND_CONFLICT: 409, PRICE_BOOK_EDITOR_REQUIRED: 403,
+  PRICE_BOOK_IMPORT_DUPLICATE: 409,
 };
 
 export function refusal(error: unknown) {
