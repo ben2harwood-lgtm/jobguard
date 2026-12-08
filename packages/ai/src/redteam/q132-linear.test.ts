@@ -12,10 +12,15 @@ describe("Q132 long run-on clauses read in linear time", () => {
     ["repeated 'fit the'", fill("Fit door £100, ", "fit the ")],
   ])("%s", (_name, text) => {
     for (const read of [parseCaptureFixture, readSpokenJob]) {
-      const start = performance.now();
-      try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
-      // ~0.15 s locally (was 1.5-4 s); CI runners are about three times slower.
-      expect(performance.now() - start).toBeLessThan(750);
+      // Best of three, so one slow moment on a busy CI runner can't fail it. ~0.5 s locally (was 3-4 s when quadratic);
+      // shared GitHub runners have measured 0.9-0.95 s, so 1.5 s still catches the quadratic read with room to spare.
+      let best = Infinity;
+      for (let run = 0; run < 3; run += 1) {
+        const start = performance.now();
+        try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
+        best = Math.min(best, performance.now() - start);
+      }
+      expect(best).toBeLessThan(1_500);
     }
   });
 });
