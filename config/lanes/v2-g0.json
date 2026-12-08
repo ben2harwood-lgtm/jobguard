@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-g0": {
+      "branches": [
+        "codex/sandbox/v2-g0",
+        "claude/project-thread-trp08u-g0"
+      ],
+      "note": "T1 Q30 V2-G0. Certificates checklist, device-only drafts. Records page: mount only. Q114 takeover: fresh from v2/main, kept beside the F8 attendance card. Device-only: no server table, so no firm-catalog entry.",
+      "allow": [
+        "apps/web/app/ui/v2-certificates.ts",
+        "apps/web/app/ui/v2-certificates-panel.tsx",
+        "apps/web/app/ui/v2-certificates.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/records/page.tsx",
+        "tools/v2/certificates.browser.test.mjs"
+      ]
+    }
+  }
+}
