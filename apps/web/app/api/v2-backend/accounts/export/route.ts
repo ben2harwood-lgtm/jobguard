@@ -9,13 +9,14 @@ import { workspaceApplication } from "../../../../lib/workspace-server";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
 
-function failure(code: string, status: number) {
-  return NextResponse.json({ code }, { status, headers });
+function failure(code: string, status: number, extra: Record<string, unknown> = {}) {
+  return NextResponse.json({ code, ...extra }, { status, headers });
 }
 
 function refusal(error: unknown) {
   if (error instanceof AccountsExportError) {
-    return error.code === "ACCOUNTS_EXPORT_BUILDER_REQUIRED" ? failure("FORBIDDEN", 403) : failure(error.code, 400);
+    if (error.code === "ACCOUNTS_EXPORT_BUILDER_REQUIRED") return failure("FORBIDDEN", 403);
+    return failure(error.code, 400, error.limit === undefined ? {} : { limit: error.limit });
   }
   if (error instanceof AuthError) {
     return error.code === "UNAUTHENTICATED" ? failure("UNAUTHENTICATED", 401) : failure("FORBIDDEN", 403);
@@ -38,6 +39,8 @@ export async function GET(request: Request) {
     const file = await (await workspaceApplication()).accountsExport.export(query);
     return new NextResponse(file.csv, { headers: { ...headers, "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${file.fileName}"`, "X-Row-Count": String(file.rowCount),
+      // Credits a QuickBooks file can't carry, named so the builder enters them by hand. Encoded: numbers are typed text.
+      "X-Left-Out": encodeURIComponent(JSON.stringify(file.leftOut)),
       "X-Content-Type-Options": "nosniff" } });
   } catch (error) {
     return refusal(error);

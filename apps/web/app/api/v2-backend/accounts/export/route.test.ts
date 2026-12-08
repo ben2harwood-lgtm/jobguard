@@ -23,7 +23,8 @@ beforeEach(() => {
   session.mockReturnValue(true);
   pair.mockResolvedValue(false);
   workspace.mockResolvedValue({ accountsExport: { export: exportFile } });
-  exportFile.mockResolvedValue({ fileName: "jobguard-invoices-xero-2026-11-01-to-2026-11-30.csv", csv: '"*ContactName"\r\n', rowCount: 0 });
+  exportFile.mockResolvedValue({ fileName: "jobguard-invoices-xero-2026-11-01-to-2026-11-30.csv", csv: '"*ContactName"\r\n', rowCount: 0,
+    leftOut: [{ kind: "credit_note", number: "CN-1\r\nX: y", date: "2026-11-20", netPence: "-100" }] });
   vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
 });
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -38,6 +39,9 @@ describe("V2-DF-11 accounts export route", () => {
     expect(response.headers.get("content-disposition")).toBe('attachment; filename="jobguard-invoices-xero-2026-11-01-to-2026-11-30.csv"');
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("x-row-count")).toBe("0");
+    // Typed numbers can't break the header: the list is encoded, and reads back whole.
+    expect(JSON.parse(decodeURIComponent(response.headers.get("x-left-out")!))).toEqual(
+      [{ kind: "credit_note", number: "CN-1\r\nX: y", date: "2026-11-20", netPence: "-100" }]);
     expect(await response.text()).toBe('"*ContactName"\r\n');
   });
   it("is not found off V2, and refuses a signed-out request before reading anything", async () => {
@@ -64,6 +68,8 @@ describe("V2-DF-11 accounts export route", () => {
       expect(response.headers.get("content-disposition")).toBeNull();
       expect(await response.json()).toEqual({ code: shown });
     }
+    exportFile.mockRejectedValueOnce(new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_ROWS", 100));
+    expect(await (await GET(new Request(url))).json()).toEqual({ code: "ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit: 100 });
     exportFile.mockRejectedValueOnce(new Error("database down"));
     expect(await (await GET(new Request(url))).json()).toEqual({ code: "ACCOUNTS_EXPORT_UNAVAILABLE" });
   });

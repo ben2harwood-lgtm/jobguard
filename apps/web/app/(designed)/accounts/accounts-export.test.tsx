@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportRefusal, exportUrl, thisMonth } from "./accounts-screen";
+import { exportRefusal, exportUrl, leftOutLine, leftOutOf, thisMonth } from "./accounts-screen";
 
 describe("V2-DF-11 accounts export screen", () => {
   it("asks for exactly the chosen kind, format and dates", () => {
@@ -13,5 +13,13 @@ describe("V2-DF-11 accounts export screen", () => {
   it("explains each refusal plainly", () => {
     expect(exportRefusal("ACCOUNTS_EXPORT_TOO_MANY_ROWS")).toMatch(/shorter date range/u);
     expect(exportRefusal(undefined)).toMatch(/Check your connection/u);
+  });
+  it("reads the credits left out of a QuickBooks file, and treats an unreadable list as unknown, never as none", () => {
+    const list = [{ kind: "credit_note", number: "CN-2", date: "2026-11-20", netPence: "-25005" }];
+    expect(leftOutOf(encodeURIComponent(JSON.stringify(list)))).toEqual(list);
+    expect(leftOutOf(null)).toEqual([]);
+    expect(leftOutOf("%E0%A4%A")).toBeNull();
+    expect(leftOutOf(encodeURIComponent("{}"))).toBeNull();
+    expect(leftOutLine(list[0] as never)).toBe("Credit note CN-2, 2026-11-20, -£250.05 net");
   });
 });

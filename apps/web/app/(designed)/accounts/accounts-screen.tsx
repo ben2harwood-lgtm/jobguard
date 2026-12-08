@@ -10,15 +10,16 @@ export type ExportFormat = "xero" | "quickbooks";
 export type ExportChoice = { kind: ExportKind; format: ExportFormat; from: string; to: string };
 
 const kinds: [ExportKind, string, string][] = [
-  ["invoices", "Invoices", "Invoices you issued, by the date on the invoice."],
+  ["invoices", "Invoices", "Invoices and credit notes you issued, by the date on each."],
   ["payments", "Payments", "Payments you recorded, by the day paid. A reversed payment shows as money taken back out."],
-  ["bills", "Supplier bills", "Bills and credits you confirmed, by the day they came in. Net amounts only: add any VAT in your accounts."],
+  ["bills", "Supplier bills", "Bills and credits you confirmed, by the day they came in. A bill you replaced is left out. Net amounts only: add any VAT in your accounts."],
 ];
 const formats: [ExportFormat, string][] = [["xero", "Xero"], ["quickbooks", "QuickBooks"]];
 
 export const exportRefusals: Record<string, string> = {
   ACCOUNTS_EXPORT_INVALID: "Check the dates. The end must be on or after the start, and within a year of it.",
-  ACCOUNTS_EXPORT_TOO_MANY_ROWS: "That's more than 5,000 rows. Choose a shorter date range and download it in parts.",
+  ACCOUNTS_EXPORT_TOO_MANY_ROWS: "That's more than one file can hold for that tool (Xero takes 500, QuickBooks 100). Choose a shorter date range, such as one month, and download it in parts.",
+  ACCOUNTS_EXPORT_CREDIT_NOT_SPLIT: "A credit note in those dates has no VAT split recorded, so it can't be exported safely. Choose dates without it, and enter it by hand.",
   FORBIDDEN: "Only the signed-in builder can download the accounts. Reload the page and check you are signed in.",
   UNAUTHENTICATED: "You are signed out. Sign in again to download your accounts.",
 };
@@ -36,13 +37,28 @@ export function thisMonth(now = new Date()) {
 }
 
 export class ExportError extends Error {}
+export type LeftOut = { kind: "credit_note" | "supplier_credit"; number: string | null; date: string; netPence: string };
+
+/** The credits the file couldn't carry, read from the response. An unreadable list is shown as unknown, never as none. */
+export function leftOutOf(header: string | null): LeftOut[] | null {
+  if (header === null) return [];
+  try {
+    const list: unknown = JSON.parse(decodeURIComponent(header));
+    return Array.isArray(list) ? list as LeftOut[] : null;
+  } catch { return null; }
+}
+const poundsText = (pence: string) => { const value = BigInt(pence); const abs = value < 0n ? -value : value;
+  return `${value < 0n ? "-" : ""}£${abs / 100n}.${String(abs % 100n).padStart(2, "0")}`; };
+export const leftOutLine = (row: LeftOut) =>
+  `${row.kind === "credit_note" ? "Credit note" : "Supplier credit"} ${row.number ?? "(no number)"}, ${row.date}, ${poundsText(row.netPence)} net`;
 
 /** Fetches the file. A refusal comes back as JSON with a code, and never as a file. */
 export async function fetchExport(choice: ExportChoice) {
   const response = await fetch(exportUrl(choice), { cache: "no-store" });
   if (!response.ok) throw new ExportError((await response.json().catch(() => ({}))).code);
   const name = /filename="([^"]+)"/u.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "jobguard-export.csv";
-  return { name, rows: Number(response.headers.get("x-row-count") ?? "0"), blob: await response.blob() };
+  return { name, rows: Number(response.headers.get("x-row-count") ?? "0"), leftOut: leftOutOf(response.headers.get("x-left-out")),
+    blob: await response.blob() };
 }
 
 export function AccountsExport() {
@@ -50,14 +66,17 @@ export function AccountsExport() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState("");
-  const set = (patch: Partial<ExportChoice>) => { setChoice(current => ({ ...current, ...patch })); setDone(""); setProblem(""); };
+  const [leftOut, setLeftOut] = useState<LeftOut[] | null>([]);
+  const set = (patch: Partial<ExportChoice>) => { setChoice(current => ({ ...current, ...patch })); setDone(""); setProblem(""); setLeftOut([]); };
 
   async function download() {
     setBusy(true);
     setProblem("");
     setDone("");
+    setLeftOut([]);
     try {
       const file = await fetchExport(choice);
+      setLeftOut(file.leftOut);
       const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file.blob), download: file.name });
       link.click();
       URL.revokeObjectURL(link.href);
@@ -87,11 +106,18 @@ export function AccountsExport() {
       <label>To<input type="date" value={choice.to} disabled={busy} required onChange={event => set({ to: event.currentTarget.value })}/></label>
       {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
       {done && <div role="status"><Note>{done}</Note></div>}
+      {leftOut === null && <div role="alert"><Note tone="warning">Some credits may not be in this file, and the list of them
+        could not be read. Download it again before you import.</Note></div>}
+      {!!leftOut?.length && <div role="alert" data-testid="accounts-left-out"><Note tone="warning">QuickBooks can&apos;t import
+        credits from a file, so these are not in it. Enter each one in QuickBooks by hand:
+        <ul>{leftOut.map(row => <li key={`${row.kind}:${row.number}:${row.date}`}>{leftOutLine(row)}</li>)}</ul></Note></div>}
       <div className="form-actions">
         <button type="submit" className="btn primary" disabled={busy || !choice.from || !choice.to}>{busy ? "Making the file…" : "Download CSV"}</button>
       </div>
-      <Note>Check the account codes before you import: the Xero file uses 200 for sales and 310 for supplier bills, Xero&apos;s standard codes.
-        Due dates are left blank so your own payment terms apply. Practice only: these are made-up records.</Note>
+      <Note>Check the file before you import. The Xero file uses Xero&apos;s standard codes, 200 for sales and 310 for supplier
+        bills. Each due date is set to the document&apos;s own date, so change it to your terms in Xero or QuickBooks. Supplier
+        bills say No VAT because JobGuard keeps only the net: add the VAT you can reclaim. If your bank feed is already in your
+        accounts, payments in the bank feed will show twice. Practice only: these are made-up records.</Note>
     </form>
   </Card>;
 }

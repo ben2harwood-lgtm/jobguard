@@ -10816,11 +10816,11 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 
 // V2-DF-11 (Q142, no migration): the accounts CSV export. Each firm's builder downloads only their own firm's issued
 // invoices, recorded payments (and reversals) and confirmed supplier bills, for the dates asked, formula-safe.
-async function df11Money(job, { invoiceDay, paidDay, billDay, hostile }) {
+async function df11Money(job, { invoiceDay, paidDay, billDay, creditDay, hostile }) {
   const client = await admin.connect();
   const ids = { invoice: randomUUID(), payment: randomUUID(), reversal: randomUUID(), bill: randomUUID(), held: randomUUID(),
-    unconfirmed: randomUUID() };
-  const number = `DF11-${ids.invoice.slice(0, 8)}`;
+    unconfirmed: randomUUID(), replaced: randomUUID(), credit: randomUUID() };
+  const number = `DF11-${ids.invoice.slice(0, 8)}`, creditNumber = `DF11C-${ids.credit.slice(0, 8)}`;
   try {
     await client.query("BEGIN");
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO_TENANT_ID]);
@@ -10846,7 +10846,15 @@ async function df11Money(job, { invoiceDay, paidDay, billDay, hostile }) {
     // A confirmed bill, a held bill and an unconfirmed bill: only the first is in the accounts. Set-up only, as the Q89
     // supplier fixture does: the admin login can't pass the site-work guard's practice-session check, so triggers are off.
     await client.query("SET LOCAL session_replication_role = replica");
-    for (const [id, status, confirmed] of [[ids.bill, "ready", true], [ids.held, "held", true], [ids.unconfirmed, "ready", false]]) {
+    // A part credit against the invoice, as the practice credit-note routine stores it: negative net and VAT.
+    await client.query(`INSERT INTO app.customer_credit_note(id,tenant_id,job_id,invoice_id,authorization_id,credit_number,amount_pence,
+      currency,reason,net_pence,tax_pence,total_pence,tax_policy_version,created_at) VALUES($1,$2,$3,$4,$5,$6,30000,'GBP',
+      'Fictional part credit',-25000,-5000,-30000,'candidate_m1_standard_v1',$7::date + time '12:00')`,
+    [ids.credit, DEMO_TENANT_ID, job, ids.invoice, authorization, creditNumber, creditDay]);
+    // And a bill the builder replaced with the confirmed one (things to check): only the replacement is a cost.
+    const revisions = {};
+    for (const [id, status, confirmed] of [[ids.bill, "ready", true], [ids.held, "held", true], [ids.unconfirmed, "ready", false],
+      [ids.replaced, "ready", true]]) {
       const hash = createHash("sha256").update(id).digest("hex");
       await client.query(`INSERT INTO app.supplier_document(id,tenant_id,job_id,supplier_context,document_type,document_number,content_hash,
         status,hold_reason,created_at) VALUES($1,$2,$3,$4,'invoice',$5,$6,$7,$8,$9::date + time '12:00')`,
@@ -10858,13 +10866,18 @@ async function df11Money(job, { invoiceDay, paidDay, billDay, hostile }) {
       await client.query(`INSERT INTO app.supplier_fact_proposal(id,tenant_id,job_id,document_id,document_version_id,revision,parser_version,
         source_hash,document_type,quantity_decimal,unit_price_pence,net_pence,source_page,span_start,span_end,source_region,issues)
         VALUES($1,$2,$3,$4,$5,1,'fixture.v1',$6,'invoice',1,4599,4599,1,0,1,'line 1','[]')`, [proposal, DEMO_TENANT_ID, job, id, version, hash]);
+      revisions[id] = randomUUID();
       await client.query(`INSERT INTO app.supplier_fact_revision(id,tenant_id,job_id,document_id,proposal_id,command_id,revision,actor_ref,
         document_type,quantity_decimal,unit_price_pence,net_pence,origin,payload_hash) VALUES($1,$2,$3,$4,$5,$6,1,'system:df11-fixture',
-        'invoice',1,4599,4599,'source',$7)`, [randomUUID(), DEMO_TENANT_ID, job, id, proposal, randomUUID(), hash]);
+        'invoice',1,4599,4599,'source',$7)`, [revisions[id], DEMO_TENANT_ID, job, id, proposal, randomUUID(), hash]);
     }
+    await client.query(`INSERT INTO app.supplier_bill_supersession(id,tenant_id,job_id,command_id,revision,original_fact_revision_id,
+      replacement_fact_revision_id,confirmed_reduction_pence,actor_ref,subject_ref,payload_hash,audit_event_id)
+      VALUES($1,$2,$3,$4,1,$5,$6,0,'system:df11-fixture',$7,$8,$9)`, [randomUUID(), DEMO_TENANT_ID, job, randomUUID(),
+      revisions[ids.replaced], revisions[ids.bill], ids.replaced, "b".repeat(64), randomUUID()]);
     await client.query("COMMIT");
   } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
-  return { ...ids, number, reversalDay: (await admin.query(
+  return { ...ids, number, creditNumber, reversalDay: (await admin.query(
     "SELECT to_char((created_at AT TIME ZONE 'Europe/London')::date, 'YYYY-MM-DD') AS day FROM app.customer_payment_reversal WHERE id = $1",
     [ids.reversal])).rows[0].day };
 }
@@ -10875,12 +10888,15 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
   const live = async localPart => ({ draftJob: (await pxLiveJob(undefined, undefined, localPart)).jobId, ...await signIn(localPart) });
   const firmA = await live("builder");
   const firmB = await live("second-builder");
-  const a = await df11Money(firmA.draftJob, { invoiceDay: "2026-11-03", paidDay: "2026-11-09", billDay: "2026-11-04", hostile });
-  const b = await df11Money(firmB.draftJob, { invoiceDay: "2026-11-05", paidDay: "2026-11-10", billDay: "2026-11-06", hostile: "Fictional B" });
+  const a = await df11Money(firmA.draftJob, { invoiceDay: "2026-11-03", paidDay: "2026-11-09", billDay: "2026-11-04",
+    creditDay: "2026-11-20", hostile });
+  const b = await df11Money(firmB.draftJob, { invoiceDay: "2026-11-05", paidDay: "2026-11-10", billDay: "2026-11-06", creditDay: "2026-11-21",
+    hostile: "Fictional B" });
   const download = async (cookies, kind, format, from = "2026-11-01", to = "2026-11-30") => {
     const response = await request(`/api/v2-backend/accounts/export?${new URLSearchParams({ kind, format, from, to })}`, { cookies });
+    const leftOut = response.headers.get("x-left-out");
     return { status: response.status, type: response.headers.get("content-type"), disposition: response.headers.get("content-disposition"),
-      text: await response.text() };
+      leftOut: leftOut === null ? null : JSON.parse(decodeURIComponent(leftOut)), text: await response.text() };
   };
   const writes = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.audit_event) AS audit,
     (SELECT count(*)::int FROM app.command_receipt) AS receipts, (SELECT count(*)::int FROM app.action_outbox) AS outbox`)).rows[0];
@@ -10893,8 +10909,16 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
   assert.ok(invoices.text.includes(`"${a.number}"`), "firm A's own invoice is in its file");
   assert.ok(invoices.text.includes('"03/11/2026"') && invoices.text.includes('"1000.00"') && invoices.text.includes('"200.00"'));
   assert.ok(!invoices.text.includes(b.number), "firm B's invoice is never in firm A's file");
+  // The part credit is its own negative row in the Xero file, so sales and VAT aren't overstated.
+  const creditLine = invoices.text.split("\r\n").find(line => line.includes(`"${a.creditNumber}"`));
+  assert.ok(creditLine?.includes('"20/11/2026"') && creditLine.includes('"-250.00"') && creditLine.includes('"-50.00"'), creditLine);
+  assert.ok(!invoices.text.includes(b.creditNumber));
   const theirs = await download(firmB.cookies, "invoices", "quickbooks");
   assert.ok(theirs.text.includes(`"${b.number}"`) && !theirs.text.includes(a.number), "and the other way round");
+  // QuickBooks can't import credits from a file: its file leaves the credit out and names it, for entering by hand.
+  assert.ok(!theirs.text.includes(b.creditNumber));
+  assert.deepEqual(theirs.leftOut, [{ kind: "credit_note", number: b.creditNumber, date: "2026-11-21", netPence: "-25000" }]);
+  assert.deepEqual(invoices.leftOut, []);
 
   const payments = await download(firmA.cookies, "payments", "xero", "2026-11-01", a.reversalDay > "2026-11-30" ? a.reversalDay : "2026-11-30");
   assert.equal(payments.status, 200, payments.text);
@@ -10908,7 +10932,8 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
 
   const bills = await download(firmA.cookies, "bills", "xero");
   const billLines = bills.text.split("\r\n").filter(line => line.includes("B-"));
-  assert.deepEqual(billLines.map(line => line.split('","')[1]), [`B-${a.bill.slice(0, 6)}`], "only the confirmed, ready bill");
+  assert.deepEqual(billLines.map(line => line.split('","')[1]), [`B-${a.bill.slice(0, 6)}`],
+    "only the confirmed, ready bill: not the held, the unconfirmed or the replaced one");
   assert.ok(billLines[0].startsWith(`"'=HYPERLINK(""http://df11.invalid"")"`), "the supplier name can't run as a formula");
   assert.ok(billLines[0].includes('"45.99"'));
   assert.doesNotMatch(bills.text, formulaCell);
