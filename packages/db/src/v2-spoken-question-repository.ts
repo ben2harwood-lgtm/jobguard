@@ -116,7 +116,8 @@ export class SpokenQuestionRepository {
         const answers = reviewAnswers(texts, reviewed.filter(row => row.proposalId === proposal.proposalId));
         questions.forEach((_, index) => {
           const stored = spokenQuestionAt(questions, index);
-          if (!stored || closed.has(`${proposal.proposalId}:${index}`)) return;
+          // A question past the 200 a command can name (pre-review P3) is never offered, so no row is stuck on screen.
+          if (!stored || index > 199 || closed.has(`${proposal.proposalId}:${index}`)) return;
           const span = spokenSpan(stored, proposal.sourceId, proposal.sourceText);
           offers.push({ proposalId: proposal.proposalId, captureId: proposal.captureId, questionIndex: index,
             question: texts[index]!, reviewAnswer: answers[index] ?? null,

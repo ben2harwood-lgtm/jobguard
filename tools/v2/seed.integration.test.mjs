@@ -6347,6 +6347,21 @@ test("V2-DF-7: a confirmed spoken quote's questions are offered, and only the bu
   assert.deepEqual((await app.openFacts.spokenOffers(job)).map(offer => offer.questionIndex), [0]);
   assert.equal(await factCount(), 1);
 
+  // Pre-review P2s: at the same moment, two different confirms, or a confirm and a set-aside, for one question:
+  // the question's lock lets exactly one through and the other is told the offer is closed.
+  const raceJob = await df7Job();
+  await raceJob.confirm();
+  const raceProposal = raceJob.saved.proposalId;
+  const settle = async runs => (await Promise.allSettled(runs)).map(result => result.status === "fulfilled" ? "ok" : result.reason.code).sort();
+  assert.deepEqual(await settle([raceJob.app.openFacts.command(raceJob.saved.jobId, df7Confirm(raceProposal, 0)),
+    raceJob.app.openFacts.command(raceJob.saved.jobId, df7Confirm(raceProposal, 0))]), ["OPEN_FACT_OFFER_CLOSED", "ok"]);
+  assert.deepEqual(await settle([raceJob.app.openFacts.command(raceJob.saved.jobId, df7Confirm(raceProposal, 1)),
+    raceJob.app.openFacts.dismissSpoken(raceJob.saved.jobId, df7Dismiss(raceProposal, 1))]), ["OPEN_FACT_OFFER_CLOSED", "ok"]);
+  const raced = (await admin.query(`SELECT (SELECT count(*)::int FROM app.v2_open_fact WHERE job_id = $1) AS facts,
+    (SELECT count(*)::int FROM app.v2_spoken_question_dismissal WHERE job_id = $1) AS dismissals`, [raceJob.saved.jobId])).rows[0];
+  assert.equal(raced.facts + raced.dismissals, 2);
+  assert.deepEqual((await raceJob.app.openFacts.spokenOffers(raceJob.saved.jobId)).map(offer => offer.questionIndex), [2]);
+
   // The chain names references only: never the question or the words said.
   const logged = await df7Events(job, "v2_open_fact.log");
   assert.equal(logged.length, 1);
