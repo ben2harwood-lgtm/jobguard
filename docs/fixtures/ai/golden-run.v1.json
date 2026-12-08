@@ -8,17 +8,18 @@
   "implementationSha256": {
     "packages/core/src/capture.ts": "89641a92fbc0fd2bef328a8534dc523472ac31fc23827b07115bf422a7c645cf",
     "packages/ai/src/capture.ts": "febb8a6c3a8a8328ff8d6742cf63ab5e9b1148c057c902ab3a63a4b9aa36c3dc",
-    "packages/ai/src/capture-fixture-parser.ts": "b31113fe27dbfd6a93cbdebd96641cb00b161eb280116552085556cfac534116",
+    "packages/ai/src/capture-fixture-parser.ts": "929d0ecd2dc412b2f3b9367cf43da45433ebfe915119d3906bd4aa4aacbf7a2b",
     "packages/ai/src/room-words.ts": "dc9b3f98bdc90738001472cb2104d763ac564a030f40016752982327031f8c10",
     "packages/ai/src/named-price-recap.ts": "b57f6aa7822f948759eb432735aa02c33b7666b3e8412c311633266fdfefc925",
     "packages/ai/src/conversation-open-work.ts": "a68419bdb97362d36276c0ca290008dfd84dae4b7ebf63126e11c676a0e1e21f",
     "packages/ai/src/field-price-recap.ts": "451b8a8a06feeeb0526f897e3b8356334c6334c34f90b755ab34f85ab14b5f2a",
+    "packages/ai/src/rate-basis-holds.ts": "0b295fe07e66b4510b91838621fec9d87a368358b374f3f0aaf5e3a50e60b6fb",
     "packages/ai/src/fixture-provider.ts": "c4b11ef40797f2dfd3ced96cad708e1f450e42e055f3af1d7a1fcb5565573d1d",
     "packages/ai/src/gateway.ts": "f123bc0a187e12f2ed7b512c36aba40fe6d0bb69a1d1af3487552b44edcd7c66",
     "packages/ai/src/types.ts": "5ec490f7e93cecadb3c6e672beb9eebf23e53f2acaf99bfde83e5f585b4b0911",
     "packages/ai/src/capture-evaluation.ts": "4bcecbf1c87f34dcc7e4d3d13dfeae069d31aad2e22201b7b1ef85d5b5f20eaf",
     "packages/ai/src/evaluation-runner.ts": "e4b9cdb8f6f51cd1e3eff4f5338dd5f09aedc081e0c7150fcb77d1cd5fefb65a",
-    "packages/ai/src/golden-run-record.ts": "f9c8ef88542eb4306d2e02bbded90641a7589ea7fd2e9fc29f3a92f7eb75e6c9"
+    "packages/ai/src/golden-run-record.ts": "2d5475823e131ddccc11a8011b93e97c6ca2c29b98187e12b2f49dd93c729933"
   },
   "schema": "jobguard-capture-evaluation/1",
   "status": "PASS",
