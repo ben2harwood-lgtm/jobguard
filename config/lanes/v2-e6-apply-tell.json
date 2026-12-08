@@ -5,7 +5,7 @@
       "branches": [
         "codex/sandbox/v2-e6-apply-tell"
       ],
-      "note": "RED Q108 V2-E6 apply and tell. Applying the afternoon check's swap moves the two plan tasks, makes each affected trade's crew brief again once and asks the customer one access question through E2's reply link (local catcher only), all in one transaction with a swap record. A retry with the same command id returns the first outcome. Migration 2190 (append-only, firm-locked). Base v2/main. Local V2 only.",
+      "note": "RED Q108 V2-E6 apply and tell. Applying the afternoon check's swap moves the two plan tasks, makes each affected trade's crew brief again once and asks the customer one access question through E2's reply link (local catcher only), all in one transaction with a swap record. A retry with the same command id returns the first outcome. Migration 2216 (append-only, firm-locked). Base v2/main. Local V2 only.",
       "allow": [
         "packages/db/migrations/2190_v2_swap_tell.sql",
         "packages/db/migration-notes/2190_v2_swap_tell.md",

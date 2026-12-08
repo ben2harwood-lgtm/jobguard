@@ -1,4 +1,4 @@
-// V2-E6 (migration 2190): firm A/B proof for the applied-swap record.
+// V2-E6 (migration 2216): firm A/B proof for the applied-swap record.
 import { registerFirmChecks } from "./checks-lib.mjs";
 
 export const families = { "v2 swap tell": [["app.v2_swap_tell", "job_id"]] };
