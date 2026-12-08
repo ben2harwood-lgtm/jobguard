@@ -1,5 +1,5 @@
 {
-  "migration": "0804_access_removal_claim.sql",
+  "migration": "0805_access_removal_claim.sql",
   "lp0": [
     {
       "section": "routines",
