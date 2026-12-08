@@ -39,6 +39,13 @@ describe("XM-1 a price whose basis is unsettled stays open", () => {
     ["years of warranty", "Fit new boiler £2,400, there's ten years warranty."],
     ["others already there", "Fit new radiator £310, there's three of them in the house already, just this one."],
     ["steps up to the room", "Fit new toilet £150, and there's six steps up to the bathroom."],
+    // #1351 pre-review B P2s.
+    ["double check", "Fit new toilet £150, I'll double check it on Sunday."],
+    ["twice as how often", "Fit new toilet £150, I'll pop back twice at the weekend."],
+    ["a weekday settled", "Fit new toilet £150, Sunday rate is double but we're doing it Tuesday."],
+    ["midweek", "Plastering the back bedroom four hundred and fifty pounds. Weekend rate is double, but I'm doing it midweek."],
+    ["a weekend rate only if asked", "Replace the basin tap upstairs, ninety pounds. Same again for the cloakroom but if they want Saturday the weekend rate is double."],
+    ["minutes of driving", "Fit new toilet £150, there's twenty two minutes drive."],
   ])("%s keeps its price", (_name, text) => {
     expect(questions(text).some(question => /for each one or for all|different rate|hourly rate follows/u.test(question))).toBe(false);
   });
@@ -50,6 +57,7 @@ describe("XM-1 questions stay inside the 500-character cap (#1351 pre-review A, 
   it.each([
     [`${work} ${money}, double on a Sunday and the customer says Sunday is probably the only day they can do because of work and the kids.`],
     [`${work} ${money}, that's for the call-out which includes the first hour, then forty five an hour after that until it's done properly`],
+    [`${work} nineteen thousand nine hundred and ninety-nine pounds and ninety-nine pence, double on a Sunday and the customer says Sunday is probably the only day they can do it because of work.`],
     [`${work} ${money}, there's twenty two of them, and that is all for the back bedroom wall and nothing else at all for now.`],
   ])("%s", async text => {
     const asked = questions(text);

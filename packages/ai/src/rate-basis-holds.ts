@@ -17,8 +17,12 @@ const countAfter = new RegExp(`^\\s*(?:pounds?|quid)?\\s*[,;:-]?\\s*(?:(?:and|bu
 // A price for one ("each", "a metre", "per door") is a rate, which the readers already handle.
 const perAfter = /^\s*(?:pounds?|quid)?\s*(?:each|apiece|a\s+piece|per\b|an?\s+(?!hour\b)[\p{L}]+\b(?!\s+(?:job|day))|the\s+(?:metre|meter|m|square|door|unit|one|length|roll))/iu;
 const multiplierDay = "(?:sunday|saturday|weekend|bank\\s+holiday|evening|night|out[\\s-]+of[\\s-]+hours|overtime)s?";
-const multiplierWord = "(?:double|twice|triple|treble|time\\s+and\\s+a\\s+half|half\\s+as\\s+much\\s+again|plus\\s+(?:fifty|\\d+)\\s*(?:per\\s*cent|%))";
+// "twice" alone is how often ("pop back twice at the weekend"), and "double check", "double glazing" and the like are not a rate.
+const multiplierWord = "(?:double(?![\\s-]+(?:check|checking|checked|glaz\\w*|sockets?|beds?|doors?|sided|skin|socket|back|up|coat|coats|time))|triple|treble|time\\s+and\\s+a\\s+half|twice\\s+(?:the|as\\s+much|that)|half\\s+as\\s+much\\s+again|plus\\s+(?:fifty|\\d+)\\s*(?:per\\s*cent|%))";
 const multiplier = new RegExp(`\\b${multiplierWord}\\b[^.!?]{0,60}?\\b${multiplierDay}\\b|\\b${multiplierDay}\\s+(?:rate|price|work)\\b[^.!?]{0,40}?\\b${multiplierWord}\\b`, "iu");
+// "Sunday rate is double but we're doing it Tuesday", "I'm doing it midweek", "if they want Saturday the weekend rate is double":
+// the day is settled on an ordinary rate, or the higher rate is only a condition, so the said price stands.
+const ordinaryDay = /\b(?:doing|booked|booking|coming|starting|do)\s+(?:it\s+|in\s+)?(?:on\s+(?:a\s+|the\s+)?)?(?:monday|tuesday|wednesday|thursday|friday|weekday|midweek)s?\b|\bon\s+the\s+(?:monday|tuesday|wednesday|thursday|friday)\b|\bmidweek\b|\b(?:on\s+a\s+)?weekday\s+(?:it\s+is|then|it['’]s)\b|\bnot\s+doing\s+it\s+(?:then|at\s+the\s+weekend|on\s+a\s+(?:sunday|saturday))\b|\bif\s+(?:they|she|he|you|the\s+customer)\s+(?:want|wants|fancy|fancies|need|needs|go\s+for|goes\s+for)\b/iu;
 const hourlyThen = new RegExp(`^[^.!?]{0,90}?\\bthen\\s+(?:£\\s?\\d[\\d,.]*|\\d[\\d,.]*|${word}(?:[\\s-]+${word}){0,3})\\s*(?:pounds?|quid)?\\s*(?:an?|per)\\s+hour\\b`, "iu");
 const callOut = /\b(?:call[\s-]?outs?|first\s+hour)\b/iu;
 
@@ -55,7 +59,7 @@ export function rateBasisHolds(text: string, readAmounts: (value: string) => Amo
     let question: string | null = null;
     if (countAfter.test(after)) {
       question = fitQuestion(said, `”. Is ${money} for each one or for all of them? Confirm before quoting.`);
-    } else if (multiplier.test(until) || multiplierBefore) {
+    } else if ((multiplier.test(until) || multiplierBefore) && !ordinaryDay.test(text.slice(sentenceStart, Math.min(text.length, end + 200)))) {
       question = fitQuestion(said, `”. A different rate (such as double for a weekend) was said, so ${money} is not kept as the price. Confirm the price before quoting.`);
     } else if (hourlyThen.test(after) && callOut.test(text.slice(sentenceStart, end + 90))) {
       question = fitQuestion(said, `”. An hourly rate follows the call-out, so ${money} is not kept as the whole price. Confirm the total before quoting.`);
