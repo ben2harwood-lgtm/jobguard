@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 
 /**
- * Q131 SQ-XCHK: the shared daily AI spend counter (V2 migration 2214). Each call is its own short
+ * Q131 SQ-XCHK: the shared daily AI spend counter (V2 migration 2221). Each call is its own short
  * transaction, so no model call ever runs inside one. Amounts are micro-US-dollars.
  */
 export class AiSpendLedger {

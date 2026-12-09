@@ -5,7 +5,7 @@
       "branches": [
         "claude/q131-jqx6zw"
       ],
-      "note": "RED (AI gateway, spending path). Q131 / SQ-XCHK: a second, model-read opinion on spoken-quote money that can only clear a saved price and add a code-written question; it never sets, moves or confirms a figure. Off by default (JOBGUARD_SQ_XCHK=on plus JOBGUARD_SQ_XCHK_KEY), practice tenant in synthetic_demo only, per-day spend cap, and any failure keeps the reader's proposal. Not switched on until Ben's own go. V2 migration 2214: a shared daily spend counter in control_plane, reached only through reserve/settle definers.",
+      "note": "RED (AI gateway, spending path). Q131 / SQ-XCHK: a second, model-read opinion on spoken-quote money that can only clear a saved price and add a code-written question; it never sets, moves or confirms a figure. Off by default (JOBGUARD_SQ_XCHK=on plus JOBGUARD_SQ_XCHK_KEY), practice tenant in synthetic_demo only, per-day spend cap, and any failure keeps the reader's proposal. Not switched on until Ben's own go. V2 migration 2221: a shared daily spend counter in control_plane, reached only through reserve/settle definers.",
       "test": "packages/ai/src/spoken-cross-check.test.ts",
       "allow": [
         "packages/ai/src/spoken-cross-check.ts",
@@ -14,8 +14,8 @@
         "apps/api/src/capture/cross-check-live.ts",
         "apps/api/src/capture/cross-check-live.test.ts",
         "apps/api/src/capture/capture.application.ts",
-        "tools/v2/migrations/2214_v2_ai_spend_day.sql",
-        "tools/v2/migration-proofs/2214_v2_ai_spend_day.json",
+        "tools/v2/migrations/2221_v2_ai_spend_day.sql",
+        "tools/v2/migration-proofs/2221_v2_ai_spend_day.json",
         "tools/v2/bootstrap.mjs",
         "packages/db/src/ai-spend-repository.ts",
         "packages/db/src/index.ts"

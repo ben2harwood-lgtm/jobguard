@@ -9,7 +9,7 @@ const saved = { ...process.env };
 afterEach(() => { process.env = { ...saved }; });
 
 const reply = (answer: unknown, status = 200, stop = "end_turn") => async () => new Response(JSON.stringify({ stop_reason: stop, usage: { input_tokens: 1000, output_tokens: 100 }, content: [{ type: "text", text: JSON.stringify(answer) }] }), { status });
-/** An in-memory stand-in for the 2214 counter, with the same reserve/settle rules. */
+/** An in-memory stand-in for the 2221 counter, with the same reserve/settle rules. */
 function memoryLedger() {
   const book = { reserved: 0, spent: 0, calls: [] as [string, number, number][] };
   const ledger: SpendLedger = {

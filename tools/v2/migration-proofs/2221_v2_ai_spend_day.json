@@ -1,5 +1,5 @@
 {
-  "migration": "tools/v2/migrations/2214_v2_ai_spend_day.sql",
+  "migration": "tools/v2/migrations/2221_v2_ai_spend_day.sql",
   "scope": "Dedicated local V2 bootstrap only; absent from shared migrate()",
   "tables": ["control_plane.v2_ai_spend_day"],
   "required": {

@@ -88,7 +88,7 @@ export async function crossCheckCapture(proposal: JobRecordProposal, transcript:
     const cap = dailyCapMicroUsd();
     const outcome = await runCrossCheck(proposal, transcript, model, {
       enabled, tenantId, practiceTenantId: DEMO_TENANT_ID, environment: process.env.JOBGUARD_ENV,
-      // The shared counter (V2 migration 2214) holds the cap across every process that runs capture.
+      // The shared counter (V2 migration 2221) holds the cap across every process that runs capture.
       reserve: worst => ledger().reserve(worst, cap),
       settle: (day, worst, actual) => ledger().settle(day, worst, actual),
       timeoutMs: 30_000,
