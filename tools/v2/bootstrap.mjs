@@ -143,8 +143,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2217_v2_walk_record.sql", import.meta.url), "utf8"));
   // V2-E6: the applied-swap record (2220), after E2 whose reply request it makes.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2220_v2_swap_tell.sql", import.meta.url), "utf8"));
-  // V2-D4 crew-brief job-row lock (2219): a firm-checked FOR SHARE definer for brief generation.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2219_v2_job_share_lock.sql", import.meta.url), "utf8"));
+  // V2-D4 crew-brief job-row lock (2227): a firm-checked FOR SHARE definer for brief generation.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2227_v2_job_share_lock.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
