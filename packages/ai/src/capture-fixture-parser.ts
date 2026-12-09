@@ -1864,6 +1864,12 @@ function sameUnit(unit: string, perWord: string): boolean {
   return [a, `${a}s`, `${a}es`].includes(b) || [`${b}s`, `${b}es`].includes(a);
 }
 
+const QUESTION_MAX = 500;
+function capQuestion(value: string): string {
+  if (value.length <= QUESTION_MAX) return value;
+  const high = value.charCodeAt(QUESTION_MAX - 2), end = high >= 0xd800 && high <= 0xdbff ? QUESTION_MAX - 2 : QUESTION_MAX - 1;
+  return `${value.slice(0, end)}…`;
+}
 /** Structured synthetic recipe parser, NOT a live model or natural-language
  * accuracy claim. JOB:/ITEM: records are inert data. No code, URL or commercial
  * action in a record is evaluated. Additional grammar is opt-in QTY:/UNIT:/RATE:.
@@ -1897,8 +1903,10 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     span: { sourceId, sourceVersion: 1 as const, start, end: start + length },
   });
   const defaulted = (note: string) => ({ kind: "defaulted" as const, note });
-  const question = (value: string) => ({ question: {
-    value, provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" },
+  // #1346 review: every question fits the 500-character cap whatever row words it quotes ("£150 deposit", paid notes,
+  // run-together words, VAT notes); a longer one is cut with an ellipsis rather than failing the save.
+  const question = (said: string) => ({ question: {
+    value: capQuestion(said), provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" },
   } });
   const questions: JobRecordProposal["questions"] = [question(items.length
     ? "Confirm disposal and waste allowance" : "Check this line. Use Split to make separate work items, then edit and accept each one.")];
@@ -1995,7 +2003,7 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
         if (!rate && !chunk.correction && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole && !squareRate) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
-        if (rate && after.trim() && chunk.pricedScopeStart === undefined && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
+        if (rate && after.trim() && chunk.pricedScopeStart === undefined && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 440)}; confirm what the stated amount includes.`));
         // RT-FIX-21 P1-2: a price said including VAT is gross; it is never kept as a net rate.
         // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
         const gross = rate ? grossVat.exec(after) ?? (grossVatBefore.test(chunk.value.slice(0, rate.at)) || allPricesGross.test(text) ? { index: 0 } : null) : null;
