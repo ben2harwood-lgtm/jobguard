@@ -68,6 +68,8 @@ beforeAll(async () => {
         "_v2_diary_share.sql",
         // V2-G1 snag list and register, provisioned by the V2 bootstrap.
         "_v2_snag_list.sql", "_v2_snag_register.sql",
+        // V2-DF-7 spoken-quote questions, provisioned by the V2 bootstrap after E1.
+        "_v2_open_fact_spoken_quote.sql",
         // V2-DF-12 keeping and deleting job data, provisioned by the V2 bootstrap.
         "_v2_data_keeping.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
@@ -104,6 +106,8 @@ beforeAll(async () => {
   // V2-DV1: the diary share table stays absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.v2_diary_share') AS share")).rows[0].share).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_fact_reminder') AS reminder, to_regclass('app.v2_fact_reminder_run') AS run")).rows[0]).toEqual({ reminder: null, run: null });
+  // V2-DF-7: the set-aside table stays absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_spoken_question_dismissal') AS dismissal")).rows[0].dismissal).toBeNull();
   // V2-DF-12: the keeping tables stay absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.v2_job_keeping') AS keeping, to_regclass('app.v2_saved_words_erasure') AS erasure")).rows[0]).toEqual({ keeping: null, erasure: null });
 }, 60000);

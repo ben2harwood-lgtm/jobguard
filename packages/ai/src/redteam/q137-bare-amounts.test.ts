@@ -88,11 +88,17 @@ describe("Q137 speed at the input limit", () => {
     ["commas and spaces", fill(", ")],
   ])("%s", (_name, text) => {
     for (const read of [parseCaptureFixture, readSpokenJob]) {
-      const start = performance.now();
-      try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
-      expect(performance.now() - start).toBeLessThan(1_000);
+      // Best of three with headroom: ~0.45 s locally for the slowest shape, but one read on a loaded CI runner took 2.2 s.
+      // A quadratic scan of 50,000 characters takes many seconds on every attempt.
+      let best = Number.POSITIVE_INFINITY;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const start = performance.now();
+        try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
+        best = Math.min(best, performance.now() - start);
+      }
+      expect(best).toBeLessThan(2_000);
     }
-  });
+  }, 60_000);
 });
 
 // Q136-F1 (mishearing pack): a recogniser's "and" heard as "in" or "'n'" leaves the number read in part, so the row

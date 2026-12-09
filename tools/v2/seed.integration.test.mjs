@@ -6678,6 +6678,141 @@ test("audit-chain: packages/db/src/v2-fact-reminder-repository.ts#FactReminderRe
   await replyChain(context.tenantId);
 });
 
+// V2-DF-7 (Q138, migration 2212): questions from a confirmed spoken quote are offered as draft open facts.
+// The builder confirms each one (an E1 log with a source) or sets it aside; nothing is created by itself.
+const df7Said = "Fit six doors for £600 including handles. Paint the hall for £300.";
+async function df7Job() {
+  const owner = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const captureId = randomUUID();
+  const saved = await app.capture.create({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId,
+    fixtureId: "v2-df7-spoken-questions", source: { kind: "text", text: df7Said } });
+  const questions = saved.proposal.questions.map(({ question }, index) => ({ id: randomUUID(), question: question.value,
+    blocking: true, disposition: "answered", answer: index === 0 ? "Skip on the drive, customer to confirm" : "Checked on site" }));
+  const review = await app.capture.save(saved.jobId, { contractVersion: "proposal_review_command_v1", expectedRevision: 0,
+    review: { version: "proposal_review_v1", jobId: saved.jobId, proposalId: saved.proposalId, reviewId: saved.reviewId, revision: 0,
+      questions, lines: saved.proposal.lines.map(line => ({ id: line.id, scopeItemId: line.scopeItemId, origin: "proposal",
+        description: line.description.value, room: "Hall", category: /door/iu.test(line.description.value) ? "Joinery" : "Decorating",
+        quantity: line.quantity.value, unit: line.unit.value, unitPricePence: line.unitPricePence.value, disposition: "accepted",
+        dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: line.sourceExcerpt })) } });
+  return { owner, app, captureId, saved, confirm: () => app.capture.confirm(saved.jobId, {
+    contractVersion: "proposal_review_confirm_v1", commandId: randomUUID(), expectedRevision: review.review.revision }) };
+}
+const df7Confirm = (proposalId, questionIndex, fields = {}) => logFact({ owner: { kind: "customer" }, neededBy: "2026-12-18",
+  detail: { kind: "customer_choice", question: "Which door handles?", mayChangePrice: true },
+  source: { kind: "spoken_quote", proposalId, questionIndex }, ...fields });
+const df7Dismiss = (proposalId, questionIndex, commandId = randomUUID()) =>
+  ({ version: "v2-spoken-question-command.v1", action: "dismiss", commandId, proposalId, questionIndex });
+const df7Events = async (job, type) => (await admin.query(`SELECT actor_ref AS "actorRef", payload FROM app.audit_event
+  WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = $2 ORDER BY sequence`, [job, type])).rows;
+let df7Fixture;
+
+test("V2-DF-7: a confirmed spoken quote's questions are offered, and only the builder's press adds or sets one aside", async () => {
+  const { owner, app, captureId, saved, confirm } = await df7Job();
+  const job = saved.jobId, proposalId = saved.proposalId;
+  const factCount = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_open_fact WHERE job_id = $1", [job])).rows[0].n;
+  // Nothing is offered before the review is confirmed, and confirming it creates no fact.
+  assert.deepEqual(await app.openFacts.spokenOffers(job), []);
+  await confirm();
+  assert.equal(await factCount(), 0);
+  const offers = await app.openFacts.spokenOffers(job);
+  assert.deepEqual(offers.map(offer => [offer.proposalId, offer.captureId, offer.questionIndex, offer.question]),
+    saved.proposal.questions.map(({ question }, index) => [proposalId, captureId, index, question.value]));
+  assert.equal(offers.length, 3);
+  assert.equal(offers[0].reviewAnswer, "Skip on the drive, customer to confirm");
+  assert.equal(offers[0].said, null);
+  assert.deepEqual(offers[2].said, { start: 0, end: 13, text: "Fit six doors" });
+  assert.equal(df7Said.slice(offers[2].said.start, offers[2].said.end), "Fit six doors");
+  assert.equal(await factCount(), 0);
+
+  // Confirm: an exact retry, even at the same moment, is one fact with one audit event.
+  const add = df7Confirm(proposalId, 2);
+  const [first, again] = await Promise.all([app.openFacts.command(job, add), app.openFacts.command(job, add)]);
+  assert.deepEqual(again, first);
+  assert.deepEqual(await app.openFacts.command(job, add), first);
+  await assert.rejects(app.openFacts.command(job, { ...add, neededBy: "2026-12-19" }), { code: "OPEN_FACT_COMMAND_CONFLICT" });
+  await assert.rejects(app.openFacts.command(job, df7Confirm(proposalId, 2)), { code: "OPEN_FACT_OFFER_CLOSED" });
+  await assert.rejects(app.openFacts.dismissSpoken(job, df7Dismiss(proposalId, 2)), { code: "OPEN_FACT_OFFER_CLOSED" });
+  const [fact] = await app.openFacts.read(job, { ...factQuery, factId: add.commandId });
+  assert.equal(fact.source, "spoken_quote");
+  assert.deepEqual(fact.spokenSource, { proposalId, captureId, questionIndex: 2, span: { start: 0, end: 13 } });
+  assert.deepEqual(fact.detail, add.detail);
+  assert.deepEqual([fact.owner, fact.neededBy, fact.status, fact.version], [{ kind: "customer" }, "2026-12-18", "open", 1]);
+  // It is an ordinary open question: the replies card can ask for it.
+  assert.ok((await app.factReplies.read(job)).facts.some(entry => entry.id === add.commandId));
+
+  // Refused: not a customer choice, a question that isn't there, or another job's proposal.
+  await assert.rejects(app.openFacts.command(job, df7Confirm(proposalId, 0, { detail: { kind: "access", need: "Side gate" } })),
+    { code: "OPEN_FACT_INVALID_COMMAND" });
+  await assert.rejects(app.openFacts.command(job, df7Confirm(proposalId, 3)), { code: "OPEN_FACT_REFERENCE_INVALID" });
+  const { rows: [elsewhere] } = await admin.query("SELECT id FROM app.job_record_proposal WHERE job_id = $1 LIMIT 1", [jobId]);
+  await assert.rejects(app.openFacts.command(job, df7Confirm(elsewhere.id, 0)), { code: "OPEN_FACT_REFERENCE_INVALID" });
+  await assert.rejects(app.openFacts.dismissSpoken(job, df7Dismiss(elsewhere.id, 0)), { code: "OPEN_FACT_REFERENCE_INVALID" });
+  await assert.rejects(app.openFacts.dismissSpoken(job, { ...df7Dismiss(proposalId, 1), questionIndex: 200 }), { code: "OPEN_FACT_INVALID_COMMAND" });
+
+  // Set aside: exact retries are one row; a changed retry conflicts; the question can't then be added.
+  const aside = df7Dismiss(proposalId, 1);
+  const [put, putAgain] = await Promise.all([app.openFacts.dismissSpoken(job, aside), app.openFacts.dismissSpoken(job, aside)]);
+  assert.deepEqual(putAgain, put);
+  assert.deepEqual([put.proposalId, put.questionIndex, put.commandId], [proposalId, 1, aside.commandId]);
+  await assert.rejects(app.openFacts.dismissSpoken(job, { ...aside, questionIndex: 0 }), { code: "OPEN_FACT_COMMAND_CONFLICT" });
+  await assert.rejects(app.openFacts.dismissSpoken(job, df7Dismiss(proposalId, 1)), { code: "OPEN_FACT_OFFER_CLOSED" });
+  await assert.rejects(app.openFacts.command(job, df7Confirm(proposalId, 1)), { code: "OPEN_FACT_OFFER_CLOSED" });
+  assert.deepEqual((await app.openFacts.spokenOffers(job)).map(offer => offer.questionIndex), [0]);
+  assert.equal(await factCount(), 1);
+
+  // Pre-review P2s: at the same moment, two different confirms, or a confirm and a set-aside, for one question:
+  // the question's lock lets exactly one through and the other is told the offer is closed.
+  const raceJob = await df7Job();
+  await raceJob.confirm();
+  const raceProposal = raceJob.saved.proposalId;
+  const settle = async runs => (await Promise.allSettled(runs)).map(result => result.status === "fulfilled" ? "ok" : result.reason.code).sort();
+  assert.deepEqual(await settle([raceJob.app.openFacts.command(raceJob.saved.jobId, df7Confirm(raceProposal, 0)),
+    raceJob.app.openFacts.command(raceJob.saved.jobId, df7Confirm(raceProposal, 0))]), ["OPEN_FACT_OFFER_CLOSED", "ok"]);
+  assert.deepEqual(await settle([raceJob.app.openFacts.command(raceJob.saved.jobId, df7Confirm(raceProposal, 1)),
+    raceJob.app.openFacts.dismissSpoken(raceJob.saved.jobId, df7Dismiss(raceProposal, 1))]), ["OPEN_FACT_OFFER_CLOSED", "ok"]);
+  const raced = (await admin.query(`SELECT (SELECT count(*)::int FROM app.v2_open_fact WHERE job_id = $1) AS facts,
+    (SELECT count(*)::int FROM app.v2_spoken_question_dismissal WHERE job_id = $1) AS dismissals`, [raceJob.saved.jobId])).rows[0];
+  assert.equal(raced.facts + raced.dismissals, 2);
+  assert.deepEqual((await raceJob.app.openFacts.spokenOffers(raceJob.saved.jobId)).map(offer => offer.questionIndex), [2]);
+
+  // The chain names references only: never the question or the words said.
+  const logged = await df7Events(job, "v2_open_fact.log");
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].actorRef, `membership:${owner.membershipId}`);
+  assert.deepEqual(ownReferences(logged[0]), { commandId: add.commandId, factId: add.commandId, factVersion: "1", status: "open",
+    kind: "customer_choice", source: "spoken_quote", proposalId, questionIndex: "2" });
+  const set = await df7Events(job, "v2_spoken_question.dismiss");
+  assert.equal(set.length, 1);
+  assert.deepEqual(ownReferences(set[0]), { commandId: aside.commandId, proposalId, questionIndex: "1" });
+  for (const event of [...logged, ...set]) assert.doesNotMatch(JSON.stringify(event.payload), /door|handle|hall|Fit six/iu);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await verifyTenantChain(context.tenantId);
+  df7Fixture = { owner, job, proposalId };
+});
+
+test("V2-DF-7: the Work-tab route offers and confirms for the builder, and the second firm can't read or change them", async () => {
+  const { owner, job, proposalId } = df7Fixture;
+  const listed = await json(await request(`/api/jobs/${job}/spoken-questions`, { cookies: owner.cookies }));
+  assert.equal(listed.version, "v2-spoken-questions.v1");
+  assert.deepEqual(listed.offers.map(offer => offer.questionIndex), [0]);
+  // Only a spoken-question confirm or set-aside comes through this route.
+  const plain = await json(await request(`/api/jobs/${job}/spoken-questions`, { cookies: owner.cookies,
+    body: logFact({ owner: { kind: "customer" }, neededBy: "2026-12-18", detail: { kind: "customer_choice", question: "Any?", mayChangePrice: false } }) }), 400);
+  assert.equal(plain.code, "OPEN_FACT_INVALID_COMMAND");
+  const outsider = await signIn("second-builder");
+  const other = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(other.openFacts.spokenOffers(job), { code: "NOT_FOUND" });
+  await assert.rejects(other.openFacts.command(job, df7Confirm(proposalId, 0)), { code: "NOT_FOUND" });
+  await assert.rejects(other.openFacts.dismissSpoken(job, df7Dismiss(proposalId, 0)), { code: "NOT_FOUND" });
+  const foreign = await request(`/api/jobs/${job}/spoken-questions`, { cookies: outsider.cookies });
+  assert.equal(foreign.status, 404);
+  const added = await json(await request(`/api/jobs/${job}/spoken-questions`, { cookies: owner.cookies,
+    body: df7Confirm(proposalId, 0, { detail: { kind: "customer_choice", question: "Where does the skip go?", mayChangePrice: false } }) }));
+  assert.equal(added.status, "open");
+  assert.deepEqual((await json(await request(`/api/jobs/${job}/spoken-questions`, { cookies: owner.cookies }))).offers, []);
+});
+
 // V2-DF-12 (Q143, migration 2215): a job's records and saved spoken words are kept 6 years after it ends, 12 for a
 // deed. The builder answers the deed question, can download everything held about the job, and can erase the saved
 // words only once that time is over. A quote made from spoken notes says the recording isn't kept.
