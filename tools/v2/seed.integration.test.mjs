@@ -3605,10 +3605,10 @@ test("D4: a closed job briefs no crew, and its brief counts again once the job i
   assert.equal(JSON.parse(await crewBriefs.exportInternal(jobId, "tiler")).brief.trade, "tiler");
 });
 
-// D4 (2227): runtime can't lock app.job itself, so brief generation holds the job row FOR SHARE through one checked
+// D4 (2233): runtime can't lock app.job itself, so brief generation holds the job row FOR SHARE through one checked
 // definer. A closure or a cancelled acceptance takes the row FOR UPDATE: it waits for the brief, or the brief waits
 // for it and then sees it.
-const d4Sql = readFileSync(new URL("../../packages/db/migrations/2227_v2_job_share_lock.sql", import.meta.url), "utf8");
+const d4Sql = readFileSync(new URL("../../packages/db/migrations/2233_v2_job_share_lock.sql", import.meta.url), "utf8");
 const d4Holder = () => new Pool({ connectionString: migrationUrl, max: 2 });
 // Takes the job row as the close trigger (0144) and record_quote_disposition (0723) do.
 const d4HoldJob = async db => {
@@ -3626,7 +3626,7 @@ const d4Reopen = async () => {
   if (last?.kind === "closed") await plantWorkEvent(jobId, "reopened", last.id);
 };
 
-test("D4 (2227): the job-row lock is an owner-only definer that refuses another firm's job without locking it", async () => {
+test("D4 (2233): the job-row lock is an owner-only definer that refuses another firm's job without locking it", async () => {
   const { owner } = await briefSetup();
   const catalog = async () => (await admin.query(`SELECT p.proowner::regrole::text AS owner, p.prosecdef, p.proconfig,
     p.proacl::text AS acl FROM pg_proc p WHERE p.oid = 'app.v2_job_share_lock(uuid,uuid)'::regprocedure`)).rows[0];
@@ -3634,8 +3634,8 @@ test("D4 (2227): the job-row lock is an owner-only definer that refuses another 
     acl: "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}" };
   assert.deepEqual(await catalog(), expected, "no PUBLIC, worker or shadow execute; only the runtime brief path");
   await admin.query(d4Sql);
-  assert.deepEqual(await catalog(), expected, "rerunning 2227 replaces the function in place");
-  // The definer copies app.job's v2_practice_firm rule (2135); a change to that rule must revisit 2227.
+  assert.deepEqual(await catalog(), expected, "rerunning 2233 replaces the function in place");
+  // The definer copies app.job's v2_practice_firm rule (2135); a change to that rule must revisit 2233.
   const { rows: [policy] } = await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS qual FROM pg_policy
     WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`);
   for (const part of ["practice_session_digest", "provenance", "v2_firm_owns_imported_job"]) {
@@ -3671,7 +3671,7 @@ test("D4 (2227): the job-row lock is an owner-only definer that refuses another 
     trade: "tiler", expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] }), { code: "NOT_FOUND" });
 });
 
-test("D4 (2227): brief generation waits for a closure holding the job row, then sees it and writes nothing", async () => {
+test("D4 (2233): brief generation waits for a closure holding the job row, then sees it and writes nothing", async () => {
   const { crewBriefs, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const expectedVersion = (await latest())?.version ?? 0;
@@ -3701,7 +3701,7 @@ test("D4 (2227): brief generation waits for a closure holding the job row, then 
   assert.deepEqual(await briefRows(), before, "no brief, photo or receipt for the closed job");
 });
 
-test("D4 (2227): closures racing brief generation never deadlock, and a brief either lands first or is refused", async () => {
+test("D4 (2233): closures racing brief generation never deadlock, and a brief either lands first or is refused", async () => {
   const { crewBriefs, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const holder = d4Holder();
@@ -3737,7 +3737,7 @@ test("D4 (2227): closures racing brief generation never deadlock, and a brief ei
 
 // Pre-review P2: the customer's quote page (identity.customer_portal_quote) locks the job FOR UPDATE and then the quote
 // draft FOR SHARE. Generation takes the job first too, so the two queue on the job and never hold each other's lock.
-test("D4 (2227): generation and the customer quote page take the job before the draft, so they never deadlock", async () => {
+test("D4 (2233): generation and the customer quote page take the job before the draft, so they never deadlock", async () => {
   const { crewBriefs, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const expectedVersion = (await latest())?.version ?? 0;
@@ -5029,6 +5029,7 @@ test("2135 review: a firm's job read that outlives its session's expiry returns 
   }
 });
 
+const q74bSql = readFileSync(new URL("../../packages/db/migrations/2229_v2_final_check_photo_namespace.sql", import.meta.url), "utf8");
 test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const policy = async () => (await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c
     FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`)).rows;
@@ -5044,6 +5045,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
+  // B2's 2229 widens the practice arm of USING for main's observation scope; the bootstrap runs it after 2135, so a
+  // rerun of 2106 and 2135 takes the arm back out until 2229 runs again, as it does here.
+  await admin.query(q74bSql);
   assert.deepEqual(await policy(), before);
   // K6A's 2184 adds inbound_mail to 2106's audit firm resolver, so a rerun of 2106 alone takes it back out;
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
@@ -5055,7 +5059,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   assert.equal(await hiddenRule(), hidden);
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
-  assert.deepEqual(await policy(), before, "2135 reruns without change");
+  await admin.query(q74bSql);
+  assert.deepEqual(await policy(), before, "2135 then 2229 rerun without change");
 });
 
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
@@ -12661,10 +12666,11 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   assert.equal(run.lockId, locked.id);
   const after = await app.closeOut.read(draftJob);
   assert.equal(after.lock.id, locked.id);
-  // B1 stops here: the Final Check worker can't yet read a V2 photo (B2), so the final invoice is refused, not issued.
+  // The final invoice is refused, not issued: on V2 it waits for each firm's own number run (Q150), which then
+  // brings back main's FINAL_CHECK_NOT_COMPLETE guard here.
   await assert.rejects(app.closeOut.command(draftJob, { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
     finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
-    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) }), { code: "FINAL_CHECK_NOT_COMPLETE" });
+    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) }), { code: "V2_INVOICE_NUMBERING_PENDING" });
   assert.equal((await k5bMoney(draftJob)).invoices, 0);
 });
 
@@ -12760,6 +12766,188 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
     assert.equal((await request(path, { cookies: cookie })).status, 401);
   }
   assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before);
+});
+
+// Q74 V2-G6A B2 (2229): main's Final Check worker reads a V2 job and its completion photo under its observation scope,
+// so the check completes and the final invoice is issued through main's own code, penny-exact.
+async function q74bChecked() {
+  const ready = await q74ReadyToLock();
+  const { app, draftJob, account } = ready;
+  const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
+  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  let view;
+  for (let tries = 0; tries < 90; tries += 1) {
+    view = await app.closeOut.read(draftJob);
+    if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  return { ...ready, locked, view };
+}
+
+test("Q74 B2 done when: Final Check completes on a V2 job, and the final invoice is held until each firm has its own number run", async () => {
+  const { app, draftJob, account, view } = await q74bChecked();
+  assert.equal(view.checkStatus, "completed");
+  // Q150 lifts this: main's lock-bound issue numbers from one run per tenant, and every V2 firm shares the practice
+  // tenant. Until then a final or supplementary issue is refused on the command and the route, and nothing is written.
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob),
+    sequence: (await admin.query("SELECT coalesce(sum(next_number), 0)::text AS n FROM app.customer_invoice_sequence")).rows[0].n };
+  const builder = await signIn("builder");
+  for (const invoiceKind of ["final", "supplementary"]) {
+    const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+      expectedSourceHash: account.sourceHash, invoiceKind, recipient: "fictional@example.invalid",
+      issuedOn: new Date().toISOString().slice(0, 10) };
+    await assert.rejects(app.closeOut.command(draftJob, issue), { code: "V2_INVOICE_NUMBERING_PENDING" }, invoiceKind);
+    const refused = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies: builder.cookies, csrf: builder.csrfToken,
+      body: { ...issue, commandId: randomUUID() } });
+    assert.deepEqual(await json(refused, 400), { code: "V2_INVOICE_NUMBERING_PENDING" }, `${invoiceKind}: the route refuses`);
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n, 0);
+  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob),
+    sequence: (await admin.query("SELECT coalesce(sum(next_number), 0)::text AS n FROM app.customer_invoice_sequence")).rows[0].n }, before,
+  "nothing written, and no invoice number taken");
+});
+
+// One runtime transaction holding main's observation scope the way app.lp11_bind_observation_read leaves it (this
+// transaction's id, this session's user, one job and its practice digest). The scope row is written by the test's
+// administrator because main issues it only through the shadow worker's single-use permit.
+async function q74bUnderScope(scope, read) {
+  const client = await runtime.connect();
+  let xid;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO_TENANT_ID]);
+    const { rows: [held] } = await client.query("SELECT pg_current_xact_id()::text AS xid, session_user::text AS reader");
+    xid = held.xid;
+    if (scope) {
+      await admin.query(`INSERT INTO control_plane.lp11_observation_scope (transaction_id, tenant_id, job_id, practice_digest, reader, expires_at)
+        VALUES ($1::xid8, $2, $3, $4, $5, clock_timestamp() + $6::interval)`,
+        [xid, DEMO_TENANT_ID, scope.job, scope.digest, held.reader, scope.expires ?? "1 minute"]);
+    }
+    return await read(client, xid);
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    client.release();
+    if (xid) await admin.query("DELETE FROM control_plane.lp11_observation_scope WHERE transaction_id = $1::xid8", [xid]);
+  }
+}
+const q74bVisible = async (client, ids) =>
+  (await client.query("SELECT id FROM app.job WHERE id = ANY($1::uuid[]) ORDER BY id", [ids])).rows.map(row => row.id);
+
+test("Q74 B2: an observation scope shows the worker only its own job, in its own transaction, while the namespace is live; it writes nothing", async () => {
+  const { draftJob: jobX } = await q74ReadyToLock();
+  const { draftJob: jobY } = await k5bSchedule(q74Triggers);
+  const { rows: [{ digest: own }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [jobX]);
+  await signIn("second-builder");
+  const { rows: [firmB] } = await admin.query(
+    "SELECT owner_digest AS digest FROM control_plane.identity_practice_namespace WHERE owner_digest <> $1 LIMIT 1", [own]);
+  assert.ok(firmB, "a second firm's namespace exists");
+  // Firm B's job: a bare copy of job X's row under firm B's namespace. The administrator writes it with triggers off
+  // (it is a fixture row only, removed below); nothing here reads money.
+  const jobB = randomUUID();
+  const asFixture = async (sql, params) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query(sql, params);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await asFixture(`INSERT INTO app.job SELECT * FROM jsonb_populate_record(NULL::app.job,
+    (SELECT to_jsonb(j) || jsonb_build_object('id', $2::uuid, 'practice_session_digest', $3::text) FROM app.job j WHERE j.id = $1))`,
+    [jobX, jobB, firmB.digest]);
+  const all = [jobX, jobY, jobB].sort();
+  const evidence = async client => (await client.query("SELECT count(*)::int AS n FROM app.evidence_object WHERE job_id = $1", [jobX])).rows[0].n;
+
+  // No scope: the runtime without a firm binding sees none of the three practice jobs.
+  assert.deepEqual(await q74bUnderScope(null, client => q74bVisible(client, all)), [], "no scope");
+  // Job X's scope: job X and its evidence, and nothing of firm A's other job or firm B's.
+  assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own }, async client => {
+    assert.ok(await evidence(client) > 0, "job X's evidence is readable under its scope");
+    // A second session of the same login, in its own transaction, can't ride this scope.
+    const other = await runtime.connect();
+    try {
+      await other.query("BEGIN");
+      await other.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO_TENANT_ID]);
+      await other.query("SELECT pg_current_xact_id()");
+      assert.deepEqual(await q74bVisible(other, all), [], "another session");
+      assert.equal(await evidence(other), 0, "another session's evidence");
+    } finally { await other.query("ROLLBACK"); other.release(); }
+    return q74bVisible(client, all);
+  }), [jobX], "job X's scope");
+  // A scope for job Y, or for firm B's job, never shows job X; a scope naming job X under firm B's digest shows nothing.
+  assert.deepEqual(await q74bUnderScope({ job: jobY, digest: own }, client => q74bVisible(client, [jobX, jobB])), [], "job Y's scope");
+  assert.deepEqual(await q74bUnderScope({ job: jobB, digest: firmB.digest }, async client => {
+    assert.equal(await evidence(client), 0, "firm B's scope reads no firm A evidence");
+    return q74bVisible(client, [jobX, jobY]);
+  }), [], "firm B's scope");
+  assert.deepEqual(await q74bUnderScope({ job: jobX, digest: firmB.digest }, client => q74bVisible(client, all)), [], "job X under firm B's digest");
+  assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own, expires: "-1 second" }, client => q74bVisible(client, all)), [], "an expired scope");
+
+  // Nothing can be written or locked under a scope: UPDATE, DELETE and SELECT FOR UPDATE each touch no row or are
+  // refused, inside one savepoint each, and job X is unchanged (DELETE is judged by USING alone, so it is the real test).
+  const before = (await admin.query("SELECT to_jsonb(j) AS row FROM app.job j WHERE id = $1", [jobX])).rows[0].row;
+  await q74bUnderScope({ job: jobX, digest: own }, async client => {
+    assert.deepEqual(await q74bVisible(client, [jobX]), [jobX], "the scope reads job X");
+    for (const [label, sql] of [["update", "UPDATE app.job SET status = status WHERE id = $1"], ["delete", "DELETE FROM app.job WHERE id = $1"],
+      ["lock", "SELECT id FROM app.job WHERE id = $1 FOR UPDATE"]]) {
+      await client.query("SAVEPOINT q74b_write");
+      const outcome = await client.query(sql, [jobX]).then(result => result.rowCount, error => error);
+      await client.query("ROLLBACK TO SAVEPOINT q74b_write");
+      assert.ok(outcome === 0 || outcome?.code === "42501", `${label} under the scope: ${outcome?.code ?? outcome}`);
+    }
+  });
+  assert.deepEqual((await admin.query("SELECT to_jsonb(j) AS row FROM app.job j WHERE id = $1", [jobX])).rows[0].row, before);
+
+  // A scope never combines with a request binding: firm B's bound request holding job X's scope still can't see job X.
+  const outsider = await signIn("second-builder");
+  const { context: firmBContext } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  let boundXid;
+  try {
+    assert.deepEqual(await withTenant(runtime, firmBContext, async ({ $client: client }) => {
+      const { rows: [held] } = await client.query("SELECT pg_current_xact_id()::text AS xid, session_user::text AS reader");
+      boundXid = held.xid;
+      await admin.query(`INSERT INTO control_plane.lp11_observation_scope (transaction_id, tenant_id, job_id, practice_digest, reader, expires_at)
+        VALUES ($1::xid8, $2, $3, $4, $5, clock_timestamp() + interval '1 minute')`, [held.xid, DEMO_TENANT_ID, jobX, own, held.reader]);
+      return q74bVisible(client, [jobX, jobY]);
+    }), [], "firm B's binding with job X's scope");
+  } finally {
+    if (boundXid) await admin.query("DELETE FROM control_plane.lp11_observation_scope WHERE transaction_id = $1::xid8", [boundXid]);
+  }
+
+  // A revoked or expired namespace (its owner session) shows nothing, even with job X's own scope.
+  const { rows: [saved] } = await admin.query("SELECT revoked_at, expires_at FROM control_plane.practice_session WHERE token_digest = $1", [own]);
+  try {
+    await admin.query("UPDATE control_plane.practice_session SET expires_at = clock_timestamp() - interval '1 second' WHERE token_digest = $1", [own]);
+    assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own }, client => q74bVisible(client, all)), [], "an expired namespace");
+    await admin.query("UPDATE control_plane.practice_session SET expires_at = $2, revoked_at = clock_timestamp() WHERE token_digest = $1", [own, saved.expires_at]);
+    assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own }, client => q74bVisible(client, all)), [], "a revoked namespace");
+  } finally {
+    await admin.query("UPDATE control_plane.practice_session SET revoked_at = $2, expires_at = $3 WHERE token_digest = $1", [own, saved.revoked_at, saved.expires_at]);
+    await asFixture("DELETE FROM app.job WHERE id = $1", [jobB]);
+  }
+  assert.deepEqual(await q74bUnderScope({ job: jobX, digest: own }, client => q74bVisible(client, all)), [jobX], "restored");
+});
+
+test("Q74 B2 catalog: only main's bind issues a scope, the check is a pinned runtime-only definer, and only app.job's USING widens", async () => {
+  const table = "control_plane.lp11_observation_scope";
+  for (const privilege of ["INSERT", "UPDATE", "DELETE"]) {
+    assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', $1, $2) AS ok", [table, privilege])).rows[0].ok, false, privilege);
+  }
+  const { rows: issuers } = await admin.query(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc p
+    WHERE p.prosrc ~* '(insert\\s+into|update)\\s+control_plane\\.lp11_observation_scope' ORDER BY 1`);
+  assert.deepEqual(issuers.map(row => row.fn), ["app.lp11_bind_observation_read(uuid,uuid,text)"]);
+  const { rows: [fn] } = await admin.query(`SELECT p.provolatile AS volatility, p.prosecdef AS definer, p.proconfig AS config,
+    pg_get_userbyid(p.proowner) AS owner, p.proacl::text AS acl, p.prosrc AS src
+    FROM pg_proc p WHERE p.oid = 'app.v2_observation_job(uuid, uuid, text)'::regprocedure`);
+  assert.deepEqual([fn.volatility, fn.definer, fn.config, fn.owner, fn.acl], ["s", true, ["search_path=pg_catalog, pg_temp"],
+    "jobguard_migration", "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"]);
+  assert.match(fn.src, /current_database\(\)='jobguard_v2_local'/, "false off the V2 database");
+  const { rows: policies } = await admin.query(`SELECT polrelid::regclass::text AS relation, polname AS policy,
+    pg_get_expr(polqual, polrelid) ~ 'v2_observation_job' AS using_clause,
+    coalesce(pg_get_expr(polwithcheck, polrelid), '') ~ 'v2_observation_job' AS check_clause
+    FROM pg_policy WHERE pg_get_expr(polqual, polrelid) ~ 'v2_observation_job'
+      OR coalesce(pg_get_expr(polwithcheck, polrelid), '') ~ 'v2_observation_job'`);
+  assert.deepEqual(policies, [{ relation: "app.job", policy: "v2_practice_firm", using_clause: true, check_clause: false }]);
 });
 
 // Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and

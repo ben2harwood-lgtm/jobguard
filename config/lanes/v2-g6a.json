@@ -3,9 +3,10 @@
   "lanes": {
     "v2-g6a": {
       "branches": [
-        "claude/project-thread-trp08u-q74"
+        "claude/project-thread-trp08u-q74",
+        "claude/project-thread-trp08u-q74b"
       ],
-      "note": "RED money and security. Q74 V2-G6A part B1: a V2 builder builds, proves, locks and requests Final Check through main's own code, by V2's close-out route and V2's own authority. Migration 2222 is a no-op outside jobguard_v2_local; it re-installs main's bodies verbatim with only the database predicate (or job_proof_authority's session resolver) changed, plus one V2 resolver definer and the V2 owner check app.v2_close_out_owner. Mounts on main-owned files: an optional PracticeAccess constructor parameter in the final-account, final-account-lock, final-check and proof applications; a jobguard_v2_local-only 42501 check at the start of the lock and lock-bound invoice transactions (final-account-lock-repository.ts) and of the Final Check run request (final-check-repository.ts); exports in index.ts; the workspace wiring; the watchdog route entry; bootstrap applying 2222. The credential setting comes from a V2 pool wrapper (v2-close-out-authority.ts), so main's tenant-context.ts is unchanged.",
+      "note": "RED money and security. Q74 V2-G6A part B1: a V2 builder builds, proves, locks and requests Final Check through main's own code, by V2's close-out route and V2's own authority. Migration 2222 is a no-op outside jobguard_v2_local; it re-installs main's bodies verbatim with only the database predicate (or job_proof_authority's session resolver) changed, plus one V2 resolver definer and the V2 owner check app.v2_close_out_owner. Mounts on main-owned files: an optional PracticeAccess constructor parameter in the final-account, final-account-lock, final-check and proof applications; a jobguard_v2_local-only 42501 check at the start of the lock and lock-bound invoice transactions (final-account-lock-repository.ts) and of the Final Check run request (final-check-repository.ts); exports in index.ts; the workspace wiring; the watchdog route entry; bootstrap applying 2222. The credential setting comes from a V2 pool wrapper (v2-close-out-authority.ts), so main's tenant-context.ts is unchanged. B2 (2229, jobguard_v2_local only): app.v2_observation_job (definer, STABLE, runtime-only) is true only for the job and digest of main's observation scope held by this transaction and session user, while the namespace is live; it is OR-ed into the USING clause of app.job's v2_practice_firm policy only (WITH CHECK unchanged), and main's Final Check worker photo-source read swaps its session clause for the same test. Mount = one wrapped query text in shadow-detection-repository.ts, unchanged off V2.",
       "allow": [
         "apps/api/src/final-account-lock.application.ts",
         "apps/api/src/final-account.application.ts",
@@ -29,7 +30,13 @@
         "packages/db/test/migration-proofs/2223_v2_terms_event_firm.proof.json",
         "tools/v2/firm-lock/guard.mjs",
         "packages/db/migration-notes/2222_v2_close_out_authority.md",
-        "packages/db/test/migration-proofs/2222_v2_close_out_authority.proof.json"
+        "packages/db/test/migration-proofs/2222_v2_close_out_authority.proof.json",
+        "packages/db/src/shadow-detection-repository.ts",
+        "packages/db/migrations/2229_v2_final_check_photo_namespace.sql",
+        "packages/db/migration-notes/2229_v2_final_check_photo_namespace.md",
+        "packages/db/test/migration-proofs/2229_v2_final_check_photo_namespace.proof.json",
+        "packages/db/src/v2-final-check-photo.ts",
+        "packages/db/src/v2-final-check-photo.test.ts"
       ]
     }
   }

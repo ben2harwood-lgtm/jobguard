@@ -1,5 +1,5 @@
 {
-  "migration": "2227_v2_job_share_lock.sql",
+  "migration": "2233_v2_job_share_lock.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []

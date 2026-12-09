@@ -38,4 +38,4 @@ second-firm refusal without a lock, and a closure racing generation (waits,
 then refuses) with no deadlock, and the customer's quote-page lock order
 (job, then draft) running against generation without a deadlock.
 
-Renumbered 2200 -> 2219 -> 2227 on 9 Dec 2026 at catch-ups (v2/main took 2212, then 2220; register next free).
+Renumbered 2200 -> 2219 -> 2227 -> 2233 on 9 Dec 2026 at catch-ups (v2/main took 2212, then 2220, then 2229; register next free).
