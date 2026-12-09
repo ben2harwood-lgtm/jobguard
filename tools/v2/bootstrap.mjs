@@ -137,8 +137,10 @@ try {
   // V2-G1: main's QW-4 snag list with a V2-local job check and the firm lock (2193), then the snag register (2194).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2193_v2_snag_list.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2194_v2_snag_register.sql", import.meta.url), "utf8"));
-  // V2-E8: tomorrow's crew lists, sent to the local catcher only (2209).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2209_v2_crew_day_list.sql", import.meta.url), "utf8"));
+  // V2-DF-7 spoken-quote questions as open facts (2212), after E1 (2124/2125); firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2212_v2_open_fact_spoken_quote.sql", import.meta.url), "utf8"));
+  // V2-E8: tomorrow's crew lists, sent to the local catcher only (2218).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2218_v2_crew_day_list.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

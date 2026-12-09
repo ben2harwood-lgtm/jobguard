@@ -1,3 +1,4 @@
+import { openUnsureProposal, type UnsureSpan } from "./unsure-figures.js";
 import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal, type NamedPriceBinding } from "@jobguard/core";
 import { namedPriceRecap, repeatedSummaryItems, unverifiedNamedPrice } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, roomLead, roomOnly, roomPart } from "./room-words.js";
@@ -1867,8 +1868,9 @@ function sameUnit(unit: string, perWord: string): boolean {
  * action in a record is evaluated. Additional grammar is opt-in QTY:/UNIT:/RATE:.
  * Legacy ITEM recipes retain their visibly defaulted one-item quantity/unit.
  */
-export function parseCaptureFixture(sourceId: string, text: string): JobRecordProposal {
-  return withBareAmounts(text, () => parseCaptureNote(sourceId, text));
+export function parseCaptureFixture(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobRecordProposal {
+  const proposal = withBareAmounts(text, () => parseCaptureNote(sourceId, text));
+  return options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal;
 }
 
 function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {

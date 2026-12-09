@@ -5,11 +5,11 @@
       "branches": [
         "codex/sandbox/v2-e8-crew-lists"
       ],
-      "note": "RED Q107 V2-E8 tomorrow's crew lists. From 6pm London, one list per crew record per job per day goes to the local practice catcher only, built from the job's current D4 unpriced crew briefs. Idempotent on (job, crew, day). Migration 2209 (append-only, firm-locked). Base v2/main. Local V2 only.",
+      "note": "RED Q107 V2-E8 tomorrow's crew lists. From 6pm London, one list per crew record per job per day goes to the local practice catcher only, built from the job's current D4 unpriced crew briefs. Idempotent on (job, crew, day). Migration 2218 (append-only, firm-locked). Base v2/main. Local V2 only.",
       "allow": [
-        "packages/db/migrations/2209_v2_crew_day_list.sql",
-        "packages/db/migration-notes/2209_v2_crew_day_list.md",
-        "packages/db/test/migration-proofs/2209_v2_crew_day_list.proof.json",
+        "packages/db/migrations/2218_v2_crew_day_list.sql",
+        "packages/db/migration-notes/2218_v2_crew_day_list.md",
+        "packages/db/test/migration-proofs/2218_v2_crew_day_list.proof.json",
         "packages/db/test/purchase-order-audit.integration.test.ts",
         "packages/db/src/v2-crew-day-list-repository.ts",
         "packages/db/src/v2-crew-day-list.test.ts",
