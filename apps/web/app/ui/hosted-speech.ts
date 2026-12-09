@@ -1,6 +1,7 @@
 // Browser side of hosted speech (V2-SQ-P): record one clip with MediaRecorder, send it on Stop, get words back.
 // Nothing is saved in the browser: the clip lives in memory until the request is sent and is then dropped.
 
+import { cleanClipSpans, type UnsureSpan } from "./unsure-spans";
 export const HOSTED_SPEECH_ROUTE = "/api/speech/transcribe";
 /** heard: false when the meter worked and never reached speech level during the clip. */
 export type HostedClip = { blob: Blob; seconds: number; heard?: boolean };
@@ -32,7 +33,7 @@ export function primeHostedAudio(): void {
   } catch { primed = null; }
 }
 /** code: the server's refusal code, "NETWORK" if no answer arrived, or "BAD_ANSWER" for an unexpected one. */
-export type HostedTranscript = { ok: true; text: string } | { ok: false; code?: string };
+export type HostedTranscript = { ok: true; text: string; unsure?: UnsureSpan[] } | { ok: false; code?: string };
 
 export function hostedSpeechSupported(): boolean {
   return typeof window !== "undefined" && typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
@@ -186,9 +187,13 @@ export async function transcribeHostedClip(clip: HostedClip, signal?: AbortSigna
       method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal, body: clip.blob,
       headers: { "Content-Type": clip.blob.type || "audio/webm", "X-Clip-Seconds": String(clip.seconds) },
     });
-    const body = await response.json().catch(() => ({})) as { text?: unknown; code?: unknown };
+    const body = await response.json().catch(() => ({})) as { text?: unknown; code?: unknown; unsure?: unknown };
     if (!response.ok) return { ok: false, code: typeof body.code === "string" && /^[A-Z_]{1,40}$/.test(body.code) ? body.code : `HTTP_${response.status}` };
-    return typeof body.text === "string" ? { ok: true, text: body.text.trim() } : { ok: false, code: "BAD_ANSWER" };
+    if (typeof body.text !== "string") return { ok: false, code: "BAD_ANSWER" };
+    // Q134: spans index the server's trimmed text; if trimming here changes it, they no longer fit and are dropped.
+    const text = body.text.trim();
+    const unsure = text === body.text ? cleanClipSpans(text, body.unsure) : [];
+    return unsure.length ? { ok: true, text, unsure } : { ok: true, text };
   };
   const given = new Promise<never>((_, reject) => {
     if (controller.signal.aborted) reject(new Error("aborted"));
