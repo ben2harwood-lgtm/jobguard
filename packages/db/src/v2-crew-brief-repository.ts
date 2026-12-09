@@ -261,7 +261,7 @@ export class CrewBriefRepository {
 
   private async requireJob(client: PoolClient, tenantId: string, jobId: string, lock = false) {
     if (lock) {
-      // D4 (2218): hold the job row FOR SHARE until commit. A cancelled acceptance or a closure takes it FOR UPDATE,
+      // D4 (2219): hold the job row FOR SHARE until commit. A cancelled acceptance or a closure takes it FOR UPDATE,
       // so it either waits for this brief, or commits first and every read below sees it. The job comes first, as
       // the customer's quote page (2103) locks the job and then the draft; quote saves lock the draft and then only
       // take KEY SHARE on the job, which FOR SHARE does not block.

@@ -3605,10 +3605,10 @@ test("D4: a closed job briefs no crew, and its brief counts again once the job i
   assert.equal(JSON.parse(await crewBriefs.exportInternal(jobId, "tiler")).brief.trade, "tiler");
 });
 
-// D4 (2218): runtime can't lock app.job itself, so brief generation holds the job row FOR SHARE through one checked
+// D4 (2219): runtime can't lock app.job itself, so brief generation holds the job row FOR SHARE through one checked
 // definer. A closure or a cancelled acceptance takes the row FOR UPDATE: it waits for the brief, or the brief waits
 // for it and then sees it.
-const d4Sql = readFileSync(new URL("../../packages/db/migrations/2218_v2_job_share_lock.sql", import.meta.url), "utf8");
+const d4Sql = readFileSync(new URL("../../packages/db/migrations/2219_v2_job_share_lock.sql", import.meta.url), "utf8");
 const d4Holder = () => new Pool({ connectionString: migrationUrl, max: 2 });
 // Takes the job row as the close trigger (0144) and record_quote_disposition (0723) do.
 const d4HoldJob = async db => {
@@ -3626,7 +3626,7 @@ const d4Reopen = async () => {
   if (last?.kind === "closed") await plantWorkEvent(jobId, "reopened", last.id);
 };
 
-test("D4 (2218): the job-row lock is an owner-only definer that refuses another firm's job without locking it", async () => {
+test("D4 (2219): the job-row lock is an owner-only definer that refuses another firm's job without locking it", async () => {
   const { owner } = await briefSetup();
   const catalog = async () => (await admin.query(`SELECT p.proowner::regrole::text AS owner, p.prosecdef, p.proconfig,
     p.proacl::text AS acl FROM pg_proc p WHERE p.oid = 'app.v2_job_share_lock(uuid,uuid)'::regprocedure`)).rows[0];
@@ -3634,8 +3634,8 @@ test("D4 (2218): the job-row lock is an owner-only definer that refuses another 
     acl: "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}" };
   assert.deepEqual(await catalog(), expected, "no PUBLIC, worker or shadow execute; only the runtime brief path");
   await admin.query(d4Sql);
-  assert.deepEqual(await catalog(), expected, "rerunning 2218 replaces the function in place");
-  // The definer copies app.job's v2_practice_firm rule (2135); a change to that rule must revisit 2218.
+  assert.deepEqual(await catalog(), expected, "rerunning 2219 replaces the function in place");
+  // The definer copies app.job's v2_practice_firm rule (2135); a change to that rule must revisit 2219.
   const { rows: [policy] } = await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS qual FROM pg_policy
     WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`);
   for (const part of ["practice_session_digest", "provenance", "v2_firm_owns_imported_job"]) {
@@ -3671,7 +3671,7 @@ test("D4 (2218): the job-row lock is an owner-only definer that refuses another 
     trade: "tiler", expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] }), { code: "NOT_FOUND" });
 });
 
-test("D4 (2218): brief generation waits for a closure holding the job row, then sees it and writes nothing", async () => {
+test("D4 (2219): brief generation waits for a closure holding the job row, then sees it and writes nothing", async () => {
   const { crewBriefs, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const expectedVersion = (await latest())?.version ?? 0;
@@ -3701,7 +3701,7 @@ test("D4 (2218): brief generation waits for a closure holding the job row, then 
   assert.deepEqual(await briefRows(), before, "no brief, photo or receipt for the closed job");
 });
 
-test("D4 (2218): closures racing brief generation never deadlock, and a brief either lands first or is refused", async () => {
+test("D4 (2219): closures racing brief generation never deadlock, and a brief either lands first or is refused", async () => {
   const { crewBriefs, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const holder = d4Holder();
@@ -3737,7 +3737,7 @@ test("D4 (2218): closures racing brief generation never deadlock, and a brief ei
 
 // Pre-review P2: the customer's quote page (identity.customer_portal_quote) locks the job FOR UPDATE and then the quote
 // draft FOR SHARE. Generation takes the job first too, so the two queue on the job and never hold each other's lock.
-test("D4 (2218): generation and the customer quote page take the job before the draft, so they never deadlock", async () => {
+test("D4 (2219): generation and the customer quote page take the job before the draft, so they never deadlock", async () => {
   const { crewBriefs, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const expectedVersion = (await latest())?.version ?? 0;

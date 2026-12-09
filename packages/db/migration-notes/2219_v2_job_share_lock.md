@@ -1,4 +1,4 @@
-# 2218 — V2-D4 crew-brief job-row lock (RED)
+# 2219 — V2-D4 crew-brief job-row lock (RED)
 
 Local V2 only: the migration is a no-op outside jobguard_v2_local or without
 2001's v2_practice_firm policy on app.job. Bootstrap applies it after 2184.
@@ -38,4 +38,4 @@ second-firm refusal without a lock, and a closure racing generation (waits,
 then refuses) with no deadlock, and the customer's quote-page lock order
 (job, then draft) running against generation without a deadlock.
 
-Renumbered 2200 -> 2218 on 9 Dec 2026 at catch-up (v2/main took 2212; register next free).
+Renumbered 2200 -> 2219 on 9 Dec 2026 at catch-up (v2/main took 2212; 2218 went to E8; register next free).
