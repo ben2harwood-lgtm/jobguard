@@ -1,8 +1,8 @@
-# 2231 — Q150 per-firm invoice number run (RED money)
+# 2235 — Q150 per-firm invoice number run (RED money)
 
 Local V2 only: the migration is a no-op outside jobguard_v2_local, without the
 v2_practice_firm policy on app.job, or when not run by the bootstrap's
-administrator pass. Bootstrap applies it after 2230 (and so after 2222, whose
+administrator pass. Bootstrap applies it after 2234 (and so after 2222, whose
 V2 final invoice routine it changes).
 
 Two new relations, both FORCE RLS keyed by the practice tenant and the bound firm
@@ -40,4 +40,4 @@ Expand-only. Restart bootstrap is safe. Forward fix preferred; to roll back,
 re-run 2222 (the final invoice returns to main's DEMO-CUST numbering) and keep
 the rows.
 
-Renumbered 9 Dec 2026: was 2213 while stacked on Q133; re-cut on v2/main after B1 (2222, was 2201) and B2 (2229) landed. The SQL bytes are unchanged; its comments still name 2201 and 2213.
+Renumbered 9 Dec 2026: was 2213 (briefly 2231) while stacked on Q133; re-cut on v2/main after B1 (2222, was 2201) and B2 (2229) landed. The SQL bytes are unchanged; its comments still name 2201 and 2213.

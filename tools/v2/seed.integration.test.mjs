@@ -12371,11 +12371,11 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 // Q74 V2-G6A (2222): a V2 builder closes the account through main's own final account, proof statement, terms,
 // dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
 const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody, expectedV2Body: expectedCloseOutV2Body } = await import("./test/close-out-routines.mjs");
-// Q133 (2230): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
+// Q133 (2234): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
 const Q133_VAT = "GB123456789";
 const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
   property: "existing_home", energySavingInstall: false, retentionHeld: false, ...changes });
-// Q150 (2231): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
+// Q150 (2235): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
 const q150Prefix = () => `F${randomUUID().replace(/-/gu, "").slice(0, 7).toUpperCase()}`;
 const q150Set = (prefix, nextNumber, expectedRevision = 0) => ({ version: "v2-invoice-number-run.v1", commandId: randomUUID(),
   expectedRevision, prefix, nextNumber });
@@ -12479,9 +12479,9 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   const before = await Promise.all(names.map(q74Catalog));
   await admin.query(q74Sql);
   await admin.query(q74Sql);
-  // Q150's 2231 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
-  // rerun 2231 after it, as the bootstrap does, and nothing has changed.
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2231_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // Q150's 2235 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
+  // rerun 2235 after it, as the bootstrap does, and nothing has changed.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -12995,7 +12995,7 @@ test("Q74-D: a crew member of the same firm reads none of the close-out records 
   assert.ok(invoiceId);
 });
 
-// Q133 V2 VAT safety gate (2230).
+// Q133 V2 VAT safety gate (2234).
 const q133Bare = account => ({ version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
   expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
   issuedOn: new Date().toISOString().slice(0, 10) });
@@ -13134,8 +13134,8 @@ test("Q133: V2 can preview but not issue main's credit note on a V2 final invoic
   assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_credit_note WHERE invoice_id = $1", [invoiceId])).rows[0].n, 0);
 });
 
-test("Q133: 2230 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
-  const sql = readFileSync(new URL("../../packages/db/migrations/2230_v2_vat_gate.sql", import.meta.url), "utf8");
+test("Q133: 2234 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2234_v2_vat_gate.sql", import.meta.url), "utf8");
   await admin.query(sql);
   await admin.query(sql);
   for (const table of ["v2_firm_vat_registration", "v2_invoice_vat_checklist"]) {
@@ -13244,8 +13244,8 @@ test("Q150: only the owner sets the run, forward only and version-checked; the p
   assert.deepEqual((await json(await get(owner))).run, moved, "the crew member changed nothing");
 });
 
-test("Q150: 2231 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
-  const sql = readFileSync(new URL("../../packages/db/migrations/2231_v2_invoice_number_run.sql", import.meta.url), "utf8");
+test("Q150: 2235 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8");
   const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner,
       has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run')

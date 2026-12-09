@@ -6,7 +6,7 @@ import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 
 /**
  * Q150 (V2 only): the firm's invoice number run. The owner sets the prefix and the next number; every V2 invoice the
- * firm issues takes the next number inside its own issuing transaction (migration 2231).
+ * firm issues takes the next number inside its own issuing transaction (migration 2235).
  */
 export const invoiceNumberRunV1 = z.strictObject({
   version: z.literal("v2-invoice-number-run.v1"),

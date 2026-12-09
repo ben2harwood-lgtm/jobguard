@@ -1,4 +1,4 @@
-# 2230 — Q133 VAT safety gate on a V2 invoice issue (RED money)
+# 2234 — Q133 VAT safety gate on a V2 invoice issue (RED money)
 
 Local V2 only: the migration is a no-op outside jobguard_v2_local or without the
 v2_practice_firm policy on app.job. Bootstrap applies it after 2229. Two new
@@ -24,4 +24,4 @@ before any read or write. Actor ids are the person's real membership.
 Expand-only. Restart bootstrap is safe. Forward fix preferred; to roll back,
 disable the V2 issue command and keep the rows (issue stays refused).
 
-Renumbered 9 Dec 2026: was 2206 while stacked on Q74 B1-D; re-cut on v2/main with Q150 after B1 (2222/2223) and B2 (2229) landed. The SQL bytes are unchanged; its comments still name the old numbers.
+Renumbered 9 Dec 2026: was 2206 (briefly 2230) while stacked on Q74 B1-D; re-cut on v2/main with Q150 after B1 (2222/2223) and B2 (2229) landed. The SQL bytes are unchanged; its comments still name the old numbers.
