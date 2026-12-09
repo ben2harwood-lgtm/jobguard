@@ -143,6 +143,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2217_v2_walk_record.sql", import.meta.url), "utf8"));
   // V2-E6: the applied-swap record (2220), after E2 whose reply request it makes.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2220_v2_swap_tell.sql", import.meta.url), "utf8"));
+  // Q131 SQ-XCHK shared daily AI spend counter (2221): runtime reaches it only through reserve/settle.
+  await client.query(readFileSync(new URL("./migrations/2221_v2_ai_spend_day.sql", import.meta.url), "utf8"));
   // V2-E8: tomorrow's crew lists, sent to the local catcher only (2224).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2224_v2_crew_day_list.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
