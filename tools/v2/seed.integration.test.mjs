@@ -12631,8 +12631,7 @@ test("Q74 B2 done when: Final Check completes on a V2 job, and the final invoice
     await assert.rejects(app.closeOut.command(draftJob, issue), { code: "V2_INVOICE_NUMBERING_PENDING" }, invoiceKind);
     const refused = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies: builder.cookies, csrf: builder.csrfToken,
       body: { ...issue, commandId: randomUUID() } });
-    assert.equal(refused.status, 400, `${invoiceKind}: the route refuses`);
-    assert.deepEqual(await json(refused), { code: "V2_INVOICE_NUMBERING_PENDING" });
+    assert.deepEqual(await json(refused, 400), { code: "V2_INVOICE_NUMBERING_PENDING" }, `${invoiceKind}: the route refuses`);
   }
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n, 0);
   assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob),
